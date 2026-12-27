@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from pokesim import config, save_export
-from pokesim.app.manager import public_game_path
+from pokesim.app.games import public_game_path
 from pokesim.web.app import create_app
 from test_events import snap
 

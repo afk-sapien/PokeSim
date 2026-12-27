@@ -1,6 +1,6 @@
 import os
 
-from pokesim.app.manager import read_preview
+from pokesim.app.games import read_preview
 
 
 def test_preview_read_matches_the_file_that_replaced_it(tmp_path):

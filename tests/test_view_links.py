@@ -59,7 +59,7 @@ def managed(tmp_path, monkeypatch):
         return httpx.Response(200, stream=httpx.ByteStream(b'public response'))
 
     original_client = httpx.AsyncClient
-    monkeypatch.setattr('pokesim.app.manager.httpx.AsyncClient',
+    monkeypatch.setattr('pokesim.app.games.httpx.AsyncClient',
                         lambda **kwargs: original_client(transport=httpx.MockTransport(child), **kwargs))
     monkeypatch.setattr(manager.supervisor, 'child',
                         lambda aid: SimpleNamespace(url='http://127.0.0.1:12345', token='private-worker-token'))

@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
+from ..request_body import json_body
 from ..web.pages import template
 from .auth import KNOWN_SECONDS, SESSION_SECONDS, PasswordCheckFailed, private_address
 from .errors import Conflict, NotFound
@@ -103,7 +104,6 @@ def install(app, manager):
             raise HTTPException(403, 'You no longer own this adventure')
 
     async def body(request):
-        from .manager import json_body
         return await json_body(request)
 
     @app.get('/login', response_class=HTMLResponse)

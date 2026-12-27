@@ -591,7 +591,7 @@ def test_a_starting_adventure_asks_for_a_retry_without_a_traceback(client, monke
     monkeypatch.setattr(manager.supervisor, 'viewer',
                         lambda aid: (_ for _ in ()).throw(AdventureRunning('This adventure is running')))
     base = f'/games/{adventure["id"]}'
-    with caplog.at_level(logging.INFO, logger='pokesim.app.manager'):
+    with caplog.at_level(logging.INFO, logger='pokesim.app.games'):
         api = client.get(base + '/api/state')
         page = client.get(base + '/')
     assert api.status_code == page.status_code == 503

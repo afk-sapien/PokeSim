@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, Request
 
+from ..request_body import json_body
 from .registry import LIBRARY_OWNER
 
 log = logging.getLogger(__name__)
@@ -189,7 +190,6 @@ def install(app, manager):
 
     @app.post('/api/v1/inbox/read')
     async def mark_read(request: Request):
-        from .manager import json_body
         uid = own(request)
         data = await json_body(request)
         if data == {'all': True}:

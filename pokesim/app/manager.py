@@ -11,25 +11,21 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
-import re
 import secrets
 import shutil
 import socket
 import sys
 import threading
 import time
-from urllib.parse import parse_qs, urlencode, urlsplit
 import webbrowser
 
-import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
-from starlette.routing import Match, Mount
 
 from .. import config, game_data, stall_truth
 from ..build_info import build_info
@@ -37,16 +33,17 @@ from ..capability import CoreBackendCapabilityError
 from ..checkpoints import CheckpointStore
 from ..desktop_setup import MAX_ROM, user_directory
 from ..platform_io import lock_file
+from ..request_body import after_body, json_body
 from ..web import pages
-from ..web.pages import LEASE_META, SPRITE_META, SPRITE_VERSION
-from ..web.security import LEASE_HEADER, ROLE_HEADER, VIEWER_HEADER, protect_response, public_origin, viewer_allows
+from ..web.security import public_origin
+from .access import Access
 from .assets import Assets
 from .auth import AuthStore, SetupCode
-from . import loops, policy, trade_settings
+from . import games, loops, policy, trade_settings
 from .errors import Conflict, NotFound, NotReady, Refused
 from .policy import Actor, can
 from .registry import LIBRARY_OWNER, Registry, identifier, validate_id
-from .supervisor import AdventureRunning, Supervisor
+from .supervisor import Supervisor
 
 log = logging.getLogger(__name__)
 # Browsers with no login. One address keeps a few tabs, and the whole table stays small.
@@ -55,44 +52,12 @@ ANONYMOUS_SESSIONS = 1024
 CLI_HEADER = 'x-pokesim-cli-token'
 SESSION_COOKIE = 'pokesim_session'
 SHARE_COOKIE = 'pokesim_share'
-# An open screen stream checks this often that its viewer may still watch.
-STREAM_RECHECK_SECONDS = 5
-# A JSON body must arrive whole within this many seconds.
-BODY_SECONDS = 30
 # The answer to a request that failed with an error no app type describes.
 UNEXPECTED = 'PokeSim hit an unexpected error. The log has the details.'
-# The control requests that wait in an adventure's press line, how many presses may wait, and
-# how long a press, or Take Control, Resume or Pause, may wait before it is dropped.
-LINE_ACTIONS = frozenset({'press', 'take_control', 'resume', 'pause'})
-PRESS_LINE_MAX = 8
-PRESS_WAIT_SECONDS = 2
-CONTROL_WAIT_SECONDS = 10
-GAME_READ_PATHS = {'', 'pokedex', 'team', 'journey', 'pc', 'journal', 'journal/stats', 'stats', 'stats/pokemon', 'stats/items', 'trading',
-                   'api/pokedex', 'api/pokedex/status', 'api/trading', 'api/interactions',
-                   'api/audio', 'api/lease', 'api/state', 'api/events', 'api/progress', 'api/statistics', 'api/statistics/activity', 'api/shiny-log', 'api/states', 'api/goals', 'api/catalogue', 'healthz', 'frame.jpg', 'stream', 'feed.xml', 'item-artwork'}
-
-# Pages a person opens. A stopped adventure answers these with its status page, not raw JSON.
-GAME_PAGES = {'', 'pokedex', 'team', 'journey', 'pc', 'journal', 'journal/stats', 'stats', 'stats/pokemon',
-              'stats/items', 'trading'}
 
 
 class CapReached(Exception):
     """A start would put more adventures running than a cap allows."""
-
-
-def public_game_path(method, path):
-    """Allow public routes before HTTP client URL normalization can change them."""
-    if method == 'POST':
-        return path in {'api/control', 'api/lease', 'api/trading/preferences', 'api/pc/release', 'api/pc/favor',
-                        'api/export-save'}
-    if method not in {'GET', 'HEAD'}:
-        return False
-    if path in GAME_READ_PATHS:
-        return True
-    if any(part in {'', '.', '..'} for part in path.split('/')):
-        return False
-    return bool(re.fullmatch(r'(?:api/events|events)/[0-9]+|(?:sprites|sprites/shiny|shots|item-artwork)/[0-9]+\.png'
-                             r'|static/[A-Za-z0-9_.-]+|static/fonts/[A-Za-z0-9_.-]+', path))
 
 
 def loopback(host):
@@ -650,93 +615,6 @@ class Manager:
         return forwarded_client(peer, ','.join(request.headers.getlist('x-forwarded-for')), networks)
 
 
-async def after_body(request):
-    """Check the rights again once a body is in, as `json_body` does, for routes that stream it."""
-    recheck = getattr(request.state, 'recheck', None)
-    if recheck is not None:
-        await recheck(request)
-
-
-async def json_body(request, limit=65536):
-    """The request's JSON object, read within BODY_SECONDS.
-
-    The access check ran before the body arrived, so the rights are checked again once it has, and
-    ``request.state.actor`` becomes the actor read now.
-    """
-    raw = bytearray()
-    try:
-        async with asyncio.timeout(BODY_SECONDS):
-            async for chunk in request.stream():
-                raw.extend(chunk)
-                if len(raw) > limit:
-                    raise HTTPException(413, 'Request is too large')
-    except TimeoutError as error:
-        raise HTTPException(408, 'The request body took too long') from error
-    await after_body(request)
-    try:
-        value = json.loads(raw or b'{}')
-    except ValueError as error:
-        raise HTTPException(400, 'Invalid JSON') from error
-    if not isinstance(value, dict):
-        raise HTTPException(400, 'Expected an object')
-    return value
-
-
-# Requests that need nobody's identity. Everything under /static/ counts too.
-ANONYMOUS_PATHS = frozenset({'/health/live', '/health/ready'})
-GAME_ASSET = re.compile(r'/(?:games|view)/[A-Za-z0-9_-]+/(static|sprites|shots)/')
-
-
-def read_preview(path):
-    """Read a trade preview whole, or None once the trade has cleaned it up.
-
-    Link workers replace the preview ten times a second and the coordinator removes the
-    folder when the trade ends, so the size has to come from the bytes actually read.
-    A FileResponse sizes the file before opening it and can promise more than it sends.
-    """
-    try:
-        return Path(path).read_bytes()
-    except OSError:
-        return None
-
-
-def cache_policy(path, query, content_type):
-    """How long a browser may reuse a response without asking again.
-
-    Pages reference their stylesheets and scripts with a ?v= stamp that changes with
-    the file, so those never need a round trip. Everything live stays uncached.
-    """
-    if (re.fullmatch(r'(?:/api/v1/item-artwork/images|/(?:games|view)/[A-Za-z0-9_-]+/item-artwork)/[0-9]+\.png', path)
-            and 'v=' in query and content_type.startswith('image/png')):
-        return 'private, max-age=86400'
-    game = GAME_ASSET.match(path)
-    kind = game[1] if game else ('static' if path.startswith('/static/') else None)
-    if kind == 'static':
-        # Only the stamp of the bytes served now. A page from before a push asks for the new file by its
-        # old stamp, and keeping that for a year would show it again after the push is undone. The font's
-        # stamp is a number in tokens.css, changed by hand with the font.
-        mark = parse_qs(query).get('v', [''])[0]
-        if mark and (path.endswith('.woff2') or mark == pages.fingerprint(path.partition('/static/')[2])):
-            return 'public, max-age=31536000, immutable'
-        if path.endswith('.woff2'):
-            return 'public, max-age=604800'
-        return 'no-cache'
-    if kind == 'sprites' and content_type.startswith('image/png'):
-        # Pages stamp portraits with Assets.sprite_version, which changes whenever the image
-        # behind an address could. The old fixed stamp says nothing, so it is revalidated.
-        stamp = parse_qs(query).get('v', [''])[0]
-        if stamp and stamp != SPRITE_VERSION:
-            return 'public, max-age=31536000, immutable'
-        return 'private, no-cache'
-    if re.fullmatch(r'/(games|view)/[A-Za-z0-9_-]+/api/pokedex', path):
-        # Species reference data: reused only after an ETag check, which costs no rebuild.
-        return 'private, no-cache'
-    if kind == 'shots':
-        # Event numbers can be reused after a rollback, so ask before reusing a shot.
-        return 'private, no-cache'
-    return 'no-store'
-
-
 def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     @asynccontextmanager
     async def lifespan(app):
@@ -819,119 +697,8 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     async def departed(request, error):
         return Response(status_code=499)
 
-    def route_action(request):
-        """The declared action of the route this request reaches, and its path parameters.
-
-        An unmatched path returns (None, {}) and gets FastAPI's own 404 or 405. A matched
-        route with no declared action returns ('deny', {}).
-        """
-        for route in app.router.routes:
-            matched, child = route.matches(request.scope)
-            if matched != Match.FULL:
-                continue
-            if isinstance(route, Mount):
-                return 'public', {}
-            method = request.method
-            action = policy.ROUTE_ACTIONS.get((method, route.path))
-            if action is None and method == 'HEAD':
-                action = policy.ROUTE_ACTIONS.get(('GET', route.path))
-            return action or 'deny', child.get('path_params', {})
-        return None, {}
-
-    def owner_of(request):
-        """Who a new adventure, import or request ID belongs to."""
-        return request.state.actor.id or manager.default_owner()
-
-    def check_route(request, actor):
-        """A refusal for this request under accounts, or None to let it through."""
-        action, params = route_action(request)
-        if action in {None, 'public', 'game'}:
-            return None
-        if action == 'deny':
-            return JSONResponse({'detail': 'Not found'}, status_code=404)
-        if action == 'page':
-            if actor.user is not None:
-                return None
-            if manager.needs_setup:
-                return RedirectResponse('/setup', status_code=303)
-            return RedirectResponse('/login?' + urlencode({'next': request.url.path}), status_code=303)
-        if actor.user is None:
-            code = 'setup_required' if manager.needs_setup else 'login_required'
-            return JSONResponse({'detail': 'Log in to PokeSim first', 'code': code}, status_code=401)
-        if action.startswith('library.'):
-            if can(actor, action):
-                return None
-            return JSONResponse({'detail': 'Only an admin can do this'}, status_code=403)
-        try:
-            adventure = manager.registry.adventure(params.get('aid', ''))
-        except (KeyError, ValueError):
-            return JSONResponse({'detail': 'Adventure not found'}, status_code=404)
-        if not can(actor, 'adventure.watch', adventure):
-            return JSONResponse({'detail': 'Adventure not found'}, status_code=404)
-        if not can(actor, action, adventure):
-            return JSONResponse({'detail': 'Only the owner of this adventure can do this'}, status_code=403)
-        return None
-
-    def require_route(request, actor):
-        refused = check_route(request, actor) if manager.auth_mode == 'accounts' else None
-        if refused is not None:
-            detail = json.loads(refused.body or b'{}').get('detail', 'You can no longer do this')
-            raise HTTPException(refused.status_code, detail)
-
-    async def recheck(request):
-        """Read who is asking again once the body is in, and refuse if they may no longer do this."""
-        actor = await run_in_threadpool(manager.actor, request)
-        await run_in_threadpool(require_route, request, actor)
-        request.state.actor = actor
-
-    def save(request, write):
-        """``write()`` in one hold of the registry's lock, so it reads and writes with nothing in between. A
-        backup can hold that lock for minutes, so the adventure's owner is checked again here. Who is asking
-        was read before: reading it can create a proxy's user or change their role. Call it through
-        run_in_threadpool, since starts and trades can fill the pool asyncio.to_thread uses."""
-        with manager.registry.lock:
-            manager.check_available()
-            require_route(request, request.state.actor)
-            return write()
-
-    @app.middleware('http')
-    async def access(request, call_next):
-        expected = urlsplit(manager.public_url)
-        if request.headers.get('host') != expected.netloc:
-            return JSONResponse({'detail': 'Use the configured PokeSim address'}, status_code=403)
-        origin = request.headers.get('origin')
-        if origin and origin != f'{expected.scheme}://{expected.netloc}':
-            return JSONResponse({'detail': 'Requests must come from this PokeSim application'}, status_code=403)
-        if request.url.path.startswith('/view/') and request.method not in {'GET', 'HEAD'}:
-            return JSONResponse({'detail': 'This is a view-only link'}, status_code=403)
-        changing = request.method not in {'GET', 'HEAD', 'OPTIONS'}
-        if request.headers.get('sec-fetch-site') == 'cross-site' and (changing or request.url.path == '/api/v1/session'):
-            return JSONResponse({'detail': 'Requests must come from this PokeSim application'}, status_code=403)
-        if not changing and (request.url.path.startswith('/static/') or request.url.path in ANONYMOUS_PATHS):
-            # Stylesheets, scripts and health checks are the same for everyone, so they skip the
-            # session, share and grant lookups.
-            request.state.actor = Actor()
-        else:
-            actor = await run_in_threadpool(manager.actor, request)
-            request.state.actor = actor
-            if changing:
-                session = await run_in_threadpool(manager.browser_session, request, actor)
-                csrf = request.headers.get('x-pokesim-csrf', '')
-                if session is None or not csrf.isascii() or not hmac.compare_digest(csrf, session['csrf_token']):
-                    return JSONResponse({'detail': 'Reload this page before making changes'}, status_code=403)
-            if manager.auth_mode == 'accounts':
-                refused = await run_in_threadpool(check_route, request, actor)
-                if refused is not None:
-                    protect_response(refused)
-                    refused.headers['Cache-Control'] = 'no-store'
-                    return refused
-                if changing:
-                    request.state.recheck = recheck
-        response = await call_next(request)
-        protect_response(response)
-        response.headers['Cache-Control'] = cache_policy(
-            request.url.path, request.url.query, response.headers.get('content-type', ''))
-        return response
+    access = Access(app, manager)
+    owner_of, save = access.owner_of, access.save
 
     # Compress text on the way out. Frames and portraits are already compressed, and
     # the live stream must reach the browser frame by frame.
@@ -1776,409 +1543,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     def quit_app():
         return JSONResponse({'ok': True}, background=BackgroundTask(shutdown))
 
-    # A view link: the same game pages, watched without controls. Expose only /view/ to share.
-    @app.api_route('/view/{aid}/{path:path}', methods=['GET', 'HEAD'])
-    async def view(aid: str, path: str, request: Request):
-        if not viewer_allows(request.method, path):
-            raise HTTPException(403, 'This is a view-only link')
-        return await game(aid, path, request, viewer=True)
-
-    @app.api_route('/games/{aid}/{path:path}', methods=['GET', 'POST', 'HEAD'])
-    async def games(aid: str, path: str, request: Request):
-        return await game(aid, path, request)
-
-    def game_access(aid, path, request, viewer, body):
-        """Whether this person may make this game request, and the adventure role the worker sees.
-
-        A watcher gets the view-only game. A player or manager gets the game with only the
-        controls their role allows. A share link counts only under /view/, which is also the
-        only path its cookie is sent to. Control presses also need the control lease. The rights
-        are read again here, after the body arrived, so a change while it streamed counts.
-        """
-        actor = manager.actor(request)
-        if not viewer:
-            actor = policy.Actor(actor.user, actor.grants)
-        if actor.user is None and actor.share is None:
-            if path in GAME_PAGES and request.method == 'GET':
-                target = '/setup' if manager.needs_setup else '/login?' + urlencode({'next': request.url.path})
-                return RedirectResponse(target, status_code=303)
-            raise HTTPException(401, 'Log in to PokeSim first')
-        try:
-            adventure = manager.registry.adventure(aid)
-        except (KeyError, ValueError):
-            raise HTTPException(404, 'Adventure not found') from None
-        if not can(actor, 'adventure.watch', adventure):
-            raise HTTPException(404, 'Adventure not found')
-        control = None
-        if request.method == 'POST' and path == 'api/control':
-            try:
-                control = json.loads(body or b'{}').get('action')
-            except (ValueError, AttributeError):
-                raise HTTPException(400, 'Invalid JSON') from None
-        action = policy.game_action(request.method, path, control)
-        if action is None:
-            raise HTTPException(404)
-        if not can(actor, action, adventure):
-            raise HTTPException(403, 'Your role on this adventure does not allow this')
-        if control in policy.LEASE_ACTIONS and not manager.leases.holds(aid, actor):
-            # Only the holder takes a place in the press line. Its press is checked again at the front.
-            raise HTTPException(409, 'Ask for control first. Someone else may hold it.')
-        if control in policy.LEASE_ACTIONS or control in {'resume', 'pause'}:
-            # The lease it goes with is read at the front of the press line (see lease_access).
-            request.state.lease_control = (actor, adventure, control)
-        return 'viewer' if viewer else policy.adventure_role(actor, adventure)
-
-    def lease_access(aid, request):
-        """The lease a control request goes with, read at the front of the press line, so a change
-        while it waited counts."""
-        _, _, control = request.state.lease_control
-        # The wait for the front can take seconds, so the rights are read again here too.
-        actor = manager.actor(request)
-        actor = policy.Actor(actor.user, actor.grants)
-        try:
-            adventure = manager.registry.adventure(aid)
-        except (KeyError, ValueError):
-            raise HTTPException(404, 'Adventure not found') from None
-        if not can(actor, policy.CONTROL_ACTIONS[control], adventure):
-            raise HTTPException(403, 'Your role on this adventure does not allow this')
-        request.state.lease_control = (actor, adventure, control)
-        if control in policy.LEASE_ACTIONS:
-            generation = manager.leases.stamp(aid, actor)
-            if generation is None:
-                raise HTTPException(409, 'Ask for control first. Someone else may hold it.')
-            # The press goes on only while its generation is still the newest (see game).
-            request.state.lease_generation = generation
-        if control == 'press':
-            manager.leases.touch(aid, actor)
-        if control == 'resume' and not (manager.leases.holds(aid, actor) or can(actor, 'adventure.manage', adventure)):
-            raise HTTPException(403, 'Only the person in control or a manager can resume the autopilot')
-        if control in {'resume', 'pause'}:
-            # The autopilot takes over again, or the manager stopped it, so nobody holds control.
-            # Only the lease held now ends (see forward).
-            request.state.ends_lease = (control, manager.leases.current(aid))
-
-    def lease_route(aid, request, body):
-        """The control lease of one adventure: GET reads it, POST acts on it."""
-        from .lease import END_CHOICES, LeaseRefused
-        # Read again now that the body arrived, like game_access.
-        actor = manager.actor(request)
-        if request.url.path.startswith('/games/'):
-            actor = policy.Actor(actor.user, actor.grants)
-        adventure = manager.registry.adventure(aid)
-        if request.method != 'POST':
-            return manager.leases.status(aid, actor, adventure)
-        try:
-            data = json.loads(body or b'{}')
-        except ValueError:
-            raise HTTPException(400, 'Invalid JSON') from None
-        if not isinstance(data, dict) or set(data) - {'action', 'user_id', 'end'}:
-            raise HTTPException(400, 'Unsupported lease request')
-        if data.get('action') == 'setting':
-            if not can(actor, 'adventure.own', adventure):
-                raise HTTPException(403, 'Only the owner chooses what happens when control ends')
-            if data.get('end') not in END_CHOICES:
-                raise HTTPException(400, 'Choose resume or pause')
-            manager.registry.set_setting('lease_end:' + aid, data['end'])
-            return manager.leases.status(aid, actor, adventure)
-        try:
-            return manager.leases.act(aid, actor, adventure, data.get('action'), data.get('user_id'))
-        except PermissionError as error:
-            raise HTTPException(403, str(error)) from None
-        except LeaseRefused as error:
-            raise HTTPException(409, str(error)) from None
-
-    def still_allowed(request, aid):
-        """Re-run the watch check for an open stream: a revoked grant, link or session closes it."""
-        if manager.auth_mode != 'accounts':
-            return True
-        actor = manager.actor(request)
-        if not request.url.path.startswith('/view/'):
-            actor = policy.Actor(actor.user, actor.grants)
-        try:
-            return can(actor, 'adventure.watch', manager.registry.adventure(aid))
-        except KeyError:
-            return False
-
-    async def game(aid, path, request, viewer=False):
-        if not public_game_path(request.method, path):
-            raise HTTPException(404)
-        body = bytearray()
-        async for chunk in request.stream():
-            body.extend(chunk)
-            if len(body) > 65536:
-                raise HTTPException(413, 'Game request is too large')
-        body = bytes(body)
-        role = 'viewer' if viewer else 'owner'
-        if manager.auth_mode == 'accounts':
-            # Checked before the press line, so only someone allowed to press takes a place in it.
-            access = await run_in_threadpool(game_access, aid, path, request, viewer, body)
-            if isinstance(access, Response):
-                return access
-            role = access
-            viewer = role == 'viewer'
-        action = line_action(body) if request.method == 'POST' and path == 'api/control' else None
-        if action:
-            # Presses, Take Control, Resume and Pause go to the worker one at a time and in the
-            # order they arrived, so a Resume never overtakes a press. The line is an asyncio
-            # lock, so a queued press holds no thread while it waits.
-            lease_control = getattr(request.state, 'lease_control', None)
-            async with press_line(aid, request, action, lease_control[0].id if lease_control else None):
-                if getattr(request.state, 'lease_control', None) is not None:
-                    await run_in_threadpool(lease_access, aid, request)
-                return await forward(aid, path, request, viewer, body, role)
-        return await forward(aid, path, request, viewer, body, role)
-
-    # Each adventure's line: its lock, how many requests are in it, how many of those are presses,
-    # and who has a Take Control in it.
-    press_lines = app.state.press_lines = {}
-
-    @asynccontextmanager
-    async def press_line(aid, request, action, user_id=None):
-        line = press_lines.setdefault(aid, [asyncio.Lock(), 0, 0, set()])
-        # Only presses are capped, and only presses count toward it. Each person has one Take
-        # Control in line at a time. Resume and Pause always join, still in order.
-        pressing = action == 'press'
-        taking = action == 'take_control' and user_id is not None
-        if pressing and line[2] >= PRESS_LINE_MAX:
-            raise HTTPException(429, 'The adventure is behind on presses. Wait a moment and press again.')
-        if taking and user_id in line[3]:
-            raise HTTPException(429, 'Take Control is already on its way. Wait a moment.')
-        line[1] += 1
-        line[2] += pressing
-        if taking:
-            line[3].add(user_id)
-        # The wait is timed on the lease clock, which is the monotonic clock outside tests.
-        clock = manager.leases.clock
-        joined = clock()
-        try:
-            async with line[0]:
-                # A request that waited behind a stalled worker, or whose page went away, would only
-                # change the game late, so it is dropped instead.
-                if await request.is_disconnected():
-                    raise HTTPException(409, 'The page that sent this press closed')
-                if clock() - joined > (PRESS_WAIT_SECONDS if pressing else CONTROL_WAIT_SECONDS):
-                    raise HTTPException(409, 'That press waited too long and was dropped. Press again.' if pressing else
-                                        'The game took too long to get to this. Look again and retry.')
-                yield
-        finally:
-            line[1] -= 1
-            line[2] -= pressing
-            if taking:
-                line[3].discard(user_id)
-            if not line[1]:
-                press_lines.pop(aid, None)
-
-    def line_action(body):
-        try:
-            action = json.loads(body or b'{}').get('action')
-        except (ValueError, AttributeError):
-            return None
-        return action if action in LINE_ACTIONS else None
-
-    async def forward(aid, path, request, viewer, body, role):
-        if path == 'api/lease':
-            return await run_in_threadpool(lease_route, aid, request, body)
-        # Everything below that reads the registry, the coordinator or the disk runs in a worker
-        # thread. This handler shares one event loop with every page of every adventure, so a
-        # blocking call here (a registry lock held across a commit, a slow trade history) would
-        # stall the whole library, not just this request. Starlette's request pool, not the
-        # default executor: background trades hold default-executor threads for minutes.
-        adventure = await run_in_threadpool(manager.registry.adventure, aid)
-        if path == 'trading' and request.method in {'GET', 'HEAD'}:
-            from ..web.pages import render_game_page
-            return HTMLResponse(render_game_page('adventure-trading.html', base_path=f"/{'view' if viewer else 'games'}/{aid}",
-                adventure_id=aid, adventure_name=adventure['name'], viewer=role in {'viewer', 'player'},
-                sprite_version=await run_in_threadpool(manager.assets.sprite_version, aid),
-                accounts=manager.auth_mode == 'accounts'))
-        if path == 'api/interactions' and request.method in {'GET', 'HEAD'}:
-            return JSONResponse(await run_in_threadpool(manager.coordinator.adventure_status, aid,
-                                                        role not in {'manager', 'owner'}))
-        # Item artwork is a library setting, served here too so a view link never needs /api/v1/.
-        if path == 'item-artwork':
-            status = await run_in_threadpool(manager.assets.item_artwork.status)
-            return JSONResponse({'active': status['active'], 'revision': status['revision']})
-        item = re.fullmatch(r'item-artwork/([0-9]{1,3})\.png', path)
-        if item:
-            image = await run_in_threadpool(manager.assets.item_artwork.path, int(item[1]),
-                                            version=adventure['version'])
-            if image is None:
-                raise HTTPException(404)
-            return FileResponse(image, media_type='image/png')
-        if path.startswith('static/') and request.method in {'GET', 'HEAD'}:
-            asset = path.removeprefix('static/')
-            if asset in {'routes.js', 'tokens.css', 'panel.css', 'panel.js', 'panel-trading.css',
-                         'adventure-trading.js', 'trade-progress.js', 'trade-ui.js', 'trade-tabs.js',
-                         'fonts/pokesim-panel.woff2', 'mon-grid.js',
-                         'mon-grid.css', 'types.js', 'types.css'}:
-                return FileResponse(pages.STATIC / asset)
-        sprite = re.fullmatch(r'sprites/(shiny/)?([0-9]{1,3})\.png', path)
-        if sprite and request.method in {'GET', 'HEAD'}:
-            dex = int(sprite[2])
-            if not 1 <= dex <= 251:
-                raise HTTPException(404)
-            image = await run_in_threadpool(manager.assets.sprite_path, aid, dex, bool(sprite[1]))
-            if image is None and sprite[1]:
-                # No shiny artwork (Generation I, or a cartridge that could not be read): the
-                # normal portrait stands in.
-                image = await run_in_threadpool(manager.assets.sprite_path, aid, dex)
-                path = f'sprites/{dex}.png'
-            if image is not None:
-                return FileResponse(image, media_type='image/png')
-        stopped_view = None
-        download = request.method == 'POST' and path == 'api/export-save'
-        if (adventure['state'] in {'stopped', 'failed'} and not adventure['archived']
-                and (request.method in {'GET', 'HEAD'} or download)):
-            # A stopped adventure is shown, and its save downloaded, read only from its newest save.
-            try:
-                stopped_view = await run_in_threadpool(manager.supervisor.viewer, aid)
-            except AdventureRunning:
-                # The registry still says stopped while a start brings the worker up. The page
-                # asks again once the adventure reports running.
-                log.info('Adventure %s is starting, so it has no stopped view', aid)
-                retry = {'Retry-After': '2'}
-                if path in GAME_PAGES:
-                    return HTMLResponse('<!doctype html><title>PokeSim</title><p>This adventure is starting. Reload in a moment.</p>',
-                                        status_code=503, headers=retry)
-                raise HTTPException(503, 'This adventure is starting', headers=retry)
-            except (RuntimeError, OSError, KeyError):
-                log.info('Adventure %s has no stopped view', aid, exc_info=True)
-        if stopped_view is None and adventure['state'] not in {'running', 'recovering'}:
-            if path in GAME_PAGES and viewer:
-                return HTMLResponse('<!doctype html><title>PokeSim</title><p>This adventure is not running right now.</p>', status_code=409)
-            if path in GAME_PAGES:
-                from ..web.library import render_library
-                return HTMLResponse(render_library('stopped', adventure))
-            if download and adventure['state'] in {'stopped', 'failed'}:
-                raise HTTPException(409, 'This adventure has no save to download yet')
-            raise HTTPException(409, 'This adventure is stopped or starting')
-        if path in {'frame.jpg', 'stream'}:
-            active = next((row for row in await run_in_threadpool(manager.registry.transactions, True)
-                           if aid in row['plan']['participants'] and row['decision'] is None), None)
-            if active:
-                side = 'left' if active['plan']['participants'][0] == aid else 'right'
-                preview_path = (manager.root / 'interactions' / active['id'] / 'attempts'
-                                / active['plan']['attempt_id'] / 'outputs' / (side + '.jpg'))
-                if path == 'frame.jpg':
-                    raw = await run_in_threadpool(read_preview, preview_path)
-                    if raw is not None:
-                        return Response(raw, media_type='image/jpeg')
-                elif await run_in_threadpool(preview_path.is_file):
-                    async def provisional_frames():
-                        checked = time.monotonic()
-                        try:
-                            while not manager.closing and not stopping():
-                                if time.monotonic() - checked >= STREAM_RECHECK_SECONDS:
-                                    if not await run_in_threadpool(still_allowed, request, aid):
-                                        break
-                                    checked = time.monotonic()
-                                current = await run_in_threadpool(manager.registry.transaction, active['id'])
-                                if current['decision'] is not None:
-                                    break
-                                raw = await run_in_threadpool(preview_path.read_bytes)
-                                yield b'--frame\r\nContent-Type: image/jpeg\r\n\r\n' + raw + b'\r\n'
-                                await asyncio.sleep(0.1)
-                        except (OSError, asyncio.CancelledError):
-                            return
-                    return StreamingResponse(provisional_frames(), media_type='multipart/x-mixed-replace',
-                                             headers={'Content-Type': 'multipart/x-mixed-replace' + chr(59) + ' boundary=frame'})
-        child = stopped_view or manager.supervisor.child(aid)
-        if request.method == 'POST' and await run_in_threadpool(manager.coordinator.reserved, aid):
-            raise HTTPException(409, 'A trade holds this adventure')
-        if app.state.children is None:
-            app.state.children = httpx.AsyncClient(
-                trust_env=False, timeout=httpx.Timeout(20, read=30),
-                limits=httpx.Limits(max_connections=None, max_keepalive_connections=32))
-        client = app.state.children
-        target = httpx.URL(child.url).copy_with(path='/' + path, query=request.scope['query_string'])
-        headers = {'Authorization': 'Bearer ' + child.token, **({VIEWER_HEADER: '1'} if viewer else {}),
-                   **({ROLE_HEADER: role} if role in {'player', 'manager'} else {})}
-        if request.headers.get('content-type'):
-            headers['Content-Type'] = request.headers['content-type']
-        if path == 'api/pokedex' and request.headers.get('if-none-match'):
-            # The species reference only changes with the cartridge, so browsers revalidate it.
-            headers['If-None-Match'] = request.headers['if-none-match']
-        ends_lease = getattr(request.state, 'ends_lease', None)
-        generation = getattr(request.state, 'lease_generation', None)
-        if generation is not None:
-            headers[LEASE_HEADER] = str(generation)
-
-        async def send():
-            # No await between this check and the send. A handover starts its generation on another
-            # thread, so a press that passes here during one was sent by the holder, and the worker
-            # drops it if the take_control got there first.
-            if generation is not None and manager.leases.generation(aid) != generation:
-                return None
-            return await client.send(client.build_request(
-                request.method, target, content=body, headers=headers), stream=True)
-
-        def choose(action, current):
-            # Resume or Pause ends the lease read for it and becomes what the worker should do. The
-            # library sends it, and the sweep sends it again until the worker answers. Should the
-            # worker refuse it, the lease comes back as it was.
-            desired = manager.leases.choose(aid, action, current)
-            if desired is None:
-                return None
-            outcome = manager.leases.answer(aid, desired)
-            if outcome == 'applied':
-                return JSONResponse({'ok': True})
-            if outcome == 'superseded':
-                return None
-            if outcome == 'refused':
-                raise HTTPException(desired.status or 409, desired.detail or 'The adventure refused that')
-            waiting = ('is busy. It will {} once it can' if outcome == 'deferred'
-                       else 'did not answer. It will {} when the game answers').format(action)
-            return JSONResponse({'ok': True, 'applied': False, 'detail': f'The adventure {waiting}.',
-                                 'generation': desired.generation}, status_code=202)
-        if ends_lease:
-            response = await run_in_threadpool(choose, *ends_lease)
-            if response is None:
-                raise HTTPException(409, 'Control changed hands. Look again and retry.')
-            return response
-        try:
-            response = await send()
-        except httpx.HTTPError as error:
-            raise HTTPException(503, 'The adventure is reconnecting') from error
-        if response is None:
-            raise HTTPException(409, 'Control changed hands. Look again and retry.')
-        if (path in GAME_PAGES and request.method == 'GET' and response.status_code == 200
-                and response.headers.get('content-type', '').startswith('text/html')):
-            # The adventure renders its pages without knowing which portraits the library
-            # serves for it, so the library stamps them here. Pages are a few kilobytes.
-            try:
-                page = await response.aread()
-            finally:
-                await response.aclose()
-            stamp = await run_in_threadpool(manager.assets.sprite_version, aid)
-            meta = SPRITE_META % stamp
-            if manager.leases.enforced:
-                # The page asks the library who holds control only when there is a lease to ask about.
-                meta += LEASE_META
-            page = page.replace((SPRITE_META % SPRITE_VERSION).encode(), meta.encode(), 1)
-            return Response(page, status_code=200, media_type=response.headers['content-type'])
-        async def stream():
-            # Decode here rather than forwarding raw bytes: `content-encoding` is not one of
-            # the headers that survive below, so a compressed child response would otherwise
-            # reach the browser as undeclared gzip.
-            checked = time.monotonic()
-            try:
-                async for chunk in response.aiter_bytes():
-                    # The server waits for open requests before any game saves, and a screen never
-                    # ends by itself. A finite reply, such as a save export, still finishes whole.
-                    if path == 'stream' and stopping():
-                        return
-                    if path == 'stream' and time.monotonic() - checked >= STREAM_RECHECK_SECONDS:
-                        if not await run_in_threadpool(still_allowed, request, aid):
-                            return
-                        checked = time.monotonic()
-                    yield chunk
-            finally:
-                await response.aclose()
-        safe_headers = {key: value for key, value in response.headers.items()
-                        if key.lower() in {'content-type', 'cache-control', 'location', 'content-disposition', 'etag',
-                                           'x-audio-state', 'x-audio-sequence', 'x-audio-rate', 'x-audio-speed',
-                                           'x-audio-mode', 'x-audio-dropped'}}
-        return StreamingResponse(stream(), status_code=response.status_code, headers=safe_headers)
-
+    games.install(app, manager, stopping)
     return app
 
 

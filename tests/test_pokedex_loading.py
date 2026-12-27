@@ -9,7 +9,8 @@ import httpx
 import pytest
 
 from pokesim import config
-from pokesim.app.manager import Manager, cache_policy, create_app as manager_app
+from pokesim.app.access import cache_policy
+from pokesim.app.manager import Manager, create_app as manager_app
 from pokesim.app.registry import identifier
 from pokesim.gen2 import web as gen2_web
 from pokesim.store import Store
@@ -63,7 +64,7 @@ def test_managed_pokedex_reference_is_revalidated_not_stored(tmp_path, monkeypat
         return httpx.Response(200, headers={'ETag': '"abc"', 'Content-Type': 'application/json'}, content=b'{"entries":[]}')
 
     original = httpx.AsyncClient
-    monkeypatch.setattr('pokesim.app.manager.httpx.AsyncClient',
+    monkeypatch.setattr('pokesim.app.games.httpx.AsyncClient',
                         lambda **kwargs: original(transport=httpx.MockTransport(child), **kwargs))
     monkeypatch.setattr(manager.supervisor, 'child', lambda aid: SimpleNamespace(url='http://127.0.0.1:1', token='t'))
     with TestClient(manager_app(manager)) as client:
@@ -93,7 +94,7 @@ def test_managed_pages_carry_the_portrait_stamp(tmp_path, monkeypatch):
         return httpx.Response(200, headers={'Content-Type': 'text/html; charset=utf-8'}, content=page.encode())
 
     original = httpx.AsyncClient
-    monkeypatch.setattr('pokesim.app.manager.httpx.AsyncClient',
+    monkeypatch.setattr('pokesim.app.games.httpx.AsyncClient',
                         lambda **kwargs: original(transport=httpx.MockTransport(child), **kwargs))
     monkeypatch.setattr(manager.supervisor, 'child', lambda aid: SimpleNamespace(url='http://127.0.0.1:1', token='t'))
     stamp = manager.assets.sprite_version(adventure['id'])
