@@ -145,4 +145,5 @@ def test_a_worker_that_segfaults_ends_the_run_with_its_text_and_its_last_tests(t
     assert re.search(r'\b1 failed, 3 passed in ', output), output[-3000:]
     assert re.search(r'run limits: gw0 went down\. The last 3 tests it finished, oldest first:\s+'
                      r'::test_before_0\s+::test_before_1\s+::test_before_2\s', output), output[-3000:]
+    assert 'run limits: 3 of 7 tests did not run, since gw0 went down' in output, output[-3000:]
     assert seconds < 100

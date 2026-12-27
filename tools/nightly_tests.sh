@@ -18,6 +18,7 @@
 #   nightly <date> <sha7>: <N> passed, none failed
 #   nightly <date> <sha7>: NEW FAILURES <test ids>
 #   nightly <date> <sha7>: ended by the <stall or time> limit (<why>), <one of the three above for the tests that ran>
+#   nightly <date> <sha7>: <N> of <M> tests did not run, since <worker> went down, <one of the first three>
 #   nightly <date> <sha7>: no network, tests not run (<the step that needed it>)
 #   nightly <date> <sha7>: too little memory, tests not run (<why>), see tools/test_workers.sh
 # A known failure is a scenario replay in the baseline tools/preflight.py reads, named in
@@ -302,6 +303,7 @@ EOF
       | sed -E 's/^(FAILED|ERROR) //; s/ - .*$//; s/@[^][ @]*$//' | sort -u)
     # tools/run_limits.py says why it ended a run, which pytest reports as an interrupt.
     ended=$(sed -nE 's/^run limits: (.*), so the run ends here\..*/\1/p' "$out" | head -1)
+    missing=$(sed -nE 's/^run limits: ([0-9]+ of [0-9]+ tests did not run, .*)/\1/p' "$out" | tail -1)
     rm -f "$out"
     case $rc in
       0 | 1) ended='' ;;
@@ -314,6 +316,7 @@ EOF
       'no test'*) ended="ended by the stall limit ($ended)" ;;
       *) ended="ended by the time limit ($ended)" ;;
     esac
+    [ -z "$missing" ] || ended="${ended:+$ended, }$missing"
     [ -n "$summary" ] || broke "$ROOT" "${ended:+$ended, }pytest printed no summary"
     [ "$rc" -eq 0 ] || [ -n "$ended" ] || [ ${#bad[@]} -gt 0 ] || broke "$ROOT" "pytest failed but named no test"
     [ -f "$SCENARIOS/known-failures.txt" ] \
@@ -345,7 +348,7 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     else
       verdict="$passed passed, none failed"
     fi
-    # A run ended early did not play every replay, so it cannot say which known failures passed.
+    # A run ended early or without all its tests did not play every replay, so it cannot say which known failures passed.
     [ -z "$ended" ] || { verdict="$ended, $verdict" && quiet=(); }
     [ -z "$red" ] || verdict="$verdict | RED MAIN $red"
     {

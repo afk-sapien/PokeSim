@@ -1048,8 +1048,9 @@ class Gate:
             looked, self.looked = self.looked, True
             return 'stop' if looked else 'wait', (
                 f'no nightly or manual run of {workflow} for {self.sha[:12]}. Start one with\n'
-                f'  gh workflow run {workflow} --repo {self.repo} --ref main\n'
-                '  while the commit is the head of main, or with --ref v<version> once its tag is pushed'), None
+                f'  git push origin {self.sha}:refs/heads/full-run-{self.sha[:12]}\n'
+                f'  gh workflow run {workflow} --repo {self.repo} --ref full-run-{self.sha[:12]}\n'
+                '  and delete that branch once the run is done'), None
         judged = []
         for run in runs:
             label = f"run {run['id']} attempt {run['run_attempt']}"
@@ -1059,7 +1060,9 @@ class Gate:
             state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token),
                                           lists=(own.full, own.push[1], {}))
             if state == 'ok':
-                return 'ok', f'{label}: {reason}', run['html_url']
+                newer = ''.join(f'\n  a newer run failed: {why} {later["html_url"]}'
+                                for later, bad, why, _ in judged if bad == 'fail')
+                return 'ok', f'{label}: {reason}{newer}', run['html_url']
             judged.append((run, state, f'{label}: {reason}', failed))
         return self.settle(*judged[0])
 

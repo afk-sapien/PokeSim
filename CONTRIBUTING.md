@@ -28,12 +28,18 @@ and native worker checks.
 
 ```sh
 uvx ruff==0.16.9 check pokesim tests tools conftest.py packages/pokecore
+python3 tools/code_checks.py
+PYTHONPATH=. uvx import-linter==2.18 lint --no-cache
 uv run --locked pytest tests/test_FILE_YOU_TOUCHED.py -q
 uv run --locked python tools/check_web.py
 uv run --locked python tools/check_docs.py
 uv build
 uv run --locked python tools/check_install.py package
 ```
+
+`code_checks.py` compares the code with `origin/main` and needs `npm ci` once. It fails on new copied
+code, on a function that got too complicated and on long comments. Code that was there before may move
+and shrink. After it shrinks, run the script with `--write` and commit `tools/code-limits.json`.
 
 Stylesheet changes also need `npm ci` once, then `npm run lint:css`. Stylelint enforces the
 shared breakpoints in `tools/stylelint/breakpoints.mjs`, and the pytest suite runs it when it
