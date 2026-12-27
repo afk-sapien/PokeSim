@@ -154,7 +154,7 @@ NEW_RED = {'name': 'Red', 'rom_id': 'red-rom'}
 def test_a_refused_value_is_a_quiet_409_with_the_check_message(library, caplog, method, route, body, check, args):
     client, headers, ids = library
     expected = refusal(check, *args)
-    with caplog.at_level(logging.WARNING, logger='pokesim.app.manager'):
+    with caplog.at_level(logging.WARNING, logger='pokesim.app.error_answers'):
         response = getattr(client, method)(route.format(**ids), headers=headers, **body)
     assert response.status_code == 409 and response.json() == {'detail': expected}
-    assert not [record for record in caplog.records if record.name == 'pokesim.app.manager']
+    assert not [record for record in caplog.records if record.name == 'pokesim.app.error_answers']

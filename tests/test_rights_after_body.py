@@ -4,7 +4,8 @@ import threading
 
 import pytest
 
-from pokesim.app import manager as manager_module, ownership
+from pokesim import request_body
+from pokesim.app import ownership
 from pokesim.app.deletion import delete_adventure
 from pokesim.app.ownership import NoLongerOwner
 
@@ -199,7 +200,7 @@ def test_a_body_that_never_finishes_is_refused(library, people, monkeypatch):  #
         await asyncio.sleep(1)
         yield b'{}'
     alice = library.login('alice')
-    monkeypatch.setattr(manager_module, 'BODY_SECONDS', 0.05)
+    monkeypatch.setattr(request_body, 'BODY_SECONDS', 0.05)
     monkeypatch.setattr(Request, 'stream', stalled)
     slow = alice.patch(f'/api/v1/adventures/{people.red}', json={'name': 'Late'})
     assert slow.status_code == 408, slow.text

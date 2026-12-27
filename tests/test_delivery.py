@@ -7,7 +7,8 @@ import socket
 from fastapi.testclient import TestClient
 import pytest
 
-from pokesim.app.manager import Manager, cache_policy, create_app as manager_app
+from pokesim.app.access import cache_policy
+from pokesim.app.manager import Manager, create_app as manager_app
 from pokesim.build_info import build_info
 from pokesim.web import pages
 from test_web_routes import app as adventure_app

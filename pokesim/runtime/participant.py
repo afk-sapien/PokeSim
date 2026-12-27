@@ -836,7 +836,7 @@ def install(app, runtime, participant_type=Participant):
     async def command(operation: str, request: Request):
         if operation not in {'prepare', 'stage', 'apply', 'release', 'abort', 'collection_demand', 'would_keep'}:
             raise HTTPException(404)
-        from ..app.manager import json_body
+        from ..request_body import json_body
         data = await json_body(request, limit=262144)
         import asyncio
 

@@ -11,8 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pokesim import config
+from pokesim.app import games as games_module
 from pokesim.app import lease as lease_module
-from pokesim.app import manager as manager_module
 from pokesim.app import policy
 from pokesim.app.supervisor import WorkerError
 from pokesim.store import Store
@@ -638,7 +638,7 @@ def test_a_full_press_line_turns_the_next_press_away(game):
 def test_a_press_that_waited_too_long_is_dropped(game):
     lease(game.bob, game.red, 'request')
     codes, arrived = line_against_a_stalled_worker(game, presses(game.bob, 'down', 'a'),
-                                                   between=later(game, manager_module.PRESS_WAIT_SECONDS + 1))
+                                                   between=later(game, games_module.PRESS_WAIT_SECONDS + 1))
     assert codes == [200, 409] and arrived == ['down']
 
 
@@ -784,7 +784,7 @@ def test_a_control_action_that_waited_too_long_is_dropped(game):
     lease(game.bob, game.red, 'request')
     codes, arrived = line_against_a_stalled_worker(
         game, [*presses(game.bob, 'down'), (game.alice, {'action': 'resume'})],
-        between=later(game, manager_module.CONTROL_WAIT_SECONDS + 1))
+        between=later(game, games_module.CONTROL_WAIT_SECONDS + 1))
     assert codes == [200, 409] and arrived == ['down']
     assert game.library.manager.leases.holder(game.red) == game.ids.bob
 
@@ -1141,7 +1141,7 @@ def test_the_worker_hears_the_role(game):
 
 def test_an_open_stream_closes_when_watching_is_revoked(game, monkeypatch):
     import httpx
-    monkeypatch.setattr('pokesim.app.manager.STREAM_RECHECK_SECONDS', 0)
+    monkeypatch.setattr('pokesim.app.games.STREAM_RECHECK_SECONDS', 0)
     auth = game.library.manager.auth
     dave_id = auth.user_by_name('dave')['id']
 
@@ -1153,7 +1153,7 @@ def test_an_open_stream_closes_when_watching_is_revoked(game, monkeypatch):
 
     # The library fixture already replaced httpx.AsyncClient, so start from the real class.
     original = httpx._client.AsyncClient
-    monkeypatch.setattr('pokesim.app.manager.httpx.AsyncClient', lambda **kwargs: original(
+    monkeypatch.setattr('pokesim.app.games.httpx.AsyncClient', lambda **kwargs: original(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=frames())), **kwargs))
     with game.dave.stream('GET', f'/games/{game.red}/stream') as response:
         body = b''.join(response.iter_bytes())
@@ -1165,7 +1165,7 @@ def test_the_game_page_learns_there_is_a_lease(game, monkeypatch):
     from pokesim.web.pages import LEASE_META, SPRITE_META, SPRITE_VERSION
     page = f'<head>{SPRITE_META % SPRITE_VERSION}</head>'
     original = httpx._client.AsyncClient
-    monkeypatch.setattr('pokesim.app.manager.httpx.AsyncClient', lambda **kwargs: original(
+    monkeypatch.setattr('pokesim.app.games.httpx.AsyncClient', lambda **kwargs: original(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, html=page)), **kwargs))
     assert LEASE_META in game.bob.get(f'/games/{game.red}/').text
     monkeypatch.setattr(lease_module.Leases, 'enforced', property(lambda self: False))

@@ -118,7 +118,6 @@ ignored_imports = [
   "pokesim.gen2.trading -> pokesim.app.registry",
   "pokesim.interactions.link_worker -> pokesim.web.pokedex",
   "pokesim.policies.team -> pokesim.web.pokedex",
-  "pokesim.runtime.participant -> pokesim.app.manager",
   "pokesim.runtime.participant -> pokesim.app.registry",
   "pokesim.runtime.participant -> pokesim.web.pokedex",
   "pokesim.runtime.preparation -> pokesim.web.pokedex",

@@ -108,7 +108,7 @@ def game_action(method, path, control=None):
 
     `control` is the api/control body action, which the proxy reads before forwarding.
     """
-    from .manager import GAME_READ_PATHS
+    from .games import GAME_READ_PATHS
     if method in {'GET', 'HEAD'}:
         if path in OWNER_READS:
             return OWNER_READS[path]

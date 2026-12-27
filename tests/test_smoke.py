@@ -48,7 +48,8 @@ def test_a_sound_library_passes_and_keeps_no_trace(served):
 def test_each_failure_is_one_line_and_cleanup_still_runs(served, monkeypatch):
     before = traces(served.manager)
     # A broken check lets one member read every adventure.
-    monkeypatch.setattr('pokesim.app.manager.can', lambda actor, action, adventure=None: True)
+    for module in ('access', 'games', 'trade_routes'):
+        monkeypatch.setattr(f'pokesim.app.{module}.can', lambda actor, action, adventure=None: True)
     report = run(served)
     assert report.failures and all('\n' not in line for line in report.failures)
     assert any("member A read member B's adventure" in line for line in report.failures)

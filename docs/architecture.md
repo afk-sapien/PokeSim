@@ -6,7 +6,7 @@ This page answers what runs, in what order, how often and in which file. Designs
 
 ## Processes
 
-1. The manager serves the Adventure Library (`app/manager.py:2099`, uvicorn at `:2154`) and proxies each adventure's pages through `/games/{aid}/{path}` (`:1690`).
+1. The manager serves the Adventure Library (`create_app` and `main` in `app/manager.py`). Its routes are grouped in `app/*_routes.py`, `app/access.py` checks who may make each request, and `app/games.py` proxies each adventure's pages through `/games/{aid}/{path}`.
 2. Its `Supervisor` (`app/supervisor.py:211`, `start` at `:316`) starts one worker process per running adventure, each held by a `Child` (`:65`). The child's command is `python -m pokesim.runtime.worker`, or `--worker` in a frozen build (`:77-78`). The child starts it with `Popen` (`:87`) and writes a bootstrap JSON to its stdin (`:96`).
 3. The worker (`runtime/worker.py:274`, `serve` at `:80`) builds a `SimulationRuntime` (`:104`), starts it (`:109`), creates the web app (`:115`) and prints its ready line (`:234-236`).
 4. `SimulationRuntime` builds the generation's emulator: the Gen II import is at `runtime/simulation.py:73`, the Gen I import at `:78`, the call at `:91`. Legacy single-game mode builds it at `runtime/legacy.py:37`.

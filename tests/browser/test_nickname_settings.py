@@ -62,6 +62,8 @@ def test_nickname_settings_save_reload_reset_and_validate(page, tmp_path, monkey
         expect(perfect).to_have_value('ACE\nELITE\nPRIME\nGOD\nMAX')
         expect(page.get_by_label('MEAT', exact=True)).to_be_checked()
         page.get_by_role('button', name='Save nickname settings').click()
+        # A reload before the save is answered cancels it.
+        expect(page.locator('#nickname-dialog')).not_to_be_visible()
         page.reload()
         edit.click()
         expect(prefixes).to_have_value('')
