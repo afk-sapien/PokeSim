@@ -93,7 +93,7 @@
         pollFailed = false
         streaming = canStream
       }
-    } catch (error) {
+    } catch (_) {
       if (!request.signal.aborted || (pageActive && !document.hidden)) {
         status.textContent = 'Reconnecting to game screen…'
         status.hidden = false
@@ -135,14 +135,14 @@
         for (const frame of delay() > 0 ? frames : frames.slice(-1)) {
           try {
             if (!await present(new Blob([frame.body], {type: frame.type || 'image/png'}), request.signal)) continue
-          } catch (error) {
+          } catch (_) {
             continue
           }
           shown += 1
           clearTimeout(grace)
         }
       }
-    } catch (error) {
+    } catch (_) {
       // Polling takes over below, or the stream opens again.
     } finally {
       clearTimeout(grace)

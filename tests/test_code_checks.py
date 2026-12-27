@@ -114,6 +114,7 @@ def checkout(tmp_path, monkeypatch):
     write(tmp_path / 'pyproject.toml', '[[tool.importlinter.contracts]]\nignored_imports = ["a -> b"]\n')
     monkeypatch.setattr(code_checks, 'ROOT', tmp_path)
     monkeypatch.setattr(code_checks, 'complicated', lambda root: [])
+    monkeypatch.setattr(code_checks, 'complicated_scripts', lambda root: [])
     monkeypatch.setattr(code_checks, 'copies', lambda root: [])
     monkeypatch.setattr(code_checks, 'scan', lambda scan=code_checks.scan: scan(tmp_path))
     git('init', '-q')
@@ -169,3 +170,12 @@ def test_the_tools_find_a_copied_and_a_complicated_function(tmp_path):
     copied, = code_checks.copies(tmp_path)
     assert copied[0] == 'def tangled(a, b):' and copied[1] > 50 and 'pokesim/a.py:1' in copied[2] and 'tools/b.py:1' in copied[2]
     assert {row[0] for row in code_checks.complicated(tmp_path)} == {'tangled'} and len(code_checks.complicated(tmp_path)) == 2
+    (tmp_path / 'pokesim/web/static').mkdir(parents=True)
+    shutil.copy(root / 'eslint.config.mjs', tmp_path)
+    write(tmp_path / 'pokesim/web/static/a.js', 'function branchy(a) {\n' + '  if (a) a += 1\n' * 15 + '  return a\n}\nbranchy(1)\n')
+    assert code_checks.complicated_scripts(tmp_path) == [('branchy', 16, 'a.js:1')]
+
+
+def test_a_new_kind_of_check_starts_its_own_list():
+    assert code_checks.problems(found(scripts=[('a', 20)]), {}) == []
+    assert len(code_checks.problems(found(scripts=[('a', 20)]), {'scripts': {}})) == 1
