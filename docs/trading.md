@@ -1,8 +1,7 @@
 # Trading
 
-Use this guide for the Trading page, locks, and broker connection
-settings. See [automatic trading](automatic-trading.md) for coordinator setup,
-exchange rules, and recovery.
+Use this guide for the Trading page, locks, and automatic trades between the
+adventures in one PokeSim library.
 
 ## Trading page
 
@@ -30,10 +29,10 @@ notification opens History, and so does a partner's name on a finished trade.
 The library has no trading page. It has Library, Notifications and Settings, and
 the old `/trading` and `/trade` addresses redirect to the library.
 
-A game run on its own, outside the library, serves its own `/trading` page with
-Possible exchanges and History. Opportunities come from the shared broker, which
-library adventures do not use. The shared broker remains an internal read API. Its old root page redirects to the configured game or directs visitors
-to their game navigation.
+A game run on its own, outside the library, cannot trade, and its `/trading`
+address opens its PC. Automatic trading between separate installations was
+removed. Past trades stay in each game's journal and counts. To trade again,
+[import the games into one library](self-hosting.md).
 
 ## Locks
 
@@ -80,6 +79,11 @@ Automatic trading also follows fixed rules that no setting changes:
 
 Trades you pick by hand ignore locks and these rules. Only the limits in
 [Make a trade](#make-a-trade) apply to them.
+
+The library also tells each Gold, Silver or Crystal adventure which of its missing species
+another linked game currently offers, and how many games are linked. With **Extra store items**
+on, an adventure waits for such a trade instead of buying an evolution item for that species,
+and buys a trade evolution item only while a peer is linked.
 
 ## Make a trade
 
@@ -218,29 +222,9 @@ applies to none of them, so set it again on the one you meant. Trades
 in progress and League rotation counts saved with an old key still find their
 Pokémon by the same rule: exactly one match, or the trade stops.
 
-The staged checkpoint calculation reads the same saved settings as the broker.
 Writes are blocked while an exchange holds the game. A completed exchange clears
 the sender's setting in the same database transaction as its journal entry.
 A deliberate new-adventure restart clears all locks.
-
-## Connecting an installation
-
-Set these environment values in each game service:
-
-- `TRADING_URL`: The server-reachable base URL of the existing broker.
-- `TRADING_INSTANCE`: The broker's exact instance key, normally `red` or `blue`.
-
-For example, a game container on the same Docker network as the broker can use
-`TRADING_URL=http://broker:8000`. Set `TRADING_INSTANCE=red` in Red and
-`TRADING_INSTANCE=blue` in Blue. If the instance is omitted, the game version is
-used. These values contain no peer tokens. The browser only calls its own game's
-API. The broker and coordinator still use their existing private configuration,
-public status mount, and authenticated game controls.
-
-Set `BROKER_GAME_URL` on the broker to a browser-reachable game base URL to redirect
-its old webpage to that game's `/trading` page. The broker's `/api/proposals` route
-remains available to the coordinator. Deploy the games, broker, and coordinator
-from the same revision so displayed offers and checkpoint validation agree.
 
 When disconnected, the PC disables the lock key, shows a reconnecting message,
 and preserves saved choices. `VIEWER_ONLY` blocks preference writes on the server.

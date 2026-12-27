@@ -33,6 +33,7 @@ def legacy_main():
                 load(name)
     except (ValueError, OSError, RuntimeError) as error:
         raise SystemExit(f"Cannot start pokesim: {error}") from error
+    config.warn_removed_trading(log)
     from .web.app import create_app
     ntfy = (Ntfy(config.NTFY_URL, config.NTFY_TOKEN, config.NTFY_MIN_PRIORITY, config.NTFY_MUTE)
             if config.NTFY_URL else None)

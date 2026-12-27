@@ -364,7 +364,7 @@ def seed_rung_state(args):
         from pokesim.ram import BOX_CAPACITY, BOX_COUNT, read_snapshot
         from pokesim.strategy_data import SPECIES
         from pokesim.trade.boxes import write_slot
-        from pokesim.trade.event import gift_slot
+        from pokesim.trade.gifts import gift_slot
         from pokesim.yellow import open_emulator
         internal = {entry['dex']: species for species, entry in SPECIES.items() if entry.get('dex')}
         pb = open_emulator(io.BytesIO(rom), default=CoreEmulator, yellow=args.game == 'yellow', window='null',

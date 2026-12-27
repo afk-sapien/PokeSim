@@ -261,7 +261,7 @@ def _draw(seed, generation):
         rng = random.Random(seed)
         trainer = rng.randrange(65536)
         return trainer, rng.randrange(256), rng.randrange(256)
-    # trade/event.py gift_slot takes the DV bytes and then the trainer ID from the seed's digest.
+    # trade/gifts.py gift_slot takes the DV bytes and then the trainer ID from the seed's digest.
     digest = hashlib.sha256(seed.encode()).digest()
     return int.from_bytes(digest[2:4], 'big'), digest[0], digest[1]
 
@@ -287,7 +287,3 @@ def status(store):
     return {'earned': sum(found.values()), 'delivered': found[claims.DELIVERED],
             'declined': found[claims.DECLINED], 'pending': found[claims.OPEN],
             'wins': championship_count(value), 'unlocks': sorted(value.get('unlocks', ()))}
-
-
-def mew_enabled(policy):
-    return bool(policy.get('league_rewards', False) or policy.get('mew_event', False))

@@ -160,7 +160,7 @@ while protecting active teams and current projects. Use Championship rewards for
 Current trading update: rc16 provides trusted automatic spare exchanges through scoped
 controls. The user explicitly authorized ongoing automatic trading and the live policy
 is enabled. Individual trades need no further approval. See
-[automatic trading](../automatic-trading.md). Peer-request catching objectives remain
+[automatic trading](https://github.com/afk-sapien/PokeSim/blob/v0.7.18/docs/automatic-trading.md). Peer-request catching objectives remain
 future work.
 
 # Roadmap: adventures that last for months

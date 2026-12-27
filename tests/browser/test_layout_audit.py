@@ -29,7 +29,6 @@ from pokesim.events import Event
 from pokesim.ram import PartyMon, StoredMon
 from pokesim.statistics import StatisticsTracker
 from pokesim.store import Store
-from pokesim.web import trading
 from pokesim.web.app import create_app
 import test_accessibility as accessibility
 from test_flows import expect
@@ -126,11 +125,8 @@ def ledger(store):
 def adventure(tmp_path, monkeypatch):
     """One live adventure with a full party, full boxes, a long journal and big numbers."""
     monkeypatch.setattr(config, 'VIEWER_ONLY', False)
-    monkeypatch.setattr(config, 'TRADING_INSTANCE', 'red')
-    monkeypatch.setattr(config, 'TRADING_URL', '')
     store = Store(tmp_path / 'game')
     emu = SyntheticEmulator(store)
-    emu.connected = True
     emu.snapshot = rich_snapshot(emu.snapshot)
     plain = emu.status
 
@@ -144,7 +140,6 @@ def adventure(tmp_path, monkeypatch):
                                            'reason': 'Twelve Pokédex entries are still missing'}}
         return state
     emu.status = status
-    monkeypatch.setattr(trading, 'board', emu.board)
     sprites(store)
     eid = journal(store, emu.snapshot)
     ledger(store)

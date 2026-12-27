@@ -121,7 +121,7 @@ class Gen1(Side):
 
     @property
     def mew(self):
-        from ..trade.event import MEW
+        from ..trade.gifts import MEW
         return MEW
 
     def ready(self, emu):
@@ -141,7 +141,7 @@ class Gen1(Side):
         return champion(snapshot)
 
     def mew_received(self, emu):
-        from ..trade.event import EVENT_KEY
+        from ..trade.gifts import EVENT_KEY
         return emu.store.read(EVENT_KEY)
 
     def space(self, before):
@@ -161,8 +161,8 @@ class Gen1(Side):
         from ..ram import read_snapshot
         from ..strategy_data import SPECIES
         from ..trade import boxes
-        from ..trade.event import gift_slot
         from ..trade.execute import register_arrival
+        from ..trade.gifts import gift_slot
         old_slots = {(box, position): boxes.read_slot(emu.pb.memory, box, position)
                      for box, count in enumerate(before.box_counts, 1) for position in range(1, count + 1)}
         gift = gift_slot(seed, species, random_name=kind == 'league_reward')
@@ -209,7 +209,7 @@ class Gen1(Side):
     def committed(self, db, emu, kind, species, staged, identifier, entry):
         from ..catches import record_gift
         from ..progress_events import frame
-        from ..trade.event import EVENT_KEY
+        from ..trade.gifts import EVENT_KEY
         if kind != 'league_reward':
             kv.put(db, EVENT_KEY, identifier)
         record_gift(db, entry, species, staged.written, frame=frame(emu.store))

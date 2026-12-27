@@ -46,7 +46,7 @@ def compose_check(args):
         env = {**os.environ, 'POKESIM_IMAGE': args.image, 'ROM_FILE': str(rom),
                'DATA_PATH': str(root / 'unused'), 'BIND_ADDRESS': '127.0.0.1',
                'HTTP_PORT': '0', 'POLICY': 'guided_random', 'SPEED': '1',
-               'PUBLIC_URL': 'http://localhost:8930', 'NTFY_URL': '', 'NTFY_TOKEN': '', 'TRADING_URL': '', 'TRADING_INSTANCE': '',
+               'PUBLIC_URL': 'http://localhost:8930', 'NTFY_URL': '', 'NTFY_TOKEN': '',
                'VIEWER_ONLY': '1', 'AUTOSAVE_SECONDS': '2', 'KEEP_AUTOSAVES': '3'}
         command = ['docker', 'compose', '--project-name', project, '--env-file', str(settings),
                    '-f', str(ROOT / 'compose.legacy.yaml'), '-f', str(override)]
