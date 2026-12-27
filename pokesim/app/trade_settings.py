@@ -3,9 +3,6 @@
 Earlier 0.5.0 builds also stored a wish list per adventure. It is no longer read or offered,
 but a stored one is left in place, so an older release still finds it after a downgrade.
 
-The library-wide Ask me first switch below is kept for the unwired trade_requests module.
-Nothing in 0.5.0 reads it, so automatic trades always start on their own.
-
 They live in the library registry, not in each adventure's settings, so an older release
 that validates adventure settings still opens the library after a downgrade.
 """
@@ -17,8 +14,6 @@ from .errors import Conflict
 from .registry import TRADE_SETTINGS, validate_id
 
 KEY = TRADE_SETTINGS
-# Settings that cover every adventure at once. Only the unwired Ask me first switch lives here.
-LIBRARY_KEY = 'trade_auto_library'
 # Every adventure's settings share one registry value, so each change reads and writes it whole.
 _write = threading.Lock()
 
@@ -68,20 +63,3 @@ def update(registry, aid, **values):
         settings[aid] = stored
         registry.set_setting(KEY, settings)
         return _clean(stored)
-
-
-def ask_first(registry):
-    """Whether automatic trading would suggest exchanges for the owner to approve. Unused in 0.5.0."""
-    value = registry.setting(LIBRARY_KEY, {})
-    return not isinstance(value, dict) or value.get('ask_first', True) is not False
-
-
-def set_ask_first(registry, value):
-    if not isinstance(value, bool):
-        raise Conflict('Ask me first is either on or off')
-    with _write:
-        current = registry.setting(LIBRARY_KEY, {})
-        current = dict(current) if isinstance(current, dict) else {}
-        current['ask_first'] = value
-        registry.set_setting(LIBRARY_KEY, current)
-    return value

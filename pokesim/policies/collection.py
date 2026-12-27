@@ -1267,7 +1267,7 @@ class Collection:
         linked adventure lacks opens only while it does, so its battles keep every copy they meet, and it ends
         once a refused target shows it no longer does (repeat_target). The offer and the battle ask the same
         test, so they cannot part. A room test the offer asked before let a hunt open with six in the party
-        and one free box slot, where the battle keeps only an upgrade. Gen II's release.keeps_worst_copy is
+        and one free box slot, where the battle keeps only an upgrade. Gen II's release.hunt_keeps is
         the same test. ``rated`` is as in improves."""
         from ..pcvalue import WORST_WILD
         return catch_worth(s, species, WORST_WILD, rated or (lambda extra: self.pc_rated(s, extra=extra))).keep
@@ -2812,9 +2812,6 @@ class Collection:
                 continue
             candidates.append(mon)
         return min(candidates, key=quality) if candidates else None
-
-    def prepare_league_rotation(self, s):
-        self.league_appearances = self.league_rotation(s, self.project, self.league_appearances)
 
     def league_rotation(self, s, project, appearances):
         """The League appearance counts of the held Pokémon, carried over from ``appearances``. The reserve

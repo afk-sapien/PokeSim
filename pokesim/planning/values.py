@@ -13,8 +13,6 @@ from .cost import FRAMES_PER_CATCH
 NEW_ENTRY = 1.0
 # A species' first level 100 credit.
 LEVEL_100 = 0.5
-# A species' first perfect copy.
-PERFECT = 0.5
 # A better copy, per unit of the expected drop in the species' best DV tail.
 QUALITY = 0.5
 # Filler such as a rematch the purse does not need, a marathon, exploring or a shiny search.

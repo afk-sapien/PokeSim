@@ -24,7 +24,7 @@ def test_mart_counter_takes_priority_over_pending_pc_upgrade():
     p.pc.destination = MAPS['LAVENDER_POKECENTER']
     s = shopping_state()
     memory = menu({1: '  BUY', 3: '  SELL', 5: '  QUIT'}, (1, 1), top=(1, 1))
-    p._pc_target = lambda _: (_ for _ in ()).throw(AssertionError('Shop must not read a PC slot'))
+    p.pc.target = lambda *_: (_ for _ in ()).throw(AssertionError('Shop must not read a PC slot'))
     assert p._dispatch(s, Screen(memory), 'shop', memory)[0] == PRESS
     assert recorder.last.kind == 'buy_item' and recorder.last.item == ITEMS['GREAT_BALL']
 

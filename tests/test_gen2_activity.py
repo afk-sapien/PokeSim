@@ -380,10 +380,9 @@ def test_a_bargain_shop_purchase_counts_through_the_buy_menu_hook(real_data, tmp
 
 
 def release_session(store, data):
-    """Verify, stage and release a two-trade cable session through the code a real one runs."""
+    """Stage and release a two-trade cable session through the code a real one runs."""
     from test_gen2_shiny import PLAIN, hexed, receiving, struct
     from test_managed_participant import committed
-    from pokesim.gen2.manual_session import verify_parties
     from pokesim.runtime.participant import PREFIX, Participant
     name, mine, theirs = (bytes.fromhex(code + '5050505050505050') for code in ('808182', '808182', '909192'))
 
@@ -392,12 +391,14 @@ def release_session(store, data):
     left, right = [row(1, mine), row(4, mine), row(7, mine)], [row(152, theirs), row(155, theirs), row(158, theirs)]
     # Two trades: Charmander for Chikorita, then Squirtle for Cyndaquil.
     after = ([left[0], right[0], right[1]], [left[1], left[2], right[2]])
-    evidence = verify_parties((left, right), after, (2, 2))
+    received = [{'species': species, 'incoming_species': species} for species in (152, 155)]
+    evidence = {'trades': 2, 'sent_species': [4, 7], 'received': received, 'received_species': 152,
+                'incoming_species': 152, 'conserved': True, 'party_preserved': True}
     record = committed(store)
     record.update(cartridge_generation=2, session=True)
     receiving(data).incoming_record(record, {'result': {'party_before': [hexed(item) for item in left],
                                                         'party_after': [hexed(item) for item in after[0]]}})
-    record['staged']['evidence'] = evidence[0]
+    record['staged']['evidence'] = evidence
     record['phase'] = 'applied'
     store.set(PREFIX + record['id'], record)
     participant = Participant(SimpleNamespace(store=store, emulator=None), SimpleNamespace())
