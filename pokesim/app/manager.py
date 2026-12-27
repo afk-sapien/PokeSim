@@ -20,29 +20,24 @@ import time
 import webbrowser
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.background import BackgroundTask
-from starlette.concurrency import run_in_threadpool
-from starlette.requests import ClientDisconnect
 
 from .. import config, game_data, stall_truth
-from ..build_info import build_info
-from ..capability import CoreBackendCapabilityError
 from ..checkpoints import CheckpointStore
 from ..desktop_setup import user_directory
 from ..platform_io import lock_file
-from ..request_body import after_body, json_body
 from ..web import pages
 from ..web.security import public_origin
 from .access import Access
 from .assets import Assets
 from .auth import AuthStore, SetupCode
-from . import adventure_routes, games, loops, policy, trade_routes
-from .errors import Conflict, NotFound, NotReady, Refused
-from .policy import Actor, can
-from .registry import LIBRARY_OWNER, Registry, identifier, validate_id
+from . import adventure_routes, backup_routes, error_answers, games, loops, policy, settings_routes, trade_routes
+from .errors import CapReached, Conflict, NotReady
+from .policy import Actor
+from .registry import LIBRARY_OWNER, Registry
 from .supervisor import Supervisor
 
 log = logging.getLogger(__name__)
@@ -52,12 +47,6 @@ ANONYMOUS_SESSIONS = 1024
 CLI_HEADER = 'x-pokesim-cli-token'
 SESSION_COOKIE = 'pokesim_session'
 SHARE_COOKIE = 'pokesim_share'
-# The answer to a request that failed with an error no app type describes.
-UNEXPECTED = 'PokeSim hit an unexpected error. The log has the details.'
-
-
-class CapReached(Exception):
-    """A start would put more adventures running than a cap allows."""
 
 
 def loopback(host):
@@ -615,6 +604,38 @@ class Manager:
         return forwarded_client(peer, ','.join(request.headers.getlist('x-forwarded-for')), networks)
 
 
+def open_session(manager, request):
+    """This browser's session on a Library without accounts, made now when it has none."""
+    current = manager.browser_session(request)
+    extra = {'auth': 'none', 'authenticated': True, 'user': None,
+             'setup_recommended': manager.open_notice()}
+    if current is not None:
+        return {'csrf_token': current['csrf_token'], 'role': current['role'], **extra}
+    session_id, current = manager.anonymous_session('admin', manager.client_address(request))
+    response = JSONResponse({'csrf_token': current['csrf_token'], 'role': current['role'], **extra})
+    manager.set_session_cookie(response, session_id, manager.anonymous_seconds)
+    return response
+
+
+def account_session(manager, request):
+    from .accounts import session_payload
+    actor = request.state.actor
+    current = manager.browser_session(request, actor)
+    if actor.user is not None and (current is None or 'user_id' not in current):
+        # A proxy or command line login gets a stored session to hold its CSRF token.
+        raw, current = manager.auth.create_session(actor.id, manager.client_address(request),
+                                                   request.headers.get('user-agent'))
+        response = JSONResponse(session_payload(manager, actor, current))
+        manager.set_session_cookie(response, raw, 14 * 86400)
+        return response
+    if current is not None:
+        return session_payload(manager, actor, current)
+    session_id, current = manager.anonymous_session(None, manager.client_address(request))
+    response = JSONResponse(session_payload(manager, actor, current))
+    manager.set_session_cookie(response, session_id, manager.anonymous_seconds)
+    return response
+
+
 def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     @asynccontextmanager
     async def lifespan(app):
@@ -639,66 +660,8 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     # context, which alone cost 20 to 60 ms a request, and a fresh one reconnects each time.
     app.state.children = None
 
-    @app.exception_handler(NotFound)
-    async def not_found(request, error):
-        return JSONResponse({'detail': str(error)}, status_code=404)
-
-    @app.exception_handler(Conflict)
-    @app.exception_handler(Refused)
-    async def conflict(request, error):
-        return JSONResponse({'detail': str(error)}, status_code=409)
-
-    @app.exception_handler(ValueError)
-    @app.exception_handler(KeyError)
-    @app.exception_handler(RuntimeError)
-    async def untyped(request, error):
-        """A builtin error with no app type is a bug, so it is logged with its traceback and answered 500.
-
-        The answer leaves the message out, since it was never written for the person who asked.
-        The watchdog picks up the error record and alerts like any other unexpected error.
-        """
-        log.error('%s %s failed with a %s that has no app error type', request.method, request.url.path,
-                  type(error).__name__, exc_info=error)
-        return JSONResponse({'detail': UNEXPECTED}, status_code=500)
-
-    @app.exception_handler(CoreBackendCapabilityError)
-    async def unsupported(request, error):
-        return JSONResponse({'detail': str(error)}, status_code=501)
-
-    from .trade_builder import ViewOnlyError
-
-    @app.exception_handler(ViewOnlyError)
-    async def view_only(request, error):
-        return JSONResponse({'detail': str(error)}, status_code=403)
-
-    from .offers import Changed, LimitReached, NoLongerManaged, OwnerOnly
-    from .ownership import NoLongerOwner
-
-    @app.exception_handler(NoLongerOwner)
-    @app.exception_handler(NoLongerManaged)
-    @app.exception_handler(OwnerOnly)
-    async def owner_only(request, error):
-        return JSONResponse({'detail': str(error)}, status_code=403)
-
-    @app.exception_handler(LimitReached)
-    async def too_many_offers(request, error):
-        return JSONResponse({'detail': str(error)}, status_code=429)
-
-    @app.exception_handler(Changed)
-    async def offer_changed(request, error):
-        return JSONResponse({'detail': str(error), 'changed': True, 'offer': error.offer}, status_code=409)
-
-    @app.exception_handler(CapReached)
-    async def cap_reached(request, error):
-        return JSONResponse({'detail': str(error), 'cap': True}, status_code=409)
-
-    # A browser that leaves while sending a body has gone, so there is no one to tell.
-    @app.exception_handler(ClientDisconnect)
-    async def departed(request, error):
-        return Response(status_code=499)
-
+    error_answers.install(app)
     access = Access(app, manager)
-    owner_of, save = access.owner_of, access.save
 
     # Compress text on the way out. Frames and portraits are already compressed, and
     # the live stream must reach the browser frame by frame.
@@ -737,32 +700,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
 
     @app.get('/api/v1/session')
     def session(request: Request):
-        actor = request.state.actor
-        if manager.auth_mode == 'none':
-            current = manager.browser_session(request)
-            extra = {'auth': 'none', 'authenticated': True, 'user': None,
-                     'setup_recommended': manager.open_notice()}
-            if current is not None:
-                return {'csrf_token': current['csrf_token'], 'role': current['role'], **extra}
-            session_id, current = manager.anonymous_session('admin', manager.client_address(request))
-            response = JSONResponse({'csrf_token': current['csrf_token'], 'role': current['role'], **extra})
-            manager.set_session_cookie(response, session_id, manager.anonymous_seconds)
-            return response
-        from .accounts import session_payload
-        current = manager.browser_session(request, actor)
-        if actor.user is not None and (current is None or 'user_id' not in current):
-            # A proxy or command line login gets a stored session to hold its CSRF token.
-            raw, current = manager.auth.create_session(actor.id, manager.client_address(request),
-                                                       request.headers.get('user-agent'))
-            response = JSONResponse(session_payload(manager, actor, current))
-            manager.set_session_cookie(response, raw, 14 * 86400)
-            return response
-        if current is not None:
-            return session_payload(manager, actor, current)
-        session_id, current = manager.anonymous_session(None, manager.client_address(request))
-        response = JSONResponse(session_payload(manager, actor, current))
-        manager.set_session_cookie(response, session_id, manager.anonymous_seconds)
-        return response
+        return open_session(manager, request) if manager.auth_mode == 'none' else account_session(manager, request)
 
     @app.post('/api/v1/open-notice/dismiss')
     def dismiss_open_notice():
@@ -794,256 +732,9 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
 
     adventure_routes.install(app, manager, access)
 
-    @app.get('/api/v1/settings')
-    def settings(request: Request):
-        from ..nicknames import nickname_defaults, nickname_catalog, saved_parts
-        parts = {**nickname_defaults(), **saved_parts(manager.registry)}
-        # Where the library lives on disk, and which commits run it, are for the person who runs the server.
-        place = {'data_dir': str(manager.root), 'app_revision': build_info()['revision'],
-                 'pages_revision': pages.pages_revision()} if request.state.actor.admin else {}
-        return {**place, **parts, 'nickname_catalog': nickname_catalog(parts)}
-
-    @app.patch('/api/v1/settings')
-    async def set_settings(request: Request):
-        manager.check_available()
-        from ..nicknames import nickname_defaults, save_parts, saved_parts
-        from .validation import validate_parts
-        changes = validate_parts(await json_body(request))
-        await run_in_threadpool(save, request, lambda: save_parts(manager.registry, validate_parts(
-            {**nickname_defaults(), **saved_parts(manager.registry), **changes})))
-        pending = await asyncio.to_thread(manager.supervisor.update_nicknames)
-        return {**settings(request), 'pending': pending}
-
-    @app.get('/api/v1/portraits')
-    def portraits():
-        return manager.assets.portraits.status()
-
-    @app.post('/api/v1/portraits/community')
-    def install_portraits():
-        manager.check_available()
-        if manager.assets.portraits.begin():
-            manager.background(manager.assets.portraits.install)
-        return portraits()
-
-    @app.post('/api/v1/portraits/default')
-    def restore_portraits():
-        manager.check_available()
-        manager.assets.portraits.restore()
-        return portraits()
-
-    @app.get('/api/v1/portraits/preview/{dex}.png')
-    def portrait_preview(dex: int):
-        path = manager.assets.portraits.path(dex, preview=True)
-        if path is None:
-            raise HTTPException(404)
-        return FileResponse(path, media_type='image/png')
-
-    @app.get('/api/v1/item-artwork')
-    def item_artwork():
-        return manager.assets.item_artwork.status()
-
-    @app.post('/api/v1/item-artwork/install')
-    def install_item_artwork():
-        manager.check_available()
-        if manager.assets.item_artwork.begin():
-            manager.background(manager.assets.item_artwork.install)
-        return item_artwork()
-
-    @app.post('/api/v1/item-artwork/default')
-    def hide_item_artwork():
-        manager.check_available()
-        manager.assets.item_artwork.restore()
-        return item_artwork()
-
-    @app.get('/api/v1/item-artwork/images/{item}.png')
-    def item_image(item: int):
-        path = manager.assets.item_artwork.path(item)
-        if path is None:
-            raise HTTPException(404)
-        return FileResponse(path, media_type='image/png')
-
-    @app.get('/api/v1/watchdog')
-    def watchdog(request: Request):
-        actor = request.state.actor
-        return adventure_routes.problems_for(manager, actor, policy.visible_adventures(actor, manager.registry.adventures()))
-
-    @app.patch('/api/v1/watchdog')
-    async def set_watchdog(request: Request):
-        manager.check_available()
-        data = await json_body(request)
-        if not isinstance(data, dict) or set(data) != {'enabled'}:
-            raise HTTPException(422, 'Send {"enabled": true} or {"enabled": false}')
-        try:
-            return await asyncio.to_thread(manager.watchdog.set_enabled, data['enabled'])
-        except ValueError as error:
-            raise HTTPException(422, str(error)) from None
-
-    @app.get('/api/v1/running-caps')
-    def running_caps(request: Request):
-        running = [row for row in manager.registry.adventures()
-                   if not row['archived'] and row['desired_state'] == 'running']
-        mine = sum(row.get('owner_id') == request.state.actor.id for row in running)
-        return {**manager.running_caps(), 'running': len(running), 'mine': mine,
-                'suggested_member': manager.suggested_member_cap(),
-                'can_change': can(request.state.actor, 'library.settings')}
-
-    @app.put('/api/v1/running-caps')
-    async def set_running_caps(request: Request):
-        manager.check_available()
-        data = await json_body(request)
-        if not isinstance(data, dict) or not data or set(data) - {'server', 'member'}:
-            raise HTTPException(422, 'Send server, member or both')
-        for value in data.values():
-            if value is not None and (type(value) is not int or not 1 <= value <= 1000):
-                raise HTTPException(422, 'A cap is a whole number from 1 to 1000, or null for no cap')
-
-        def write():
-            manager.registry.set_setting('running_caps', {**manager.running_caps(), **data})
-            manager.auth.audit('caps.update', user_id=request.state.actor.id, target=json.dumps(data, sort_keys=True))
-            return running_caps(request)
-        return await run_in_threadpool(save, request, write)
-
-    @app.get('/api/v1/notifications')
-    def notifications():
-        return manager.notifications.public()
-
-    @app.patch('/api/v1/notifications')
-    async def set_notifications(request: Request):
-        manager.check_available()
-        data = await json_body(request)
-        pending = await asyncio.to_thread(manager.notifications.update, data)
-        return {**manager.notifications.public(), 'pending': pending}
-
-    @app.post('/api/v1/notifications/test')
-    async def test_notification(request: Request):
-        data = await json_body(request)
-        return await asyncio.to_thread(manager.notifications.test, data)
-
-    @app.post('/api/v1/notifications/integrations')
-    async def add_notification_integration(request: Request):
-        manager.check_available()
-        data = await json_body(request)
-        pending = await asyncio.to_thread(manager.notifications.save_integration, data)
-        return {**manager.notifications.public(), 'pending': pending}
-
-    @app.patch('/api/v1/notifications/integrations/{integration_id}')
-    async def edit_notification_integration(integration_id: str, request: Request):
-        manager.check_available()
-        data = await json_body(request)
-        pending = await asyncio.to_thread(manager.notifications.save_integration, data, integration_id)
-        return {**manager.notifications.public(), 'pending': pending}
-
-    @app.delete('/api/v1/notifications/integrations/{integration_id}')
-    async def remove_notification_integration(integration_id: str):
-        manager.check_available()
-        pending = await asyncio.to_thread(manager.notifications.delete_integration, integration_id)
-        return {**manager.notifications.public(), 'pending': pending}
-
-    @app.post('/api/v1/notifications/integrations/{integration_id}/test')
-    async def test_notification_integration(integration_id: str, request: Request):
-        data = await json_body(request)
-        return await asyncio.to_thread(manager.notifications.test, data, integration_id)
-
+    settings_routes.install(app, manager, access)
     trade_routes.install(app, manager)
-
-    @app.get('/api/v1/backups')
-    def backups():
-        directory = manager.root / 'backups'
-        rows = []
-        for path in directory.glob('*.zip'):
-            try:
-                stat = path.stat()
-            except FileNotFoundError:
-                continue
-            rows.append({'id': path.stem, 'path': str(path), 'created_at': stat.st_mtime,
-                         'size_bytes': stat.st_size})
-        return {'backups': sorted(rows, key=lambda row: (row['created_at'], row['id']), reverse=True)}
-
-    @app.delete('/api/v1/backups/{bid}')
-    def delete_backup(bid: str):
-        validate_id(bid)
-        (manager.root / 'backups' / (bid + '.zip')).unlink(missing_ok=True)
-        return {'deleted': bid}
-
-    @app.post('/api/v1/backups')
-    async def backup():
-        from .backup import create_backup
-        return await asyncio.to_thread(create_backup, manager)
-
-    @app.get('/api/v1/backups/{bid}/download')
-    def download_backup(bid: str):
-        validate_id(bid)
-        path = manager.root / 'backups' / (bid + '.zip')
-        if not path.is_file():
-            raise HTTPException(404, 'Backup not found')
-        return FileResponse(path, filename='pokesim-' + bid + '.zip')
-
-    def backup_path(bid):
-        validate_id(bid)
-        path = manager.root / 'backups' / (bid + '.zip')
-        if not path.is_file():
-            raise HTTPException(404, 'Backup not found')
-        return path
-
-    @app.get('/api/v1/backups/{bid}/inspect')
-    def inspect_saved_backup(bid: str):
-        from .backup import inspect_backup
-        return inspect_backup(manager, backup_path(bid))
-
-    @app.post('/api/v1/backups/upload')
-    async def upload_backup(request: Request):
-        from .backup import FREE_RESERVE, MAX_EXPANDED, inspect_backup, size_text
-        manager.check_available()
-        directory = manager.root / 'backups'
-        directory.mkdir(exist_ok=True)
-        bid = identifier()
-        pending = directory / (bid + '.pending')
-        try:
-            total = 0
-            with pending.open('xb') as output:
-                async for chunk in request.stream():
-                    total += len(chunk)
-                    # The same bound create_backup keeps, so any backup this app wrote uploads.
-                    if total > MAX_EXPANDED:
-                        raise HTTPException(413, f'Backup upload exceeds {size_text(MAX_EXPANDED)}')
-                    if shutil.disk_usage(directory).free - len(chunk) < FREE_RESERVE:
-                        raise HTTPException(507, 'Not enough free disk space for this backup')
-                    output.write(chunk)
-            await after_body(request)
-            result = await asyncio.to_thread(inspect_backup, manager, pending)
-            os.utime(pending, (time.time(), result['created_at']))
-            pending.replace(directory / (bid + '.zip'))
-            return {'id': bid, **result}
-        finally:
-            pending.unlink(missing_ok=True)
-
-    @app.post('/api/v1/backups/{bid}/load')
-    async def load_saved_backup(bid: str, request: Request):
-        from .backup import load_backup_adventure
-        values = await json_body(request)
-        return await asyncio.to_thread(load_backup_adventure, manager, backup_path(bid),
-                                       values.get('adventure_id'), values.get('name'), values.get('request_id'),
-                                       owner=owner_of(request))
-
-    @app.post('/api/v1/imports')
-    async def import_data(request: Request):
-        from .migration import import_archive
-        manager.check_available()
-        imports = manager.root / 'imports'
-        imports.mkdir(exist_ok=True)
-        path = imports / (identifier() + '.zip')
-        try:
-            total = 0
-            with path.open('xb') as output:
-                async for chunk in request.stream():
-                    total += len(chunk)
-                    if total > 512 * 1024**2:
-                        raise HTTPException(413, 'Import archive exceeds 512 MB')
-                    output.write(chunk)
-            await after_body(request)
-            return await asyncio.to_thread(import_archive, manager, path, owner=owner_of(request))
-        finally:
-            path.unlink(missing_ok=True)
+    backup_routes.install(app, manager, access)
 
     @app.post('/api/v1/shutdown')
     def quit_app():

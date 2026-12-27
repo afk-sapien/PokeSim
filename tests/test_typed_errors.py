@@ -8,7 +8,8 @@ import pytest
 
 from pokesim.app import auth, coordinator
 from pokesim.app.errors import Conflict, NotFound, Refused
-from pokesim.app.manager import UNEXPECTED, Manager, create_app
+from pokesim.app.error_answers import UNEXPECTED
+from pokesim.app.manager import Manager, create_app
 from pokesim.app.offers import LimitReached
 from pokesim.app.registry import identifier
 from pokesim.app.watchdog import ErrorLog, _LogHandler
@@ -26,17 +27,17 @@ def answer(client, monkeypatch, caplog, error):
     """What the library answers when reading one adventure raises this error, and what it logs."""
     client, manager = client
     monkeypatch.setattr(manager.registry, 'adventure', lambda aid: (_ for _ in ()).throw(error))
-    with caplog.at_level(logging.WARNING, logger='pokesim.app.manager'):
+    with caplog.at_level(logging.WARNING, logger='pokesim.app.error_answers'):
         response = client.get(f'/api/v1/adventures/{identifier()}')
-    return response, [record for record in caplog.records if record.name == 'pokesim.app.manager']
+    return response, [record for record in caplog.records if record.name == 'pokesim.app.error_answers']
 
 
 def test_a_missing_adventure_is_a_quiet_404(client, caplog):
     client, manager = client
-    with caplog.at_level(logging.WARNING, logger='pokesim.app.manager'):
+    with caplog.at_level(logging.WARNING, logger='pokesim.app.error_answers'):
         response = client.get(f'/api/v1/adventures/{identifier()}')
     assert response.status_code == 404 and response.json() == {'detail': 'Adventure not found'}
-    assert not [record for record in caplog.records if record.name == 'pokesim.app.manager']
+    assert not [record for record in caplog.records if record.name == 'pokesim.app.error_answers']
 
 
 @pytest.mark.parametrize(('error', 'status'), [
