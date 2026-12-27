@@ -1,8 +1,7 @@
 # PokeSim 0.7.19 release
 
-This release tidies PokeSim up. Parts that nobody could open any more are gone, the Library stays
-responsive during a backup, and each Library card shows its speed again. There is no schema
-version change.
+This release tidies PokeSim up. Old and unused parts are gone, the Library stays responsive during
+a backup, and each Library card shows its speed again. There is no schema version change.
 
 ## Before you upgrade
 
