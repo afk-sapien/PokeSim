@@ -23,16 +23,21 @@ COMMENTED = (*CODE, 'packages/pokecore/tests', 'tests', 'conftest.py')
 MAX_COMPLEXITY, MAX_COMMENT, MAX_DOCSTRING = 15, 5, 10
 COMPLEXIPY = ('uvx', 'complexipy==9.0.0')
 JSCPD = ('npx', '--no-install', 'jscpd')
+ESLINT = ('npx', '--no-install', 'eslint')
+SCRIPTS = 'pokesim/web/static/*.js'
 DIRECTIVE = re.compile(r'#\s*(noqa|type: ignore|ruff:|fmt:|pragma:)')
 LICENCE = re.compile(r'copyright|licen[cs]e|SPDX', re.IGNORECASE)
 WHAT = {
     'complexity': 'complicated function',
+    'scripts': 'complicated script function',
     'comments': f'comment over {MAX_COMMENT} lines',
     'docstrings': f'docstring over {MAX_DOCSTRING} lines',
     'copies': 'copied code',
 }
+SPLIT = 'split it, or keep it as simple as it was. New ones may only take what listed ones gave up'
 FIX = {
-    'complexity': 'split it, or keep it as simple as it was. New ones may only take what listed ones gave up',
+    'complexity': SPLIT,
+    'scripts': SPLIT,
     'comments': 'shorten it, or make the rule a test',
     'docstrings': 'shorten it',
     'copies': 'share one copy',
@@ -98,6 +103,23 @@ def complicated(root):
             for row in rows if row['complexity'] > MAX_COMPLEXITY]
 
 
+def complicated_scripts(root):
+    """The same for the web scripts, by ESLint's own count, which also counts each ``?.`` and ``??``."""
+    done = subprocess.run([*ESLINT, SCRIPTS, '--rule', f'complexity: [error, {MAX_COMPLEXITY}]', '--format', 'json'],
+                          cwd=root, capture_output=True, text=True, encoding='utf-8')
+    if not done.stdout:
+        raise SystemExit(f'eslint wrote no report, run npm ci first: {done.stderr.strip()}')
+    found = []
+    for file in json.loads(done.stdout):
+        name = Path(file['filePath']).name
+        for problem in file['messages']:
+            if problem['ruleId'] == 'complexity':
+                who, size = re.match(r'(.+) has a complexity of (\d+)', problem['message']).groups()
+                named = re.search(r"'(.+)'", who)
+                found.append((named[1] if named else who, int(size), f"{name}:{problem['line']}"))
+    return found
+
+
 def copies(root):
     with tempfile.TemporaryDirectory() as folder:
         done = subprocess.run([*JSCPD, *CODE, '--format', 'python,javascript,css', '--ignore', '**/*.min.js',
@@ -114,7 +136,7 @@ def copies(root):
 
 def scan(root=ROOT):
     """{kind: [(name, size, place)]}. A name leaves out the file, so code can move unchanged."""
-    return {'complexity': complicated(root), 'comments': text_blocks(root, comment_blocks),
+    return {'complexity': complicated(root), 'scripts': complicated_scripts(root), 'comments': text_blocks(root, comment_blocks),
             'docstrings': text_blocks(root, docstrings), 'copies': copies(root)}
 
 
@@ -181,8 +203,10 @@ def problems(found, before):
     """What the scan holds that ``before`` does not allow."""
     lines = []
     for kind, rows in found.items():
-        now, held = sizes(rows), before.get(kind, {})
-        extra = (tangled if kind == 'complexity' else grown)(now, held)
+        if kind not in before:  # The change that adds a kind of check starts its list.
+            continue
+        now, held = sizes(rows), before[kind]
+        extra = (tangled if kind in ('complexity', 'scripts') else grown)(now, held)
         for name, size in extra:
             places = ', '.join(place for row, length, place in rows if (row, length) == (name, size))
             was = f', at most {max(held[name])} before' if name in held else ''

@@ -11,7 +11,7 @@ const browser = readable(`
 `)
 // What one page script leaves for the next one (window.Panel and the like).
 const shared = readable(`
-  AdventureTrading MonGrid Panel PartyCards PartyPopup PokeSim PokeSimAudioBuffer PokeSimAudioSync PokeSimFrameDelay
+  AdventureTrading Library MonGrid Panel PartyCards PartyPopup PokeSim PokeSimAudioBuffer PokeSimAudioSync PokeSimFrameDelay
   PokeSimFrameStream PokemonTypes Progress TradeProgress TradeTabs TradeUI
 `)
 

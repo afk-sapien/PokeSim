@@ -3,7 +3,10 @@ const fs = require('node:fs')
 const test = require('node:test')
 const vm = require('node:vm')
 const crypto = require('node:crypto').webcrypto
-const source = fs.readFileSync('pokesim/web/static/library.js', 'utf8')
+const html = fs.readFileSync('pokesim/web/static/library.html', 'utf8')
+// The page's own scripts, in the order it loads them.
+const source = [...html.matchAll(/<script src="\/static\/(library[\w-]*\.js)/g)]
+  .map(([, name]) => fs.readFileSync(`pokesim/web/static/${name}`, 'utf8')).join(';\n')
 const settle = async () => {
   for (const tick of [1, 2, 3, 4]) await new Promise(resolve => setImmediate(resolve))
 }
@@ -418,7 +421,7 @@ test('the library has three tabs and no trading view of its own', () => {
   const nav = html.match(/<nav aria-label="Application">(.*?)<\/nav>/)[1]
   assert.deepEqual([...nav.matchAll(/data-nav="([a-z]+)"/g)].map(match => match[1]), ['library', 'notifications', 'settings'])
   assert.doesNotMatch(html, /data-view="trading"|trade-progress\.js|href="\/trading"/)
-  assert.doesNotMatch(fs.readFileSync('pokesim/web/static/library.js', 'utf8'), /\/api\/v1\/interactions['`?]|refreshTrades|data-cancel-trade/)
+  assert.doesNotMatch(source, /\/api\/v1\/interactions['`?]|refreshTrades|data-cancel-trade/)
 })
 
 function notificationsView(overrides = {}, extra = () => null) {

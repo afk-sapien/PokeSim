@@ -89,9 +89,8 @@ def test_single_set_install_keeps_red_icons_and_adds_johto_icons(manager, monkey
     assert status['active'] == 'community' and not status['installed']
     assert status['sets'] == {'generation-i': True, 'generation-ii': False}
     # Settings keeps the download button for this partial pack, even while it is active.
-    script = (STATIC / 'library.js').read_text(encoding='utf-8')
-    script = script[script.index('function renderItemArtwork'):script.index('async function refreshItemArtwork')]
-    assert "install.hidden = data.active === 'community' && data.installed && !data.busy" in script
+    script = (STATIC / 'library-artwork.js').read_text(encoding='utf-8')
+    assert 'install.hidden = active && data.installed && !data.busy' in script
     assert "'Download icons for all games'" in script
     requests = upstream(monkeypatch)
     assert pack.begin()
