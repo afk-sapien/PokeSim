@@ -40,6 +40,9 @@ def legacy_main():
     try:
         with Runtime(config.DATA_DIR, ntfy) as runtime:
             emu = runtime.emu
+            if runtime.store.get('trade_hold'):
+                log.warning('An exchange of the removed trading between two installations holds this game. Do not free '
+                            'one side alone. Go back to PokeSim 0.7.18 with its trader, let it finish, then upgrade.')
             app = create_app(emu, runtime.store, browser_origin=config.PUBLIC_URL)
             server = uvicorn.Server(uvicorn.Config(
                 app, host=config.HOST, port=config.PORT, log_level="warning",

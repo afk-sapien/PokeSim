@@ -251,7 +251,7 @@ settings in the browser.
 | `EVENT_ATTACHMENT_KEEP` | `500` | routine journal entries that keep their screenshot and save, newest first, with `0` keeping all. Milestones (notable entries of priority 4 or 5, such as badges, the League, new Pokédex entries and evolutions) follow the two settings below, and every entry keeps its text |
 | `EVENT_MILESTONE_SAVE_KEEP` | `1000` | repeat milestones that keep their save, newest first, with `0` keeping all. The oldest save of each kind of milestone stays forever: each badge, each new Pokédex entry, the first win over each trainer, the first evolution of each species and the first League victory. Every evolution of one species into the next is one kind, whatever the Pokémon's nickname. A repeat past the cap keeps its text and loses its rewind |
 | `EVENT_MILESTONE_SHOT_KEEP` | `1000` | repeat milestones that keep their screenshot, newest first, with `0` keeping all. The oldest screenshot of each kind of milestone stays forever, as with saves. A repeat past the cap keeps its text, and the journal shows it with no screen. Older repeats lose theirs at the next autosave |
-| `TRADE_TOKEN` | empty | token for `POST /api/trade`, kept to free a single game that the removed pair trading left on hold. Empty turns it off |
+| `TRADE_TOKEN` | empty | token for `POST /api/trade`, kept for a single game that the removed pair trading left on hold. Read [what to do with a held game](self-hosting.md#a-single-game-an-old-exchange-holds) first. Empty turns it off |
 | `STREAM_FPS` | `15` | MJPEG frame rate |
 
 ## Event priorities

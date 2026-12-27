@@ -67,8 +67,23 @@ def start_library(server_runtime, tmp_path, monkeypatch):
     server.uvicorn.Server.return_value.run.assert_called_once()
 
 
+@pytest.mark.parametrize('held', [True, False])
+def test_a_game_an_old_exchange_holds_says_at_startup_how_to_free_it(server_runtime, tmp_path, monkeypatch, caplog, held):
+    from pokesim.store import Store
+    if held:
+        store = Store(tmp_path)
+        store.set('trade_hold', {'id': '987654321', 'source': 'auto-v1-1.state', 'phase': 'prepared'})
+        store.close()
+    with caplog.at_level('INFO'):
+        start_single_game(server_runtime, tmp_path, monkeypatch)
+    lines = [record.getMessage() for record in caplog.records if 'holds this game' in record.getMessage()]
+    assert len(lines) == held
+    if held:
+        assert 'one side alone' in lines[0] and '0.7.18' in lines[0] and '987654321' not in lines[0]
+
+
 @pytest.mark.parametrize('start', [start_single_game, start_library])
-@pytest.mark.parametrize('names', [list(OLD_TRADING), *([name] for name in OLD_TRADING)])
+@pytest.mark.parametrize('names',[list(OLD_TRADING), *([name] for name in OLD_TRADING)])
 def test_old_trading_settings_start_normally_and_say_so_once(server_runtime, tmp_path, monkeypatch, caplog, start, names):
     for name in OLD_TRADING:
         monkeypatch.delenv(name, raising=False)
