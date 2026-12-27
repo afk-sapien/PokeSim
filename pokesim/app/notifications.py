@@ -10,6 +10,7 @@ import uuid
 from urllib.parse import quote, urlsplit
 
 from ..notify import publish
+from ..outbox import KEY, Outbox
 from .errors import Conflict
 
 log = logging.getLogger(__name__)
@@ -208,6 +209,8 @@ class NotificationCenter:
         self.public_url = public_url
         self.environ = environ
         self.guard = threading.RLock()
+        self.outbox = Outbox(self._alert_targets, self._deliver)
+        self.outbox.keep_in(lambda: registry.setting(KEY), lambda rows: registry.set_setting(KEY, rows))
         supervisor.notifications = self.worker_settings
 
     def _load(self):
@@ -432,35 +435,30 @@ class NotificationCenter:
 
     def alert(self, title, body, adventure_id=None, priority=TRADE_PRIORITY):
         """The library watchdog speaks through the Stuck or needs attention category."""
-        values = self.settings()
-        if 'integrations' in values:
-            targets = [destination(item) for item in integrations(values)
-                       if values['enabled'] and item['enabled'] and destination(item)['url']
-                       and item['categories']['stall'] and 'stall' not in item.get('mute', ())
-                       and item['min_priority'] <= priority
-                       and (adventure_id is None or subscribed(item, adventure_id))]
-        else:
-            targets = destinations(values)
-            if (not values['enabled'] or not values['categories']['stall']
-                    or 'stall' in values.get('mute', ()) or values['min_priority'] > priority
-                    or adventure_id in values['muted_adventures']):
-                targets = []
-        if not targets:
+        if not self._alert_targets('stall', priority, adventure_id):
             return None
         click = (f"{self.public_url}/games/{quote(str(adventure_id), safe='')}" if adventure_id
                  else self.public_url + '/')
-        def deliver():
-            for target in targets:
-                extra = {} if target['provider'] == 'ntfy' else {
-                    'provider': target['provider'], 'chat_id': target['chat_id']}
-                try:
-                    publish(target['url'], target['token'], title, body, tags='warning',
-                            priority=priority, click=click, **extra)
-                except Exception as error:  # noqa: BLE001
-                    log.warning('Notification failed: %s', error)
-        thread = threading.Thread(target=deliver, name='watchdog-notification', daemon=True)
-        thread.start()
-        return thread
+        return self.outbox.add('stall', title, body, tags='warning', priority=priority, click=click, adventure=adventure_id)
+
+    def _alert_targets(self, kind, priority, adventure_id):
+        values = self.settings()
+        if 'integrations' in values:
+            return [destination(item) for item in integrations(values)
+                    if values['enabled'] and item['enabled'] and destination(item)['url']
+                    and item['categories'][kind] and kind not in item.get('mute', ())
+                    and item['min_priority'] <= priority
+                    and (adventure_id is None or subscribed(item, adventure_id))]
+        if (not values['enabled'] or not values['categories'][kind]
+                or kind in values.get('mute', ()) or values['min_priority'] > priority
+                or adventure_id in values['muted_adventures']):
+            return []
+        return destinations(values)
+
+    @staticmethod
+    def _deliver(target, title, body, tags, priority, image, click):
+        extra = {} if target['provider'] == 'ntfy' else {'provider': target['provider'], 'chat_id': target['chat_id']}
+        publish(target['url'], target['token'], title, body, tags=tags, priority=priority, click=click, **extra)
 
     def trade_completed(self, row, display):
         """Trades are recorded by the manager, so it announces them once for both adventures."""
