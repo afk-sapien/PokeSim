@@ -34,6 +34,8 @@ class Runtime:
             except BlockingIOError as error:
                 raise RuntimeError(f'This adventure is already open: {self.directory}') from error
             self.store = Store(self.directory)
+            if self.ntfy is not None:
+                self.ntfy.keep_in(self.store)
             self.emu = Emulator(self.store, self.ntfy)
             self.emu.start()
             return self

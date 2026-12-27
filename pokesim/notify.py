@@ -9,7 +9,8 @@ import threading
 
 import httpx
 
-log = logging.getLogger("pokesim.notify")
+from . import config
+from .outbox import KEY, Outbox
 
 
 class _HideProviderCredentials(logging.Filter):
@@ -86,6 +87,7 @@ class Ntfy:
         self.token = token
         self.min_priority = max(1, min(5, int(min_priority)))
         self.mute = set(mute or ())
+        self.outbox = Outbox(self.targets, deliver, home=lambda: config.PUBLIC_URL or None)
 
     def wants(self, ev) -> bool:
         """Should this event be pushed? Filters by priority threshold and muted event types."""
@@ -93,15 +95,21 @@ class Ntfy:
 
     def send(self, title: str, body: str, tags: str = "", priority: int = 3,
              image: bytes | None = None, click: str | None = None, event_type: str | None = None):
-        if not self.url:
-            return
-        threading.Thread(target=self._send, args=(title, body, tags, priority, image, click), daemon=True).start()
+        if self.targets(event_type, priority) != []:
+            self.outbox.add(event_type, title, body, tags=tags, priority=priority, image=image, click=click)
 
-    def _send(self, title, body, tags, priority, image, click):
-        try:
-            publish(self.url, self.token, title, body, tags, priority, image, click)
-        except Exception as e:  # noqa: BLE001
-            log.warning("Notification failed: %s", e)
+    def keep_in(self, store):
+        """Keep the alerts that were not accepted yet in the adventure's store."""
+        self.outbox.keep_in(lambda: store.get(KEY), lambda rows: store.set(KEY, rows))
+
+    def targets(self, kind, priority, adventure=None):
+        """The destinations an event goes to, or None while the Library has not named them yet."""
+        return [{'url': self.url, 'token': self.token, 'provider': 'ntfy', 'chat_id': ''}] if self.url else []
+
+
+def deliver(target, title, body, tags, priority, image, click):
+    publish(target['url'], target.get('token', ''), title, body, tags, priority, image, click,
+            provider=target['provider'], chat_id=target.get('chat_id', ''))
 
 
 def publish(url, token, title, body, tags="", priority=3, image=None, click=None, *, provider="ntfy", chat_id=""):
@@ -183,6 +191,9 @@ class LiveNtfy(Ntfy):
             self.destinations = targets
             self.provider, self.chat_id = provider, str(data.get('chat_id', ''))
             self.url, self.token, self.min_priority, self.name, self.routes, self.other = values
+            self.outbox.name = self.name
+        # An alert kept from before a restart waits for its destinations.
+        self.outbox.kick()
 
     def wants(self, ev) -> bool:
         with self.guard:
@@ -201,24 +212,12 @@ class LiveNtfy(Ntfy):
                 return enabled
         return other
 
-    def send(self, title, body, tags="", priority=3, image=None, click=None, event_type=None):
+    def targets(self, kind, priority, adventure=None):
         # A message must never pair one destination with the token of another.
         with self.guard:
-            name = self.name
             targets = self.destinations
             if targets is None:
+                if not self.url:
+                    return None
                 targets = [{'url': self.url, 'token': self.token, 'provider': self.provider, 'chat_id': self.chat_id}]
-        title = f"{name} · {title}" if name else title
-        for target in targets:
-            if target['url'] and (event_type is None or accepts(target, event_type, priority)):
-                threading.Thread(target=self._deliver,
-                                 args=(target['url'], target.get('token', ''), title, body, tags, priority,
-                                       image, click, target['provider'], target.get('chat_id', '')),
-                                 daemon=True).start()
-
-    @staticmethod
-    def _deliver(url, token, title, body, tags, priority, image, click, provider='ntfy', chat_id=''):
-        try:
-            publish(url, token, title, body, tags, priority, image, click, provider=provider, chat_id=chat_id)
-        except Exception as e:  # noqa: BLE001
-            log.warning("Notification failed: %s", e)
+        return [target for target in targets if target['url'] and (kind is None or accepts(target, kind, priority))]

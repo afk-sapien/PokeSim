@@ -77,18 +77,13 @@ class SimulationRuntime:
                         load(name)
                     from ..emulator import Emulator
                 from ..store import Store
-                from ..notify import LiveNtfy, Ntfy
                 self.store = Store(Path(self.settings.data_dir), read_only=self.frozen)
                 if self.managed and not self.frozen:
                     from .participant import recover_storage
                     recover_storage(self.store)
                     from .reward_delivery import recover_storage as recover_rewards
                     recover_rewards(self.store)
-                sender = (self.settings.ntfy_url, self.settings.ntfy_token,
-                          self.settings.ntfy_min_priority, set(self.settings.ntfy_mute))
-                # A managed adventure receives its destination and filters from the Library while it runs.
-                ntfy = LiveNtfy(*sender) if self.managed else Ntfy(*sender) if self.settings.ntfy_url else None
-                self.emulator = Emulator(self.store, None if self.frozen else ntfy, isolated_ram=self.managed)
+                self.emulator = Emulator(self.store, self._sender(), isolated_ram=self.managed)
                 if self.frozen:
                     self.emulator.freeze()
                 else:
@@ -97,6 +92,17 @@ class SimulationRuntime:
                 self._close()
                 raise
         return self
+
+    def _sender(self):
+        """What sends this adventure's notifications, or None when nothing does."""
+        from ..notify import LiveNtfy, Ntfy
+        if self.frozen or not (self.managed or self.settings.ntfy_url):
+            return None
+        # A managed adventure receives its destination and filters from the Library while it runs.
+        sender = (LiveNtfy if self.managed else Ntfy)(
+            self.settings.ntfy_url, self.settings.ntfy_token, self.settings.ntfy_min_priority, set(self.settings.ntfy_mute))
+        sender.keep_in(self.store)
+        return sender
 
     def call(self, function, timeout=30):
         return self.emulator.call(function, timeout=timeout)
