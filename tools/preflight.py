@@ -8,9 +8,10 @@ minutes) and the tests marked slow under the same lock (about a minute), and pos
 status on HEAD. A replay named in the scenarios folder's known-failures.txt, or in a scenarios/index.toml row
 that expects stuck, that fails is the known baseline. A gate failure, any other failed, raised or skipped
 replay, or a slow set with a failure or no test passed, fails the preflight. `--slow-only` plays only the
-slow set, for a storage, UI, tooling or docs change. `--same-play` is for a refactor of play code. It plays the
-SAME_PLAY rungs at the commit the branch starts from and at HEAD (about 5 minutes), then the slow set, and any
-difference in what the bot saw, decided or pressed fails it. The result also goes to the data folder's
+slow set, for a storage, UI, tooling or docs change. `--same-play` is for a refactor of play code. It first plays
+the SAME_PLAY rungs at the commit the branch starts from and at HEAD (about 4 minutes), and any difference in what
+the bot saw, decided or pressed fails it. Then it plays all of the above, and every number of the ladder gate must
+equal that commit's. The result also goes to the data folder's
 preflight/<commit>.json. Gold, Silver and Crystal need GEN2_DATA_DIR, or the script prepares that data in
 .release-local/gen2-data.
 
@@ -37,6 +38,7 @@ INDEX = ROOT / 'scenarios' / 'index.toml'
 CONTEXT = 'preflight'
 REPLAY = 'test_the_player_gets_going_again'
 GATE_TIMEOUT = '30m'
+REFACTOR_GATE_TIMEOUT = '60m'
 REPLAY_MINUTES = 40
 SLOW_TIMEOUT = '20m'
 # Free memory in MB each part waits for in the load gate. The peaks were 1,035 MB for the gate, 2,954 MB for the replays
@@ -189,12 +191,10 @@ def judge(gate_code, pytest_code, outcomes, known, slow, untils=None, same=None)
         summary = problems[0]
     else:
         passed = f'{list(slow["tests"].values()).count("passed")} slow tests passed'
-        if same is not None:
-            summary = f'same play on {len(same)} rungs, {passed}'
-        elif gate_code is None:
+        if gate_code is None:
             summary = f'slow set only, {passed}'
         else:
-            summary = (f'gate passed, {len(by["passed"])} replays passed, '
+            summary = (f'{"same play, " if same else ""}gate passed, {len(by["passed"])} replays passed, '
                        f'{len(by["failed"])} known failures, {passed}')
         if untils is not None:
             summary += f', {untils} of {len(outcomes)} have an until'
@@ -225,11 +225,13 @@ def environment(roms):
     return env
 
 
-def run_gate(roms, env):
-    """Plays the ladder gate, which takes the heavy load gate itself, and returns its exit code."""
+def run_gate(roms, env, parent=None):
+    """Plays the ladder gate, which takes the heavy load gate itself, and returns its exit code. With a ``parent``
+    every number must equal that commit's, whose gate plays first when it left no report."""
     env = {'POKESIM_LOAD_GATE_MEMORY': GATE_MEMORY, **env}
-    command = ['timeout', GATE_TIMEOUT, sys.executable, str(ROOT / 'tools' / 'stage_ladder.py'), 'gate', str(roms),
-               str(data_dir() / 'ladder')]
+    command = ['timeout', REFACTOR_GATE_TIMEOUT if parent else GATE_TIMEOUT, sys.executable,
+               str(ROOT / 'tools' / 'stage_ladder.py'), 'gate', str(roms), str(data_dir() / 'ladder'),
+               *(['--same-as', parent] if parent else [])]
     return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode
 
 
@@ -345,14 +347,14 @@ def main(argv=None):
     kind.add_argument('--slow-only', action='store_true',
                       help='play only the slow set, for a storage, UI, tooling or docs change')
     kind.add_argument('--same-play', action='store_true',
-                      help='check that a refactor plays the same as the commit it starts from, then play the slow set')
+                      help='for a refactor: play everything, and fail on any difference from the commit it starts from')
     parser.add_argument('--no-post', action='store_true', help='print the result without posting a commit status')
     args = parser.parse_args(argv)
     sha = head()
     if not args.no_post and not pushed(sha):
         raise SystemExit(f'{sha[:7]} is not on GitHub, so push it first or pass --no-post')
     base = start_of_branch(sha) if args.same_play else None
-    full = not (args.slow_only or args.same_play)
+    full = not args.slow_only
     stuck = expected_stuck()
     known = known_replays()
     began = time.monotonic()
@@ -368,8 +370,9 @@ def main(argv=None):
         with tempfile.TemporaryDirectory() as folder:
             if args.same_play:
                 same = run_same_play(roms, env, base, sha)
+                full = not any(same.values())
             if full:
-                gate_code = run_gate(roms, env)
+                gate_code = run_gate(roms, env, base)
                 junit = Path(folder) / 'replays.xml'
                 pytest_code = run_replays(env, junit)
                 outcomes = replay_outcomes(junit)

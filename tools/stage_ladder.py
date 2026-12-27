@@ -64,6 +64,10 @@ and the gate stops on one more than ten commits touching pokesim/ or packages/ b
 commit that last wrote it. The runs, bundles and gate-report.json go under
 ROOT/gate/<time>.
 
+``--same-as COMMIT`` is for a refactor. The gate then also fails on any number of any run that differs from the
+newest whole report whose commit has the same play code, better or worse, and on work counts above it. With no
+such report it plays the gate at COMMIT first.
+
 The gate also plays one game hour of each deep fixture named in tools/ladder/work-limits.json, taken from
 speed-fixtures beside ROOT, and counts the large pieces of work it did and how many of them repeated the one
 before (pokesim/replay/work_count.py). A count above its limit fails the gate, and so does work done below half
@@ -664,6 +668,64 @@ def merge_base(commit):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def _same_play_code(a, b):
+    """Whether two commits play with the same code and the same locked packages."""
+    return subprocess.run(['git', '-C', str(ROOT), 'diff', '--quiet', a, b, '--', *PLAY_CODE, 'uv.lock'], check=False,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def parent_report(reports, commit):
+    """The newest whole gate report under ``reports`` of a commit that plays with ``commit``'s code, or None."""
+    for path in sorted(Path(reports).glob('*/gate-report.json'), reverse=True):
+        try:
+            report = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        whole = (report.get('frames') == GATE_FRAMES and report.get('seeds') == list(GATE_SEEDS) and report.get('work')
+                 and all(report['work'].values()) and not any(result.get('failed') for result in report['results']))
+        if whole and report.get('commit') and _same_play_code(report['commit'], commit):
+            return report
+    return None
+
+
+def play_parent(args, env, commit):
+    """Play the whole gate at ``commit`` and return its report. Its own verdict does not matter here."""
+    print(f'no gate report plays with the code of {commit[:8]}, so it plays first', flush=True)
+    with merge_base(commit) as (python, script):
+        command = [str(python), str(script), 'gate', str(args.roms.resolve()), str(args.root.resolve())]
+        if args.data_root:
+            command += ['--data-root', str(args.data_root.resolve())]
+        subprocess.run(command, env=dict(env, **{GATE_HELD: '1'}), check=False)
+    return parent_report(args.root / 'gate', commit)
+
+
+def refactor_problems(results, work, parent):
+    """Every number that differs from the parent's report. Better counts too, since a refactor changes no play. Only the
+    work it takes may go down."""
+    problems = []
+    now, before = ({f'{result["ladder"]}/{result["rung"]}': {run['seed']: run for run in result.get('runs', ())}
+                    for result in rows} for rows in (results, parent['results']))
+    for name in sorted({*now, *before}):
+        for seed in sorted({*now.get(name, {}), *before.get(name, {})}):
+            new, old = now.get(name, {}).get(seed), before.get(name, {}).get(seed)
+            if new is None or old is None:
+                problems.append(f'{name} seed {seed}: played on {"the parent" if new is None else "the head"} alone')
+                continue
+            fields = sorted(key for key in {*new, *old} if new.get(key) != old.get(key))
+            if fields:
+                problems.append(f'{name} seed {seed}: not as on the parent in {", ".join(fields)}')
+    for game in sorted({*work, *parent['work']}):
+        new, old = work.get(game) or {}, parent['work'].get(game) or {}
+        for kind in sorted({*new, *old}):
+            for part in ('count', 'same'):
+                counts = new.get(kind, {}).get(part), old.get(kind, {}).get(part)
+                if None in counts:
+                    problems.append(f'{game} work: {kind} {part} is counted on one side alone')
+                elif counts[0] > counts[1]:
+                    problems.append(f'{game} work: {kind} {part} {counts[0]}, {counts[1]} on the parent')
+    return problems
+
+
 def goal_frames(folders):
     """The frames under each goal key over the runs in ``folders``, from each run's run.json."""
     total = Counter()
@@ -797,6 +859,14 @@ def gate(args):
     out = args.out or args.root / 'gate' / time.strftime('%Y%m%d-%H%M%S')
     # Each rung sets its own Gen I variant and share code.
     env = {key: value for key, value in os.environ.items() if key not in ('POKESIM_GEN1_VARIANT', 'RANDOMIZER', 'ROM_PATH')}
+    parent = None
+    if args.same_as:
+        if args.ladder or args.write_baseline or args.frames != GATE_FRAMES or args.seeds != GATE_SEEDS:
+            raise SystemExit('--same-as compares whole gates, so leave out --ladder, --frames, --seeds and --write-baseline')
+        parent = parent_report(args.root / 'gate', args.same_as) or play_parent(args, env, args.same_as)
+        if parent is None:
+            raise SystemExit(f'the gate at {args.same_as[:8]} left no whole report to compare with')
+        print(f'comparing with the gate report of {parent["commit"]}', flush=True)
     began = time.monotonic()
 
     def play(job):
@@ -838,6 +908,8 @@ def gate(args):
             problems += _paired_problems(name, verdict)
     work = {game: count.result() for game, count in counting.items()}
     problems += missing + _judge_work(limits, work, out)
+    if parent is not None:
+        problems += refactor_problems(results, work, parent)
     further = past_baseline(results, baseline)
     commit = _commit()
     report = {'commit': commit, 'attempt': attempt(args.root / 'gate', commit), 'frames': args.frames,
@@ -930,6 +1002,8 @@ def main(argv=None):
                         help='the goal seeds each rung plays on, comma separated, by default 7,8,9')
     gating.add_argument('--baseline', type=Path, help='the baseline file, by default tools/ladder/gate-baseline.json')
     gating.add_argument('--write-baseline', action='store_true', help='store this run as the baseline')
+    gating.add_argument('--same-as', metavar='COMMIT',
+                        help='for a refactor: also fail on any number that differs from the gate report of this commit')
     gating.add_argument('--out', type=Path, help='where the runs and stall bundles go, by default ROOT/gate/<time>')
     gating.add_argument('--data-root', type=Path, help='Gen II game data, by default GEN2_DATA_DIR')
     gating.set_defaults(action=gate)

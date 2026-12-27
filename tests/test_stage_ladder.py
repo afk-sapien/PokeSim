@@ -549,6 +549,116 @@ def test_the_gate_fails_when_a_deep_save_does_or_repeats_more_work_than_its_limi
     assert code == 1 and 'red work: no counts' in out
 
 
+def _whole_report(commit='a' * 8, **changes):
+    runs = [{'seed': seed, 'frames': 108017, 'errors': 0, 'stall': None, 'waste': 1.5, 'restock': 0.0, 'heal': 2.0, 'pc': 0.0,
+             'story': ['fog']} for seed in stage_ladder.GATE_SEEDS]
+    return {'commit': commit, 'frames': stage_ladder.GATE_FRAMES, 'seeds': list(stage_ladder.GATE_SEEDS),
+            'work': {'red': {'memory_decodes': {'count': 100, 'same': 40}}},
+            'results': [{'ladder': 'gold', 'rung': 'badges_4', 'runs': runs}], **changes}
+
+
+@pytest.mark.parametrize('field, value', [('frames', 108016), ('errors', 1), ('stall', {'reason': 'x'}), ('waste', 1.49),
+                                          ('restock', 0.1), ('heal', 1.9), ('pc', 0.1), ('story', ['fog', 'storm'])])
+def test_a_refactor_fails_on_any_number_of_any_seed_better_or_worse(field, value):
+    parent, head = _whole_report(), _whole_report()
+    assert stage_ladder.refactor_problems(head['results'], head['work'], parent) == []
+    head['results'][0]['runs'][1][field] = value
+    assert stage_ladder.refactor_problems(head['results'], head['work'], parent) == [
+        f'gold/badges_4 seed 8: not as on the parent in {field}']
+
+
+def test_a_refactor_fails_on_a_rung_seed_or_count_only_one_side_has():
+    parent, head = _whole_report(), _whole_report()
+    del head['results'][0]['runs'][2]
+    head['work'] = {'red': {'goal_drafts': {'count': 1, 'same': 0}}}
+    assert stage_ladder.refactor_problems(head['results'], head['work'], parent) == [
+        'gold/badges_4 seed 9: played on the parent alone',
+        'red work: goal_drafts count is counted on one side alone', 'red work: goal_drafts same is counted on one side alone',
+        'red work: memory_decodes count is counted on one side alone',
+        'red work: memory_decodes same is counted on one side alone']
+
+
+@pytest.mark.parametrize('count, same, problem', [
+    (100, 40, None), (99, 40, None), (100, 39, None), (101, 40, 'count 101, 100 on the parent'),
+    (100, 41, 'same 41, 40 on the parent')])
+def test_the_work_of_a_refactor_may_go_down_and_never_up(count, same, problem):
+    parent = _whole_report()
+    work = {'red': {'memory_decodes': {'count': count, 'same': same}}}
+    assert stage_ladder.refactor_problems(parent['results'], work, parent) == (
+        [f'red work: memory_decodes {problem}'] if problem else [])
+
+
+def test_the_parents_report_is_the_newest_whole_one_with_the_same_play_code(tmp_path, monkeypatch):
+    root, reports = tmp_path / 'repo', tmp_path / 'gate'
+    root.mkdir()
+    _git(root, 'init', '-q', '-b', 'main')
+    commits = []
+    for name in ('pokesim/a.py', 'docs/b.md', 'pokesim/c.py', 'uv.lock'):
+        _commit_file(root, name)
+        commits.append(_git(root, 'rev-parse', '--short', 'HEAD').stdout.strip())
+    old, docs, newer, lock = commits
+    monkeypatch.setattr(stage_ladder, 'ROOT', root)
+
+    def keep(name, report):
+        (reports / name).mkdir(parents=True)
+        (reports / name / 'gate-report.json').write_text(json.dumps(report), encoding='utf-8')
+    keep('1', _whole_report(old, wall_seconds=1))
+    keep('2', _whole_report(old, wall_seconds=2))
+    # None of these is a whole gate: one ladder or a new baseline counts no work, and a failed run has no numbers.
+    keep('3', _whole_report(old, work={}))
+    keep('4', _whole_report(old, work={'red': None}))
+    keep('5', _whole_report(old, frames=36000))
+    keep('6', _whole_report(old, seeds=[7]))
+    keep('7', _whole_report(old, results=[{'ladder': 'gold', 'rung': 'badges_4', 'failed': 'exit 1'}]))
+    keep('8', _whole_report('0' * 8))
+    keep('9', _whole_report(None))
+    (reports / '9' / 'gate-report.json').write_text('{', encoding='utf-8')
+    assert stage_ladder.parent_report(reports, docs)['wall_seconds'] == 2
+    assert stage_ladder.parent_report(reports, newer) is None and stage_ladder.parent_report(reports, lock) is None
+
+
+def test_a_gate_told_to_equal_a_commit_plays_it_first_when_it_left_no_report(tmp_path, monkeypatch, capsys, no_work_limits):
+    root = tmp_path / 'ladders'
+    _ladder(root, 'gold', 2, '', ['badges_4'])
+    rung = {'stall': None, 'stalls': 0, 'errors': 0, 'waste': 1.5, 'restock': 0.0, 'milestones': 1, 'story': ['fog']}
+    (root / 'gate-baseline.json').write_text(json.dumps({
+        'frames': stage_ladder.GATE_FRAMES, 'seeds': [7, 8, 9], 'rungs': {'gold/badges_4': rung}}), encoding='utf-8')
+    monkeypatch.setattr(stage_ladder, 'GATE_BASELINE', root / 'gate-baseline.json')
+    monkeypatch.setenv(stage_ladder.GATE_HELD, '1')
+    monkeypatch.setattr(stage_ladder, '_same_play_code', lambda a, b: a == b[:8])
+    monkeypatch.setattr(stage_ladder, 'merge_base', lambda commit: contextlib.nullcontext((Path('python'), Path('script'))))
+    waste, parents = [1.5], []
+
+    def fake(command, env=None, **_):
+        if command[:2] == ['python', 'script']:
+            parents.append((command[2:], env[stage_ladder.GATE_HELD]))
+            (root / 'gate' / 'parent').mkdir(parents=True)
+            report = _whole_report('b' * 8, results=[{'ladder': 'gold', 'rung': 'badges_4', 'runs': [
+                {key: value for key, value in _result('badges_4', 1.5, story=['fog'], restock=0.0).items()
+                 if key not in ('ladder', 'rung')} | {'seed': seed, 'frames': 108017} for seed in (7, 8, 9)]}])
+            (root / 'gate' / 'parent' / 'gate-report.json').write_text(json.dumps(report), encoding='utf-8')
+        elif 'gate-rung' in command:
+            at = command.index('gate-rung')
+            summary = dict(_result(command[at + 2], waste[0], story=['fog'], restock=0.0), frames=108017)
+            Path(command[at + 3], 'summary.json').write_text(json.dumps(summary), encoding='utf-8')
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(stage_ladder.subprocess, 'run', fake)
+    monkeypatch.setattr(stage_ladder, 'refactor_problems',
+                        lambda results, work, parent, real=stage_ladder.refactor_problems: real(results, {}, dict(parent, work={})))
+
+    def gate(name, *more):
+        code = main(['gate', str(tmp_path / 'roms'), str(root), '--out', str(tmp_path / name), '--same-as', 'b' * 40, *more])
+        return code, capsys.readouterr().out
+    code, out = gate('level')
+    assert code == 0 and 'comparing with the gate report of bbbbbbbb' in out
+    assert parents == [(['gate', str(tmp_path / 'roms'), str(root)], '1')]
+    waste[0] = 1.4
+    code, out = gate('better')
+    assert code == 1 and 'gold/badges_4 seed 7: not as on the parent in waste' in out and len(parents) == 1
+    with pytest.raises(SystemExit, match='whole gates'):
+        gate('part', '--ladder', 'gold')
+
+
 def _git(root, *command):
     return subprocess.run(['git', '-C', str(root), '-c', 'user.name=gate test', '-c', 'user.email=gate@example.com',
                            '-c', 'commit.gpgsign=false', *command], check=True, capture_output=True, text=True)
