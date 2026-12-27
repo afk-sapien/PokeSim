@@ -31,7 +31,7 @@ from ..planning import cost
 from ..planning.cost import FRAMES_PER_TILE
 from ..planning.conditions import Can, Count, Item, Requirements, feasible
 from ..planning.ledger import MONEY, Need
-from ..planning.monitor import CONTINUE, ProgressEvent
+from ..planning.monitor import ProgressEvent
 from ..planning.goals import Abandon, GoalRun
 from . import kinds, training, marathon, league_rotation
 from .. import progress_events
@@ -1667,11 +1667,28 @@ class Collection:
         # The walk between expeditions has no budget, so only its steps judge it (progress_events.GoalWatch.walking).
         self.charged = (delta, None, None, None) if self.walk and not self.project else None
         self.completed_champion |= champion(s)
+        self._read_dojo_choice(s)
+        self.director.forget_expired(self.clock)
+        if self.project:
+            self._note_read(s, raw - delta, delta if suspended else 0)
+            if not suspended or self.project.rules.own_clock:
+                self._observe_project(s, delta, suspended, training_ready,
+                                      training_ready if training_active is None else training_active,
+                                      overworld, support, settling)
+        key = (s.owned, s.items, s.stored_pokemon, tuple((p.species,p.level) for p in s.party), s.event_flags, s.hidden_objects, self.completed_champion, self.version)
+        if key != self.report_key:
+            self.report_key = key
+            self.report = self.describe(s)
+
+    def _read_dojo_choice(self, s):
         for chosen, flag in ((106, 'EVENT_GOT_HITMONLEE'), (107, 'EVENT_GOT_HITMONCHAN')):
             if event_set(s.event_flags, flag):
                 self.dojo_choice = chosen
-        self.director.forget_expired(self.clock)
-        if self.project and s.all_fainted:
+
+    def _note_read(self, s, gap, suspended):
+        """What a read tells the running project whether or not it is judged: a blackout, and the frames that
+        count against nothing, past the 120 one read counts or in a visit that sets the project aside."""
+        if s.all_fainted:
             # A blackout sends the party back to where it last healed, and the game has undone switches on
             # the way, such as Victory Road's boulders. The walk back starts the project's route over, so
             # its maps and flags are new again. A Red rematch that lost to Agatha walked back from Pallet
@@ -1679,167 +1696,185 @@ class Collection:
             # was given up in Victory Road with no new route in two minutes.
             self.project_maps = [s.map]
             self.project_flags = list(s.event_flags)
-        if self.project and budgeted(self.project):
-            # Frames past the 120 one read counts, and a visit that sets the project aside, count against
-            # nothing. Its budget line says so.
-            tally(self.project, 'gap', raw - delta)
+        if budgeted(self.project):
+            tally(self.project, 'gap', gap)
             if suspended:
-                tally(self.project, 'suspended', delta)
-        idle = CONTINUE
-        if self.project and (not suspended or self.project.rules.own_clock):
-            project = self.project
-            rules = project.rules
-            trainee = None
-            training_reason = None
-            marathon_finished = False
-            # Frames that count against the project's idle time and budget. A support trip's frames do
-            # not. A Yellow hunt on Route 21 ran out of its expedition budget after three box changes.
-            away = self.support_trip(project, s, support, delta)
-            spent = 0 if away else delta
-            if project['method'] == 'marathon':
-                before = project['checkpoint']
-                progressed, marathon_finished = marathon.observe(
-                    project, s, delta, self.marathon_previous, overworld)
-                self.marathon_previous = s if s.valid else None
-                if progressed:
-                    self.idle_frames = 0
-                if before == 0 and project['checkpoint'] == 1:
-                    self.activity_events.append(marathon.start_event(project=project))
-                self.activity_events += progress_events.checkpoints(before, project['checkpoint'], self.project_key,
-                                                                    project.get('race'))
-            if project['method'] == 'marathon':
-                self.remaining -= delta
-            if len(self.project_flags) != len(s.event_flags):
-                self.project_flags = list(s.event_flags)
-            new_flags = bool(int.from_bytes(s.event_flags) & ~int.from_bytes(self.project_flags))
-            if new_flags:
-                self.project_flags = [now | before for now, before in zip(s.event_flags, self.project_flags)]
-            token = (s.owned, s.badges, s.items, s.coins,
-                     tuple(sorted((p.species, p.level, p.experience) for p in s.party)))
-            if project['method'] == 'train':
-                gained = arrived = False
-                previous_gain = project.get('gains', {}).get('experience', 0)
-                trainee = self.trainee(s, project) if training_ready else None
-                if trainee is not None:
-                    mon = s.party[trainee]
-                    project['parent'] = mon.species
-                    # Reaching the party is a one-time preparation milestone. Keep it
-                    # in the project so menu transitions and reloads cannot repeat it.
-                    arrived = 'initial_experience' not in project
-                    baseline = project.setdefault('initial_experience', mon.experience)
-                    gains = project.setdefault('gains', {})
-                    gains['experience'] = max(gains.get('experience', 0), mon.experience - baseline)
-                    gains['levels'] = max(gains.get('levels', 0), mon.level - project['initial_level'])
-                    gained = gains['experience'] > previous_gain
-                    token = (mon.species, mon.level, mon.experience)
-                else:
-                    token = None
-            elif project['method'] == 'evolve':
-                # Experience toward a level evolution is progress. Without it a Dragonair that gained
-                # levels all turn was deferred as a failure, and each failure doubled its wait.
-                trainee = self.trainee(s, project)
-                if trainee is not None:
-                    mon = s.party[trainee]
-                    baseline = project.setdefault('initial_experience', mon.experience)
-                    gains = project.setdefault('gains', {})
-                    gains['experience'] = max(gains.get('experience', 0), mon.experience - baseline)
-            if project['method'] == 'train':
-                active = (trainee is not None and not suspended
-                          and (training_active if training_active is not None else training_ready))
-                self.remaining, training_reason = training.observe(
-                    project, spent, self.remaining, active, gained, arrived)
-                clock = project['training_session']
-                self.idle_frames = clock['active_idle'] if active else clock['preparation_idle']
-            else:
-                # First visits and completed battles count toward an expedition. Walking between
-                # familiar maps, rearranging menus, and taking damage do not extend its deadline.
-                # Time spent in a battle is not time lost wandering. A rematch that crossed Diglett's
-                # Cave without Repels met a wild Pokémon every few steps, and those battles alone used up
-                # the two minutes, so the League loop was given up before it left the cave.
-                # A marathon is still observed while another goal's visit suspends it, so its race clock
-                # runs on. That visit is not idle time for the marathon. A release visit of over two
-                # minutes deferred it once the PC list could reach every slot.
-                # A map first reached on a support trip is not a new route for the project either.
-                moved = ((token is not None and self.progress_token is not None and token != self.progress_token)
-                         or new_flags or s.map not in self.project_maps and not away
-                         or rules.battle_progress(project) and self.was_in_battle and not s.in_battle)
-                self.director.monitor.start(self.project_key, budget=IDLE_BUDGET)
-                idle = self.director.monitor.observe(self.project_key, 0 if s.in_battle or suspended else spent,
-                                                     (ProgressEvent('project'),) if moved else ())
-                if s.map not in self.project_maps:
-                    self.project_maps.append(s.map)
-                self.progress_token = token
-                self.was_in_battle = bool(s.in_battle)
-            # A shortcut moves Pokémon between the party and the boxes, and pret writes a Pokémon's new
-            # place before it clears the old one, so for a frame the game holds it twice and that read is
-            # whole. A repeat of its species counted the second copy as a catch and finished. So no
-            # project is judged while a shortcut runs (``settling``). Every Core machine ends at its own
-            # step budget, so judging always comes back.
-            finished = False if settling else rules.finished(kinds.View(self, s, trainee, marathon_finished), project)
-            ending = finished.reason if isinstance(finished, Abandon) else None
-            if ending is None and not s.in_battle and not finished:
-                if training_reason:
-                    ending = training_reason
-                elif project.get('unkept'):
-                    if self.keeps_worst_copy(s, project['species']):
-                        # A slot freed or the demand rose since the battle, so a battle would keep the copy
-                        # again and the hunt goes on.
-                        project.pop('unkept')
-                    else:
-                        ending = PEER_COPY_UNKEPT
-            if ending is not None:
-                if budgeted(project):
-                    # The read a project ends on counts against its budget like any other, so its end line
-                    # and the search it books include it.
-                    self.spend_budget(project, spent, ())
-                self.abandon(ending)
-                return
-            events = self.progress(project, s, new_flags)
-            if budgeted(project):
-                self.spend_budget(project, spent, events)
+                tally(self.project, 'suspended', suspended)
+
+    def _observe_project(self, s, delta, suspended, training_ready, training_active, overworld, support, settling):
+        """Count one read for the running project, and end it when it is done, failed or out of time."""
+        project = self.project
+        # Frames that count against the project's idle time and budget. A support trip's frames do
+        # not. A Yellow hunt on Route 21 ran out of its expedition budget after three box changes.
+        away = self.support_trip(project, s, support, delta)
+        spent = 0 if away else delta
+        marathon_finished = project['method'] == 'marathon' and self._observe_marathon(project, s, delta, overworld)
+        new_flags = self._new_flags(s)
+        if project['method'] == 'train':
+            trainee = self.trainee(s, project) if training_ready else None
+            reason = self._observe_training(project, s, trainee, spent, training_active and not suspended)
+        else:
+            trainee = self._observe_evolving(project, s) if project['method'] == 'evolve' else None
+            reason = self._observe_expedition(project, s, 0 if suspended else spent, new_flags, away)
+        # A shortcut moves Pokémon between the party and the boxes, and pret writes a Pokémon's new
+        # place before it clears the old one, so for a frame the game holds it twice and that read is
+        # whole. A repeat of its species counted the second copy as a catch and finished. So no
+        # project is judged while a shortcut runs (``settling``). Every Core machine ends at its own
+        # step budget, so judging always comes back.
+        finished = (not settling
+                    and project.rules.finished(kinds.View(self, s, trainee, marathon_finished), project))
+        ending = self._early_end(project, s, finished, reason)
+        self._charge(project, s, spent, new_flags, ending)
+        if ending is not None:
+            self.abandon(ending)
+        elif finished or self._out_of_time(project, s):
+            self._end_project(project, bool(finished))
+
+    def _observe_marathon(self, project, s, delta, overworld):
+        """Whether the marathon is run to its end."""
+        before = project['checkpoint']
+        progressed, finished = marathon.observe(project, s, delta, self.marathon_previous, overworld)
+        self.marathon_previous = s if s.valid else None
+        if progressed:
+            self.idle_frames = 0
+        if before == 0 and project['checkpoint'] == 1:
+            self.activity_events.append(marathon.start_event(project=project))
+        self.activity_events += progress_events.checkpoints(before, project['checkpoint'], self.project_key,
+                                                            project.get('race'))
+        self.remaining -= delta
+        return finished
+
+    def _new_flags(self, s):
+        """Whether the game set an event flag the project has not seen yet."""
+        if len(self.project_flags) != len(s.event_flags):
+            self.project_flags = list(s.event_flags)
+        new = bool(int.from_bytes(s.event_flags) & ~int.from_bytes(self.project_flags))
+        if new:
+            self.project_flags = [now | before for now, before in zip(s.event_flags, self.project_flags)]
+        return new
+
+    @staticmethod
+    def _count_experience(project, mon):
+        """Book what ``mon`` gained since the project first saw it, and return the gains and whether they rose."""
+        gains = project.setdefault('gains', {})
+        before = gains.get('experience', 0)
+        gains['experience'] = max(before, mon.experience - project.setdefault('initial_experience', mon.experience))
+        return gains, gains['experience'] > before
+
+    def _observe_training(self, project, s, trainee, spent, active):
+        """Why the training ends, or None."""
+        gained = arrived = False
+        if trainee is not None:
+            mon = s.party[trainee]
+            project['parent'] = mon.species
+            # Reaching the party is a one-time preparation milestone. Keep it
+            # in the project so menu transitions and reloads cannot repeat it.
+            arrived = 'initial_experience' not in project
+            gains, gained = self._count_experience(project, mon)
+            gains['levels'] = max(gains.get('levels', 0), mon.level - project['initial_level'])
+        active = active and trainee is not None
+        self.remaining, reason = training.observe(project, spent, self.remaining, active, gained, arrived)
+        clock = project['training_session']
+        self.idle_frames = clock['active_idle'] if active else clock['preparation_idle']
+        return reason
+
+    def _observe_evolving(self, project, s):
+        """The member that evolves. Experience toward a level evolution is progress. Without it a Dragonair that
+        gained levels all turn was deferred as a failure, and each failure doubled its wait."""
+        trainee = self.trainee(s, project)
+        if trainee is not None:
+            self._count_experience(project, s.party[trainee])
+        return trainee
+
+    def _observe_expedition(self, project, s, spent, new_flags, away):
+        """Why the expedition ends, or None: the monitor's answer on its idle time.
+
+        First visits and completed battles count toward an expedition. Walking between familiar maps,
+        rearranging menus, and taking damage do not extend its deadline. A map first reached on a support
+        trip is not a new route for the project either.
+        """
+        token = (s.owned, s.badges, s.items, s.coins,
+                 tuple(sorted((p.species, p.level, p.experience) for p in s.party)))
+        moved = (self.progress_token is not None and token != self.progress_token
+                 or new_flags or s.map not in self.project_maps and not away
+                 or project.rules.battle_progress(project) and self.was_in_battle and not s.in_battle)
+        self.director.monitor.start(self.project_key, budget=IDLE_BUDGET)
+        # Time spent in a battle is not time lost wandering. A rematch that crossed Diglett's
+        # Cave without Repels met a wild Pokémon every few steps, and those battles alone used up
+        # the two minutes, so the League loop was given up before it left the cave.
+        idle = self.director.monitor.observe(self.project_key, 0 if s.in_battle else spent,
+                                             (ProgressEvent('project'),) if moved else ())
+        if s.map not in self.project_maps:
+            self.project_maps.append(s.map)
+        self.progress_token = token
+        self.was_in_battle = bool(s.in_battle)
+        return 'No encounter, training gain, or new route in two minutes' if idle.stand_down else None
+
+    def _early_end(self, project, s, finished, reason):
+        """Why the project is given up in this read, or None."""
+        if isinstance(finished, Abandon):
+            return finished.reason
+        if s.in_battle or finished:
+            return None
+        if reason:
+            return reason
+        if project.get('unkept'):
+            if not self.keeps_worst_copy(s, project['species']):
+                return PEER_COPY_UNKEPT
+            # A slot freed or the demand rose since the battle, so a battle would keep the copy
+            # again and the hunt goes on.
+            project.pop('unkept')
+        return None
+
+    def _charge(self, project, s, spent, new_flags, ending):
+        """Count the read against the project's budget. The read a project ends on counts like any other, so its
+        end line and the search it books include it."""
+        events = () if ending is not None else self.progress(project, s, new_flags)
+        if budgeted(project):
+            self.spend_budget(project, spent, events)
+            if ending is None:
                 # Progress clears the count, so it charges nothing (planning.monitor.Monitor.observe). The
                 # charge keeps this project's key, pace and record, which a project that ends in this read
                 # loses, and invariants.allowance numbers the record and marks it capped.
                 self.charged = (None if events or not spent
                                 else (spent, self.project_key, self.encounter_frames(), project))
-            if events:
-                # Progress clears the frames the project's clock left uncounted, so the next budget line
-                # counts them from here (budget_line).
-                project.pop('budget_frames', None)
-            # A hunt that spared its cap (invariants.allowance) ends as one out of budget.
-            out = self.remaining <= 0 or project.get('capped')
-            if project.get('comeback_start', -math.inf) > self.clock:
-                # A save taken up on a clock behind the one the comeback started on, as a replay on the
-                # save's frames, counts its bound from this read.
-                project['comeback_start'] = self.clock
-            if project.get('comeback') and not finished:
-                # A comeback also ends once the frames since its start reach its bound (comeback_bound),
-                # but never inside a battle, since that battle's catch is its point.
-                spent_bound = self.clock - project.get('comeback_start', self.clock) >= project.get('comeback_budget', math.inf)
-                out = not s.in_battle and (out or spent_bound)
-            if finished or (out and (project['method'] != 'train' or not s.in_battle)):
-                reason = 'Target reached' if finished else 'Expedition time budget reached'
-                self.log_budget_end(project, reason)
-                # A project done or out of budget starts its next turn with the whole budget.
-                self.director.monitor.set_spent(budget_key(project), 0)
-                self.record_quality_search()
-                self.finish_marathon(bool(finished))
-                if project.get('comeback') and not finished:
-                    self.dry_comeback = True
-                    if self.repeats is not None and self.repeats.run is None:
-                        # The draw that started it ran before a restart, so the next one cannot cool it
-                        # (Repeats.ended).
-                        self.repeats.dry[self.project_key] = self.clock
-                self.history =(self.history + [f'{"Completed" if finished else "Will revisit"}: {rules.label(project)}'])[-6:]
-                self.director.finish(project, self.clock, bool(finished), reason, made_progress(project))
-                self.end_pin(self.project_key)
-                self.project = None
-            elif idle.stand_down and not s.in_battle:
-                self.abandon('No encounter, training gain, or new route in two minutes')
-        key = (s.owned, s.items, s.stored_pokemon, tuple((p.species,p.level) for p in s.party), s.event_flags, s.hidden_objects, self.completed_champion, self.version)
-        if key != self.report_key:
-            self.report_key = key
-            self.report = self.describe(s)
+        if events:
+            # Progress clears the frames the project's clock left uncounted, so the next budget line
+            # counts them from here (budget_line).
+            project.pop('budget_frames', None)
+
+    def _out_of_time(self, project, s):
+        # A hunt that spared its cap (invariants.allowance) ends as one out of budget.
+        out = self.remaining <= 0 or bool(project.get('capped'))
+        if not project.get('comeback'):
+            return out and (project['method'] != 'train' or not s.in_battle)
+        # A save taken up on a clock behind the one the comeback started on, as a replay on the
+        # save's frames, counts its bound from this read.
+        start = min(project.get('comeback_start', self.clock), self.clock)
+        if 'comeback_start' in project:
+            project['comeback_start'] = start
+        # A comeback also ends once the frames since its start reach its bound (comeback_bound),
+        # but never inside a battle, since that battle's catch is its point.
+        return not s.in_battle and (out or self.clock - start >= project.get('comeback_budget', math.inf))
+
+    def _end_project(self, project, finished):
+        reason = 'Target reached' if finished else 'Expedition time budget reached'
+        self.log_budget_end(project, reason)
+        # A project done or out of budget starts its next turn with the whole budget.
+        self.director.monitor.set_spent(budget_key(project), 0)
+        self.record_quality_search()
+        self.finish_marathon(finished)
+        if project.get('comeback') and not finished:
+            self.dry_comeback = True
+            if self.repeats is not None and self.repeats.run is None:
+                # The draw that started it ran before a restart, so the next one cannot cool it
+                # (Repeats.ended).
+                self.repeats.dry[self.project_key] = self.clock
+        done = 'Completed' if finished else 'Will revisit'
+        self.history = (self.history + [f'{done}: {project.rules.label(project)}'])[-6:]
+        self.director.finish(project, self.clock, finished, reason, made_progress(project))
+        self.end_pin(self.project_key)
+        self.project = None
 
     def gift_species(self):
         return gift_species(self.version)
