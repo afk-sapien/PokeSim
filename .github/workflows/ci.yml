@@ -82,6 +82,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
+      - run: npm run lint:js
       - name: Fail on new copied code, complicated functions and long comments
         run: python3 tools/code_checks.py --base HEAD^1
       - name: Fail on new imports from game code into the app or its pages
@@ -170,8 +171,8 @@ jobs:
       - uses: ./.github/actions/uv-sync
         with:
           args: --extra dev
-      # Stylelint is a development tool only. tests/test_stylelint.py runs it once it is installed.
-      - name: Install Stylelint
+      # Development tools only. tests/test_stylelint.py and tests/test_eslint.py run them once they are installed.
+      - name: Install Stylelint and ESLint
         if: matrix.python == '3.12'
         run: npm ci --no-audit --no-fund
       - name: Read user-content reference for tests only

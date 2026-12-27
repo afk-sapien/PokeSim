@@ -20,14 +20,13 @@ function set(selector, property, value) {
   put($(selector), property, value)
 }
 const fmt = (value) => Number(value || 0).toLocaleString()
-const clamp = (value) => Math.max(0, Math.min(100, Number(value) || 0))
 const BADGES = ['Boulder', 'Cascade', 'Thunder', 'Rainbow', 'Soul', 'Marsh', 'Volcano', 'Earth']
 const LEADERS = ['Brock', 'Misty', 'Lt. Surge', 'Erika', 'Koga', 'Sabrina', 'Blaine', 'Giovanni']
 // A cable trade leaves no screenshot behind, so the card drew a placeholder glyph and said
 // nothing about the swap. Draw the two Pokemon instead, with the trainer on the other end.
 function tradeArt(event) {
-  let detail = null
-  try { detail = event.detail ? JSON.parse(event.detail) : null } catch (error) { return '' }
+  let detail
+  try { detail = event.detail ? JSON.parse(event.detail) : null } catch (_) { return '' }
   if (!detail || detail.kind !== 'trade') return ''
   const face = (side) => side && side.dex
     ? `<img loading="lazy" src="${PokeSim.sprite(side.dex, Boolean(side.shiny))}" alt="${esc(side.name || '')}" width="56" height="56">`
