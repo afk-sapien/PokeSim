@@ -504,7 +504,9 @@ class Manager:
         owner = self.auth.rebind_library_owner(uid)
         if owner == LIBRARY_OWNER:
             return []
-        moved = self.registry.rebind_owners(owner, {user['id'] for user in self.auth.users()})
+        # Under the registry's lock, so nobody new gets an adventure between the read of the users and the move.
+        with self.registry.lock:
+            moved = self.registry.rebind_owners(owner, {user['id'] for user in self.auth.users()})
         if moved:
             log.info('Gave %d adventures from before setup to the first admin', len(moved))
         return moved
@@ -529,6 +531,7 @@ class Manager:
 
     def proxy_user(self, name, role):
         """The user a trusted proxy names. It gets its own identity, never a local account's."""
+        owns = False
         with self.auth.lock:
             user = self.auth.identity_user('proxy', 'header', name)
             if user is None:
@@ -536,9 +539,13 @@ class Manager:
                 user = self.auth.create_user(self.auth.free_username(name), role=role, display_name=name)
                 self.auth.link_identity(user['id'], 'proxy', 'header', name)
                 self.auth.audit('user.create', user_id=user['id'], target='proxy')
-                # Setup is done from here on, so its route never binds the older adventures and ROMs.
+                # Setup is done from here on, so its route never binds the older adventures and ROMs. The first
+                # admin is their owner before the lock is free, and gets them after it (AuthStore.lock).
                 if first and role == 'admin':
-                    self.bind_library_owner(user['id'])
+                    self.auth.rebind_library_owner(user['id'])
+                    owns = True
+        if owns:
+            self.bind_library_owner()
         # Only a real change rechecks, in the background, since this runs on every request.
         if user['role'] != role:
             from . import ownership
@@ -865,26 +872,26 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             return JSONResponse({'detail': 'Only the owner of this adventure can do this'}, status_code=403)
         return None
 
-    def allow(request):
-        """Read who is asking again, and refuse if they may no longer do this."""
-        actor = manager.actor(request)
+    def require_route(request, actor):
         refused = check_route(request, actor) if manager.auth_mode == 'accounts' else None
         if refused is not None:
             detail = json.loads(refused.body or b'{}').get('detail', 'You can no longer do this')
             raise HTTPException(refused.status_code, detail)
-        request.state.actor = actor
 
     async def recheck(request):
-        """Check the rights again once the body is in."""
-        await run_in_threadpool(allow, request)
+        """Read who is asking again once the body is in, and refuse if they may no longer do this."""
+        actor = await run_in_threadpool(manager.actor, request)
+        await run_in_threadpool(require_route, request, actor)
+        request.state.actor = actor
 
     def save(request, write):
         """``write()`` in one hold of the registry's lock, so it reads and writes with nothing in between. A
-        backup can hold that lock for minutes, so the checks a request already passed run again here. Call it
-        through run_in_threadpool: starts and trades can fill the pool asyncio.to_thread uses."""
+        backup can hold that lock for minutes, so the adventure's owner is checked again here. Who is asking
+        was read before: reading it can create a proxy's user or change their role. Call it through
+        run_in_threadpool, since starts and trades can fill the pool asyncio.to_thread uses."""
         with manager.registry.lock:
             manager.check_available()
-            allow(request)
+            require_route(request, request.state.actor)
             return write()
 
     @app.middleware('http')
