@@ -79,6 +79,10 @@ BIKE_MAPS = frozenset((MAPS['ROUTE_23'], MAPS['INDIGO_PLATEAU']))
 MOUNT_STEPS = 20
 # Victory Road's southern entrance, on Route 23.
 VICTORY_SOUTH = ((MAPS['ROUTE_23'], 8, 138),)
+VITAMINS = frozenset(ITEMS[name] for name in ('RARE_CANDY', 'HP_UP', 'PROTEIN', 'IRON', 'CARBOS', 'CALCIUM'))
+LIFTS = (MAPS['ROCKET_HIDEOUT_ELEVATOR'], MAPS['CELADON_MART_ELEVATOR'], MAPS['SILPH_CO_ELEVATOR'])
+LEAGUE_ROOMS = frozenset(MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM',
+                                                 'CHAMPIONS_ROOM'))
 
 
 def rideable(m):
@@ -117,6 +121,28 @@ def ready_to_drop(snapshot):
     """
     return (event_set(snapshot.event_flags, "EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH2")
             and not event_set(snapshot.event_flags, "EVENT_VICTORY_ROAD_2_BOULDER_ON_SWITCH2"))
+
+
+def victory_ladders(snapshot, goal):
+    """The ladders and holes of this Victory Road floor that a trip south or a collection trip tries in turn."""
+    north_maps = LEAGUE | {MAPS['INDIGO_PLATEAU'], MAPS['INDIGO_PLATEAU_LOBBY']}
+    southbound = goal.key == 'collect_passage' or bool(goal.targets) and all(
+        m not in VICTORY_MAPS | north_maps and (m != MAPS['ROUTE_23'] or y >= 40)
+        for m, x, y in goal.targets)
+    # Any trip south takes the ladders a collection trip takes, a purchase at the Celadon
+    # counter as well. Without them a purchase trip dropped through the third floor's hole
+    # and found no way on from the second floor.
+    if not southbound and not goal.key.startswith('collect_'):
+        return ()
+    # Reach a puzzle from its accessible ladder instead of repeatedly following an optimistic route through
+    # another floor's closed gate. Once a switch opens the next pocket, a trip south continues toward the
+    # southern exit instead of returning through a solved section.
+    onward, ladders = {
+        MAPS['VICTORY_ROAD_2F']: ((MAPS['VICTORY_ROAD_1F'], 1, 1),
+                                  ((MAPS['VICTORY_ROAD_3F'], 23, 7), (MAPS['VICTORY_ROAD_3F'], 27, 15))),
+        MAPS['VICTORY_ROAD_3F']: ((MAPS['VICTORY_ROAD_2F'], 1, 1), ((MAPS['VICTORY_ROAD_2F'], 22, 16),)),
+    }.get(snapshot.map, (None, ()))
+    return (onward, *ladders) if southbound and onward else ladders
 
 
 def wait():
@@ -1071,32 +1097,72 @@ class StrategicPolicy(Policy):
                                          and self.nav.open_route(s, VICTORY_SOUTH) is None)
 
     def _overworld(self, s, mem):
+        """One step outside battles and menus: every source offers its goal, the pick runs, and the walk
+        follows it. A part returns the actions it takes, or nothing when the next one goes on."""
         if movement_ignored(mem) is not None:
-            # The game ignores the D-pad (movement_ignored, the hold the step count reads), so a scene, a trainer
-            # or a battle about to start moves the player, not the walk. A walk that planned on found no route
-            # when the scene before the hideout's boss door walked a guard onto its target tile, and recorded
-            # one on every Yellow run. While held, the walk starts no errand or detour, records nothing against
-            # its goal and presses nothing, and its progress clock waits as in a battle. A text box reads as
-            # dialogue, whose press goes out before this step.
-            self.mode = 'held by the game'
-            self.reason = 'The game is moving the player, so wait until it hands control back'
-            self.progress_frame = s.frame
-            return wait()
+            return self._held(s)
         self.menu_context = None
         self.intent = None
         self.shop.leave_menu()
-        pos = (s.map, s.x, s.y)
         self.heal.update(self, s)
-        league_rooms = {MAPS[n] for n in ("LORELEIS_ROOM", "BRUNOS_ROOM", "AGATHAS_ROOM", "LANCES_ROOM", "CHAMPIONS_ROOM")}
-        in_league = s.map in league_rooms
+        in_league = s.map in LEAGUE_ROOMS
         choice = self.choice
         if choice is None or choice.goal is not self.goal:
             choice = Ballot(self.goal, goal_candidate(self.goal, self.collection),
                             pinned=self.collection.pinned() and goal_kind(self.goal.key) == 'collection')
         self.choice, self.committing = None, choice
+        actions = self._offer_goals(s, choice, in_league)
+        if actions:
+            return actions
+        self._run_goal(s, choice)
+        return self._pursue(s, mem, choice.goal, in_league)
+
+    def _held(self, s):
+        """The game ignores the D-pad (movement_ignored, the hold the step count reads), so a scene, a trainer
+        or a battle about to start moves the player, not the walk."""
+        # A walk that planned on found no route when the scene before the hideout's boss door walked a guard
+        # onto its target tile, and recorded one on every Yellow run. While held, the walk starts no errand or
+        # detour, records nothing against its goal and presses nothing, and its progress clock waits as in a
+        # battle. A text box reads as dialogue, whose press goes out before this step.
+        self.mode = 'held by the game'
+        self.reason = 'The game is moving the player, so wait until it hands control back'
+        self.progress_frame = s.frame
+        return wait()
+
+    def _offer_goals(self, s, choice, in_league):
+        """Put every source's goal on the ballot, in this order. An item the party needs where it stands is
+        used at once, and its actions end the step."""
         heal, _ = self.heal.offer(self, s)
         if heal is not None and not in_league and not ball_at_hand(s, choice.goal, self.nav):
             choice.offer(heal, choice.errand_candidate('heal', 'heal'), site='heal')
+        self._offer_upgrade(s, choice)
+        actions = self._treat_where_it_stands(s, in_league) or self._flash(s) or self._spend_vitamins(s)
+        if actions:
+            return actions
+        self._offer_supplies(s, choice, in_league)
+        actions = self._treat_before_walk(s) or self._teach_hm(s, choice, in_league)
+        if actions:
+            return actions
+        _, actions = self._tm_development(s, choice.goal, in_league, choice)
+        if actions:
+            return actions
+        if choice.goal.key == "thunder" and not event_set(s.event_flags, "EVENT_2ND_LOCK_OPENED"):
+            choice.offer(self._trash_goal(s), choice.errand_candidate('trash', 'trash'), site='trash')
+        self._offer_collection(s, choice, in_league)
+        self._offer_pickup(s, choice, in_league)
+        self._offer_passage(s, choice)
+        actions = self._ride_lift(s, choice)
+        if actions:
+            return actions
+        if choice.goal.key == 'champion' and s.map == MAPS['CHAMPIONS_ROOM']:
+            # The game walks the new Champion on to the Hall of Fame.
+            from .progression import at
+            ceremony = at('collect_ceremony', 'Enter the Hall of Fame', 'Finish the Champion ceremony', 'HALL_OF_FAME', 4, 6)
+            choice.offer(ceremony, goal_candidate(ceremony, self.collection, 'ceremony'), site='ceremony')
+        return None
+
+    def _offer_upgrade(self, s, choice):
+        """A stronger reserve from storage for the weakest member, in a Pokémon Center."""
         swap = choice.errand_candidate('party_upgrade', 'party')
         # A box change waiting for this PC visit goes first, the early switch (Snapshot.switch_box) as much
         # as a full box. A swap that cut into the early switch let a restock in, the walk to the Mart took
@@ -1116,7 +1182,8 @@ class StrategicPolicy(Policy):
                                       'Swap an underused reserve for a useful Pokémon already in storage',
                                       ((s.map, 13, 4),), 'up', True), swap, site='upgrade',
                                  commit=partial(self._start_swap, max(upgrades)[1], s.map))
-        goal = choice.goal
+
+    def _treat_where_it_stands(self, s, in_league):
         if in_league:
             # Between rooms the bag heals toward the boss check's bar (planning/boss.py treatment), the same
             # rule Gold, Silver and Crystal use.
@@ -1132,26 +1199,28 @@ class StrategicPolicy(Policy):
             actions = cure is not None and self._use_item(s, cure, target, "Cure a status in the field")
             if actions:
                 return actions
-        actions = self._flash(s)
-        if actions:
-            return actions
-        # A bag this full cannot take a new kind of item, Poké Balls included, so spend the vitamins and
-        # Rare Candies that fill it, whether or not a collection project is under way.
-        if len(s.items) >= 18:
-            for item,qty in s.items:
-                if item not in {ITEMS[n] for n in ('RARE_CANDY','HP_UP','PROTEIN','IRON','CARBOS','CALCIUM')}:
-                    continue
-                candidates = [i for i,p in enumerate(s.party) if p.level<100]
-                if not candidates:
-                    continue
-                parent = (self.collection.project or {}).get('parent')
-                target = next((i for i in candidates if s.party[i].species==parent),max(candidates,key=lambda i:s.party[i].level))
-                signature = (item,qty,s.party[target].species,s.party[target].level)
-                if signature not in self.supply_attempts:
-                    self.supply_attempts.add(signature)
-                    actions = self._use_item(s, item, target)
-                    if actions:
-                        return actions
+        return None
+
+    def _spend_vitamins(self, s):
+        """A bag this full cannot take a new kind of item, Poké Balls included, so spend the vitamins and
+        Rare Candies that fill it, whether or not a collection project is under way."""
+        candidates = [i for i, p in enumerate(s.party) if p.level < 100] if len(s.items) >= 18 else []
+        if not candidates:
+            return None
+        parent = (self.collection.project or {}).get('parent')
+        target = next((i for i in candidates if s.party[i].species == parent),
+                      max(candidates, key=lambda i: s.party[i].level))
+        for item, qty in s.items:
+            signature = (item, qty, s.party[target].species, s.party[target].level)
+            if item in VITAMINS and signature not in self.supply_attempts:
+                self.supply_attempts.add(signature)
+                actions = self._use_item(s, item, target)
+                if actions:
+                    return actions
+        return None
+
+    def _offer_supplies(self, s, choice, in_league):
+        goal = choice.goal
         supplies = self.shop.plan(s, goal, self.collection.project, requested_goal=self.goal.key,
                                   healing=self.heal.latched, in_league=in_league,
                                   has_pokedex=self.completed.get('pokedex', False),
@@ -1161,21 +1230,26 @@ class StrategicPolicy(Policy):
             # The shop plans a restock only for supplies the goal cannot go on without. What the plan
             # writes on the project is written only when the step ends with it running (decide pipeline
             # rule A).
-            goal = choice.offer(supplies.goal, choice.errand_candidate(supplies.goal.key, 'supplies'), site='supplies',
-                                commit=partial(self._commit_supplies, supplies) if supplies.prepared or supplies.abandon
-                                else None)
+            choice.offer(supplies.goal, choice.errand_candidate(supplies.goal.key, 'supplies'), site='supplies',
+                         commit=partial(self._commit_supplies, supplies) if supplies.prepared or supplies.abandon
+                         else None)
         else:
             # A plan that keeps the goal reads the bag and the purse as they are: the supplies are ready,
             # or a hunt cannot pay for its balls.
             self._commit_supplies(supplies)
+
+    def _treat_before_walk(self, s):
+        """Medicine is useful when no known route to a center can be followed."""
         if self.heal.latched:
-            # Medicine is useful when no known route to a center can be followed.
             for target, mon in enumerate(s.party):
                 index = healing_item(s.items, mon)
                 if index is not None and (mon.status & 8 or mon.hp < mon.max_hp * 0.25):
                     actions = self._use_item(s, s.items[index][0], target, "Treat the party before walking farther")
                     if actions:
                         return actions
+        return None
+
+    def _teach_hm(self, s, choice, in_league):
         if not self.heal.latched and not in_league:
             upgrade = self._hm_option(s)
             if upgrade:
@@ -1194,11 +1268,10 @@ class StrategicPolicy(Policy):
                         self.goal = choice.offer(teach, candidate, site='teach')
                         self.reason = teach.reason
                         return actions
-        goal, tm_action = self._tm_development(s, goal, in_league, choice)
-        if tm_action:
-            return tm_action
-        if goal.key == "thunder" and not event_set(s.event_flags, "EVENT_2ND_LOCK_OPENED"):
-            goal = choice.offer(self._trash_goal(s), choice.errand_candidate('trash', 'trash'), site='trash')
+        return None
+
+    def _offer_collection(self, s, choice, in_league):
+        goal = choice.goal
         if not self.heal.latched and not in_league and not choice.errand:
             # The collection pick weighs its own projects on the arbiter against the goal it is handed, so
             # its pick is taken as it is. A new project starts only when the step ends with it running
@@ -1210,9 +1283,12 @@ class StrategicPolicy(Policy):
                 candidate = (choice.errand_candidate(collection_goal.key, collection_kind) if collection_kind in ERRANDS
                              else goal_candidate(collection_goal, self.collection, 'collection', inner))
                 behind = goal if choice.kind not in ('collection', 'plan') else None
-                goal = choice.offer(collection_goal, candidate, site='collection',
-                                    commit=partial(self._commit_pick, start, behind),
-                                    pinned=self.collection.pinned(inner))
+                choice.offer(collection_goal, candidate, site='collection',
+                             commit=partial(self._commit_pick, start, behind),
+                             pinned=self.collection.pinned(inner))
+
+    def _offer_pickup(self, s, choice, in_league):
+        goal = choice.goal
         # A legendary or a marathon under way loses its run when it leaves, so no pickup cuts into one.
         committed = legendary_project(self.collection.project) or (self.collection.project or {}).get('method') == 'marathon'
         pickup_errand = choice.errand_candidate('collect_pickup', 'pickup')
@@ -1220,36 +1296,39 @@ class StrategicPolicy(Policy):
             picked = self.pickups.pick(s, self.nav, goal, self.clock)
             if picked:
                 pickup, start = picked
-                goal = choice.offer(pickup, pickup_errand, site='pickup_new',
-                                    commit=partial(self._commit_pick, start, goal))
-        # A plan made north of Victory Road cannot reach most of Kanto, so the passage replaces it.
-        if goal.key == 'collect_plan' and self.north_of_victory_road(s):
-            goal = choice.offer(Goal('collect_passage', 'Return to Kanto for another expedition',
-                                     'Solve the remaining passage puzzles and leave through the southern entrance',
-                                     VICTORY_SOUTH),
-                                choice.errand_candidate('collect_passage', 'passage'), site='passage')
-        if s.map in (MAPS["ROCKET_HIDEOUT_ELEVATOR"], MAPS["CELADON_MART_ELEVATOR"], MAPS["SILPH_CO_ELEVATOR"]):
-            rocket_lift = s.map == MAPS["ROCKET_HIDEOUT_ELEVATOR"]
-            if self.elevator_exit and not rocket_lift:
-                self.mode = "leaving the elevator"
-                return tap("left" if s.x > 1 else "down", 8, 12)
-            if self.elevator_exit:
-                self.mode = "leaving the elevator"
-                return tap("left" if s.x > 2 else "right" if s.x < 2 else "up", 8, 12)
-            self.elevator_floor = ("B4F" if goal.key == "hideout_elevator"
-                                   else self.nav.hideout_lift_floor() if rocket_lift else "B1F")
-            # Inside a lift, the only way on is to ride it.
-            goal = choice.offer(Goal("hideout_elevator", "Use the Rocket Hideout elevator",
-                                     f"Select {self.elevator_floor} and leave the lift",
-                                     ((s.map, 1, 2) if rocket_lift else (s.map, 3, 1),), "up", True),
-                                choice.errand_candidate('hideout_elevator', 'passage'), site='elevator')
-        else:
+                choice.offer(pickup, pickup_errand, site='pickup_new',
+                             commit=partial(self._commit_pick, start, goal))
+
+    def _offer_passage(self, s, choice):
+        """A plan made north of Victory Road cannot reach most of Kanto, so the passage replaces it."""
+        if choice.goal.key == 'collect_plan' and self.north_of_victory_road(s):
+            choice.offer(Goal('collect_passage', 'Return to Kanto for another expedition',
+                              'Solve the remaining passage puzzles and leave through the southern entrance',
+                              VICTORY_SOUTH),
+                         choice.errand_candidate('collect_passage', 'passage'), site='passage')
+
+    def _ride_lift(self, s, choice):
+        """Leave a lift that has arrived, or offer the ride to the floor the goal needs."""
+        if s.map not in LIFTS:
             self.elevator_exit = False
-        if goal.key == 'champion' and s.map == MAPS['CHAMPIONS_ROOM']:
-            # The game walks the new Champion on to the Hall of Fame.
-            from .progression import at
-            ceremony = at('collect_ceremony', 'Enter the Hall of Fame', 'Finish the Champion ceremony', 'HALL_OF_FAME', 4, 6)
-            goal = choice.offer(ceremony, goal_candidate(ceremony, self.collection, 'ceremony'), site='ceremony')
+            return None
+        rocket_lift = s.map == MAPS["ROCKET_HIDEOUT_ELEVATOR"]
+        if self.elevator_exit:
+            self.mode = "leaving the elevator"
+            door, way_out = (2, "up") if rocket_lift else (1, "down")
+            return tap("left" if s.x > door else "right" if rocket_lift and s.x < door else way_out, 8, 12)
+        self.elevator_floor = ("B4F" if choice.goal.key == "hideout_elevator"
+                               else self.nav.hideout_lift_floor() if rocket_lift else "B1F")
+        # Inside a lift, the only way on is to ride it.
+        choice.offer(Goal("hideout_elevator", "Use the Rocket Hideout elevator",
+                          f"Select {self.elevator_floor} and leave the lift",
+                          ((s.map, 1, 2) if rocket_lift else (s.map, 3, 1),), "up", True),
+                     choice.errand_candidate('hideout_elevator', 'passage'), site='elevator')
+        return None
+
+    def _run_goal(self, s, choice):
+        """Make the ballot's pick the goal, with its writes, and start its progress clock over when it is new."""
+        goal = choice.goal
         self.goal = goal
         if choice.errand:
             self.trip.start(goal, choice.running)
@@ -1274,16 +1353,45 @@ class StrategicPolicy(Policy):
             self.progress_targets = frozenset(goal.targets)
             self.progress_frame = s.frame
             self.goal_distance = None
+
+    def _pursue(self, s, mem, goal, in_league):
+        """Follow the goal that runs: what it does where the party stands, then the walk to it."""
+        pos = (s.map, s.x, s.y)
         if goal.key == 'collect_plan':
-            self.mode = 'exploring between expeditions'
-            self.watch.expected = None
-            options = [(dr, target) for dr, target in self.nav.neighbors(pos, s.frame)
-                       if target[0] not in LEAGUE]
-            if not options:
-                return wait()
-            direction = min(options, key=lambda option: self.nav.visits.get(option[1], 0))[0]
-            self.nav.issued(pos, direction, s.frame)
-            return tap(direction, 8, 12)
+            return self._wander(s, pos)
+        actions = self._after_champion(s, goal)
+        if actions:
+            return actions
+        if s.frame < self.recovery_until:
+            return self._recovery_step(s)
+        project = self.collection.project
+        actions = (self._follow_project(s, mem, goal, project, pos) or self._teach_field_move(s, goal)
+                   or self._lead_fight(s, goal, in_league) or self._repel(s, mem, goal) or self._lead_training(s, goal)
+                   or self._slow_current(s, mem, goal))
+        if actions:
+            return actions
+        if s.map in VICTORY_MAPS:
+            actions = self._victory_road(s, mem, goal, pos)
+            if actions:
+                return actions
+            goal = self._victory_detour(s, goal, pos)
+        if pos in goal.targets:
+            return self._arrived(s, mem, goal, project, pos)
+        return self._walk(s, mem, goal, pos)
+
+    def _wander(self, s, pos):
+        """The walk between expeditions, to the neighbor visited least."""
+        self.mode = 'exploring between expeditions'
+        self.watch.expected = None
+        options = [(dr, target) for dr, target in self.nav.neighbors(pos, s.frame)
+                   if target[0] not in LEAGUE]
+        if not options:
+            return wait()
+        direction = min(options, key=lambda option: self.nav.visits.get(option[1], 0))[0]
+        self.nav.issued(pos, direction, s.frame)
+        return tap(direction, 8, 12)
+
+    def _after_champion(self, s, goal):
         if goal.key == 'collect_ceremony' and s.map == MAPS['CHAMPIONS_ROOM']:
             self.mode = "continuing after the Champion"
             self.reason = "Finish the Hall of Fame ceremony and continue the saved adventure"
@@ -1299,25 +1407,28 @@ class StrategicPolicy(Policy):
             else:
                 self.reason = 'Explore while preparing the next collection expedition'
                 return self._recovery_step(s)
-        if s.frame < self.recovery_until:
-            return self._recovery_step(s)
-        project = self.collection.project
-        if goal.key == 'collect_evolve' and project:
+        return None
+
+    def _follow_project(self, s, mem, goal, project, pos):
+        """What an evolution, a training or a fishing project does where the party stands."""
+        if not project:
+            return None
+        if goal.key == 'collect_evolve':
             target = self.collection.trainee(s, project)
             if target is not None:
-                return self._use_item(s,ITEMS[project['evolution']['requirement']],target) or tap('b')
-        if goal.key == 'collect_train' and project:
+                return self._use_item(s, ITEMS[project['evolution']['requirement']], target) or tap('b')
+        elif goal.key == 'collect_train':
             target = self.collection.trainee(s, project)
             if target and s.party[target].hp:
-                actions = self._reorder(s, target, 'Train a partner toward level 100')
-                if actions:
-                    return actions
-        if goal.key == 'collect_hunt' and project and pos in goal.targets:
-            if project['method']=='fish':
-                direction = goal.facing_at(pos)
-                if mem[W_FACING] != FACING[direction]:
-                    return tap(direction,4,12)
-                return self._use_item(s,ITEMS[project['rod']]) or tap('b')
+                return self._reorder(s, target, 'Train a partner toward level 100')
+        elif goal.key == 'collect_hunt' and pos in goal.targets and project['method'] == 'fish':
+            direction = goal.facing_at(pos)
+            if mem[W_FACING] != FACING[direction]:
+                return tap(direction, 4, 12)
+            return self._use_item(s, ITEMS[project['rod']]) or tap('b')
+        return None
+
+    def _teach_field_move(self, s, goal):
         if goal.key in ("teach_cut", "teach_surf", "teach_strength"):
             hm, move = {"teach_cut": ("HM01", 15), "teach_surf": ("HM03", 57),
                         "teach_strength": ("HM04", 70)}[goal.key]
@@ -1340,18 +1451,22 @@ class StrategicPolicy(Policy):
                 return action
             self.reason = f'Teach {MOVES[HM_ITEM_MOVES[ITEMS[hm]]]["name"].title()} once the HM can be used'
             return self._recover(s)
+        return None
+
+    def _lead_fight(self, s, goal, in_league):
+        """Put the best member first for a gym, the League or a legendary."""
         if (WORLD.get(s.map, {}).get('name', '').endswith('Gym') or in_league) and not goal.key.startswith(('heal', 'restock', 'collect_', 'train_', 'catch_', 'party_', 'teach_')):
             target = self.readiness.get('lead', 0)
             if target and target < len(s.party) and s.party[target].hp:
-                actions = self._reorder(s, target, 'Lead with the best available matchup')
-                if actions:
-                    return actions
-        if legendary_project(self.collection.project) and goal.key == 'collect_static':
+                return self._reorder(s, target, 'Lead with the best available matchup')
+        elif legendary_project(self.collection.project) and goal.key == 'collect_static':
             target = lead_slot(s.party, power)
             if target:
-                actions = self._reorder(s, target, 'Lead the legendary expedition with a strong partner')
-                if actions:
-                    return actions
+                return self._reorder(s, target, 'Lead the legendary expedition with a strong partner')
+        return None
+
+    def _repel(self, s, mem, goal):
+        """Use a Repel on the way to the legendary of Cerulean Cave."""
         if (legendary_project(self.collection.project) and goal.key == 'collect_static'
                 and WORLD.get(s.map, {}).get('symbol', '').startswith('CERULEAN_CAVE')
                 and not mem[W_REPEL_STEPS]):
@@ -1361,193 +1476,208 @@ class StrategicPolicy(Policy):
                 action = self._use_item(s, repel)
                 if action:
                     return action
+        return None
+
+    def _lead_training(self, s, goal):
+        """Put the member first who is trained, or the best fighter where the goal asks for one."""
         if goal.best_leads:
             target = lead_slot(s.party, power, LEAD_PP)
             if target:
-                actions = self._reorder(s, target, 'Lead with the best fighter while its level is trained')
-                if actions:
-                    return actions
+                return self._reorder(s, target, 'Lead with the best fighter while its level is trained')
         elif not goal.key.startswith(("collect_", "party_collection", "party_league")) and (goal.key == "train_league_partner" or self.detour.development_index is not None and self.detour.developing):
             target = league.partner(s.party, BOSS_TABLE.partner) if goal.key == 'train_league_partner' else self.detour.development_index
-            if target is not None and target != 0:
-                actions = self._reorder(s, target, "Give the partner the lead position while training")
-                if actions:
-                    return actions
+            if target:
+                return self._reorder(s, target, "Give the partner the lead position while training")
+        return None
+
+    def _push_boulder(self, s, mem, direction, purpose, mode, reason):
+        """Press one push of a boulder plan, with Strength first."""
+        # Plan the push before reaching for Strength. A boulder in another section of the
+        # floor is only reachable by ladder, so there is no push to make from here, and
+        # activating Strength first opened the menu on every step without moving anything.
+        if not mem[W_STATUS_FLAGS1] & (1 << BIT_STRENGTH_ACTIVE):
+            target = next((i for i, p in enumerate(s.party) if 70 in p.moves), None)
+            actions = self._field(s, 'STRENGTH', target, purpose)
+            if actions:
+                return actions
+        self.mode = mode
+        self.reason = reason
+        self.progress_frame = s.frame
+        return self._push(s, mem, direction)
+
+    def _slow_current(self, s, mem, goal):
+        """Push the boulders of the Seafoam Islands into the holes that stop the current."""
         if goal.key == 'collect_seafoam_current' and s.map == MAPS['SEAFOAM_ISLANDS_B3F']:
             task = seafoam_current_task(s, self.nav)
             direction = self.boulders.route(s, self.nav, task) if task else None
             if direction:
-                if not mem[W_STATUS_FLAGS1] & (1 << BIT_STRENGTH_ACTIVE):
-                    target = next((i for i, p in enumerate(s.party) if 70 in p.moves), None)
-                    actions = self._field(s, 'STRENGTH', target, 'Use Strength to slow the Seafoam current')
-                    if actions:
-                        return actions
-                self.mode = 'moving a boulder to slow the current'
-                self.reason = 'Clear space and push the designated boulders into both holes'
-                self.progress_frame = s.frame
-                return self._push(s, mem, direction)
-        if s.map in VICTORY_MAPS:
-            # Every expedition must use currently open gates before assuming
-            # another floor's puzzle can be solved along the route.
-            direction = self.nav.open_route(s, goal.targets)
+                return self._push_boulder(s, mem, direction, 'Use Strength to slow the Seafoam current',
+                                          'moving a boulder to slow the current',
+                                          'Clear space and push the designated boulders into both holes')
+        return None
+
+    def _victory_road(self, s, mem, goal, pos):
+        """A step through Victory Road's gates and boulders, or nothing when the walk goes on by itself."""
+        # Every expedition must use currently open gates before assuming
+        # another floor's puzzle can be solved along the route.
+        direction = self.nav.open_route(s, goal.targets)
+        if direction is not None:
+            return self._move(s, mem, direction)
+        if pos in goal.targets:
+            return None
+        push = partial(self._push_boulder, s, mem, purpose='Use Strength to move the boulder',
+                       mode="moving a boulder onto the switch",
+                       reason="Find legal pushes and keep room to walk around the boulder")
+        # Any loose boulder can go on any open switch, so a return trip that reaches the
+        # second switch or the hole first solves it first, and a boulder in the way of every
+        # switch is pushed aside before one of them.
+        _, direction = self.boulders.switch_push(s, self.nav)
+        if direction:
+            return push(direction)
+        # Prefer the ladder into the upper puzzle whenever it is reachable.
+        # The nearer east ladder otherwise undoes the lower switch detour.
+        for target in victory_ladders(s, goal):
+            direction = self.nav.open_route(s, (target,))
             if direction is not None:
                 return self._move(s, mem, direction)
-            at_goal = pos in goal.targets
-            switches = open_switches(s)
-
-            def push(direction):
-                # Plan the push before reaching for Strength. A boulder in another section of the
-                # floor is only reachable by ladder, so there is no push to make from here, and
-                # activating Strength first opened the menu on every step without moving anything.
-                if not mem[W_STATUS_FLAGS1] & (1 << BIT_STRENGTH_ACTIVE):
-                    target = next((i for i, p in enumerate(s.party) if 70 in p.moves), None)
-                    actions = self._field(s, 'STRENGTH', target, 'Use Strength to move the boulder')
-                    if actions:
-                        return actions
-                self.mode = "moving a boulder onto the switch"
-                self.reason = "Find legal pushes and keep room to walk around the boulder"
-                self.progress_frame = s.frame
-                return self._push(s, mem, direction)
-            # Any loose boulder can go on any open switch, so a return trip that reaches the
-            # second switch or the hole first solves it first, and a boulder in the way of every
-            # switch is pushed aside before one of them.
-            task, direction = self.boulders.switch_push(s, self.nav) if not at_goal else (None, None)
+        if goal.targets:
+            # Returning from the Plateau enters the east corridor of the third floor, where a
+            # loose boulder walls off every ladder that leads on. Push one aside to reach one.
+            _, direction = self.boulders.exit_push(s, self.nav, goal.targets)
             if direction:
                 return push(direction)
-            north_maps = LEAGUE | {MAPS['INDIGO_PLATEAU'], MAPS['INDIGO_PLATEAU_LOBBY']}
-            southbound = goal.key == 'collect_passage' or bool(goal.targets) and all(
-                m not in VICTORY_MAPS | north_maps and (m != MAPS['ROUTE_23'] or y >= 40)
-                for m, x, y in goal.targets)
-            # Any trip south takes the ladders a collection trip takes, a purchase at the Celadon
-            # counter as well. Without them a purchase trip dropped through the third floor's hole
-            # and found no way on from the second floor.
-            if (southbound or goal.key.startswith('collect_')) and not at_goal and not direction:
-                # Reach a puzzle from its accessible ladder instead of repeatedly
-                # following an optimistic route through another floor's closed gate.
-                targets = (((MAPS['VICTORY_ROAD_3F'], 23, 7), (MAPS['VICTORY_ROAD_3F'], 27, 15))
-                           if s.map == MAPS['VICTORY_ROAD_2F'] else
-                           ((MAPS['VICTORY_ROAD_2F'], 22, 16),) if s.map == MAPS['VICTORY_ROAD_3F'] else ())
-                if southbound:
-                    # Once a switch opens the next pocket, continue toward the
-                    # southern exit instead of returning through a solved section.
-                    onward = ((MAPS['VICTORY_ROAD_1F'], 1, 1) if s.map == MAPS['VICTORY_ROAD_2F']
-                              else (MAPS['VICTORY_ROAD_2F'], 1, 1) if s.map == MAPS['VICTORY_ROAD_3F'] else None)
-                    if onward is not None:
-                        targets = (onward, *targets)
-                # Prefer the ladder into the upper puzzle whenever it is reachable.
-                # The nearer east ladder otherwise undoes the lower switch detour.
-                for target in targets:
-                    direction = self.nav.open_route(s, (target,))
-                    if direction is not None:
-                        return self._move(s, mem, direction)
-            if not at_goal and goal.targets:
-                # Returning from the Plateau enters the east corridor of the third floor, where a
-                # loose boulder walls off every ladder that leads on. Push one aside to reach one.
-                task, direction = self.boulders.exit_push(s, self.nav, goal.targets)
-                if direction:
-                    return push(direction)
-            upper_ladder = ((MAPS["VICTORY_ROAD_3F"], 23, 7),)
-            # Reentry can strand the party beyond the lower switch. Reach the upper
-            # puzzle by ladder when the lower boulder and the destination are inaccessible.
-            upper_detour = (switches and not direction and pos not in goal.targets
-                            and s.map == MAPS["VICTORY_ROAD_2F"]
-                            and not event_set(s.event_flags, 'EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH2')
-                            and self.nav.route(pos, goal.targets, s.frame) is None
-                            and self.nav.route(pos, upper_ladder, s.frame) is not None)
-            if not at_goal and s.map == MAPS["VICTORY_ROAD_2F"] and (ready_to_climb(s) or upper_detour):
-                goal = Goal("victory_ascent", "Reach the upper boulder puzzle", "Climb to the third floor", ((MAPS["VICTORY_ROAD_3F"], 23, 7),))
-            elif not at_goal and s.map == MAPS["VICTORY_ROAD_3F"] and ready_to_drop(s):
-                goal = Goal("victory_drop", "Follow the boulder downstairs", "Drop through the hole to reach the final switch", ((MAPS["VICTORY_ROAD_2F"], 22, 16),))
-        if pos in goal.targets:
-            if legendary_project(project) and goal.key == 'collect_static' and (
-                    not s.can_catch or not dict(s.items).get(ITEMS['MASTER_BALL'])
-                    and dict(s.items).get(ITEMS['ULTRA_BALL'], 0) < 5):
-                self.collection.abandon('Prepare capture supplies and storage before starting the legendary battle')
-                self.goal = Goal('collect_plan', 'Prepare another expedition', 'Make room and restock before returning')
-                return wait()
-            if goal.key == "snorlax" or goal.key == 'collect_static' and snorlax_project(project):
-                action = self._use_item(s, ITEMS["POKE_FLUTE"])
-                if action:
-                    return action
-            if goal.interact:
-                self.mode = "interacting"
-                if s.frame - self.progress_frame > 1200:
-                    return self._recover(s)
-                facing = goal.facing_at(pos)
-                if mem[W_FACING] != FACING[facing]:
-                    return tap(facing, 4, 12)
-                if goal.key == "surge_switches":
-                    self.trash_pending = self.trash_target
-                return tap("a")
-            if goal.key.startswith(("train_", "catch_", "collect_hunt", "collect_train")):
-                self.mode = ("hunting a field-move partner with no ball and no way to buy one"
-                             if no_ball_for_partner(s, goal) else "training")
-                options = [(dr, q) for dr, q in self.nav.neighbors(pos, s.frame) if q in goal.targets]
-                direction = (self.rng.choice(options)[0] if options
-                             else self.nav.explore(pos, s.frame, self.rng, goal.targets))
-            else:
-                return wait()
-        else:
-            if goal.key not in ("heal", "restock", "buy_tm", "fetch_tm"):
-                social = None if goal.key.startswith(("collect_", "party_collection", "party_league")) else self.detour.act(self, s, mem, goal)
-                if social:
-                    return social
-                social = None if goal.key == 'collect_pickup' or kinds.rules((self.collection.project or {}).get('method')).own_clock or legendary_project(self.collection.project) else self.detour.chat(self, s, mem)
-                if social:
-                    return social
-            curiosity = 0 if goal.key in ("heal", "restock", "buy_tm", "fetch_tm", "collect_pickup", "collect_hunt") or kinds.rules((self.collection.project or {}).get('method')).own_clock or legendary_project(self.collection.project) else EXPLORATION_CHANCE
-            # A goal whose walk found no route lately (_no_route) looks around instead of walking it again.
-            waiting = self.no_route_waiting(goal)
-            if waiting:
-                direction = None
-            elif s.map in MANSION_MAPS:
-                direction = self.mansion.route(s, goal.targets, self.nav)
-                if direction == "switch":
-                    self.mode = "using the statue switch"
-                    return tap("up", 4, 12) if mem[W_FACING] != FACING["up"] else tap("a")
-            else:
-                # Route 23 is the way into Victory Road, and a search from here assumes each floor's
-                # boulder switch can be solved on the way. Inside, the run follows only open gates, so
-                # a nearer target past an unsolved switch sent it in and straight back out, again and
-                # again. Take the same open route here and keep the hopeful one for when none exists.
-                direction = (self.nav.open_route(s, goal.targets)
-                             if s.map == MAPS['ROUTE_23'] and goal.targets else None)
-                if direction is None:
-                    flight = self._fly(s, goal)
-                    if flight:
-                        return flight
-                    direction = self.nav.guided(pos, goal.targets, s.frame, self.rng, curiosity) if goal.targets else None
-            self.mode = "following objective"
-            path = self.mansion.path if s.map in MANSION_MAPS else self.nav.path
-            remaining = len(path) if path else None
-            if path:
-                training.route_progress(self.collection.project, goal.key, path[-1][2], len(path))
-                if goal.key == 'heal':
-                    self.heal.center = path[-1][2]
-            project = self.collection.project
-            expedition = project and (legendary_project(project) or project.get('event_return')
-                                      or project.get('method') == 'fossil')
-            if (expedition and goal.key.startswith('collect_') and remaining is not None
-                    and remaining < project.get('closest_distance', float('inf'))):
-                project['closest_distance'] = remaining
-                self.collection.idle_frames = 0
-            if remaining is not None and (self.goal_distance is None or remaining < self.goal_distance):
-                self.goal_distance = remaining
-                self.progress_frame = s.frame
-            if direction is None and goal.targets and not waiting and s.map not in MANSION_MAPS | VICTORY_MAPS:
-                # The puzzle floors keep their own planners, which wait on switches a route search cannot see.
-                return self._ball_in_the_way(s, mem, goal) or self._no_route(s, goal)
-            if direction is None:
-                self.mode = "exploring obstacle"
-                self.reason = "The route is blocked or unknown, explore and learn a reachable path"
-                direction = self.nav.explore(pos, s.frame, self.rng, goal.targets)
-                # A Center that cannot be routed to is not worth insisting on: the run flees every
-                # battle while it holds the heal goal, so it can neither heal nor black out, and a
-                # blackout is itself the game's way back to a Center. Play on with who is standing.
+        return None
 
-            if s.frame - self.progress_frame > 2400:
-                return self._recover(s)
+    def _victory_detour(self, s, goal, pos):
+        """The goal, or the ladder or the hole that leads to the puzzle in its way."""
+        if pos in goal.targets:
+            return goal
+        upper_ladder = ((MAPS["VICTORY_ROAD_3F"], 23, 7),)
+        # Reentry can strand the party beyond the lower switch. Reach the upper
+        # puzzle by ladder when the lower boulder and the destination are inaccessible.
+        upper_detour = (open_switches(s) and s.map == MAPS["VICTORY_ROAD_2F"]
+                        and not event_set(s.event_flags, 'EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH2')
+                        and self.nav.route(pos, goal.targets, s.frame) is None
+                        and self.nav.route(pos, upper_ladder, s.frame) is not None)
+        if s.map == MAPS["VICTORY_ROAD_2F"] and (ready_to_climb(s) or upper_detour):
+            return Goal("victory_ascent", "Reach the upper boulder puzzle", "Climb to the third floor", upper_ladder)
+        if s.map == MAPS["VICTORY_ROAD_3F"] and ready_to_drop(s):
+            return Goal("victory_drop", "Follow the boulder downstairs", "Drop through the hole to reach the final switch", ((MAPS["VICTORY_ROAD_2F"], 22, 16),))
+        return goal
+
+    def _arrived(self, s, mem, goal, project, pos):
+        """What the goal does on its own tile."""
+        if legendary_project(project) and goal.key == 'collect_static' and (
+                not s.can_catch or not dict(s.items).get(ITEMS['MASTER_BALL'])
+                and dict(s.items).get(ITEMS['ULTRA_BALL'], 0) < 5):
+            self.collection.abandon('Prepare capture supplies and storage before starting the legendary battle')
+            self.goal = Goal('collect_plan', 'Prepare another expedition', 'Make room and restock before returning')
+            return wait()
+        if goal.key == "snorlax" or goal.key == 'collect_static' and snorlax_project(project):
+            action = self._use_item(s, ITEMS["POKE_FLUTE"])
+            if action:
+                return action
+        if goal.interact:
+            return self._interact(s, mem, goal, pos)
+        if goal.key.startswith(("train_", "catch_", "collect_hunt", "collect_train")):
+            self.mode = ("hunting a field-move partner with no ball and no way to buy one"
+                         if no_ball_for_partner(s, goal) else "training")
+            options = [(dr, q) for dr, q in self.nav.neighbors(pos, s.frame) if q in goal.targets]
+            direction = (self.rng.choice(options)[0] if options
+                         else self.nav.explore(pos, s.frame, self.rng, goal.targets))
+            return self._move(s, mem, direction)
+        return wait()
+
+    def _interact(self, s, mem, goal, pos):
+        self.mode = "interacting"
+        if s.frame - self.progress_frame > 1200:
+            return self._recover(s)
+        facing = goal.facing_at(pos)
+        if mem[W_FACING] != FACING[facing]:
+            return tap(facing, 4, 12)
+        if goal.key == "surge_switches":
+            self.trash_pending = self.trash_target
+        return tap("a")
+
+    def _walk(self, s, mem, goal, pos):
+        """One step toward the goal, or a look around when no route leads there."""
+        actions = self._side_trip(s, mem, goal)
+        if actions:
+            return actions
+        # A goal whose walk found no route lately (_no_route) looks around instead of walking it again.
+        waiting = self.no_route_waiting(goal)
+        direction, actions = (None, None) if waiting else self._route(s, mem, goal, pos)
+        if actions:
+            return actions
+        self.mode = "following objective"
+        self._note_progress(s, goal)
+        if direction is None and goal.targets and not waiting and s.map not in MANSION_MAPS | VICTORY_MAPS:
+            # The puzzle floors keep their own planners, which wait on switches a route search cannot see.
+            return self._ball_in_the_way(s, mem, goal) or self._no_route(s, goal)
+        if direction is None:
+            self.mode = "exploring obstacle"
+            self.reason = "The route is blocked or unknown, explore and learn a reachable path"
+            direction = self.nav.explore(pos, s.frame, self.rng, goal.targets)
+            # A Center that cannot be routed to is not worth insisting on: the run flees every
+            # battle while it holds the heal goal, so it can neither heal nor black out, and a
+            # blackout is itself the game's way back to a Center. Play on with who is standing.
+        if s.frame - self.progress_frame > 2400:
+            return self._recover(s)
         return self._move(s, mem, direction)
+
+    def _hurried(self):
+        """Whether the project under way keeps its own clock, so nothing slows its walk."""
+        project = self.collection.project
+        return kinds.rules((project or {}).get('method')).own_clock or legendary_project(project)
+
+    def _side_trip(self, s, mem, goal):
+        """A detour or a chat on the way, for a goal that has the time."""
+        if goal.key in ("heal", "restock", "buy_tm", "fetch_tm"):
+            return None
+        social = None if goal.key.startswith(("collect_", "party_collection", "party_league")) else self.detour.act(self, s, mem, goal)
+        if social:
+            return social
+        return None if goal.key == 'collect_pickup' or self._hurried() else self.detour.chat(self, s, mem)
+
+    def _route(self, s, mem, goal, pos):
+        """(The direction of the next step or None, the actions of a statue switch or a flight instead)."""
+        if s.map in MANSION_MAPS:
+            direction = self.mansion.route(s, goal.targets, self.nav)
+            if direction == "switch":
+                self.mode = "using the statue switch"
+                return None, tap("up", 4, 12) if mem[W_FACING] != FACING["up"] else tap("a")
+            return direction, None
+        curiosity = 0 if goal.key in ("heal", "restock", "buy_tm", "fetch_tm", "collect_pickup", "collect_hunt") or self._hurried() else EXPLORATION_CHANCE
+        # Route 23 is the way into Victory Road, and a search from here assumes each floor's
+        # boulder switch can be solved on the way. Inside, the run follows only open gates, so
+        # a nearer target past an unsolved switch sent it in and straight back out, again and
+        # again. Take the same open route here and keep the hopeful one for when none exists.
+        direction = (self.nav.open_route(s, goal.targets)
+                     if s.map == MAPS['ROUTE_23'] and goal.targets else None)
+        if direction is None:
+            flight = self._fly(s, goal)
+            if flight:
+                return None, flight
+            direction = self.nav.guided(pos, goal.targets, s.frame, self.rng, curiosity) if goal.targets else None
+        return direction, None
+
+    def _note_progress(self, s, goal):
+        """Restart the progress clocks when the path to the goal is the shortest so far."""
+        path = self.mansion.path if s.map in MANSION_MAPS else self.nav.path
+        if not path:
+            return
+        project, remaining = self.collection.project, len(path)
+        training.route_progress(project, goal.key, path[-1][2], remaining)
+        if goal.key == 'heal':
+            self.heal.center = path[-1][2]
+        expedition = project and (legendary_project(project) or project.get('event_return')
+                                  or project.get('method') == 'fossil')
+        if expedition and goal.key.startswith('collect_') and remaining < project.get('closest_distance', float('inf')):
+            project['closest_distance'] = remaining
+            self.collection.idle_frames = 0
+        if self.goal_distance is None or remaining < self.goal_distance:
+            self.goal_distance = remaining
+            self.progress_frame = s.frame
 
     def _move(self, s, mem, direction):
         """Follow one route step, opening field-move menus when needed."""
