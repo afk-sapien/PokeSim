@@ -600,12 +600,41 @@ class StrategicPolicy(Policy):
         self.clock = self.collection.clock = ctx.clock
         scr = Screen(mem)
         kind = scr.kind(s)
-        frame = s.frame
         pos = (s.map, s.x, s.y)
         self.decisions += 1
         # The journal speaks only for a story wait this decision finds, and a step that returns before the
         # story is planned finds none (Emulator._bag_wait_journal).
         self.story_waits = None
+        self._observe(s, kind, mem)
+        actions = self._before_planning(s, scr, kind, ctx)
+        if actions:
+            return actions
+        self._know_world(s, kind, mem)
+        choice = self._plan(s, kind)
+        # The step ends with this choice's writes unless the overworld decision goes on weighing it.
+        self.choice = self.committing = choice
+        self._describe(s, kind)
+        signature = (pos, kind, scr.text, scr.menu_index, scr.scroll, s.in_battle,
+                     tuple((p.hp, p.status, p.pp) for p in s.party), s.items, s.event_flags)
+        actions = self._wait_out(s, scr, kind, mem, signature) or self._recover_stuck(s, kind)
+        if actions:
+            return actions
+        actions = self._dispatch(s, scr, kind, mem)
+        self.last_action = (pos, actions[0].button)
+        if self.shortcut.active:
+            # The shortcut verifies its own effect, so no menu watch or confirmation applies.
+            self.last_kind = 'shortcut'
+            return actions
+        if actions[0].button == "a" and kind not in ("dialogue", "overworld", "naming"):
+            if not s.in_battle and self.watch.expected is None:
+                self.watch.begin('menu', 'Open the selected menu or advance its choice', s, kind)
+            self.confirming = (signature, s.frame)
+        self.last_kind = kind
+        return actions
+
+    def _observe(self, s, kind, mem):
+        """Let the parts that follow the party, the project and the catches read this step."""
+        pos = (s.map, s.x, s.y)
         # A team member deposited at this PC visit stays until a later one (pcvalue.VisitTeam).
         self.pc.team = self.visit_team.observe(s.map, team_keys(s.party))
         # PC transfers briefly combine a new partner with the old slot's level.
@@ -627,6 +656,10 @@ class StrategicPolicy(Policy):
         self.catch_watch.observe(s, mem)
         if s.in_battle and s.party and not any(p.hp for p in s.party):
             self.note_boss_loss(s)
+
+    def _before_planning(self, s, scr, kind, ctx):
+        """The actions of a step that needs no goal: a ceremony, a name, a shortcut under way or a map change."""
+        mem, pos = ctx.mem, (s.map, s.x, s.y)
         if self.collection.completed_champion and s.map == MAPS['HALL_OF_FAME']:
             # The game forces the ceremony, so it is the only offer.
             ceremony = Goal('collect_ceremony','Celebrate the Champion victory','Finish the ceremony and continue the saved adventure')
@@ -659,21 +692,28 @@ class StrategicPolicy(Policy):
                 # The game took the battle decision. The turn that follows can run past the
                 # pending limit with knockouts, switches and level ups, and that is not a stuck action.
                 self.intent_since = None
+        return self._change_map(s, kind)
+
+    def _change_map(self, s, kind):
+        """Wait while the game loads the next map."""
         if s.map != self.observed_map:
             self.observed_map = s.map
-            self.settle_until = frame + 60
+            self.settle_until = s.frame + 60
         world = WORLD.get(s.map)
         outside_map = (self.nav.use_world and world and not s.in_battle
                        and not (0 <= s.x < world["width"] and 0 <= s.y < world["height"]))
-        if frame < self.settle_until or outside_map:
-            # Poison can faint a partner between stepping over an edge and loading
-            # the next map. Dismiss its text without recording temporary coordinates.
-            if frame >= self.settle_until and outside_map and kind == 'dialogue':
-                self.mode = 'dialogue'
-                self.reason = 'Dismiss the message so the map transition can finish'
-                return tap('b', 6, 24)
-            self.mode = "waiting for map transition"
-            return wait()
+        if s.frame >= self.settle_until and not outside_map:
+            return None
+        # Poison can faint a partner between stepping over an edge and loading
+        # the next map. Dismiss its text without recording temporary coordinates.
+        if s.frame >= self.settle_until and kind == 'dialogue':
+            self.mode = 'dialogue'
+            self.reason = 'Dismiss the message so the map transition can finish'
+            return tap('b', 6, 24)
+        self.mode = "waiting for map transition"
+        return wait()
+
+    def _know_world(self, s, kind, mem):
         self.completed = milestones(s)
         self.nav.update_story(s)
         if not s.in_battle and kind == "overworld":
@@ -683,9 +723,29 @@ class StrategicPolicy(Policy):
             if len(families) == 1:
                 self.starter = families.pop()
             self.starter_confirmed = True
-        # The story, the collection plan, the project under way and the errands under way are candidates.
-        # Collection projects only start once the Champion is beaten, so the story and a project never
-        # meet: the story is the pick until then and inside the League, and the plan placeholder after.
+
+    def _plan(self, s, kind):
+        """The ballot of this step, with ``goal`` set to its pick: the story or the plan, what is under way,
+        room to catch and a heal."""
+        choice = self._first_offer(s)
+        self._offer_under_way(s, choice)
+        self.goal = self.pick = choice.goal
+        self.next_goal = self.goal.to_dict()
+        self._make_room(s, choice)
+        in_league = s.map in LEAGUE_ROOMS
+        if kind == 'overworld' and not s.in_battle:
+            self._boss_check(s, self.pick, in_league)
+            self.heal.update(self, s)
+        heal, _ = self.heal.offer(self, s)
+        if heal is not None and not in_league and not ball_at_hand(s, choice.goal, self.nav):
+            # The heal under way is the goal of every step, not only the overworld ones. Otherwise each
+            # dialogue box, battle and poison tick on the way to the nurse ran under the story goal.
+            self.goal = choice.offer(heal, choice.errand_candidate('heal', 'heal'), site='heal_latch')
+        return choice
+
+    def _first_offer(self, s):
+        """Collection projects only start once the Champion is beaten, so the story and a project never
+        meet: the story is the pick until then and inside the League, and the plan placeholder after."""
         # A stall sets the visit that stores spent key items aside, and the fetch it served then waits.
         room = not self._room_parked('bag_room')
         if self.collection.completed_champion and s.map not in LEAGUE:
@@ -696,15 +756,18 @@ class StrategicPolicy(Policy):
             if bike and self.north_of_victory_road(s):
                 bike = None
             base = bike or self.collection.plan_goal()
-            choice = Ballot(base, goal_candidate(base, self.collection), source='story' if bike else 'plan')
-        else:
-            base = story_goal(s, self.starter, self.fossil, room) if s.started else self.goal
-            self._bag_full_wait(base)
-            choice = Ballot(base, goal_candidate(base, self.collection), source='story' if s.started else 'current')
-            # Training for the next boss is the enabler the story goal needs.
-            trained = boss_training(s, base, self.losses, lambda: self._rest_in_reach(s, base.key))
-            if trained:
-                choice.offer(trained, goal_candidate(trained, self.collection), site='boss')
+            return Ballot(base, goal_candidate(base, self.collection), source='story' if bike else 'plan')
+        base = story_goal(s, self.starter, self.fossil, room) if s.started else self.goal
+        self._bag_full_wait(base)
+        choice = Ballot(base, goal_candidate(base, self.collection), source='story' if s.started else 'current')
+        # Training for the next boss is the enabler the story goal needs.
+        trained = boss_training(s, base, self.losses, lambda: self._rest_in_reach(s, base.key))
+        if trained:
+            choice.offer(trained, goal_candidate(trained, self.collection), site='boss')
+        return choice
+
+    def _offer_under_way(self, s, choice):
+        """The project, the pickup and the party swap that an earlier step started."""
         if self.collection.project and s.map not in LEAGUE:
             project_goal = self.collection.goal(s)
             if project_goal:
@@ -725,9 +788,9 @@ class StrategicPolicy(Policy):
                                   'Swap an underused reserve for a useful Pokémon already in storage',
                                   ((self.pc.destination, 13, 4),), 'up', True),
                              choice.errand_candidate('party_upgrade', 'party'), site='swap')
-        self.goal = self.pick = choice.goal
-        self.next_goal = self.goal.to_dict()
-        league_rooms = {MAPS[n] for n in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM')}
+
+    def _make_room(self, s, choice):
+        """A PC visit that releases a spare or switches the box, since room is a precondition of every catch."""
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
         owned_box = self.pc.withdraw_box(s, self.goal.key, self.collection.project, self.collection) is not None
         # A release visit under way keeps going to the refill mark, so the next catch does not send the
@@ -738,15 +801,17 @@ class StrategicPolicy(Policy):
         if release is None:
             # With no spare to let go, no release visit is under way.
             self.release_spare = None
-        if release and not owned_box and s.map not in league_rooms and not self._room_parked('party_release'):
-            # Room to catch is a precondition of every catch. Its spare and the swap it ends are written
-            # only when the step ends with the release running (decide pipeline rule A).
+        if owned_box or s.map in LEAGUE_ROOMS:
+            return
+        if release and not self._room_parked('party_release'):
+            # Its spare and the swap it ends are written only when the step ends with the release running
+            # (decide pipeline rule A).
             self.goal = choice.offer(Goal('party_release', 'Make room in storage',
                                           'Let a spare duplicate go so there is room for new catches',
                                           CENTERS, 'up', True), choice.errand_candidate('party_release', 'party'),
                                      site='release', commit=partial(self._commit_release, release))
-        elif ((s.box_full and s.next_free_box is not None or s.switch_box is not None) and not owned_box
-              and s.map not in league_rooms and not self._room_parked('party_box')):
+        elif ((s.box_full and s.next_free_box is not None or s.switch_box is not None)
+              and not self._room_parked('party_box')):
             # A full party switches boxes before the active one runs out too (Snapshot.switch_box).
             self.goal = choice.offer(Goal('party_box', 'Make room for new catches',
                                           f'Box {s.active_box + 1} is '
@@ -754,21 +819,15 @@ class StrategicPolicy(Policy):
                                           f'switch to Box {s.next_free_box + 1}', CENTERS, 'up', True),
                                      choice.errand_candidate('party_box', 'party'), site='box',
                                      commit=self._end_swap)
-        if kind == 'overworld' and not s.in_battle:
-            self._boss_check(s, self.pick, s.map in league_rooms)
-            self.heal.update(self, s)
-        heal, _ = self.heal.offer(self, s)
-        if heal is not None and s.map not in league_rooms and not ball_at_hand(s, choice.goal, self.nav):
-            # The heal under way is the goal of every step, not only the overworld ones. Otherwise each
-            # dialogue box, battle and poison tick on the way to the nurse ran under the story goal.
-            self.goal = choice.offer(heal, choice.errand_candidate('heal', 'heal'), site='heal_latch')
-        # The step ends with this choice's writes unless the overworld decision goes on weighing it.
-        self.choice = self.committing = choice
+
+    def _describe(self, s, kind):
+        """What the page shows of this step."""
         # The opponent covers the badges, the League room and its defeat flag, as readiness reads them.
         token = (next_opponent(s), tuple((p.species, p.level, p.hp, p.status, p.moves, p.pp) for p in s.party), s.items)
         if s.party and token != self.assessment_token:
             self.readiness = readiness(s)
             self.assessment_token = token
+        world = WORLD.get(s.map)
         if world:
             self.map_view = {'id': s.map, 'name': s.map_name, 'width': world['width'], 'height': world['height'],
                              'player': [s.x, s.y], 'tiles': world['tiles'], 'passable': world['passable'],
@@ -776,10 +835,12 @@ class StrategicPolicy(Policy):
         self.journey = journey(s, self.goal.key)
         self.mode = kind
         self.reason = self.goal.reason
+
+    def _wait_out(self, s, scr, kind, mem, signature):
+        """Wait while the last press or the game itself moves something, and note an action that failed."""
+        frame, pos = s.frame, (s.map, s.x, s.y)
         if s.in_battle:
             self.progress_frame = frame
-        signature = (pos, kind, scr.text, scr.menu_index, scr.scroll, s.in_battle,
-                     tuple((p.hp, p.status, p.pp) for p in s.party), s.items, s.event_flags)
         if signature != self.last_signature:
             self.unchanged_since = frame
         self.last_signature = signature
@@ -808,15 +869,18 @@ class StrategicPolicy(Policy):
         failure = self.watch.observe(s, kind, scr.cursor, walking_state,
                                      self.goal.key.startswith(('train_', 'catch_', 'collect_hunt', 'collect_train')) or self.detour.developing,
                                      held=held)
-        if failure:
-            self._remember_failure(s, failure)
-            self.intent = None
-            self.detour.excursion = None
-            self.watch = ActionWatch()
-            self.watch.last_failure = s.frame
-            if kind != 'overworld':
-                return self._back_out(kind, 'action failed')
-            return self._recover(s)
+        if not failure:
+            return None
+        self._remember_failure(s, failure)
+        self.intent = None
+        self.detour.excursion = None
+        self.watch = ActionWatch()
+        self.watch.last_failure = s.frame
+        return self._recover(s) if kind == 'overworld' else self._back_out(kind, 'action failed')
+
+    def _recover_stuck(self, s, kind):
+        """Leave a decision that did not complete, or a screen that no longer changes."""
+        frame = s.frame
         if self.intent and self.intent_since is not None and frame - self.intent_since > 900:
             self.intent = None
             self.recoveries += 1
@@ -832,18 +896,7 @@ class StrategicPolicy(Policy):
             self.reason = "No progress detected, retry from a known state"
             if kind not in ("overworld", "dialogue", "naming"):
                 return self._back_out(kind, 'screen unchanged')
-        actions = self._dispatch(s, scr, kind, mem)
-        self.last_action = (pos, actions[0].button)
-        if self.shortcut.active:
-            # The shortcut verifies its own effect, so no menu watch or confirmation applies.
-            self.last_kind = 'shortcut'
-            return actions
-        if not s.in_battle and self.watch.expected is None and actions[0].button == 'a' and kind not in ('dialogue', 'overworld', 'naming'):
-            self.watch.begin('menu', 'Open the selected menu or advance its choice', s, kind)
-        if actions[0].button == "a" and kind not in ("dialogue", "overworld", "naming"):
-            self.confirming = (signature, frame)
-        self.last_kind = kind
-        return actions
+        return None
 
     def _dispatch(self, s, scr, kind, mem):
         """Answer the screen that is open (SCREENS), or take a step when none is."""
