@@ -504,7 +504,9 @@ class Manager:
         owner = self.auth.rebind_library_owner(uid)
         if owner == LIBRARY_OWNER:
             return []
-        moved = self.registry.rebind_owners(owner, {user['id'] for user in self.auth.users()})
+        # Under the registry's lock, so nobody new gets an adventure between the read of the users and the move.
+        with self.registry.lock:
+            moved = self.registry.rebind_owners(owner, {user['id'] for user in self.auth.users()})
         if moved:
             log.info('Gave %d adventures from before setup to the first admin', len(moved))
         return moved
@@ -529,6 +531,7 @@ class Manager:
 
     def proxy_user(self, name, role):
         """The user a trusted proxy names. It gets its own identity, never a local account's."""
+        owns = False
         with self.auth.lock:
             user = self.auth.identity_user('proxy', 'header', name)
             if user is None:
@@ -536,9 +539,13 @@ class Manager:
                 user = self.auth.create_user(self.auth.free_username(name), role=role, display_name=name)
                 self.auth.link_identity(user['id'], 'proxy', 'header', name)
                 self.auth.audit('user.create', user_id=user['id'], target='proxy')
-                # Setup is done from here on, so its route never binds the older adventures and ROMs.
+                # Setup is done from here on, so its route never binds the older adventures and ROMs. The first
+                # admin is their owner before the lock is free, and gets them after it (AuthStore.lock).
                 if first and role == 'admin':
-                    self.bind_library_owner(user['id'])
+                    self.auth.rebind_library_owner(user['id'])
+                    owns = True
+        if owns:
+            self.bind_library_owner()
         # Only a real change rechecks, in the background, since this runs on every request.
         if user['role'] != role:
             from . import ownership
@@ -865,14 +872,27 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             return JSONResponse({'detail': 'Only the owner of this adventure can do this'}, status_code=403)
         return None
 
-    async def recheck(request):
-        """Read who is asking again once the body is in, and refuse if they may no longer do this."""
-        actor = await run_in_threadpool(manager.actor, request)
-        refused = await run_in_threadpool(check_route, request, actor)
+    def require_route(request, actor):
+        refused = check_route(request, actor) if manager.auth_mode == 'accounts' else None
         if refused is not None:
             detail = json.loads(refused.body or b'{}').get('detail', 'You can no longer do this')
             raise HTTPException(refused.status_code, detail)
+
+    async def recheck(request):
+        """Read who is asking again once the body is in, and refuse if they may no longer do this."""
+        actor = await run_in_threadpool(manager.actor, request)
+        await run_in_threadpool(require_route, request, actor)
         request.state.actor = actor
+
+    def save(request, write):
+        """``write()`` in one hold of the registry's lock, so it reads and writes with nothing in between. A
+        backup can hold that lock for minutes, so the adventure's owner is checked again here. Who is asking
+        was read before: reading it can create a proxy's user or change their role. Call it through
+        run_in_threadpool, since starts and trades can fill the pool asyncio.to_thread uses."""
+        with manager.registry.lock:
+            manager.check_available()
+            require_route(request, request.state.actor)
+            return write()
 
     @app.middleware('http')
     async def access(request, call_next):
@@ -1100,25 +1120,30 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             'dojo_preference': data.get('dojo_preference', 'auto'),
         })
         # The registry refuses a ROM that is not on the Library shelf.
-        return manager.registry.create(data.get('name', ''), data.get('rom_id', ''), settings,
-                                       data.get('request_id', identifier()), owner=owner_of(request))
+        return await run_in_threadpool(save, request, lambda: manager.registry.create(
+            data.get('name', ''), data.get('rom_id', ''), settings, data.get('request_id', identifier()), owner=owner_of(request)))
 
     @app.post('/api/v1/adventures/{aid}/start')
     async def start(aid: str, request: Request):
         manager.check_available()
-        adventure = manager.registry.adventure(aid)
-        if adventure['archived']:
-            raise Conflict('Restore this adventure before starting')
+        manager.registry.adventure(aid)
         data = await json_body(request)
+
+        def write():
+            if manager.registry.adventure(aid)['archived']:
+                raise Conflict('Restore this adventure before starting')
+            manager.check_running_cap(aid)
+            accepted = manager.registry.request_lifecycle(aid, 'start', data.get('request_id', identifier()),
+                                                          owner=owner_of(request))
+            if accepted:
+                manager.registry.transition(aid, 'starting', 'its owner pressed Start', error=None)
+            return accepted
 
         def admit():
             # One start at a time passes the cap check, so two starts cannot both take the last place.
             with manager.cap_lock:
-                manager.check_running_cap(aid)
-                return manager.registry.request_lifecycle(aid, 'start', data.get('request_id', identifier()),
-                                                          owner=owner_of(request))
+                return save(request, write)
         if await run_in_threadpool(admit):
-            manager.registry.transition(aid, 'starting', 'its owner pressed Start', error=None)
             manager.background(manager.start_adventure, aid)
         return manager.registry.adventure(aid)
 
@@ -1127,11 +1152,17 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         manager.check_available()
         manager.registry.adventure(aid)
         data = await json_body(request)
-        if not manager.registry.request_lifecycle(aid, 'stop', data.get('request_id', identifier()), owner=owner_of(request)):
-            return manager.registry.adventure(aid)
-        if manager.coordinator.reserved(aid):
-            return manager.registry.update(aid, summary={'message': 'Will stop after the pending trade is resolved'})
-        manager.background(manager.start_adventure, aid)
+
+        def write():
+            """Ask for the stop, and say whether to carry it out now."""
+            accepted = manager.registry.request_lifecycle(aid, 'stop', data.get('request_id', identifier()),
+                                                          owner=owner_of(request))
+            waits = accepted and manager.coordinator.reserved(aid)
+            if waits:
+                manager.registry.update(aid, summary={'message': 'Will stop after the pending trade is resolved'})
+            return accepted and not waits
+        if await run_in_threadpool(save, request, write):
+            manager.background(manager.start_adventure, aid)
         return manager.registry.adventure(aid)
 
     @app.delete('/api/v1/adventures/{aid}')
@@ -1144,14 +1175,35 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         return result
 
     @app.post('/api/v1/adventures/{aid}/archive')
-    async def archive(aid: str):
+    async def archive(aid: str, request: Request):
         from .deletion import write_archived
         manager.check_available()
         manager.registry.adventure(aid)
         refusal = 'Stop this adventure and resolve its trades before archiving'
-        if manager.coordinator.reserved(aid):
-            raise Conflict(refusal)
-        return await asyncio.to_thread(write_archived, manager, aid, {'archived': True, 'desired_state': 'stopped'}, refusal)
+
+        def write():
+            if manager.coordinator.reserved(aid):
+                raise Conflict(refusal)
+            return manager.registry.update(aid, archived=True, desired_state='stopped')
+        return await run_in_threadpool(write_archived, manager, aid, lambda: save(request, write), refusal)
+
+    def changed_settings(adventure, changes):
+        """The adventure's settings with the owner's ``changes``, or a Conflict that says what may not change."""
+        from .validation import validate_generation_settings, validate_randomizer
+        if not isinstance(changes, dict):
+            raise Conflict('Settings must be an object')
+        if {'trainer_name', 'rival_name'} & set(changes):
+            raise Conflict('Trainer and rival names are chosen when creating an adventure')
+        # The seed shapes the whole world, so changing it mid-adventure would contradict the save.
+        if 'randomizer' in changes:
+            if validate_randomizer(changes['randomizer']) != adventure['settings'].get('randomizer', ''):
+                raise Conflict('The randomizer is chosen when creating an adventure')
+            changes = {key: value for key, value in changes.items() if key != 'randomizer'}
+        if adventure['state'] == 'running' and set(changes) - {'auto_start', 'speed', 'palette', 'fair_wild_dvs'}:
+            raise Conflict('Stop the adventure before changing these settings')
+        settings = manager.validate_adventure_settings({**adventure['settings'], **changes})
+        validate_generation_settings(settings, adventure['version'])
+        return settings
 
     @app.patch('/api/v1/adventures/{aid}')
     async def edit(aid: str, request: Request):
@@ -1159,43 +1211,30 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         data = await json_body(request)
         if set(data) - {'name', 'settings', 'archived'}:
             raise Conflict('Unsupported adventure changes')
-        adventure = manager.registry.adventure(aid)
-        if manager.coordinator.reserved(aid):
-            raise Conflict('Settings are frozen until the trade is resolved')
-        values = {}
-        if 'name' in data:
-            name = str(data['name']).strip()
-            if not 1 <= len(name) <= 120:
-                raise Conflict('Choose a name of 1 to 120 characters')
-            values['name'] = name
+        stopped = 'Archive state can only change while stopped'
+
+        def write():
+            adventure = manager.registry.adventure(aid)
+            if manager.coordinator.reserved(aid):
+                raise Conflict('Settings are frozen until the trade is resolved')
+            values = {}
+            if 'name' in data:
+                name = str(data['name']).strip()
+                if not 1 <= len(name) <= 120:
+                    raise Conflict('Choose a name of 1 to 120 characters')
+                values['name'] = name
+            if 'archived' in data:
+                if type(data['archived']) is not bool or adventure['state'] not in {'stopped', 'failed'}:
+                    raise Conflict(stopped)
+                values['archived'] = data['archived']
+            if 'settings' in data:
+                values['settings'] = changed_settings(adventure, data['settings'])
+            return manager.registry.update(aid, **values) if values else adventure
         if 'archived' in data:
-            if type(data['archived']) is not bool or adventure['state'] not in {'stopped', 'failed'}:
-                raise Conflict('Archive state can only change while stopped')
-            values['archived'] = data['archived']
-        if 'settings' in data:
-            changes = data['settings']
-            if not isinstance(changes, dict):
-                raise Conflict('Settings must be an object')
-            if {'trainer_name', 'rival_name'} & set(changes):
-                raise Conflict('Trainer and rival names are chosen when creating an adventure')
-            # The seed shapes the whole world, so changing it mid-adventure would contradict the save.
-            if 'randomizer' in changes:
-                from .validation import validate_randomizer
-                if validate_randomizer(changes['randomizer']) != adventure['settings'].get('randomizer', ''):
-                    raise Conflict('The randomizer is chosen when creating an adventure')
-                changes = {key: value for key, value in changes.items() if key != 'randomizer'}
-            if adventure['state'] == 'running' and set(changes) - {'auto_start', 'speed', 'palette', 'fair_wild_dvs'}:
-                raise Conflict('Stop the adventure before changing these settings')
-            previous = adventure['settings']
-            values['settings'] = manager.validate_adventure_settings({**previous, **changes})
-            from .validation import validate_generation_settings
-            validate_generation_settings(values['settings'], adventure['version'])
-        if 'archived' in values:
             from .deletion import write_archived
-            result = await asyncio.to_thread(write_archived, manager, aid, values,
-                                             'Archive state can only change while stopped')
+            result = await run_in_threadpool(write_archived, manager, aid, lambda: save(request, write), stopped)
         else:
-            result = manager.registry.update(aid, **values) if values else adventure
+            result = await run_in_threadpool(save, request, write)
         if 'speed' in data.get('settings', {}):
             result['pace_pending'] = await asyncio.to_thread(manager.supervisor.push_speed, aid)
         if 'palette' in data.get('settings', {}):
@@ -1204,17 +1243,23 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             result['fair_wild_dvs_pending'] = await asyncio.to_thread(manager.supervisor.push_fair_wild_dvs, aid)
         return result
 
+    def save_settings(request, aid, changes):
+        """Save already checked ``changes`` to the settings of an adventure no trade holds."""
+        def write():
+            adventure = manager.registry.adventure(aid)
+            if manager.coordinator.reserved(aid):
+                raise Conflict('Settings are frozen until the trade is resolved')
+            return manager.registry.update(
+                aid, settings=manager.validate_adventure_settings({**adventure['settings'], **changes}))
+        return save(request, write)
+
     @app.patch('/api/v1/adventures/{aid}/play')
     async def edit_play(aid: str, request: Request):
         """Change how the bot plays. Running or stopped, the change is saved and a running game gets it live."""
         manager.check_available()
         from .validation import validate_play_settings
         changes = validate_play_settings(await json_body(request))
-        adventure = manager.registry.adventure(aid)
-        if manager.coordinator.reserved(aid):
-            raise Conflict('Settings are frozen until the trade is resolved')
-        settings = manager.validate_adventure_settings({**adventure['settings'], **changes})
-        result = manager.registry.update(aid, settings=settings)
+        result = await run_in_threadpool(save_settings, request, aid, changes)
         result['play_pending'] = await asyncio.to_thread(manager.supervisor.push_play, aid)
         return result
 
@@ -1225,11 +1270,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         data = await json_body(request)
         if set(data) != {'speed'}:
             raise Conflict('Send the speed only')
-        adventure = manager.registry.adventure(aid)
-        if manager.coordinator.reserved(aid):
-            raise Conflict('Settings are frozen until the trade is resolved')
-        settings = manager.validate_adventure_settings({**adventure['settings'], 'speed': data['speed']})
-        result = manager.registry.update(aid, settings=settings)
+        result = await run_in_threadpool(save_settings, request, aid, data)
         result['pace_pending'] = await asyncio.to_thread(manager.supervisor.push_speed, aid)
         return result
 
@@ -1248,8 +1289,8 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         from ..nicknames import nickname_defaults, save_parts, saved_parts
         from .validation import validate_parts
         changes = validate_parts(await json_body(request))
-        parts = validate_parts({**nickname_defaults(), **saved_parts(manager.registry), **changes})
-        save_parts(manager.registry, parts)
+        await run_in_threadpool(save, request, lambda: save_parts(manager.registry, validate_parts(
+            {**nickname_defaults(), **saved_parts(manager.registry), **changes})))
         pending = await asyncio.to_thread(manager.supervisor.update_nicknames)
         return {**settings(request), 'pending': pending}
 
@@ -1258,7 +1299,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         return manager.assets.portraits.status()
 
     @app.post('/api/v1/portraits/community')
-    async def install_portraits():
+    def install_portraits():
         manager.check_available()
         if manager.assets.portraits.begin():
             manager.background(manager.assets.portraits.install)
@@ -1282,7 +1323,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         return manager.assets.item_artwork.status()
 
     @app.post('/api/v1/item-artwork/install')
-    async def install_item_artwork():
+    def install_item_artwork():
         manager.check_available()
         if manager.assets.item_artwork.begin():
             manager.background(manager.assets.item_artwork.install)
@@ -1328,15 +1369,19 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
 
     @app.put('/api/v1/running-caps')
     async def set_running_caps(request: Request):
+        manager.check_available()
         data = await json_body(request)
         if not isinstance(data, dict) or not data or set(data) - {'server', 'member'}:
             raise HTTPException(422, 'Send server, member or both')
         for value in data.values():
             if value is not None and (type(value) is not int or not 1 <= value <= 1000):
                 raise HTTPException(422, 'A cap is a whole number from 1 to 1000, or null for no cap')
-        manager.registry.set_setting('running_caps', {**manager.running_caps(), **data})
-        manager.auth.audit('caps.update', user_id=request.state.actor.id, target=json.dumps(data, sort_keys=True))
-        return running_caps(request)
+
+        def write():
+            manager.registry.set_setting('running_caps', {**manager.running_caps(), **data})
+            manager.auth.audit('caps.update', user_id=request.state.actor.id, target=json.dumps(data, sort_keys=True))
+            return running_caps(request)
+        return await run_in_threadpool(save, request, write)
 
     @app.get('/api/v1/notifications')
     def notifications():

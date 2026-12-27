@@ -96,13 +96,6 @@ def recheck(manager, uid, actor=None):
             manager.leases.forget(aid, uid)
 
 
-def release(manager, aid, uid, actor=None):
-    """`uid` no longer owns `aid`. Its open offers end, its queued trades leave the line and their lease ends."""
-    with manager.offers.guard:
-        end_trades(manager, aid, actor)
-    manager.leases.forget(aid, uid)
-
-
 def end_trades(manager, aid, actor=None):
     """End the open offers and queued trades of `aid`. Call it holding `offers.guard`."""
     # An accept under way finishes first, so its trade is in the line below, or it finds the offer ended.

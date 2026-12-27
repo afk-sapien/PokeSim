@@ -94,8 +94,8 @@ def delete_adventure(manager, aid, confirmation, actor=None):
         return _finish(manager, aid)
 
 
-def write_archived(manager, aid, values, refusal):
-    """Write `values`, which change `archived`, while the adventure is stopped or failed.
+def write_archived(manager, aid, write, refusal):
+    """Run `write`, which changes `archived`, while the adventure is stopped or failed.
 
     The adventure's lock is the one a deletion holds from its archive check to its last write, so a
     restore lands before a deletion looks or after it ends, never in between. Maintenance comes first,
@@ -104,7 +104,7 @@ def write_archived(manager, aid, values, refusal):
         manager.check_available()
         if manager.registry.adventure(aid)['state'] not in {'stopped', 'failed'}:
             raise Conflict(refusal)
-        return manager.registry.update(aid, **values)
+        return write()
 
 
 @contextmanager

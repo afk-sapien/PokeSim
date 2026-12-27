@@ -126,6 +126,7 @@ class Limiter:
 class AuthStore:
     def __init__(self, root):
         self.path = root / 'auth.sqlite'
+        # Taken last: a thread may take it while it holds registry.lock, and never the other way round.
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.path, timeout=schema.BUSY_SECONDS, check_same_thread=False)
         try:
