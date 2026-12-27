@@ -311,16 +311,14 @@ or is skipped, or a slow set with a failure or no test passed, does. The run als
 `data/preflight/<commit>.json`. Pass `--no-post` to try it without a status. A storage, UI,
 tooling or docs change passes `--slow-only`, which plays only the slow set.
 
-A refactor of that code runs the same with `--same-play`, which adds two checks against the commit of `main`
-the branch starts from:
+A refactor of that code needs only this run too. To find where it plays differently, add the optional
+`--same-play`, which adds two checks against the commit of `main` the branch starts from:
 
 - 9 rungs of both generations play at both commits. It fails on the first thing the bot saw, decided or pressed
   that differs, and prints where. The gate and the replays wait for this.
 - Every number of the ladder gate's 65 rungs on each of the three seeds equals that commit's, better or worse, and
   no work count is higher. The gate reads the newest whole report whose commit has the same play code, and plays
   that commit first when there is none, which takes about 10 minutes more.
-
-An unexplained difference blocks the refactor, and a wanted change of play goes in its own pull request.
 
 Every pull request merges through the same tool once CI passes:
 

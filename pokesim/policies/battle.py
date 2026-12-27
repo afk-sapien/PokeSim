@@ -878,133 +878,268 @@ def exchange(mon, enemy, hits=0):
     return strength * max(0, mon.hp - hits * hit) / max(1, hit), strength
 
 
+@dataclass(frozen=True)
+class Turn:
+    """The battle as one decision sees it. ``slot`` is the best move, ``incoming`` one expected hit of the foe,
+    and ``stuck`` a battler whose turn never comes, which the catch rules give no move to use."""
+    snapshot: object
+    me: object
+    enemy: object
+    active: int
+    can_switch: bool
+    moves: list
+    slot: int
+    incoming: float
+    ghost: bool
+    stuck: bool
+
+    @property
+    def safe(self):
+        return self.me.hp > self.incoming * 1.5 and not self.me.status
+
+    @property
+    def in_band(self):
+        """The throw band: a foe this worn gets a ball whenever the catcher survives the next turn."""
+        return self.enemy.hp <= self.enemy.max_hp * 0.35
+
+
+@dataclass
+class Aim:
+    """What catching this foe is worth. ``target`` is a collection target, ``repeat`` one of an owned species
+    and ``useful`` an incidental capture. ``throws`` are the ones a useful capture has left."""
+    wild: bool
+    shiny: bool
+    legendary: bool
+    missing: bool
+    required: bool
+    one_time: bool
+    attempts: int
+    balls: list
+    target: bool = False
+    repeat: bool = False
+    useful: bool = False
+    master: int | None = None
+    limit: float = 0
+    ball: tuple | None = None
+    throws: int = 0
+
+    @property
+    def supplied(self):
+        return bool(self.balls) or self.master is not None
+
+    @property
+    def open(self):
+        """Whether the collection wants this foe and has a throw left for it."""
+        return self.target and self.attempts < self.limit and self.supplied
+
+
+def foe_facts(turn, attempts, required_move):
+    """The Aim with what holds for this foe whatever the collection wants."""
+    snapshot, known = turn.snapshot, SPECIES.get(turn.enemy.species, {})
+    dex = known.get('dex')
+    return Aim(
+        # Only a wild battle ends in a catch, so a trainer's Pokémon asks neither the catch rules nor the
+        # reserve, whose refusal of a missing entry asks the owner for room (boxes_full). The story's ghost
+        # takes no ball, and is fought to its end like a trainer.
+        wild=snapshot.in_battle == 1 and snapshot.battle_type == 0 and not turn.ghost,
+        shiny=snapshot.in_battle == 1 and snapshot.enemy_shiny,
+        legendary=dex in LEGENDARIES,
+        missing=dex not in snapshot.owned,
+        required=required_move in known.get('hms', []) if required_move else False,
+        # A foe met once per adventure, which a run to wait for better odds would lose for good.
+        one_time=dex == 143 or dex in (100, 101) and snapshot.map == MAPS['POWER_PLANT'],
+        attempts=attempts,
+        balls=[(i, item) for item in BALLS for i, (bag_item, qty) in enumerate(snapshot.items)
+               if bag_item == item and qty > 0])
+
+
+def set_targets(aim, turn, required_move, collect_missing, capture_species, repeat_species, keeps, reserve):
+    """Whether the collection wants this foe, as a target, a repeat or a useful capture."""
+    snapshot, enemy, wild = turn.snapshot, turn.enemy, aim.wild
+    allowed = capture_species is None or enemy.species == capture_species or aim.legendary or aim.shiny
+    aim.useful = wild and useful_capture(snapshot, enemy.species, enemy.level, required_move, keeps) and allowed
+    aim.target = wild and (collect_missing or aim.legendary) and aim.missing and allowed
+    aim.repeat = wild and enemy.species == repeat_species and not aim.missing
+    if waits_for_box(aim, snapshot):
+        aim.useful = aim.repeat = False
+    aim.target |= aim.repeat or wild and aim.shiny
+    if ((aim.target and not aim.repeat or aim.useful and (aim.missing or aim.required))
+            and reserve is not None and not reserve()):
+        aim.target = aim.useful = False
+
+
+def waits_for_box(aim, snapshot):
+    """The active box's last slot is kept for a shiny or a missing entry until the PC visit that switches boxes
+    (Snapshot.switch_box). A better copy waits for the next box, a legendary does not."""
+    return (getattr(snapshot, 'switch_box', None) is not None
+            and not (aim.missing or aim.required or aim.shiny or aim.legendary))
+
+
+def set_supplies(aim, snapshot):
+    """The throws this foe is worth and the Master Ball, when it may be used on it."""
+    from .ledger import LEGENDARY_THROWS
+    aim.limit = float('inf') if aim.shiny else LEGENDARY_THROWS if aim.legendary else 5 if aim.repeat else 20
+    master = next((i for i, (item, qty) in enumerate(snapshot.items) if item == ITEMS['MASTER_BALL'] and qty), None)
+    if master is not None and master_allowed(snapshot, aim.legendary, aim.shiny):
+        aim.master = master
+
+
+def set_useful_throws(aim, turn):
+    """The ball and the throws of a useful capture: the best ball for a hard catch, the cheapest for an easy one."""
+    if aim.balls:
+        hard = SPECIES.get(turn.enemy.species, {}).get('catch_rate', 255) < 100
+        aim.ball = aim.balls[-1] if hard else aim.balls[0]
+        if aim.useful:
+            aim.throws = useful_throws(turn.snapshot, turn.enemy, aim.ball[1], aim.attempts, aim.required)
+
+
 def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, catch_attempts=0, required_move=None, collect_missing=False, capture_species=None, repeat_species=None, training_index=None,
                   kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None):
-    """The next battle decision. ``kind`` is the goal kind the battle stance follows (planning/stance.py),
-    ``flee_tries`` counts the failed runs in this battle and ``keeps`` is as in useful_capture.
-    ``reserve`` says whether a catch with its own rule may take the upgrade slot
+    """The next battle decision: the first step below that has one. ``kind`` is the goal kind the battle stance
+    follows (planning/stance.py), ``flee_tries`` counts the failed runs in this battle and ``keeps`` is as in
+    useful_capture. ``reserve`` says whether a catch with its own rule may take the upgrade slot
     (collection.reserve_allows). An owned species asks ``keeps``, which holds the slot already.
     ``pick`` is the player's pick byte, as in turn_never_comes."""
     if (snapshot.in_battle == 1
             and MAPS['POKEMON_TOWER_1F'] <= snapshot.map <= MAPS['POKEMON_TOWER_7F']
             and not dict(snapshot.items).get(ITEMS['SILPH_SCOPE'])):
         return Decision('run', reason='Leave the unidentified ghost until the Silph Scope is obtained')
-    shiny = snapshot.in_battle == 1 and snapshot.enemy_shiny
     moves = ranked_moves(me, enemy, used_status)
-    slot = moves[0][1] if moves else 0
-    incoming = next_hit(enemy, me)
-    ghost = story_ghost(snapshot)
-    known = SPECIES.get(enemy.species, {})
-    missing_species = known.get("dex") not in snapshot.owned
-    required = required_move in known.get('hms', []) if required_move else False
-    # Only a wild battle ends in a catch, so a trainer's Pokémon asks neither the catch rules nor the
-    # reserve, whose refusal of a missing entry asks the owner for room (boxes_full). The story's ghost takes
-    # no ball, and is fought to its end like a trainer.
-    wild = snapshot.in_battle == 1 and snapshot.battle_type == 0 and not ghost
-    useful = wild and useful_capture(snapshot, enemy.species, enemy.level, required_move, keeps)
-    safe = me.hp > incoming * 1.5 and not me.status
-    balls = [(i, item) for item in BALLS for i, (bag_item, qty) in enumerate(snapshot.items) if bag_item == item and qty > 0]
-    legendary = known.get('dex') in LEGENDARIES
-    # A foe met once per adventure, which a run to wait for better odds would lose for good.
-    one_time = known.get('dex') == 143 or known.get('dex') in (100, 101) and snapshot.map == MAPS['POWER_PLANT']
-    # The throw band: a foe this worn gets a ball whenever the catcher survives the next turn.
-    in_band = enemy.hp <= enemy.max_hp * 0.35
-    allowed_capture = capture_species is None or enemy.species == capture_species or legendary or shiny
-    useful = useful and allowed_capture
-    collection_target = wild and (collect_missing or legendary) and missing_species and allowed_capture
-    repeat_target = wild and enemy.species == repeat_species and not missing_species
-    if getattr(snapshot, 'switch_box', None) is not None and not (missing_species or required or shiny or legendary):
-        # The active box's last slot is kept for a shiny or a missing entry until the PC visit that
-        # switches boxes (Snapshot.switch_box). A better copy waits for the next box, a legendary does not.
-        useful = repeat_target = False
-    collection_target |= repeat_target or wild and shiny
-    if ((collection_target and not repeat_target or useful and (missing_species or required))
-            and reserve is not None and not reserve()):
-        collection_target = useful = False
-    from .ledger import LEGENDARY_THROWS, battle_ledger, catch_spent, legendary_retreat
-    capture_limit = float('inf') if shiny else LEGENDARY_THROWS if legendary else 5 if repeat_target else 20
-    master = next((i for i,(item,qty) in enumerate(snapshot.items) if item==ITEMS['MASTER_BALL'] and qty),None)
-    if master is not None and not master_allowed(snapshot, legendary, shiny):
-        master = None
-    # A battler whose turn never comes never acts, so the catch rules below give it no move to use.
-    stuck = turn_never_comes(me, pick)
-    exhausted = catch_spent(snapshot, catch_attempts, capture_limit) or not (balls or master is not None)
-    if legendary and legendary_retreat(snapshot, catch_attempts, missing_species or repeat_target):
+    turn = Turn(snapshot, me, enemy, active, can_switch, moves, slot=moves[0][1] if moves else 0,
+                incoming=next_hit(enemy, me), ghost=story_ghost(snapshot), stuck=turn_never_comes(me, pick))
+    aim = foe_facts(turn, catch_attempts, required_move)
+    set_targets(aim, turn, required_move, collect_missing, capture_species, repeat_species, keeps, reserve)
+    set_supplies(aim, snapshot)
+    return (retreat(turn, aim) or flee(turn, aim, kind, flee_tries)
+            or catch_target(turn, aim) or catch_useful(turn, aim)
+            or harmless(turn) or heal(turn) or turn_lost(turn) or revive_fighter(turn)
+            or change_or_fight(turn, training_index))
+
+
+def retreat(turn, aim):
+    """Leave a legendary whose catch supplies are spent. Past this step ``aim`` knows its useful throws."""
+    from .ledger import legendary_retreat
+    if aim.legendary and legendary_retreat(turn.snapshot, aim.attempts, aim.missing or aim.repeat):
         return Decision('run', reason='Retreat and prepare another legendary attempt with balls and storage space')
-    # What the run wants and can catch now: a collection target, or an incidental capture the
-    # collection counts as useful, exactly when a catch rule below fires. The stance catches it
-    # whatever the goal, and runs from a shiny it cannot catch.
-    # A capture the PC would keep gets the best ball for a hard catch and the cheapest for an easy one.
-    ball = (balls[-1] if known.get("catch_rate", 255) < 100 else balls[0]) if balls else None
-    throws = useful_throws(snapshot, enemy, ball[1], catch_attempts, required) if useful and balls else 0
-    wanted = wild and snapshot.can_catch and (
-        collection_target and catch_attempts < capture_limit and (balls or master is not None)
-        # A field-move carrier stays wanted while the catcher is unsafe, so its hunt fights for it.
-        or throws and (safe or required or in_band))
-    encounter = Encounter(wild=wild, wanted=bool(wanted), shiny=bool(wild and shiny and exhausted), tries=flee_tries)
+    set_useful_throws(aim, turn)
+    return None
+
+
+def flee(turn, aim, kind, tries):
+    """Run when the battle stance says so. What the run wants and can catch now is a collection target, or a
+    useful capture, exactly when a catch rule below fires. The stance catches it whatever the goal, and runs
+    from a shiny it cannot catch."""
+    from .ledger import battle_ledger, catch_spent
+    snapshot = turn.snapshot
+    exhausted = catch_spent(snapshot, aim.attempts, aim.limit) or not aim.supplied
+    # A field-move carrier stays wanted while the catcher is unsafe, so its hunt fights for it.
+    wanted = aim.wild and snapshot.can_catch and (
+        aim.open or aim.throws and (turn.safe or aim.required or turn.in_band))
+    encounter = Encounter(wild=aim.wild, wanted=bool(wanted), shiny=bool(aim.wild and aim.shiny and exhausted), tries=tries)
     books = battle_ledger()
     if stance(kind, encounter, books, goal=kind, resources=lambda: books.snapshot(snapshot.party)) is FLEE:
         return Decision('run', reason=FLEE_REASONS.get(kind if not encounter.shiny else 'shiny', FLEE_REASONS[STORY]),
                         stance=True)
-    if snapshot.in_battle == 1 and snapshot.battle_type == 0 and snapshot.can_catch and collection_target and catch_attempts < capture_limit and (balls or master is not None):
-        if legendary and master is not None:
-            return catching('item', master, reason='Secure the legendary with the Master Ball')
-        if not balls or master is not None and enemy.hp <= wear(enemy):
-            # A shiny gets the Master Ball last, once every other ball is spent or on the last turn its
-            # poison, burn or Leech Seed leaves it standing (bag_catch).
-            return catching('item', master, reason='Secure the shiny with the Master Ball')
-        return wanted_wild_foe(snapshot, me, enemy, active, moves, balls[-1], incoming, can_switch, stuck,
-                               patient=not (legendary or shiny or one_time),
-                               reason='Catch the shiny without risking a knockout' if shiny
-                               else 'Catch the returned legendary' if repeat_target and legendary
-                               else 'Catch another partner for the collection or a useful trade' if repeat_target
-                               else 'Catch the missing Pokédex entry without risking a knockout',
-                               throws=capture_limit - catch_attempts)
-    if wild and snapshot.can_catch and throws and (safe or in_band):
-        if in_band:
-            # Inside the throw band a throw needs only a catcher that survives the foe's next hit plus its own
-            # poison or burn. A Red catcher at 9% HP, or poisoned, fought kept copies there and knocked them
-            # out. One the next turn would knock out leaves the throw to a partner who survives it, or runs.
-            if survives_next_turn(me, enemy):
-                return catching('item', ball[0], reason='Catch a missing species, a needed partner, or a stronger reserve')
-            partners = [(p.hp, i) for i, p in enumerate(snapshot.party) if i != active and p.hp > 0
-                        and not p.status & ASLEEP_OR_FROZEN and survives_next_turn(p, enemy)]
-            if can_switch and partners:
-                return catching('switch', max(partners)[1], reason='Bring in a partner who survives the next hit to throw')
-            return catching('run', reason='Leave the catch, since the next hit would knock out the catcher')
-        if not moves:
-            return catching('item', ball[0], reason='Catch a missing species, a needed partner, or a stronger reserve')
-        # Every goal treats a capture the PC would keep as the collection path treats a missing entry, a foe
-        # with a status too. A story or training goal that fought one it could not weaken safely knocked it
-        # out, 30 of 35 lost catches in a Red trace.
-        return wanted_wild_foe(snapshot, me, enemy, active, moves, balls[0] if required else ball, incoming, can_switch,
-                               stuck, patient=not (required or legendary or shiny or one_time),
-                               reason='Catch the field-move partner without knocking it out' if required
-                               else 'Catch the capture as it stands, since every move would knock it out',
-                               throws=throws)
-    if snapshot.in_battle and not stuck and not hurts(me, enemy):
+    return None
+
+
+def catch_target(turn, aim):
+    """Catch a foe the collection wants."""
+    enemy, master, balls = turn.enemy, aim.master, aim.balls
+    if not (turn.snapshot.can_catch and aim.open):
+        return None
+    if aim.legendary and master is not None:
+        return catching('item', master, reason='Secure the legendary with the Master Ball')
+    if not balls or master is not None and enemy.hp <= wear(enemy):
+        # A shiny gets the Master Ball last, once every other ball is spent or on the last turn its
+        # poison, burn or Leech Seed leaves it standing (bag_catch).
+        return catching('item', master, reason='Secure the shiny with the Master Ball')
+    return wanted_wild_foe(turn.snapshot, turn.me, enemy, turn.active, turn.moves, balls[-1], turn.incoming,
+                           turn.can_switch, turn.stuck,
+                           patient=not (aim.legendary or aim.shiny or aim.one_time),
+                           reason='Catch the shiny without risking a knockout' if aim.shiny
+                           else 'Catch the returned legendary' if aim.repeat and aim.legendary
+                           else 'Catch another partner for the collection or a useful trade' if aim.repeat
+                           else 'Catch the missing Pokédex entry without risking a knockout',
+                           throws=aim.limit - aim.attempts)
+
+
+def catch_useful(turn, aim):
+    """Catch a foe the PC would keep, while its catcher is safe or the foe is worn down."""
+    snapshot, ball, required = turn.snapshot, aim.ball, aim.required
+    if not (aim.wild and snapshot.can_catch and aim.throws and (turn.safe or turn.in_band)):
+        return None
+    if turn.in_band:
+        return throw_in_band(turn, ball)
+    if not turn.moves:
+        return catching('item', ball[0], reason='Catch a missing species, a needed partner, or a stronger reserve')
+    # Every goal treats a capture the PC would keep as the collection path treats a missing entry, a foe
+    # with a status too. A story or training goal that fought one it could not weaken safely knocked it
+    # out, 30 of 35 lost catches in a Red trace.
+    return wanted_wild_foe(snapshot, turn.me, turn.enemy, turn.active, turn.moves, aim.balls[0] if required else ball,
+                           turn.incoming, turn.can_switch, turn.stuck,
+                           patient=not (required or aim.legendary or aim.shiny or aim.one_time),
+                           reason='Catch the field-move partner without knocking it out' if required
+                           else 'Catch the capture as it stands, since every move would knock it out',
+                           throws=aim.throws)
+
+
+def throw_in_band(turn, ball):
+    """Inside the throw band a throw needs only a catcher that survives the foe's next hit plus its own poison
+    or burn. A Red catcher at 9% HP, or poisoned, fought kept copies there and knocked them out. One the next
+    turn would knock out leaves the throw to a partner who survives it, or runs."""
+    enemy = turn.enemy
+    if survives_next_turn(turn.me, enemy):
+        return catching('item', ball[0], reason='Catch a missing species, a needed partner, or a stronger reserve')
+    partners = [(p.hp, i) for i, p in enumerate(turn.snapshot.party) if i != turn.active and p.hp > 0
+                and not p.status & ASLEEP_OR_FROZEN and survives_next_turn(p, enemy)]
+    if turn.can_switch and partners:
+        return catching('switch', max(partners)[1], reason='Bring in a partner who survives the next hit to throw')
+    return catching('run', reason='Leave the catch, since the next hit would knock out the catcher')
+
+
+def hurting_partners(turn):
+    """(Best move score, HP, party index) of every awake partner who can hurt the foe."""
+    partners = []
+    for i, mon in enumerate(turn.snapshot.party):
+        if i == turn.active or mon.hp <= 0 or mon.status & ASLEEP_OR_FROZEN or not hurts(mon, turn.enemy):
+            continue
+        offense = ranked_moves(mon, turn.enemy)
+        partners.append((offense[0][0] if offense else 0, mon.hp, i))
+    return partners
+
+
+def harmless(turn):
+    """Bring in a partner for a battler that cannot hurt the foe, or play on with one that is spent."""
+    snapshot, me, enemy, active = turn.snapshot, turn.me, turn.enemy, turn.active
+    if snapshot.in_battle and not turn.stuck and not hurts(me, enemy):
         # Every turn this battler stays in deals the foe nothing, such as Sandslash's Normal moves into
         # Agatha's Gengar. The partner that hurts the foe most comes in, whatever its HP against the foe's
         # next hit. No switch brings back a battler that cannot hurt the foe, so this one skips the wait
         # between switches.
-        partners = []
-        for i, mon in enumerate(snapshot.party):
-            if i == active or mon.hp <= 0 or mon.status & ASLEEP_OR_FROZEN or not hurts(mon, enemy):
-                continue
-            offense = ranked_moves(mon, enemy)
-            partners.append((offense[0][0] if offense else 0, mon.hp, i))
+        partners = hurting_partners(turn)
         if partners:
             return Decision("switch", max(partners)[2], reason="Nothing here can hurt the foe, so bring in the partner who hurts it most")
         if snapshot.in_battle == 2 and spent(me):
             # Items spent on a spent battler only lengthen a battle it cannot win. A battler that never
             # had an attack, such as an early Kakuna, keeps the usual path.
             if foe_never_attacks(enemy, me):
-                return lose_attempt(snapshot, enemy, active, slot)
-            return Decision("fight", slot, reason="Nothing left here can hurt the foe, so spend no items keeping it in")
-    item_index = healing_item(snapshot.items, me, incoming)
+                return lose_attempt(snapshot, enemy, active, turn.slot)
+            return Decision("fight", turn.slot, reason="Nothing left here can hurt the foe, so spend no items keeping it in")
+    return None
+
+
+def heal(turn):
+    item_index = healing_item(turn.snapshot.items, turn.me, turn.incoming)
     if item_index is not None:
-        return Decision("item", item_index, active, "Recover HP or cure status before attacking")
-    if stuck:
+        return Decision("item", item_index, turn.active, "Recover HP or cure status before attacking")
+    return None
+
+
+def turn_lost(turn):
+    """The way out for a battler whose turn never comes."""
+    snapshot, active = turn.snapshot, turn.active
+    if turn.stuck:
         # Choosing FIGHT only passes the turn. Against a foe that cannot finish the battle either, such as
         # Normal attacks into a Ghost, it loops forever, and a Blue Route 7 battle lost 1 HP a turn to Wrap
         # for about 200 turns. A switch leaves the pick byte, so a sleeping partner is no way out either.
@@ -1019,31 +1154,71 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             return Decision("item", revive, max(fainted)[1], "Revive a partner because this Pokémon's turn never comes")
         if snapshot.in_battle == 1:
             return Decision("run", reason="Leave a battle that a Pokémon whose turn never comes cannot finish")
-        if foe_never_attacks(enemy, me):
-            return lose_attempt(snapshot, enemy, active, slot)
-    revive = fighter_revive(snapshot, active) if snapshot.in_battle == 2 else None
-    if revive is not None and me.hp <= incoming * 2 and not (moves and damage(me.moves[slot], me, enemy) >= enemy.hp):
+        if foe_never_attacks(turn.enemy, turn.me):
+            return lose_attempt(snapshot, turn.enemy, active, turn.slot)
+    return None
+
+
+def revive_fighter(turn):
+    snapshot, me, enemy = turn.snapshot, turn.me, turn.enemy
+    revive = fighter_revive(snapshot, turn.active) if snapshot.in_battle == 2 else None
+    if (revive is not None and me.hp <= turn.incoming * 2
+            and not (turn.moves and damage(me.moves[turn.slot], me, enemy) >= enemy.hp)):
         # Only when this battler falls within two of the foe's hits, and its attack would not end the foe.
         return Decision("item", *revive, "Revive a fighter, since no other fighter stands and this one falls soon")
-    candidates = []
-    unsafe_moves = any(mid and pp and not damage_division_safe(mid, me, enemy)
-                       for mid, pp in zip(me.moves, me.pp))
-    needs_safe_partner = unsafe_moves and not any(score > 0 for score, _ in moves)
-    if can_switch or needs_safe_partner:
-        for i, mon in enumerate(snapshot.party):
-            if i == active or mon.hp <= 0 or mon.status & 39:
-                continue
-            offense = ranked_moves(mon, enemy)
-            threat = next_hit(enemy, mon)
-            if offense and any(damage(mon.moves[slot], mon, enemy) > 0 for _, slot in offense) and mon.hp > threat * 2:
-                candidates.append((offense[0][0] / max(1, threat), i))
+    return None
+
+
+def better_matchups(turn):
+    """(How well it trades hits, party index) of every partner who hurts the foe and takes two of its hits."""
+    enemy, candidates = turn.enemy, []
+    for i, mon in enumerate(turn.snapshot.party):
+        if i == turn.active or mon.hp <= 0 or mon.status & ASLEEP_OR_FROZEN:
+            continue
+        offense = ranked_moves(mon, enemy)
+        threat = next_hit(enemy, mon)
+        if offense and any(damage(mon.moves[slot], mon, enemy) > 0 for _, slot in offense) and mon.hp > threat * 2:
+            candidates.append((offense[0][0] / max(1, threat), i))
+    return candidates
+
+
+def productive_trainee(turn, training_index):
+    """Whether the battler is the member in training, takes two hits and hurts the foe, so it stays in."""
+    me, enemy = turn.me, turn.enemy
+    return (turn.active == training_index and me.level < 100 and me.hp > turn.incoming * 2
+            and any(score > 0 and damage(me.moves[index], me, enemy) > 0 for score, index in turn.moves))
+
+
+def risks_freeze(turn):
+    """Whether a move here can freeze the game's damage calculation and no other one is worth picking."""
+    unsafe_moves = any(mid and pp and not damage_division_safe(mid, turn.me, turn.enemy)
+                       for mid, pp in zip(turn.me.moves, turn.me.pp))
+    return unsafe_moves and not any(score > 0 for score, _ in turn.moves)
+
+
+def change_or_fight(turn, training_index):
+    """The last step, which always decides: a better partner, a run from a likely loss, or the best move."""
+    snapshot, me, moves, incoming = turn.snapshot, turn.me, turn.moves, turn.incoming
+    needs_safe_partner = risks_freeze(turn)
+    candidates = better_matchups(turn) if turn.can_switch or needs_safe_partner else []
     current_ratio = (moves[0][0] if moves else 0) / max(1, incoming)
-    productive_trainee = (active == training_index and me.level < 100 and me.hp > incoming * 2
-                          and any(score > 0 and damage(me.moves[index], me, enemy) > 0 for score, index in moves))
+    trainee = productive_trainee(turn, training_index)
     if candidates and (needs_safe_partner or me.hp <= incoming or not moves
-                       or not productive_trainee and max(candidates)[0] > current_ratio * 2.5):
+                       or not trainee and max(candidates)[0] > current_ratio * 2.5):
         return Decision("switch", max(candidates)[1], reason="Bring in a healthier Pokémon with a better matchup")
-    if ghost and not candidates and (needs_safe_partner or can_switch and (not moves or me.hp <= incoming)):
+    if turn.ghost:
+        return fight_ghost(turn, needs_safe_partner, candidates)
+    if snapshot.in_battle == 1 and needs_safe_partner and not candidates:
+        return Decision('run', reason='Leave a matchup that risks the original game’s damage calculation freeze')
+    if snapshot.in_battle == 1 and (not moves or me.hp <= incoming) and not candidates:
+        return Decision("run", reason="Avoid a likely blackout in a wild encounter")
+    return Decision("fight", turn.slot, reason="Choose the strongest expected outcome from moves with PP")
+
+
+def fight_ghost(turn, needs_safe_partner, candidates):
+    """The story's ghost is never left: the partner with the best chance comes in, or the battler fights on."""
+    snapshot, me, enemy, active = turn.snapshot, turn.me, turn.enemy, turn.active
+    if not candidates and (needs_safe_partner or turn.can_switch and (not turn.moves or me.hp <= turn.incoming)):
         # A Yellow run met it with its best fighter at 91 of 119 HP, under two of the ghost's hits, and ran from
         # it for six game hours. A run only starts the battle again, and a loss heals the party.
         partners = [(*exchange(mon, enemy, hits=1), i) for i, mon in enumerate(snapshot.party)
@@ -1051,10 +1226,4 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         best = max((row for row in partners if row[1] > 0), default=None)
         if best and (needs_safe_partner or best[0] > exchange(me, enemy)[0]):
             return Decision("switch", best[2], reason="Bring in the best chance against the ghost that blocks the way")
-    if ghost:
-        return Decision("fight", slot, reason="Fight on, since the ghost blocks the way until it is beaten")
-    if snapshot.in_battle == 1 and needs_safe_partner and not candidates:
-        return Decision('run', reason='Leave a matchup that risks the original game’s damage calculation freeze')
-    if snapshot.in_battle == 1 and (not moves or me.hp <= incoming) and not candidates:
-        return Decision("run", reason="Avoid a likely blackout in a wild encounter")
-    return Decision("fight", slot, reason="Choose the strongest expected outcome from moves with PP")
+    return Decision("fight", turn.slot, reason="Fight on, since the ghost blocks the way until it is beaten")
