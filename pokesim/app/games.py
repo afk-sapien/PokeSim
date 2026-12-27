@@ -73,9 +73,17 @@ def read_preview(path):
         return None
 
 
+def action_of(data):
+    """The action a control or lease request names. It is looked up in tables, so only text or none passes."""
+    action = data.get('action')
+    if action is not None and not isinstance(action, str):
+        raise HTTPException(400, 'Send the action as text')
+    return action
+
+
 def line_action(body):
     try:
-        action = json.loads(body or b'{}').get('action')
+        action = action_of(json.loads(body or b'{}'))
     except (ValueError, AttributeError):
         return None
     return action if action in LINE_ACTIONS else None
@@ -131,7 +139,7 @@ class Games:
         control = None
         if request.method == 'POST' and path == 'api/control':
             try:
-                control = json.loads(body or b'{}').get('action')
+                control = action_of(json.loads(body or b'{}'))
             except (ValueError, AttributeError):
                 raise HTTPException(400, 'Invalid JSON') from None
         action = policy.game_action(request.method, path, control)
@@ -204,7 +212,8 @@ class Games:
             raise HTTPException(400, 'Invalid JSON') from None
         if not isinstance(data, dict) or set(data) - {'action', 'user_id', 'end'}:
             raise HTTPException(400, 'Unsupported lease request')
-        if data.get('action') == 'setting':
+        action = action_of(data)
+        if action == 'setting':
             if not can(actor, 'adventure.own', adventure):
                 raise HTTPException(403, 'Only the owner chooses what happens when control ends')
             if data.get('end') not in END_CHOICES:
@@ -212,7 +221,7 @@ class Games:
             manager.registry.set_setting('lease_end:' + aid, data['end'])
             return manager.leases.status(aid, actor, adventure)
         try:
-            return manager.leases.act(aid, actor, adventure, data.get('action'), data.get('user_id'))
+            return manager.leases.act(aid, actor, adventure, action, data.get('user_id'))
         except PermissionError as error:
             raise HTTPException(403, str(error)) from None
         except LeaseRefused as error:
