@@ -1,12 +1,10 @@
 """Exercise browser behavior against the real HTTP routes and persisted preferences."""
-import hashlib
 import re
 
 import pytest
 
-from pokesim import cartridges, config, desktop, desktop_setup
-from pokesim.web.app import create_app
-from conftest import refused, serve
+from pokesim import config
+from conftest import refused
 
 
 def expect(value):
@@ -104,51 +102,3 @@ def test_rewind_rejection_keeps_event_page_and_retry_navigates(page, game):
     dialog.get_by_role('button', name='Rewind and lose progress').click()
     page.wait_for_url(url + '/')
     assert emu.commands == [('load_state', f'event-{eid}.state')]
-
-
-# Desktop setup refuses the file that is not a game.
-@pytest.mark.expected_errors(*refused('/desktop/rom?starter=random', 400))
-def test_desktop_upload_validation_retry_and_shutdown(page, game, tmp_path, monkeypatch):
-    _, _, emu, _ = game
-    raw = b'synthetic-browser-cartridge'
-    monkeypatch.setitem(desktop_setup.ROM_NAMES, hashlib.sha1(raw).hexdigest(), 'Synthetic')
-    root = tmp_path / 'desktop'
-    root.mkdir()
-    holders = {}
-
-    def factory(url):
-        adventure = desktop.Adventure(root, url)
-        attempts = []
-
-        def start():
-            attempts.append(desktop_setup.read_settings(root)['starter'])
-            adventure.error = 'Synthetic setup failure. Try again.' if len(attempts) == 1 else None
-            adventure.state = 'error' if adventure.error else 'ready'
-            adventure.game = None if adventure.error else create_app(emu, emu.store)
-
-        adventure.start = start
-        holders.update(adventure=adventure, attempts=attempts)
-        return desktop.create_desktop_app(adventure, 'browser-test-token')
-
-    with serve(factory) as url:
-        page.goto(url + '/desktop')
-        expect(page.locator('#setup')).to_be_visible()
-        # The first partners come grouped by the cartridges that offer them.
-        groups = page.locator('#starter optgroup').evaluate_all(
-            'groups => groups.map(group => [group.label, [...group.children].map(option => option.value)])')
-        assert groups == [['Red and Blue', list(cartridges.KANTO_STARTERS)], ['Yellow', list(cartridges.YELLOW_STARTERS)],
-                          ['Gold, Silver and Crystal', list(cartridges.JOHTO_STARTERS)]]
-        page.locator('#rom').set_input_files({'name': 'bad.gb', 'mimeType': 'application/octet-stream', 'buffer': b'bad'})
-        page.get_by_role('button', name='Start my adventure').click()
-        expect(page.get_by_role('alert')).to_contain_text('This file is not a game PokeSim can play')
-        page.locator('#starter').select_option('charmander')
-        page.locator('#rom').set_input_files({'name': 'test.gb', 'mimeType': 'application/octet-stream', 'buffer': raw})
-        page.get_by_role('button', name='Start my adventure').click()
-        expect(page.get_by_role('button', name='Try again')).to_be_visible()
-        page.get_by_role('button', name='Try again').click()
-        page.wait_for_url(url + '/')
-        assert (root / 'rom.gb').read_bytes() == raw
-        assert holders['attempts'] == ['charmander', 'charmander']
-        page.goto(url + '/desktop')
-        page.get_by_role('button', name='Save and quit').click()
-        expect(page.locator('#message')).to_contain_text('PokeSim has closed')

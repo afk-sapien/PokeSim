@@ -1,7 +1,6 @@
-"""Verified, Git-free first-run setup for the desktop launcher."""
+"""Verified, Git-free game data setup, the ROMs PokeSim plays and the default data folder."""
 import hashlib
 import io
-import json
 import os
 from pathlib import Path, PurePosixPath
 import sys
@@ -13,7 +12,6 @@ from urllib.request import urlopen
 import certifi
 
 from . import game_data
-from .checkpoints import CheckpointStore
 from .downloads import check_whole, retrying
 
 REFERENCE_URL = f'https://codeload.github.com/pret/pokered/zip/{game_data.SOURCE_REVISION}'
@@ -48,35 +46,6 @@ def user_directory():
     if not base.is_absolute():
         base = home / '.local' / 'share'
     return base / 'pokesim'
-
-
-def read_settings(root):
-    path = root / 'settings.json'
-    if not path.exists():
-        return {'starter': 'random'}
-    try:
-        settings = json.loads(path.read_text(encoding='utf-8'))
-        if not isinstance(settings, dict) or settings.get('starter') not in {
-            'random', 'bulbasaur', 'charmander', 'squirtle', 'pikachu', 'chikorita', 'cyndaquil', 'totodile'
-        }:
-            raise ValueError('Invalid starter')
-        return settings
-    except (ValueError, OSError) as error:
-        raise ValueError(f'Cannot read {path}. Restore this file from a backup or rename it to use defaults.') from error
-
-
-def install_rom(root, raw, starter):
-    from .cartridges import identify, unsupported_message, unpack, validate_starter
-    if raw[:4] == b'PK\x03\x04':
-        raw = unpack(raw)
-    if len(raw) > MAX_ROM or (identify(raw) is None and hashlib.sha1(raw).hexdigest() not in ROM_NAMES):
-        raise ValueError(unsupported_message())
-    cartridge = identify(raw)
-    validate_starter(starter, cartridge.version if cartridge else None)
-    if (root / 'rom.gb').exists():
-        raise ValueError('This adventure already has a ROM. Use a separate data folder for another adventure.')
-    CheckpointStore.atomic_write(root / 'settings.json', json.dumps({'starter': starter}).encode())
-    CheckpointStore.atomic_write(root / 'rom.gb', raw)
 
 
 def prepare_archive(raw, destination, variant='red'):
