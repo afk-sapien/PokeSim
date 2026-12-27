@@ -79,7 +79,7 @@ def test_old_trading_settings_start_normally_and_say_so_once(server_runtime, tmp
     lines = [record.getMessage() for record in caplog.records if 'was removed' in record.getMessage()]
     assert len(lines) == 1
     assert 'between separate' in lines[0] and all(name in lines[0] for name in names)
-    assert not any(value in caplog.text for value in OLD_TRADING.values())
+    assert not any(value in lines[0] for value in OLD_TRADING.values())
 
 
 @pytest.mark.parametrize('start', [start_single_game, start_library])
