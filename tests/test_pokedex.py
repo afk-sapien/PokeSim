@@ -7,8 +7,9 @@ from pokecore.formulas import experience_at
 from pokesim import config
 from pokesim.ram import PartyMon, StoredMon
 from pokesim.store import Store
-from pokesim.web.app import HOLDER_FIELDS, create_app
+from pokesim.web.app import create_app
 from pokesim.web.pokedex import DEFAULT_VERSION, live_status, reference
+from pokesim.web.pokemon_routes import HOLDER_FIELDS
 from test_events import snap
 
 

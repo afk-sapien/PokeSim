@@ -14,7 +14,8 @@ from pokesim.app.manager import Manager, create_app as manager_app
 from pokesim.app.registry import identifier
 from pokesim.gen2 import web as gen2_web
 from pokesim.store import Store
-from pokesim.web.app import create_app, fast_json
+from pokesim.web.app import create_app
+from pokesim.web.serving import fast_json
 
 
 @pytest.fixture

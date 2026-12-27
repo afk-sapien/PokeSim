@@ -8,7 +8,9 @@ from pokesim import pokemon
 from pokesim.store import Store
 from pokesim.strategy_data import SPECIES
 from pokesim.web import pokedex
-from pokesim.web.app import HOLDER_FIELDS, create_app, pick
+from pokesim.web.app import create_app
+from pokesim.web.pokemon_routes import HOLDER_FIELDS
+from pokesim.web.serving import pick
 
 BY_DEX = {row['dex']: sid for sid, row in SPECIES.items()}
 
@@ -74,7 +76,7 @@ def test_the_live_popup_and_pokedex_build_no_boxed_record_and_answer_as_before(t
 
 def test_managed_trading_reads_only_the_participant_inventory(tmp_path, monkeypatch):
     calls, live = [], pokedex.live_status
-    monkeypatch.setattr('pokesim.web.app.live_status', lambda *args, **kwargs: calls.append(1) or live(*args, **kwargs))
+    monkeypatch.setattr('pokesim.web.pokemon_routes.live_status', lambda *args, **kwargs: calls.append(1) or live(*args, **kwargs))
     inventory = {'started': True, 'version': 'red', 'owned': [], 'party': [], 'storage': {'pokemon': []}}
     with api(tmp_path, base_path='/games/a', adventure_id='a') as client:
         client.app.state.participant = SimpleNamespace(runtime=SimpleNamespace(call=lambda operation: operation()),

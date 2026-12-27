@@ -210,7 +210,7 @@ These are one run each on one machine. Rerun them before comparing.
 | Storage controller | `pokesim/policies/storage.py` | Owns PC operation, reserve destination, and pending release confirmation. Rechecks protection and slot identity before release. |
 | Generation II runtime | `pokesim/gen2/emulator.py`, `pokesim/gen2/policy/`, `pokecore.gen2` | Runs Gold, Silver and Crystal adventures with their own policy, Cable Club and Time Capsule adapters. |
 | Checkpoint files | `pokesim/checkpoints.py` | Owns file publication, checksums, manifests, lookup, and autosave retention. Can be used without SQLite or an emulator. |
-| HTTP endpoints | `pokesim/web/app.py` | Validates requests, applies viewer restrictions, and connects runtime services to responses. |
+| HTTP endpoints | `pokesim/web/app.py`, `pokesim/web/*_routes.py` | Validates requests, applies viewer restrictions, and connects runtime services to responses. |
 | Journal detail presentation | `pokesim/web/event_page.py`, `pokesim/web/static/event.js` | Renders escaped event data independently of routing. The browser requests rewinds and displays rejected requests without navigating away. HTTP routes retain access checks. |
 | Desktop lifecycle | `pokesim/desktop.py`, `pokesim/desktop_setup.py`, `pokesim/platform_io.py` | Opens the Adventure Library locally and checks a bundled runtime. Owns verified game data setup and platform support helpers. |
 | Trade preferences and presentation | `pokesim/trade/preferences.py`, `pokesim/web/trading.py` | Defines partner eligibility and answers a game's trading API while the library is not connected. |

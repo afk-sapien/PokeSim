@@ -38,7 +38,7 @@ def test_a_save_taken_after_the_reward_barrier_may_still_be_loaded(tmp_path):
         store.set('custom-reward-barrier-v1', 'r1')
         store.write_checkpoint(b'x', {'reward_id': 'r1', 'policy_state': {}, 'run_memory': {}}, 'new.state')
         store.write_checkpoint(b'x', {'reward_id': 'older', 'policy_state': {}, 'run_memory': {}}, 'old.state')
-        from pokesim.web.app import rewind_refusal
+        from pokesim.web.state_routes import rewind_refusal
         assert rewind_refusal(store, 'new.state') is None
         assert 'custom reward' in rewind_refusal(store, 'old.state')
     finally:
@@ -81,7 +81,7 @@ def test_a_restart_keeps_the_barriers_so_an_older_checkpoint_stays_refused(tmp_p
         from pokesim.gen2 import emulator as module
         from types import SimpleNamespace
         monkeypatch.setattr(module, 'Policy', lambda *args, **kwargs: SimpleNamespace(trade_preferences=None))
-    from pokesim.web.app import rewind_refusal
+    from pokesim.web.state_routes import rewind_refusal
     emu = restartable(tmp_path, generation)
     try:
         emu.store.set('trade_barrier', 't1')

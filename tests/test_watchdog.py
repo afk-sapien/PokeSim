@@ -244,7 +244,7 @@ def test_a_hunt_whose_worker_stops_answering_still_raises_not_live(world):
 
 
 def test_the_summary_sends_only_whether_the_boxes_are_full():
-    from pokesim.web.app import status_summary
+    from pokesim.web.state_routes import status_summary
     party = [{'species': 6, 'trainer_id': 1234, 'dvs': [15, 14, 13, 12], 'level': 100, 'experience': {'total': 1059860}}]
     assert status_summary({'game': {'party': party, 'owned': 5, 'map': 1}})['watch'] == {'boxes_full': False}
 

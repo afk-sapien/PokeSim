@@ -106,7 +106,7 @@ def test_frame_endpoint_prefers_the_last_picture(tmp_path):
 def test_the_stream_opens_on_a_fresh_frame_and_repeats_a_quiet_one(tmp_path, monkeypatch):
     import asyncio
     from pokesim import config
-    monkeypatch.setattr('pokesim.web.app.STREAM_KEEPALIVE_SECONDS', 0.05)
+    monkeypatch.setattr('pokesim.web.stream_routes.STREAM_KEEPALIVE_SECONDS', 0.05)
     monkeypatch.setattr(config, 'STREAM_FPS', 60)
     emu = gen2_emulator()
     emu.frame_seq, emu.frame_image, emu.watch = 0, b'old', lambda: None
