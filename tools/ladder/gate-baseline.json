@@ -1,7 +1,7 @@
 {
- "commit": "ea102eb7",
+ "commit": "c9133ca7",
  "attempt": 1,
- "taken": "2026-12-25",
+ "taken": "2026-12-27",
  "frames": 108000,
  "seeds": [
   7,
@@ -304,7 +304,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 0.0,
+   "restock": 5.05,
    "milestones": 1.0,
    "story": [
     "flash"
@@ -314,8 +314,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 9.17,
-   "restock": 4.26,
+   "waste": 2.74,
+   "restock": 3.1,
    "milestones": 0.0,
    "story": []
   },
@@ -589,8 +589,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.01,
-   "restock": 0.0,
+   "waste": 0.04,
+   "restock": 3.14,
    "milestones": 1.0,
    "story": [
     "flash"
