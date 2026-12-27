@@ -45,6 +45,67 @@ def test_server_exit_succeeds_after_final_save(server_runtime):
     server_runtime.stop.assert_called_once()
 
 
+OLD_TRADING = {'TRADING_URL': 'http://board.example:8000', 'TRADING_INSTANCE': 'secret-red',
+               'BROKER_INSTANCES': 'red=http://red.example', 'BROKER_GAME_URL': 'http://game.example',
+               'BROKER_TRADING_DIR': '/secret/trading', 'BROKER_PREMIUM_LEVEL': '91'}
+
+
+def start_single_game(server_runtime, tmp_path, monkeypatch):
+    server_runtime.stop.side_effect = lambda: setattr(server_runtime.thread.is_alive, 'return_value', False)
+    server.legacy_main()
+    server.uvicorn.Server.return_value.run.assert_called_once()
+
+
+def start_library(server_runtime, tmp_path, monkeypatch):
+    from pokesim.app import manager
+    monkeypatch.setattr(manager, 'configure_logging', Mock())
+    library = Mock(root=tmp_path)
+    library.registry.application_id = 'a' * 32
+    monkeypatch.setattr(manager, 'Manager', Mock(return_value=library))
+    monkeypatch.setattr(manager, 'create_app', Mock())
+    manager.main(['--data-dir', str(tmp_path), '--host', '127.0.0.1', '--port', '0'])
+    server.uvicorn.Server.return_value.run.assert_called_once()
+
+
+@pytest.mark.parametrize('held', [True, False])
+def test_a_game_an_old_exchange_holds_says_at_startup_how_to_free_it(server_runtime, tmp_path, monkeypatch, caplog, held):
+    from pokesim.store import Store
+    if held:
+        store = Store(tmp_path)
+        store.set('trade_hold', {'id': '987654321', 'source': 'auto-v1-1.state', 'phase': 'prepared'})
+        store.close()
+    with caplog.at_level('INFO'):
+        start_single_game(server_runtime, tmp_path, monkeypatch)
+    lines = [record.getMessage() for record in caplog.records if 'holds this game' in record.getMessage()]
+    assert len(lines) == held
+    if held:
+        assert 'one side alone' in lines[0] and '0.7.18' in lines[0] and '987654321' not in lines[0]
+
+
+@pytest.mark.parametrize('start', [start_single_game, start_library])
+@pytest.mark.parametrize('names',[list(OLD_TRADING), *([name] for name in OLD_TRADING)])
+def test_old_trading_settings_start_normally_and_say_so_once(server_runtime, tmp_path, monkeypatch, caplog, start, names):
+    for name in OLD_TRADING:
+        monkeypatch.delenv(name, raising=False)
+    for name in names:
+        monkeypatch.setenv(name, OLD_TRADING[name])
+    with caplog.at_level('INFO'):
+        start(server_runtime, tmp_path, monkeypatch)
+    lines = [record.getMessage() for record in caplog.records if 'was removed' in record.getMessage()]
+    assert len(lines) == 1
+    assert 'between separate' in lines[0] and all(name in lines[0] for name in names)
+    assert not any(value in lines[0] for value in OLD_TRADING.values())
+
+
+@pytest.mark.parametrize('start', [start_single_game, start_library])
+def test_empty_trading_settings_from_the_old_compose_file_say_nothing(server_runtime, tmp_path, monkeypatch, caplog, start):
+    for name in OLD_TRADING:
+        monkeypatch.setenv(name, '')
+    with caplog.at_level('INFO'):
+        start(server_runtime, tmp_path, monkeypatch)
+    assert 'was removed' not in caplog.text
+
+
 def test_start_failure_closes_unstarted_emulator_and_releases_lock(server_runtime, tmp_path):
     server_runtime.thread.is_alive.return_value = False
     server_runtime.thread.ident = None

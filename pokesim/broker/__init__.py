@@ -1,6 +1,5 @@
-"""Read-only trade broker: watches two pokesim instances and publishes the swaps they could agree.
+"""What one adventure can offer in a trade: its boxed copies, its spares and their trade settings.
 
-The broker never writes. It polls each instance's `/api/pokedex/status`, works out which spare
-Pokémon each run could part with, and pairs them into proposals. Executing a trade is a later
-milestone with its own backend; nothing here touches a save file or a running emulator.
+Read-only. The library's coordinator picks the exchanges (app/coordinator.py) and each adventure
+prepares and applies its own side (runtime/participant.py).
 """

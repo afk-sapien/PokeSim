@@ -3,7 +3,7 @@ import json
 
 from pokesim.broker import inventory
 from pokesim.store import Store
-from pokesim.trade import pair, preferences
+from pokesim.trade import preferences
 from test_trade_identity import RATTATA, collection as held, gen1 as cartridge, rows
 
 
@@ -77,20 +77,3 @@ def test_a_party_twin_of_an_offer_is_not_offered():
     alone['party'] = []
     alone['storage']['pokemon'][0].update(box=1, position=1)
     assert inventory.normalise('red', '', preferences.apply(alone, {}), ()).tradeable
-
-
-def test_a_trade_keeps_the_setting_of_the_twins_that_stayed(tmp_path, monkeypatch):
-    store = Store(tmp_path / 'pair/red')
-    twin, plain = 'abc-1~nfeed', 'abc-2'
-    store.set_trade_preferences({twin: {'state': 'offered'}, plain: {'state': 'offered'}})
-    monkeypatch.setattr(pair, 'PAIR_ROOT', tmp_path / 'pair')
-    transaction = tmp_path / 'transactions/9'
-    transaction.mkdir(parents=True)
-    moved = {'instance': 'red', 'sent': {'nick': 'A'},
-             'received': {'nick': 'B', 'name': 'Zubat', 'level': 8, 'evolved_from': None}}
-    proposal = {'give': {'instance': 'red', 'trade_key': twin}, 'take': {'instance': 'red', 'trade_key': plain}}
-    (transaction / 'result.json').write_text(json.dumps({'moved': [moved], 'reason': 'Test', 'proposal': proposal}),
-                                             encoding='utf-8')
-    pair.journal(tmp_path, '9')
-    assert set(store.trade_preferences()) == {twin}
-    store.close()

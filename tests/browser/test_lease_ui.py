@@ -7,7 +7,6 @@ from pokesim import config
 from pokesim.app.manager import Manager, create_app as library_app
 from pokesim.app.registry import identifier
 from pokesim.store import Store
-from pokesim.web import trading
 from pokesim.web.app import create_app
 from conftest import BrowserErrors, SyntheticEmulator, serve
 
@@ -21,11 +20,8 @@ def adventure(tmp_path, monkeypatch):
     for name in ('AUTH', 'OIDC_ISSUER', 'AUTH_PROXY_HEADER', 'DISABLE_PASSWORD_LOGIN'):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(config, 'VIEWER_ONLY', False)
-    monkeypatch.setattr(config, 'TRADING_INSTANCE', 'red')
-    monkeypatch.setattr(config, 'TRADING_URL', '')
     store = Store(tmp_path / 'game')
     emu = SyntheticEmulator(store)
-    monkeypatch.setattr(trading, 'board', emu.board)
     holder = {}
 
     def factory(url):

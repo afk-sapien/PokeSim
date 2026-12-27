@@ -87,7 +87,7 @@ checkpoints for policy scenarios.
 | `pokesim/data_tools/` | Local game-data generation |
 | `pokesim/experimental/` | Opt-in experiments outside the supported runtimes |
 | `pokesim/web/` | HTTP routes, presentation helpers, and browser assets |
-| `pokesim/trade/`, `pokesim/broker/` | Checkpoint exchanges, coordination, and inventory matching |
+| `pokesim/trade/`, `pokesim/broker/` | Trade rules, preferences and offers, stored Pokémon edits, and inventory matching |
 | `packages/pokecore/` | Shared game decoding, a uv workspace member with its own tests |
 | `tests/` | Python scenarios and Node browser tests |
 | [`tools/`](tools/README.md) | Data preparation, validation, release, and operations commands |

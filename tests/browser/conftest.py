@@ -15,13 +15,11 @@ from PIL import Image
 import uvicorn
 
 from pokesim import config
-from pokesim.broker import inventory, routine
 from pokesim.events import Event
 from pokesim.planning import pin
 from pokesim.ram import PartyMon, Snapshot, StoredMon
 from pokesim.store import Store
 from pokesim.trade import preferences
-from pokesim.web import trading
 from pokesim.web.app import create_app
 from pokesim.web.pokedex import live_status
 
@@ -243,7 +241,6 @@ class SyntheticEmulator:
     def __init__(self, store):
         self.store = store
         self.commands = []
-        self.connected = False
         party = (PartyMon(153, 30, 30, 15, 'LEAF', dvs=(8,) * 5, stat_exp=(0,) * 5, trainer_id=100),)
         boxed = tuple(StoredMon(0, i, 153, level, name, (33, 45, 0, 0), level ** 3,
                                 (i + 1,) * 5, (0,) * 5, 100)
@@ -296,23 +293,12 @@ class SyntheticEmulator:
     def goals(self, query=None):
         return pin.listing([], None, 'The planner has nothing to offer yet')
 
-    def board(self):
-        if not self.connected:
-            raise ValueError('Disconnected for this scenario')
-        payload = preferences.apply(live_status(self.snapshot.to_dict()), self.store.trade_preferences())
-        local = inventory.normalise('red', '', payload)
-        return {'instances': [{**local.summary(), 'offers': routine.listings(local)}],
-                'routine_proposals': [], 'trading': {'enabled': True, 'state': 'ready'}}
-
 
 @pytest.fixture
 def game(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'VIEWER_ONLY', False)
-    monkeypatch.setattr(config, 'TRADING_INSTANCE', 'red')
-    monkeypatch.setattr(config, 'TRADING_URL', '')
     store = Store(tmp_path / 'game')
     emu = SyntheticEmulator(store)
-    monkeypatch.setattr(trading, 'board', emu.board)
     eid = store.add_event(Event('catch', 'Caught a partner', priority=4), emu.snapshot, None, b'checkpoint',
                           {'policy_state': {}, 'run_memory': {}})
     try:

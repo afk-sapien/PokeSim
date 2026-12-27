@@ -7,7 +7,6 @@ import hashlib
 import hmac
 import json
 import math
-import httpx
 import re
 import secrets
 import threading
@@ -477,7 +476,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
 
     @app.get('/trading', response_class=HTMLResponse)
     def trading_page():
-        return page('adventure-trading.html' if base_path else 'trading.html')
+        # Trades need the Library. A game served on its own keeps its trade locks on the PC page.
+        return page('adventure-trading.html') if base_path else RedirectResponse('/pc')
 
     @lru_cache(maxsize=8)
     def reference(version):
@@ -598,13 +598,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             result.update(connected=True, managed=True, trading={'managed': True, 'enabled': True})
             return slim_offers({**result, 'viewer_only': view_only(),
                                 'holding': bool(store.get('trade_hold'))})
-        instance = config.TRADING_INSTANCE or payload['version']
-        try:
-            result = trading.perspective(payload, trading.board(), instance)
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
-            message = ('Trading is not connected to this game yet.' if not config.TRADING_URL else
-                       'Trading is reconnecting. Offers and history will refresh when the coordinator is available.')
-            result = trading.unavailable(payload, instance, message)
+        result = trading.unavailable(payload, payload['version'], 'Trades need this game in a PokeSim Library.')
         return slim_offers({**result, 'viewer_only': view_only(),
                             'holding': bool(store.get('trade_hold'))})
 

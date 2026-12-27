@@ -115,7 +115,7 @@ def test_every_page_preloads_the_panel_font():
     # version included; bump both together when the font changes.
     font = re.search(r'url\("(fonts/pokesim-panel\.woff2[^"]*)"\)', (pages.STATIC / 'tokens.css').read_text(encoding='utf-8'))[1]
     for name in ('index.html', 'pc.html', 'pokedex.html', 'journal.html', 'event.html',
-                 'trading.html', 'adventure-trading.html', 'library.html'):
+                 'adventure-trading.html', 'library.html'):
         assert f'{font}" as="font"' in (pages.STATIC / name).read_text(encoding='utf-8')
 
 
