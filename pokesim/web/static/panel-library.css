@@ -157,14 +157,14 @@
    link's cover, and a click on it still opens the adventure. The cut is sideways only, since accents and the
    hover underline reach past the line's height. */
 .card-name { position: relative; z-index: 1; display: block; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
-/* Hours, CPU and memory side by side. The columns are shares of the card, so no cell moves with its value
-   or the adventure's state. At 340px they hold 100,000+, 143.2% and 999 MiB, rules and padding included.
-   1,024 MiB is rare and runs into the card's right padding there, still inside the card. The strip stands at
-   the foot of the body, level with its row when another card has a note. */
+/* Hours, speed, CPU and memory side by side. The columns are shares of the card, so no cell moves with its value
+   or the adventure's state. At 414px they hold 100,000+, 293×, 143.2% and 999 MiB, rules and padding included.
+   1,234× is rare and runs into the space beside it there, short of the next rule. The strip stands at the foot of
+   the body, level with its row when another card has a note. */
 .card-strip {
   display: grid;
   margin-top: auto;
-  grid-template-columns: minmax(0, 107.3fr) minmax(0, 91.6fr) minmax(0, 107.1fr);
+  grid-template-columns: minmax(0, 106.8fr) minmax(0, 86.7fr) minmax(0, 91fr) minmax(0, 95.5fr);
   border-top: var(--hair) solid var(--rule-faint);
   padding-top: var(--s3);
 }
@@ -174,12 +174,13 @@
 .card-strip > div + div { border-left: var(--hair) solid var(--rule-faint); }
 .card-strip .micro { white-space: nowrap; }
 .card-strip .readout { font-size: var(--f-legend); }
-/* On a narrower card the three do not fit, so hours stand over CPU and memory. The width is inside the borders,
-   which are 1px each and up to 2px when zoomed out, so a 340px card always keeps its three columns. */
-@container card (width < 336px) {
-  .card-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); row-gap: var(--s3); }
-  .card-played:not(:only-child) { grid-column: 1 / -1; padding: 0 0 var(--s3); border-bottom: var(--hair) solid var(--rule-faint); }
-  .card-played + .card-usage { padding-left: 0; border-left: 0; }
+/* On a narrower card the four do not fit, so hours and speed stand over CPU and memory. The width is inside the
+   borders, which are 1px each and up to 2px when zoomed out, so a 416px card always keeps its four columns. */
+@container card (width < 412px) {
+  .card-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--s3); }
+  .card-strip > div:nth-child(-n+2):not(:only-child) { padding-bottom: var(--s3); border-bottom: var(--hair) solid var(--rule-faint); }
+  .card-strip > div:nth-child(2) { padding-right: 0; }
+  .card-strip > div:nth-child(3) { padding-left: 0; border-left: 0; }
 }
 /* The name is the card's one link, stretched over the whole card. The action row sits above it,
    so a click on a key reaches the key and a click anywhere else opens the adventure. */

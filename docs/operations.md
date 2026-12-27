@@ -187,25 +187,27 @@ These savings do not change the configured simulation speed or policy cadence.
 
 Each adventure card shows its hours played, from the same play clock as the Stats
 page. A `+` means the true time is at least that much. A stopped adventure keeps the
-last hours its worker sent. Beside them a running card shows its worker's CPU usage and
-resident memory, each with a meter, updated in place. A stopped card shows a dash and
-unlit meters. CPU is measured over the interval between samples. 100% means one fully
-used logical core, and a process using several cores can exceed 100%. The CPU meter is
-full at one core and stays full above it. The memory meter is full at 1 GiB on every
-card, so cards can be compared. Neither is a limit. Memory excludes the shared library
-process and is shown in MiB. These are current readings, not cumulative totals or the
-whole container's usage.
+last hours its worker sent. Beside them a running card shows its measured speed and its
+worker's CPU usage and resident memory, updated in place. CPU and memory each have a
+meter. A stopped card shows dashes and unlit meters. CPU is measured over the interval
+between samples. 100% means one fully used logical core, and a process using several
+cores can exceed 100%. The CPU meter is full at one core and stays full above it. The
+memory meter is full at 1 GiB on every card, so cards can be compared. Neither is a
+limit. Memory excludes the shared library process and is shown in MiB, or in GiB from
+1,000 MiB up. These are current readings, not cumulative totals or the whole
+container's usage.
 
-The card no longer shows speed. The resources API still reports it as
-`observed_speed`, which measures simulated seconds per real second over the latest worker
-health-check interval, normally about three seconds. For example, 2.3× means
-2.3 seconds of game time per real second, even if the selected limit is 4×.
-Max has no fixed target. Paused or held workers settle to 0.0×. Cable Club work
-runs separately and is not included in this worker reading. Loading a checkpoint
-does not count restored frames as new work. A speed reading older than 15 seconds is
-reported as unavailable, and a restarted worker needs two fresh samples.
+Speed is `observed_speed` in the resources API. It measures simulated seconds per real
+second over the latest worker health-check interval, normally about three seconds. For
+example, 2.3× means 2.3 seconds of game time per real second, even if the selected limit
+is 4×. From 10× up the card rounds it to a whole number. Max has no fixed target, so speed
+has no meter. The card shows a dash while a game is paused, held for a trade or under
+manual control, when the API settles to 0.0. Cable Club work runs separately and is not
+included in this worker reading. Loading a checkpoint does not count restored frames as
+new work. A speed reading older than 15 seconds is reported as unavailable, and a
+restarted worker needs two fresh samples.
 
-CPU is a dash until a second sample is available, and either reading is a dash when the
+CPU is a dash until a second sample is available, and any reading is a dash when the
 process cannot be measured. Samples are reused for at least two seconds across browser
 requests.
 
