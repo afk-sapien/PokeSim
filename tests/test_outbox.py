@@ -165,6 +165,16 @@ def test_a_store_that_cannot_write_does_not_stop_the_sender(monkeypatch):
     assert service.titles() == ['Stuck?'] and not service.box.sending
 
 
+def test_an_error_while_choosing_destinations_does_not_stop_the_sender_for_good(monkeypatch):
+    service = Service(monkeypatch)
+    targets, service.box.targets = service.box.targets, lambda *event: 1 / 0
+    service.box.add('stall', 'Stuck?', '')
+    assert not service.sent and [row['title'] for row in service.kept] == ['Stuck?']
+    service.box.targets = targets
+    service.later(1)
+    assert service.titles() == ['Stuck?']
+
+
 @pytest.mark.parametrize('counts, words', [({'champion': 1}, '1 League win'), ({'shiny_missed': 2}, '2 shiny missed')])
 def test_the_summary_reads_as_words(counts, words):
     assert outbox.summary(outbox.Counter(counts)) == words

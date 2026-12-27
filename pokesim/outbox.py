@@ -100,11 +100,15 @@ class Outbox:
 
     def _send_due(self):
         while True:
-            self._send_alerts()
-            message = self._next_routine()
-            if message is not None:
-                self._send_routine(message)
-                continue
+            try:
+                self._send_alerts()
+                message = self._next_routine()
+                if message is not None:
+                    self._send_routine(message)
+                    continue
+            except Exception:
+                # The next message starts a new try. What waits stays.
+                log.exception('Cannot send notifications')
             with self.lock:
                 if self.again:
                     self.again = False
