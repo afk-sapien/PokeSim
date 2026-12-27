@@ -1,13 +1,13 @@
 """The half of the application's emulator that Red, Blue, Yellow, Gold, Silver and Crystal share.
 
 ``pokesim/emulator.py`` (Gen I) and ``pokesim/gen2/emulator.py`` (Gen II) subclass ``EmulatorBase``. The
-base runs the command queue, the control lease, manual presses, the step with its pacing and frame
-publishing, the named checkpoints, the trade and reward barriers, the autosave once one is allowed, and
-the choice of save a reload goes back to. It also writes each journal entry, reports a stall, a dropped
-pin and a shiny that cannot be caught, serves the PC values and release requests, and gives the status
-keys both generations report alike. Each generation keeps what reads its own cartridge: boot, load,
-observation, what goes in the journal, the guards, when an autosave is allowed, the run loop and its own
-status keys. Where the two differ in one step, the base calls a hook below that the generation fills.
+base runs the loop with its command queue, the control lease, manual presses, the step with its pacing and
+frame publishing, the named checkpoints, the trade and reward barriers, the autosave once one is allowed, and
+the choice of save a reload goes back to (runtime/unstick.py goes back to it). It also writes each journal
+entry, reports a stall, a dropped pin and a shiny that cannot be caught, serves the PC values and release
+requests, and gives the status keys both generations report alike. Each generation keeps what reads its own
+cartridge, such as boot, load, observation, the guards and who plays the next action. Where the two differ
+in one step, the base calls a hook below that the generation fills.
 docs/design/one-bot.md, item 2.
 """
 from __future__ import annotations
@@ -22,8 +22,10 @@ import zlib
 from .. import __version__, audio, config, invariants, stalls
 from ..build_info import build_info
 from ..events import HIGH, LOW, Event
+from ..loop_errors import loop_failed
 from ..planning import pin
 from . import capture, trace
+from .game_loop import GameLoop
 from .manifest import checkpoint_manifest
 from .policy import BUTTONS, Action
 from .reload import FRAMES_PER_SECOND, reload_target, settled
@@ -775,3 +777,79 @@ class EmulatorBase:
             if reason := self.replace_game(name, arg):
                 log.warning('%s did not run: %s', name, reason)
         return True
+
+    # ---------------- the run loop ----------------
+    def _game_loop(self) -> GameLoop:
+        """The loop with this generation's decider, guards and autosave."""
+        raise NotImplementedError
+
+    def _next_action(self, loop) -> bool:
+        """Queue the next action, asking the policy when nobody else has one. False when there is none to play."""
+        raise NotImplementedError
+
+    def _play(self, loop):
+        """Play the next queued action."""
+        loop.act()
+
+    def _run(self):
+        # The autosave counts game time, so a replay saves on the same frames at any pace. A reload
+        # rewinds the frame and the cadence counts again from there.
+        loop = self._game_loop()
+        self.consecutive_errors = 0
+        tracer = getattr(self, 'tracer', None)
+        try:
+            while not self.stopping:
+                try:
+                    if tracer is not None:
+                        # A run that has not saved since power-on or a reboot begins a start segment.
+                        tracer.ensure(self._manifest, self.policy)
+                    if not self._run_commands():
+                        break
+                    if self._next_action(loop):
+                        self._play(loop)
+                        self.last_activity = time.monotonic()
+                        self.consecutive_errors = 0
+                except Exception:
+                    if loop_failed(self, log):
+                        break
+        finally:
+            self._last_save()
+            if tracer is not None:
+                tracer.close()
+            self.pb.stop(save=False)
+            self.stopping = True
+
+    def _run_commands(self) -> bool:
+        """Run every queued command. False stops the run loop."""
+        while not self.commands.empty():
+            name, arg = self.commands.get_nowait()
+            trace.note(self, 'command', trace.command(name, arg))
+            if not self._handle_command(name, arg):
+                return False
+        return True
+
+    def _by_hand(self, loop) -> bool:
+        """Queue a person's next press, or a frame of waiting for one while they have the game."""
+        if not self.manual.empty():
+            loop.pending = [self.manual.get_nowait()]
+        elif self.manual_mode:
+            # One frame at a time, so a press waits at most a frame for the loop to pick it up.
+            loop.pending = [Action(None, 0, 1)]
+        else:
+            return False
+        return True
+
+    def _rest(self, seconds):
+        """Wait a moment while the game is paused, which is healthy."""
+        self.last_activity = time.monotonic()
+        self.consecutive_errors = 0
+        time.sleep(seconds)
+
+    def _last_save(self):
+        if getattr(self, 'fatal_error', None):
+            return
+        try:
+            self._autosave()
+        except Exception:
+            self.fatal_error = 'The final save failed. Check disk space and the logs before relaunching.'
+            log.exception('The final save failed')
