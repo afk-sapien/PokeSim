@@ -36,8 +36,6 @@
   const SNAP_TOLERANCE = 0.02
   const PROBLEM_SECONDS = 10
 
-  const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
-
   // Pick the playback rate for a measured pace. The rate only moves when the pace leaves a
   // 2% band, and common paces land exactly on 1x, 2x and so on, so a noisy measurement never
   // wobbles the pitch. Returns null when the pace is too fast (or unusable) to be worth hearing.
@@ -186,7 +184,6 @@
           const dropped = Math.min(error, wall - MIN_KEEP)
           if (dropped > 0) {
             skip = dropped * base
-            wall -= dropped
             fade = true
             state.stats.skips += 1
             state.stats.skipped += dropped
