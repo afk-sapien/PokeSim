@@ -20,6 +20,10 @@ class Conflict(ValueError):
     """The request is not valid, or the record's current state does not allow it."""
 
 
+class Damaged(Conflict):
+    """An uploaded file is not what it should be, or is broken. Answers 400."""
+
+
 class Refused(RuntimeError):
     """PokeSim cannot do this now, for example while it shuts down or while a worker is stopped."""
 

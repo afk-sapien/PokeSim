@@ -18,7 +18,7 @@ pytest.importorskip('fcntl', reason='the soak tools are Linux host tools')
 from test_store_busy import wal_only_rows  # noqa: E402
 
 from pokesim.app.coordinator import SUMMARY  # noqa: E402
-from tools import image_trial  # noqa: E402
+from tools import image_trial, live_soak  # noqa: E402
 
 pytestmark = pytest.mark.linux_host
 
@@ -281,6 +281,23 @@ def test_only_a_public_release_needs_the_long_trial(reports, capsys, seconds, pu
     capsys.readouterr()
     assert image_trial.check(SimpleNamespace(sha=SHA, tag='pokesim:0.7.0-local-aaaaaaa', public=public)) == code
     assert ('run it again with --minutes 30' in capsys.readouterr().err) is bool(code)
+
+
+@pytest.mark.parametrize(('fields', 'plays'), [
+    ({}, False), ({'seconds': 600}, True), ({'passed': False}, True), ({'finished': time.time() - 2 * 86400}, True)])
+def test_a_commit_with_the_tree_of_one_that_played_takes_over_its_trial(tmp_path, reports, monkeypatch, fields, plays):
+    """The merge of a head that changed nothing played the same 30 minutes again on the day of a release."""
+    checked(reports, **{'seconds': 1800, 'work': '/work', **fields})
+    merged, tag = 'b' * 40, 'pokesim:0.7.0-local-bbbbbbb'
+    monkeypatch.setattr(live_soak, 'git_tree', lambda commit: 'one tree')
+    monkeypatch.setattr(image_trial, 'git', lambda *args: merged + '\n')
+    monkeypatch.setattr(image_trial, 'image_tag', lambda sha: (tag, '0.7.0', '7'))
+    monkeypatch.setattr(image_trial, 'build', lambda *args: 'sha256:built')
+    monkeypatch.setattr(image_trial, 'run', lambda args: 7)
+    code = image_trial.main(['run', '--candidate', 'main', '--backup', str(tmp_path / 'cold.tar.gz'),
+                             '--work', str(tmp_path / 'work'), '--minutes', '30'])
+    assert code == (7 if plays else 0)
+    assert plays or image_trial.check(SimpleNamespace(sha=merged, tag=tag, public=True)) == 0
 
 
 def test_a_changed_compose_file_is_the_one_the_trial_runs_and_names(tmp_path, reports, monkeypatch):

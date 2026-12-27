@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.requests import ClientDisconnect
 
 from ..capability import CoreBackendCapabilityError
-from .errors import CapReached, Conflict, NotFound, Refused
+from .errors import CapReached, Conflict, Damaged, NotFound, Refused
 from .offers import Changed, LimitReached, NoLongerManaged, OwnerOnly
 from .ownership import NoLongerOwner
 from .trade_builder import ViewOnlyError
@@ -24,6 +24,10 @@ def install(app):
     @app.exception_handler(Refused)
     async def conflict(request, error):
         return JSONResponse({'detail': str(error)}, status_code=409)
+
+    @app.exception_handler(Damaged)
+    async def damaged(request, error):
+        return JSONResponse({'detail': str(error)}, status_code=400)
 
     @app.exception_handler(ValueError)
     @app.exception_handler(KeyError)

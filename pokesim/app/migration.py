@@ -6,6 +6,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import tempfile
 
 from ..runtime.simulation import AdventureLock
@@ -13,7 +14,15 @@ from .registry import BLOCKED_REASON, identifier
 from .backup import extract_archive, refusal
 from .deletion import deleted_if_cut_off
 from ..state import schema
-from .errors import Conflict
+from .errors import Conflict, Damaged
+
+
+def saved_values(database):
+    try:
+        with closing(schema.connect(database, read_only=True)) as db:
+            return {row[0]: json.loads(row[1]) for row in db.execute('SELECT k,v FROM kv')}
+    except (sqlite3.DatabaseError, json.JSONDecodeError, UnicodeError) as error:
+        raise Damaged('The adventure data in this import cannot be read') from error
 
 
 def import_directory(manager, source, *, rom=None, name=None, stopped=False, owner=None):
@@ -32,11 +41,10 @@ def import_directory(manager, source, *, rom=None, name=None, stopped=False, own
             raise Conflict('Another maintenance operation is running')
         manager.suspended = True
         try:
-            with closing(schema.connect(data / 'pokesim.sqlite', read_only=True)) as db:
-                values = {row[0]: json.loads(row[1]) for row in db.execute('SELECT k,v FROM kv')}
-                if values.get('trade_hold'):
-                    raise Conflict('Resolve the old coordinator transaction before importing')
-                trading_blocked = bool(values.get('trade_barrier'))
+            values = saved_values(data / 'pokesim.sqlite')
+            if values.get('trade_hold'):
+                raise Conflict('Resolve the old coordinator transaction before importing')
+            trading_blocked = bool(values.get('trade_barrier'))
             starter = 'random'
             if desktop and (source / 'settings.json').is_file():
                 starter = json.loads((source / 'settings.json').read_text(encoding='utf-8')).get('starter', starter)
