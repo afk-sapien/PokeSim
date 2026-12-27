@@ -246,6 +246,58 @@ def test_a_slow_only_run_plays_neither_the_gate_nor_the_replays(fake_run, monkey
     assert preflight.main(['roms', '--slow-only']) == 0
 
 
+@pytest.mark.parametrize('exits, problem', [
+    ({}, None),
+    ({'gold/badges_4': 1, 'red-deep/post_game': 1}, 'the play changed on gold/badges_4, red-deep/post_game'),
+    ({'gold/badges_4': 2}, 'the comparison did not finish on gold/badges_4 (exit 2)'),
+    ({'gold/badges_4': 124}, 'the comparison did not finish on gold/badges_4 (exit 124)')])
+def test_a_refactor_passes_only_when_every_rung_plays_the_same(fake_run, monkeypatch, exits, problem):
+    base, asked = 'b' * 40, []
+    run = subprocess.run
+
+    def played(command, **options):
+        if command[0] != 'timeout':
+            return run(command, **options)
+        asked.append(command)
+        return subprocess.CompletedProcess(command, exits.get(command[command.index('--rung') + 1], 0))
+    monkeypatch.setattr(preflight, 'start_of_branch', lambda sha: base)
+    monkeypatch.setattr(preflight.subprocess, 'run', played)
+    code, posted, report = fake_run(0, JUNIT, SLOW_JUNIT, '--same-play')
+    assert code == (problem is not None) and report['passed'] == (problem is None)
+    assert posted == [('pending', 'comparing the play with bbbbbbb'),
+                      ('failure', problem) if problem else ('success', 'same play on 9 rungs, 2 slow tests passed')]
+    assert report['base'] == base and report['gate_exit'] is None and report['replays'] == {}
+    assert report['same_play'] == {rung: exits.get(rung, 0) for rung in preflight.SAME_PLAY}
+    for command in asked:
+        assert 'heavy' in command and '--require-same' in command
+        assert command[command.index('diverge') + 1:][:2] == [base, 'a' * 40]
+
+
+def test_a_refactor_is_compared_with_the_commit_of_main_it_starts_from(tmp_path, monkeypatch):
+    def git(*words):
+        return subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=t', '-c', 'user.email=t@example.test', *words],
+                              check=True, capture_output=True, text=True).stdout.strip()
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'start')
+    start = git('rev-parse', 'HEAD')
+    git('commit', '-q', '--allow-empty', '-m', 'the refactor')
+    refactor = git('rev-parse', 'HEAD')
+    git('checkout', '-q', '--detach', start)
+    git('commit', '-q', '--allow-empty', '-m', 'main moved on')
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    monkeypatch.setattr(preflight, 'ROOT', tmp_path)
+    assert preflight.start_of_branch(refactor) == start
+    with pytest.raises(SystemExit, match='on main already'):
+        preflight.start_of_branch(git('rev-parse', 'HEAD'))
+
+
+def test_every_same_play_rung_is_one_the_gate_plays():
+    baseline = json.loads(stage_ladder.GATE_BASELINE.read_text(encoding='utf-8'))
+    assert set(preflight.SAME_PLAY) <= set(baseline['rungs'])
+    assert {rung.split('/')[0].split('-')[0] for rung in preflight.SAME_PLAY} == {
+        'red', 'blue', 'yellow', 'gold', 'silver', 'crystal'}
+
+
 def test_an_index_row_that_expects_stuck_is_a_known_failure(fake_run, monkeypatch, capsys):
     monkeypatch.setattr(preflight, 'expected_stuck', lambda: {'silver-c', 'red-a'})
     code, _, report = fake_run(junit=JUNIT.replace('<skipped message="no cartridge"/>', ''))
