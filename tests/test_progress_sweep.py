@@ -398,7 +398,7 @@ def test_full_boxes_and_a_day_without_a_catch_alert(sweep):
 
 
 def test_the_supervisor_summary_says_when_every_box_is_full():
-    from pokesim.web.app import status_summary
+    from pokesim.web.state_routes import status_summary
     def boxes(*counts):
         return status_summary({'game': {'storage': {'box_counts': list(counts), 'capacity': 20}}})['watch']['boxes_full']
     assert boxes(20, 20, 20) is True

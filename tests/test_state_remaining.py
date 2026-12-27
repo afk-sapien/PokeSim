@@ -22,7 +22,8 @@ LEDGERS = ('runtime/participant.py', 'rewards.py', 'runtime/reward_delivery.py',
            'gen2/league.py', 'league_partners.py', 'gen2/celebi.py', 'gen2/rewards.py', 'fair_dvs.py',
            'trade_statistics.py', 'mew_returns.py', 'champion_shop.py', 'trade/partners.py')
 JOURNAL = ('activity_ledger.py', 'league_history.py', 'gen2/activity.py', 'stalls.py', 'progress_events.py',
-           'stall_truth.py', 'web/app.py', 'goal_time.py', 'gen2/steps.py', 'runtime/ledger.py')
+           'stall_truth.py', 'web/app.py', 'web/serving.py', 'web/statistics_routes.py', 'web/pokemon_routes.py',
+           'web/state_routes.py', 'web/control_routes.py', 'goal_time.py', 'gen2/steps.py', 'runtime/ledger.py')
 REMAINING = ('progress.py', 'trade/preferences.py', 'legendary_returns.py', 'gen2/returns.py')
 # A module that reaches past pokesim.state names one of these.
 RAW = {'execute', 'executemany', 'executescript', 'db', 'lock', 'connect'}

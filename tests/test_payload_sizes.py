@@ -7,8 +7,9 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 import pytest
 
-from pokesim.web import app as web
-from pokesim.web.app import HOLDER_FIELDS, OFFER_FIELDS, create_app
+from pokesim.web import state_routes as web
+from pokesim.web.app import create_app
+from pokesim.web.pokemon_routes import HOLDER_FIELDS, OFFER_FIELDS
 
 STATIC = Path(web.__file__).parent / 'static'
 BOXED = 280
@@ -143,8 +144,8 @@ def test_trading_offers_carry_only_what_the_trading_pages_draw(tmp_path, monkeyp
     payload = {'version': 'red', 'owned': [], 'seen': [], 'party': [], 'storage': None}
     monkeypatch.setattr(trading, 'unavailable', lambda payload, instance, message: {
         'connected': False, 'instance': instance, 'offers': offers, 'message': message})
-    monkeypatch.setattr('pokesim.web.app.live_status', lambda *args, **kwargs: dict(payload))
-    monkeypatch.setattr('pokesim.web.app.preferences.apply', lambda data, _: data)
+    monkeypatch.setattr('pokesim.web.pokemon_routes.live_status', lambda *args, **kwargs: dict(payload))
+    monkeypatch.setattr('pokesim.web.pokemon_routes.preferences.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.league_partners.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.milestones.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.catches.status', lambda _: None)
@@ -168,8 +169,8 @@ def dex_status(monkeypatch):
     payload = {'version': 'red', 'started': True, 'owned': [1], 'seen': [1], 'generation': 1, 'party': game()['party'],
                'storage': game()['storage'], 'plan': [{'dex': dex, 'sources': [{'detail': 'x' * 200}] * 3}
                                                      for dex in range(1, 152)]}
-    monkeypatch.setattr('pokesim.web.app.live_status', lambda *args, **kwargs: json.loads(json.dumps(payload)))
-    monkeypatch.setattr('pokesim.web.app.preferences.apply', lambda data, _: data)
+    monkeypatch.setattr('pokesim.web.pokemon_routes.live_status', lambda *args, **kwargs: json.loads(json.dumps(payload)))
+    monkeypatch.setattr('pokesim.web.pokemon_routes.preferences.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.league_partners.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.milestones.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.catches.status', lambda _: {'available': False})
@@ -222,8 +223,8 @@ def test_each_page_view_keeps_every_field_its_page_reads(tmp_path, monkeypatch):
     plan = [{**{field: 1 for field in dex['row'] | dex['project']}, 'dex': 1}]
     payload = {**{field: 1 for field in pc['status'] | dex['status'] | party['status']}, 'party': [dict(record)],
                'storage': {'active_box': 1, 'box_counts': [1], 'pokemon': [dict(record)]}, 'plan': plan}
-    monkeypatch.setattr('pokesim.web.app.live_status', lambda *args, **kwargs: json.loads(json.dumps(payload)))
-    monkeypatch.setattr('pokesim.web.app.preferences.apply', lambda data, _: data)
+    monkeypatch.setattr('pokesim.web.pokemon_routes.live_status', lambda *args, **kwargs: json.loads(json.dumps(payload)))
+    monkeypatch.setattr('pokesim.web.pokemon_routes.preferences.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.league_partners.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.milestones.apply', lambda data, _: data)
     monkeypatch.setattr('pokesim.catches.status', lambda _: 1)

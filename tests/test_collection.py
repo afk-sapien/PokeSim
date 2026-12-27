@@ -326,7 +326,8 @@ def test_api_rejects_removed_behavior_controls(tmp_path, action, value):
     from types import SimpleNamespace
     from unittest.mock import Mock
     from fastapi import HTTPException
-    from pokesim.web.app import create_app, Control
+    from pokesim.web.app import create_app
+    from pokesim.web.control_routes import Control
     emu = Mock()
     app = create_app(emu, SimpleNamespace(shots=tmp_path, get=lambda *args: None))
     endpoint = next(r.endpoint for r in app.routes if getattr(r, 'path', None) == '/api/control')
