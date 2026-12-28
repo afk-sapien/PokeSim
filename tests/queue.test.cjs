@@ -63,10 +63,17 @@ test('times are read in the unit that fits', () => {
 
 test('the meter fills in twenty cells and turns before the limit', () => {
   const {meter} = load().queue
-  const cells = share => (meter({spent: share * 10 * HOUR, hours: 10}).match(/class="on"/g) || []).length
+  const hunt = share => meter({kind: 'hunt', spent: share * 10 * HOUR, hours: 10})
+  const cells = share => (hunt(share).match(/class="on"/g) || []).length
   assert.deepEqual([0, 0.001, 0.5, 0.99, 1, 3].map(cells), [0, 1, 10, 19, 20, 20])
-  assert.match(meter({spent: 9 * HOUR, hours: 10}), /data-level="warn"/)
-  assert.match(meter({spent: HOUR, hours: 10}), /data-level="ok".*aria-label="Time used, 1 h of 10 h"/)
+  assert.match(hunt(0.9), /data-level="warn"/)
+  assert.match(hunt(0.1), /data-level="ok".*aria-label="Time used, 1 h of 10 h"/)
+})
+
+test('a training has no limit to fill a meter with', () => {
+  const {meter, timeUsed, seenSoFar} = load().queue
+  const row = {kind: 'train', spent: 3 * HOUR, hours: 72, seen: 0}
+  assert.deepEqual([meter(row), timeUsed(row), seenSoFar(row)], ['', '3 h used', ''])
 })
 
 test('an edit names the version seen and an add is sent again to a newer queue', async () => {

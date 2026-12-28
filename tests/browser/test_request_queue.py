@@ -45,8 +45,8 @@ def same(values, slack=1):
 def picture(page, name):
     if PICTURES:
         size, theme = page.viewport_size['width'], page.evaluate('document.documentElement.dataset.theme')
-        if 'up-next' in name and 'drag' not in name:
-            # A whole-page picture draws the pinned header where the page is scrolled to.
+        if name == 'line' or 'up-next' in name and 'drag' not in name:
+            # The line is at the top, and a whole-page picture draws the pinned header where the page is scrolled to.
             page.evaluate('scrollTo(0, 0)')
         page.screenshot(path=str(Path(PICTURES) / f'{name}-{size}-{theme}.png'), full_page='up-next' in name)
 
@@ -191,6 +191,7 @@ def test_the_state_of_a_request_is_even_at_every_size(page, adventure, width, he
     top = boxes(page, '.identity')[0]
     assert abs(line['x'] - top['x']) <= 1 and line['height'] >= (44 if width <= 640 else 40)
     assert 'Hunt a shiny Pikachu' in line['text'] and '1 more in the queue' in line['text']
+    assert page.locator('.queue-line-text').evaluate('node => node.scrollWidth <= node.clientWidth')
     picture(page, 'line')
     dex(page, url)
     key(page, 'Hunt').click()
@@ -261,9 +262,13 @@ def test_training_and_evolving_name_the_right_pokemon(page, adventure):
     page.get_by_label('Train to').select_option('50')
     page.get_by_label('Don’t evolve').check()
     expect(page.locator('#queue-expect')).to_have_text('About 6 hours at the current speed on average.')
-    expect(page.get_by_label('Stop after')).to_have_value('12')
-    page.get_by_label('Stop after').press('Enter')
+    # Only a hunt has a limit to choose.
+    expect(page.locator('#pc-request input[type="number"]')).to_have_count(0)
+    page.get_by_role('button', name='Add to queue').click()
     expect(page.locator('#pc-request .queue-label')).to_have_text('Train Eevee to level 50 without evolving')
+    readings = page.locator('#pc-request .pc-sum')
+    expect(readings).to_have_text(['In the queue1 of 1', 'Level reached21', 'TargetLevel 50'])
+    expect(page.locator('#pc-request .meter')).to_have_count(0)
     page.get_by_role('button', name='Back to EEVEE').click()
     key(page, 'Evolve').click()
     page.get_by_label('Jolteon').check()
@@ -271,9 +276,25 @@ def test_training_and_evolving_name_the_right_pokemon(page, adventure):
     assert page.get_by_label('Flareon').is_disabled()
     page.get_by_role('button', name='Add to queue').click()
     expect(page.locator('#pc-request .queue-label')).to_have_text('Evolve Eevee into Jolteon')
+    expect(readings).to_have_text(['In the queue2 of 2', 'Level reached21', 'TargetJolteon'])
     training, evolving = emu.policy.requests
+    assert (training.hours, training.encounters, evolving.hours, evolving.encounters) == (72, None, 72, None)
     assert emu.policy.requests.protects(mons(emu)[1]) and not emu.policy.requests.protects(mons(emu)[0])
     assert (training.target['level'], training.target['evolve'], evolving.target['into']) == (50, False, 135)
+
+
+@pytest.mark.parametrize('width,height', SIZES)
+def test_a_pokemon_that_only_evolves_by_trade_is_pointed_to_trading(page, adventure, width, height):
+    url, emu = adventure
+    emu.policy.answers['evolve'] = evolve_options(choices=[], trade=['Alakazam'])
+    page.set_viewport_size({'width': width, 'height': height})
+    pc(page, url)
+    key(page, 'Evolve').click()
+    expect(page.locator('#pc-request .queue-reason')).to_have_text('Alakazam needs a trade. Trades are on the Trading page.')
+    expect(page.locator('#pc-request').get_by_role('link', name='Trading page')).to_have_attribute('href', '/trading')
+    assert not page.locator('#pc-request [data-act="add"], #pc-request input, #queue-expect').count()
+    check_even(page, '#pc-detail', '#pc-request .queue-foot .key')
+    picture(page, 'evolve-by-trade')
 
 
 def test_the_poll_and_the_arrow_keys_leave_an_open_form_alone(page, adventure):

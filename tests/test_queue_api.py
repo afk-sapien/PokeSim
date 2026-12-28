@@ -112,10 +112,12 @@ def test_a_vowel_takes_an_in_the_label(client, host):
 
 def test_training_and_evolving_name_the_pokemon_by_its_key_without_a_stamp(client, host):
     party, stored, _ = keys(host)
-    add(client, 'train', {'key': stored, 'box': 1, 'position': 1, 'level': 50, 'evolve': False}, hours=10)
+    add(client, 'train', {'key': stored, 'box': 1, 'position': 1, 'level': 50, 'evolve': False})
     view = add(client, 'evolve', {'key': party, 'position': 1, 'into': 134}).json()
     train, evolve = view['requests']
-    assert (train['label'], train['hours']) == ('Train Eevee to level 50 without evolving', 10)
+    assert train['label'] == 'Train Eevee to level 50 without evolving'
+    # Neither has a limit to choose, so each gets the most.
+    assert train['hours'] == evolve['hours'] == 72
     assert train['target'] == {'key': preferences.tagged(stored), 'level': 50, 'evolve': False}
     assert evolve['label'] == 'Evolve Eevee into Vaporeon'
     assert evolve['target'] == {'key': preferences.tagged(party), 'into': 134, 'item': 32}
@@ -165,6 +167,21 @@ def test_hours_go_from_1_to_72(client, host, fields):
 def test_encounters_are_a_positive_number(client, encounters):
     assert reason(add(client, encounters=encounters), 400) == 'Encounters must be a positive number'
     assert add(client, encounters=1).json()['requests'][0]['encounters'] == 1
+
+
+@pytest.mark.parametrize('kind,wanted', [('train', {'level': 50}), ('evolve', {'into': 134})])
+def test_only_a_hunt_takes_a_number_of_encounters(client, host, kind, wanted):
+    answer = add(client, kind, {'key': keys(host)[0], **wanted}, encounters=5)
+    assert reason(answer, 400) == 'Only a hunt can stop after a number of encounters'
+    assert not host.policy.requests
+
+
+def test_a_pokemon_that_only_evolves_by_trade_takes_no_request(client, host):
+    host.policy.answers['evolve'] = evolve_options(choices=[], trade=['Alakazam'])
+    key = keys(host)[0]
+    found = client.get('/api/queue/options', params={'kind': 'evolve', 'key': key}).json()
+    assert found['offered'] and found['trade'] == ['Alakazam']
+    assert reason(add(client, 'evolve', {'key': key, 'into': 65})) == 'Choose an evolution from the list'
 
 
 def test_a_blocked_choice_is_refused_with_its_reason(client, host):

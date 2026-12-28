@@ -183,14 +183,17 @@ BUILD = {record.HUNT: hunt, record.TRAIN: train, record.EVOLVE: evolve}
 def limits(edit):
     """The hours and encounters asked for. Bad ones are refused before the game is asked."""
     low, high = record.HOURS
-    shiny = isinstance(edit.target, dict) and edit.target.get('success') == record.SHINY
-    hours = edit.hours if edit.hours is not None else record.SHINY_HOURS if shiny else record.DEFAULT_HOURS
+    # A training or an evolution takes the time it takes, so only the most counts for it.
+    usual = high if edit.kind != record.HUNT else (record.SHINY_HOURS if edit.target.get('success') == record.SHINY
+                                                   else record.DEFAULT_HOURS)
+    hours, encounters = edit.hours if edit.hours is not None else usual, edit.encounters
     if type(hours) is not int or not low <= hours <= high:
         raise HTTPException(400, f'Choose from {low} to {high} game hours')
-    if edit.encounters is not None and (edit.kind != record.HUNT or type(edit.encounters) is not int
-                                        or not 1 <= edit.encounters <= 10 ** 6):
+    if encounters is not None and edit.kind != record.HUNT:
+        raise HTTPException(400, 'Only a hunt can stop after a number of encounters')
+    if encounters is not None and (type(encounters) is not int or not 1 <= encounters <= 10 ** 6):
         raise HTTPException(400, 'Encounters must be a positive number')
-    return {'hours': hours, 'encounters': edit.encounters}
+    return {'hours': hours, 'encounters': encounters}
 
 
 def added(game, edit, bounds):

@@ -106,6 +106,19 @@ def test_the_rows_say_what_each_request_does(page, live):
         ['Cancelled, 0 m of 24 h, 0 seen', 'Stopped at its limit, 0 m of 24 h, 0 seen', 'Done, 0 m of 24 h, 0 seen'])
 
 
+def test_a_training_shows_the_time_it_used_and_no_meter(page, live):
+    url, emu = live
+    requests = emu.policy.requests
+    requests.edit({'op': 'cancel', 'id': 'c'})
+    fill(requests, {'id': 't', 'kind': 'train', 'label': 'Train Eevee to level 50', 'hours': 72, 'spent': HOUR + 600 * 60,
+                    'target': {'key': 'k', 'level': 50, 'evolve': True}})
+    open_live(page, url)
+    row = page.locator('[data-id="t"]')
+    expect(row.locator('.queue-note')).to_have_text('1 h 10 m used')
+    expect(row.locator('.meter')).to_have_count(0)
+    same([box['x'] for box in boxes(page, '.queue-note')])
+
+
 def test_the_keys_move_and_remove_and_add_again(page, live):
     url, emu = live
     open_live(page, url)

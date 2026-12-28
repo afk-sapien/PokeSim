@@ -204,7 +204,7 @@ function requestSubject(mon) {
   const line = `${mon.name}, level ${mon.level}, ${mon.box === 0 ? 'party' : `box ${mon.box}`}, slot ${mon.position}`
   const place = mon.box === 0 ? {position: mon.position} : {box: mon.box, position: mon.position}
   return {id: mon.trade_key, kinds: mon.level < 100 ? ['evolve', 'train'] : ['evolve'], asks: {key: mon.trade_key, ...place},
-    target: {key: mon.trade_key, ...place}, name: mon.nick || mon.name, lines: {train: line, evolve: line}}
+    target: {key: mon.trade_key, ...place}, name: mon.nick || mon.name, level: mon.level, lines: {train: line, evolve: line}}
 }
 
 function detail(mon) {

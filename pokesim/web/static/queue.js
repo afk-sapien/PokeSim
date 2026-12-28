@@ -27,7 +27,8 @@
     const hours = Math.floor(minutes / 60)
     return [hours ? `${hours} h` : '', minutes % 60 || !hours ? `${minutes % 60} m` : ''].filter(Boolean).join(' ')
   }
-  const timeUsed = row => `${spent(row.spent)} of ${row.hours} h`
+  // Only a hunt has a limit a person chose.
+  const timeUsed = row => row.kind === 'hunt' ? `${spent(row.spent)} of ${row.hours} h` : `${spent(row.spent)} used`
   const seenSoFar = row => row.kind !== 'hunt' ? '' : `${row.seen.toLocaleString('en-US')}${row.encounters ? ` of ${row.encounters.toLocaleString('en-US')}` : ''} seen`
 
   // The line before the button. frames is the game time it takes on average, or null, and each is the game
@@ -45,6 +46,7 @@
   }
 
   const meter = row => {
+    if (row.kind !== 'hunt') return ''
     const share = Math.min(1, row.spent / (row.hours * HOUR))
     const on = share > 0 ? Math.max(1, Math.floor(share * METER_CELLS)) : 0
     return `<span class="meter" data-level="${share >= 0.9 ? 'warn' : 'ok'}" aria-hidden="true">${Array.from({length: METER_CELLS}, (_, i) => i < on ? '<i class="on"></i>' : '<i></i>').join('')}</span>`
@@ -123,8 +125,8 @@
     return option(row.key, why ? `${row.label} (${why})` : row.label, Boolean(why))
   }).join('')
 
-  const limitFields = kind => `<div class="queue-pair">${field('Stop after', '<span class="queue-unit"><input name="hours" type="number" inputmode="numeric" min="1" max="72" step="1" required><span aria-hidden="true">game hours</span></span>')}`
-    + `${kind === 'hunt' ? field('Or after', '<span class="queue-unit"><input name="encounters" type="number" inputmode="numeric" min="1" step="1" placeholder="No limit"><span aria-hidden="true">encounters</span></span>') : ''}</div>`
+  const LIMITS = `<div class="queue-pair">${field('Stop after', '<span class="queue-unit"><input name="hours" type="number" inputmode="numeric" min="1" max="72" step="1" required><span aria-hidden="true">game hours</span></span>')}`
+    + `${field('Or after', '<span class="queue-unit"><input name="encounters" type="number" inputmode="numeric" min="1" step="1" placeholder="No limit"><span aria-hidden="true">encounters</span></span>')}</div>`
 
   const FIELDS = {
     hunt(options) {
@@ -134,6 +136,7 @@
         + group('rating', 'DV rating', RATINGS.map(([rating, text]) => press('rating', rating, text, rating === first, blocked[`dvs${rating}`])).join(''), ' hidden')
         + reasons(blocked)
         + field('Place', select('place', placeOptions(options.places || [], 'any')))
+        + LIMITS
     },
     train(options) {
       return field('Train to', select('level', options.levels.map(level => option(level, `Level ${level}`)).join('')))
@@ -176,13 +179,9 @@
 
   const wholeNumber = value => value.trim() === '' ? null : Number(value)
   function read(kind, form, options) {
-    const encounters = form.elements.encounters ? wholeNumber(form.elements.encounters.value) : null
-    return {kind, ...READ[kind](form, options), hours: Number(form.elements.hours.value), encounters}
-  }
-  // A hunt has fixed limits. The others get about twice the time they take.
-  function usualHours({kind, target, frames}) {
-    if (kind === 'hunt') return target.success === 'shiny' ? 24 : 2
-    return frames ? Math.min(MOST_HOURS, Math.max(2, Math.ceil(frames * 2 / HOUR))) : 24
+    const limits = kind === 'hunt' ? {hours: Number(form.elements.hours.value), encounters: wholeNumber(form.elements.encounters.value)}
+      : {hours: MOST_HOURS, encounters: null}
+    return {kind, ...READ[kind](form, options), ...limits}
   }
 
   // ---- a popup's keys, form and state ----
@@ -236,6 +235,7 @@
         for (const kind of next.kinds) load(kind, run)
       }
       drawKeys()
+      if (open?.id) drawState()
     }
 
     function makeKey(kind) {
@@ -304,7 +304,7 @@
     function drawForm() {
       const {kind, options} = open
       const possible = kind !== 'evolve' || options.choices.some(row => !row.why)
-      view.innerHTML = head(kind, subject.lines[kind]) + `<form class="queue-form" id="queue-form" novalidate>${FIELDS[kind](options)}${possible ? limitFields(kind) : ''}`
+      view.innerHTML = head(kind, subject.lines[kind]) + `<form class="queue-form" id="queue-form" novalidate>${FIELDS[kind](options)}`
         + `${possible ? '<p class="queue-expect" id="queue-expect" aria-live="polite"></p>' : ''}<p class="queue-error" role="alert" hidden></p></form>`
         + foot(possible ? '<button type="submit" form="queue-form" class="key key--primary" data-act="add">Add to queue</button>' : '')
       globalThis.Panel?.fitSprites?.(view)
@@ -328,7 +328,7 @@
         }
       }
       const asks = read(kind, form, options)
-      if (!open.ownHours) asks.hours = form.elements.hours.value = usualHours(asks)
+      if (kind === 'hunt' && !open.ownHours) asks.hours = form.elements.hours.value = asks.target.success === 'shiny' ? 24 : 2
       form.querySelector('.queue-expect').textContent = expectation({...asks, speed: options.speed})
     }
 
@@ -378,18 +378,24 @@
       })
     }
 
+    const reading = (label, value) => value ? `<div class="pc-sum pc-readout"><dt class="micro">${label}</dt><dd>${esc(value)}</dd></div>` : ''
+    // How far the request is: a hunt by its limits, the others by the level and what it has to become.
+    const progress = {
+      hunt: request => reading('Seen so far', seenSoFar(request).replace(/ seen$/, '')) + reading('Time used', timeUsed(request)),
+      train: ({target}) => reading('Level reached', subject.level) + reading('Target', `Level ${target.level}`),
+      evolve: ({target}) => reading('Level reached', subject.level) + reading('Target', open.options.choices?.find(row => row.into === target.into)?.name),
+    }
+
     // The state of the request, and how it ended once it has.
     function drawState() {
       const row = queue.requests.find(each => each.id === open.id)
       const ended = queue.ended.find(each => each.request.id === open.id)
       const request = row || ended?.request
       if (!request) return back()
-      const reading = (label, value) => `<div class="pc-sum pc-readout"><dt class="micro">${label}</dt><dd>${value}</dd></div>`
       const line = row ? status(row) : `<i class="lamp" aria-hidden="true"></i><span>${ENDINGS[ended.how]}</span>`
       const body = `<div class="queue-state"><p class="queue-status" role="status">${line}</p><p class="queue-label">${esc(request.label)}</p></div>`
         + `<div class="pc-detail-summary queue-readouts"><dl class="pc-readouts">${row ? reading('In the queue', `${queue.requests.indexOf(row) + 1} of ${queue.requests.length}`) : ''}`
-        + `${request.kind === 'hunt' ? reading('Seen so far', `${request.seen.toLocaleString('en-US')}${request.encounters ? ` of ${request.encounters.toLocaleString('en-US')}` : ''}`) : ''}${reading('Time used', esc(timeUsed(request)))}</dl></div>`
-        + `<div class="queue-used">${meter(request)}</div>`
+        + `${progress[request.kind](request)}</dl></div><div class="queue-used">${meter(request)}</div>`
       if (!open.drawn) {
         view.innerHTML = head(open.kind, subject.lines[open.kind]) + '<div class="queue-live"></div><p class="queue-error" role="alert" hidden></p>'
           + foot(`<a class="key" href="${PokeSim.url('/')}#up-next">Up next</a>${!queue.editable ? '' : '<button type="button" class="key key--danger" data-act="cancel" aria-label="Cancel this request">Cancel</button>'}`)
@@ -430,9 +436,7 @@
     })
     // The poll draws the state. The form is a person's, so it stays.
     listeners.add(() => {
-      if (!subject) return
-      show(subject)
-      if (open?.id) drawState()
+      if (subject) show(subject)
     })
 
     function closed() {
@@ -452,7 +456,7 @@
     const running = requests.find(row => row.state === 'running')
     const row = running || requests[0]
     const others = requests.length - 1
-    return `${lamp(running ? 'running' : 'waiting')}<span class="queue-line-text"><strong>${running ? 'Running' : 'Waiting'}</strong> ${esc(row.label)}${others ? `, ${others} more in the queue` : ''}</span><span class="queue-line-go">Up next <span aria-hidden="true">›</span></span>`
+    return `${lamp(running ? 'running' : 'waiting')}<span class="queue-line-text"><strong>${running ? 'Running' : 'Waiting'}</strong> ${esc(row.label)}${others ? `, ${others} more in the queue` : ''}</span><span class="queue-line-go"><span class="queue-line-name">Up next </span><span aria-hidden="true">›</span></span>`
   }
   function drawLine(line) {
     if (!queue?.requests.length) {
