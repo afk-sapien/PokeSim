@@ -17,8 +17,8 @@ choose. There is no schema version change.
   speed.
 - **Train** and **Evolve** in the PC: train a Pokémon to a level, with or without evolving, or
   evolve it with a stone.
-- **Up next** on the live page lists your requests. Change their order, remove one, or add one of
-  the last ten again. A request that waits says why.
+- The new **Queue** tab lists your requests. Change their order, remove one, or add one of the last
+  ten again. A request that waits says why.
 - The bot does your requests after it has beaten the Champion. You can add them before that, and
   they wait.
 - A Pokémon in a request is not traded or released. A copy that a hunt caught is set to never trade.
