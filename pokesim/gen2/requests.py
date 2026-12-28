@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import Counter
 
 from pokecore.gen1_battle_power import dv_rating
+from pokecore.identity import family_key
 
 from ..planning import decide
 from ..planning.queue import AFTER_CHAMPION, ANY, EVOLVE, HUNT, SHINY, STUCK, TRAIN
@@ -47,15 +48,32 @@ def queued(policy, mon):
     return bool(asked) and asked.protects(mon.to_dict(egg_view=True))
 
 
-def unasked(policy, mons):
-    """``mons`` without the ones in the queue."""
-    return [mon for mon in mons if not queued(policy, mon)] if queue(policy) else mons
-
-
 def families(policy):
-    """The family keys of the Pokémon in the queue, for release.plan_partners."""
+    """The family keys of the Pokémon in the queue."""
     asked = queue(policy)
     return frozenset(map(base, asked.keys)) if asked else frozenset()
+
+
+def unasked(policy, mons):
+    """``mons`` the bot's own work may take. That work names a Pokémon by trainer, DVs and family, so a twin of a
+    queued one is left out too."""
+    kept = families(policy)
+    return [mon for mon in mons if family_key(mon.trainer_id, mon.dvs, mon.species) not in kept] if kept else mons
+
+
+def give_way(policy):
+    """Drop the bot's own training project, and the item menu it has open, once a request asks for its Pokémon.
+    Every project passes here on each decision and at its next step, however it came back."""
+    from .training import asker
+    state, kept = policy.collection, families(policy)
+    project = state.get('training') if kept else None
+    if (not project or project.get('request') is not None
+            or family_key(*project['identity'], project.get('species')) not in kept):
+        return
+    if getattr(policy.menu, 'asked_by', None) == asker(project):
+        policy.menu = None
+    state['training'] = None
+    state.pop('share_holder', None)
 
 
 def stones(policy):
@@ -88,6 +106,13 @@ def held(policy, snapshot, key):
         named = facts(policy).answer(f'request {name}', (mons, keys), lambda: {key: holders(mons, key) for key in keys})
         found += named.get(key, ())
     return found
+
+
+def alike(mons, named):
+    """Whether the Pokémon ``named`` by one key cannot be told from another of ``mons``. A project names its trainee
+    by trainer, DVs and family, which a twin with another nickname shares."""
+    from .training import find, identity
+    return len(named) > 1 or find(mons, identity(named[0]), named[0].species) is not named[0]
 
 
 def hold(policy, why):
@@ -245,14 +270,13 @@ def _end(policy):
 
 def _subject(policy, snapshot, row):
     """(the Pokémon a request is about, None), or (None, why it waits)."""
-    from .training import find, identity, sealed
+    from .training import identity, sealed
     found = held(policy, snapshot, row.target['key'])
     if not found:
         return None, IN_CARE if holders(filter(None, snapshot.daycare), row.target['key']) else NOT_HERE
-    mon = found[0]
-    # The project names its trainee by trainer, DVs and family, which a twin with another nickname shares.
-    if find([*snapshot.party, *snapshot.stored], identity(mon), mon.species) is not mon:
+    if alike([*snapshot.party, *snapshot.stored], found):
         return None, ALIKE
+    mon = found[0]
     if standing_down(policy, train_key(identity(mon))):
         return None, STUCK
     if mon.box is not None and sealed(policy, snapshot):
@@ -334,10 +358,21 @@ def observe(policy, snapshot):
     """Count the wild Pokémon a hunt asked for, and end each request whose goal is reached."""
     if not queue(policy):
         return
+    give_way(policy)
+    _resume(policy, snapshot)
     if snapshot.in_battle:
         _meet(policy, snapshot)
     else:
         _finish(policy, snapshot)
+
+
+def _resume(policy, snapshot):
+    """Take up the hunt of a battle again after a load in it or right after it. The queue forgets at a load which
+    request ran, and the save has the hunt with the foe it met."""
+    record, asked = policy.collection.get('request'), policy.requests
+    if (asked.running is None and record and any(row.id == record['request'] for row in asked)
+            and (record.get('met') or snapshot.in_battle and not record.get('suspended'))):
+        asked.run(record['request'])
 
 
 def _alike(snapshot, species, dvs):
@@ -369,13 +404,19 @@ def _finish(policy, snapshot):
             if len(caught) > before:
                 _done(policy, row, trade_key(snapshot, caught[-1]))
     for row in tuple(policy.requests):
-        if row.kind == TRAIN:
-            done = any(mon.level >= row.target['level'] for mon in held(policy, snapshot, row.target['key']))
-        else:
-            done = row.kind == EVOLVE and any(mon.species == row.target['into']
-                                              for mon in held(policy, snapshot, row.target['key']))
-        if done:
-            _done(policy, row)
+        if row.kind != HUNT:
+            _look(policy, snapshot, row)
+
+
+def _look(policy, snapshot, row):
+    """Note the level of the one Pokémon a training or an evolution asks for, and end the request at its goal."""
+    found = held(policy, snapshot, row.target['key'])
+    if len(found) != 1:
+        return
+    mon = found[0]
+    policy.requests.reached(row.id, mon.level)
+    if mon.level >= row.target['level'] if row.kind == TRAIN else mon.species == row.target['into']:
+        _done(policy, row)
 
 
 def _done(policy, row, key=None):

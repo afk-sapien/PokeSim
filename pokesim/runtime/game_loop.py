@@ -104,7 +104,7 @@ class GameLoop:
         self.pending = self.decider.ask(policy, snapshot, pb)
         requests = getattr(policy, 'requests', None)
         if requests is not None:
-            requests.tick(self.decider.clock(), self.battle)
+            requests.tick(self.decider.clock(), self.battle or getattr(policy, 'judging_catch', False))
         tracer = getattr(self.host, 'tracer', None)
         if tracer is not None:
             # After the policy chose, so the record names the goal behind the inputs that follow.

@@ -5,9 +5,10 @@ from dataclasses import replace
 import pytest
 
 from pokesim import config
-from pokesim.gen2 import collection, places, request_options, stones
+from pokesim.gen2 import collection, places, request_options, requests, stones
 from pokesim.planning.cost import FRAMES_PER_CATCH
 from pokesim.planning.queue import EVOLVE, HUNT, TRAIN
+from pokesim.trade.preferences import assign
 from tests.game_data import gen2_game
 from tests.test_gen2_battle_start import Cartridge
 from tests.test_gen2_requests import adventure, key_of, mon
@@ -127,6 +128,20 @@ def test_the_named_copy_is_the_one_shown_and_a_gone_one_is_refused(gold):
     assert got['level'] == 45
     with pytest.raises(ValueError, match=request_options.GONE):
         ask(policy, replace(snapshot, stored=(other,)), TRAIN, key=key_of(snapshot, asked), box=2, position=4)
+
+
+@pytest.mark.parametrize('fields', [{'level': 60}, {'nick': 'TWO'}, {}])
+def test_a_copy_that_cannot_be_told_from_another_is_refused(gold, fields):
+    first = mon(gold, 133, 30)
+    asked = replace(first, **fields)
+    policy, snapshot, _ = adventure(gold, mon(gold, 157, 80), first, asked)
+    rows = [row.to_dict(egg_view=True) for row in snapshot.party]
+    assign(rows)
+    for kind in (TRAIN, EVOLVE):
+        got = ask(policy, snapshot, kind, key=rows[2]['trade_key'], box=None, position=3)
+        assert (got['offered'], got['why']) == (True, requests.ALIKE)
+    alone = replace(snapshot, party=(snapshot.party[0], asked))
+    assert ask(policy, alone, TRAIN, key=key_of(alone, asked), box=None, position=2)['why'] is None
 
 
 def test_asking_changes_nothing_and_draws_no_random_number(gold):

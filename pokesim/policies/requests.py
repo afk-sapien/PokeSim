@@ -33,18 +33,19 @@ RATED = {2: (0, 8, 8, 10, 12), 3: (6, 14, 15, 13, 12), PERFECT: (15,) * 5}
 SHINY_CHANCE = 8 / 65536
 CHANCES = {ANY: 1.0, SHINY: SHINY_CHANCE,
            **{f'{DVS}{stars}': dv_probabilities(dvs)['at_least_probability'] for stars, dvs in RATED.items()}}
-UNFAIR = dict.fromkeys((SHINY, f'{DVS}{PERFECT}'), 'Never shiny or perfect here while the setting "Fair wild DVs" is off')
+UNFAIR = dict.fromkeys((SHINY, f'{DVS}{PERFECT}'), 'Fair wild DVs is off, so no wild Pokémon here is shiny or perfect')
 # Frames to use a stone from the bag, and to buy one once at the counter.
 STONE_FRAMES = 3000
 # Frames before a request that waits is weighed again.
 LOOK_AGAIN = 3600
 
+# Why a request waits. The pages show each right after "Waiting:".
 FULL_PC = 'The PC is full'
 NO_WAY = 'No way there from here'
 NOT_NOW = 'It cannot start right now'
-GONE = 'No longer held'
+GONE = 'It is not in the party or the PC'
 TWINS = 'Another Pokémon held looks the same to the game'
-IN_DAY_CARE = 'At the Day Care'
+IN_DAY_CARE = 'It is at the Day Care'
 
 
 def success(target):
@@ -214,7 +215,7 @@ def hunt(collection, s, nav, request):
         if why is None:
             return {**found, 'expected_frames': c.pick_frames(found, place.travel, collection.wild)}, place.travel
         never, later = never or blocked, later or (None if blocked else why)
-    return later or never or 'No longer found there'
+    return later or never or ('No longer found there' if target.get('place') else 'No longer found in the wild')
 
 
 def rows(s):

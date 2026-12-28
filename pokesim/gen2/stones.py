@@ -5,9 +5,9 @@ from . import store_stock
 from .item_sources import PHONE_GIFTS, phones, pickups
 
 NO_SOURCE = 'The one-time gifts are used up and “Extra store items” is off'
-# Stones every game gives again and again (item_sources), with what the next one waits for.
-REPEATED = {'MOON_STONE': 'Waits for the Clefairy dance on Monday night',
-            'SUN_STONE': 'Waits for the next Bug-Catching Contest'}
+# Stones every game gives again and again (item_sources), with when the next one comes.
+REPEATED = {'MOON_STONE': 'The Clefairy dance is on Monday night',
+            'SUN_STONE': 'The Bug-Catching Contest is on Tuesday, Thursday and Saturday'}
 
 
 def name_of(data, item):
@@ -23,7 +23,7 @@ def missing(policy, snapshot, item):
         return None
     shown = store_stock.shown_for(data, name)
     if shown is not None and not snapshot.event(f'EVENT_GOT_{name}_FROM_BILLS_GRANDPA'):
-        return f'Bill’s grandfather gives one for a {data.species[shown]["name"]}, which is not here'
+        return f'Bill’s grandfather wants to see {data.species[shown]["name"]} first, and none is here'
     return NO_SOURCE
 
 
@@ -49,4 +49,4 @@ def fetch(policy, snapshot, mem, Goal, item):
             return goal, None
     if store_stock.enabled() and snapshot.money < store_stock.price(data, item):
         return None, f'Needs money for the {stone}'
-    return None, REPEATED.get(name, f'Waits for a phone call about the {stone}')
+    return None, REPEATED.get(name, f'No friend has called about the {stone} yet')

@@ -484,6 +484,38 @@ def test_encounter_during_travel_uses_the_same_traveller(participant):
     assert emu.store.get('trade_hold') is None
 
 
+def test_the_traveller_keeps_a_form_the_queue_keeps_and_leaves_the_queue_alone(participant):
+    from pokecore.gen1 import W_WHICH_POKEMON
+    from pokesim.runtime.requests import Requests
+    from pokesim.strategy_data import SPECIES
+    from test_screen import fake_mem
+    emu, snap, candidate = participant
+    pidgey = mon(species=next(sid for sid, row in SPECIES.items() if row['dex'] == 16), level=18, trainer_id=77,
+                 dvs=(5, 6, 7, 8, 9))
+    asked = Requests()
+    for ident, kind, target in (
+            ('h', 'hunt', {'species': 19, 'success': 'any', 'rating': None, 'place': None, 'method': 'wild'}),
+            ('t', 'train', {'key': identity(asdict(pidgey)), 'level': 18, 'evolve': False})):
+        asked.edit({'op': 'add', 'request': {'id': ident, 'kind': kind, 'target': target, 'hours': 1}})
+    asked.run('h')
+    asked.wait('t', 'It cannot start right now')
+    emu.policy.requests = asked
+    preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
+    traveller = emu.preparation.traveller
+    traveller.observed_map = snap.map
+    before = asked.view()
+    battle = replace(snap, party=(*snap.party, pidgey), in_battle=1, textbox=True, hall_of_fame_count=1)
+    for slot, button in ((1, 'b'), (0, 'a')):
+        mem = fake_mem({14: 'What? NIDOKING', 16: 'is evolving!'})
+        mem[W_WHICH_POKEMON] = slot
+        assert traveller.step(PolicyContext(battle, 0, mem))[0].button == button
+    for champion in (False, True):
+        traveller.collection.completed_champion = champion
+        traveller._observe(battle, 'dialogue', mem)
+        traveller._observe(replace(battle, in_battle=0), 'overworld', mem)
+    assert asked.view() == before and traveller.collection.project is None
+
+
 def test_field_move_shortcut_stays_with_traveller(participant):
     from pokecore.shortcuts import Done
     from test_strategy import menu

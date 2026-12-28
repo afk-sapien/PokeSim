@@ -850,6 +850,8 @@ class Collection:
         # The queue version and project the requests were last weighed with, and the clock they are weighed
         # again at. Never saved.
         self.weighed_requests, self.weigh_again = None, 0
+        # The queue version its Pokémon's levels were last read at, and the clock they are read again.
+        self.levels_noted, self.note_again = None, 0
         # Whether the wild Pokémon of the battle under way is what the running hunt request asks for, None
         # before one was met. Never saved.
         self.met = None
@@ -1194,14 +1196,18 @@ class Collection:
 
     def follow_requests(self, s, overworld):
         """Before each plan: note which request runs, end one whose catch is in, and drop a project whose
-        request left the queue or whose catch would have no room."""
+        request left the queue or whose catch would have no room, and the bot's own work with a queued Pokémon."""
         asked = self.requests()
         if not s.in_battle:
             self.met = None
+        if overworld:
+            self._note_levels(s, asked)
         if not self.completed_champion:
             for request in asked or ():
                 asked.wait(request.id, queue.AFTER_CHAMPION)
             return
+        if not s.in_battle:
+            self._leave_queued(s)
         wanted = (self.project or {}).get('request')
         if wanted is None:
             return
@@ -1217,8 +1223,45 @@ class Collection:
             self.abandon('The request left the queue', stand_down=False)
         elif overworld and self.project.get('met'):
             self._caught(s, asked, request)
-        elif request.kind == queue.HUNT and catch_room(s) <= 0:
+        elif request.kind == queue.HUNT and not self.project.get('met') and catch_room(s) <= 0:
             self.abandon(requests.FULL_PC, stand_down=False)
+
+    def _leave_queued(self, s):
+        """End the bot's own work with a Pokémon a request asks for, whether it runs, is set aside or came with a
+        save. It would change the Pokémon while the request waits. A lent Day Care seat still comes home."""
+        if self._works_on_queued(s, self.project):
+            self.abandon('Its Pokémon is in the request queue', stand_down=False)
+        if self.paused and self._works_on_queued(s, self.paused['project']):
+            self.paused = self.paused_weighed = None
+        if self._works_on_queued(s, self.day_care_errand):
+            leg = {**self.day_care_errand, 'return_leg': True}
+            self.day_care_errand = {**leg, 'key': kinds.rules('day_care').key(leg)}
+
+    def _works_on_queued(self, s, project):
+        """Whether ``project`` is the bot's own work with a queued Pokémon. One inside the Day Care does not
+        count, since its request waits for it to come out."""
+        if (not project or project['method'] not in ('train', 'evolve', 'day_care') or project.get('request')
+                or project.get('return_leg') or not getattr(self.requests(), 'keys', ())):
+            return False
+        return any(map(self.asked_for, self.partner_matches(s, project)))
+
+    def _note_levels(self, s, asked):
+        """Tell the queue the level of each Pokémon it asks for, again after an edit and once in a while."""
+        if not asked or self.levels_noted == asked.queue.version and self.clock < self.note_again:
+            return
+        self.levels_noted, self.note_again = asked.queue.version, self.clock + requests.LOOK_AGAIN
+        for request in tuple(asked):
+            if request.kind != queue.HUNT:
+                key = request.target['key']
+                found = self.partner_matches(s, {'trainee_key': requests.base(key), 'twin': key})
+                if len(found) == 1:
+                    asked.reached(request.id, found[0]['level'])
+
+    def _note_level(self, project, mon):
+        """Tell the queue the level of ``mon``, which its request's ``project`` works on."""
+        asked = self.requests()
+        if any(request.id == project.get('request') for request in asked or ()):
+            asked.reached(project['request'], mon.level)
 
     def _caught(self, s, asked, request):
         """End the hunt ``request`` when the wanted copy its last battle met is held now."""
@@ -1390,7 +1433,7 @@ class Collection:
         return self.director.progress.now(data['elapsed']) - data['elapsed']
 
     def load(self, data):
-        self.met = self.weighed_requests = None
+        self.met = self.weighed_requests = self.levels_noted = None
         self.paused = data.get('paused')
         self.paused_weighed = None
         self.next_marathon = data.get('next_marathon', 0)
@@ -1663,6 +1706,7 @@ class Collection:
             arrived = 'initial_experience' not in project
             gains, gained = self._count_experience(project, mon)
             gains['levels'] = max(gains.get('levels', 0), mon.level - project['initial_level'])
+            self._note_level(project, mon)
         active = active and trainee is not None
         self.remaining, reason = training.observe(project, spent, self.remaining, active, gained, arrived)
         clock = project['training_session']
@@ -1674,6 +1718,7 @@ class Collection:
         trainee = self.trainee(s, project)
         if trainee is not None:
             self._count_experience(project, s.party[trainee])
+            self._note_level(project, s.party[trainee])
         return trainee
 
     def _observe_expedition(self, project, s, spent, new_flags, away):
@@ -2288,7 +2333,7 @@ class Collection:
             spare = (counts[sid] > self.demand().get(dex(sid), 0)
                      and preferences.get(key, {}).get('state') != 'offered')
             if (mon['level'] < 100 and (potential_power(mon) or -1) >= best[sid] and leads and spare
-                    and not self._evolves_first(s, sid)):
+                    and not self._evolves_first(s, sid) and not self.asked_for(mon)):
                 family = training_family(sid)
                 reference = {'trainee_key': key, 'family': family, 'trainee_nick': mon.get('nick', ''),
                              'scoped_partner': True}

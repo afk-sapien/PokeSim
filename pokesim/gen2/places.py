@@ -114,7 +114,7 @@ def closed(policy, snapshot, place):
         return 'Nothing to search there now'
     if travel(policy, snapshot, place) is None or policy.nav.regions.route(
             snapshot, place.map, [point[:2] for point in points], cut=can_cut(snapshot), surf=can_surf(snapshot)) is None:
-        return 'It cannot be reached yet'
+        return 'That place cannot be reached yet'
     return None
 
 

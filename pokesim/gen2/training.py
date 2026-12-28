@@ -13,7 +13,7 @@ from ..stalls import ended
 from .facts import facts
 from .ledger import (LEAD_LAG, fight_room, fighter, fits, free_slot_task, kept_item, make_room, members_room, quantity,
                      room, tidy_goal)
-from .requests import reads, stones, unasked
+from .requests import give_way, reads, stones, unasked
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, kind_key, lead_key, monitor, project_scope,
                         rung_key, site_key, spend, stand_down, standing_down, train_key)
 from . import kinds
@@ -520,6 +520,7 @@ def kept_projects(policy, snapshot, current_time):
 
 def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
     data, state = policy.data, policy.collection
+    give_way(policy)
     if giving(policy, snapshot):
         return policy.goal
     from .breeding import hatching
@@ -568,7 +569,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
             terminal_project = True
             choices = [(experience_at(100, data.species[mon.species]['growth']) - mon.experience,
                         mon.box is not None, mon.species, identity(mon), mon.species, None)
-                       for mon in snapshot.party + snapshot.stored if not mon.egg and mon.level < 100]
+                       for mon in unasked(policy, snapshot.party + snapshot.stored) if not mon.egg and mon.level < 100]
         choices = [row for row in choices if not standing_down(policy, train_key(row[3]))
                    and not (row[1] and closed)]
         if not choices:

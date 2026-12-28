@@ -1,16 +1,18 @@
 """A Pokémon in the Gen II request queue: evolutions stopped and made, the stone kept for it, and what leaves it alone."""
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from pokesim import config
-from pokesim.gen2 import (breeding, champion_shop, contest, item_sources, npc_trades, release, requests, stones,
-                          store_stock, tower, trading, training)
+from pokesim.gen2 import (breeding, champion_shop, contest, item_sources, kinds, npc_trades, postgame, quests, release,
+                          requests, stones, store_stock, tower, trading, training)
+from pokesim.gen2.menus import Remedy
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.training import identity
 from pokesim.planning.queue import QUEUED
-from pokesim.trade.preferences import base
+from pokesim.trade.preferences import assign, base, stamped, tagged
 from tests.game_data import gen2_game
 from tests.test_gen2_requests import adventure, evolve, key_of, mon, queue, train
 
@@ -118,6 +120,141 @@ def test_the_bots_own_evolutions_leave_the_stone_of_a_request(data):
     assert by_stone() == [identity(own)]
 
 
+EEVEE, VAPOREON, JOLTEON = 133, 134, 135
+
+
+def by_water(data, mon):
+    """The bot's own project that makes ``mon`` a Vaporeon."""
+    return kinds.project({'identity': identity(mon), 'species': EEVEE, 'target': VAPOREON, 'item': data.items['WATER_STONE'],
+                          'terminal': False})
+
+
+@pytest.fixture
+def eevees(data):
+    """(policy, snapshot, memory, the queued Eevee, another one). The queued one waits for a Thunder Stone."""
+    asked, other = mon(data, EEVEE, 30), mon(data, EEVEE, 30, trainer_id=7)
+    policy, snapshot, mem = adventure(data, mon(data, 157, 80), asked, other, items=((data.items['WATER_STONE'], 1),))
+    policy.requests = queue(evolve(key_of(snapshot, asked), JOLTEON, data.items['THUNDERSTONE']))
+    return policy, snapshot, mem, asked, other
+
+
+@pytest.mark.parametrize('ask', [lambda key, item: evolve(key, JOLTEON, item), lambda key, item: train(key, evolve=False)])
+def test_the_bots_own_evolution_of_a_queued_pokemon_ends_with_its_open_menu(data, eevees, ask):
+    policy, snapshot, _, asked, _ = eevees
+    policy.requests = queue(ask(key_of(snapshot, asked), data.items['THUNDERSTONE']))
+    project = policy.collection['training'] = by_water(data, asked)
+    policy.collection['share_holder'] = [1, [2] * 5]
+    training.ask(policy, project, Remedy(project['item'], 1, 1))
+    requests.observe(policy, snapshot)
+    assert not policy.collection['training'] and policy.menu is None and 'share_holder' not in policy.collection
+
+
+def test_a_save_from_before_the_request_does_not_bring_the_own_evolution_back(data, eevees):
+    policy, snapshot, _, asked, _ = eevees
+    policy.collection['training'] = by_water(data, asked)
+    policy.load_state_dict(json.loads(json.dumps(policy.state_dict())))
+    assert policy.collection['training']
+    requests.observe(policy, snapshot)
+    assert not policy.collection['training']
+
+
+def test_an_own_evolution_given_back_goes_no_further_once_its_pokemon_is_queued(data, eevees):
+    policy, snapshot, mem, asked, other = eevees
+    policy.collection.update(training=None, request_aside={'training': by_water(data, asked), 'share_holder': None})
+    requests.take_back(policy)
+    assert policy.collection['training']['identity'] == identity(asked)
+    training.journey(policy, snapshot, mem, Goal, hatch=False)
+    assert policy.collection['training']['identity'] == identity(other)
+
+
+def test_the_bots_work_on_another_copy_of_the_species_goes_on(data, eevees):
+    policy, snapshot, mem, _, other = eevees
+    project = policy.collection['training'] = by_water(data, other)
+    training.ask(policy, project, Remedy(project['item'], 2, 1))
+    requests.observe(policy, snapshot)
+    assert policy.collection['training'] is project and policy.menu is not None
+    policy.menu = None
+    assert training.journey(policy, snapshot, mem, Goal, hatch=False).key == 'collection_evolve_item'
+    assert policy.collection['training']['identity'] == identity(other)
+
+
+def test_the_requests_own_training_goes_on(data, eevees):
+    policy, snapshot, _, asked, _ = eevees
+    row = policy.requests.queue.requests[0]
+    requests.install(policy, snapshot, asked, row, target=JOLTEON, item=row.target['item'], terminal=False)
+    requests.observe(policy, snapshot)
+    assert requests.training(policy) == row.id
+
+
+def test_no_training_of_the_bot_picks_a_queued_pokemon(data, monkeypatch):
+    asked, other = mon(data, 94, 30, moves=(95, 0, 0, 0)), mon(data, 94, 20, trainer_id=7, moves=(95, 0, 0, 0))
+    policy, snapshot, mem = adventure(data, mon(data, 157, 100), asked, other)
+    monkeypatch.setattr(training, 'site', lambda *args: 'ROUTE_29')
+    monkeypatch.setattr(training, 'walk_points', lambda *args: [(5, 5, 0)])
+    monkeypatch.setattr(postgame, 'hunt_coming', lambda *args: False)
+    beasts = [{'species': 244, 'level': 40, 'map': 0}]
+
+    def picks():
+        policy.collection['training'] = None
+        training.journey(policy, snapshot, mem, Goal, terminal=True, hatch=False)
+        activity = postgame.trainee(policy, snapshot, 'day')
+        return [policy.collection['training']['identity'], quests.roam_lead(policy, snapshot, beasts)[0].trainer_id,
+                activity and activity['identity']]
+    assert picks() == [identity(asked), asked.trainer_id, identity(asked)]
+    policy.requests = queue(train(key_of(snapshot, asked)))
+    # Its species has no better copy to train, so the postgame leaves that species alone.
+    assert picks() == [identity(other), other.trainer_id, None]
+
+
+def twins(data, first, second):
+    """(policy, snapshot, memory) with two copies that only a stamp tells apart, and the listed key of the first."""
+    policy, snapshot, mem = adventure(data, mon(data, 157, 80), first, second, items=((data.items['WATER_STONE'], 1),))
+    rows = [row.to_dict(egg_view=True) for row in snapshot.party]
+    assign(rows)
+    return policy, snapshot, mem, rows[1]['trade_key']
+
+
+def test_a_request_never_ends_or_works_through_a_twin(data):
+    eevee, vaporeon = mon(data, EEVEE, 30), mon(data, VAPOREON, 60)
+    policy, snapshot, mem, key = twins(data, eevee, vaporeon)
+    assert stamped(key)
+    policy.requests = queue(evolve(tagged(key), VAPOREON, data.items['WATER_STONE']), train(tagged(key), 50))
+    requests.observe(policy, snapshot)
+    assert [row.kind for row in policy.requests] == ['evolve', 'train']
+    assert [requests.BUILDS[row.kind][1](policy, snapshot, mem, Goal, row) for row in policy.requests] == [
+        (None, requests.ALIKE)] * 2
+    # Alone again, each goes by its own Pokémon.
+    alone = replace(snapshot, party=(snapshot.party[0], vaporeon))
+    requests.observe(policy, alone)
+    assert len(policy.requests) == 0
+
+
+def test_the_page_shows_the_level_of_a_queued_pokemon_also_while_its_request_waits(data):
+    asked, stone = mon(data, PIDGEY, 40), mon(data, GLOOM, 30)
+    policy, snapshot, _ = adventure(data, mon(data, 157, 80), asked, stone)
+    policy.requests = queue(train(key_of(snapshot, asked)), evolve(key_of(snapshot, stone), VILEPLUME, data.items['LEAF_STONE']))
+    requests.observe(policy, snapshot)
+    assert policy.requests.running is None and [row.level for row in policy.requests] == [40, 30]
+    kept = policy.requests.queue
+    requests.observe(policy, snapshot)
+    assert policy.requests.queue is kept
+    requests.observe(policy, replace(snapshot, party=(snapshot.party[0], replace(asked, level=50), stone)))
+    assert [row.level for row in policy.requests] == [30] and policy.requests.queue.ended[0].request.level == 50
+
+
+def test_a_stone_that_comes_later_says_when_right_after_waiting(data, off, monkeypatch):
+    policy, snapshot, mem = adventure(data, mon(data, 157, 80))
+    for name in ('pickups', 'phones'):
+        monkeypatch.setattr(stones, name, lambda *args: None)
+    monkeypatch.setattr(contest, 'journey', lambda *args: None)
+    monkeypatch.setattr(store_stock, 'journey', lambda *args: None)
+    monkeypatch.setattr(stones, 'missing', lambda *args: None)
+    monkeypatch.setattr(store_stock, 'gift_left', lambda *args: False)
+    said = [stones.fetch(policy, snapshot, mem, Goal, data.items[name])[1] for name in ('MOON_STONE', 'SUN_STONE', 'LEAF_STONE')]
+    assert said == ['The Clefairy dance is on Monday night', 'The Bug-Catching Contest is on Tuesday, Thursday and Saturday',
+                    f'No friend has called about the {data.item_names[data.items["LEAF_STONE"]]} yet']
+
+
 def test_a_stone_says_why_it_can_no_longer_be_had(data, off):
     leaf, moon, sun = (data.items[name] for name in ('LEAF_STONE', 'MOON_STONE', 'SUN_STONE'))
     policy, snapshot, _ = adventure(data, mon(data, 157, 80), mon(data, ODDISH, 20))
@@ -128,7 +265,7 @@ def test_a_stone_says_why_it_can_no_longer_be_had(data, off):
     assert stones.missing(policy, spent(snapshot, gift), leaf) is None
     if data.game == 'gold':
         alone = spent(replace(snapshot, party=snapshot.party[:1]), gift)
-        assert 'gives one for a Oddish' in stones.missing(policy, alone, leaf)
+        assert stones.missing(policy, alone, leaf) == 'Bill’s grandfather wants to see Oddish first, and none is here'
         assert stones.missing(policy, spent(replace(snapshot, items=((leaf, 1),))), leaf) is None
 
 

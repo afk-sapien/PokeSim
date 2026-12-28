@@ -1,4 +1,5 @@
 """A person's hunt in Gen II: which place, which wild copy counts, how it is caught and when it is done."""
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -144,6 +145,74 @@ def test_a_copy_that_got_away_or_was_no_match_leaves_the_hunt_running(gold):
     requests.observe(policy, meet(policy, snapshot, dvs=PLAIN))
     requests.observe(policy, replace(snapshot, party=(*snapshot.party, mon(gold, 16, 5, dvs=PLAIN))))
     assert len(policy.requests) == 1
+
+
+def reload(policy):
+    """Load the save of this moment, as a restart does."""
+    policy.load_state_dict(json.loads(json.dumps(policy.state_dict())))
+    policy.requests.loaded(None)
+    assert policy.requests.running is None
+
+
+@pytest.mark.parametrize('met, detour', [(True, False), (True, True), (False, False)])
+def test_a_load_inside_the_battle_still_knows_the_wanted_foe(gold, met, detour):
+    policy, snapshot, _ = hunting(gold, hunt(success='dvs', rating=4), mon(gold, 157, 80))
+    # On a detour to heal or shop the hunt is set aside and still runs.
+    policy.collection['request']['suspended'] = detour
+    battle = meet(policy, snapshot, dvs=FOUR_STARS)
+    if met:
+        requests.observe(policy, battle)
+    reload(policy)
+    requests.observe(policy, battle)
+    assert requests.match(policy, battle) == requests.HELD and caught(policy, battle)
+    assert next(iter(policy.requests)).seen == 1
+    # A second load, right after the catch.
+    reload(policy)
+    requests.observe(policy, replace(snapshot, party=(*snapshot.party, mon(gold, 16, 5, dvs=FOUR_STARS))))
+    assert [row.how for row in policy.requests.queue.ended] == ['done']
+
+
+def test_a_load_takes_up_no_hunt_that_waited_or_left_the_queue(gold):
+    policy, snapshot, _ = hunting(gold, hunt())
+    policy.collection['request']['suspended'] = True
+    reload(policy)
+    battle = meet(policy, snapshot)
+    requests.observe(policy, battle)
+    assert policy.requests.running is None and requests.match(policy, battle) is None
+    policy.collection['request']['suspended'] = False
+    policy.requests.edit({'op': 'cancel', 'id': 'a'})
+    policy.requests.edit({'op': 'add', 'request': hunt('b')})
+    requests.observe(policy, battle)
+    assert policy.requests.running is None
+
+
+@pytest.mark.parametrize('boxed', [False, True])
+def test_a_catch_on_the_last_allowed_encounter_is_done_and_locked(gold, tmp_path, boxed):
+    from pokesim.runtime.game_loop import GameLoop
+    store = Store(tmp_path)
+    policy, snapshot, _ = hunting(gold, {**hunt(), 'encounters': 1}, mon(gold, 157, 80))
+    policy.requests, asked = Requests(store), policy.requests
+    policy.requests.restore(asked.queue.to_dict())
+    policy.requests.run('a')
+    policy.step = lambda ctx: requests.observe(policy, ctx.snapshot) or []
+    clock = iter(range(0, 6000, 60))
+    decider = SimpleNamespace(clock=lambda: next(clock), ask=lambda policy, snapshot, pb: policy.step(
+        SimpleNamespace(snapshot=snapshot)))
+    loop = GameLoop(SimpleNamespace(pb=None, policy=policy, frame=0), decider, None)
+    battle = meet(policy, snapshot)
+    loop.decide(snapshot)
+    loop.decide(battle)
+    loop.decide(battle)
+    assert policy.requests.active.out
+    new = mon(gold, 16, 5, dvs=PLAIN, **({'box': 0, 'position': 0} if boxed else {}))
+    after = replace(snapshot, stored=(new,)) if boxed else replace(snapshot, party=(*snapshot.party, new))
+    # The ball puts the copy away before the battle is over.
+    loop.decide(replace(battle, party=after.party, stored=after.stored))
+    assert len(policy.requests) == 1
+    loop.decide(after)
+    assert [row.how for row in policy.requests.queue.ended] == ['done']
+    assert store.trade_preferences()[key_of(after, new)]['state'] == KEEP
+    store.close()
 
 
 def build(policy, snapshot, mem):

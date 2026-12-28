@@ -67,6 +67,8 @@ class Policy(Protocol):
     name = 'base'
     # What a person asked for (runtime/requests.py), or None in a policy that takes no requests.
     requests = None
+    # Whether a request's catch is still being judged after its battle, so its limit does not end it yet.
+    judging_catch = False
 
     def step(self, ctx: PolicyContext) -> list[Action]:
         """One or more actions to play in order before the policy is asked again."""

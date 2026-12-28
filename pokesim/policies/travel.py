@@ -41,10 +41,15 @@ class TravelNavigator(Navigator):
 
 
 class TravelPolicy(StrategicPolicy):
-    """Stay on an external destination instead of choosing collecting projects."""
+    """Stay on an external destination instead of choosing collecting projects.
 
-    def __init__(self, targets, seed=0):
+    ``requests`` is the queue of the adventure's own policy. The traveller reads which Pokémon it keeps as they
+    are, and its collection never sees the queue, so it works on no request."""
+
+    def __init__(self, targets, seed=0, requests=None):
         super().__init__(seed)
+        self.requests = requests
+        self.collection.requests = lambda: None
         self.nav = TravelNavigator()
         self.targets = tuple(targets)
 
