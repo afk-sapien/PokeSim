@@ -6,6 +6,7 @@ import pytest
 from pokesim.planning import queue as record
 from pokesim.runtime import trace
 from pokesim.runtime.requests import GAP, Requests, releases
+from pokesim.state import domains
 from pokesim.store import Store
 
 
@@ -125,6 +126,35 @@ def test_a_new_game_keeps_the_queue_and_never_brings_back_what_the_old_one_finis
     again = Requests(store)
     again.loaded(0)
     assert [row.id for row in again] == ['b'] and [row.request.id for row in again.queue.ended] == ['a']
+
+
+def test_a_restart_finished_at_the_next_boot_never_brings_back_what_the_old_game_finished(store, tmp_path):
+    requests = add(Requests(store), hunt(), hunt('b', 7))
+    requests.loaded(5000)
+    requests.finish('a')
+    requests.flush()
+    store.restart(1, {})
+    # The worker died before it could tell its own queue about the new game.
+    store.set(domains.RESTART_PENDING, True)
+    store.set(record.KEY, requests.queue.to_dict())
+    store.close()
+    again = Store(tmp_path)
+    try:
+        booted = Requests(again)
+        booted.loaded(100)
+        assert [row.id for row in booted] == ['b'] and [row.request.id for row in booted.queue.ended] == ['a']
+    finally:
+        again.close()
+
+
+def test_a_replay_never_brings_back_what_ended_before_its_segment():
+    live = add(Requests(), hunt(), hunt('b', 7))
+    live.loaded(5000)
+    live.finish('a')
+    replayed = Requests()
+    replayed.restore(live.queue.to_dict())
+    replayed.loaded(100)
+    assert [row.id for row in replayed] == ['b'] and [row.request.id for row in replayed.queue.ended] == ['a']
 
 
 def test_a_release_asked_for_before_the_request_does_not_go_on():

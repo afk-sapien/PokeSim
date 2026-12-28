@@ -325,9 +325,12 @@ class Store:
         self._finish_restart()
 
     def _finish_restart(self):
-        """The autosaves must be gone before the marker clears."""
+        """The autosaves must be gone before the marker clears. The request queue goes on in the new game."""
+        from .planning import queue
         self.checkpoints.drop_autosaves()
         with self.transaction():
+            if kept := self.get(queue.KEY):
+                self.set(queue.KEY, queue.settled(queue.Queue.from_dict(kept)).to_dict())
             self.db.execute('DELETE FROM kv WHERE k=?', (domains.RESTART_PENDING,))
 
     def epoch(self):

@@ -254,7 +254,7 @@ class Toss:
 
 
 SHINY_HUNT = {'id': 'a', 'kind': 'hunt', 'target': {'species': 29}, 'label': 'Shiny', 'hours': 24,
-              'encounters': None, 'spent': 0, 'seen': 0}
+              'encounters': None, 'spent': 0, 'seen': 0, 'level': None}
 
 
 def reload_host(store, tmp_path, **parts):

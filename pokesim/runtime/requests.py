@@ -147,8 +147,8 @@ class Requests:
         self._unsaved = False
 
     def restore(self, data):
-        """Take the queue a trace segment began with."""
-        self._take(record.Queue.from_dict(data))
+        """Take the queue a trace segment began with. What had ended by then stays ended in the replay."""
+        self._take(record.settled(record.Queue.from_dict(data)))
 
     def outcome(self):
         """What play changes in the queue, for the trace."""

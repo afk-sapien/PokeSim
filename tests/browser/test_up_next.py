@@ -8,7 +8,7 @@ from pokesim import config
 from pokesim.planning import queue as record
 from tests.fake_requests import HOUR, fill, hunt
 from test_flows import expect
-from test_request_queue import CUT, SIZES, THEMES, boxes, picture, same, theme
+from test_queue_popups import CUT, SIZES, THEMES, boxes, picture, same, theme
 
 LONG = 'Hunt a Kangaskhan with 3★ DVs or better (Safari Zone, north area, Super Rod)'
 

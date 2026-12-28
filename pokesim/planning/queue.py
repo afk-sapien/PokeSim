@@ -169,8 +169,8 @@ def reached(queue, wanted, level):
 
 
 def settled(queue):
-    """The queue at the start of a new game, whose clock begins again. No load of one brings back what the
-    former game ended."""
+    """The queue at the start of a new game or a replay, whose clock is another. No load brings back what ended
+    before it."""
     return replace(queue, ended=tuple(replace(row, at=0) for row in queue.ended))
 
 
