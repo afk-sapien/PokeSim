@@ -422,6 +422,11 @@ class Store:
         policy.prune_release_requests = self.prune_release_requests
         policy.pc_favor = self.pc_favor
         policy.floor_refused = self.note_floor_refusal
+        # One for the store's life, so a new game's policy goes on with the same queue.
+        if getattr(self, 'requests', None) is None:
+            from .runtime.requests import Requests
+            self.requests = Requests(self)
+        policy.requests = self.requests
 
     def upgrade_trade_preferences(self, collection):
         """Move trade settings saved under older trainer and DV keys, once per process.

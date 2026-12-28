@@ -10,7 +10,6 @@ import time
 
 from .. import invariants, progress_events, seeds
 from ..events import HIGH, Event
-from ..planning import pin
 from . import capture, same_battle, trace
 from .emulator import EmulatorBase
 from .reload import FRAMES_PER_SECOND
@@ -73,7 +72,6 @@ class Unstick:
 
     def run(self):
         game = self.game
-        self.pinned = EmulatorBase._drop_pin(game, pin.STUCK)
         self.begin()
         # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
         game.supervisor.lost(getattr(game, 'stall', None), getattr(game, 'loop_guard', None))
@@ -148,7 +146,7 @@ class Unstick:
             self.report()
             report = False
         self.before_load()
-        capture.reload_row(game, self.why, self.target, self.pinned)
+        capture.reload_row(game, self.why, self.target)
         progress_events.reload(game.store, self.why)
         if not (self.load(report) if self.target else self.power_cycle()):
             self.reset()

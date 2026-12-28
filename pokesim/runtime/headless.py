@@ -16,6 +16,7 @@ from .adapter import adapter_for
 from .game_loop import Decider, GameLoop
 from .manifest import checkpoint_manifest
 from .policy import BUTTONS
+from .requests import Requests
 from .supervision import Tables
 
 
@@ -38,14 +39,14 @@ class RunClock:
         self.hunts, self.spared = clock.hunts, clock.spared
 
 
-class HeadlessRun(runtime_trace.HeadlessPins):
+class HeadlessRun(runtime_trace.QueueHost):
     # A tool that saves screenshots renders every frame.
     render = False
     tracer = None
 
-    def __init__(self, rom, checkpoint=None, seed=7, rng=None, trace=None, pins=None, reseed=False,
+    def __init__(self, rom, checkpoint=None, seed=7, rng=None, trace=None, queue=None, reseed=False,
                  fair_wild_dvs=None, data_root=None):
-        """``trace`` is a folder to record the run in. ``pins`` is a trace segment's ``pin_script``. ``reseed``
+        """``trace`` is a folder to record the run in. ``queue`` is a trace segment's ``queue_script``. ``reseed``
         gives a loaded checkpoint's policy ``seed`` in place of the random state it saved. ``fair_wild_dvs``
         rerolls Gen I wild DVs, keyed from the seed when True or by the bytes given. ``data_root`` is where
         Gen II reads its game data."""
@@ -65,6 +66,7 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         self.policy = self.adapter.new_policy(self, seed)
         # The goals' stand-downs count on the run's frames, which a reload keeps, as the PlayClock does live.
         self.policy.monitor_tables = Tables(clock=lambda: self.frame)
+        self.policy.requests = Requests()
         settings = self.adapter.settings
         options = self.adapter.options if settings.options_each_decision else None
         self.loop = GameLoop(self, Decider(lambda: self.frame, options, wait=settings.wait), self.tick)
@@ -74,7 +76,7 @@ class HeadlessRun(runtime_trace.HeadlessPins):
             self._load(Path(checkpoint), reseed=reseed, first=True)
         else:
             self.adapter.start_fresh(self)
-        self.take_pins(pins)
+        self.take_queue(queue)
         if self.tracer is not None:
             self.tracer.ensure(self.manifest, self.policy)
 
@@ -99,8 +101,9 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         """Take the policy and run memory a load's ``metadata`` carries, after the load itself."""
         for button in BUTTONS:
             self.pb.button_release(button)
-        # The load clears the pin and discards in-flight actions, as in the application.
+        # The load discards in-flight actions, as in the application.
         self.policy.load_state_dict(metadata.get('policy_state', {}))
+        self.policy.requests.loaded(None if first else metadata.get('frame'), self.frame)
         if reseed:
             self.policy.rng.seed(self.seed)
         self.adapter.after_load(self, metadata, first)
@@ -151,7 +154,7 @@ class HeadlessRun(runtime_trace.HeadlessPins):
             self.frame += frames
 
     def step(self, snapshot):
-        self.feed_pins(snapshot)
+        self.feed_queue()
         self.loop.decide(snapshot)
         self.adapter.decided(self, snapshot)
         while self.loop.pending:

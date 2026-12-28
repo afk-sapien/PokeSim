@@ -102,6 +102,9 @@ class GameLoop:
         policy = policy or self.host.policy
         self.battle = bool(getattr(snapshot, 'in_battle', False))
         self.pending = self.decider.ask(policy, snapshot, pb)
+        requests = getattr(policy, 'requests', None)
+        if requests is not None:
+            requests.tick(self.decider.clock(), self.battle)
         tracer = getattr(self.host, 'tracer', None)
         if tracer is not None:
             # After the policy chose, so the record names the goal behind the inputs that follow.
