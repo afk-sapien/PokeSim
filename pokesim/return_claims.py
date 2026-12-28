@@ -30,19 +30,12 @@ MEW_SPECIES = 151
 MEW_KEYS = ('mew-returns-v1', 'gen2-mew-returns-v1')
 
 
-def legendary_clock(store, key, total, every):
-    """(saved walking clock, a copy to move on). A changed setting starts the copy again from step ``total``. With
-    returns turned off the stopped clock is stored and the copy is None."""
-    saved = store.read(key)
+def legendary_clock(saved, total, every):
+    """A copy of the ``saved`` walking clock. A changed setting starts it again from step ``total``, and 0 stops it."""
     clock = dict(saved or {'cycle': 0, 'interval': every, 'next_at': every})
-    if not every:
-        clock.update(interval=0, next_at=0)
-        if clock != saved:
-            store.set(key, clock)
-        return saved, None
-    if clock['interval'] != every:
-        clock.update(interval=every, next_at=total + every)
-    return saved, clock
+    if clock['interval'] != every or not every:
+        clock.update(interval=every, next_at=total + every if every else 0)
+    return clock
 
 
 def pass_milestones(clock, total):

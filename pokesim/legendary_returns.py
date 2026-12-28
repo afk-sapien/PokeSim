@@ -92,8 +92,11 @@ def observe(store, snapshot, memory):
     if not steps.get('available'):
         return [], False
     total = steps.get('total', 0)
-    saved, clock = return_claims.legendary_clock(store, KEY, total, interval())
-    if clock is None:
+    saved = store.read(KEY)
+    clock = return_claims.legendary_clock(saved, total, interval())
+    if not clock['interval']:
+        if clock != saved:
+            store.set(KEY, clock)
         return [], False
     events, changed, now = [], False, frame(store)
     with store.transaction() as db:

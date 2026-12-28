@@ -208,7 +208,7 @@
   "move_choice": [23],
   "move_score": [28, 27],
   "object_goal": [21],
-  "observe": [84, 43, 40, 33, 29, 29, 28, 24, 23, 23, 20, 20, 19, 18, 17, 17, 17, 17, 16, 16],
+  "observe": [84, 43, 40, 33, 31, 29, 28, 25, 24, 23, 20, 20, 19, 18, 17, 17, 17, 17, 16, 16],
   "observe_events": [44],
   "observe_search": [25],
   "offer": [90, 37, 20],
@@ -409,6 +409,7 @@
  },
  "copies": {
   "'sBox': (1, 0xAD6C),": [128],
+  "if not snapshot.valid or not snapshot.started or not steps.get('available', True):": [65],
   "return json.loads(output.read_text(encoding='utf-8'))": [59]
  }
 }

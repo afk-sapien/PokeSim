@@ -155,8 +155,11 @@ def observe(store, snapshot, memory, walking=None):
     if not snapshot.valid or not snapshot.started or not steps.get('available', True):
         return [], False
     total = steps.get('total', 0)
-    saved, clock = return_claims.legendary_clock(store, KEY, total, interval())
-    if clock is None:
+    saved = store.read(KEY)
+    clock = return_claims.legendary_clock(saved, total, interval())
+    if not clock['interval']:
+        if clock != saved:
+            store.set(KEY, clock)
         return [], False
     from ..progress_events import frame
     events, changed, now = [], False, frame(store)
