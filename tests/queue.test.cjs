@@ -78,7 +78,7 @@ test('times are read in the unit that fits', () => {
 
 test('the meter fills in twenty cells and turns before the limit', () => {
   const {meter} = load().queue
-  const hunt = share => meter({kind: 'hunt', spent: share * 10 * HOUR, hours: 10})
+  const hunt = share => meter({kind: 'hunt', state: 'running', spent: share * 10 * HOUR, hours: 10})
   const cells = share => (hunt(share).match(/class="on"/g) || []).length
   assert.deepEqual([0, 0.001, 0.5, 0.99, 1, 3].map(cells), [0, 1, 10, 19, 20, 20])
   assert.match(hunt(0.9), /data-level="warn"/)
@@ -91,7 +91,17 @@ test('a hunt with no hours limit shows what it used and no meter', () => {
   assert.deepEqual([meter(row), used(row)], ['', '3 h used, 1,284 seen'])
   assert.equal(used({...row, encounters: 5000}), '3 h used, 1,284 of 5,000 seen')
   assert.equal(used({...row, hours: 24}), '3 h of 24 h, 1,284 seen')
-  assert.equal(used({...row, spent: 0, seen: 0}), '0 m used, 0 seen')
+  assert.equal(used({...row, spent: 0, seen: 0, state: 'running'}), '0 m used, 0 seen')
+})
+
+test('a hunt that has not started shows its limits and no meter', () => {
+  const {meter, used} = load().queue
+  const row = {kind: 'hunt', state: 'ready', spent: 0, hours: 2, encounters: null, seen: 0}
+  assert.deepEqual([meter(row), used(row)], ['', 'Up to 2 h'])
+  assert.equal(used({...row, encounters: 5000}), 'Up to 2 h or 5,000 encounters')
+  assert.equal(used({...row, hours: null, encounters: 1}), 'Up to 1 encounter')
+  assert.equal(used({...row, hours: null}), '')
+  assert.equal(used({...row, state: 'running'}), '0 m of 2 h, 0 seen')
 })
 
 test('a training shows its level and then the time, and neither it nor an evolution has a meter', () => {
@@ -157,6 +167,28 @@ test('edits run one after the other, each on the version before it', async () =>
   await assert.rejects(first, /No/)
   await Promise.all(later)
   assert.deepEqual(sent.map(change => change.version), [5, 5, 6])
+})
+
+const states = (...rows) => ({version: 5, ended: [], editable: true, requests: rows.map(([id, state]) => ({id, state}))})
+const names = queue => queue.current().requests.map(row => row.id).join('')
+
+test('the running request comes before those that wait for something', () => {
+  const {queue} = load()
+  queue.take(states(['a', 'waiting'], ['b', 'running'], ['c', 'waiting'], ['d', 'ready']))
+  assert.equal(names(queue), 'bacd')
+  // The bot takes up one that can run next, so it stays first.
+  queue.take(states(['a', 'waiting'], ['b', 'ready'], ['c', 'running']))
+  assert.equal(names(queue), 'bca')
+  queue.take(states(['a', 'waiting'], ['b', 'ready']))
+  assert.equal(names(queue), 'ab')
+})
+
+test('a place counts in the order the page shows', async () => {
+  const after = states(['b', 'running'], ['a', 'waiting'], ['c', 'ready'])
+  const {queue, sent} = load([{body: after}, {body: after}])
+  queue.take(states(['a', 'waiting'], ['b', 'running'], ['c', 'ready']))
+  await queue.edit({op: 'move', id: 'c', place: 1})
+  assert.deepEqual(sent.map(({id, place}) => [id, place]), [['b', 0], ['c', 1]])
 })
 
 test('a poll asked for before the last edit does not bring the old queue back', async () => {

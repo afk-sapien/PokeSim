@@ -10,7 +10,7 @@ switching. Sorting never writes to game storage.
 For Power, DVs, training, and victory counts, see [Pokémon stats and Power](pokemon-stats.md).
 A locked partner has a lock icon on its card. Press a Pokémon and press
 **Locked: never traded** in its popup to lock or unlock it. Shiny and perfect
-Pokémon show Protected instead. The popup's **Trade…** link opens the Trading page
+Pokémon show Protected instead. The popup's **Trade** link opens the Trading page
 with that Pokémon chosen. See [Locks](trading.md#locks).
 
 ## Release order

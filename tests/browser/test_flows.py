@@ -39,7 +39,7 @@ def test_pc_popup_locks_a_pokemon_and_the_lock_persists_even_when_trading_is_off
     bud = page.locator('#pc-grid .pc-mon').filter(has_text='BUD')
     expect(bud.locator('.pc-lock')).to_have_count(0)
     bud.click()
-    link = page.locator('#pc-trade-action').get_by_role('link', name='Trade…')
+    link = page.locator('#pc-trade-action').get_by_role('link', name='Trade', exact=True)
     expect(link).to_have_attribute('href', re.compile(r'/trading\?tab=trade&mon=.+'))
     lock = page.locator('#pc-detail .lock-toggle')
     expect(lock).to_have_text('Tradeable')

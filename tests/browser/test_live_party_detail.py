@@ -25,7 +25,7 @@ def test_live_party_member_opens_the_pc_popup_and_locks_it(page, game, width, he
     expect(dialog.locator('.pc-move').first).to_contain_text('Tackle')
     expect(dialog.locator('.individual-stats tbody tr')).to_have_count(5)
     expect(dialog.locator('.individual-stats tfoot')).to_contain_text('40')
-    expect(dialog.locator('.pc-trade-action').get_by_role('link', name='Trade…')).to_have_attribute(
+    expect(dialog.locator('.pc-trade-action').get_by_role('link', name='Trade', exact=True)).to_have_attribute(
         'href', re.compile(r'/trading\?tab=trade&mon=.+'))
     check_fits(page, '#mon-detail', '#mon-detail-action')
     lock = dialog.locator('.lock-toggle')

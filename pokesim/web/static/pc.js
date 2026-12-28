@@ -288,7 +288,7 @@ function openRequested() {
 
 function tradeLink(mon) {
   if (!fresh || !mon?.trade_key || mon.egg || mon.day_care) return ''
-  return `<a class="key pc-trade-link" href="${PokeSim.base}/trading?tab=trade&mon=${encodeURIComponent(mon.trade_key)}">Trade…</a>`
+  return `<a class="key pc-trade-link" href="${PokeSim.base}/trading?tab=trade&mon=${encodeURIComponent(mon.trade_key)}">Trade</a>`
 }
 
 

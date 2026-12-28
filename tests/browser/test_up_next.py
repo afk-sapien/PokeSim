@@ -1,4 +1,4 @@
-"""Up next on the Live page: its place, its rows, moving them by drag and by key, and what the poll leaves alone."""
+"""The Queue page: its rows, moving them by drag and by key, what the poll leaves alone, and the line on Live."""
 from dataclasses import replace
 
 import pytest
@@ -38,9 +38,9 @@ def live(game, page):
     return url, emu
 
 
-def open_live(page, url, width=1440, height=900):
+def open_queue(page, url, width=1440, height=900):
     page.set_viewport_size({'width': width, 'height': height})
-    page.goto(url)
+    page.goto(url + '/queue')
     page.locator('#up-next').wait_for()
     settle(page)
 
@@ -51,25 +51,22 @@ def order(page):
 
 @pytest.mark.parametrize('look', THEMES)
 @pytest.mark.parametrize('width,height', SIZES)
-def test_the_panel_has_its_place_and_even_rows(page, live, width, height, look):
+def test_the_page_has_even_rows(page, live, width, height, look):
     url, _ = live
-    open_live(page, url, width, height)
+    open_queue(page, url, width, height)
     theme(page, look)
-    page.locator('#queue-ended summary').click()
-    settle(page)
-    game, party, queue, plan = (boxes(page, selector)[0] for selector in ('.watch-stage', '#team', '#up-next', '#strategy-panel'))
-    if width <= 640:
-        assert game['bottom'] <= queue['y'] and queue['bottom'] <= plan['y'] and plan['bottom'] <= party['y']
-    else:
-        assert max(game['bottom'], party['bottom']) <= queue['y'] and queue['bottom'] <= plan['y']
-    same([queue['x'], plan['x'], game['x']])
-    same([queue['width'], plan['width']])
+    head, queued, ended = (boxes(page, selector)[0] for selector in ('.identity', '.queue-panel', '#queue-done'))
+    assert head['bottom'] <= queued['y'] and queued['bottom'] <= ended['y']
+    same([queued['x'], ended['x'], head['x']])
+    same([queued['width'], ended['width']])
     assert page.evaluate(CUT, '#up-next') == []
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     count = 4
-    for selector in ('.queue-row', '.queue-row .meter', '.queue-row .queue-place', '.queue-row .queue-moves', '.queue-row .queue-grip', '.queue-row .queue-what'):
+    # The running request cannot be moved, so it has no grip. The two that have not started have no meter.
+    for selector, wanted in (('.queue-row', count), ('.queue-row .meter', 2), ('.queue-row .queue-place', count),
+                             ('.queue-row .queue-moves', count), ('.queue-row .queue-what', count)):
         found = boxes(page, selector)
-        assert len(found) == count, selector
+        assert len(found) == wanted, selector
         same([box['x'] for box in found])
         same([box['width'] for box in found])
     keys = boxes(page, '.queue-moves .key')
@@ -81,7 +78,13 @@ def test_the_panel_has_its_place_and_even_rows(page, live, width, height, look):
         same([after['x'] - before['right'] for before, after in zip(three, three[1:])])
     assert min(box['height'] for box in keys) >= (44 if width <= 640 else 40)
     assert min(box['width'] for box in keys) >= 40
-    same([len(boxes(page, f'.queue-row:nth-child({n}) .meter i')) for n in range(1, count + 1)])
+    title, lede = (boxes(page, selector)[0] for selector in ('h1', '.identity-lede'))
+    assert width <= 860 or lede['x'] > title['right'] and lede['bottom'] <= title['bottom'] + 8
+    # How to add more stays by the heading, while the large keys belong to an empty queue.
+    heading, *more = [*boxes(page, '#up-next-heading'), *boxes(page, '#queue-more a')]
+    assert [link['text'] for link in more] == ['Hunt from the Pokédex', 'Train or evolve from the PC']
+    assert more[0]['x'] > heading['right'] if width > 640 else min(link['height'] for link in more) >= 44
+    assert not boxes(page, '#queue-add')
     again = boxes(page, '[data-again]')
     assert len(again) == 3
     same([box['width'] for box in again])
@@ -89,21 +92,62 @@ def test_the_panel_has_its_place_and_even_rows(page, live, width, height, look):
     picture(page, 'up-next')
 
 
+@pytest.mark.parametrize('look', THEMES)
+@pytest.mark.parametrize('width,height', SIZES)
+def test_live_has_one_line_that_leads_to_the_queue(page, live, width, height, look):
+    url, emu = live
+    page.set_viewport_size({'width': width, 'height': height})
+    page.goto(url)
+    line = page.locator('#queue-line')
+    expect(line).to_contain_text('Hunting a shiny Pikachu, 3 more in the queue')
+    theme(page, look)
+    settle(page)
+    assert not boxes(page, '#up-next')
+    game, party, queue, plan = (boxes(page, selector)[0] for selector in ('.watch-stage', '#team', '#queue-line', '#strategy-panel'))
+    if width <= 640:
+        assert game['bottom'] <= queue['y'] and queue['bottom'] <= plan['y'] and plan['bottom'] <= party['y']
+    else:
+        assert max(game['bottom'], party['bottom']) <= queue['y'] and queue['bottom'] <= plan['y']
+    same([queue['x'], plan['x'], game['x']])
+    same([queue['width'], plan['width']])
+    # On a phone the name of the page is there for a screen reader alone.
+    assert [cut for cut in page.evaluate(CUT, '#queue-line') if width > 640 or 'queue-line-name' not in cut] == []
+    picture(page, 'up-next-live')
+    emu.policy.requests.running = None
+    expect(line).to_contain_text('Waiting: Hunt a shiny Pikachu, 3 more in the queue')
+    line.click()
+    page.wait_for_url('**/queue')
+
+
+def test_live_shows_no_line_for_an_empty_queue(page, game):
+    page.goto(game[0])
+    page.wait_for_function('() => document.querySelector("#app-version").textContent.startsWith("v")')
+    page.evaluate('() => refreshState()')
+    expect(page.locator('#queue-line')).to_be_hidden()
+
+
 def test_the_rows_say_what_each_request_does(page, live):
     url, _ = live
-    open_live(page, url)
+    open_queue(page, url)
     expect(page.locator('#queue-count')).to_have_text('4 of 20 requests')
-    # The row says it runs, so the panel names it once.
+    # The row says it runs, so the page names it once.
     assert page.locator('#up-next').inner_text().count('Hunt a shiny Pikachu') == 1
     status = page.locator('.queue-row .queue-status')
     expect(status).to_have_text(['Running', 'Waiting: Needs a Super Rod first', 'Waiting its turn', 'Waiting its turn'])
     expect(page.locator('.queue-row .queue-note')).to_have_text([
-        '3 h 12 m of 24 h, 1,284 of 9,000 seen', '0 m of 2 h, 0 seen', '0 m of 2 h, 0 seen', '70 h of 72 h, 9 seen'])
-    # Closed until someone asks for it.
-    expect(page.locator('#queue-done')).to_be_hidden()
-    page.locator('#queue-ended summary').click()
+        '3 h 12 m of 24 h, 1,284 of 9,000 seen', 'Up to 2 h', 'Up to 2 h', '70 h of 72 h, 9 seen'])
     expect(page.locator('#queue-done .queue-status')).to_have_text(
-        ['Cancelled, 0 m of 24 h, 0 seen', 'Stopped at its limit, 0 m of 24 h, 0 seen', 'Done, 0 m of 24 h, 0 seen'])
+        ['Cancelled', 'Stopped at its limit', 'Done'])
+    expect(page.locator('#queue-ended-heading')).to_have_text('Recently ended')
+
+
+@pytest.mark.parametrize('wins', [0, 803])
+def test_the_page_says_when_it_starts_only_before_the_champion(page, live, wins):
+    url, emu = live
+    emu.snapshot = replace(emu.snapshot, hall_of_fame_count=wins)
+    open_queue(page, url)
+    assert page.locator('.identity-lede').inner_text() == ('What the bot hunts, trains and evolves for you, in this order.'
+                                                           + (' It starts once it has beaten the Champion.' if not wins else ''))
 
 
 @pytest.mark.parametrize('look', THEMES)
@@ -122,7 +166,7 @@ def test_a_request_without_a_time_limit_shows_what_it_did_and_no_meter(page, liv
           'target': {'key': 'm', 'level': 60, 'evolve': True}},
          {'id': 'e', 'kind': 'evolve', 'label': 'Evolve Eevee into Jolteon', 'level': 34, **held,
           'target': {'key': 'n', 'into': 135, 'item': 33}})
-    open_live(page, url, width, height)
+    open_queue(page, url, width, height)
     theme(page, look)
     expect(page.locator('.queue-row .queue-note')).to_have_text([
         '3 h 12 m of 24 h, 1,284 of 9,000 seen', '52 h used, 12,840 seen', '10 m used, 12 of 500 seen',
@@ -144,8 +188,7 @@ def test_a_hunt_without_a_time_limit_is_added_again_without_one(page, live):
     url, emu = live
     fill(emu.policy.requests, hunt('free', 'Hunt a shiny Magikarp', 129, hours=None, spent=2 * HOUR, seen=40))
     emu.policy.requests.edit({'op': 'cancel', 'id': 'free'})
-    open_live(page, url)
-    page.locator('#queue-ended summary').click()
+    open_queue(page, url)
     expect(page.locator('#queue-done .queue-status').first).to_have_text('Cancelled, 2 h used, 40 seen')
     page.get_by_role('button', name='Add again: Hunt a shiny Magikarp').click()
     expect(page.locator('#queue-said')).to_have_text('Hunt a shiny Magikarp added again')
@@ -155,7 +198,7 @@ def test_a_hunt_without_a_time_limit_is_added_again_without_one(page, live):
 
 def test_the_keys_move_and_remove_and_add_again(page, live):
     url, emu = live
-    open_live(page, url)
+    open_queue(page, url)
     up = page.get_by_role('button', name='Move Hunt an Abra up')
     up.focus()
     page.keyboard.press('Enter')
@@ -167,14 +210,13 @@ def test_the_keys_move_and_remove_and_add_again(page, live):
     expect(up).to_be_focused()
     assert up.get_attribute('aria-disabled') == 'true'
     page.keyboard.press('Enter')
-    page.get_by_role('button', name='Move Hunt a shiny Pikachu down').click()
-    expect(page.locator('#queue-said')).to_have_text('Hunt a shiny Pikachu moved to 3 of 4')
-    assert ids(emu) == ['c', 'b', 'a', 'd']
+    page.get_by_role('button', name=f'Move {LONG} down').click()
+    expect(page.locator('#queue-said')).to_have_text(f'{LONG} moved to 4 of 4')
+    assert ids(emu) == ['c', 'a', 'd', 'b']
     page.get_by_role('button', name='Remove Hunt a Ditto').click()
     expect(page.locator('#queue-said')).to_have_text('Hunt a Ditto removed')
     expect(page.locator('#up-next-heading')).to_be_focused()
-    assert ids(emu) == order(page) == ['c', 'b', 'a']
-    page.locator('#queue-ended summary').click()
+    assert ids(emu) == order(page) == ['c', 'a', 'b']
     page.get_by_role('button', name='Add again: Hunt a Ditto').click()
     expect(page.locator('#queue-said')).to_have_text('Hunt a Ditto added again')
     last = list(emu.policy.requests)[-1]
@@ -182,9 +224,31 @@ def test_the_keys_move_and_remove_and_add_again(page, live):
     expect(page.locator('.queue-row .queue-label').last).to_have_text('Hunt a Ditto')
 
 
+def test_the_running_request_keeps_its_place_and_a_waiting_one_cannot_pass_it(page, live):
+    url, emu = live
+    emu.policy.requests.edit({'op': 'move', 'id': 'b', 'place': 0})
+    open_queue(page, url)
+    assert (ids(emu), order(page)) == (['b', 'a', 'c', 'd'], ['a', 'b', 'c', 'd'])
+    for name in ('Move Hunt a shiny Pikachu up', 'Move Hunt a shiny Pikachu down', f'Move {LONG} up'):
+        assert page.get_by_role('button', name=name).get_attribute('aria-disabled') == 'true', name
+    assert len(boxes(page, '.queue-grip i')) == 4
+    expect(page.locator('[data-id="a"] .queue-grip')).to_have_css('visibility', 'hidden')
+    x, y = grip(page, 'b')
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y - 200, steps=4)
+    expect(page.locator('.queue-row .queue-place')).to_have_text(['1', '2', '3', '4'])
+    page.mouse.up()
+    assert order(page) == ['a', 'b', 'c', 'd']
+    # The server follows the order on the page before it takes a place in it.
+    page.get_by_role('button', name='Move Hunt an Abra up').click()
+    expect(page.locator('#queue-said')).to_have_text('Hunt an Abra moved to 2 of 4')
+    assert ids(emu) == order(page) == ['a', 'c', 'b', 'd']
+
+
 def test_two_quick_moves_both_count(page, live):
     url, emu = live
-    open_live(page, url)
+    open_queue(page, url)
     page.get_by_role('button', name='Move Hunt a Ditto up').evaluate('button => { button.click(); button.click(); button.click() }')
     expect(page.locator('#queue-said')).to_have_text('Hunt a Ditto moved to 1 of 4')
     page.wait_for_function('() => document.querySelector("#queue-list > li").dataset.id === "d"')
@@ -198,9 +262,9 @@ def grip(page, ident):
 
 def test_a_row_is_dragged_with_the_mouse_and_the_poll_waits(page, live):
     url, emu = live
-    open_live(page, url)
+    open_queue(page, url)
     page.locator('#queue-list').scroll_into_view_if_needed()
-    x, y = grip(page, 'a')
+    x, y = grip(page, 'b')
     _, end = grip(page, 'c')
     page.mouse.move(x, y)
     page.mouse.down()
@@ -209,13 +273,13 @@ def test_a_row_is_dragged_with_the_mouse_and_the_poll_waits(page, live):
     emu.policy.requests.wait('d', 'Later')
     page.evaluate('() => refreshState()')
     page.mouse.move(x, end + 6, steps=6)
-    assert page.locator('[data-id="a"]').evaluate('row => row.classList.contains("is-dragged")')
-    expect(page.locator('.queue-row .queue-place')).to_have_text(['3', '1', '2', '4'])
+    assert page.locator('[data-id="b"]').evaluate('row => row.classList.contains("is-dragged")')
+    expect(page.locator('.queue-row .queue-place')).to_have_text(['1', '3', '2', '4'])
     assert 'Later' not in page.locator('#queue-list').inner_text()
     picture(page, 'up-next-drag')
     page.mouse.up()
-    expect(page.locator('#queue-said')).to_have_text('Hunt a shiny Pikachu moved to 3 of 4')
-    assert ids(emu) == order(page) == ['b', 'c', 'a', 'd']
+    expect(page.locator('#queue-said')).to_have_text(f'{LONG} moved to 3 of 4')
+    assert ids(emu) == order(page) == ['a', 'c', 'b', 'd']
     expect(page.locator('[data-id="d"] .queue-status')).to_have_text('Waiting: Later')
     assert page.eval_on_selector_all('.queue-row', 'rows => rows.every(row => !row.style.transform)')
     # Escape puts a held row back.
@@ -225,13 +289,13 @@ def test_a_row_is_dragged_with_the_mouse_and_the_poll_waits(page, live):
     page.mouse.move(x, y - 150, steps=4)
     page.keyboard.press('Escape')
     page.mouse.up()
-    assert ids(emu) == order(page) == ['b', 'c', 'a', 'd']
+    assert ids(emu) == order(page) == ['a', 'c', 'b', 'd']
 
 
-@pytest.mark.parametrize('ident,other,place', [('b', 'd', 4), ('b', 'a', 1), ('a', 'd', 4), ('d', 'a', 1)])
+@pytest.mark.parametrize('ident,other,place', [('b', 'd', 4), ('c', 'a', 1), ('c', 'd', 4), ('d', 'a', 1)])
 def test_a_row_of_any_height_reaches_both_ends(page, live, ident, other, place):
     url, _ = live
-    open_live(page, url, 320, 1100)
+    open_queue(page, url, 320, 1100)
     page.locator('#queue-list').scroll_into_view_if_needed()
     x, y = grip(page, ident)
     box = page.locator(f'[data-id="{other}"]').bounding_box()
@@ -246,13 +310,13 @@ def test_a_row_is_dragged_by_touch_without_scrolling_the_page(browser, live):
     url, emu = live
     context = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
     page = context.new_page()
-    page.goto(url)
+    page.goto(url + '/queue')
     page.locator('.queue-row').first.wait_for()
-    page.locator('.queue-row').nth(1).scroll_into_view_if_needed()
+    page.locator('.queue-row').nth(2).scroll_into_view_if_needed()
     page.wait_for_timeout(200)
     session = context.new_cdp_session(page)
-    x, y = grip(page, 'a')
-    _, end = grip(page, 'b')
+    x, y = grip(page, 'b')
+    _, end = grip(page, 'c')
     before = page.evaluate('scrollY')
 
     def touch(kind, *points):
@@ -263,13 +327,13 @@ def test_a_row_is_dragged_by_touch_without_scrolling_the_page(browser, live):
     assert abs(page.evaluate('scrollY') - before) < 60
     touch('touchEnd')
     page.wait_for_function('() => document.querySelector("#queue-said").textContent !== ""')
-    assert ids(emu) == ['b', 'a', 'c', 'd']
+    assert ids(emu) == ['a', 'c', 'b', 'd']
     context.close()
 
 
 def test_a_poll_redraws_nothing_that_did_not_change(page, live):
     url, emu = live
-    open_live(page, url)
+    open_queue(page, url)
     page.get_by_role('button', name='Move Hunt an Abra down').focus()
     page.evaluate('''() => { window.changes = []
       new MutationObserver(found => window.changes.push(...found.map(one => one.type + ' ' + (one.target.className || one.target.nodeName))))
@@ -285,7 +349,7 @@ def test_a_poll_redraws_nothing_that_did_not_change(page, live):
 
 def test_a_move_of_an_older_queue_shows_the_new_one_and_says_so(page, live, expected_errors):
     url, emu = live
-    open_live(page, url)
+    open_queue(page, url)
     # No poll brings the newer queue first.
     page.route('**/api/state*', lambda route: None)
     emu.policy.requests.edit({'op': 'cancel', 'id': 'b'})
@@ -299,9 +363,8 @@ def test_a_move_of_an_older_queue_shows_the_new_one_and_says_so(page, live, expe
 def test_people_who_cannot_edit_see_the_queue_without_its_keys(page, live, width, height, monkeypatch):
     url, _ = live
     monkeypatch.setattr(config, 'VIEWER_ONLY', True)
-    open_live(page, url, width, height)
-    page.locator('#queue-ended summary').click()
-    assert len(boxes(page, '.queue-row')) == 4
+    open_queue(page, url, width, height)
+    assert len(boxes(page, '.queue-row')) == 4 and len(boxes(page, '.queue-ended')) == 3
     assert not boxes(page, '#up-next button') and not boxes(page, '.queue-grip')
     assert page.evaluate(CUT, '#up-next') == []
     same([box['x'] for box in boxes(page, '.queue-row .meter')])
@@ -310,12 +373,24 @@ def test_people_who_cannot_edit_see_the_queue_without_its_keys(page, live, width
 
 @pytest.mark.parametrize('look', THEMES)
 @pytest.mark.parametrize('width,height', SIZES)
-def test_an_empty_queue_is_one_line_that_says_where_to_add(page, game, width, height, look):
+def test_an_empty_queue_leads_to_the_pages_that_add_to_it(page, game, width, height, look):
     url = game[0]
-    open_live(page, url, width, height)
+    open_queue(page, url, width, height)
     theme(page, look)
-    expect(page.locator('#queue-empty')).to_have_text(
-        'Nothing is queued. Pick a Pokémon in the Pokédex to hunt it, or in the PC to train or evolve it.')
-    assert not boxes(page, '#queue-list') and not boxes(page, '#queue-ended')
+    expect(page.locator('#queue-empty p')).to_have_text('Nothing is queued, so the bot follows its own plan.')
+    assert not boxes(page, '#queue-list') and not boxes(page, '#queue-ended') and not boxes(page, '#queue-more')
+    links = page.locator('#queue-add a')
+    expect(links).to_have_text(['Hunt from the Pokédex', 'Train or evolve from the PC'])
+    assert [href.removeprefix(url) for href in links.evaluate_all('links => links.map(link => link.href)')] == ['/pokedex', '/pc']
+    if width <= 640:
+        same([box['width'] for box in boxes(page, '#queue-add a')])
+        assert min(box['height'] for box in boxes(page, '#queue-add a')) >= 44
     assert page.evaluate(CUT, '#up-next') == []
     picture(page, 'up-next-empty')
+
+
+def test_an_empty_queue_offers_nothing_to_people_who_cannot_edit(page, game, monkeypatch):
+    monkeypatch.setattr(config, 'VIEWER_ONLY', True)
+    open_queue(page, game[0])
+    expect(page.locator('#queue-empty')).to_have_text('Nothing is queued, so the bot follows its own plan.', use_inner_text=True)
+    assert not boxes(page, '#queue-add')
