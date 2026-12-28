@@ -713,6 +713,7 @@ def test_a_seed_varies_a_checkpoint_run_only_when_the_caller_asks(tmp_path, monk
 
     from pokesim.runtime import headless
     from pokesim.runtime.headless import HeadlessRun
+    from pokesim.runtime.requests import Requests
     saved = random.Random(99).getstate()
     monkeypatch.setattr(headless.CheckpointStore, 'checkpoint_metadata',
                         lambda self, path: {'policy_state': {}, 'run_memory': {}, 'frame': 5,
@@ -725,7 +726,7 @@ def test_a_seed_varies_a_checkpoint_run_only_when_the_caller_asks(tmp_path, monk
         run.rom_sha1, run.seed, run.rng = 'rom', 4321, None
         run.adapter = SimpleNamespace(check=lambda metadata: None, before_load=lambda run, first: None,
                                       after_load=lambda run, metadata, first: None)
-        run.policy = type('P', (), {'rng': random.Random(), 'unpin_goal': lambda self: None,
+        run.policy = type('P', (), {'rng': random.Random(), 'requests': Requests(),
                                     'load_state_dict': lambda self, data: self.rng.setstate(saved)})()
         released = []
         run.pb = type('B', (), {'load_state': lambda self, stream: None,

@@ -90,7 +90,7 @@ Observation reads the snapshot and writes the journal: Gen I `_observe` (`emulat
 
 ## Policy
 
-The protocol is `Policy` (`runtime/policy.py:72`). `step` returns one or more actions to play before the policy is asked again (`:80-82`). It also has save, restore, reset, goal and pin hooks (`:87-135`).
+The protocol is `Policy` (`runtime/policy.py:72`). `step` returns one or more actions to play before the policy is asked again (`:80-82`). It also has save, restore, reset, goal and request hooks (`:87-135`).
 
 - Gen I: `StrategicPolicy` (`policies/strategic.py:157`), `step` at `:442-444`.
 - Gen II: `Policy` (`gen2/policy/__init__.py:35`), built from parts, `step` at `:224-230`, the body in `_step` (`:259`).
@@ -129,14 +129,13 @@ Shared by both generations, in `planning/`. Each module's first line says what i
 | --- | --- |
 | `arbiter`, `values`, `cost` | Ranking goals: what progress is worth, what a goal costs. |
 | `decide` | The pipeline above. |
-| `goals`, `catalogue`, `pin` | Goal records (`planning/goals.py:19-24`), the goal catalogue and the manager's pin, which ranks after upkeep and before every other source (`planning/pin.py:1-4`). |
+| `goals`, `catalogue` | Goal records (`planning/goals.py:19-24`) and the goal catalogue. |
+| `queue` | What a person asked for, in order. `runtime/requests.py` runs it. The first request that can run ranks after upkeep and before every other source ([Goal queue](design/goal-queue.md)). |
 | `errand` | Errands as task objects (`planning/errand.py:41`). |
 | `conditions`, `boss`, `readiness`, `league`, `losses` | Preconditions and boss readiness. |
 | `ledger`, `monitor`, `unreachable` | Resources, progress backoff per goal, walk targets with no route. |
 | `progress` | Progress events from two snapshots. |
 | `stance`, `throws` | Fight, flee or catch, and catch odds. |
-
-There is no goal queue. The manager's pin holds one goal.
 
 ## Supervision
 

@@ -175,7 +175,7 @@ The pokesim-ui session gets two lines with this slice: the endpoint and its acce
 
 The director is one more source offering to the decide pipeline. It holds at most one standing choice, a catalogue key.
 
-[Goal queue](goal-queue.md) proposes an ordered, saved list of choices in place of the one, with the first that can run in the pinned lane. Its slice 1 PR rewrites this section as built.
+The request queue has replaced the pin: an ordered, saved list of what people asked for, with the first that can run in the pinned lane ([Goal queue](goal-queue.md)). The rest of this section describes the pin it replaced.
 
 ### Setting a pin
 
