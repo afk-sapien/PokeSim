@@ -7,8 +7,9 @@ from hashlib import blake2b
 
 from pokecore.identity import family
 
-from ..trade.preferences import identity, signature
+from ..trade.preferences import base, identity, signature
 from .facts import facts
+from .requests import families as families_asked
 
 BOX_CAPACITY = 20
 # Item number in all three games (pret constants/item_constants.asm). Mr. Pokémon gives the only one.
@@ -114,12 +115,14 @@ def claimed(collection, mon):
     return holds(claims(collection), mon)
 
 
-def plan_partners(collection):
-    """Identities a running plan relies on, a mix of partner tuples and the string keys of assembled teams."""
-    keys = set(claims(collection))
+def plan_partners(collection, queued=()):
+    """Identities a running plan relies on, a mix of partner tuples and the string keys of assembled teams.
+    ``queued`` are the family keys the request queue asks for (requests.families)."""
+    keys = {*claims(collection), *queued}
     breeding = collection.get('breeding') or {}
     keys.update(map(partner, breeding.get('parents', ()), breeding.get('species') or (None, None)))
-    for project in (collection.get('training'), (collection.get('tower') or {}).get('previous_training')):
+    for project in (collection.get('training'), (collection.get('tower') or {}).get('previous_training'),
+                    (collection.get('request_aside') or {}).get('training')):
         if project:
             keys.add(partner(project.get('identity'), project.get('species')))
     keys.discard(None)
@@ -214,6 +217,13 @@ def team_keys(party):
                      if not getattr(mon, 'egg', False) and len(getattr(mon, 'dvs', ())) == 5)
 
 
+def owner_requests(policy):
+    """The owner's release requests, less those for a Pokémon in the request queue."""
+    asked = policy.release_requests() if hasattr(policy, 'release_requests') else {}
+    kept = families_asked(policy)
+    return {key: value for key, value in asked.items() if base(key) not in kept}
+
+
 def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset(), extra=(), last=None):
     """``rated`` with a running policy's own inputs.
 
@@ -225,14 +235,14 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
     stock.update(keep)
     owners = policy.release_owners() if hasattr(policy, 'release_owners') else None
     marks = frozenset(policy.league_marks() if hasattr(policy, 'league_marks') else ()) | marks
-    requested = policy.release_requests() if hasattr(policy, 'release_requests') else {}
+    requested = owner_requests(policy)
     favor = policy.pc_favor() if hasattr(policy, 'pc_favor') else None
     names = {sid: row.get('name', '?') for sid, row in getattr(policy.data, 'species', {}).items()}
     if preferences is None:
         preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
     return rated(snapshot, policy.demand, stock, preferences,
-                 plan_partners(policy.collection), owners, marks, requested, names, focus=hunt_focus(policy.collection),
-                 favor=favor, extra=extra, rarity=rarity(policy.data),
+                 plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
+                 focus=hunt_focus(policy.collection), favor=favor, extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
                  last=last)
 
@@ -385,12 +395,12 @@ def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):
 
 def pending(policy, snapshot):
     """Whether an owner's release request should start a PC visit. This also drops requests that do not name
-    exactly one held Pokémon."""
+    exactly one held Pokémon, or that name one in the request queue."""
     from ..pcvalue import requested
     asked = policy.release_requests() if hasattr(policy, 'release_requests') else {}
     if not asked:
         return False
-    held = set(named_requests([*snapshot.party, *snapshot.stored], asked).values())
+    held = set(named_requests([*snapshot.party, *snapshot.stored], owner_requests(policy)).values())
     if hasattr(policy, 'prune_release_requests') and not set(asked) <= held:
         if not policy.prune_release_requests(held):
             return False

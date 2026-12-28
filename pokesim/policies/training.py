@@ -7,6 +7,10 @@ TRAINING_EXTENSION = 18000
 TRAINING_IDLE = 7200
 PREPARATION_BUDGET = 36000
 PREPARATION_IDLE = 18000
+PROJECT_OVER = 'Training project time limit reached'
+SESSION_OVER = 'Training session limit reached'
+# The endings of a session that used its time and is not stuck.
+RAN_OUT = PROJECT_OVER, SESSION_OVER
 
 
 def session(project):
@@ -40,7 +44,7 @@ def observe(project, delta, remaining, active, gained=False, arrived=False):
     remaining = min(remaining, max(0, TRAINING_LIMIT - clock['active_frames']))
     reason = None
     if clock['active_frames'] + clock['preparation_frames'] >= PROJECT_LIMIT:
-        reason = 'Training project time limit reached'
+        reason = PROJECT_OVER
     elif clock['preparation_since_gain'] >= PREPARATION_BUDGET:
         reason = 'Training preparation budget reached'
     elif not active and clock['preparation_idle'] >= PREPARATION_IDLE:
@@ -48,7 +52,7 @@ def observe(project, delta, remaining, active, gained=False, arrived=False):
     elif active and clock['active_idle'] >= TRAINING_IDLE:
         reason = 'No trainee experience gain in two game minutes'
     elif clock['active_frames'] >= TRAINING_LIMIT:
-        reason = 'Training session limit reached'
+        reason = SESSION_OVER
     return remaining, reason
 
 

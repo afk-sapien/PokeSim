@@ -652,7 +652,8 @@ def test_a_trip_under_way_goes_on_after_a_headless_resume(shop_data):
     from pokesim.runtime.headless import HeadlessRun
     policy = on_trip(shop_data)
     run = HeadlessRun.__new__(HeadlessRun)
-    run.pb, run.adapter, run.policy = Mock(), Mock(), StrategicPolicy(1)
+    run.pb, run.adapter, run.policy, run.frame = Mock(), Mock(), StrategicPolicy(1), 0
+    run.policy.requests = Mock()
     run.resume(json.loads(json.dumps({'policy_state': policy.state_dict()})))
     run.policy.on_restore()
     assert run.policy.tm_plan == policy.tm_plan and run.policy.tm_frame is None

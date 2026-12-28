@@ -163,7 +163,7 @@ def test_a_pinned_offer_ranks_over_every_other_source_but_not_upkeep():
     assert ballot.offer(hunt, 'rung', filler) is story
     ballot = gen2_pipeline.Ballot()
     gen2_story(ballot, story)
-    assert ballot.offer(hunt, 'rung', filler, pinned=True) is hunt
+    assert ballot.extend([gen2_pipeline.offer('rung', hunt, filler)], filler.key) is hunt
 
 
 def gen2_story(ballot, goal, site='story'):

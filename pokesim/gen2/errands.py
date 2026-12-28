@@ -143,8 +143,8 @@ class Heal(Errand):
         if not healthy or not spent and policy.boss_ready(snapshot, False) != boss.HEAL:
             if not surveying:
                 if self.pp and self.map == snapshot.map:
-                    from .collection import pin_events
-                    pin_events(policy).append(boss.pp_heal_event(data.maps[snapshot.map]['name']))
+                    from .collection import plan_events
+                    plan_events(policy).append(boss.pp_heal_event(data.maps[snapshot.map]['name']))
                 self.pp = False
             self.map = None
             return None, None

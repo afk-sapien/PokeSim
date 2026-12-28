@@ -20,7 +20,7 @@ def emu(monkeypatch):
     emu.guard_frame = GUARD_FRAMES
     emu.preparation, emu.paused, emu.manual_mode = None, False, False
     emu.fatal_error, emu.stopping = None, False
-    emu.pb, emu.steps, emu.policy = Mock(), Mock(), Mock(backing_out=False)
+    emu.pb, emu.steps, emu.policy = Mock(), Mock(), Mock(backing_out=False, requests=None)
     # The snapshot is out of battle, so a gap is waited out in full.
     emu._read = Mock(return_value=Mock(in_battle=False))
     emu._tick, emu._autosave, emu._report_missed_shiny = Mock(), Mock(), Mock()

@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 
 from ... import story as facts
+from .. import requests
 from ..navigation import DIRS
 from ..puzzles import push_plan
 from ..kanto import first, journey as kanto_journey
@@ -99,7 +100,10 @@ class StoryPart:
         if goal is not None:
             site = self.story_site(goal)
             if site == 'rung':
-                ballot.extend(self.collection_offers, self.collection_pinned)
+                ballot.extend(self.collection_offers, self.collection_asked)
+                if self.collection_asked is not None:
+                    # The team's training for the next story boss waits behind a person's request.
+                    return ballot.goal
             else:
                 ballot.offer(goal, site, self.story_candidate(goal, site))
         training = self.boss_training(snapshot, goal)
@@ -134,6 +138,7 @@ class StoryPart:
         activity = (self.collection.get('postgame') or {}).get('activity')
         if activity:
             activity['suspended'] = True
+        requests.suspend(self, snapshot)
         step = lambda key, title: self.story_step(snapshot, key, title)
         if snapshot.map == self.data.map_ids['POKECENTER_2F']:
             return self.story_place('return_from_cable', 'Return downstairs after the Cable Club')
@@ -148,11 +153,13 @@ class StoryPart:
             from ..tower import journey
             goal = journey(self, snapshot, Goal)
             if goal:
+                requests.hold(self, requests.TOWER)
                 return goal
         if self.collection.get('contest'):
             from ..contest import journey
             goal = journey(self, snapshot, Goal)
             if goal:
+                requests.hold(self, requests.CONTEST)
                 return goal
         if not snapshot.event('EVENT_GOT_A_POKEMON_FROM_ELM'):
             row = next(row for row in facts.rows(2, self.data.game, 'starter') if row['starter'] == self.starter)

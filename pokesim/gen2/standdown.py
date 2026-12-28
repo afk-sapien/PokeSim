@@ -206,6 +206,14 @@ def migrate(policy, decisions):
         del spent[key]
 
 
+def stalled_alone(policy, source, snapshot):
+    """The one key of a held goal or a person's request that stalled, or None for the bot's own work."""
+    if source == 'holds':
+        return hold_key(policy.goal.key)
+    from .requests import stall_key
+    return stall_key(policy, source, snapshot)
+
+
 def stalled_objectives(policy, source=None, snapshot=None):
     """{'keys': the objectives in progress, 'team': the activity team or None}, which a reload stands down.
 
@@ -214,8 +222,9 @@ def stalled_objectives(policy, source=None, snapshot=None):
     project. A search is not what stalled while an errand ran.
     """
     state, goal = policy.collection, policy.goal
-    if source == 'holds':
-        return {'keys': [hold_key(goal.key)], 'team': None}
+    alone = stalled_alone(policy, source, snapshot)
+    if alone:
+        return {'keys': [alone], 'team': None}
     keys = set()
     target = state.get('target')
     if target and source in (None, 'hunt'):

@@ -249,11 +249,11 @@ def test_gen1_unready_is_a_low_row_only_between_rooms_of_a_league_rematch(wins, 
     ('funds_lance', 3, 'LANCES_ROOM', (1, False)), ('league_lance', 0, 'LANCES_ROOM', (2, True)),
     ('funds_will', 3, 'INDIGO_PLATEAU_POKECENTER_1F', (2, True)), ('red', 3, 'SILVER_CAVE_ROOM_3', (2, True))))
 def test_gen2_unready_is_a_low_row_only_between_rooms_of_a_league_rematch(gen2, monkeypatch, key, wins, room, row):
-    from pokesim.gen2.collection import pin_events
+    from pokesim.gen2.collection import plan_events
     policy = gen2_policy(gen2, monkeypatch, None)
     policy.goal = SimpleNamespace(key=key, label='Challenge Lance')
     assert policy.boss_ready(league_snapshot(gen2, (gen2_mon(60, MAX_PP),), room=room, wins=wins), False) == boss.UNREADY
-    assert unready_row(pin_events(policy)) == row
+    assert unready_row(plan_events(policy)) == row
 
 
 def test_gen1_latches_the_heal_when_a_nurse_is_in_reach():
@@ -313,16 +313,16 @@ def healing(policy, snapshot):
 
 
 def test_gen2_writes_the_unready_journal_row_when_no_center_is_in_reach(gen2, monkeypatch):
-    from pokesim.gen2.collection import pin_events
+    from pokesim.gen2.collection import plan_events
     policy = gen2_policy(gen2, monkeypatch, None)
     assert healing(policy, gen2_snapshot(gen2, 60)) is None
     assert healing(policy, gen2_snapshot(gen2, 59)) is None
-    rows = [row for row in pin_events(policy) if row['title'].startswith('Went in unready')]
+    rows = [row for row in plan_events(policy) if row['title'].startswith('Went in unready')]
     assert len(rows) == 1 and rows[0]['title'] == 'Went in unready: Battle Red'
 
 
 def test_gen2_starts_a_leg_at_the_indigo_plateau_center(gen2, monkeypatch):
-    from pokesim.gen2.collection import pin_events
+    from pokesim.gen2.collection import plan_events
     mid = gen2.map_ids['INDIGO_PLATEAU_POKECENTER_1F']
     nurse = next(obj for obj in gen2.maps[mid]['objects'] if obj['sprite'] == 'SPRITE_NURSE')
     policy = gen2_policy(gen2, monkeypatch, (mid, nurse))
@@ -335,7 +335,7 @@ def test_gen2_starts_a_leg_at_the_indigo_plateau_center(gen2, monkeypatch):
     lobby = replace_map(gen2_snapshot(gen2, 60), mid)
     assert healing(policy, lobby).map_name == 'INDIGO_PLATEAU_POKECENTER_1F'
     assert healing(policy, replace_map(gen2_snapshot(gen2, 180), mid)) is None
-    rows = [row['title'] for row in pin_events(policy)]
+    rows = [row['title'] for row in plan_events(policy)]
     assert 'Healed before Will' in rows
 
 
@@ -346,7 +346,7 @@ def replace_map(snapshot, mid):
 
 def test_gen2_heals_in_full_at_the_indigo_center_before_a_league_rematch(gen2, monkeypatch):
     # Nothing restores PP inside the League, so half the PP is not enough at its door.
-    from pokesim.gen2.collection import pin_events
+    from pokesim.gen2.collection import plan_events
     from pokesim.gen2.readiness import BOSS_TABLE
     from pokesim.planning import league
     mid = gen2.map_ids['INDIGO_PLATEAU_POKECENTER_1F']
@@ -363,7 +363,7 @@ def test_gen2_heals_in_full_at_the_indigo_center_before_a_league_rematch(gen2, m
     assert healing(policy, worn('ROUTE_23')) is None
     assert healing(policy, worn('INDIGO_PLATEAU_POKECENTER_1F')).map_name == 'INDIGO_PLATEAU_POKECENTER_1F'
     assert healing(policy, replace_map(gen2_snapshot(gen2, 180), mid)) is None
-    rows = [row for row in pin_events(policy) if row['title'].startswith('Healed before')]
+    rows = [row for row in plan_events(policy) if row['title'].startswith('Healed before')]
     assert len(rows) == 1 and rows[0]['body'].startswith('Nothing restores PP inside the League')
 
 
@@ -378,7 +378,7 @@ def test_only_a_league_rematch_asks_for_a_heal_in_full():
 
 
 def test_gen2_logs_a_pp_heal_at_the_center(gen2, monkeypatch):
-    from pokesim.gen2.collection import pin_events
+    from pokesim.gen2.collection import plan_events
     from pokesim.gen2.policy import Policy
     mid = gen2.map_ids['SILVER_CAVE_POKECENTER_1F']
     nurse = next(obj for obj in gen2.maps[mid]['objects'] if obj['sprite'] == 'SPRITE_NURSE')
@@ -390,7 +390,7 @@ def test_gen2_logs_a_pp_heal_at_the_center(gen2, monkeypatch):
     assert healing(policy, spent).map_name == 'SILVER_CAVE_POKECENTER_1F'
     assert policy.heal.pp
     assert healing(policy, replace_map(gen2_snapshot(gen2, 180), mid)) is None
-    rows = [row for row in pin_events(policy) if row['title'].startswith('PP heal')]
+    rows = [row for row in plan_events(policy) if row['title'].startswith('PP heal')]
     assert len(rows) == 1 and rows[0]['title'] == f"PP heal at {gen2.maps[mid]['name']}"
     assert rows[0]['priority'] == 1 and rows[0]['notable'] is False
 

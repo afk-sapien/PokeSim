@@ -8,6 +8,7 @@ PP Up is priced but not planned: Core does not recognise the Gen II "raise PP of
 from ..planning.ledger import FIELD_MOVES
 from ..planning.values import pp_up_slot
 from .marathon import racing
+from .requests import queued
 from .standdown import stand_down, standing_down
 
 KEY = 'gen2-champion-shop-v1'
@@ -265,13 +266,24 @@ def owned_anywhere(data, snapshot, item):
             or any(getattr(mon, 'held_item', 0) == item for mon in (*snapshot.party, *snapshot.stored)))
 
 
-def recipient(data, snapshot, name):
-    """The party slot a supply is for, or None when no partner needs it."""
+def queued_slots(policy, snapshot):
+    """The party slots of the Pokémon in the request queue, which no Rare Candy goes to."""
+    return frozenset(slot for slot, mon in enumerate(snapshot.party) if queued(policy, mon))
+
+
+def candy_slots(snapshot, kept):
+    """The party slots a Rare Candy may go to, whatever their HP."""
+    return [slot for slot, mon in enumerate(snapshot.party) if 30 <= mon.level < 100 and slot not in kept]
+
+
+def recipient(data, snapshot, name, kept=()):
+    """The party slot a supply is for, or None when no partner needs it. ``kept`` slots get no Rare Candy."""
     party = [(index, mon) for index, mon in enumerate(snapshot.party) if not mon.egg]
     if name == 'PP_UP':
         candidates = [index for index, mon in party if pp_up_slot(mon, data.moves) is not None]
     elif name == 'RARE_CANDY':
-        candidates = [index for index, mon in party if 30 <= mon.level < 100 and mon.hp > 0]
+        open_slots = candy_slots(snapshot, kept)
+        candidates = [index for index, mon in party if index in open_slots and mon.hp > 0]
     elif name in HELD:
         if owned_anywhere(data, snapshot, data.items[name]):
             return None
@@ -301,22 +313,22 @@ def wants_item_entry(data, snapshot, plan):
             and not dict(snapshot.items).get(item))
 
 
-def best_supply(data, snapshot, offers, *, training=False):
+def best_supply(data, snapshot, offers, *, training=False, kept=()):
     if not champion(snapshot):
         return None
     for name in ORDER:
         item = data.items[name]
-        target = recipient(data, snapshot, name)
+        target = recipient(data, snapshot, name, kept)
         if target is None:
             continue
         plan = {'item': item, 'target': target, 'signature': signature(snapshot.party[target]),
                 'replace': None, 'quantity': OFFERS.get(name, 1), 'supply': True}
-        if valid_plan(data, snapshot, plan, offers, training=training):
+        if valid_plan(data, snapshot, plan, offers, training=training, kept=kept):
             return plan
     return None
 
 
-def valid_plan(data, snapshot, plan, offers, *, training=False):
+def valid_plan(data, snapshot, plan, offers, *, training=False, kept=()):
     """Whether a purchase plan still makes sense before the item is bought."""
     item, target = plan['item'], plan['target']
     price = offer_price(data, item)
@@ -332,20 +344,20 @@ def valid_plan(data, snapshot, plan, offers, *, training=False):
         return False
     elif name == 'PP_UP' and pp_up_slot(mon, data.moves) is None:
         return False
-    elif name == 'RARE_CANDY' and not 30 <= mon.level < 100:
+    elif name == 'RARE_CANDY' and target not in candy_slots(snapshot, kept):
         return False
     elif name in PP_MEDICINE and training:
         return False
-    elif recipient(data, snapshot, name) is None:
+    elif recipient(data, snapshot, name, kept) is None:
         return False
     paid = on_ground(snapshot, plan['ground']) if plan.get('ground') else snapshot.money >= price + RESERVE
     return (not dict(snapshot.items).get(item) and room(data, snapshot, item)
             and paid and plan.get('quantity') == quantity(data, item))
 
 
-def choose(data, snapshot, offers, *, training=False):
+def choose(data, snapshot, offers, *, training=False, kept=()):
     return (ground_tm(data, snapshot) or best_tm(data, snapshot, owned=False)
-            or best_supply(data, snapshot, offers, training=training))
+            or best_supply(data, snapshot, offers, training=training, kept=kept))
 
 
 def plan_key(item):
@@ -367,7 +379,7 @@ def journey(policy, snapshot, Goal):
         return None
     data = policy.data
     offers = getattr(policy, 'shop_offers', None) or set()
-    training = bool(state.get('training'))
+    training, kept = bool(state.get('training')), queued_slots(policy, snapshot)
     plan = state.get(PLAN)
     if plan and not plan.get('bought') and standing_down(policy, plan_key(plan['item'])):
         # A load can bring back a plan that stood down after its save. The retry tables outlive the load
@@ -378,7 +390,7 @@ def journey(policy, snapshot, Goal):
         if dict(snapshot.items).get(plan['item'], 0) > plan.get('initial', 0):
             plan = state[PLAN] = {**plan, 'bought': True}
         elif (policy.decisions - plan['started'] > PLAN_DECISIONS
-              or not valid_plan(data, snapshot, plan, offers, training=training)):
+              or not valid_plan(data, snapshot, plan, offers, training=training, kept=kept)):
             if policy.decisions - plan['started'] > PLAN_DECISIONS:
                 stand_down(policy, plan_key(plan['item']))
             state.pop(PLAN, None)
@@ -392,7 +404,7 @@ def journey(policy, snapshot, Goal):
         if policy.decisions < state.get('champion_check', 0) or handing_over(policy, snapshot):
             return None
         state['champion_check'] = policy.decisions + CHECK_DECISIONS
-        plan = choose(data, snapshot, offers, training=training)
+        plan = choose(data, snapshot, offers, training=training, kept=kept)
         if plan is None or standing_down(policy, plan_key(plan['item'])):
             return None
         if plan.get('ground') and racing(policy):
@@ -440,7 +452,7 @@ def use(policy, snapshot):
     # Battle Power is costly, so nothing is recomputed while the bag and team stay the same.
     key = (tuple(snapshot.items), state.get(PLAN, {}).get('bought'),
            tuple((mon.species, mon.level, tuple(mon.moves), mon.held_item, mon.hp > 0, mon.status, mon.egg)
-                 for mon in snapshot.party))
+                 for mon in snapshot.party), queued_slots(policy, snapshot))
     if getattr(policy, '_champion_idle', None) == key:
         return None
     task = _use(policy, snapshot, data, state, bag, Give, Teach, UseOn)
@@ -458,10 +470,11 @@ def _use(policy, snapshot, data, state, bag, Give, Teach, UseOn):
         plan = None
     candy = data.items['RARE_CANDY']
     if bag.get(candy) and plan and plan.get('bought') and plan['item'] == candy:
-        target = next((index for index, mon in enumerate(snapshot.party) if signature(mon) == plan['signature']
-                       and 30 <= mon.level < 100 and mon.hp > 0), None)
+        kept = queued_slots(policy, snapshot)
+        target = next((index for index in candy_slots(snapshot, kept)
+                       if signature(snapshot.party[index]) == plan['signature'] and snapshot.party[index].hp > 0), None)
         if target is None:
-            target = recipient(data, snapshot, 'RARE_CANDY')
+            target = recipient(data, snapshot, 'RARE_CANDY', kept)
         if target is not None:
             return UseOn(candy, target, bag[candy])
         state.pop(PLAN, None)

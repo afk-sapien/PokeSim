@@ -15,6 +15,7 @@ from ...runtime.policy import Action
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
 from pokecore.gen2.screens import ScreenText, mask_roster
 from ..menus import Attack, Flee, Lead, Learn, Send, Throw, block_key
+from ..requests import HELD, match
 from .reads import Battlers
 
 log = logging.getLogger(__name__)
@@ -82,7 +83,8 @@ class Turn:
     species: int
     # Whether the foe learns the field move the story needs.
     partner: bool
-    shiny: bool
+    # Whether the foe is held to the end: a shiny, or the rating a person's request hunts.
+    held: bool
     catch: bool
     # Whether a catch can end the battle on its own turn, so it gets a ball first.
     leaves: bool
@@ -141,29 +143,31 @@ class BattlePart:
         from ...pcvalue import LEGENDARY_DEX
         battle, enemy, species = self.reads.battle, self.reads.enemy, self.wild_species(snapshot)
         partner, shiny = self._brings_needed_move(snapshot, species), self.wild_shiny(snapshot)
-        catch = self._judge_catch(snapshot, species, partner, shiny, species in LEGENDARY_DEX)
+        asked = match(self, snapshot)
+        catch = self._judge_catch(snapshot, species, partner, shiny, species in LEGENDARY_DEX, asked)
         # A target that can end the battle on its own turn gets a ball first, since a hit or a switch gives it
         # that turn. The roaming beasts have their own rule in capture_move.
         leaves = (catch and species not in LEGENDARY_DEX
                   and (self.foe_can_leave(battle, enemy) or self._knocks_itself_out(enemy)))
         return Turn(opponent=self.battle_target(snapshot, measured=bool(self.collection.get('tower'))),
-                    species=species, partner=partner, shiny=shiny, catch=catch, leaves=leaves,
+                    species=species, partner=partner, held=shiny or asked == HELD, catch=catch, leaves=leaves,
                     weaken=self.capture_move(snapshot) if catch and not leaves else None,
                     roaming=self.roamer(snapshot), trapped=battle.trapped,
                     can_escape=not battle.trapped and battle.battle_type not in NO_ESCAPE)
 
-    def _judge_catch(self, snapshot, species, partner, shiny, legendary):
-        """Whether the foe is caught. Also notes the catch lines and why a shiny is missed."""
+    def _judge_catch(self, snapshot, species, partner, shiny, legendary, request=None):
+        """Whether the foe is caught. Also notes the catch lines and why a shiny is missed. ``request`` is what the
+        foe is to a person's hunt (requests.match)."""
         wild = snapshot.in_battle == 1
-        own_rule = partner or shiny or self._missing_carrier(snapshot, species)
+        own_rule = partner or shiny or request or self._missing_carrier(snapshot, species)
         # Any other owned species is caught only when the PC would keep the copy (release.keeps_another).
         asked = wild and species in snapshot.owned and not own_rule and self._asked_for(snapshot, species)
         kept, upgrade = self._judge_copy(snapshot, species, legendary) if asked else (False, False)
         catch = (wild and (species not in snapshot.owned or own_rule or upgrade) and snapshot.can_catch
                  and self._holds_ball(snapshot))
         from ..ledger import spare_throw
-        floor = catch and not partner and not shiny and not spare_throw(self, snapshot, species)
-        allowed = catch and not floor and self._room_for(snapshot, species, upgrade, legendary)
+        floor = catch and not (partner or shiny or request == HELD or spare_throw(self, snapshot, species))
+        allowed = catch and not floor and (bool(request) or self._room_for(snapshot, species, upgrade, legendary))
         if wild:
             self.watch_catch(snapshot, species, allowed and not snapshot.bug_contest, asked and not kept, floor)
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
@@ -271,7 +275,8 @@ class BattlePart:
 
     def _fight_menu(self, snapshot, mem, turn):
         active = self.reads.battle.player_slot
-        action = (self.stance_flee(snapshot, mem, catch=turn.catch, shiny=turn.shiny, escape=turn.can_escape)
+        action = (self.stance_flee(snapshot, mem, catch=turn.catch, shiny=self.wild_shiny(snapshot),
+                                   escape=turn.can_escape)
                   or self._switch(snapshot, mem, turn, active))
         if action:
             return action
@@ -306,9 +311,11 @@ class BattlePart:
         if not turn.catch or turn.leaves or turn.trapped or turn.weaken is not None:
             return None
         switch = self._weakener(snapshot, turn, active)
-        if switch is not None or turn.partner:
+        if switch is not None or turn.partner or turn.held:
             return switch
-        return self.long_odds(snapshot, turn.species, active, escape=turn.can_escape)
+        choice = self.long_odds(snapshot, turn.species, active, escape=turn.can_escape)
+        # A person asked for this foe, so it gets the balls whatever the odds.
+        return None if choice is LEAVE and match(self, snapshot) else choice
 
     def _weakener(self, snapshot, turn, active):
         """The first healthy member with a move that weakens a catch worth a switch, or None."""
@@ -316,7 +323,7 @@ class BattlePart:
         static = self.static_legend(snapshot)
         due = (not self.reads.enemy.status and 'safeguard' not in self.reads.battle.enemy_screens if static
                else snapshot.enemy_hp > snapshot.enemy_max_hp // 2)
-        if not due or turn.roaming or not (turn.partner or turn.shiny or turn.species in {245, 249, 250, 251}):
+        if not due or turn.roaming or not (turn.partner or turn.held or turn.species in {245, 249, 250, 251}):
             return None
         for i, mon in enumerate(snapshot.party):
             if (i != active and not mon.egg and mon.hp > mon.max_hp // 2
@@ -360,7 +367,7 @@ class BattlePart:
         if answer is not None and answer.ball is not None:
             # A refused Throw must never fall through to an attack on the wanted foe.
             return (self.battle_task(Throw(answer.ball), snapshot, mem)
-                    or self.throw_refused(snapshot, mem, answer.ball, turn.species, turn.shiny, turn.can_escape))
+                    or self.throw_refused(snapshot, mem, answer.ball, turn.species, turn.held, turn.can_escape))
         move = None if answer is None else answer.move
         if answer is None and snapshot.party:
             mon = transformed(self.reads.player, snapshot.party[min(active, len(snapshot.party) - 1)])
@@ -581,11 +588,11 @@ class BattlePart:
         ball = next((balls[label] for label in labels if label in balls), None)
         return None if ball is None else Wanted(None, ball)
 
-    def throw_refused(self, snapshot, mem, ball, species, shiny, escape):
+    def throw_refused(self, snapshot, mem, ball, species, held, escape):
         """What a wanted wild foe gets while the Throw shortcut is blocked. Never an attack.
 
         The foe does nothing while the menu is open, so the block is waited out there. A second refusal runs from an
-        ordinary foe, but never from a shiny or a one-time foe. The battle timeout bounds that wait.
+        ordinary foe, but never from one ``held`` to the end or a one-time foe. The battle timeout bounds that wait.
         """
         from ...runtime.supervision import REFUSED_SHORTCUT
         from ..ledger import ONE_CHANCE
@@ -593,13 +600,13 @@ class BattlePart:
         if until <= self.clock:
             # Not blocked: the catching tutorial takes no input, or the shortcut gave no button this step.
             return Action(None, 0, 24)
-        once = shiny or species in ONE_CHANCE or self.reads.battle.from_script
+        once = held or species in ONE_CHANCE or self.reads.battle.from_script
         # A block set before this battle began is no refusal of this foe.
         if until not in self.throw_blocks and until - REFUSED_SHORTCUT.frames >= (self.battle_began or 0):
             self.throw_blocks.add(until)
             if once:
                 log.info('A refused Throw at a %s foe, species %d: waiting out the block, refusal %d in this battle',
-                         'shiny' if shiny else 'one-time', species, len(self.throw_blocks))
+                         'wanted' if held else 'one-time', species, len(self.throw_blocks))
         if len(self.throw_blocks) >= 2 and not once and escape and self.flee_tries < FLEE_TRIES:
             action = self.run_away(snapshot, mem)
             if action:

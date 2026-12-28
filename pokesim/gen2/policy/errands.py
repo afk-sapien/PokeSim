@@ -106,8 +106,8 @@ class ErrandPart:
             treatment=lambda: league_treatment(self.data, snapshot) is not None, title=lambda: goal.label,
             names=lambda: [mon.name for mon in snapshot.party if not mon.egg], quiet=getattr(self, 'ladder_survey', False))
         if rows:
-            from ..collection import pin_events
-            pin_events(self).extend(rows)
+            from ..collection import plan_events
+            plan_events(self).extend(rows)
         return verdict
 
     def center(self, snapshot):

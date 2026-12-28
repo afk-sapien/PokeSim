@@ -254,8 +254,22 @@ def gen2_train(emu):
                                'level_goal': 40})
 
 
+def gen2_request(emu):
+    """A person's hunt, whose species the Pokédex already has."""
+    from pokesim.gen2 import collection
+    from pokesim.gen2.policy import Goal
+    record = gen2_kinds.request({'kind': 'request.hunt', 'request': 'a', 'species': 19, 'row': row_of(emu, 19)})
+    emu.policy.collection['request'] = record
+    with patch.object(collection, 'encounter_points', lambda *args, **kwargs: [(5, 5, None)]):
+        return decide_gold(emu, lambda policy, snapshot: collection.hunt(
+            policy, snapshot, Goal, target=record['row'], label='Hunt a Rattata'))
+
+
 # kind: (decision, goal key, what the page shows)
 GEN2 = {
+    'request.hunt': (gen2_request, 'collection_hunt', hunts(19, 'catch', 'grass')),
+    'training.request': (lambda emu: training_goal(emu, True, target=1, level_goal=50, request='a'), 'collection_train',
+                         trains(0, 50)),
     'hunt': (gen2_hunt, 'collection_hunt', hunts(19, 'catch', 'grass')),
     'training': (lambda emu: training_goal(emu, False, target=2), 'collection_train', trains(0, 16)),
     'training.terminal': (lambda emu: training_goal(emu, True, target=1, level_goal=30), 'collection_train',

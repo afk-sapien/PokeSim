@@ -1,4 +1,5 @@
 """Raise collected partners through normal battles, held items and evolution."""
+from collections import Counter
 from dataclasses import replace
 import json
 
@@ -12,6 +13,7 @@ from ..stalls import ended
 from .facts import facts
 from .ledger import (LEAD_LAG, fight_room, fighter, fits, free_slot_task, kept_item, make_room, members_room, quantity,
                      room, tidy_goal)
+from .requests import reads, stones, unasked
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, kind_key, lead_key, monitor, project_scope,
                         rung_key, site_key, spend, stand_down, standing_down, train_key)
 from . import kinds
@@ -427,7 +429,7 @@ def requested(policy, snapshot, demand, species, *, source=None):
     if species in single_source(data) and len(copies) <= demand[species]:
         return True
     return (source is not None and could_travel(source)
-            and not any(spare_copy(data, snapshot, mon) for mon in copies)
+            and not any(spare_copy(data, snapshot, mon) for mon in unasked(policy, copies))
             and not any(snapshot.party[slot].species == species
                         for slot in peer_store_slots(policy, snapshot, trainee=False)))
 
@@ -461,9 +463,10 @@ def projects(policy, snapshot, current_time, demand=None):
     from .collection import prerequisites
     data, needed = policy.data, prerequisites(policy, snapshot)
     demand = demand or {}
-    inventory = dict(snapshot.items)
+    # A stone a person's request needs stays for it.
+    inventory = Counter(dict(snapshot.items)) - stones(policy)
     rows = []
-    for mon in snapshot.party + snapshot.stored:
+    for mon in unasked(policy, snapshot.party + snapshot.stored):
         if mon.egg:
             continue
         for evo in data.species[mon.species]['evolutions']:
@@ -510,7 +513,7 @@ def kept_projects(policy, snapshot, current_time):
     demand = getattr(policy, 'demand', None) or {}
     inputs = (snapshot.party, snapshot.stored, snapshot.items, snapshot.owned, current_time,
               tuple(sorted(demand.items())), prerequisites(policy, snapshot),
-              tuple(peer_store_slots(policy, snapshot, trainee=False)))
+              tuple(peer_store_slots(policy, snapshot, trainee=False)), reads(policy))
     return list(facts(policy).answer('training projects', inputs,
                                      lambda: projects(policy, snapshot, current_time, demand)))
 
@@ -549,7 +552,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
     project = state.get('training')
     from .collection import prerequisites
     demand = getattr(policy, 'demand', {})
-    if (project and not project.get('terminal') and project['target'] in snapshot.owned
+    if (project and project.get('request') is None and not project.get('terminal') and project['target'] in snapshot.owned
             and project['target'] not in prerequisites(policy, snapshot)):
         source = find(snapshot.party + snapshot.stored, project['identity'],
                       project.get('species')) if project.get('item') else None
@@ -906,7 +909,10 @@ def idle_win(policy, snapshot, project, mon, events):
         return False
     if project.pop('walk_battle', None) != 'idle' or not exhausted(policy, IDLE_KEY, IDLE_WINS):
         return False
-    stand_down(policy, kind_key('train') if project.get('postgame') else rung_key('training'))
+    if project.get('request') is not None:
+        stand_down(policy, train_key(project['identity']))
+    else:
+        stand_down(policy, kind_key('train') if project.get('postgame') else rung_key('training'))
     policy.collection['training'] = None
     return True
 

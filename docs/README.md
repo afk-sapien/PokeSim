@@ -49,7 +49,7 @@ Each design's status line says what is built. Its "Today" describes main when it
 - [Decide pipeline](design/decide-pipeline.md): built. One decision pipeline in both generations, where every source offers to the arbiter and an outside director is one more source.
 - [Typed goals](design/typed-goals.md): built. One record per goal in both generations, the goal catalogue and the manager's pin.
 - [One bot, two adapters](design/one-bot.md): built. One policy protocol and one runtime loop for both generations, with a game adapter that only headless runs use today.
-- [Goal queue](design/goal-queue.md): proposed, not built. An ordered, saved list of goals that a manager can add to and reorder.
+- [Request queue](design/goal-queue.md): built. A saved, ordered list of what people asked the bot to hunt, train or evolve.
 - [Nuzlocke mode](design/nuzlocke.md): proposed, not built. A per-adventure challenge mode where a Pokémon that faints is dead for good.
 - [When to rethink the goal](design/when-to-rethink.md): proposed, not built. Whether to pick the goal again only on named events instead of at every decision, measured on saves thousands of game hours past the Champion. It recommends keeping today's model and asking each whole-PC question once per PC change, starting with the Gen II egg scan.
 - [Gen II rung builds](design/gen2-rung-builds.md): proposed, not built. How the Gen II activities stop paying for a deep copy and roll back at every ask, measured on deep Gold and Crystal saves. It recommends a shallow draft with builds that replace values instead of editing them, then Facts on the costly helpers, and keeps asking every rung for now.

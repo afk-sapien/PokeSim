@@ -465,36 +465,30 @@ def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
     reasons = []
     monkeypatch.setattr(progress_events, 'reload', lambda store, why: reasons.append(why))
     # The stall truth's reload row goes first, before the load, while the worker still holds the stall.
-    monkeypatch.setattr(capture, 'reload_row', lambda host, why, target, pin: reasons.append(f'row {why}'))
+    monkeypatch.setattr(capture, 'reload_row', lambda host, why, target: reasons.append(f'row {why}'))
     game, gen2 = reloading(tmp_path)
     emulator.Emulator._unstick(game, game.frame, 'battle cannot end')
     Gen2._unstick(gen2, 0.0, 'stuck')
     assert reasons == ['row battle cannot end', 'battle cannot end', 'row stuck', 'stuck']
 
 
-class Pinned(SimpleNamespace):
-    def drop_pin(self):
-        label, self.pin = self.pin.label, None
-        return label
-
-
-def test_the_reload_row_records_the_pin_that_was_in_force(tmp_path, monkeypatch):
-    """``_unstick`` drops the manager's pin before it goes back to a save."""
+def test_a_reload_keeps_the_request_queue_and_its_row_records_it(tmp_path, monkeypatch):
     from pokesim import emulator, stall_truth
     from pokesim.gen2.emulator import Emulator as Gen2
     from pokesim.runtime import capture
-    pins = []
+    from pokesim.runtime.requests import Requests
+    queues = []
     monkeypatch.setattr(progress_events, 'reload', lambda store, why: None)
     monkeypatch.setattr(capture, 'report', lambda host, snapshot, kind, why='': {'kind': kind})
-    monkeypatch.setattr(stall_truth, 'write', lambda store, kind, **detail: pins.append(detail['pin']))
+    monkeypatch.setattr(stall_truth, 'write', lambda store, kind, **detail: queues.append(detail['queue']))
     game, gen2 = reloading(tmp_path)
-    held = SimpleNamespace(label='Hunt', to_dict=lambda: {'key': 'hunt:16', 'started': True})
-    game.policy, game._event = Pinned(pin=held), lambda event, snapshot: None
-    gen2.policy = Pinned(pin=held, **vars(gen2.policy))
+    asked = Requests()
+    asked.edit({'op': 'add', 'request': {'id': 'a', 'kind': 'hunt', 'target': {'species': 16}, 'hours': 2}})
+    game.policy, game._event = SimpleNamespace(requests=asked), lambda event, snapshot: None
+    gen2.policy.requests = asked
     emulator.Emulator._unstick(game, game.frame, 'battle cannot end')
     Gen2._unstick(gen2, 0.0, 'stuck')
-    assert pins == [{'key': 'hunt:16', 'started': True}] * 2
-    assert game.policy.pin is None and gen2.policy.pin is None
+    assert queues == [asked.queue.to_dict()] * 2 and len(asked) == 1
 
 
 def test_the_hunt_helpers_name_the_target_map_and_kind():

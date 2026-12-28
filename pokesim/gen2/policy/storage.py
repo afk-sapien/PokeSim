@@ -35,10 +35,11 @@ class StoragePart:
     def rating_key(self, snapshot):
         """Everything the PC values read. A new input to the rating must be added here."""
         from ..release import hunt_focus, plan_partners
+        from ..requests import families
         preferences = self.trade_preferences()
         return (snapshot.party, snapshot.stored, getattr(snapshot, 'active_box', None), tuple(sorted(self.demand.items())), self.visit_team.keys,
                 frozenset(getattr(snapshot, 'owned', ()) or ()), hunt_focus(self.collection),
-                tuple(sorted(map(str, plan_partners(self.collection)))), self.release_owners(),
+                tuple(sorted(map(str, plan_partners(self.collection, families(self))))), self.release_owners(),
                 tuple(sorted((key, (value or {}).get('state')) for key, value in preferences.items())),
                 frozenset(self.league_marks()) if hasattr(self, 'league_marks') else frozenset(),
                 tuple(sorted(self.release_requests().items())) if hasattr(self, 'release_requests') else (),

@@ -6,13 +6,14 @@ from __future__ import annotations
 
 from ...planning.monitor import SPENT
 from ..collection import time_of_day, weekday
+from ..requests import queue
 
 # PlayClock frames (10 seconds). Bounds how late a walk sees a change ``read`` does not name, such as an expired wait.
 LONGEST = 600
 SNAPSHOT = ('map', 'party', 'stored', 'items', 'pockets', 'money', 'coins', 'event_flags', 'owned', 'seen', 'egg_ready',
             'roamers')
 # What the app and trading partners ask of the policy.
-REQUESTS = ('demand', 'pin', 'returned', 'peer_supply', 'peers')
+REQUESTS = ('demand', 'returned', 'peer_supply', 'peers')
 
 
 def beside(policy, snapshot, goal):
@@ -33,7 +34,7 @@ def read(policy, snapshot, mem, goal):
     out. One that runs out shows as a stand-down in the other tables."""
     errand = policy.trip.goal
     return ([getattr(snapshot, name, None) for name in SNAPSHOT], [getattr(policy, name, None) for name in REQUESTS],
-            beside(policy, snapshot, goal), time_of_day(mem), weekday(mem),
+            [row.id for row in queue(policy)], beside(policy, snapshot, goal), time_of_day(mem), weekday(mem),
             None if errand is None else errand.key, dict(policy.completed),
             {name: dict(table) for name, table in policy.monitor_tables.items() if name != SPENT})
 
