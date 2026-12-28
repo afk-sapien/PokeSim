@@ -1,5 +1,8 @@
 """Training and stone evolutions of the request queue in Red, Blue and Yellow, and Don't evolve."""
+import json
+import random
 from dataclasses import asdict, replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,11 +18,12 @@ from pokesim.runtime.policy import PolicyContext
 from pokesim.runtime.requests import Requests
 from pokesim.strategy_data import ITEMS, MAPS, SPECIES
 from pokesim.trade.preferences import assign, identity, tagged
-from test_gen1_day_care import COPY, STRONG, boxed, errands
+from test_gen1_day_care import (COPY, FULL, OTHERS, SEAT, STRONG, boxed, drawn_projects, errands, left, navigator,
+                                planner)
 from test_gen1_day_care import key as copy_key
 from test_gen1_requests import ask, draw, hunt, step
-from test_level100_priority import postgame as champion
-from red_postgame import SPECIES_ID, postgame
+from test_level100_priority import individual, postgame as champion
+from red_postgame import PLAN, SPECIES_ID, postgame
 from test_screen import fake_mem
 from test_strategy import mon
 
@@ -256,6 +260,192 @@ def test_a_copy_in_the_queue_never_goes_to_the_day_care():
     asked.edit({'op': 'add', 'request': {**train(COPY, 100).to_dict(), 'target': {
         'key': copy_key(COPY), 'level': 100, 'evolve': True}}})
     assert errands(s, requests=lambda: asked) == []
+
+
+def own_project(c, s, nav, member, method):
+    """Start the bot's own project ``method`` for ``member``, as its draw offers it."""
+    wanted = identity(asdict(member))
+    found = next(p for p in c.offers(s, nav, random.Random(3))[1].values()
+                 if p['method'] == method and p.get('trainee_key') == wanted)
+    c._start(s, nav, found, None, None)
+    return c.project
+
+
+def eevee_world():
+    eevee = one(EEVEE, 60)
+    c, s, nav = world(eevee, items=((ITEMS['WATER_STONE'], 1), (ITEMS['POKE_BALL'], 10)))
+    c.eevee_choice = 134
+    # No money for the Thunder Stone, so the request waits.
+    return eevee, c, replace(s, money=100), nav
+
+
+def held_back(c, s, nav):
+    """Whether no project of the bot works with a queued Pokémon after a few plans."""
+    for seed in range(3):
+        step(c, s)
+        c.choose(s, nav, random.Random(seed), PLAN)
+        for own in (c.project, (c.paused or {}).get('project')):
+            if own and own['method'] in ('train', 'evolve') and any(map(c.asked_for, c.partner_matches(s, own))):
+                return False
+    return True
+
+
+def test_the_bots_own_stone_never_works_on_a_pokemon_whose_request_waits():
+    eevee, c, s, nav = eevee_world()
+    own_project(c, s, nav, eevee, 'evolve')
+    asked = ask(c, evolve(eevee, 135))
+    assert held_back(c, s, nav)
+    assert asked.waits == {'e': 'Needs ₽2,500 for a Thunder Stone'}
+
+
+def test_a_project_set_aside_is_not_given_back_once_its_pokemon_is_queued():
+    eevee, c, s, nav = eevee_world()
+    own_project(c, s, nav, eevee, 'evolve')
+    asked = ask(c, hunt())
+    step(c, s)
+    draw(c, s, nav)
+    assert asked.running == 'h' and c.paused['project']['method'] == 'evolve'
+    asked.edit({'op': 'add', 'request': train(eevee, 100, evolve=False).to_dict()})
+    asked.edit({'op': 'add', 'request': evolve(eevee, 135).to_dict()})
+    # The training cannot run here, so nothing of the queue does once the hunt is gone.
+    nav.distance_lookup = lambda *args: lambda targets: None
+    asked.edit({'op': 'cancel', 'id': 'h'})
+    assert held_back(c, s, nav) and c.paused is None
+    assert asked.running is None and set(asked.waits) == {'t', 'e'}
+
+
+def test_a_save_made_before_the_request_does_not_bring_the_project_back():
+    eevee, c, s, nav = eevee_world()
+    own_project(c, s, nav, eevee, 'evolve')
+    running = json.loads(json.dumps(c.state_dict()))
+    c.pause()
+    aside = json.loads(json.dumps(c.state_dict()))
+    for saved in (running, aside):
+        ask(c, evolve(eevee, 135))
+        c.load(saved)
+        assert c.project or c.paused
+        assert held_back(c, s, nav)
+
+
+def test_the_bots_own_training_of_a_queued_pokemon_neither_goes_on_nor_starts():
+    trainee = individual(60, 3)
+    s = champion(party=(trainee,))
+    c, nav = planner(s), navigator()
+    own_project(c, s, nav, trainee, 'train')
+    # It has no such evolution, so the request waits.
+    asked = ask(c, evolve(trainee, 134))
+    assert held_back(c, s, nav) and set(asked.waits) == {'e'}
+    asked.edit({'op': 'cancel', 'id': 'e'})
+    own_project(c, s, nav, trainee, 'train')
+
+
+def test_a_project_for_another_copy_of_the_species_goes_on():
+    first, second = one(EEVEE, 60), one(EEVEE, 40, dvs=(1, 2, 3, 4, 5))
+    c, s, nav = world(first, second, items=((ITEMS['WATER_STONE'], 1), (ITEMS['POKE_BALL'], 10)))
+    c.eevee_choice, s = 134, replace(s, money=100)
+    own = own_project(c, s, nav, first, 'evolve')
+    ask(c, evolve(second, 135))
+    step(c, s)
+    draw(c, s, nav)
+    assert c.project is own and c.trainee(s, own) == 1
+
+
+def test_a_stone_on_its_way_is_put_back_when_its_pokemon_is_queued():
+    eevee, c, s, nav = eevee_world()
+    policy = StrategicPolicy(3)
+    policy.collection, policy.nav = c, nav
+    c.requests = lambda: policy.requests
+    own_project(c, s, nav, eevee, 'evolve')
+    policy.shortcut.machine = SimpleNamespace(kind='use_item')
+    policy.requests = Requests()
+    policy._observe(s, 'overworld', None)
+    assert policy.shortcut.active
+    policy.requests.edit({'op': 'add', 'request': evolve(eevee, 135).to_dict()})
+    policy._observe(s, 'overworld', None)
+    assert c.project is None and not policy.shortcut.active
+
+
+def day_care_errand(c, s):
+    nav = navigator()
+    [errand] = [p for p in drawn_projects(c, s) if p['method'] == 'day_care']
+    c._start(s, nav, errand, None, None)
+    return nav
+
+
+def queued_copy(level=100):
+    asked = Requests()
+    asked.edit({'op': 'add', 'request': {**train(COPY, level).to_dict(), 'target': {
+        'key': copy_key(COPY), 'level': level, 'evolve': True}}})
+    # It is stuck, so the request waits.
+    return asked
+
+
+def test_a_day_care_errand_under_way_only_brings_the_lent_seat_home(monkeypatch):
+    monkeypatch.setitem(asking.OFFERS, q.TRAIN, lambda *args: asking.NOT_NOW)
+    start = boxed(champion(party=FULL), COPY)
+    c = planner(start)
+    nav = day_care_errand(c, start)
+    carried = boxed(replace(start, party=(STRONG, *OTHERS, COPY)), SEAT)
+    asked = queued_copy()
+    c.requests = lambda: asked
+    step(c, carried)
+    goal = draw(c, carried, nav)
+    assert c.project.get('return_leg') and goal.key == 'party_collection'
+    assert c.day_care_move(carried, c.project)[0] == 'deposit'
+    leg = c.project
+    step(c, carried)
+    assert c.project is leg
+    # With the seat home nothing is left of the errand.
+    home = boxed(replace(start, party=FULL), COPY)
+    step(c, home)
+    draw(c, home, nav)
+    assert c.day_care_errand is None and (c.project or {}).get('method') != 'day_care'
+
+
+def test_a_queued_pokemon_the_day_care_raised_still_comes_out(monkeypatch):
+    monkeypatch.setitem(asking.OFFERS, q.TRAIN, lambda *args: asking.IN_DAY_CARE)
+    inside = champion(party=(STRONG,), daycare=left(COPY, 100), daycare_fee=100)
+    c = planner(inside)
+    day_care_errand(c, inside)
+    own, asked = c.project, queued_copy()
+    c.requests = lambda: asked
+    step(c, inside)
+    assert c.project is own and c.day_care_move(inside, own) == ('take', None)
+
+
+def test_the_queue_shows_the_level_the_bot_last_saw_while_the_request_runs_or_waits():
+    pidgey, eevee = one(PIDGEY, 24), one(EEVEE, 31)
+    c, s, nav = world(pidgey, eevee)
+    asked = ask(c, train(pidgey, 40), evolve(eevee, 135))
+
+    def levels():
+        return [request.level for request in asked]
+    c.completed_champion = False
+    c.follow_requests(s, True)
+    assert levels() == [24, 31]
+    c.completed_champion = True
+    step(c, s)
+    draw(c, s, nav)
+    assert asked.running == 't'
+    s = grown(s, 1, level=25)
+    step(c, s)
+    assert levels() == [25, 31]
+    # The one that waits is looked at again now and then.
+    s = grown(s, 2, level=32)
+    c.clock += asking.LOOK_AGAIN
+    step(c, s)
+    assert levels() == [25, 32]
+
+
+def test_each_reason_reads_well_after_waiting():
+    c, s, nav = world()
+    asked = ask(c, train(one(PIDGEY), 30), hunt('any', 150), hunt('here', 19, place='grass:9999'),
+                hunt('shiny', 16, success=q.SHINY))
+    draw(c, replace(s, map=MAPS['ROUTE_1'], x=5, y=5), nav)
+    assert asked.waits == {'t': 'It is not in the party or the PC', 'any': 'No longer found in the wild',
+                           'here': 'No longer found there',
+                           'shiny': 'Fair wild DVs is off, so no wild Pokémon here is shiny or perfect'}
+    assert asking.IN_DAY_CARE == 'It is at the Day Care'
 
 
 def test_the_train_options_list_the_levels_above_it():
