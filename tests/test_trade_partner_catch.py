@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from pokesim.investment import SEARCH_BUDGET
 from pokesim.planning.arbiter import Tier
-from pokesim.policies.collection import BELOW_LAP, LAP_ONLY, PARTNER_WAITS, Collection, picker_group
+from pokesim.policies.collection import BELOW_LAP, LAP_ONLY, PARTNER_WAITS, Collection, catalogue_title
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.storage import StorageController
 from pokesim.ram import StoredMon
@@ -71,7 +71,7 @@ def test_a_ready_trade_with_no_copy_to_give_draws_a_needed_catch_of_the_asked_sp
     assert catches, 'the draw left the ready trade with no way to a partner'
     assert all(project['partner'] and not project.get('comeback') and project['hunt_chance'] == 1
                for project in catches)
-    assert all(picker_group(project, '', SPENT.owned)[1].endswith('(partner needed)') for project in catches)
+    assert all(catalogue_title(project, '', SPENT.owned).endswith('(partner needed)') for project in catches)
     assert not [key for key, (project, why, _) in skipped.items()
                 if project.get('species') == sid(ASKED) and why == BELOW_LAP]
 

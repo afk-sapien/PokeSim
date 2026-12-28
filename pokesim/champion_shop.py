@@ -60,11 +60,14 @@ def pp_slot(mon):
     return pp_up_slot(mon, MOVES)
 
 
-def recipient(snapshot, item):
+def recipient(snapshot, item, kept=()):
+    """The party index ``item`` is for, or None. ``kept`` are the members that must not evolve, which a Rare
+    Candy would force."""
     if item == ITEMS['PP_UP']:
         candidates = [i for i, mon in enumerate(snapshot.party) if pp_slot(mon) is not None]
     elif item == ITEMS['RARE_CANDY']:
-        candidates = [i for i, mon in enumerate(snapshot.party) if 30 <= mon.level < 100 and mon.hp > 0]
+        candidates = [i for i, mon in enumerate(snapshot.party) if 30 <= mon.level < 100 and mon.hp > 0
+                      and i not in kept]
     elif item == ITEMS['MOON_STONE']:
         individuals = list(snapshot.party) + snapshot.storage_entries()
         needed = any(True for mon in individuals
@@ -92,13 +95,14 @@ def valid_plan(snapshot, plan, offers):
             and plan.get('quantity') == quantity and (item not in OFFERS or item in offers))
 
 
-def choose(snapshot, offers, skip=()):
+def choose(snapshot, offers, skip=(), kept=()):
+    """``skip`` are items to leave out, and ``kept`` as in recipient."""
     if not champion(snapshot):
         return None
     for item in (*OFFERS, ITEMS['MOON_STONE'], ITEMS['PP_UP'], ITEMS['MAX_ELIXER'], ITEMS['ELIXER']):
         if item in skip:
             continue
-        target = recipient(snapshot, item)
+        target = recipient(snapshot, item, kept)
         if target is None:
             continue
         plan = {'item': item, 'target': target, 'signature': signature(snapshot.party[target]),

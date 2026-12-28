@@ -58,14 +58,14 @@ def test_the_body_finds_goals_by_name_keeps_the_first_and_says_why_it_is_empty()
 @pytest.mark.parametrize('make', [postgame, full_postgame], ids=['postgame', 'full'])
 def test_gen1_serving_the_catalogue_draws_no_numbers_and_writes_nothing(make):
     c, s, nav = make()
-    goals, _ = c.goal_list(s, nav, random.Random(3))
-    c.set_pin(s, nav, random.Random(3), goals[-1]['key'])
     rng = random.Random(3)
-    before, saved, tables, pinned = rng.getstate(), deepcopy(c.state_dict()), deepcopy(dict(c.director.progress)), c.pin.to_dict()
+    # The first read makes the empty table of stand-downs.
+    c.director.monitor.stood_down()
+    before, saved, tables = rng.getstate(), deepcopy(c.state_dict()), deepcopy(dict(c.director.progress))
     rows, reason = c.catalogue(s, nav, rng)
     assert reason is None and rows
     assert rng.getstate() == before and c.state_dict() == saved and dict(c.director.progress) == tables
-    assert c.pin.to_dict() == pinned and c.project is None
+    assert c.project is None
 
 
 def test_gen1_the_catalogue_prices_the_draws_goals_and_says_why_the_rest_wait():

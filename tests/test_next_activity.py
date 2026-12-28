@@ -6,22 +6,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pokesim import config
-from pokesim.emulator import Emulator
 from pokesim.gen2 import collection as ladder_module
 from pokesim.gen2.collection import ERRAND_FRAMES, Rungs
 from pokesim.planning import arbiter, decide, pin, values
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.pin import Pin
-from pokesim.play_clock import PlayClock
 from pokesim.policies.collection import Collection
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
-from pokesim.policies.strategic import StrategicPolicy
-from pokesim.runtime.supervision import Supervisor
 from pokesim.strategy_data import EVENTS, ITEMS, MAPS, SPECIES
 from pokesim.web.app import create_app
 from test_collection import state
-from test_events import snap
 from test_strategy import flags, mon
 
 SPECIES_ID = {row['dex']: sid for sid, row in SPECIES.items()}
@@ -44,144 +39,6 @@ def postgame():
 PLAN = Goal('collect_plan', 'Plan', 'Plan')
 
 
-def last_ready(c, s, nav):
-    return [goal for goal in c.goal_list(s, nav, random.Random(3))[0] if goal['feasible']][-1]
-
-
-def test_gen1_a_pinned_goal_runs_next_and_clears_when_it_ends():
-    c, s, nav = postgame()
-    goals, reason = c.goal_list(s, nav, random.Random(3))
-    assert reason is None and len(goals) > 1
-    assert {'key', 'label', 'tier'} <= set(goals[0])
-    last = last_ready(c, s, nav)
-    assert c.set_pin(s, nav, random.Random(3), last['key']).label == last['label']
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.project_key == last['key'] and c.pin.started
-    c.abandon('The hunt ended')
-    assert c.pin is None
-
-
-def test_gen1_listing_the_goals_changes_nothing():
-    c, s, nav = postgame()
-    rng = random.Random(3)
-    before = rng.getstate()
-    c.goal_list(s, nav, rng)
-    assert rng.getstate() == before and c.project is None and c.pin is None
-
-
-def test_gen1_an_unknown_or_story_time_key_is_refused_and_changes_nothing():
-    c, s, nav = postgame()
-    with pytest.raises(ValueError, match=pin.CHOOSE):
-        c.set_pin(s, nav, random.Random(3), 'no-such-goal')
-    assert c.pin is None and c.project is None
-    c.completed_champion = False
-    goals, reason = c.goal_list(s, nav, random.Random(3))
-    assert goals == [] and reason == 'The story comes first until the Champion is beaten'
-    with pytest.raises(ValueError, match='The story comes first'):
-        c.set_pin(s, nav, random.Random(3), 'no-such-goal')
-    assert c.pin is None
-
-
-def test_gen1_a_pin_that_drops_out_of_the_list_is_journaled():
-    c, s, nav = postgame()
-    c.pin = Pin('gone', 'Find Mew')
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.pin is None
-    [event] = c.take_activity_events()
-    assert event.title == 'Gave up on Find Mew: not available now'
-
-
-def test_gen1_a_pin_that_cannot_run_now_waits_with_why_and_starts_when_that_clears(monkeypatch):
-    # The pin is checked at each draw and starts at the first one that ranks it.
-    c, s, nav = postgame()
-    target = last_ready(c, s, nav)['key']
-    monkeypatch.setattr(c.director, 'waiting', lambda key, clock: key == target)
-    rows, _ = c.catalogue(s, nav, random.Random(3))
-    [row] = [row for row in rows if row['key'] == target]
-    assert not row['feasible'] and row['why_not']['kind'] == decide.STOOD_DOWN.kind
-    held = c.set_pin(s, nav, random.Random(3), target)
-    assert (held.parked, held.started) == (decide.STOOD_DOWN, False)
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.pin is held and held.parked == decide.STOOD_DOWN and c.project_key != target
-    assert not c.pinned()
-    c.abandon('The hunt ended')
-    assert c.pin is held
-    monkeypatch.setattr(c.director, 'waiting', lambda key, clock: False)
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.project_key == target and held.started and held.parked is None and c.pinned()
-
-
-def test_gen1_a_started_pin_that_ends_on_a_failure_is_journaled_with_it():
-    c, s, nav = postgame()
-    last = last_ready(c, s, nav)
-    c.set_pin(s, nav, random.Random(3), last['key'])
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.pin.started
-    c.take_activity_events()
-    c.abandon('No route to the hunt', failure=decide.NO_ROUTE.kind)
-    assert c.pin is None
-    assert [event.title for event in c.take_activity_events()] == [f'Gave up on {last["label"]}: no route']
-
-
-def started_with_progress():
-    c, s, nav = postgame()
-    c.choose(s, nav, random.Random(3), PLAN)
-    running = c.project
-    assert running is not None and c.pin is None
-    running.setdefault('gains', {})['catches'] = 2
-    c.idle_frames = 500
-    c.remaining -= 1000
-    c.project_maps.append(MAPS['ROUTE_2'])
-    progress = {'key': c.project_key, 'idle': c.idle_frames, 'left': c.remaining, 'maps': list(c.project_maps)}
-    goals, _ = c.goal_list(s, nav, random.Random(3))
-    other = next(goal for goal in goals if goal['key'] != progress['key'])
-    return c, s, nav, running, progress, other
-
-
-def test_gen1_a_pin_sets_the_running_project_aside_and_it_resumes_intact_after_the_pin():
-    c, s, nav, running, progress, other = started_with_progress()
-    c.set_pin(s, nav, random.Random(3), other['key'])
-    assert c.project is None and c.paused['project'] is running
-    assert c.history[-1].startswith('Set aside: ')
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.project_key == other['key'] and c.pin.started
-    c.idle_frames = 90
-    c.abandon('The hunt ended')
-    assert c.pin is None and c.paused is not None
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.project is running and running['gains']['catches'] == 2 and c.paused is None
-    assert (c.idle_frames, c.remaining, c.project_maps) == (progress['idle'], progress['left'], progress['maps'])
-    assert c.history[-1].startswith('Resumed: ')
-
-
-def test_gen1_a_project_set_aside_is_saved_and_resumes_after_a_load():
-    import json
-    c, s, nav, running, progress, other = started_with_progress()
-    c.set_pin(s, nav, random.Random(3), other['key'])
-    c.choose(s, nav, random.Random(3), PLAN)
-    # A reload keeps the monitor, which holds each project's idle count and budget.
-    saved = json.loads(json.dumps(c.state_dict()))
-    c.paused = None
-    loaded = c
-    loaded.load(saved)
-    assert loaded.pin is None and loaded.project_key == other['key']
-    loaded.abandon('The hunt ended')
-    loaded.choose(s, nav, random.Random(3), PLAN)
-    assert loaded.project_key == progress['key'] and loaded.project['gains']['catches'] == 2
-    assert loaded.project_maps == progress['maps'] and loaded.idle_frames == progress['idle']
-
-
-def test_gen1_a_cancelled_pin_gives_the_project_back_and_pinning_it_resumes_it():
-    c, s, nav, running, progress, other = started_with_progress()
-    c.set_pin(s, nav, random.Random(3), other['key'])
-    c.clear_pin()
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.project is running and c.idle_frames == progress['idle']
-    c.set_pin(s, nav, random.Random(3), other['key'])
-    c.set_pin(s, nav, random.Random(3), progress['key'])
-    assert c.project is running and c.pin.started and c.paused is None
-
-
 def full_postgame():
     """A long post-game Red: every badge and rod, half the Pokédex, two copies of each in the PC."""
     species = SPECIES_ID
@@ -201,98 +58,12 @@ def full_postgame():
     return c, s, nav
 
 
-def test_gen1_a_full_postgame_lists_each_want_once_and_at_most_the_limit():
-    c, s, nav = full_postgame()
-    options = c.offers(s, nav, random.Random(3))[0]
-    goals, reason = c.goal_list(s, nav, random.Random(3))
-    every, _ = c.goal_list(s, nav, random.Random(3), limit=None)
-    # The planner keeps one option per place, many more than the picker shows.
-    assert len(options) > 3 * len(every) > 3 * pin.LIMIT
-    assert reason is None and len(goals) == pin.LIMIT
-    assert goals == every[:pin.LIMIT]
-    labels = [goal['label'] for goal in every]
-    assert len(set(labels)) == len(labels)
-    assert not any(label.startswith('Find ') for label in labels)
-    assert sum(label.startswith('Better Pidgey') for label in labels) == 1
-
-
-def test_gen1_a_search_finds_a_goal_past_the_limit_and_it_can_be_set():
-    c, s, nav = full_postgame()
-    every, _ = c.goal_list(s, nav, random.Random(3), limit=None)
-    beyond = every[-1]
-    name = beyond['label'].split(' (')[0].split()[-1]
-    found, reason = c.goal_list(s, nav, random.Random(3), query=name.lower())
-    assert reason is None and beyond in found and all(name.lower() in goal['label'].lower() for goal in found)
-    assert c.set_pin(s, nav, random.Random(3), beyond['key']).label == beyond['label']
-    assert c.goal_list(s, nav, random.Random(3), query='no such pokemon') == ([], 'No goal matches that name')
-
-
-def test_gen1_setting_a_group_runs_its_best_ranked_place():
-    c, s, nav = full_postgame()
-    options, projects, _, _ = c.offers(s, nav, random.Random(3))
-    ranked = [option.key for option in arbiter.rank(options)]
-    pidgey = [key for key in ranked if projects[key].get('species') == SPECIES_ID[16] and projects[key].get('dv_hunt')]
-    assert len(pidgey) > 1
-    goals, _ = c.goal_list(s, nav, random.Random(3), limit=None)
-    [listed] = [goal for goal in goals if goal['label'] == 'Better Pidgey (DV hunt)']
-    assert listed['key'] == pidgey[0]
-    c.set_pin(s, nav, random.Random(3), listed['key'])
-    c.choose(s, nav, random.Random(3), PLAN)
-    assert c.project_key == pidgey[0] and c.pin.started
-
-
 def test_the_picker_groups_rows_once_each_in_rank_order():
     rows = [('a:1', 'pidgey', 'Better Pidgey', Tier.PROGRESS), ('b', 'mew', 'Get Mew', Tier.PROGRESS),
             ('a:2', 'pidgey', 'Better Pidgey', Tier.FILLER), ('c', 'other', 'Get Mew', Tier.FILLER)]
     assert pin.grouped(rows) == [entry('a:1', 'Better Pidgey', 'progress'), entry('b', 'Get Mew', 'progress')]
     assert pin.grouped(rows, query=' MEW ') == [entry('b', 'Get Mew', 'progress')]
     assert len(pin.grouped([(str(i), i, f'Goal {i}', Tier.FILLER) for i in range(100)])) == pin.LIMIT
-
-
-def pinned_emulator():
-    emu = Emulator.__new__(Emulator)
-    emu.policy = StrategicPolicy(7)
-    emu.policy.collection.pin = Pin('hunt', 'Find Clefairy')
-    emu.snapshot = snap(frame=1000)
-    emu.supervisor = Supervisor()
-    emu.play_clock = PlayClock()
-    emu.journal = []
-    emu._handle_events = lambda events, snapshot: emu.journal.extend(event.title for event in events)
-    return emu
-
-
-def test_gen1_a_stall_recovery_drops_the_pin():
-    from pokesim.runtime.reload import FRAMES_PER_SECOND
-    emu = pinned_emulator()
-    emu.frame, emu.input_epoch = 10 ** 6, 0
-    emu.stuck_frame = emu.frame - (config.STUCK_RELOAD_SECONDS + 1) * FRAMES_PER_SECOND
-    emu._unstick = Mock()
-    emu._check_guards()
-    assert emu.policy.pin is None
-    assert emu.journal == ['Gave up on Find Clefairy: stuck']
-
-
-def test_gen1_an_unstick_drops_the_pin_before_it_reloads():
-    emu = pinned_emulator()
-    emu.store = Mock(autosaves=Mock(side_effect=RuntimeError('reload')))
-    with pytest.raises(RuntimeError):
-        emu._unstick(0, 'stuck')
-    assert emu.policy.pin is None
-    assert emu.journal == ['Gave up on Find Clefairy: stuck']
-
-
-def test_gen1_loading_a_save_clears_the_pin(tmp_path, monkeypatch):
-    from pokesim.store import Store
-    path = tmp_path / 'checkpoint.state'
-    path.write_bytes(b'checkpoint')
-    emu = pinned_emulator()
-    emu.pb = Mock()
-    emu.store = Store(tmp_path)
-    emu.input_epoch, emu.frame, emu.play_clock, emu.pending = 0, 900, PlayClock(), []
-    monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda memory, frame: snap(frame=900))
-    emu._load_state_file(path)
-    assert emu.policy.pin is None
-    emu.store.close()
 
 
 def gen2_policy(**extra):

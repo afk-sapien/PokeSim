@@ -818,7 +818,8 @@ class Turn:
 @dataclass
 class Aim:
     """What catching this foe is worth. ``target`` is a collection target, ``repeat`` one of an owned species
-    and ``useful`` an incidental capture. ``throws`` are the ones a useful capture has left."""
+    and ``useful`` an incidental capture. ``throws`` are the ones a useful capture has left. A person asked for
+    a ``prized`` foe, so it gets every ball."""
     wild: bool
     shiny: bool
     legendary: bool
@@ -827,6 +828,7 @@ class Aim:
     one_time: bool
     attempts: int
     balls: list
+    prized: bool = False
     target: bool = False
     repeat: bool = False
     useful: bool = False
@@ -872,19 +874,19 @@ def set_targets(aim, turn, required_move, collect_missing, capture_species, repe
         aim.useful = aim.repeat = False
     aim.target |= aim.repeat or wild and aim.shiny
     if ((aim.target and not aim.repeat or aim.useful and (aim.missing or aim.required))
-            and reserve is not None and not reserve()):
+            and not aim.prized and reserve is not None and not reserve()):
         aim.target = aim.useful = False
 
 
 def waits_for_box(aim, snapshot):
     """The active box's last slot is kept for a catch that cannot wait for the PC visit that switches boxes."""
     return (getattr(snapshot, 'switch_box', None) is not None
-            and not (aim.missing or aim.required or aim.shiny or aim.legendary))
+            and not (aim.missing or aim.required or aim.shiny or aim.legendary or aim.prized))
 
 
 def set_supplies(aim, snapshot):
     from .ledger import LEGENDARY_THROWS
-    aim.limit = float('inf') if aim.shiny else LEGENDARY_THROWS if aim.legendary else 5 if aim.repeat else 20
+    aim.limit = float('inf') if aim.shiny or aim.prized else LEGENDARY_THROWS if aim.legendary else 5 if aim.repeat else 20
     master = next((i for i, (item, qty) in enumerate(snapshot.items) if item == ITEMS['MASTER_BALL'] and qty), None)
     if master is not None and master_allowed(snapshot, aim.legendary, aim.shiny):
         aim.master = master
@@ -899,11 +901,11 @@ def set_useful_throws(aim, turn):
 
 
 def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, catch_attempts=0, required_move=None, collect_missing=False, capture_species=None, repeat_species=None, training_index=None,
-                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None):
+                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None, prized=False):
     """The next battle decision: the first step below that has one. ``kind`` is the goal kind the battle stance
     follows, ``flee_tries`` counts the failed runs in this battle and ``keeps`` is as in useful_capture.
     ``reserve`` says whether a catch with its own rule may take the upgrade slot. ``pick`` is the player's
-    pick byte, as in turn_never_comes."""
+    pick byte, as in turn_never_comes. ``prized`` says a request asks for this very ``repeat_species``."""
     if (snapshot.in_battle == 1
             and MAPS['POKEMON_TOWER_1F'] <= snapshot.map <= MAPS['POKEMON_TOWER_7F']
             and not dict(snapshot.items).get(ITEMS['SILPH_SCOPE'])):
@@ -912,6 +914,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     turn = Turn(snapshot, me, enemy, active, can_switch, moves, slot=moves[0][1] if moves else 0,
                 incoming=next_hit(enemy, me), ghost=story_ghost(snapshot), stuck=turn_never_comes(me, pick))
     aim = foe_facts(turn, catch_attempts, required_move)
+    aim.prized = prized
     set_targets(aim, turn, required_move, collect_missing, capture_species, repeat_species, keeps, reserve)
     set_supplies(aim, snapshot)
     return (retreat(turn, aim) or flee(turn, aim, kind, flee_tries)
@@ -956,7 +959,7 @@ def catch_target(turn, aim):
         return catching('item', master, reason='Secure the shiny with the Master Ball')
     return wanted_wild_foe(turn.snapshot, turn.me, enemy, turn.active, turn.moves, balls[-1], turn.incoming,
                            turn.can_switch, turn.stuck,
-                           patient=not (aim.legendary or aim.shiny or aim.one_time),
+                           patient=not (aim.legendary or aim.shiny or aim.one_time or aim.prized),
                            reason='Catch the shiny without risking a knockout' if aim.shiny
                            else 'Catch the returned legendary' if aim.repeat and aim.legendary
                            else 'Catch another partner for the collection or a useful trade' if aim.repeat

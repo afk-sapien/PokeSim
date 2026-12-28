@@ -86,6 +86,7 @@ class Gen1Adapter:
         policy = StrategicPolicy(seed)
         policy.collection.version = self.version
         policy.collection.wild = wild_odds(self.rom, self.version)
+        policy.collection.fair_dvs = lambda: run.shiny_tracker.fair_key is not None
         # Without these the policy teaches no TM and the Champion counter sells nothing.
         policy.tm_moves, policy.tm_compatible = cartridge_data(self.rom.read_bytes())
         invariants.attach(run, policy)
