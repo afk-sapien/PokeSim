@@ -524,13 +524,10 @@
     return `${lamp(running ? 'running' : 'waiting')}<span class="queue-line-text">${esc(does)}${others ? `, ${others} more in the queue` : ''}</span><span class="queue-line-go"><span class="queue-line-name">Queue </span><span aria-hidden="true">›</span></span>`
   }
   function drawLine(line) {
-    if (!queue?.requests.length) {
-      line.hidden = true
-      return
-    }
-    const text = lineText(queue)
-    if (line.dataset.text !== text) line.innerHTML = line.dataset.text = text
-    line.hidden = false
+    const text = queue?.requests.length ? lineText(queue) : ''
+    if ((line.dataset.text || '') === text) return
+    line.innerHTML = line.dataset.text = text
+    line.hidden = !text
   }
   const line = $('#queue-line')
   if (line) {
