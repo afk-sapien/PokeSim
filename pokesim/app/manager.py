@@ -28,7 +28,7 @@ from starlette.background import BackgroundTask
 from .. import config, game_data, stall_truth
 from ..checkpoints import CheckpointStore
 from ..desktop_setup import user_directory
-from ..platform_io import lock_file
+from ..platform_io import SERVER_LOOP, lock_file
 from ..web import pages
 from ..web.security import public_origin
 from .access import Access
@@ -821,7 +821,7 @@ def main(argv=None):
         # Forwarded addresses are read only from proxies that AUTH_TRUSTED_PROXIES names
         # (see client_address), never from whoever connects.
         server = uvicorn.Server(uvicorn.Config(app, host=host, port=actual_port, proxy_headers=False,
-                                             loop='asyncio', log_level='warning', timeout_graceful_shutdown=60))
+                                             loop=SERVER_LOOP, log_level='warning', timeout_graceful_shutdown=60))
         if args.desktop and not args.no_browser:
             def open_browser():
                 for _ in range(200):

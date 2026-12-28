@@ -3,6 +3,10 @@ import errno
 import os
 import time
 
+# The event loop of every PokeSim server, by the name uvicorn takes. On Windows uvicorn would pick the proactor loop,
+# which raises while it closes a connection the browser dropped and then never tells the server that it closed.
+SERVER_LOOP = 'asyncio:SelectorEventLoop'
+
 
 def replace_file(source, destination, attempts=10, delay=0.02):
     """Replace a file, retrying while another process briefly holds it open on Windows."""
