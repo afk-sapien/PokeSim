@@ -1,4 +1,4 @@
-"""The adventure's live state, its journal entries, its saves and its goals."""
+"""The adventure's live state, its journal entries, its saves and its queue."""
 from __future__ import annotations
 
 from typing import Literal

@@ -29,6 +29,8 @@ def full_pc(page, polls, change):
         status['storage'] = {**status['storage'], 'pokemon': mons}
         route.fulfill(response=response, body=json.dumps(status))
     page.route(re.compile(r'/api/pokedex/status\?view=pc'), answer)
+    # The server does not have these Pokémon, so it has no requests to offer for them.
+    page.route('**/api/queue/options?*', lambda route: route.fulfill(json={'offered': False, 'queued': None}))
 
 
 def rename(mons):

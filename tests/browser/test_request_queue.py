@@ -368,6 +368,18 @@ def test_the_keys_do_not_move_while_the_options_load(page, adventure):
     assert boxes(page, '#pc-trade-action a') == before
 
 
+@pytest.mark.parametrize('width', [641, 860, 861])
+def test_a_popup_wider_than_a_phone_holds_its_keys_in_one_row(page, adventure, width):
+    url, _ = adventure
+    page.set_viewport_size({'width': width, 'height': 900})
+    for visit, dialog, count in ((pc, '#pc-detail', 5), (dex, '#detail', 4)):
+        visit(page, url)
+        keys = boxes(page, f'{dialog} .pc-trade-action .key')
+        assert len(keys) == count
+        same([box['y'] for box in keys])
+        assert page.evaluate(CUT, dialog) == []
+
+
 @pytest.mark.parametrize('width,height', SIZES)
 def test_a_blocked_choice_says_why_and_where_the_setting_is(page, adventure, width, height):
     url, emu = adventure

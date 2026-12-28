@@ -1422,6 +1422,21 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .dex-grid .skeleton-card { min-height: 236px; }
 @keyframes skeleton-pulse { 50% { opacity: .55; } }
 
+/* ---- a checkbox or a single choice, drawn as a square well ---- */
+:is(.check, .inline-label, .queue-check, .queue-choice) input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  background: var(--well);
+  border: var(--hair) solid var(--rule);
+  box-shadow: var(--well-inset);
+  cursor: inherit;
+}
+:is(.check, .inline-label, .queue-check, .queue-choice) input:checked::after { content: ""; width: 10px; height: 10px; background: var(--signal); }
+
 /* ---- the house selectors: a page switch (.filters) and an in-panel toggle (.segmented) ----
    The pressed key carries aria-pressed, aria-selected on tabs, or aria-current on links. */
 .filters {

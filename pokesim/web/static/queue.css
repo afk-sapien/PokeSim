@@ -85,21 +85,6 @@
 .queue-choice:has(:disabled) strong { color: var(--ink-3); }
 .queue-choice span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .queue-choice small { font-size: 13px; color: var(--ink-2); }
-.queue-check input,
-.queue-choice input {
-  appearance: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  background: var(--well);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--well-inset);
-  cursor: inherit;
-}
-.queue-check input:checked::after,
-.queue-choice input:checked::after { content: ""; width: 10px; height: 10px; background: var(--signal); }
 
 /* The footer stays in view under a long form. */
 .queue-foot { position: sticky; bottom: 0; z-index: 1; justify-content: space-between; }
@@ -164,6 +149,10 @@
 .queue-ended { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); border-top: var(--hair) solid var(--rule-faint); }
 
 @media (max-width: 860px) {
+  /* Five keys in one row need the short names here. */
+  .pc-trade-action:has(.queue-key:not([hidden])) .key-long { display: none; }
+  .pc-trade-action:has(.queue-key:not([hidden])) .key-short { display: inline; }
+
   .queue-row { grid-template-columns: var(--grip) 24px minmax(0, 1fr) auto; }
   .queue-time { grid-column: 3; grid-row: 2; }
   .queue-moves { grid-column: 4; grid-row: 1 / 3; }

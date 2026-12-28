@@ -185,6 +185,17 @@ def test_a_blocked_choice_is_refused_with_its_reason(client, host):
     assert reason(add(client, 'train', {'key': key, 'level': 55})) == 'Choose a level from the list'
 
 
+def test_two_pokemon_a_key_cannot_tell_apart_are_refused_with_the_reason(client, host, monkeypatch):
+    monkeypatch.setattr(preferences, 'stamp', lambda mon: 'same')
+    first, second = host.game['storage']['pokemon']
+    second.update({**first, 'position': 2, 'level': 50, 'moves': [1, 2, 3, 4], 'stat_exp': [9] * 5})
+    key = keys(host)[1]
+    found = client.get('/api/queue/options', params={'kind': 'train', 'key': key, 'box': 1, 'position': 2}).json()
+    assert found['offered'] and "can't be picked out safely" in found['why']
+    assert reason(add(client, 'train', {'key': key, 'level': 50})) == found['why']
+    assert add(client, 'train', {'key': keys(host)[0], 'level': 50}).status_code == 200
+
+
 def test_a_pokemon_held_for_a_trade_is_refused(client, host):
     party, stored, _ = keys(host)
     host.store.set('interaction_preparation', {'id': 't', 'phase': 'travelling', 'trade_key': stored})
@@ -296,7 +307,7 @@ def test_the_live_state_carries_the_queue_without_a_store_read(client, host, mon
         plan = client.get(path).json()['strategy']
         [row] = plan['queue']['requests']
         assert (row['state'], row['why']) == ('waiting', 'After the Champion')
-        assert 'pin' not in plan
+        assert plan['queue']['editable'] is True and 'pin' not in plan
     assert record.KEY not in reads
 
 

@@ -11,6 +11,12 @@ SHOTS = os.environ.get('POKESIM_PC_DETAIL_SHOTS')
 SIZES = [(1280, 900), (390, 844)]
 
 
+def show_holders(page, answer):
+    """Answer the holdings with a payload the server does not have, so it has no requests to offer for them."""
+    page.route(re.compile(r'/api/pokedex/status(\?|$)'), answer)
+    page.route('**/api/queue/options?*', lambda route: route.fulfill(json={'offered': False, 'queued': None}))
+
+
 def gen2_payload():
     moves = [{'id': 57, 'name': 'Surf', 'type': 'Water', 'pp': 9, 'max_pp': 15, 'power': 95, 'accuracy': 100},
              {'id': 58, 'name': 'Ice Beam', 'type': 'Ice', 'pp': 0, 'max_pp': 10, 'power': 95, 'accuracy': 100},
@@ -53,9 +59,12 @@ def check_fits(page, dialog='#pc-detail', footer='#pc-trade-action'):
     })''')
     keys = dialog.locator(f'{footer} .key')
     if keys.count():
-        # The smallest phones (under 360 pixels) may wrap them.
-        if page.viewport_size['width'] > 360:
-            assert len(set(keys.evaluate_all('nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top))'))) == 1
+        # The keys that ask the bot for something appear once the server answers.
+        expect(dialog.locator('.is-loading')).to_have_count(0)
+        tops = keys.evaluate_all('nodes => nodes.filter(node => node.checkVisibility()).map(node => Math.round(node.getBoundingClientRect().top))')
+        # A phone wraps more than three keys, and the smallest phones may wrap fewer.
+        if page.viewport_size['width'] > 640 or page.viewport_size['width'] > 360 and len(tops) <= 3:
+            assert len(set(tops)) == 1
         assert keys.evaluate_all('nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)')
     cells = dialog.locator('.pc-sum').evaluate_all(
         'nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)] })')
@@ -122,7 +131,7 @@ def test_gen1_detail_shows_moves_condition_and_power(page, game, width, height):
 @pytest.mark.parametrize('width,height', SIZES)
 def test_gen2_detail_shows_hidden_power_power_and_eggs(page, game, width, height):
     url, _, _, _ = game
-    page.route(re.compile(r'/api/pokedex/status(\?|$)'), lambda route: route.fulfill(json=gen2_payload()))
+    show_holders(page, lambda route: route.fulfill(json=gen2_payload()))
     page.set_viewport_size({'width': width, 'height': height})
     page.goto(url + '/pc?box=party')
     page.locator('.pc-mon').first.click()
@@ -228,7 +237,7 @@ def variant_payload():
 @pytest.mark.parametrize('width,height', SIZES + [(320, 640)])
 def test_detail_variants_keep_their_shape(page, game, width, height):
     url, _, _, _ = game
-    page.route(re.compile(r'/api/pokedex/status(\?|$)'), lambda route: route.fulfill(json=variant_payload()))
+    show_holders(page, lambda route: route.fulfill(json=variant_payload()))
     page.set_viewport_size({'width': width, 'height': height})
     page.goto(url + '/pc?box=party')
     page.locator('.pc-mon').first.click()

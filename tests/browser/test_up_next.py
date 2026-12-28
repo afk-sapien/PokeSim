@@ -212,7 +212,7 @@ def test_a_poll_redraws_nothing_that_did_not_change(page, live):
     page.get_by_role('button', name='Move Hunt an Abra down').focus()
     page.evaluate('''() => { window.changes = []
       new MutationObserver(found => window.changes.push(...found.map(one => one.type + ' ' + (one.target.className || one.target.nodeName))))
-        .observe(document.querySelector('#up-next'), {subtree: true, childList: true, characterData: true}) }''')
+        .observe(document.querySelector('#up-next'), {subtree: true, childList: true, attributes: true, characterData: true}) }''')
     page.evaluate('() => refreshState()')
     page.wait_for_timeout(100)
     assert page.evaluate('() => window.changes') == []

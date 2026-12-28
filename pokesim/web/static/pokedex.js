@@ -310,9 +310,7 @@ function renderDetail(dex, refresh = false) {
     ${project && state !== 'caught' ? `<p class="plan-note"><b>${esc(PLAN_LABELS[project.status] || 'Status')}</b> ${esc(project.reason || '')}</p>` : ''}
     <div class="pc-detail-grid">${cards.join('')}</div>${links}`
   $('#dex-in-pc').href = `${PokeSim.base}/pc?scope=all&q=%23${num(dex)}&sort=power&order=desc`
-  // A species with no wild place is never hunted, so its popup has no key for it.
-  requests?.show({id: String(dex), kinds: entry.locations.length ? ['hunt'] : [], asks: {species: dex}, target: {species: dex},
-    name: entry.name, lines: {hunt: `No. ${num(dex)}`}})
+  showHunt(entry)
   if (!refresh && !dialog.open) dialog.showModal()
   layOutCards()
   fitSprites($('#detail-body'))
@@ -409,6 +407,10 @@ const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 const requests = globalThis.RequestQueue?.popup({dialog: '#detail', page: '#dex-request', entry: '#dex-entry', heading: 'detail-name',
   close: '#close-detail', shown: layOutCards})
 if (requests) $('#dex-in-pc').before(requests.keys)
+// A species with no wild place is never hunted, so its popup has no key for it.
+function showHunt({dex, name, locations}) {
+  requests?.show({id: String(dex), kinds: locations.length ? ['hunt'] : [], asks: {species: dex}, target: {species: dex}, name, lines: {hunt: `No. ${num(dex)}`}})
+}
 
 // A live repaint may have replaced the card that opened the popup.
 function detailClosed() {

@@ -25,13 +25,17 @@
     element.innerHTML = markup
     drawn.set(element, markup)
   }
+  function mark(element, name, value) {
+    if (element.getAttribute(name) !== value) element.setAttribute(name, value)
+  }
+  const hide = (element, hidden) => { if (element.hidden !== hidden) element.hidden = hidden }
 
   // Keeps each row's node, so a redraw never takes the key under a finger or the focus.
   function keep(parent, rows, key, make, draw) {
     const nodes = new Map([...parent.children].map(node => [node.dataset.id, node]))
     const wanted = rows.map(row => {
       const node = nodes.get(key(row)) || make(row)
-      node.dataset.id = key(row)
+      mark(node, 'data-id', key(row))
       draw(node, row, rows)
       return node
     })
@@ -64,13 +68,13 @@
     put(node.querySelector('.queue-status'), status(row))
     put(node.querySelector('.queue-meter'), meter(row))
     put(node.querySelector('.queue-note'), esc([timeUsed(row), seenSoFar(row)].filter(Boolean).join(', ')))
-    node.dataset.state = row.state
-    up.setAttribute('aria-label', `Move ${row.label} up`)
-    down.setAttribute('aria-label', `Move ${row.label} down`)
-    remove.setAttribute('aria-label', `Remove ${row.label}`)
+    mark(node, 'data-state', row.state)
+    mark(up, 'aria-label', `Move ${row.label} up`)
+    mark(down, 'aria-label', `Move ${row.label} down`)
+    mark(remove, 'aria-label', `Remove ${row.label}`)
     // A key at the end of its way keeps the focus, so it is only marked.
-    up.setAttribute('aria-disabled', String(index === 0))
-    down.setAttribute('aria-disabled', String(index === rows.length - 1))
+    mark(up, 'aria-disabled', String(index === 0))
+    mark(down, 'aria-disabled', String(index === rows.length - 1))
   }
 
   function makeDone() {
@@ -82,7 +86,7 @@
   function drawDone(node, {request, how}) {
     put(node.querySelector('.queue-label'), esc(request.label))
     put(node.querySelector('.queue-status'), `<i class="lamp"${how === 'done' ? ' data-on="ok"' : how === 'limit' ? ' data-on="warn"' : ''} aria-hidden="true"></i><span>${[ENDINGS[how], `${timeUsed(request)}`, seenSoFar(request)].filter(Boolean).join(', ')}</span>`)
-    node.querySelector('button').setAttribute('aria-label', `Add again: ${request.label}`)
+    mark(node.querySelector('button'), 'aria-label', `Add again: ${request.label}`)
   }
 
   function drawNow() {
@@ -100,12 +104,12 @@
     put($('#queue-count'), `${requests.length} of ${LIMIT} requests`)
     drawNow()
     keep(list, requests, row => row.id, makeRow, drawRow)
-    list.hidden = !requests.length
+    hide(list, !requests.length)
     const empty = $('#queue-empty')
-    empty.hidden = requests.length > 0
+    hide(empty, requests.length > 0)
     put(empty, editable ? `Nothing is queued. Pick a Pokémon in the <a href="${PokeSim.url('/pokedex')}">Pokédex</a> to hunt it, or in the <a href="${PokeSim.url('/pc')}">PC</a> to train or evolve it.` : 'Nothing is queued.')
     keep(done, ended, row => row.request.id, makeDone, drawDone)
-    $('#queue-ended').hidden = !ended.length
+    hide($('#queue-ended'), !ended.length)
     put($('#queue-ended-count'), String(ended.length))
   }
 
@@ -235,7 +239,7 @@
     const view = state.strategy?.queue
     plan = objective?.title || ''
     const first = panel.hidden && view
-    panel.hidden = !view
+    hide(panel, !view)
     if (view) take(view, asked)
     // The line on the other pages links here, and there was nothing to scroll to until now.
     if (first && location.hash === '#up-next') panel.scrollIntoView()
