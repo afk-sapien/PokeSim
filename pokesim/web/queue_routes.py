@@ -193,7 +193,7 @@ def limits(edit):
     if hours is not None and (type(hours) is not int or not low <= hours <= high):
         raise HTTPException(400, f'Choose from {low} to {high} game hours, or none')
     if encounters is not None and (type(encounters) is not int or not 1 <= encounters <= 10 ** 6):
-        raise HTTPException(400, 'Encounters must be a positive number')
+        raise HTTPException(400, 'Choose from 1 to 1,000,000 encounters, or none')
     return {'hours': hours, 'encounters': encounters}
 
 

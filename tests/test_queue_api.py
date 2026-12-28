@@ -174,10 +174,27 @@ def test_a_pokemon_set_for_release_is_refused_until_that_is_cancelled(client, ho
     assert add(client, kind, {'key': stored, **wanted}).status_code == 200
 
 
-@pytest.mark.parametrize('encounters', [0, -5, 1.5, 'many', True])
-def test_encounters_are_a_positive_number(client, encounters):
-    assert reason(add(client, encounters=encounters), 400) == 'Encounters must be a positive number'
+@pytest.mark.parametrize('encounters', [0, -5, 1.5, 'many', True, 1000001])
+def test_encounters_go_from_1_to_a_million(client, encounters):
+    assert reason(add(client, encounters=encounters), 400) == 'Choose from 1 to 1,000,000 encounters, or none'
     assert add(client, encounters=1).json()['requests'][0]['encounters'] == 1
+
+
+def test_a_hunt_without_a_limit_ends_and_is_added_again_without_one(client):
+    first = add(client, hours=None, encounters=500).json()['requests'][0]
+    ended = client.post('/api/queue', json={'op': 'cancel', 'version': 1, 'id': first['id']}).json()['ended'][0]['request']
+    assert (ended['hours'], ended['encounters']) == (None, 500)
+    again = add(client, target=ended['target'], hours=ended['hours'], encounters=ended['encounters']).json()['requests'][0]
+    assert {**again, 'id': ''} == {**first, 'id': ''}
+
+
+def test_every_place_is_sent_and_checked_however_many_there_are(client, host):
+    places = [place(f'grass:{n}', f'Route {n}, grass', n) for n in range(1, 41)]
+    host.policy.answers['hunt'] = hunt_options(places=places)
+    found = client.get('/api/queue/options?kind=hunt&species=25').json()
+    assert [row['key'] for row in found['places']] == [row['key'] for row in places]
+    row = add(client, target={'species': 25, 'place': 'grass:40'}).json()['requests'][0]
+    assert row['target']['place'] == 'grass:40'
 
 
 @pytest.mark.parametrize('kind,wanted', [('train', {'level': 50}), ('evolve', {'into': 134})])
