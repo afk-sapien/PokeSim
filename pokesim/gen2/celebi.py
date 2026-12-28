@@ -1,14 +1,11 @@
 """Optional GS Ball distribution followed by Crystal's original Celebi quest."""
 from dataclasses import replace
-import hashlib
 import io
 import time
-import uuid
 
 from .. import config
-from ..checkpoints import CheckpointStore
 from ..runtime import trace
-from ..runtime.reward_delivery import BARRIER, PENDING, recover_storage
+from ..runtime.reward_delivery import BARRIER, PENDING, recover_storage, write_result
 from ..state import journal, kv
 from pokecore.gen2.ram import Memory, read_snapshot
 from pokecore.gen2.resets import GS_BALL, set_gs_ball
@@ -46,15 +43,9 @@ def activate(emu):
         raw = stream.getvalue()
     finally:
         clone.stop(save=False)
-    identifier = uuid.uuid4().hex
-    directory = emu.store.dir / 'custom-rewards' / identifier
-    directory.mkdir(parents=True)
-    CheckpointStore.atomic_write(directory / 'result.state', raw)
-    metadata = {**metadata, 'sha256': hashlib.sha256(raw).hexdigest(), 'reward_id': identifier}
-    record = {'id': identifier, 'phase': 'committed', 'decision': 'COMMIT', 'kind': 'gs_ball_event',
-              'sha256': metadata['sha256'], 'metadata': metadata, 'trade_id': emu.store.get('trade_barrier')}
+    record = write_result(emu.store, raw, metadata, phase='committed', decision='COMMIT', kind='gs_ball_event')
     with emu.store.durable() as db:
-        for key, value in ((CLAIM, identifier), (PENDING, record), (BARRIER, identifier)):
+        for key, value in ((CLAIM, record['id']), (PENDING, record), (BARRIER, record['id'])):
             kv.put(db, key, value)
         journal.add(db, time.time(), 'milestone', 'Custom GS Ball distribution unlocked',
                     'Visit Goldenrod Pokémon Center to begin Crystal’s original Celebi quest.', 1, 4, before.map_name)

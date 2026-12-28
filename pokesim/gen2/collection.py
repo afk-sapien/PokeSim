@@ -388,7 +388,8 @@ def peer_store_arrive(policy, snapshot):
         state.pop('peer_store_ops', None)
         return 'b'
     if snapshot.box_counts[snapshot.active_box] >= 20:
-        box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
+        from .release import free_box
+        box = free_box(snapshot)
         if box is None:
             stand_down(policy, PEER_STORE)
             return 'b'
@@ -1786,14 +1787,18 @@ def hunt(policy, snapshot, Goal, target=None, label=None):
     postgame = target is not None
     target = target or state['target']
     mid, method = target['map'], target['method']
-    points = encounter_points(policy, snapshot, mid, method, rare=target['time'] == 'rare trees')
-    if not points:
+
+    def replan():
         if postgame:
             return unavailable(policy, snapshot, Goal)
         stand_down(policy, hunt_key(target['species']))
         state['target'] = None
         return Goal('collection_wait', 'Replan the Pokédex expedition', data.maps[snapshot.map]['constant'], snapshot.x,
                     snapshot.y, waits=True)
+
+    points = encounter_points(policy, snapshot, mid, method, rare=target['time'] == 'rare trees')
+    if not points:
+        return replan()
     if mid == snapshot.map:
         candidates = []
         ordered = sorted(points, key=lambda point: (abs(point[0] - snapshot.x) + abs(point[1] - snapshot.y),
@@ -1813,12 +1818,7 @@ def hunt(policy, snapshot, Goal, target=None, label=None):
     if mid != snapshot.map or not candidates:
         point = next(iter(joined(policy.nav.regions, snapshot, mid, points)), None)
         if point is None:
-            if postgame:
-                return unavailable(policy, snapshot, Goal)
-            stand_down(policy, hunt_key(target['species']))
-            state['target'] = None
-            return Goal('collection_wait', 'Replan the Pokédex expedition', data.maps[snapshot.map]['constant'],
-                        snapshot.x, snapshot.y, waits=True)
+            return replan()
         x, y, face = point
     if label is None:
         name = data.species[target['species']]['name']

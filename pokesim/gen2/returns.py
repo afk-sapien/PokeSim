@@ -151,28 +151,21 @@ def observe(store, snapshot, memory, walking=None):
 
     Returns (events, whether RAM changed)."""
     data = snapshot.data
-    every = interval()
     steps = walking if walking is not None else store.read(STEPS) or {}
     if not snapshot.valid or not snapshot.started or not steps.get('available', True):
         return [], False
     total = steps.get('total', 0)
     saved = store.read(KEY)
-    value = dict(saved) if saved else {'cycle': 0, 'interval': every, 'next_at': every}
-    if not every:
-        value.update(interval=0, next_at=0)
-        if value != saved:
-            store.set(KEY, value)
+    clock = return_claims.legendary_clock(saved, total, interval())
+    if not clock['interval']:
+        if clock != saved:
+            store.set(KEY, clock)
         return [], False
-    if value['interval'] != every:
-        value.update(interval=every, next_at=total + every)
     from ..progress_events import frame
     events, changed, now = [], False, frame(store)
     with store.transaction() as db:
         found = return_claims.kept_rows(store)
-        if total >= value['next_at']:
-            passed = 1 + (total - value['next_at']) // every
-            value['cycle'] += passed
-            value['next_at'] += passed * every
+        if return_claims.pass_milestones(clock, total):
             return_claims.earn(db, [dex for dex in legends(data) if dex in snapshot.owned or dex in found], now)
             found = return_claims.rows(db)
         if safe(snapshot, memory):
@@ -194,8 +187,8 @@ def observe(store, snapshot, memory, walking=None):
                 elif row['state'] in (ledger.CONSUMED, ledger.DECLINED):
                     # An older checkpoint cannot reopen a claim that was already caught or declined.
                     changed |= encounter(memory, data, dex, present=False)
-        if value != saved:
-            kv.put(db, KEY, value)
+        if clock != saved:
+            kv.put(db, KEY, clock)
     return events, changed
 
 
@@ -437,15 +430,9 @@ def returned_events(store):
 
 def status(store, data=None):
     walking = store.get(STEPS) or {}
-    value = store.get(KEY) or {}
-    every = interval()
-    total = walking.get('total', 0)
-    remaining = max(0, value.get('next_at', every) - total) if every else None
     ready, _ = claims(store)
-    return {'enabled': bool(every), 'available': bool(walking), 'steps': total, 'interval': every,
-            'progress': max(0, every - remaining) if every else 0, 'remaining': remaining,
-            'cycles': value.get('cycle', 0), 'started_at': walking.get('started_at'),
-            'ready': sorted(ready)}
+    return {**return_claims.legendary_progress(walking, store.get(KEY) or {}, interval()),
+            'available': bool(walking), 'ready': sorted(ready)}
 
 
 def event_status(store):

@@ -74,14 +74,17 @@ class HeldWalk:
         return False
 
 
+def can_cut(snapshot):
+    return bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
+
+
+def can_surf(snapshot):
+    return bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
+
+
 def field_moves(snapshot):
     """A frozenset of 'cut' and 'surf'."""
-    moves = set()
-    if snapshot.badges & 2 and any(15 in mon.moves for mon in snapshot.party):
-        moves.add('cut')
-    if snapshot.badges & 8 and any(57 in mon.moves for mon in snapshot.party):
-        moves.add('surf')
-    return frozenset(moves)
+    return frozenset(name for name, known in (('cut', can_cut), ('surf', can_surf)) if known(snapshot))
 
 
 class Navigator:
@@ -191,7 +194,7 @@ class Navigator:
         for index, obj in enumerate(entry['objects'], 1):
             if obj['sprite'] == 'SPRITE_ROCK' and index not in self.regions.cleared_rocks.get(snapshot.map, set()):
                 grid[obj['y'] * width + obj['x']] = 7
-        can_cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
+        cut = can_cut(snapshot)
         border = {}
         if memory is not None:
             stride = width // 2 + 6
@@ -242,7 +245,7 @@ class Navigator:
                 if (blocked_side(grid[y * width + x], button)
                         or blocked_side(grid[ny * width + nx], OPPOSITE[button])
                         or not (self.passable(grid[ny * width + nx], surf=surf)
-                                or can_cut and grid[ny * width + nx] in (0x12, 0x1A))):
+                                or cut and grid[ny * width + nx] in (0x12, 0x1A))):
                     continue
                 # Ice commits the player to a direction until a wall, an object or dry ground.
                 if grid[ny * width + nx] in ice.ICE:
@@ -334,7 +337,7 @@ class Navigator:
 
     def explore(self, snapshot, memory=None, *, surf=False):
         """Head for the least visited way out of the region, keeping to one choice until it is reached."""
-        cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
+        cut = can_cut(snapshot)
         grid = self.collision(snapshot, memory)
         self.regions.observe(snapshot.map, grid)
         here = {(snapshot.map, region) for region in
@@ -365,7 +368,7 @@ class Navigator:
     def toward(self, snapshot, target_map, targets, memory=None, *, surf=False, excluded=()):
         grid = self.collision(snapshot, memory)
         self.regions.observe(snapshot.map, grid)
-        cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
+        cut = can_cut(snapshot)
         self.region_failures = {edge: until for edge, until in self.region_failures.items() if until > snapshot.frame}
         for _ in range(30):
             route = self.regions.route(snapshot, target_map, targets, cut=cut, surf=surf,

@@ -10,9 +10,12 @@ written by hand. tests/test_gen1_gates.py regenerates it whenever a checkout is 
 when the checked-in table has drifted.
 """
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from pret_source import gen1_map_name, gen1_source, generated_header, read, uncommented  # noqa: E402
 
 COORD_CHECK = re.compile(r'ld hl, (\.?\w+)\s*\n\s*call ArePlayerCoordsInArray')
 # A guard row that checks only the tiles west of a column.
@@ -20,14 +23,6 @@ ROW_LIMIT = re.compile(r'cp (\d+)\s*\n\s*jr nz, \.\w+\s*\n\s*ld a, \[wXCoord\]\s
 BOULDER_CHECK = re.compile(r'ld hl, (\.?\w+)\s*\n\s*call CheckBoulderCoords')
 # The word boundary keeps ResetEvent, which clears a flag, from matching.
 SWITCH_FLAG = re.compile(r'\b(?:SetEvent\w*|CheckAndSetEvent)\s+(EVENT_\w+_BOULDER_ON_SWITCH\d*)')
-
-
-def _read(src, path):
-    return (Path(src) / path).read_text(encoding='utf-8')
-
-
-def _code(text):
-    return '\n'.join(line.split(chr(59))[0].rstrip() for line in text.splitlines())
 
 
 def _block(text, label):
@@ -41,32 +36,27 @@ def _coords(text, label):
     return tuple((int(x), int(y)) for x, y in re.findall(r'dbmapcoord\s+(\d+),\s*(\d+)', _block(text, label)))
 
 
-def _map_name(src, script):
-    header = _read(src, f'data/maps/headers/{script.stem}.asm')
-    return re.search(r'map_header\s+\w+,\s*(\w+)', header)[1]
-
-
 def _guarded(src, marker):
     """(map, tiles) for each map script that tests ``marker`` before it checks the player's tile."""
     found = []
     for script in sorted((Path(src) / 'scripts').glob('*.asm')):
-        text = _code(script.read_text(encoding='utf-8'))
+        text = uncommented(script.read_text(encoding='utf-8'))
         default = re.search(r'^\w+DefaultScript:\n(.*?)(?=^\w+Script:|\Z)', text, re.M | re.S)
         if not default or marker not in default[1]:
             continue
-        found.append((_map_name(src, script), _coords(text, COORD_CHECK.search(default[1])[1])))
+        found.append((gen1_map_name(src, script), _coords(text, COORD_CHECK.search(default[1])[1])))
     if not found:
         raise ValueError(f'no script tests {marker}')
     return tuple(found)
 
 
 def _constants(src, path):
-    return re.findall(r'^\s*const\s+(\w+)', _code(_read(src, path)), re.M)
+    return re.findall(r'^\s*const\s+(\w+)', uncommented(read(src, path)), re.M)
 
 
 def route_23(src):
     """(row, badge bit, last x the guard checks or None) from north to south."""
-    text = _code(_read(src, 'scripts/Route23.asm'))
+    text = uncommented(read(src, 'scripts/Route23.asm'))
     rows = [int(row) for row in re.findall(r'db\s+(\d+)', _block(text, 'Route23GuardsYCoords'))]
     checks = [name.removeprefix('EVENT_PASSED_').removesuffix('_CHECK')
               for name in _constants(src, 'constants/event_constants.asm')
@@ -83,7 +73,7 @@ def route_23(src):
 
 def cinnabar_gym(src):
     """(block x, block y, vertical) for each door, in the order of its EVENT_CINNABAR_GYM_GATE flag."""
-    text = _code(_read(src, 'engine/events/hidden_events/cinnabar_gym_quiz.asm'))
+    text = uncommented(read(src, 'engine/events/hidden_events/cinnabar_gym_quiz.asm'))
     return tuple((int(x), int(y), block == 'VERTICAL_GATE_BLOCK') for x, y, block in re.findall(
         r'gym_gate_coord\s+(\d+),\s*(\d+),\s*(\w+)', _block(text, 'CinnabarGymGateCoords')))
 
@@ -95,7 +85,7 @@ def boulder_switches(src):
     """
     found = []
     for script in sorted((Path(src) / 'scripts').glob('*.asm')):
-        text = _code(script.read_text(encoding='utf-8'))
+        text = uncommented(script.read_text(encoding='utf-8'))
         check = BOULDER_CHECK.search(text)
         flags = list(dict.fromkeys(SWITCH_FLAG.findall(text)))
         if not check or not flags:
@@ -103,27 +93,15 @@ def boulder_switches(src):
         coords = _coords(text, check[1])
         if len(coords) != len(flags):
             raise ValueError(f'{script.name} lists {len(coords)} switch squares and sets {len(flags)} flags')
-        found.extend((_map_name(src, script), flag, x, y) for flag, (x, y) in zip(flags, coords))
+        found.extend((gen1_map_name(src, script), flag, x, y) for flag, (x, y) in zip(flags, coords))
     if not found:
         raise ValueError('no script sets a boulder switch flag')
     return tuple(found)
 
 
 def drinks(src):
-    text = _code(_read(src, 'data/items/guard_drink_items.asm'))
+    text = uncommented(read(src, 'data/items/guard_drink_items.asm'))
     return tuple(re.findall(r'db\s+([A-Z_]+)', _block(text, 'GuardDrinksList')))
-
-
-def source(src):
-    """(repository, commit) of a checkout, or of a GitHub archive named repository-commit."""
-    path = Path(src).resolve()
-    try:
-        commit = subprocess.run(['git', '-C', str(path), 'rev-parse', 'HEAD'], check=True,
-                                capture_output=True, text=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        commit = path.name.rsplit('-', 1)[-1]
-    repository = path.name.split('-', 1)[0] if path.name.startswith('poke') else 'pokered'
-    return repository, commit
 
 
 def _rows(name, rows):
@@ -155,15 +133,7 @@ def body(src):
 
 
 def render(src):
-    repository, commit = source(src)
-    return '\n'.join((
-        f'"""Gen I gates, generated by tools/gen1_gates.py from pret/{repository} {commit}.',
-        '',
-        'Generated, not written by hand. Regenerate with the tool. tests/test_gen1_gates.py checks it.',
-        '"""',
-        '',
-        '',
-    )) + body(src)
+    return generated_header('Gen I gates', 'gen1_gates', gen1_source(src)) + '\n' + body(src)
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ...planning import league
-from ..navigation import DIRS
+from ..navigation import DIRS, can_cut, can_surf
 from ..readiness import BOSS_TABLE, aces
 from .state import Goal
 
@@ -112,8 +112,7 @@ class ErrandPart:
 
     def center(self, snapshot):
         """The Pokémon Center the heal walk goes to, as (map, nurse), or None when none is reachable."""
-        cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
-        surf = bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
+        cut, surf = can_cut(snapshot), can_surf(snapshot)
         choices = []
         for mid, entry in self.data.maps.items():
             if not entry['constant'].endswith('POKECENTER_1F'):

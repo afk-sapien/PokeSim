@@ -1,5 +1,6 @@
 """Useful Champion supplies and capped walking offers."""
 from .legendary_returns import STEPS
+from .planning.values import pp_up_slot
 from .policies.collection import EVOS, champion
 from .state import kv
 from .store import kept
@@ -56,16 +57,7 @@ def consume(db, item):
 
 
 def pp_slot(mon):
-    options = []
-    for slot, mid in enumerate(mon.moves):
-        move = MOVES.get(mid, {})
-        base = move.get('pp', 0)
-        maximum = mon.max_pp[slot] if slot < len(mon.max_pp) else 0
-        if (mon.level >= 60 and mon.hp > 0 and not mon.status and 0 < base <= 20
-                and move.get('power', 0) >= 60 and move.get('effect') not in ('EXPLODE_EFFECT', 'OHKO_EFFECT')
-                and base <= maximum < base + 3 * (base // 5)):
-            options.append((move['power'], -base, -slot))
-    return -max(options)[2] if options else None
+    return pp_up_slot(mon, MOVES)
 
 
 def recipient(snapshot, item):

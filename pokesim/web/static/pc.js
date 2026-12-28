@@ -172,11 +172,7 @@ async function requestRelease(button, cancel) {
     const confirm = $('#pc-detail-body #pc-release-name')?.value || ''
     const response = await PokeSim.fetch('/api/pc/release', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({key, box: mon.box, position: mon.position, confirm, cancel})})
-    if (!response.ok) {
-      let detail = ''
-      try { detail = (await response.json()).detail } catch (_) {}
-      throw new Error(typeof detail === 'string' && detail ? detail : 'Could not save the release.')
-    }
+    if (!response.ok) throw await PokeSim.refusal(response, 'Could not save the release.')
     for (const record of storage?.pokemon || []) {
       if (record.box === mon.box && record.position === mon.position) record.release_requested = !cancel
     }
@@ -247,12 +243,7 @@ async function toggleLock(button) {
   redraw(current(key) || mon)
   let note = ''
   try {
-    const response = await PokeSim.fetch('/api/trading/preferences', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({key, state})})
-    if (!response.ok) {
-      let detail = ''
-      try { detail = (await response.json()).detail } catch (_) {}
-      throw new Error(typeof detail === 'string' && detail ? detail : 'Could not save the lock.')
-    }
+    await MonGrid.saveLock(key, state)
   } catch (error) {
     apply(before)
     note = error.message

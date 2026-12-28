@@ -447,8 +447,8 @@ function renderEvents() {
     const art = species || tradeArt(event)
     const picture = art || (event.shot
       ? `<img loading="lazy" src="${PokeSim.base}/shots/${encodeURIComponent(event.shot)}" alt="Game screen at ${esc(event.title)}" width="160" height="144">`
-      : '<span class="no-frame">No screen kept</span>')
-    return `<a class="event-card event-${esc(event.type)}" href="${PokeSim.base}/events/${event.id}"><div class="event-time"><i class="lamp"${lamp} aria-hidden="true"></i><time datetime="${date.toISOString()}"><span class="day">${date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})}</span><span class="clock">${date.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})}</span></time></div><div class="event-picture${art || !event.shot ? ' is-art' : ''}">${picture}</div><div class="event-copy"><span class="event-label">${eventLabel(event)}</span><h3>${esc(event.title)}</h3>${event.map && !String(event.title).toLowerCase().includes(String(event.map).toLowerCase()) ? `<span class="event-where">${esc(event.map)}</span>` : ''}</div></a>`
+      : '<span class="micro no-frame">No screen kept</span>')
+    return `<a class="event-card event-${esc(event.type)}" href="${PokeSim.base}/events/${event.id}"><div class="event-time"><i class="lamp"${lamp} aria-hidden="true"></i><time datetime="${date.toISOString()}"><span class="day">${date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})}</span><span class="clock">${date.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})}</span></time></div><div class="event-picture${art || !event.shot ? ' is-art' : ''}">${picture}</div><div class="event-copy"><span class="micro event-label">${eventLabel(event)}</span><h3>${esc(event.title)}</h3>${event.map && !String(event.title).toLowerCase().includes(String(event.map).toLowerCase()) ? `<span class="event-where">${esc(event.map)}</span>` : ''}</div></a>`
   }).join('') || '<div class="journal-empty"><p class="micro">Nothing logged yet</p><h3>The best pages are still unwritten.</h3><p>New moments will find their way here as the adventure unfolds.</p></div>')
   set('#load-more', 'hidden', !moreAvailable || !eventRows.length)
 }
@@ -554,14 +554,7 @@ if ($('#export-save')) $('#export-save').onclick = async (event) => {
       const error = await response.json()
       throw new Error(error.detail || 'The save could not be exported. Please try again.')
     }
-    const url = URL.createObjectURL(await response.blob())
-    const link = document.createElement('a')
-    link.href = url
-    link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'pokesim.sav'
-    document.body.append(link)
-    link.click()
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 60000)
+    await Panel.downloadSave(response)
     toast('Save downloaded. Load it with the matching game ROM in your emulator.')
   } catch (error) {
     toast(error.message, true)

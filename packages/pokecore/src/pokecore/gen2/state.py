@@ -355,7 +355,11 @@ def contest_score(memory, version, prefix='wContestMon'):
 
     ``prefix='wEnemyMon'`` scores the wild one in battle.
     """
-    mem = memory_reader(memory, version)
+    return contest_points(memory_reader(memory, version), prefix)
+
+
+def contest_points(mem, prefix):
+    """``contest_score`` through a :class:`pokecore.gen2.ram.Memory`."""
     if not mem.byte(prefix + 'Species'):
         return 0
     first, second = mem.read(prefix + 'DVs', 2)

@@ -6,6 +6,7 @@ needs Sudowoodo gone. Fly and Surf are used only on the untimed way to the start
 from .. import progress_events
 from ..policies import marathon as engine
 from ..stalls import ended
+from .navigation import can_cut
 
 NAME = 'Johto Marathon'
 # Each checkpoint is the tile below a Pokémon Center door, or below Elm's Lab door in New Bark Town.
@@ -58,10 +59,6 @@ def cooled_down(policy, snapshot):
     if data.get('clock') == CLOCK:
         return policy.clock >= data['next']
     return snapshot.frame >= data.get('next', 0)
-
-
-def can_cut(snapshot):
-    return bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party if not mon.egg)
 
 
 def sudowoodo_cleared(snapshot):

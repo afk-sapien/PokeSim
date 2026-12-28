@@ -9,7 +9,7 @@ from ..navigation import DIRS
 from ..puzzles import push_plan
 from ..kanto import first, journey as kanto_journey
 from ..ledger import make_room, no_ball
-from ..menus import menu_label
+from ..menus import asks_yes_no
 from ..standdown import standing_down
 from .state import Goal
 
@@ -488,8 +488,7 @@ class StoryPart:
         """The B that declines a YES or NO prompt no plan covers, such as Mom's savings or a phone call. A prompt
         that keeps coming back is one the story needs, so it gets a YES."""
         rows = snapshot.tiles
-        yes = next((i for i, row in enumerate(rows[:12]) if menu_label(row) == 'YES'), None)
-        if yes is None or yes + 1 >= 12 or menu_label(rows[yes + 1]) != 'NO' or '▶' not in rows[yes] + rows[yes + 1]:
+        if not asks_yes_no(rows):
             return None
         question = ' '.join(' '.join(rows[13:]).upper().split())
         if self.NO_PROMPTS.search(question):

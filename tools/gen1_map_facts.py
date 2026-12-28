@@ -22,13 +22,13 @@ map file's, read from the block and blockset files, so a row shuts a square or o
 """
 import itertools
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from swap_flags import decide  # noqa: E402
+from pret_source import gen1_map_name, gen1_source, generated_header, label_of, read, uncommented  # noqa: E402
+from swap_flags import decide, swap_line  # noqa: E402
 
 # The maps whose block swaps the facts leave out, with the reason.
 ALLOWED = {
@@ -47,19 +47,6 @@ LIMIT = 200_000
 DEPTH = 8
 
 
-def _read(src, path):
-    return (Path(src) / path).read_text(encoding='utf-8')
-
-
-def _code(text):
-    return '\n'.join(line.split(chr(59))[0].rstrip() for line in text.splitlines())
-
-
-def _map_name(src, script):
-    header = _read(src, f'data/maps/headers/{script.stem}.asm')
-    return re.search(r'map_header\s+\w+,\s*(\w+)', header)[1]
-
-
 def _value(text):
     if re.fullmatch(r'\$[\da-fA-F]+', text):
         return int(text[1:], 16)
@@ -74,15 +61,12 @@ def _link(src):
     code, labels, routines = [], {}, {}
     for script in sorted((Path(src) / 'scripts').glob('*.asm')):
         scope, routines[script] = '', []
-        for line in _code(script.read_text(encoding='utf-8')).splitlines():
+        for line in uncommented(script.read_text(encoding='utf-8')).splitlines():
             if not line.strip():
                 continue
             if not line[0].isspace():
-                name = line.strip().rstrip(':')
-                if name.startswith('.'):
-                    name = scope + name
-                else:
-                    scope = name
+                name, scope = label_of(line, scope)
+                if name == scope:
                     routines[script].append(name)
                 labels[name] = len(code)
                 continue
@@ -176,12 +160,12 @@ def _walk(code, labels, starts):
 
 def _settable(src):
     """Every flag some code can set, so not one that only a CheckEvent names."""
-    order = re.findall(r'^\s*const\s+(EVENT_\w+)', _code(_read(src, 'constants/event_constants.asm')), re.M)
+    order = re.findall(r'^\s*const\s+(EVENT_\w+)', uncommented(read(src, 'constants/event_constants.asm')), re.M)
     out = set()
     for path in sorted(Path(src).rglob('*.asm')):
         if path.relative_to(src).parts[0] == 'constants':
             continue
-        for line in _code(path.read_text(encoding='utf-8')).splitlines():
+        for line in uncommented(path.read_text(encoding='utf-8')).splitlines():
             names = re.findall(r'\bEVENT_\w+', line)
             op = line.strip().partition(' ')[0]
             if 'EventRange' in op and len(names) == 2 and set(names) <= set(order):
@@ -213,7 +197,7 @@ def swaps(src):
                 sites.setdefault((x, y), set()).add((block, kept))
         sites = {site: sorted(cases, key=repr) for site, cases in sites.items() if any(conds for _, conds in cases)}
         if sites:
-            out[_map_name(src, script)] = sites
+            out[gen1_map_name(src, script)] = sites
     return out
 
 
@@ -261,12 +245,12 @@ def _labelled(text, label, value):
 
 def _blocks(src):
     """map constant -> (width in blocks, map file blocks, blockset) for every map with a block file."""
-    blocksets = _labelled(_read(src, 'gfx/tilesets.asm'), r'(\w+)_Block::', r'INCBIN "([^"]+\.bst)"')
-    headers = re.findall(r'^\s*tileset (\w+),', _read(src, 'data/tilesets/tileset_headers.asm'), re.M)
-    order = re.findall(r'^\s*const (\w+)', _read(src, 'constants/tileset_constants.asm'), re.M)
+    blocksets = _labelled(read(src, 'gfx/tilesets.asm'), r'(\w+)_Block::', r'INCBIN "([^"]+\.bst)"')
+    headers = re.findall(r'^\s*tileset (\w+),', read(src, 'data/tilesets/tileset_headers.asm'), re.M)
+    order = re.findall(r'^\s*const (\w+)', read(src, 'constants/tileset_constants.asm'), re.M)
     widths = {name: int(width) for name, width in
-              re.findall(r'map_const (\w+),\s*(\d+),', _read(src, 'constants/map_constants.asm'))}
-    files = _labelled(_read(src, 'maps.asm'), r'(\w+)_Blocks:', r'INCBIN "([^"]+\.blk)"')
+              re.findall(r'map_const (\w+),\s*(\d+),', read(src, 'constants/map_constants.asm'))}
+    files = _labelled(read(src, 'maps.asm'), r'(\w+)_Blocks:', r'INCBIN "([^"]+\.blk)"')
     out = {}
     for header in sorted((Path(src) / 'data/maps/headers').glob('*.asm')):
         found = re.search(r'map_header (\w+), (\w+), (\w+)', header.read_text(encoding='utf-8'))
@@ -312,28 +296,10 @@ def uncovered(src, rows):
     missing = [f'{name} block ({x}, {y}) swaps on a flag and has no fact'
                for name, sites in found.items() if name not in ALLOWED
                for x, y in sorted(sites) if (name, x, y) not in have]
-    red = source(src)[0] == 'pokered'
+    red = gen1_source(src)[0] == 'pokered'
     stale = [f'{name} is allowed but no script swaps a block there on a flag' for name in ALLOWED
              if name not in found and (red or name not in RED_ONLY)]
     return missing + stale
-
-
-def source(src):
-    """(repository, commit) of a checkout, or of a GitHub archive named repository-commit."""
-    path = Path(src).resolve()
-    try:
-        commit = subprocess.run(['git', '-C', str(path), 'rev-parse', 'HEAD'], check=True,
-                                capture_output=True, text=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        commit = path.name.rsplit('-', 1)[-1]
-    repository = path.name.split('-', 1)[0] if path.name.startswith('poke') else 'pokered'
-    return repository, commit
-
-
-def _row(row):
-    name, x, y, flag, *blocks = row
-    once, until = ('None' if block is None else f'0x{block:02X}' for block in blocks)
-    return f'    ({name!r}, {x}, {y}, {flag!r}, {once}, {until}),'
 
 
 def body(src):
@@ -343,7 +309,7 @@ def body(src):
         '# (map, block x, block y, flag, block once set, block until set): when the map loads, its script',
         '# redraws the block by the flag. None draws nothing, so the map file block stays.',
         'SWAPS = (',
-        *(_row(row) for row in rows),
+        *(swap_line(*row) for row in rows),
         ')',
         '',
         '# (map, x, y, flag, tile): until the flag is set, the script draws this collision tile where the',
@@ -355,21 +321,14 @@ def body(src):
         '# The same rows for a switch the player flips both ways. The map script redraws the block by the',
         '# flag each time the map loads or the switch is pressed.',
         'SWITCHES = (',
-        *(_row(row) for row in switches),
+        *(swap_line(*row) for row in switches),
         ')',
     ]
     return '\n'.join(lines) + '\n'
 
 
 def render(src):
-    repository, commit = source(src)
-    return '\n'.join((
-        f'"""Gen I map facts, generated by tools/gen1_map_facts.py from pret/{repository} {commit}.',
-        '',
-        'Generated, not written by hand. Regenerate with the tool. tests/test_gen1_map_facts.py checks it.',
-        '"""',
-        '',
-    )) + body(src)
+    return generated_header('Gen I map facts', 'gen1_map_facts', gen1_source(src)) + body(src)
 
 
 if __name__ == '__main__':

@@ -140,6 +140,10 @@ RELEASE_SITES = {('ledger.py', 'unequip_step'): 'menu', ('ledger.py', 'release_s
                  ('training.py', 'arrive'): 'menu'}
 
 
+# Helpers that hand a Release to their caller, so each caller counts as the site.
+RELEASE_TASKS = {'release_task', 'free_slot_task'}
+
+
 def release_sites():
     import ast
     from pathlib import Path
@@ -148,9 +152,9 @@ def release_sites():
     root = Path(pokesim.gen2.__file__).parent
     for path in sorted(root.rglob('*.py')):
         for function in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
-            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and function.name not in RELEASE_TASKS:
                 calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
-                if any(getattr(call.func, 'id', None) == 'Release' for call in calls):
+                if any(getattr(call.func, 'id', None) in {'Release', *RELEASE_TASKS} for call in calls):
                     sites[path.relative_to(root).as_posix(), function.name] = function
     return sites
 

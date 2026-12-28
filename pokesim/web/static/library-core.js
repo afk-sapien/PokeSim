@@ -101,6 +101,15 @@
     }
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
   }
+  // For accounts and the inbox: one try, never sent again after a refusal.
+  async function call(path, options = {}) {
+    const response = await fetch(path, {cache: 'no-store', credentials: 'same-origin', ...options,
+      headers: {'Content-Type': 'application/json', 'X-PokeSim-CSRF': state.csrf}})
+    let data
+    try { data = await response.json() } catch (_) { data = {} }
+    if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Request failed (${response.status})`)
+    return data
+  }
   async function write(path, body = {}, method = 'POST') {
     const signature = `${method}:${path}:${JSON.stringify(body)}`
     if (!requests.has(signature)) requests.set(signature, Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''))
@@ -158,7 +167,7 @@
 
   globalThis.Library = {
     $, esc, page, state, dateLabel, gameUrl, adventureUrl, running, johto, capital, plural, inMiB, connection, notice,
-    permissions, openFor, adminHints, announce, initializeSession, api, write, act, dialogFeedback, onSubmit,
+    permissions, openFor, adminHints, announce, initializeSession, api, call, write, act, dialogFeedback, onSubmit,
     SLOW_POLL: 60000,
   }
 })()

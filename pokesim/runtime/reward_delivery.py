@@ -230,6 +230,18 @@ def select_reward(snapshot, claim, championships, mew_received, *, mew_event=Fal
     return None
 
 
+def write_result(store, raw, metadata, **fields):
+    """Write a gift's checkpoint. Returns the record recover_storage publishes it by."""
+    identifier = uuid.uuid4().hex
+    directory = store.dir / 'custom-rewards' / identifier
+    directory.mkdir(parents=True)
+    CheckpointStore.atomic_write(directory / 'result.state', raw)
+    checksum = hashlib.sha256(raw).hexdigest()
+    return {'id': identifier, **fields, 'sha256': checksum,
+            'metadata': {**metadata, 'sha256': checksum, 'reward_id': identifier},
+            'trade_id': store.get('trade_barrier')}
+
+
 def recover_storage(store):
     """Publish only an unfinished committed reward, never an older completed one."""
     record = store.get(PENDING)
@@ -313,14 +325,9 @@ def deliver_with(emu, side, *, league_rewards=False, mew_event=False):
     metadata = side.metadata(emu, before, championships)
     if not metadata:
         raise ValueError('Custom rewards require a verified source checkpoint')
-    identifier = uuid.uuid4().hex
-    directory = emu.store.dir / 'custom-rewards' / identifier
-    directory.mkdir(parents=True)
-    CheckpointStore.atomic_write(directory / 'result.state', raw)
-    metadata = {**metadata, 'sha256': hashlib.sha256(raw).hexdigest(), 'reward_id': identifier}
-    record = {'id': identifier, 'phase': 'staged', 'decision': None, 'kind': kind,
-              'ordinal': ordinal, 'species': species, 'sha256': metadata['sha256'],
-              'metadata': metadata, 'trade_id': emu.store.get('trade_barrier')}
+    record = write_result(emu.store, raw, metadata, phase='staged', decision=None, kind=kind,
+                          ordinal=ordinal, species=species)
+    identifier = record['id']
     emu.store.set(PENDING, record)
     with emu.store.durable() as db:
         if kind == 'league_reward':

@@ -48,7 +48,7 @@ test('cards show caught and current counts even when a species has zero or no re
   await settle()
   const grid = view.element('#grid').innerHTML
   assert.match(grid, /Catches and gifts 12, Held 3/)
-  assert.equal((grid.match(/class="card-counts">Catches and gifts 0, Held 0/g) || []).length, 2)
+  assert.equal((grid.match(/class="micro card-counts">Catches and gifts 0, Held 0/g) || []).length, 2)
   assert.match(grid, /aria-label="Pikachu, number 025, Registered, Catches and gifts 12, Held 3"/)
   assert.match(grid, /aria-describedby="catch-tracking-note"/)
   assert.match(view.element('#catch-tracking-note').textContent, /^Catches and gifts tracked since .*2026/)

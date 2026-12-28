@@ -2,16 +2,23 @@
 (() => {
   const KEY = 'pokesim-panel-theme'
   const root = document.documentElement
+  const systemDark = matchMedia('(prefers-color-scheme: dark)')
   const read = () => { try { return localStorage.getItem(KEY) } catch (_) { return null } }
-  const apply = (theme) => { root.dataset.theme = ['light', 'dark'].includes(theme) ? theme : 'auto' }
+  let choice = 'auto'
+  const paint = () => { root.dataset.theme = choice !== 'auto' ? choice : systemDark.matches ? 'dark' : 'light' }
+  const apply = (theme) => {
+    choice = ['light', 'dark'].includes(theme) ? theme : 'auto'
+    paint()
+  }
   apply(read())
+  systemDark.addEventListener('change', paint)
 
   function wireTheme() {
     const buttons = document.querySelectorAll('[data-theme-choice]')
-    const mark = () => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === root.dataset.theme)))
+    const mark = () => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === choice)))
     buttons.forEach((button) => button.addEventListener('click', () => {
       apply(button.dataset.themeChoice)
-      try { localStorage.setItem(KEY, root.dataset.theme) } catch (_) {}
+      try { localStorage.setItem(KEY, choice) } catch (_) {}
       mark()
     }))
     mark()
@@ -114,7 +121,18 @@
   document.addEventListener('load', (event) => {
     if (event.target instanceof HTMLImageElement) fitSprite(event.target)
   }, true)
-  window.Panel = {fitSprite, fitSprites}
+  // Hands the browser an exported save under the file name the server gave it.
+  async function downloadSave(response) {
+    const url = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    link.href = url
+    link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'pokesim.sav'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  }
+  window.Panel = {fitSprite, fitSprites, downloadSave}
 
   document.addEventListener('DOMContentLoaded', () => { wireTheme(); wireRail() })
 })()

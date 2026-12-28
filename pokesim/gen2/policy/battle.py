@@ -507,19 +507,23 @@ class BattlePart:
             hits = 1 if effect in PLAIN_HITS else {'EFFECT_DOUBLE_HIT': 2, 'EFFECT_MULTI_HIT': 5}.get(effect)
             if not hits:
                 continue
-            special = entry['type'] >= 20
-            defense = enemy.stats[5 if special else 2]
-            attack = mon.stats[4 if special else 1]
-            factor = 1.5 if entry['type'] in self.data.species[mon.species]['types'] else 1
-            for kind in set(types):
-                factor *= self.data.matchups.get((entry['type'], kind), 1)
-            damage = (((2 * mon.level // 5 + 2) * entry['power'] * attack / max(1, defense)) / 50 + 2) * factor * hits
+            damage = self.plain_damage(mon, entry, enemy.stats, types) * hits
             # A critical hit doubles damage in Gen II. 2.5x leaves room for that and the top damage roll.
             if effect == 'EFFECT_FALSE_SWIPE':
                 options.append((2, 0, index))
             elif 0 < damage * 2.5 < snapshot.enemy_hp:
                 options.append((1, damage, index))
         return max(options)[2] if options else None
+
+    def plain_damage(self, mon, entry, foe_stats, foe_types):
+        """The damage one hit of the move ``entry`` does without a critical hit."""
+        special = entry['type'] >= 20
+        defense = foe_stats[5 if special else 2]
+        attack = mon.stats[4 if special else 1]
+        factor = 1.5 if entry['type'] in self.data.species[mon.species]['types'] else 1
+        for kind in set(foe_types):
+            factor *= self.data.matchups.get((entry['type'], kind), 1)
+        return (((2 * mon.level // 5 + 2) * entry['power'] * attack / max(1, defense)) / 50 + 2) * factor
 
     def party_sleeper(self, snapshot):
         types = self.data.species[snapshot.enemy_species]['types']
@@ -822,13 +826,7 @@ class BattlePart:
             entry = self.data.moves.get(move, {})
             if not pp[index] or not entry.get('power') or entry.get('effect') not in PLAIN_HITS:
                 continue
-            special = entry['type'] >= 20
-            defense = foe.stats[5 if special else 2]
-            attack = mon.stats[4 if special else 1]
-            factor = 1.5 if entry['type'] in self.data.species[mon.species]['types'] else 1
-            for kind in set(types):
-                factor *= self.data.matchups.get((entry['type'], kind), 1)
-            damage = (((2 * mon.level // 5 + 2) * entry['power'] * attack / max(1, defense)) / 50 + 2) * factor
+            damage = self.plain_damage(mon, entry, foe.stats, types)
             if damage > 0 and (entry.get('effect') == 'EFFECT_FALSE_SWIPE' or damage * 2.5 < foe.hp):
                 options.append((damage, index))
         return max(options)[1] if options else None

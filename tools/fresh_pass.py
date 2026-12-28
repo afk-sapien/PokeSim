@@ -36,14 +36,13 @@ SEEDS = {'red': 8, 'blue': 8, 'yellow': 4, 'gold': 8, 'silver': 8, 'crystal': 8}
 FIRST_SEED = 7
 JOBS = 8
 GAME_HOURS = 40
-HELD = 'POKESIM_FRESH_PASS_HELD'
 # Eight games already fill the machine.
 THREADS = {name: '1' for name in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMBA_NUM_THREADS')}
 
 
 def cartridges(folder):
     """The cartridge of each game in ``folder``, found by its hash, not its file name."""
-    from pokesim.cartridges import CARTRIDGES
+    from pokecore.cartridges import CARTRIDGES
     files = stage_ladder._cartridges(folder)
     found = {cartridge.version: (files[cartridge.sha1], cartridge.generation) for cartridge in CARTRIDGES
              if cartridge.sha1 in files}
@@ -117,10 +116,8 @@ def main(argv=None):
     if args.out.exists() and any(args.out.iterdir()):
         raise SystemExit(f'{args.out} is not empty. A kept rung would skip its game, so choose a new folder.')
     found = cartridges(args.roms)
-    if os.environ.get(HELD) != '1':
-        command = ['sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, str(Path(__file__).resolve()),
-                   *argv]
-        return subprocess.run(command, env=dict(os.environ, **{HELD: '1'}), check=False).returncode
+    if (code := stage_ladder.under_heavy_gate(__file__, argv)) is not None:
+        return code
     args.out.mkdir(parents=True, exist_ok=True)
     # Each game sets its own Gen I variant from its cartridge.
     env = {key: value for key, value in os.environ.items()

@@ -97,6 +97,55 @@ def needs(sites):
     return table
 
 
+class Sites:
+    """The places where one generation's overworld step offers a goal.
+
+    ``rows`` are (site, source, need it serves) in the order the step reaches them. ``holds`` are the sites whose
+    goal is under way and ``forced`` those the game forces by map.
+    """
+
+    def __init__(self, rows, *, holds, forced):
+        self.needs = needs(rows)
+        self.sources = {site: source for site, source, _ in rows}
+        self.serves = {site: serves for site, _, serves in rows}
+        self.holds, self.forced = holds, forced
+
+    def offer(self, site, goal, candidate, source=None, commit=None):
+        """``commit`` runs only when the offer is picked. ``source`` replaces the site's source, as a rung's name
+        does."""
+        return Offer(source or self.sources.get(site, 'legacy'), goal, candidate, needs=self.needs.get(site, ()),
+                     serves=self.serves.get(site, ''), hold=site in self.holds, forced=site in self.forced,
+                     commit=commit)
+
+
+class Ballot:
+    """The offers of one overworld decision, which ``decide`` picks from. ``goal`` is the one that runs now.
+
+    ``pinned`` is the key of the offer a manager pinned (planning/pin.py), which ranks after upkeep and
+    before every other source's goals.
+    """
+
+    def __init__(self, offers=(), pinned=None):
+        self.offers = list(offers)
+        self.pinned = pinned
+        self._decision = None
+
+    @property
+    def decision(self):
+        if self._decision is None:
+            self._decision = decide(self.offers, self.pinned)
+        return self._decision
+
+    def _add(self, *offered):
+        self.offers.extend(offered)
+        self._decision = None
+        return self.goal
+
+    def resume(self, picked):
+        """Offer the errand an earlier decision picked again. Its writes already ran, so it carries none."""
+        return self._add(replace(picked, hold=True, commit=None))
+
+
 def latest(offers):
     """The latest offer of each goal. A later offer of a goal under way is its update, so it stays held."""
     kept = {}

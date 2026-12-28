@@ -100,10 +100,7 @@
   // state is 'keep' to lock or 'auto' to unlock. A refused change throws with the server's reason.
   async function saveLock(key, state) {
     const response = await globalThis.PokeSim.fetch('/api/trading/preferences', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({key, state})})
-    if (response.ok) return
-    let reason = ''
-    try { reason = (await response.json()).detail } catch (_) {}
-    throw new Error(typeof reason === 'string' && reason ? reason : 'Could not save the lock.')
+    if (!response.ok) throw await globalThis.PokeSim.refusal(response, 'Could not save the lock.')
   }
   function tradeLink(mon) {
     if (!mon?.trade_key || mon.egg) return ''

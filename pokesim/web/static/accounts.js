@@ -1,19 +1,11 @@
 // Settings for accounts: your password, people and invites for admins, and sharing for owners.
 (() => {
   const $ = selector => document.querySelector(selector)
-  let csrf = ''
+  const {call} = Library
   let session = {}
   const ROLE_CHOICES = {viewer: 'Can watch', player: 'Can play', manager: 'Can manage'}
   const ROLE_LABELS = {viewer: 'can watch', player: 'can play', manager: 'can manage'}
 
-  async function call(path, options = {}) {
-    const response = await fetch(path, {cache: 'no-store', credentials: 'same-origin', ...options,
-      headers: {'Content-Type': 'application/json', 'X-PokeSim-CSRF': csrf, ...(options.headers || {})}})
-    let data
-    try { data = await response.json() } catch (_) { data = {} }
-    if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Request failed (${response.status})`)
-    return data
-  }
   const send = (method, path, body) => call(path, {method, body: JSON.stringify(body || {})})
 
   function element(tag, text, className) {
@@ -257,7 +249,6 @@
 
   async function start(given) {
     session = given || {}
-    csrf = session.csrf_token || ''
     if (session.auth !== 'accounts' || !session.user) return
     $('#account-panel').hidden = false
     $('#sharing-panel').hidden = false

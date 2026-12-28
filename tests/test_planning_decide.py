@@ -70,9 +70,10 @@ def test_the_latest_offer_of_a_goal_is_its_update_and_stays_under_way():
 
 
 def test_the_needs_table_reads_the_chain_order():
-    assert pipeline.NEEDS['base'] == ('lock', 'supplies', 'team', 'healthy', 'room', 'reserve', 'trained')
-    assert pipeline.NEEDS['heal'] == ('lock', 'supplies', 'team')
-    assert pipeline.NEEDS['collection'] == pipeline.NEEDS['elevator'] == ()
+    needs = pipeline.SITES.needs
+    assert needs['base'] == ('lock', 'supplies', 'team', 'healthy', 'room', 'reserve', 'trained')
+    assert needs['heal'] == ('lock', 'supplies', 'team')
+    assert needs['collection'] == needs['elevator'] == ()
     assert pipeline.offer('passage', None, Candidate('p', Tier.UPKEEP, 1, 1)).forced
     assert pipeline.offer('tm_trip', None, Candidate('t', Tier.UPKEEP, 1, 1)).hold
     assert pipeline.offer('nowhere', None, Candidate('n', Tier.UPKEEP, 1, 1)).source == 'legacy'
@@ -81,7 +82,7 @@ def test_the_needs_table_reads_the_chain_order():
 def test_every_chain_site_is_in_the_table():
     source = (ROOT / 'pokesim' / 'policies' / 'strategic.py').read_text(encoding='utf-8')
     named = set(re.findall(r"site='(\w+)'", source)) | {'base'}
-    assert named == set(pipeline.SOURCES)
+    assert named == set(pipeline.SITES.sources)
 
 
 def test_every_ballot_site_offers_under_its_own_name():
@@ -196,11 +197,12 @@ def test_an_errand_under_way_is_offered_again_as_it_was_picked_and_writes_nothin
 
 
 def test_the_gen2_needs_table_reads_the_chain_order():
+    needs = gen2_pipeline.SITES.needs
     for site in ('story', 'holds', 'rung', 'current'):
-        assert gen2_pipeline.NEEDS[site] == ('healthy', 'supplies', 'field_move', 'room', 'trained')
-    assert gen2_pipeline.NEEDS['boss'] == ('healthy', 'supplies', 'field_move', 'room')
-    assert gen2_pipeline.NEEDS['shop'] == ('healthy',)
-    assert gen2_pipeline.NEEDS['heal'] == gen2_pipeline.NEEDS['sudowoodo'] == gen2_pipeline.NEEDS['well_boulder'] == ()
+        assert needs[site] == ('healthy', 'supplies', 'field_move', 'room', 'trained')
+    assert needs['boss'] == ('healthy', 'supplies', 'field_move', 'room')
+    assert needs['shop'] == ('healthy',)
+    assert needs['heal'] == needs['sudowoodo'] == needs['well_boulder'] == ()
     tree = Goal('sudowoodo', 'Tree', 'Tree')
     candidate = Candidate('sudowoodo', Tier.UPKEEP, 0.05, 3000, goal='sudowoodo')
     assert gen2_pipeline.offer('sudowoodo', tree, candidate).forced and gen2_pipeline.offer('holds', tree, candidate).hold
@@ -217,7 +219,7 @@ def test_every_gen2_site_is_in_the_table():
     named = {site for line in source.splitlines() if 'ballot.offer(' in line or 'ballot.errand(' in line
              for site in re.findall(r"'(\w+)'", line)}
     # The story site is named by story_site, which returns the story, an activity that holds or a rung.
-    assert named | {'story', 'holds', 'rung'} == set(gen2_pipeline.SOURCES)
+    assert named | {'story', 'holds', 'rung'} == set(gen2_pipeline.SITES.sources)
 
 
 def test_a_gen2_errand_takes_the_tier_of_the_goal_it_serves():

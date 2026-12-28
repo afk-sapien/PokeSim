@@ -76,6 +76,42 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   box-shadow: var(--key-inset);
 }
 
+/* A short message with a colored edge */
+.notice,
+.toast,
+.rail-key-note {
+  background: var(--panel);
+  border: var(--hair) solid var(--rule);
+  border-left: 3px solid var(--ok-lamp);
+}
+
+/* The dialogs. The page's own sheet sizes each. */
+.confirm-sheet,
+.pc-detail,
+.pick-dialog,
+.sheet {
+  padding: 0;
+  background: var(--panel);
+  color: var(--ink);
+  border: var(--hair) solid var(--rule);
+  box-shadow: var(--key-inset), 6px 6px 0 var(--bevel-lo);
+}
+dialog::backdrop { background: rgba(10, 12, 10, 0.55); }
+
+/* A text box or select, recessed into the panel. The page's own sheet sets its size and type. */
+.field input:not([type="checkbox"]),
+.field select,
+.field textarea,
+.ledger-tools input,
+.ledger-tools select,
+.ov-chart-bar select {
+  background: var(--well);
+  border: var(--hair) solid var(--rule);
+  border-radius: 0;
+  box-shadow: var(--well-inset);
+  color: var(--ink);
+}
+
 .legend {
   font: var(--f-legend) / 1 var(--font-panel);
   letter-spacing: var(--track-legend);
@@ -84,11 +120,22 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 }
 .legend--ink { color: var(--ink); }
 
-.micro {
+.micro,
+.move-table th {
   font: var(--f-micro) / 1.4 var(--font-mono);
   letter-spacing: var(--track-micro);
   text-transform: uppercase;
   color: var(--ink-3);
+}
+/* The same print set tight inside a control. */
+.connection,
+.theme button,
+.segmented button,
+.live-speed-label {
+  font: var(--f-micro) / 1 var(--font-mono);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-2);
 }
 
 .readout {
@@ -135,22 +182,30 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 .meter[data-level="signal"] i.on { background: var(--signal-lamp); }
 
 /* ---- key: a button, as a physical key on the panel ---------------------- */
-.key {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s2);
-  min-height: 40px;
-  padding: 0 var(--s4);
-  background: var(--panel-2);
+.key,
+.lock-toggle,
+.dpad button,
+.abxy button {
   border: var(--hair) solid var(--rule);
   box-shadow: var(--key-inset);
   font: var(--f-legend) / 1 var(--font-panel);
-  letter-spacing: var(--track-legend);
   text-transform: uppercase;
+  cursor: pointer;
+}
+.key,
+.lock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s4);
+  background: var(--panel-2);
+  letter-spacing: var(--track-legend);
+}
+.key {
+  justify-content: center;
+  min-height: 40px;
   color: var(--ink);
   white-space: nowrap;
-  cursor: pointer;
   transition: background var(--t);
   text-decoration: none;
 }
@@ -171,8 +226,9 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 .key--danger { color: var(--crit); border-color: var(--crit); }
 
 /* ---- tag: a type or state, stamped rather than pilled ------------------- */
-.tag {
-  display: inline-block;
+.tag { display: inline-block; }
+.tag,
+.dv-badge {
   padding: 2px 6px 1px;
   border: var(--hair) solid var(--rule-faint);
   font: var(--f-micro) / 1.3 var(--font-mono);
@@ -295,17 +351,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   padding-left: var(--s5);
   border-left: var(--hair) solid var(--rule-faint);
 }
-.breadcrumb > a {
-  align-self: flex-start;
-  font: var(--f-micro) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-3);
-  text-decoration: none;
-}
-.breadcrumb > a::before { content: "\2039\00a0"; }
-.breadcrumb > a:hover { color: var(--ink); text-decoration: none; }
-.breadcrumb-mark { display: none; }
 .adventure-switch {
   position: relative;
   display: flex;
@@ -378,10 +423,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   align-items: center;
   gap: var(--s2);
   flex: none;
-  font: var(--f-micro) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
   white-space: nowrap;
   /* Fits every state up to Reconnecting…, so the tabs beside it never move. */
   width: 120px;
@@ -427,9 +468,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   top: calc(100% + var(--s2));
   right: 0;
   padding: var(--s1) var(--s2);
-  background: var(--panel);
-  border: var(--hair) solid var(--rule);
-  border-left: 3px solid var(--ok-lamp);
   box-shadow: var(--key-inset), 2px 2px 0 var(--bevel-lo);
   font: var(--f-micro) / 1.4 var(--font-mono);
   letter-spacing: var(--track-micro);
@@ -539,10 +577,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   background: none;
   border: 0;
   border-left: var(--hair) solid var(--rule-faint);
-  font: var(--f-micro) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
   cursor: pointer;
 }
 .theme button:first-child { border-left: 0; }
@@ -804,12 +838,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   height: 40px;
   padding: 0 var(--s3);
   background: var(--panel);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--key-inset);
-  font: var(--f-legend) / 1 var(--font-panel);
-  text-transform: uppercase;
   color: var(--ink);
-  cursor: pointer;
 }
 .dpad button:active,
 .abxy button:active { background: var(--well); box-shadow: var(--well-inset); }
@@ -827,10 +856,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
   margin-top: var(--s5);
-  background: var(--panel);
-  border: var(--hair) solid var(--rule);
   border-left: 3px solid var(--signal);
-  box-shadow: var(--key-inset);
 }
 .plan > div { display: grid; align-content: start; gap: var(--s2); padding: var(--s4); min-width: 0; }
 .plan .plan-state, .plan .plan-next { border-left: var(--hair) solid var(--rule-faint); }
@@ -1018,8 +1044,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 
 /* ==== overlays ==== */
 
-.confirm-sheet { overscroll-behavior: contain; }
-
 .toast {
   position: fixed;
   left: 50%;
@@ -1028,9 +1052,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   transform: translateX(-50%);
   max-width: calc(100% - 2 * var(--s4) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   padding: var(--s3) var(--s4);
-  background: var(--panel);
-  border: var(--hair) solid var(--rule);
-  border-left: 3px solid var(--ok-lamp);
   box-shadow: var(--key-inset), 4px 4px 0 var(--bevel-lo);
   font-size: 14px;
 }
@@ -1039,13 +1060,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .confirm-sheet {
   width: min(480px, calc(100% - 2 * var(--s4)));
   max-height: calc(100dvh - 2 * var(--s5));
-  padding: 0;
-  background: var(--panel);
-  color: var(--ink);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--key-inset), 6px 6px 0 var(--bevel-lo);
+  overscroll-behavior: contain;
 }
-.confirm-sheet::backdrop { background: rgba(10, 12, 10, 0.55); }
 .confirm-sheet form { display: grid; gap: var(--s3); padding: var(--s5); }
 .confirm-sheet h2 { font: var(--f-read) / 1.2 var(--font-panel); }
 .confirm-sheet p { color: var(--ink-2); }
@@ -1172,7 +1188,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .rail-inner { min-height: 0; row-gap: 0; }
   .brandplate { min-height: 52px; }
   .breadcrumb { order: 2; flex-direction: row; align-items: center; gap: var(--s3); width: 100%; padding: 0 0 var(--s2); border-left: 0; }
-  .breadcrumb > a { align-self: center; padding: var(--s3) 0; }
   .adventure-switch { flex: 1; margin-left: 0; }
   .adventure-switch select { width: 100%; height: 44px; font: 600 15px / 1.2 var(--font-text); letter-spacing: 0; text-transform: none; background: var(--well); border-color: var(--rule); box-shadow: var(--well-inset); }
   /* panel.js sets --tab-room when the strip needs space after its last tab to start on a whole tab
@@ -1267,7 +1282,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 }
 
 @media (forced-colors: active) {
-  .panel, .key, .mon, .plan, .deck, .gamepad {
+  .panel, .key, .mon, .deck, .gamepad {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
@@ -1344,7 +1359,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   border: var(--hair) solid var(--rule);
   box-shadow: var(--key-inset);
 }
-.live-speed-label { flex: none; font: var(--f-micro) / 1 var(--font-mono); letter-spacing: var(--track-micro); text-transform: uppercase; color: var(--ink-2); }
+.live-speed-label { flex: none; }
 .deck.controls .live-speed select { flex: 1 1 auto; height: 42px; min-height: 0; }
 /* The control lease */
 .deck.lease { flex-direction: column; align-items: stretch; }
@@ -1455,10 +1470,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   background: var(--panel-2);
   border: 0;
   box-shadow: var(--key-inset);
-  font: var(--f-micro) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
   white-space: nowrap;
   cursor: pointer;
 }

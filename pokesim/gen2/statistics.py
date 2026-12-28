@@ -1,16 +1,12 @@
 """Observed Gen II activity and collection trends in the shared statistics schema."""
 import time
 
-from ..state import kv, tracking
-
-KEY = 'adventure-statistics-v1'
-INTERVAL = 30
+from ..statistics import Tracker, battle_gauges
 
 
 def collection(snapshot):
     """The collection gauges, from the party and every box, Eggs left out."""
     from pokecore.gen2.battle_power import battle_power, reference_types, type_powers
-    from ..statistics import battle_gauges
     rows = [mon for mon in snapshot.party + snapshot.stored if not mon.egg]
     powers = sorted((sum(mon.stats) for mon in rows), reverse=True)
     data, rated = getattr(snapshot, 'data', None), []
@@ -28,21 +24,10 @@ def collection(snapshot):
             'high_quality_held': sum(sum(mon.dvs) >= 60 for mon in rows)}
 
 
-class Statistics:
+class Statistics(Tracker):
     def __init__(self, store, clock=None):
-        from ..adventure_records import RecordTracker
-        from ..statistics import GAUGES
-        self.store = store
-        self.records = RecordTracker(store, generation=2)
+        super().__init__(store, generation=2)
         self.clock = clock
-        self.value = store.get(KEY) or {'started_at': None, 'counters': dict.fromkeys(
-            ('steps', 'battles', 'damage_dealt', 'damage_taken', 'active_frames'), 0)}
-        current = self.value.get('current') or {}
-        self.gauges = {key: current[key] for key in GAUGES if key in current} or None
-        self.previous = self.candidate = None
-        self.last_flush = self.last_collection = 0
-        from ..money_flow import MoneyFlow
-        self.money = MoneyFlow()
 
     def observe(self, snapshot):
         if not snapshot.started or not snapshot.valid or self.store.read('trade_hold'):
@@ -67,32 +52,14 @@ class Statistics:
                     if (old.species, old.trainer_id, old.dvs) == (mon.species, mon.trainer_id, mon.dvs):
                         counters['damage_taken'] += max(0, old.hp - mon.hp)
         self.previous = snapshot
-        if now - self.last_collection >= INTERVAL or self.gauges is None:
-            # Two matching observations avoid reporting a half-written PC transfer.
-            candidate = collection(snapshot)
-            if candidate == self.candidate:
-                self.gauges = candidate
-                self.last_collection = now
-            self.candidate = candidate
-        if self.gauges is None or now - self.last_flush < INTERVAL:
-            return
-        self.flush(snapshot, now)
+        if self.read_gauges(snapshot, collection, now):
+            self.flush(snapshot, now)
 
     def flush(self, snapshot, now=None):
-        from ..statistics import compact, marathons
         if snapshot is None or not snapshot.started or self.value['started_at'] is None:
             return
         now = time.time() if now is None else now
         captures = self.store.read('capture-statistics-v1') or {}
-        self.value['counters']['steps'] = (self.store.read('cartridge-steps-v1') or {}).get('total', 0)
-        current = {**self.value['counters'], **(self.gauges or {}),
-                   'recorded_hours': round(self.value['counters']['active_frames'] / 216000, 3),
-                   'captures': captures.get('total', 0)}
-        with self.store.transaction() as db:
-            current['marathons'] = marathons(db, 'Johto Marathon')
-            self.value.setdefault('baseline', {'ts': now, **current})
-            self.value.update(current=current, updated_at=now)
-            tracking.add_history(db, now, current)
-            compact(db, self.value, now)
-            kv.put(db, KEY, self.value)
-        self.last_flush = now
+        steps = (self.store.read('cartridge-steps-v1') or {}).get('total', 0)
+        value = {**self.value, 'counters': {**self.value['counters'], 'steps': steps}}
+        self.save(value, captures.get('total', 0), now, 'Johto Marathon')

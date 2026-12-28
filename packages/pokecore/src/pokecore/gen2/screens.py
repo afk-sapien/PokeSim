@@ -1,4 +1,6 @@
-"""Blank nicknames, such as CANCEL, that a text search would read as menu labels."""
+"""Read menus from screen rows, and blank nicknames, such as CANCEL, that a text search would read as labels."""
+import re
+
 from ..textmatch import ScreenText as ScreenText, has_word as has_word
 
 KEEP = set('│┌┐└┘─▶▷▼×')
@@ -37,3 +39,41 @@ def mask_roster(rows):
         stop = 11 if '│' in out[index][11:14] else 13
         out[index] = _blank(out[index], 3, stop)
     return tuple(out)
+
+
+def menu_label(row):
+    """The label of one screen row, without frame, cursor, item number, a leading kana
+    column or the pack image in columns 0 to 4 beside TM and HM rows."""
+    if row.count('│') >= 2:
+        row = row.rsplit('│', 2)[-2]
+    if any('\u3040' <= char <= '\u30ff' for char in row[:5]):
+        row = row[5:]
+    if re.match(r'(?:H\d|\d{2})[\s▶▷]', row[5:]):
+        row = row[5:]
+    return re.sub(r'^[\s│▷▶]*(?:H?\d+[\s▷▶]*)?', '', row).strip(' │')
+
+
+def choose(rows, label, *, exact=False):
+    """One button toward ``label`` in a vertical menu: 'a' on it, 'down' or 'up' toward it.
+
+    ``label`` matches a whole word, ignoring case, or the whole row label when ``exact``.
+    None when the label or the ▶ cursor is not on screen.
+    """
+    wanted = label.casefold()
+    target = next((i for i, row in enumerate(rows)
+                   if (menu_label(row).casefold() == wanted if exact else has_word(row.casefold(), wanted))), None)
+    cursor = next((i for i, row in enumerate(rows) if '▶' in row), None)
+    if target is None or cursor is None:
+        return None
+    return 'a' if target == cursor else 'down' if target > cursor else 'up'
+
+
+def close_pc(rows, text):
+    """The button that leaves a Pokémon Center PC whose list (BILL's PC ... TURN OFF) is on screen.
+
+    The list stays drawn under messages such as "BILL's PC accessed.", which hold the cursor
+    until B dismisses them.
+    """
+    if 'whose PC' in text:
+        return choose(rows, 'TURN OFF') or 'b'
+    return 'b'

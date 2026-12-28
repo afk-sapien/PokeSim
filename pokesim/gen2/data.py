@@ -12,6 +12,8 @@ import tarfile
 import tempfile
 from urllib.request import urlopen
 
+from pokecore.gen2.tables import GameTables, pretty
+
 from ..display_names import place_name, title_name
 from ..downloads import check_whole, retrying
 from ..experimental.gen2 import PROFILES
@@ -109,10 +111,6 @@ def constants(path):
         except (ValueError, KeyError, SyntaxError):
             continue
     return result
-
-
-def pretty(name):
-    return name.replace('_', ' ').title().replace('Pokemon', 'Pokémon').replace('Pokecenter', 'Pokémon Center')
 
 
 def _aliases(path, suffix, directive):
@@ -430,37 +428,22 @@ def generate(source, symbols, game):
             'collisions': collisions, 'permissions': permissions, 'encounters': encounters, 'matchups': matchups, 'item_attributes': attributes}
 
 
-class GameData:
+class GameData(GameTables):
     def __init__(self, raw):
-        self.raw = raw
-        self.game = raw['game']
-        for name in ('species', 'moves', 'maps', 'charmap', 'item_attributes'):
-            setattr(self, name, {int(key): value for key, value in raw[name].items()})
+        super().__init__(raw)
         # The generated names come from constants without apostrophes.
         self.maps = {key: {**value, 'name': place_name(value['name'])} if 'name' in value else value
                      for key, value in self.maps.items()}
         self.species = {key: {**value, 'name': title_name(value['name'])} if 'name' in value else value
                         for key, value in self.species.items()}
-        for name in ('items', 'types', 'events', 'map_ids', 'symbols', 'collisions', 'permissions'):
-            setattr(self, name, raw[name])
-        self.item_names = {int(key): title_name(value) for key, value in raw.get('item_names', {}).items()}
-        for name, value in self.items.items():
-            if name not in {'NO_ITEM', 'NUM_ITEMS', 'NUM_TMS', 'NUM_HMS'} and not name.startswith(('TM_', 'HM_')):
-                self.item_names.setdefault(value, pretty(name))
-        self.matchups = {(a, b): factor for a, b, factor in raw.get('matchups', [])}
-        self.encounters = raw.get('encounters', [])
-        self.fly_points = raw.get('fly_points', [])
+        self.item_names.update({int(key): title_name(value) for key, value in raw.get('item_names', {}).items()})
         # The party of each boss trainer class, filled from the cartridge (readiness.py).
         self.boss_parties = {}
         # The wild species that flee on half their turns, filled from the cartridge (adapter.py).
         self.often_flees = frozenset()
-        self.type_names = {value: pretty(name.removesuffix('_TYPE')) for name, value in self.types.items()}
 
     def item_name(self, constant):
         return self.item_names.get(self.items.get(constant), pretty(constant))
-
-    def text(self, raw):
-        return ''.join(self.charmap.get(value, '') for value in bytes(raw).split(bytes([0x50]), 1)[0]).strip()
 
     @classmethod
     def load(cls, root, game):

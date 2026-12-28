@@ -6,17 +6,8 @@ from ..stalls import ended
 from .ledger import make_room
 from .menus import choose
 from pokecore.gen2.ram import Memory
+from pokecore.gen2.state import contest_points as score
 from .standdown import stand_down, standing_down
-
-
-def score(mem, prefix):
-    if not mem.byte(prefix + 'Species'):
-        return 0
-    first, second = mem.read(prefix + 'DVs', 2)
-    bonus = ((second >> 4) & 2) // 2 + (second & 2) * 2 + ((first >> 4) & 2) * 4 + (first & 2) * 8
-    return (mem.word(prefix + 'MaxHP') * 4 + sum(mem.word(prefix + stat)
-            for stat in ('Attack', 'Defense', 'Speed', 'SpclAtk', 'SpclDef'))
-            + bonus + mem.word(prefix + 'HP') // 8 + bool(mem.byte(prefix + 'Item')))
 
 
 # Tuesday, Thursday and Saturday by the cartridge clock (wCurDay counts from Sunday), which follows game time.

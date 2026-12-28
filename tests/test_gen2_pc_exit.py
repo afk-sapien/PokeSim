@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.runtime.policy import PolicyContext
+from pokecore.gen2.screens import close_pc
 from pokecore.textmatch import ScreenText
 
 PC_LIST = [
@@ -35,15 +36,15 @@ def pc_screen(first, second, *, cursor='bill'):
 @pytest.mark.parametrize('first,second', [('BILL  PC', 'accessed.'), ('POKéMON Storage', 'System opened.'),
                                           ('CASEY turned on', 'the PC.')])
 def test_a_message_over_the_pc_list_is_dismissed_not_navigated(first, second):
-    from pokesim.gen2.menus import close_pc
     # The message holds the cursor on BILL's PC, so Down does nothing.
-    assert close_pc(pc_screen(first, second)) == 'b'
+    screen = pc_screen(first, second)
+    assert close_pc(screen.tiles, screen.text) == 'b'
 
 
 def test_the_pc_list_itself_is_navigated_to_turn_off():
-    from pokesim.gen2.menus import close_pc
-    assert close_pc(pc_screen('Access whose PC?', '')) == 'down'
-    assert close_pc(pc_screen('Access whose PC?', '', cursor='off')) == 'a'
+    on_bill, on_turn_off = (pc_screen('Access whose PC?', '', cursor=cursor) for cursor in ('bill', 'off'))
+    assert close_pc(on_bill.tiles, on_bill.text) == 'down'
+    assert close_pc(on_turn_off.tiles, on_turn_off.text) == 'a'
 
 
 def test_policy_backs_out_of_an_ownerless_pc_and_reports_it(data, monkeypatch):

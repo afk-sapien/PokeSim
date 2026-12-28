@@ -1,11 +1,8 @@
 """Mixed generation transport. The cartridge's own Time Capsule routines do the conversion."""
-from copy import deepcopy
-
-from pokecore.gen2.cable import MixedDriver as CoreMixedDriver
-from pokecore.timecapsule import COMMUNICATION, COMMUNICATION_BANK, communication_ok
+from pokecore.gen2.cable import (MixedDriver as CoreMixedDriver, TimeCapsuleSide as CoreTimeCapsuleSide,
+                                 time_capsule_symbols)
 from pokecore.timecapsule import compatible as core_compatible
 
-from ..interactions.cable import checked
 from .cable import CableSide
 from .cable_driver import CableDriver, walk
 
@@ -24,17 +21,11 @@ def unlocked(snapshot, mem):
 
 class TimeCapsuleSide(CableSide):
     time_capsule = True
+    counted_sites = CoreTimeCapsuleSide.counted_sites
 
     def __init__(self, spec, data):
         super().__init__(spec, data)
-        self.sym = deepcopy(self.sym)
-        address, _ = COMMUNICATION[data.game]
-        self.sym['Gen2ToGen1LinkComms'] = (COMMUNICATION_BANK, address)
-        checked(communication_ok(self.rom_bytes, data.game), 'Unsupported Time Capsule instruction signature')
-
-    def attach(self, role, enabled=True):
-        super().attach(role, enabled)
-        self.hook('Gen2ToGen1LinkComms', lambda _: self.counts.update(['Gen2ToGen1LinkComms']))
+        self.sym = time_capsule_symbols(self.sym, self.rom_bytes, data.game)
 
 
 class MixedDriver(CoreMixedDriver):

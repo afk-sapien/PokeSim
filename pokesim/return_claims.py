@@ -30,6 +30,33 @@ MEW_SPECIES = 151
 MEW_KEYS = ('mew-returns-v1', 'gen2-mew-returns-v1')
 
 
+def legendary_clock(saved, total, every):
+    """A copy of the ``saved`` walking clock. A changed setting starts it again from step ``total``, and 0 stops it."""
+    clock = dict(saved or {'cycle': 0, 'interval': every, 'next_at': every})
+    if clock['interval'] != every or not every:
+        clock.update(interval=every, next_at=total + every if every else 0)
+    return clock
+
+
+def pass_milestones(clock, total):
+    """Move ``clock`` past step ``total``. Returns whether the walk reached a milestone."""
+    if total < clock['next_at']:
+        return False
+    passed = 1 + (total - clock['next_at']) // clock['interval']
+    clock['cycle'] += passed
+    clock['next_at'] += passed * clock['interval']
+    return True
+
+
+def legendary_progress(walking, clock, every):
+    """The walk toward the next milestone, for the statistics page."""
+    total = walking.get('total', 0)
+    remaining = max(0, clock.get('next_at', every) - total) if every else None
+    return {'enabled': bool(every), 'steps': total, 'interval': every,
+            'progress': max(0, every - remaining) if every else 0, 'remaining': remaining,
+            'cycles': clock.get('cycle', 0), 'started_at': walking.get('started_at')}
+
+
 def rows(db):
     return {int(row['key']): row for row in ledger.rows(db, SOURCE)}
 

@@ -147,16 +147,16 @@ def _stale(kind):
     root = soak_root()
     folder, pattern = {'inputs': ('inputs', f'*/{MARKER}'), 'backup': ('backups', f'*.tar.gz.{MARKER}')}.get(
         kind, ('runs', f'*/{MARKER}'))
-    mine = [(path, row) for path in (root / folder).glob(pattern) if (row := _read_report(path) or {}).get('kind') == kind]
+    mine = [(path, row) for path in (root / folder).glob(pattern) if (row := read_report(path) or {}).get('kind') == kind]
     mine.sort(key=lambda pair: pair[1].get('written', 0), reverse=True)
     kept = mine[:KEEP[kind]]
     if kind == 'smoke' and not any(row.get('passed') for _, row in kept):
         kept[-1:] = [pair for pair in mine if pair[1].get('passed')][:1] or kept[-1:]
     named = set()
     if kind == 'inputs':
-        named = {(_read_report(path) or {}).get('inputs') for path in (root / 'runs').glob(f'*/{MARKER}')}
+        named = {(read_report(path) or {}).get('inputs') for path in (root / 'runs').glob(f'*/{MARKER}')}
     elif kind == 'backup':
-        named = {(_read_report(path) or {}).get('backup_sha256') for path in (root / 'inputs').glob('*/manifest.json')}
+        named = {(read_report(path) or {}).get('backup_sha256') for path in (root / 'inputs').glob('*/manifest.json')}
     keep = {path for path, _ in kept}
     return [path for path, row in mine if path not in keep
             and (row.get('sha256') if kind == 'backup' else path.parent.name) not in named]
@@ -1428,13 +1428,11 @@ def full_sha(sha):
                           capture_output=True, text=True).stdout.strip()
 
 
-def _under_heavy_gate(args):
-    """Run this command again under the heavy load gate and return its exit code, or None once it holds the gate.
-    Nothing else may run beside six workers."""
+def under_heavy_gate(script, argv):
+    """Run the script again under the heavy load gate and return its exit code, or None once it holds the gate."""
     if os.environ.get('POKESIM_LOAD_GATE_HEAVY') == '1':
         return None
-    command = ['sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, str(Path(__file__).resolve()),
-               *args.argv]
+    command = ['sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, str(Path(script).resolve()), *argv]
     return subprocess.run(command, check=False).returncode
 
 
@@ -1512,7 +1510,7 @@ def play_staged(folder, env, inner, inputs, args):
 
 
 def run(args):
-    if (code := _under_heavy_gate(args)) is not None:
+    if (code := under_heavy_gate(__file__, args.argv)) is not None:
         return code
     inputs, manifest, before = _inputs(args.inputs)
     candidate, deployed = full_sha(args.candidate), full_sha(args.deployed)
@@ -1544,7 +1542,7 @@ def smoke_line(row):
 
 
 def smoke(args):
-    if (code := _under_heavy_gate(args)) is not None:
+    if (code := under_heavy_gate(__file__, args.argv)) is not None:
         return code
     inputs, manifest, before = _inputs(args.inputs)
     candidate = full_sha(args.candidate)
@@ -1570,7 +1568,7 @@ def smoke(args):
               'inputs': {**_inputs_info(inputs, manifest), 'folder': inputs.name},
               'problems': problems, 'results': results, 'work': str(work)}
     # Rewriting the marker in place keeps the lock this process holds on it.
-    (work / MARKER).write_text(json.dumps({**(_read_report(work / MARKER) or {}), 'passed': not problems}) + '\n',
+    (work / MARKER).write_text(json.dumps({**(read_report(work / MARKER) or {}), 'passed': not problems}) + '\n',
                                encoding='utf-8')
     reports = reports_dir() / 'smoke'
     reports.mkdir(parents=True, exist_ok=True)
@@ -1647,10 +1645,7 @@ def same_tree_report(reports, sha):
     if not tree:
         return None
     for path in sorted(reports.glob('*.json')):
-        try:
-            report = json.loads(path.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            continue
+        report = read_report(path) or {}
         commit = report.get('commit')
         if (report.get('passed') is True and isinstance(commit, str) and commit != sha
                 and path.stem == commit and git_tree(commit) == tree):
@@ -1658,17 +1653,18 @@ def same_tree_report(reports, sha):
     return None
 
 
-def _read_report(path):
+def read_report(path):
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
+        report = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
+    return report if isinstance(report, dict) else None
 
 
 def check(args):
     """The behaviour comparison never blocks. tools/deploy_host.sh runs this with no dependencies."""
     reports = args.reports or reports_dir()
-    behaviour = _read_report(reports / f'{args.sha}.json')
+    behaviour = read_report(reports / f'{args.sha}.json')
     if behaviour is not None and behaviour.get('commit') == args.sha:
         found = len(behaviour.get('problems') or [])
         print(f'behaviour soak, advisory: {args.sha[:7]} '
@@ -1676,7 +1672,7 @@ def check(args):
               file=sys.stderr)
     smokes = reports / 'smoke'
     path = smokes / f'{args.sha}.json'
-    report = _read_report(path)
+    report = read_report(path)
     if report is not None and report.get('commit') == args.sha and report.get('passed') is True:
         return 0
     twin = same_tree_report(smokes, args.sha)

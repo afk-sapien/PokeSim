@@ -99,8 +99,9 @@ class BattlePower:
     def __init__(self, species: dict, moves: dict, matchups: dict):
         self.species, self.moves, self.matchups = species, moves, matchups
         self.reference_types = tuple(sorted({typ for data in species.values() for typ in data['types']}))
-        self._moveset_score = lru_cache(maxsize=16384)(self._moveset_score_uncached)
+        self._outcomes = lru_cache(maxsize=16384)(self._outcomes_uncached)
         self._power = lru_cache(maxsize=8192)(self._power_uncached)
+        self._type_powers = lru_cache(maxsize=8192)(self._type_powers_uncached)
 
     def effectiveness(self, move_type, defender_types) -> float:
         factor = 1.0
@@ -160,39 +161,44 @@ class BattlePower:
 
         Opponents have 3L + 10 HP and 2L + 5 defenses. Utility effects add at most 20 percent.
         """
-        moves = tuple(dict.fromkeys(mon.moves if moves is None else moves))
-        return self._moveset_score(mon.species, mon.level, tuple(mon.types), mon.attack,
-                                   mon.defense, mon.speed, mon.special, mon.max_hp, moves)
+        moves = mon.moves if moves is None else moves
+        outcomes = self._mon_outcomes(mon, moves)
+        return sum(outcomes) / len(outcomes) * self._utility(moves)
 
-    def _moveset_score_uncached(self, species, level, types, attack, physical_defense, speed, special,
-                                max_hp, moves):
+    def _utility(self, moves):
+        effects = {self.moves.get(mid, {}).get('effect') for mid in moves}
+        return 1 + min(0.2, sum(UTILITY.get(effect, 0) for effect in effects))
+
+    def _mon_outcomes(self, mon, moves):
+        return self._outcomes(mon.species, mon.level, tuple(mon.types), mon.attack, mon.defense, mon.speed,
+                              mon.special, mon.max_hp, tuple(dict.fromkeys(moves)))
+
+    def _outcomes_uncached(self, species, level, types, attack, physical_defense, speed, special, max_hp, moves):
         mon = Battler(species, max_hp, max_hp, level, types=types, moves=moves,
                       attack=attack, defense=physical_defense, speed=speed, special=special)
         hp, defense = 3 * level + 10, 2 * level + 5
         outcomes = []
         for typ in self.reference_types:
             enemy = Battler(0, hp, hp, level, types=(typ, typ), defense=defense, special=defense, speed=defense)
-            scores = []
-            for mid in moves:
-                move = self.moves.get(mid, {})
-                effect = move.get('effect')
-                if not move or effect in ('OHKO_EFFECT', 'BIDE_EFFECT'):
-                    continue
-                connected = self.damage(mid, mon, enemy)
-                value = min(hp, connected) * min(255, move['accuracy'] * 255 // 100) / 256
-                if effect in ('CHARGE_EFFECT', 'FLY_EFFECT') or move['name'] == 'DIG':
-                    value *= 0.5
-                if effect == 'HYPER_BEAM_EFFECT' and connected < hp:
-                    value *= 0.5
-                if effect == 'RECOIL_EFFECT':
-                    value *= 0.75
-                if effect == 'EXPLODE_EFFECT':
-                    value *= 0.1
-                scores.append(value)
-            outcomes.append(max(scores, default=0) / hp * 100)
-        effects = {self.moves.get(mid, {}).get('effect') for mid in moves}
-        utility = min(0.2, sum(UTILITY.get(effect, 0) for effect in effects))
-        return sum(outcomes) / len(outcomes) * (1 + utility)
+            outcomes.append(max((self._hp_per_turn(mid, mon, enemy) for mid in moves), default=0) / hp * 100)
+        return tuple(outcomes)
+
+    def _hp_per_turn(self, mid, mon, enemy):
+        move = self.moves.get(mid, {})
+        effect = move.get('effect')
+        if not move or effect in ('OHKO_EFFECT', 'BIDE_EFFECT'):
+            return 0
+        connected = self.damage(mid, mon, enemy)
+        value = min(enemy.hp, connected) * min(255, move['accuracy'] * 255 // 100) / 256
+        if effect in ('CHARGE_EFFECT', 'FLY_EFFECT') or move['name'] == 'DIG':
+            value *= 0.5
+        if effect == 'HYPER_BEAM_EFFECT' and connected < enemy.hp:
+            value *= 0.5
+        if effect == 'RECOIL_EFFECT':
+            value *= 0.75
+        if effect == 'EXPLODE_EFFECT':
+            value *= 0.1
+        return value
 
     def stored_strength(self, mon) -> dict:
         return stored_strength(mon, self.species)
@@ -209,17 +215,42 @@ class BattlePower:
 
     def battle_power(self, mon) -> int | None:
         """None when the mon's moves or individual data are unusable."""
+        key = self._key(mon)
+        return None if key is None else self._power(*key)
+
+    def type_outcomes(self, mon) -> tuple[float, ...] | None:
+        """Percent of HP per turn against each of ``reference_types``, or None as ``battle_power``."""
+        return None if self._key(mon) is None else self._mon_outcomes(self.battler(mon), mon['moves'])
+
+    def type_powers(self, mon) -> tuple[int, ...] | None:
+        """Battle power against only each of ``reference_types`` in turn, or None as ``battle_power``."""
+        key = self._key(mon)
+        return None if key is None else self._type_powers(*key)
+
+    def _key(self, mon):
         moves = mon.get('moves')
         if (not isinstance(moves, (list, tuple)) or not 1 <= len(moves) <= 4
                 or any(type(mid) is not int or mid != 0 and mid not in self.moves for mid in moves)
                 or calculated_stats(mon, self.species) is None):
             return None
-        return self._power(mon['species'], mon['level'], tuple(mon['dvs']), tuple(mon['stat_exp']), tuple(moves))
+        return mon['species'], mon['level'], tuple(mon['dvs']), tuple(mon['stat_exp']), tuple(moves)
 
-    def _power_uncached(self, species, level, dvs, training, moves):
-        mon = self.battler({'species': species, 'level': level, 'dvs': dvs, 'stat_exp': training, 'moves': moves})
+    def _keyed_battler(self, species, level, dvs, training, moves):
+        return self.battler({'species': species, 'level': level, 'dvs': dvs, 'stat_exp': training, 'moves': moves})
+
+    def _power_uncached(self, *key):
+        mon = self._keyed_battler(*key)
+        return self._rating(self.moveset_score(mon), mon)
+
+    def _type_powers_uncached(self, *key):
+        mon = self._keyed_battler(*key)
+        utility = self._utility(mon.moves)
+        return tuple(self._rating(outcome * utility, mon) for outcome in self._mon_outcomes(mon, mon.moves))
+
+    @staticmethod
+    def _rating(score, mon):
         durability = 2 * mon.defense * mon.special / (mon.defense + mon.special)
-        return int(self.moveset_score(mon) * sqrt(mon.max_hp * durability) * (1 + mon.speed / 500) / 10)
+        return int(score * sqrt(mon.max_hp * durability) * (1 + mon.speed / 500) / 10)
 
     def best_replacement(self, mon, new_move, protected=()) -> int | None:
         """The move slot ``new_move`` should replace, or None without a meaningful gain."""

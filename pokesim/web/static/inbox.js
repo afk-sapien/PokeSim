@@ -8,17 +8,9 @@
   const count = $('#inbox-count')
   const readAll = $('#inbox-read-all')
   const result = $('#inbox-result')
-  let csrf = ''
+  const {call} = Library
   let unread = 0
 
-  async function call(path, options = {}) {
-    const response = await fetch(path, {cache: 'no-store', credentials: 'same-origin', ...options,
-      headers: {'Content-Type': 'application/json', 'X-PokeSim-CSRF': csrf, ...(options.headers || {})}})
-    let data
-    try { data = await response.json() } catch (_) { data = {} }
-    if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Request failed (${response.status})`)
-    return data
-  }
   const markRead = body => call('/api/v1/inbox/read', {method: 'POST', body: JSON.stringify(body), keepalive: true})
 
   function showCount(value) {
@@ -118,7 +110,6 @@
   // The session can arrive before this deferred script runs, and then the event has already passed.
   const begin = given => {
     const session = given || {}
-    csrf = session.csrf_token || ''
     toggle.hidden = session.auth !== 'accounts' || !session.user || Boolean(session.user.placeholder)
   }
   if (document.pokesimSession) begin(document.pokesimSession)

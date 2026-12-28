@@ -1,17 +1,16 @@
 """Verify both sides of a mixed generation exchange before publishing artifacts."""
-from dataclasses import asdict
 import io
 import json
-import os
 from pathlib import Path
 
 from ..cartridges import identify
 from pokecore.identity import same
 from ..interactions import verification as gen1
-from ..interactions.cable import CableSide, checked, sha256
+from ..interactions.cable import CableSide, checked
 from ..interactions.cable_driver import CableDriver
-from ..interactions.link_worker import _write
-from ..interactions.preview import publish as publish_preview
+from ..interactions.link_worker import _write, listed, publish_manifest, verified_manifest, write_side
+from ..interactions.preview import publish_screen
+from .link_worker import listed as listed_gen2, write_failure
 from . import cable_verification as gen2
 from pokecore.gen2.clock import stop_with_clock
 from .data import GameData
@@ -19,18 +18,6 @@ from pokecore.gen2.ram import Memory, read_snapshot
 from .timecapsule import ADAPTER_ID, MixedDriver, TimeCapsuleSide, compatible, unlocked
 from .timecapsule_conversion import convert
 from ..trade.preferences import base, sendable
-
-
-def listed(side, modern):
-    """The party, then the boxed Pokémon, as the collection page lists them for this side."""
-    if modern:
-        from .views import mon_view
-        snapshot = read_snapshot(side.pb.memory, side.data)
-        return [mon_view(mon, egg_view=True) for mon in snapshot.party + snapshot.stored]
-    from ..ram import read_snapshot as classic_snapshot
-    from ..web.pokedex import live_status
-    status = live_status(classic_snapshot(side.pb.memory, 0).to_dict())
-    return list(status['party']) + list((status.get('storage') or {}).get('pokemon') or ())
 
 
 def run_session(plan, output_dir, progress=None, cancelled=None):
@@ -55,19 +42,20 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
         checked(all(compatible(mon, data) for mon in snapshot.party), 'The prepared party is not Time Capsule compatible')
         checked(snapshot.map == data.map_ids['POKECENTER_2F'] and (snapshot.x, snapshot.y) == (3, 4)
                 and not snapshot.in_battle, 'The trainer is not at the prepared Time Capsule position')
-        before = [gen2.party(side.pb, data) if i == second else gen1.party(side.pb, side.sym)
+        before = [gen2.party(side.pb, data) if i == second else gen1.party(side.pb.memory, side.sym)
                   for i, side in enumerate(sides)]
-        boxes = gen1.boxed_inventory(classic.pb, classic.sym)
-        for i, side in enumerate(sides):
+        boxes = gen1.boxed_inventory(classic.pb.memory, classic.sym)
+        keys = [(gen2 if i == second else gen1).individual_key for i in range(2)]
+        for i, (side, key) in enumerate(zip(sides, keys)):
             checked(side.spec.party_slot < len(before[i]), 'Negotiated party slot no longer exists')
-            key = gen2.individual_key if i == second else gen1.individual_key
             selected = key(before[i][side.spec.party_slot])
             checked(side.spec.selected_key is None or same(selected, base(side.spec.selected_key)),
                     'Negotiated individual no longer occupies the selected slot')
             if side.spec.selected_key is None:
                 checked(sum(key(row) == selected for row in before[i]) == 1, 'The selected individual is ambiguous')
             else:
-                checked(sendable(listed(side, i == second), side.spec.party_slot, side.spec.selected_key),
+                rows = listed_gen2(snapshot) if i == second else listed(side)
+                checked(sendable(rows, side.spec.party_slot, side.spec.selected_key),
                         'The selected individual is ambiguous')
         driver = CableDriver([classic], plan, cancelled=cancelled)
         if progress:
@@ -77,13 +65,9 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
         classic.attach(1)
         modern.attach(2)
         def preview(value):
-            for i, side in enumerate(sides):
-                prefix = 'left' if i == 0 else 'right'
-                output = io.BytesIO()
-                side.pb.screen.image.convert('RGB').save(output, format='JPEG', quality=80)
-                publish_preview(out, prefix, output.getvalue())
-                value['sides'][side.spec.adventure_id].update(side=prefix,
-                    preview_path=str((out / f'{prefix}.jpg').resolve()))
+            for prefix, side in zip(('left', 'right'), sides):
+                picture = publish_screen(out, prefix, side.pb)
+                value['sides'][side.spec.adventure_id].update(side=prefix, preview_path=picture)
             if progress:
                 progress(value)
         MixedDriver(classic, modern, plan, preview, cancelled).run()
@@ -132,34 +116,18 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
                 evidence.update(cartridge_restart=True, checkpoint_restart=True)
             else:
                 evidence.update(gen1.verify_restarts(side, state_stream.getvalue(), save, expected))
-            state = state_stream.getvalue()
             prefix = 'left' if i == 0 else 'right'
-            state_path, save_path = out / f'{prefix}.state', out / f'{prefix}.sav'
-            _write(state_path, state)
-            _write(save_path, save)
+            evidence.update(time_capsule=True, cartridge_generation=versions[i].generation, transport=dict(side.counts))
+            results[side.spec.adventure_id] = write_side(
+                out, prefix, side, keys[i](before[i][side.spec.party_slot]), state_stream.getvalue(), save, evidence)
             if i == second:
                 _write(out / f'{prefix}.rtc', clock_stream.getvalue())
-            evidence.update(time_capsule=True, cartridge_generation=versions[i].generation, transport=dict(side.counts))
-            key = gen2.individual_key if i == second else gen1.individual_key
-            results[side.spec.adventure_id] = {'adventure_id': side.spec.adventure_id, 'side': prefix,
-                'version': side.build['version'], 'rom_sha1': side.rom_sha1, 'source': side.input_hashes,
-                'selected_key': key(before[i][side.spec.party_slot]),
-                'state_path': str(state_path.resolve()), 'cartridge_save_path': str(save_path.resolve()),
-                'checkpoint_sha256': sha256(state), 'cartridge_sha256': sha256(save), 'evidence': evidence}
-        canonical = json.dumps(asdict(plan), sort_keys=True, separators=(',', ':')).encode()
-        manifest = {'schema_version': 1, 'status': 'verified', 'adapter_id': ADAPTER_ID,
-            'interaction_id': plan.interaction_id, 'attempt_id': plan.attempt_id,
-            'plan_sha256': sha256(canonical), 'participants': results,
-            'return_method': 'cartridge_soft_reset_continue'}
+        manifest = verified_manifest(plan, ADAPTER_ID, results)
         checked(cancelled is None or not cancelled.is_set(), 'Time Capsule cancelled before publication')
-        _write(out / 'manifest.pending', json.dumps(manifest, indent=2, sort_keys=True).encode())
-        os.replace(out / 'manifest.pending', out / 'manifest.json')
-        from ..platform_io import sync_directory
-        sync_directory(out)
+        publish_manifest(out, json.dumps(manifest, indent=2, sort_keys=True))
         return manifest
     except BaseException as error:
-        _write(out / 'failure.json', json.dumps({'status': 'failed', 'error': str(error),
-               'sides': {side.spec.adventure_id: dict(side.counts) for side in sides}}).encode())
+        write_failure(out, error, sides)
         raise
     finally:
         for side in sides:

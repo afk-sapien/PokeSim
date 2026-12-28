@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 
 from .facts import facts
 from .ledger import fits
-from .menus import ChangeBox, Storage, Take, choose, tracked
-from .release import NPC_TRADE_CLAIM as CLAIM, SPECIES, claim, holds, partner, unclaim
+from .menus import ChangeBox, Storage, Take, choose, pick_party, tracked
+from .release import NPC_TRADE_CLAIM as CLAIM, SPECIES, claim, free_box, holds, partner, unclaim
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import npc_trade_qualifies as qualifies
 from pokecore.gen2.tables import NPC_TRADES as TRADES, NpcTrade, npc_trades as trades  # noqa: F401  (re-exported)
@@ -195,7 +195,7 @@ def arrive(policy, snapshot):
             put_away_rank(policy, snapshot, party, party[i], owned), party[i].egg,
             party[i].held_item == policy.data.items['EXP_SHARE'], party[i].level))
         if snapshot.box_counts[snapshot.active_box] >= 20:
-            box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
+            box = free_box(snapshot)
             if box is None:
                 return 'b'
             policy.menu = ChangeBox(box)
@@ -251,6 +251,5 @@ class Trade:
             return 'b' if self.exit_steps < 8 or snapshot.script_running else None
         # The trade party menu shows each gender where other menus show HP, so it has no slash.
         if 'CANCEL' in snapshot.text and ('/' in snapshot.text or 'Choose a' in snapshot.text):
-            cursor = mem.byte('wMenuCursorY') - 1
-            return 'a' if cursor == self.slot else 'down' if cursor < self.slot else 'up'
+            return pick_party(mem, self.slot)
         return choose(snapshot.tiles, 'YES', exact=True) or 'a'

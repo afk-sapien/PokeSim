@@ -35,11 +35,18 @@ import time
 from types import SimpleNamespace
 
 
+def install_fixture(data, fixture, rom):
+    """Make the fixture's state the first checkpoint of the adventure in ``data``."""
+    from pokesim.checkpoints import CheckpointStore
+    CheckpointStore(data / 'states').write_checkpoint(fixture.read_bytes(), {
+        'rom_sha1': hashlib.sha1(rom.read_bytes()).hexdigest(), 'pyboy_version': '2.7.0',
+        'policy': 'strategic', 'policy_state': {}, 'run_memory': {}, 'frame': 0, 'trade_id': None})
+
+
 def exercise_app(root, fixtures, roms, game_data, progress=print):
     from pokesim import state
     from pokesim.app.manager import Manager
     from pokesim.app.registry import identifier
-    from pokesim.checkpoints import CheckpointStore
     from pokesim.interactions.cable import checked
     from pokesim.state import kv
     root = Path(root)
@@ -59,10 +66,7 @@ def exercise_app(root, fixtures, roms, game_data, progress=print):
             adventure = manager.registry.create(f'Integration {index}', asset['id'], settings, identifier())
             aid = adventure['id']
             ids.append(aid)
-            CheckpointStore(root / 'adventures' / aid / 'states').write_checkpoint(
-                (Path(fixtures) / f'{edition}.state').read_bytes(), {
-                    'rom_sha1': hashlib.sha1(rom.read_bytes()).hexdigest(), 'pyboy_version': '2.7.0',
-                    'policy': 'strategic', 'policy_state': {}, 'run_memory': {}, 'frame': 0, 'trade_id': None})
+            install_fixture(root / 'adventures' / aid, Path(fixtures) / f'{edition}.state', rom)
             manager.registry.request_lifecycle(aid, 'start', identifier())
             manager.start_adventure(aid)
         left, right, unrelated = ids
@@ -158,7 +162,6 @@ B = 'b' * 32
 def exercise_cable(root, fixtures, roms, game_data, abort=False, progress=print):
     from pokesim.app.supervisor import Child
     from pokesim.state import kv, schema
-    from pokesim.checkpoints import CheckpointStore
     from pokesim.interactions.cable import checked
     from pokesim.interactions.link_worker import CableParticipant, CableSessionPlan
     root = Path(root)
@@ -169,11 +172,8 @@ def exercise_cable(root, fixtures, roms, game_data, abort=False, progress=print)
     report = {'mode': 'abort' if abort else 'commit', 'status': 'running'}
     for aid, edition in ((A, 'red'), (B, 'blue')):
         data = root / 'adventures' / aid
-        states = CheckpointStore(data / 'states')
         rom = Path(roms) / f'poke{edition}.gbc'
-        states.write_checkpoint((Path(fixtures) / f'{edition}.state').read_bytes(), {
-            'rom_sha1': hashlib.sha1(rom.read_bytes()).hexdigest(), 'pyboy_version': '2.7.0',
-            'policy': 'strategic', 'policy_state': {}, 'run_memory': {}, 'frame': 0, 'trade_id': None})
+        install_fixture(data, Path(fixtures) / f'{edition}.state', rom)
         bootstraps[aid] = {'protocol': 1, 'adventure_id': aid, 'generation': secrets.token_hex(8),
             'token': secrets.token_urlsafe(32), 'settings': {
                 'rom_path': str(rom.resolve()), 'data_dir': str(data.resolve()),
@@ -336,7 +336,7 @@ def cable_session(args):
     sides = [CableSide(plan.left), CableSide(plan.right)]
     try:
         sides[0].peer, sides[1].peer = sides[1], sides[0]
-        before = [party(endpoint.pb, endpoint.sym) for endpoint in sides]
+        before = [party(endpoint.pb.memory, endpoint.sym) for endpoint in sides]
         for i, endpoint in enumerate(sides):
             endpoint.attach(i + 1, enabled=False)
         driver = CableDriver(sides, plan)
@@ -347,7 +347,7 @@ def cable_session(args):
             pass
         else:
             raise CableError('Trade incorrectly succeeded with disconnected cable')
-        checked(all(not endpoint.counts['TradeCenter_Trade'] and party(endpoint.pb, endpoint.sym) == old
+        checked(all(not endpoint.counts['TradeCenter_Trade'] and party(endpoint.pb.memory, endpoint.sym) == old
                     for endpoint, old in zip(sides, before)), 'Disconnected cable changed party')
         report['negative_control'] = {'status': 'passed', 'parties_unchanged': True, 'trades': 0}
     finally:

@@ -6,6 +6,7 @@ Day Care and showing a Pokémon to a person.
 from dataclasses import KW_ONLY, dataclass, field, fields
 import re
 
+from pokecore.gen2.screens import choose, menu_label
 from pokecore.shortcuts import (BuyItem, ChangeBox as CoreChangeBox, ChooseMove, DeleteMove, DepositItem, DepositPokemon,
                                     Done, FieldMove as CoreFieldMove, GiveItem, LearnMove, RegisterItem, ReleasePokemon,
                                     ReorderParty, RunAway, SellItem, SwitchPokemon, TakeItem, TossItem, UseItem,
@@ -14,7 +15,6 @@ from pokecore.shortcuts.machine import BACKABLE
 from pokecore.shortcuts.waits import input_wait
 from pokecore.state import read_registered_item
 
-from pokecore.textmatch import has_word
 from ..planning.ledger import FIELD_MOVES
 from ..runtime.ledger import pokemon_key
 
@@ -36,15 +36,10 @@ def core_ui(mem, battle=False):
     return {'sp': sp, 'input_wait': input_wait(mem.memory, sp)} if battle else {'sp': sp}
 
 
-def menu_label(row):
-    if row.count('│') >= 2:
-        row = row.rsplit('│', 2)[-2]
-    if any('\u3040' <= char <= '\u30ff' for char in row[:5]):
-        row = row[5:]
-    # The pack image occupies columns 0 through 4 beside TM and HM rows.
-    if re.match(r'(?:H\d|\d{2})[\s▶▷]', row[5:]):
-        row = row[5:]
-    return re.sub(r'^[\s│▷▶]*(?:H?\d+[\s▷▶]*)?', '', row).strip(' │')
+def asks_yes_no(rows):
+    """Whether a YES and NO box above the text box waits for an answer."""
+    yes = next((i for i, row in enumerate(rows[:11]) if menu_label(row) == 'YES'), None)
+    return yes is not None and menu_label(rows[yes + 1]) == 'NO' and '▶' in rows[yes] + rows[yes + 1]
 
 
 def tracked(task, snapshot):
@@ -62,24 +57,10 @@ def tracked(task, snapshot):
     return mon if task.member == key else None
 
 
-def choose(rows, label, *, exact=False):
-    target = next((i for i, row in enumerate(rows)
-                   if (menu_label(row).casefold() == label.casefold() if exact else has_word(row.casefold(), label.casefold()))), None)
-    cursor = next((i for i, row in enumerate(rows) if '▶' in row), None)
-    if target is None or cursor is None:
-        return None
-    return 'a' if target == cursor else 'down' if target > cursor else 'up'
-
-
-def close_pc(snapshot):
-    """The button that leaves a Pokémon Center PC whose list (BILL's PC ... TURN OFF) is on screen.
-
-    The list stays drawn under messages such as "BILL's PC accessed.", which hold the cursor until they are
-    dismissed, so TURN OFF can be reached only while the list asks "Access whose PC?".
-    """
-    if 'whose PC' in snapshot.text:
-        return choose(snapshot.tiles, 'TURN OFF') or 'b'
-    return 'b'
+def pick_party(mem, slot):
+    """The button toward party member ``slot`` in the open party list, 'a' once the cursor is on it."""
+    cursor = mem.byte('wMenuCursorY') - 1
+    return 'a' if cursor == slot else 'down' if cursor < slot else 'up'
 
 
 @dataclass
@@ -132,8 +113,7 @@ class DayCare:
             self.exit_steps += 1
             return 'b' if self.exit_steps < 8 else None
         if self.slot is not None and 'CANCEL' in snapshot.text and 'Choose a POKéMON' in snapshot.text:
-            cursor = mem.byte('wMenuCursorY') - 1
-            return 'a' if cursor == self.slot else 'down' if cursor < self.slot else 'up'
+            return pick_party(mem, self.slot)
         return choose(snapshot.tiles, 'YES', exact=True) or 'a'
 
 
@@ -151,8 +131,7 @@ class ShowPartner:
             self.exit_steps += 1
             return 'b' if self.exit_steps < 8 else None
         if 'CANCEL' in snapshot.text and '/' in snapshot.text:
-            cursor = mem.byte('wMenuCursorY') - 1
-            return 'a' if cursor == self.slot else 'down' if cursor < self.slot else 'up'
+            return pick_party(mem, self.slot)
         return choose(snapshot.tiles, 'YES', exact=True) or 'a'
 
 

@@ -33,13 +33,6 @@
 /* A word in place of a number drops out of the display face so it still fits. */
 .bank .readout.is-word { font: var(--f-body) / 32px var(--font-mono); letter-spacing: var(--track-micro); text-transform: uppercase; color: var(--ink-2); }
 .bank .meter { height: 12px; margin-top: var(--s1); }
-.bank-note {
-  margin-top: var(--s1);
-  font: var(--f-micro) / 1.4 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
 
 /* ---- filter strip ----
    Flush against the rail's bottom edge, because cards would slide past in a gap. */
@@ -63,41 +56,11 @@
   min-width: 0;
   padding: var(--s2) var(--s3) var(--s3);
 }
-.field input,
-.field select {
-  width: 100%;
-  min-width: 0;
-  height: 40px;
-  padding: 0 var(--s3);
-  appearance: none;
-  background: var(--well);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--well-inset);
-  font: var(--f-body) / 1 var(--font-text);
-  color: var(--ink);
-}
-.field input::placeholder { color: var(--ink-3); }
-.select { position: relative; display: block; }
-.select select { padding-right: var(--s6); text-overflow: ellipsis; cursor: pointer; }
-.select::after {
-  content: "\25BC";
-  position: absolute;
-  top: 50%;
-  right: var(--s3);
-  transform: translateY(-50%);
-  font-size: 9px;
-  color: var(--ink-3);
-  pointer-events: none;
-}
 .filters .result {
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0 var(--s5);
-  font: var(--f-legend) / 1 var(--font-panel);
-  letter-spacing: var(--track-legend);
-  text-transform: uppercase;
-  color: var(--ink);
   white-space: nowrap;
 }
 
@@ -130,14 +93,8 @@
   min-width: 0;
   padding: 0;
   text-align: left;
-  background: var(--panel);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--key-inset);
-  color: var(--ink);
-  cursor: pointer;
   transition: background var(--t);
 }
-.dex-card:hover { background: var(--panel-2); }
 .dex-card:active { box-shadow: var(--well-inset); }
 
 .dex-top {
@@ -156,9 +113,7 @@
   align-items: center;
   gap: 6px;
   margin-left: auto;
-  font: var(--f-micro) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
+  line-height: 1;
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -179,9 +134,6 @@
   padding: var(--s2) var(--s3);
   border-top: var(--hair) solid var(--rule-faint);
   background: var(--panel-2);
-  font: var(--f-micro) / 1.4 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
@@ -308,10 +260,6 @@
   padding: var(--s2) var(--s3);
   background: var(--panel-2);
   border-bottom: var(--hair) solid var(--rule);
-  font: var(--f-micro) / 1.4 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-3);
   text-align: left;
 }
 .move-table td { padding: var(--s1) var(--s3); border-top: var(--hair) solid var(--rule-faint); white-space: nowrap; }

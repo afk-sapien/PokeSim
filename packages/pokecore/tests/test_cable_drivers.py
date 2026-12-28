@@ -107,9 +107,9 @@ def test_after_saving_the_driver_cancels_out(snap):
 
 
 def test_choose_moves_the_cursor_to_a_whole_word():
-    assert cable._choose(['▶TRADE', ' CANCEL'], 'CANCEL') == 'down'
-    assert cable._choose([' TURN OFF', '▶BILL'], 'TURN OFF') == 'up'
-    assert cable._choose(['▶TRADES'], 'TRADE') is None
+    assert cable.choose(['▶TRADE', ' CANCEL'], 'CANCEL') == 'down'
+    assert cable.choose([' TURN OFF', '▶BILL'], 'TURN OFF') == 'up'
+    assert cable.choose(['▶TRADES'], 'TRADE') is None
 
 
 def test_gen2_driver_run_is_bounded():

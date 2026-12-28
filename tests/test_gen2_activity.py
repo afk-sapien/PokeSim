@@ -378,23 +378,20 @@ def test_a_bargain_shop_purchase_counts_through_the_buy_menu_hook(real_data, tmp
 
 
 def release_session(store, data):
-    from test_gen2_shiny import PLAIN, hexed, receiving, struct
+    """Release a committed manual Cable Club session an older version stored."""
+    from test_gen2_shiny import PLAIN, hexed, struct
     from test_managed_participant import committed
+    from pokesim.gen2.trading import display
     from pokesim.runtime.participant import PREFIX, Participant
-    name, mine, theirs = (bytes.fromhex(code + '5050505050505050') for code in ('808182', '808182', '909192'))
-
-    def row(species, trainer):
-        return {'struct': struct(species, PLAIN), 'nickname': name, 'trainer': trainer}
-    left, right = [row(1, mine), row(4, mine), row(7, mine)], [row(152, theirs), row(155, theirs), row(158, theirs)]
+    name = bytes.fromhex('8081825050505050505050')
+    sent, got = ({'struct': struct(species, PLAIN), 'nickname': name, 'trainer': name} for species in (4, 152))
     # Two trades: Charmander for Chikorita, then Squirtle for Cyndaquil.
-    after = ([left[0], right[0], right[1]], [left[1], left[2], right[2]])
     received = [{'species': species, 'incoming_species': species} for species in (152, 155)]
     evidence = {'trades': 2, 'sent_species': [4, 7], 'received': received, 'received_species': 152,
                 'incoming_species': 152, 'conserved': True, 'party_preserved': True}
     record = committed(store)
-    record.update(cartridge_generation=2, session=True)
-    receiving(data).incoming_record(record, {'result': {'party_before': [hexed(item) for item in left],
-                                                        'party_after': [hexed(item) for item in after[0]]}})
+    record.update(cartridge_generation=2, session=True, outgoing=hexed(sent), outgoing_display=display(sent, data),
+                  incoming_display=display(got, data), incoming_league_record=None, incoming_shiny=[])
     record['staged']['evidence'] = evidence
     record['phase'] = 'applied'
     store.set(PREFIX + record['id'], record)

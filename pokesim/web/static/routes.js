@@ -40,6 +40,12 @@
     return response
   }
   const gameFetch = (path, options = {}) => request(url(path), options)
+  // The error for a refused change: the server's reason, or the fallback when it gave none.
+  async function refusal(response, fallback) {
+    let reason = ''
+    try { reason = (await response.json()).detail } catch (_) {}
+    return new Error(typeof reason === 'string' && reason ? reason : fallback)
+  }
   // A manager changes speed too, and may not use the owner's settings route.
   const setSpeed = speed => base && adventureId
     ? request(`/api/v1/adventures/${encodeURIComponent(adventureId)}/speed`, {
@@ -106,7 +112,7 @@
     const day = new Date(Date.now() - seconds * 1000)
     return `on ${day.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'})}`
   }
-  globalThis.PokeSim = {base, adventureId, spriteVersion, sprite, recall, remember, url, fetch: gameFetch, api: request, session, setSpeed, adventures, ago}
+  globalThis.PokeSim = {base, adventureId, spriteVersion, sprite, recall, remember, url, fetch: gameFetch, api: request, refusal, session, setSpeed, adventures, ago}
   if (!base || !adventureId) return
   document.addEventListener('DOMContentLoaded', async () => {
     const switcher = document.querySelector('#adventure-switcher')

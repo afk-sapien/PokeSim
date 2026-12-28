@@ -12,15 +12,17 @@ from ...planning.losses import ace_slot
 from ..ledger import empty_hunt, no_ball
 from ...runtime import policy as protocol
 from ...runtime.policy import Action
-from ..navigation import Navigator
+from ..navigation import Navigator, can_surf
+from ..release import free_box
 from pokecore.gen2.ram import Memory
+from pokecore.gen2.screens import close_pc
 from pokecore.shortcuts import current_screen
 from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
                      Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, asks_to_give_up,
-                     choose, close_pc, drop_menu, gives_up, restore)
+                     choose, drop_menu, gives_up, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .errands import ErrandPart
@@ -396,7 +398,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         pc = any(words in text for words in ('TURN OFF', 'CHANGE BOX', 'Choose a'))
         if pc and self.constant(snapshot).endswith('POKECENTER_1F'):
             self.mode, self.backing_out = 'Close the PC', True
-            return Action(close_pc(snapshot) if 'TURN OFF' in text else 'b', 8, 36)
+            return Action(close_pc(snapshot.tiles, text) if 'TURN OFF' in text else 'b', 8, 36)
         if 'CANCEL' in text or 'PACK' in text and 'SAVE' in text or 'Teach ' in text and 'POKéMON?' in text:
             self.mode, self.backing_out = 'Close a menu', True
             return Action('b', 8, 28)
@@ -464,7 +466,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
 
     def _open_menu(self, snapshot, mem):
         if isinstance(self.menu, Storage) and (self.menu.box_full or 'BOX is full' in snapshot.text):
-            box = next((box for box, count in enumerate(snapshot.box_counts) if count < 20), None)
+            box = free_box(snapshot)
             if box is not None:
                 self.menu = ChangeBox(box)
         button = self.menu_step(snapshot, mem)
@@ -602,12 +604,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             return None
         self.decided = True
         self.mode = 'finding another approach'
-        path = self.nav.explore(snapshot, memory, surf=self._surfs(snapshot))
+        path = self.nav.explore(snapshot, memory, surf=can_surf(snapshot))
         return self.walk(snapshot, memory, path) if path else Action(None, 0, 24)
-
-    @staticmethod
-    def _surfs(snapshot):
-        return bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
 
     def _toward(self, goal, snapshot, memory, surf):
         return self.nav.toward(snapshot, self.data.map_ids[goal.map_name], [(goal.x, goal.y)], memory, surf=surf)
@@ -639,7 +637,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.menu = flight
             self.mode = 'Fly to the next destination'
             return Action(None, 0, 24)
-        return self._walk_to_goal(snapshot, memory, mem, journey_goal, surf=not running and self._surfs(snapshot),
+        return self._walk_to_goal(snapshot, memory, mem, journey_goal, surf=not running and can_surf(snapshot),
                                   stays=empty and bool(hunt or self.goal is self.trip.goal), fishing=fishing)
 
     def _walk_to_goal(self, snapshot, memory, mem, journey_goal, surf, stays, fishing):
@@ -728,8 +726,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         needed = self.needed_move(snapshot)
         partners = [mon for mon in snapshot.stored
                     if not mon.egg and needed in self.data.species[mon.species]['machines']]
-        box = (next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
-               if snapshot.box_counts[active] == 20 else None)
+        box = free_box(snapshot) if snapshot.box_counts[active] == 20 else None
         if len(party) < 6 and partners:
             box = partners[0].box if partners[0].box != active else None
         if box is not None:

@@ -45,7 +45,7 @@
       ? `<a href="/games/${trade.peer_id}/trading${completed || failed ? '#history' : ''}">${esc(trade.peer_name)}</a>` : esc(trade.peer_name)
     const pair = failed && !trade.sent && !trade.received ? ''
       : `<div class="swap cable-exchange">${pokemon(trade.sent, 'sent', completed, failed)}<span class="swap-arrow" aria-hidden="true">→</span>${pokemon(trade.received, 'received', completed, failed)}</div>`
-    const foot = time || completed ? `<footer class="deal-foot">${time}${completed ? '<span>Saved in both adventures</span>' : ''}</footer>` : ''
+    const foot = time || completed ? `<footer class="micro deal-foot">${time}${completed ? '<span>Saved in both adventures</span>' : ''}</footer>` : ''
     const lamp = completed || failed ? '' : '<i class="lamp lamp--blink" data-on="signal" aria-hidden="true"></i>'
     return `<article class="deal trade-deal cable-card${failed ? ' cable-failed' : ''}${completed ? ' cable-completed' : ''}"><header class="deal-head"><h3>With ${peer}</h3><span class="tag ${tone} cable-status">${lamp}${esc(label)}</span></header>${pair}${reason}${foot}</article>`
   }
@@ -57,7 +57,7 @@
     const place = entry.state === 'starting' ? 'Checking both Pokémon' : entry.position > 1 ? `Number ${entry.position} in line for the Cable Club` : 'Next for the Cable Club'
     const wait = 'Busy with a trade. Your trade will wait in line.'
     const cancel = entry.cancellable && entry.state === 'queued' && owner() && /^[a-f0-9]{32}$/.test(entry.id || '')
-      ? `<footer class="deal-foot"><button type="button" class="key queued-cancel" data-cancel="${entry.id}">Cancel trade</button></footer>` : ''
+      ? `<footer class="micro deal-foot"><button type="button" class="key queued-cancel" data-cancel="${entry.id}">Cancel trade</button></footer>` : ''
     return `<article class="deal trade-deal cable-card queued-card"><header class="deal-head"><h3>With ${peer}</h3><span class="tag tag--signal cable-status"><i class="lamp lamp--blink" data-on="signal" aria-hidden="true"></i>Waiting for the Cable Club</span></header><p class="queued-place">${esc(place)}${entry.state !== 'starting' && entry.busy ? `. ${esc(wait)}` : ''}</p>${cancel}</article>`
   }
   // Once a trade has started, the server refuses the cancel and says why.
@@ -65,11 +65,7 @@
     button.disabled = true
     try {
       const response = await PokeSim.api(`/api/v1/interactions/trade-builder/${button.dataset.cancel}/cancel`, {method: 'POST'})
-      if (!response.ok) {
-        let detail = ''
-        try { detail = (await response.json()).detail } catch (_) {}
-        throw new Error(typeof detail === 'string' && detail ? detail : 'This trade could not be cancelled.')
-      }
+      if (!response.ok) throw await PokeSim.refusal(response, 'This trade could not be cancelled.')
       $('#trade-connection-note').hidden = true
     } catch (error) {
       $('#trade-connection-note').textContent = error.message
@@ -171,7 +167,7 @@
       } else actions = `<div class="offer-answer">${button('accept', 'Accept', true)}${button('decline', 'Decline')}</div>`
     }
     const date = new Date((offer.expires_at || offer.updated_at) * 1000)
-    const when = Number.isFinite(date.getTime()) ? `<footer class="deal-foot"><time datetime="${date.toISOString()}">${offer.expires_at ? 'Expires ' : ''}${esc(date.toLocaleString())}</time></footer>` : ''
+    const when = Number.isFinite(date.getTime()) ? `<footer class="micro deal-foot"><time datetime="${date.toISOString()}">${offer.expires_at ? 'Expires ' : ''}${esc(date.toLocaleString())}</time></footer>` : ''
     const chosen = asking?.id === offer.id && asking.mon ? asking.mon : mine
     return `<article class="deal trade-deal offer-card" data-offer="${id}"><header class="deal-head"><h3>${incoming ? 'From' : 'To'} ${peer}</h3><span class="tag ${offerTones[offer.status] || ''} offer-status">${lamp}${esc(offerLabels[offer.status] || offer.status)}</span></header><div class="swap">${offerSide(chosen, 'You send')}<span class="swap-arrow" aria-hidden="true">⇄</span>${offerSide(theirs, 'You receive')}</div>${reason}${actions}${when}</article>`
   }

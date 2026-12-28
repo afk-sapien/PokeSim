@@ -12,6 +12,25 @@ def expect(value):
     return assertion(value)
 
 
+def test_the_auto_theme_follows_the_system_and_a_chosen_theme_stays(page, game):
+    url, _, _, _ = game
+    root = page.locator('html')
+    auto, light = (page.locator(f'[data-theme-choice="{theme}"]') for theme in ('auto', 'light'))
+    page.emulate_media(color_scheme='dark')
+    page.goto(url + '/journal')
+    expect(root).to_have_css('color-scheme', 'dark')
+    expect(auto).to_have_attribute('aria-pressed', 'true')
+    page.emulate_media(color_scheme='light')
+    expect(root).to_have_css('color-scheme', 'light')
+    page.emulate_media(color_scheme='dark')
+    light.click()
+    page.reload()
+    expect(root).to_have_css('color-scheme', 'light')
+    expect(light).to_have_attribute('aria-pressed', 'true')
+    auto.click()
+    expect(root).to_have_css('color-scheme', 'dark')
+
+
 @pytest.mark.parametrize('width', [1280, 390])
 def test_pc_popup_locks_a_pokemon_and_the_lock_persists_even_when_trading_is_offline(page, game, width):
     url, store, emu, _ = game

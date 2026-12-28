@@ -111,22 +111,20 @@ SLOTS = ('red', 'blue', 'yellow', 'gold', 'silver', 'crystal')
 SLOT_TITLES = {version: f'Pokémon {version.capitalize()}' for version in SLOTS}
 SLOT_GENERATIONS = {'red': 1, 'blue': 1, 'yellow': 1, 'gold': 2, 'silver': 2, 'crystal': 2}
 
-_BY_SHA1 = {cartridge.sha1: cartridge for cartridge in CARTRIDGES}
-_BY_VERSION = {cartridge.version: cartridge for cartridge in CARTRIDGES}
 MAX_ROM_BYTES = 2 * 1024 * 1024
 
 
-def supported_versions(cartridges=CARTRIDGES):
-    known = {cartridge.version for cartridge in cartridges}
+def supported_versions(cartridges=None):
+    known = {cartridge.version for cartridge in (CARTRIDGES if cartridges is None else cartridges)}
     return [version for version in SLOTS if version in known] + sorted(known - set(SLOTS))
 
 
-def supported_names(cartridges=CARTRIDGES):
+def supported_names(cartridges=None):
     names = [version.capitalize() for version in supported_versions(cartridges)]
     return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' or ' + names[-1]
 
 
-def unsupported_message(app='PokeSim', cartridges=CARTRIDGES):
+def unsupported_message(app='PokeSim', cartridges=None):
     """``app`` names the program that refuses the file."""
     return (f'This file is not a game {app} can play. Add a clean English Pokémon {supported_names(cartridges)} ROM '
             '(Crystal must be Rev 1), as a .gb or .gbc file or a ZIP holding one.')
@@ -137,11 +135,13 @@ def sha1(raw) -> str:
 
 
 def identify(raw) -> Cartridge | None:
-    return _BY_SHA1.get(sha1(raw))
+    return identify_sha1(sha1(raw))
 
 
 def identify_sha1(digest: str) -> Cartridge | None:
-    return _BY_SHA1.get(digest.lower()) if isinstance(digest, str) else None
+    if not isinstance(digest, str):
+        return None
+    return next((cartridge for cartridge in CARTRIDGES if cartridge.sha1 == digest.lower()), None)
 
 
 def identify_file(path) -> Cartridge | None:
@@ -149,11 +149,11 @@ def identify_file(path) -> Cartridge | None:
     with Path(path).open('rb') as stream:
         while chunk := stream.read(1024 * 1024):
             digest.update(chunk)
-    return _BY_SHA1.get(digest.hexdigest())
+    return identify_sha1(digest.hexdigest())
 
 
 def by_version(version) -> Cartridge:
-    cartridge = _BY_VERSION.get(version)
+    cartridge = next((cartridge for cartridge in CARTRIDGES if cartridge.version == version), None)
     if cartridge is None:
         raise ValueError('Unknown cartridge version')
     return cartridge
@@ -215,7 +215,7 @@ def resembles(raw) -> Cartridge | None:
 def refusal_reason(raw, app='PokeSim') -> str | None:
     """None for a supported cartridge."""
     digest = sha1(raw)
-    if digest in _BY_SHA1:
+    if identify_sha1(digest) is not None:
         return None
     if digest in REFUSED:
         return REFUSED[digest][1]

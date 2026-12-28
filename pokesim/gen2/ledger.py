@@ -12,8 +12,8 @@ from ..planning.stance import HUNT
 from ..runtime.ledger import pokemon_key
 from . import champion_shop
 from .champion_shop import SUPPLIES
-from .menus import Release
-from .release import headroom
+from .menus import ChangeBox, Release
+from .release import free_box, headroom
 from .standdown import stand_down, standing_down
 
 # A Pokémon under this share of its HP sends the run to a Pokémon Center.
@@ -64,12 +64,11 @@ def wanted_items(data):
     return wanted
 
 
-def kept_item(data, snapshot, mon, trade=False, group=()):
+def kept_item(data, snapshot, mon, trade=False):
     """The item ``mon`` holds that must stay in the save, or None when it may leave with ``mon``.
 
     Every way a Pokémon leaves the save must ask this first, or the last copy of a wanted item is lost with it. A
-    Cable Club trade (``trade``) may spend the item ``mon`` evolves by. ``group`` lists every Pokémon that may leave
-    with ``mon``, so a copy on one of them does not count as staying.
+    Cable Club trade (``trade``) may spend the item ``mon`` evolves by.
     """
     item = mon.held_item
     if not item or item not in wanted_items(data):
@@ -82,8 +81,7 @@ def kept_item(data, snapshot, mon, trade=False, group=()):
         return None
     # Counted rather than matched, as ``mon`` can be a record from an earlier snapshot.
     holders = sum(row.held_item == item for row in snapshot.party + snapshot.stored)
-    leaving = sum(row.held_item == item for row in group) if group else 1
-    return item if holders <= leaving else None
+    return item if holders <= 1 else None
 
 
 def units(data, snapshot):
@@ -340,7 +338,7 @@ def unequip_step(policy, snapshot):
     The spare is withdrawn, its item taken, and it goes back to its box and is released from there. A refused step
     stands the spare down, and one already withdrawn goes back to the box with its item.
     """
-    from .menus import ChangeBox, Storage, Take
+    from .menus import Storage, Take
     from .standdown import stand_down
     state = policy.collection
     wanted = state.get('unequip')
@@ -383,11 +381,24 @@ def unequip_step(policy, snapshot):
     return 'a'
 
 
+def release_task(snapshot, mon):
+    """The PC menu that lets the boxed ``mon`` go, or first opens its box."""
+    return Release(mon.box, mon.position, member(mon)) if mon.box == snapshot.active_box else ChangeBox(mon.box)
+
+
+def free_slot_task(policy, snapshot):
+    """The PC menu that opens a box with a free slot, or with every box full lets a spare go. None without a spare."""
+    box = free_box(snapshot)
+    if box is not None:
+        return ChangeBox(box)
+    spare = policy.release_target(snapshot)
+    return None if spare is None else release_task(snapshot, spare)
+
+
 def release_step(policy, snapshot):
     """The next PC step of a release visit, or 'wait' when it has nothing more to do. A spare whose item is coming off
     finishes first, even past the refill mark."""
     from ..planning.ledger import box_wanted
-    from .menus import ChangeBox
     from .release import pending, refill_takes
     step = unequip_step(policy, snapshot)
     if step is not None:
@@ -401,8 +412,7 @@ def release_step(policy, snapshot):
     if unit.action == 'unequip':
         policy.collection['unequip'] = member(mon)
         return unequip_step(policy, snapshot) or 'wait'
-    policy.menu = (ChangeBox(mon.box) if mon.box != snapshot.active_box
-                   else Release(mon.box, mon.position, member(mon)))
+    policy.menu = release_task(snapshot, mon)
     return 'a'
 
 

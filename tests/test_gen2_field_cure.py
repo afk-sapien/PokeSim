@@ -54,6 +54,7 @@ def preparing(data, monkeypatch):
     monkeypatch.setattr(preparation, 'update_world', lambda *args: None)
     monkeypatch.setattr(preparation, 'current_screen', lambda *args: 'overworld')
     monkeypatch.setattr(preparation, 'Memory', lambda *args: SimpleNamespace(byte=lambda name: 0))
+    monkeypatch.setattr(preparation, 'selected', lambda snapshot, *args: ('party', 0, snapshot.party[0]))
     policy = policy_with_center(data, monkeypatch)
     monkeypatch.setattr(policy, 'walk', lambda snapshot, memory, path: Action('down', 8, 8))
     monkeypatch.setattr(policy.nav, 'collision', lambda *args: [])
@@ -61,7 +62,7 @@ def preparing(data, monkeypatch):
     monkeypatch.setattr(policy.nav, 'toward', lambda *args, **kwargs: ['walk'])
     monkeypatch.setattr(policy.nav.regions, 'observe', lambda *args: None)
     emu = SimpleNamespace(policy=policy, data=data, frame=0, pb=SimpleNamespace(memory={}))
-    return preparation.Preparation(emu, {'started_frame': 0, 'session': True})
+    return preparation.Preparation(emu, {'started_frame': 0, 'trade_key': 'k', 'manual': True})
 
 
 def test_a_trade_uses_the_cure_in_the_bag_and_walks_on(data, monkeypatch):

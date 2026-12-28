@@ -34,7 +34,7 @@ from pokesim import randomized
 tool, marker, mode, argv = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4:]
 if mode == 'stand-in':
     from pokesim import cartridges
-    red = next(cartridge for cartridge in cartridges.CARTRIDGES if cartridge.version == 'red')
+    red = cartridges.by_version('red')
     stand_in = Path(os.environ['ROM_PATH']).read_bytes()
     identify = cartridges.identify
     cartridges.identify = lambda raw: red if raw == stand_in else identify(raw)

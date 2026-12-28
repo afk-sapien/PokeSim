@@ -1,10 +1,11 @@
 """Prepare a boxed Gen II offer with ordinary travel and PC controls."""
 from ..trade import PREPARATION_FRAMES
-from ..trade.preferences import TWIN, answers, apply, stamped, tagged
+from ..trade.preferences import answers, apply, only_match, stamped, tagged
 from .teams import key as team_key
 from ..planning.ledger import FIELD_MOVES
 from ..runtime.policy import Action, PolicyContext, stack_pointer
 from .menus import ChangeBox, Give, Release, Remedy, Storage, Take, asks_to_give_up, drop_menu, gives_up
+from .navigation import can_surf
 from pokecore.gen2.ram import Memory, read_snapshot
 from pokecore.shortcuts import current_screen
 from pokecore.shortcuts.machine import BACKABLE
@@ -54,31 +55,13 @@ def answering(snapshot, preferences, key):
 
 
 def selected(snapshot, preferences, key, copies=None, slot=None):
-    """The Pokémon a trade key names, a party copy first, as (location, slot, mon).
-
-    Interchangeable twins share a twin key, so any of them may go. ``copies`` is how many answered when the
-    preparation began. ``slot`` is the party slot of a copy picked by a stamped key, whose friendship and
-    held item change on the way.
-    """
-    if slot is not None:
-        matches = [match for match in answering(snapshot, preferences, tagged(key)) if match[:2] == ('party', slot)]
-        if not matches:
-            raise ValueError('The selected Pokémon left its party slot')
-    else:
-        matches = answering(snapshot, preferences, key)
-    twins = isinstance(key, str) and TWIN in key
-    # A key from before a twin was stamped names copies that are no longer interchangeable.
-    if (not matches or len(matches) > 1 and (not twins or any(row['trade_ambiguous'] or row['trade_key'] != key
-                                                              for *_, row in matches))
-            or slot is None and copies is not None and len(matches) != copies or matches[0][2].egg):
-        raise ValueError('The selected individual is missing or ambiguous')
-    if matches[0][3]['trade_locked']:
-        raise ValueError('The selected Pokémon is protected or withdrawn')
-    return matches[0][:3]
+    """The Pokémon a trade key names, as (location, slot, mon). ``copies`` and ``slot`` are only_match's."""
+    return only_match(answering(snapshot, preferences, key if slot is None else tagged(key)), key, copies, slot,
+                      unclear='The selected individual is missing or ambiguous')[:3]
 
 
-def begin(emu, key, tid, *, time_capsule=False, manual=False, session=False, protect=(), wished=()):
-    """Start walking to the Cable Club. A session (key None) brings the party as it is."""
+def begin(emu, key, tid, *, time_capsule=False, manual=False, protect=(), wished=()):
+    """Start walking to the Cable Club."""
     saved = emu.store.get(KEY)
     if saved and saved['id'] == tid:
         if saved.get('trade_key') != key:
@@ -93,34 +76,26 @@ def begin(emu, key, tid, *, time_capsule=False, manual=False, session=False, pro
     snapshot = read_snapshot(emu.pb.memory, emu.data, emu.frame)
     # A manual trade is the owner's own choice, so trade preferences and party protection do not apply.
     preferences = {} if manual else emu.store.trade_preferences()
-    if session:
-        if key is not None or time_capsule:
-            raise ValueError('A Cable Club session brings the whole party and no selected Pokémon')
-        picked = None
-    else:
-        picked = selected(snapshot, preferences, key)
-        if picked[0] != 'box' and not manual:
-            raise ValueError('Choose a boxed offer. Active party members are protected')
+    location, slot, mon = selected(snapshot, preferences, key)
+    if location != 'box' and not manual:
+        raise ValueError('Choose a boxed offer. Active party members are protected')
     if time_capsule:
         from .timecapsule import compatible, unlocked
         if not unlocked(snapshot, Memory(emu.pb.memory, emu.data)):
             raise ValueError('The Time Capsule opens the day after meeting Bill')
-        if not compatible(picked[2], emu.data):
+        if not compatible(mon, emu.data):
             raise ValueError('The selected Pokémon cannot enter the Time Capsule')
     state = {'id': tid, 'trade_key': key, 'phase': 'travelling', 'started_frame': emu.frame,
              'party_slot': None, 'time_capsule': time_capsule}
     if manual:
         state['manual'] = True
-    if picked and picked[0] == 'party' and stamped(key):
-        state['slot'] = picked[1]
-    if session:
-        state['session'] = True
+    if location == 'party' and stamped(key):
+        state['slot'] = slot
     # What the PC must keep if it has to release one to make room.
-    state['protect'] = sorted({key, *protect} - {None})
+    state['protect'] = sorted({key, *protect})
     state['wished'] = sorted(set(wished))
-    if key is not None:
-        # A copy of a set of twins that leaves or arrives on the way fails the preparation.
-        state['copies'] = len(answering(snapshot, preferences, key))
+    # A copy of a set of twins that leaves or arrives on the way fails the preparation.
+    state['copies'] = len(answering(snapshot, preferences, key))
     if time_capsule:
         state['original_party'] = [team_key(mon) for mon in snapshot.party]
     emu.store.set(KEY, state)
@@ -175,18 +150,17 @@ class Preparation:
 
     def make_room(self, snapshot):
         """A menu that opens a box with a free slot, or releases one safe spare when every box is full."""
-        box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
+        from .ledger import release_task
+        from .release import free_box, may_release
+        box = free_box(snapshot)
         if box is not None:
             return ChangeBox(box)
-        from .ledger import member
-        from .release import may_release
         spare = self.emu.policy.trade_spare(snapshot, self.state.get('protect', ()), self.state.get('wished', ()), self.refused)
         if spare is None or not may_release(self.emu.policy, snapshot, spare.box, spare.position):
             raise ValueError(FULL)
-        if spare.box != snapshot.active_box:
-            return ChangeBox(spare.box)
-        self.released = spare
-        return Release(spare.box, spare.position, member(spare))
+        if spare.box == snapshot.active_box:
+            self.released = spare
+        return release_task(snapshot, spare)
 
     def announce(self, snapshot):
         """Log the spare the PC let go once it has left its box."""
@@ -207,28 +181,24 @@ class Preparation:
             from .emulator import Event
             log(Event('release', title, body, priority=3, species=spare.species), snapshot)
 
-    def kept_take(self, snapshot, leaving):
-        """A menu that takes an item the save must keep (ledger.kept_item) off a Pokémon in ``leaving``, the
-        party slots that go into the exchange, or None.
+    def kept_take(self, snapshot, slot):
+        """A menu that takes an item the save must keep (ledger.kept_item) off the party Pokémon that goes into
+        the exchange, or None.
 
         A Cable Club trade spends the item its species evolves by, so that one stays on. The Time Capsule
         spends nothing.
         """
         from ..runtime.ledger import pokemon_key
         from .ledger import fits, kept_item
-        data = self.emu.data
-        group = [snapshot.party[slot] for slot in leaving]
-        for slot in leaving:
-            mon = snapshot.party[slot]
-            item = kept_item(data, snapshot, mon, trade=not self.state.get('time_capsule'), group=group)
-            if item is None:
-                continue
-            # trading.offers must check the same room before it calls a boxed offer Time Capsule compatible.
-            if not fits(data, snapshot, item):
-                raise ValueError('A Pokémon in this exchange holds an item the adventure keeps, and the bag has no room '
-                                 'to take it off')
-            return Take(slot, pokemon_key(mon))
-        return None
+        data, mon = self.emu.data, snapshot.party[slot]
+        item = kept_item(data, snapshot, mon, trade=not self.state.get('time_capsule'))
+        if item is None:
+            return None
+        # trading.offers must check the same room before it calls a boxed offer Time Capsule compatible.
+        if not fits(data, snapshot, item):
+            raise ValueError('A Pokémon in this exchange holds an item the adventure keeps, and the bag has no room '
+                             'to take it off')
+        return Take(slot, pokemon_key(mon))
 
     def walk(self, snapshot, path):
         """The next press along ``path``.
@@ -345,24 +315,20 @@ class Preparation:
                 return self.revive(snapshot, mem)
             # The nurse can be in another town, past ledges that never lead back to the old PC.
             self.reviving, self.center = False, None
-        if state.get('session'):
-            location, slot, mon, incompatible, needs_storage = 'party', 0, None, None, False
-        else:
-            location, slot, mon = selected(snapshot, {} if state.get('manual') else emu.store.trade_preferences(),
-                                           state['trade_key'], state.get('copies'), state.get('slot'))
-            if location == 'party' and stamped(state['trade_key']) and state.get('slot') is None:
-                # The stamped fields change on the way, so the trade follows its slot from here.
-                state['slot'] = slot
-                emu.store.set(KEY, state)
-            from .timecapsule import compatible
-            incompatible = next((i for i, member in enumerate(snapshot.party) if not compatible(member, data)), None)
-            needs_storage = location != 'party' or state.get('time_capsule') and incompatible is not None
-        take = self.kept_take(snapshot, range(len(snapshot.party)) if state.get('session')
-                              else [slot] if location == 'party' and mon is not None else [])
+        location, slot, mon = selected(snapshot, {} if state.get('manual') else emu.store.trade_preferences(),
+                                       state['trade_key'], state.get('copies'), state.get('slot'))
+        if location == 'party' and stamped(state['trade_key']) and state.get('slot') is None:
+            # The stamped fields change on the way, so the trade follows its slot from here.
+            state['slot'] = slot
+            emu.store.set(KEY, state)
+        from .timecapsule import compatible
+        incompatible = next((i for i, member in enumerate(snapshot.party) if not compatible(member, data)), None)
+        needs_storage = location != 'party' or state.get('time_capsule') and incompatible is not None
+        take = self.kept_take(snapshot, slot) if location == 'party' else None
         if take is not None:
             self.menu = take
             return Action(None, 0, 24)
-        if location == 'party' and not state.get('time_capsule') and mon is not None:
+        if location == 'party' and not state.get('time_capsule'):
             from .cable_verification import available_trade_item
             held = {member.species for member in [*snapshot.party, *snapshot.stored] if not member.egg}
             item = available_trade_item(data, mon.species, mon.held_item, dict(snapshot.items),
@@ -370,7 +336,7 @@ class Preparation:
             if item:
                 self.menu = Give(item, slot)
                 return Action(None, 0, 24)
-        surf = any(57 in mon.moves for mon in snapshot.party) and bool(snapshot.badges & 8)
+        surf = can_surf(snapshot)
         if needs_storage and snapshot.map == data.map_ids['POKECENTER_2F']:
             path = policy.nav.toward(snapshot, snapshot.map, [(0, 7)], emu.pb.memory, surf=surf)
             policy.mode = 'Return downstairs for the next boxed exchange'

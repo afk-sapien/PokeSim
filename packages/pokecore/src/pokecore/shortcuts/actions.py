@@ -34,6 +34,12 @@ def _slot(value, name, high):
     return value
 
 
+def _item(value):
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError('item must be an item ID or name')
+    return value
+
+
 def _count(value, name='quantity', high=99):
     if type(value) is not int or not 1 <= value <= high:
         raise ValueError(f'{name} must be an integer from 1 through {high}')
@@ -47,7 +53,10 @@ GEN2_PC_ITEM_SLOTS = 50
 
 
 class GameShortcut(Shortcut):
-    """Shared validation and the generation-neutral memory reads the actions use."""
+    """Shared validation, menu steps and the generation-neutral memory reads the actions use."""
+
+    # Set once the press that asks for the effect is out.
+    committed = False
 
     def validate(self, obs):
         self.check(obs)
@@ -112,6 +121,24 @@ class GameShortcut(Shortcut):
     def check(self, obs):
         """Subclass refusals before any input."""
 
+    def need_in_bag(self):
+        """Find ``self.item`` and count it, or refuse when the bag has none."""
+        self.item_id = self.resolve_item(self.item)
+        self.before = self.quantity(self.item_id)
+        if not self.before:
+            raise Abort('Requested item is not in the bag. No input sent.', cleanup=False)
+
+    def party_member(self, slot):
+        """The Pokémon in ``slot``, or refuse when the party is shorter."""
+        party = self.party()
+        if slot >= len(party):
+            raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
+        return party[slot]
+
+    def choice_labels(self, obs):
+        """The labels of the open Gen 2 menu."""
+        return {normalize(label) for label, _ in obs.extra.get('choices', [])}
+
     def guard_party(self, slot, target):
         party = self.party()
         if slot >= len(party) or identity(party[slot]) != target:
@@ -166,6 +193,36 @@ class GameShortcut(Shortcut):
                 self.no_effect()
         raise Abort(NO_RESPONSE)
 
+    def await_screen(self, *screens, limit=40, press_text=True):
+        if not (yield from self.until_screen(*screens, limit=limit, press_text=press_text)):
+            self.no_effect()
+
+    def on_menu(self, screen):
+        """Act on a menu ``converse`` meets. Returns whether it did."""
+        return False
+        yield  # pragma: no cover
+
+    def converse(self):
+        """Pass text, answer prompts and act on menus until the effect is seen."""
+        idle = 0
+        for _ in range(240):
+            screen = self.obs.screen
+            if self.refusal:
+                self.no_effect()
+            if screen in ('yes_no', 'switch_prompt'):
+                answer = self.prompt_answer(self.obs)
+                if answer is None:
+                    raise Abort('Stopped at a game prompt the shortcut does not answer.', completed=False)
+                yield Choose(answer)
+            elif screen in ('dialogue', 'transition', 'unknown'):
+                yield from self.text_or_wait()
+            elif not (yield from self.on_menu(screen)):
+                idle += 1
+                if idle > 16:
+                    self.no_effect()
+                yield None
+        raise Abort(NO_RESPONSE)
+
     def open_bag(self, item=None):
         """In Gen 2, also turn to the pocket that holds ``item``."""
         if self.obs.battle:
@@ -216,14 +273,31 @@ class GameShortcut(Shortcut):
         yield from self.open_pause()
         yield from self.choose('POKéMON', then=('party',))
 
-    def bag_index(self, item):
+    def open_party_action(self, slot, target):
+        """Open the menu of the party member in ``slot``, which must still be ``target``."""
+        yield from self.open_party()
+        self.guard_party(slot, target)
+        yield from self.pick_party(slot)
+        yield from self.await_screen('party_action', limit=10, press_text=False)
+
+    def open_item_action(self):
+        """Open the USE/TOSS menu of ``self.item_id``."""
+        yield from self.open_bag(self.item_id)
+        yield from self.pick_list(self.bag_index(self.item_id))
+        yield from self.await_screen('item_action', limit=10, press_text=False)
+
+    def pick_bag_item(self):
+        """Pick ``self.item_id`` in a bag that a clerk or the PC opened."""
         if self.gen == 2:
-            entries = self.pockets()[gen2_pocket(item, self.version)]
-            for index, (entry, _) in enumerate(entries):
-                if entry == item:
-                    return index
-            raise Abort('Requested item disappeared. Stopped.')
-        for index, (entry, _) in enumerate(self.bag()):
+            yield from self.turn_pocket(self.item_id)
+        yield from self.pick_list(self.bag_index(self.item_id))
+
+    def bag_index(self, item):
+        return self.index_of(item, self.pockets()[gen2_pocket(item, self.version)] if self.gen == 2 else self.bag())
+
+    @staticmethod
+    def index_of(item, entries):
+        for index, (entry, _) in enumerate(entries):
             if entry == item:
                 return index
         raise Abort('Requested item disappeared. Stopped.')
@@ -298,7 +372,6 @@ class UseItem(GameShortcut):
         self.move = move
         self.forget_move = forget_move
         self.before = None
-        self.committed = False
 
     def learn_choice(self):
         return self.forget_move
@@ -312,11 +385,8 @@ class UseItem(GameShortcut):
                 'item_consumed': consumed}
 
     def check(self, obs):
-        self.item_id = item = self.resolve_item(self.item)
-        kind = self.item_info = item_kind(item, self.version)
-        self.before = self.quantity(item)
-        if not self.before:
-            raise Abort('Requested item is not in the bag. No input sent.', cleanup=False)
+        self.need_in_bag()
+        kind = self.item_info = item_kind(self.item_id, self.version)
         if kind.target in ('party', 'move') and self.target is None:
             raise Abort('This item needs a party slot target. No input sent.', cleanup=False)
         if kind.target == 'move' and self.move is None:
@@ -328,16 +398,13 @@ class UseItem(GameShortcut):
             raise Abort(f'This item ({kind.kind}) cannot be used here: {reason}. No input sent.', cleanup=False)
         if kind.wild_only and self.battle_mode(obs) != 1:
             raise Abort('This item works only in wild battles. No input sent.', cleanup=False)
-        party = self.party()
         # The game refuses a ball only when the party and the box are both full.
-        if kind.kind == 'ball' and self.current_box_count(obs) >= 20 and len(party) >= 6:
+        if kind.kind == 'ball' and self.current_box_count(obs) >= 20 and len(self.party()) >= 6:
             raise Abort('The current PC box is full, so the game refuses balls. No input sent.', cleanup=False)
         if self.target is not None:
-            if self.target >= len(party):
-                raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
-            self.target_id = identity(party[self.target])
-            self.target_before = dict(party[self.target])
-            mon = party[self.target]
+            mon = self.party_member(self.target)
+            self.target_id = identity(mon)
+            self.target_before = dict(mon)
             if mon.get('egg'):
                 raise Abort('Items cannot be used on an Egg. No input sent.', cleanup=False)
             if kind.target == 'move' and (self.move >= 4 or not mon['moves'][self.move]):
@@ -446,8 +513,8 @@ class UseItem(GameShortcut):
                     yield from self.text_or_wait()
                 else:
                     self.no_effect()
-        elif not (yield from self.until_screen('item_target', 'party', limit=30)):
-            self.no_effect()
+        else:
+            yield from self.await_screen('item_target', 'party', limit=30)
         yield from self.pick_target()
 
     def pick_target(self):
@@ -455,18 +522,14 @@ class UseItem(GameShortcut):
         self.committed = True
         yield from self.pick_party(self.target)
         if self.item_info.target == 'move':
-            if not (yield from self.until_screen('move_list', limit=20, press_text=False)):
-                self.no_effect()
+            yield from self.await_screen('move_list', limit=20, press_text=False)
             yield from self.pick_move(self.move)
         yield from self.commit_wait(stay=('item_target', 'party', 'move_list'))
 
     def flow2(self):
         """Gen 2: every pack item opens a USE menu, in battle too. TMs ask to teach first."""
         kind = self.item_info
-        yield from self.open_bag(self.item_id)
-        yield from self.pick_list(self.bag_index(self.item_id))
-        if not (yield from self.until_screen('item_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_item_action()
         self.committed = kind.target == 'none'
         yield from self.choose('USE')
         if kind.target == 'none':
@@ -489,28 +552,32 @@ class UseItem(GameShortcut):
         yield from self.pick_target()
 
 
-class SwitchPokemon(GameShortcut):
+class PartySlotShortcut(GameShortcut):
+    """Works on party ``slot``."""
+
+    def __init__(self, slot, **options):
+        super().__init__(**options)
+        self.slot = _slot(slot, 'Party slot', 6)
+
+    def result_fields(self):
+        return {'party_slot': self.slot + 1}
+
+
+class SwitchPokemon(PartySlotShortcut):
     """In battle, send out a party member. Outside battle, move it to the party lead."""
 
     kind = 'switch_pokemon'
     label = 'switch_pokemon'
 
-    def __init__(self, slot, **options):
-        _slot(slot, 'Party slot', 6)
-        super().__init__(**options)
-        self.slot = slot
-
     def result_fields(self):
         return {'party_slot': self.slot + 1, 'item_id': None, 'item_consumed': False}
 
     def check(self, obs):
-        party = self.party()
-        if self.slot >= len(party):
-            raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
-        self.target_id = identity(party[self.slot])
-        if party[self.slot].get('egg') and obs.battle:
+        mon = self.party_member(self.slot)
+        self.target_id = identity(mon)
+        if mon.get('egg') and obs.battle:
             raise Abort('An Egg cannot battle. No input sent.', cleanup=False)
-        if obs.battle and (not party[self.slot]['hp'] or self.active_slot(obs) == self.slot):
+        if obs.battle and (not mon['hp'] or self.active_slot(obs) == self.slot):
             raise Abort('Requested Pokemon is fainted or already active. No input sent.', cleanup=False)
         if not obs.battle and self.slot == 0:
             raise Abort('Requested Pokemon is already the lead. No input sent.', cleanup=False)
@@ -527,17 +594,12 @@ class SwitchPokemon(GameShortcut):
 
     def flow(self):
         battle = self.obs.battle
-        yield from self.open_party()
-        self.guard_party(self.slot, self.target_id)
-        yield from self.pick_party(self.slot)
-        if not (yield from self.until_screen('party_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_party_action(self.slot, self.target_id)
         yield from self.choose('SWITCH')
         if battle:
             yield from self.commit_wait(stay=('party', 'party_action'))
             return
-        if not (yield from self.until_screen('party', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.await_screen('party', limit=10, press_text=False)
         yield from self.pick_party(0)
         yield from self.commit_wait(stay=('party',))
 
@@ -577,11 +639,7 @@ class ReorderParty(GameShortcut):
         return 'Swapped the two party members.'
 
     def flow(self):
-        yield from self.open_party()
-        self.guard_party(self.first, self.ids[0])
-        yield from self.pick_party(self.first)
-        if not (yield from self.until_screen('party_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_party_action(self.first, self.ids[0])
         yield from self.choose('SWITCH', then=('party',))
         yield from self.pick_party(self.second)
         yield from self.commit_wait(stay=('party',))
@@ -604,7 +662,6 @@ class ChooseMove(GameShortcut):
         _slot(slot, 'Move slot', 4)
         super().__init__(**options)
         self.slot = slot
-        self.committed = False
 
     def result_fields(self):
         return {'move_slot': self.slot + 1}
@@ -699,7 +756,6 @@ class RunAway(GameShortcut):
             raise Abort('Not in battle. No input sent.', cleanup=False)
         if self.battle_mode(obs) == 2:
             raise Abort('There is no running from a trainer battle. No input sent.', cleanup=False)
-        self.committed = False
 
     def effect(self, obs):
         return self.committed and (not obs.battle or 'CANTESCAPE' in normalize(obs.text))
@@ -742,7 +798,6 @@ class FieldMove(GameShortcut):
         super().__init__(**options)
         self.slot = slot
         self.destination = destination
-        self.committed = False
 
     def result_fields(self):
         return {'move': self.move, 'party_slot': self.slot + 1}
@@ -750,16 +805,14 @@ class FieldMove(GameShortcut):
     def check(self, obs):
         if obs.battle:
             raise Abort('Field moves work only outside battle. No input sent.', cleanup=False)
-        party = self.party()
-        if self.slot >= len(party):
-            raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
+        mon = self.party_member(self.slot)
         move_id, badge = (GEN2_FIELD_MOVES if self.gen == 2 else GEN1_FIELD_MOVES)[self.move]
-        if party[self.slot].get('egg') or move_id not in party[self.slot]['moves']:
+        if mon.get('egg') or move_id not in mon['moves']:
             raise Abort('That Pokemon does not know the move. No input sent.', cleanup=False)
         badges = obs.memory.byte('wJohtoBadges') if self.gen == 2 else obs.memory[W_BADGES]
         if badge is not None and not badges >> badge & 1:
             raise Abort('The badge for this move is missing. No input sent.', cleanup=False)
-        self.target_id = identity(party[self.slot])
+        self.target_id = identity(mon)
         if self.gen == 2:
             self.before = {'state': obs.memory.byte('wPlayerState'), 'bike': obs.memory.byte('wBikeFlags'),
                            'map': self.map_id(obs)}
@@ -794,19 +847,14 @@ class FieldMove(GameShortcut):
         return f'Used {self.move}.'
 
     def flow(self):
-        yield from self.open_party()
-        self.guard_party(self.slot, self.target_id)
-        yield from self.pick_party(self.slot)
-        if not (yield from self.until_screen('party_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_party_action(self.slot, self.target_id)
         if self.move != 'FLY':
             self.committed = True
             yield from self.choose(self.move)
             yield from self.commit_wait(stay=('party', 'party_action'))
             return
         yield from self.choose('FLY')
-        if not (yield from self.until_screen('fly_map', limit=20)):
-            self.no_effect()
+        yield from self.await_screen('fly_map', limit=20)
         seen = []
         for _ in range(16):
             if self.gen == 2:
@@ -827,27 +875,30 @@ class FieldMove(GameShortcut):
         raise Abort(f'Destination is not {where}. Choices: ' + ', '.join(seen) + '.')
 
 
-class TossItem(GameShortcut):
-    kind = 'toss_item'
-    label = 'toss_item'
+class ItemAmountShortcut(GameShortcut):
+    """Moves ``quantity`` of one item."""
 
     def __init__(self, item, quantity=1, **options):
-        if isinstance(item, bool) or not isinstance(item, (int, str)):
-            raise ValueError('item must be an item ID or name')
-        _count(quantity)
         super().__init__(**options)
-        self.item, self.amount = item, quantity
+        self.item, self.amount = _item(item), _count(quantity)
 
     def result_fields(self):
         return {'item_id': getattr(self, 'item_id', self.item), 'quantity': self.amount}
 
+    def confirm_quantity(self, top):
+        yield from self.set_quantity(self.amount, top=top)
+        yield from self.await_screen('yes_no', limit=20)
+        yield from self.choose('YES')
+
+
+class TossItem(ItemAmountShortcut):
+    kind = 'toss_item'
+    label = 'toss_item'
+
     def check(self, obs):
         if obs.battle:
             raise Abort('Items can be tossed only outside battle. No input sent.', cleanup=False)
-        self.item_id = self.resolve_item(self.item)
-        self.before = self.quantity(self.item_id)
-        if not self.before:
-            raise Abort('Requested item is not in the bag. No input sent.', cleanup=False)
+        self.need_in_bag()
         if self.is_key_item(self.item_id):
             raise Abort('That item is too important to toss. No input sent.', cleanup=False)
         if self.amount > self.before:
@@ -860,36 +911,19 @@ class TossItem(GameShortcut):
         return f'Tossed {self.amount}.'
 
     def flow(self):
-        yield from self.open_bag(self.item_id)
-        yield from self.pick_list(self.bag_index(self.item_id))
-        yield from self.until_screen('item_action', limit=8, press_text=False)
+        yield from self.open_item_action()
         yield from self.choose('TOSS')
-        yield from self.set_quantity(self.amount, top=self.before)
-        if not (yield from self.until_screen('yes_no', limit=20)):
-            self.no_effect()
-        yield from self.choose('YES')
+        yield from self.confirm_quantity(top=self.before)
         yield from self.commit_wait(stay=('bag', 'item_action'))
 
 
-class MartTrade(GameShortcut):
+class MartTrade(ItemAmountShortcut):
     """Starts and ends at the BUY/SELL/QUIT menu."""
 
     default_steps = 900
 
-    def __init__(self, item, quantity=1, **options):
-        if isinstance(item, bool) or not isinstance(item, (int, str)):
-            raise ValueError('item must be an item ID or name')
-        _count(quantity)
-        super().__init__(**options)
-        self.item, self.amount = item, quantity
-
-    def result_fields(self):
-        return {'item_id': getattr(self, 'item_id', self.item), 'quantity': self.amount}
-
     def check(self, obs):
         self.need_screen('mart', what='the mart BUY/SELL/QUIT menu (talk to the clerk first)')
-        self.item_id = self.resolve_item(self.item)
-        self.before = self.quantity(self.item_id)
 
 
 class BuyItem(MartTrade):
@@ -898,6 +932,8 @@ class BuyItem(MartTrade):
 
     def check(self, obs):
         super().check(obs)
+        self.item_id = self.resolve_item(self.item)
+        self.before = self.quantity(self.item_id)
         self.check_room()
 
     def effect(self, obs):
@@ -927,10 +963,7 @@ class BuyItem(MartTrade):
         if self.item_id not in stock:
             raise Abort('This mart does not sell that item.')
         yield from self.pick_list(stock.index(self.item_id))
-        yield from self.set_quantity(self.amount, top=99)
-        if not (yield from self.until_screen('yes_no', limit=20)):
-            self.no_effect()
-        yield from self.choose('YES')
+        yield from self.confirm_quantity(top=99)
         yield from self.commit_wait(stay=('mart_list',))
 
 
@@ -940,8 +973,7 @@ class SellItem(MartTrade):
 
     def check(self, obs):
         super().check(obs)
-        if not self.before:
-            raise Abort('Requested item is not in the bag. No input sent.', cleanup=False)
+        self.need_in_bag()
         if self.amount > self.before:
             raise Abort(f'Only {self.before} in the bag. No input sent.', cleanup=False)
         if self.is_key_item(self.item_id):
@@ -957,13 +989,8 @@ class SellItem(MartTrade):
         yield from self.choose('SELL')
         if not (yield from self.until_screen('bag', limit=40)):
             raise Abort('SELL did not open the bag. Stopped.')
-        if self.gen == 2:
-            yield from self.turn_pocket(self.item_id)
-        yield from self.pick_list(self.bag_index(self.item_id))
-        yield from self.set_quantity(self.amount, top=self.before)
-        if not (yield from self.until_screen('yes_no', limit=20)):
-            self.no_effect()
-        yield from self.choose('YES')
+        yield from self.pick_bag_item()
+        yield from self.confirm_quantity(top=self.before)
         yield from self.commit_wait(stay=('bag',))
 
 
@@ -998,6 +1025,16 @@ class PCShortcut(GameShortcut):
         if self.obs.screen != self.submenu:
             raise Abort('The PC did not open. Stopped.')
 
+    def open_list(self, row, screen):
+        yield from self.open_submenu()
+        yield from self.choose(row)
+        yield from self.await_screen(screen)
+
+    def open_mon_action(self, index):
+        """Pick a Pokémon from the open list, which asks what to do with it."""
+        yield from self.pick_list(index)
+        yield from self.await_screen('pc_mon_action', limit=10, press_text=False)
+
     def check(self, obs):
         what = "BILL's PC" if self.submenu == 'bills_pc' else "your PC's item menu"
         self.need_screen('pc', self.submenu, what=f'the PC menu or {what}')
@@ -1010,32 +1047,24 @@ class PCShortcut(GameShortcut):
         return self.current_box_count(obs)
 
 
-class DepositPokemon(PCShortcut):
+class DepositPokemon(PartySlotShortcut, PCShortcut):
     kind = 'deposit_pokemon'
     label = 'deposit_pokemon'
 
-    def __init__(self, slot, **options):
-        _slot(slot, 'Party slot', 6)
-        super().__init__(**options)
-        self.slot = slot
-
-    def result_fields(self):
-        return {'party_slot': self.slot + 1}
-
     def check_pc(self, obs):
         party = self.party()
-        if self.slot >= len(party):
-            raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
+        mon = self.party_member(self.slot)
         if len(party) == 1:
             raise Abort("You can't deposit the last Pokemon. No input sent.", cleanup=False)
-        if self.gen == 2 and not any(mon['hp'] and not mon.get('egg') for i, mon in enumerate(party) if i != self.slot):
+        if self.gen == 2 and not any(other['hp'] and not other.get('egg') for i, other in enumerate(party)
+                                     if i != self.slot):
             raise Abort('No other Pokemon could battle after this deposit, so the game refuses. No input sent.',
                         cleanup=False)
-        if self.gen == 2 and gen2ui.holds_mail(party[self.slot]):
+        if self.gen == 2 and gen2ui.holds_mail(mon):
             raise Abort('The Pokemon holds mail. Remove it first. No input sent.', cleanup=False)
         if self.box_count() >= 20:
             raise Abort('The current box is full. No input sent.', cleanup=False)
-        self.target_id = identity(party[self.slot])
+        self.target_id = identity(mon)
         self.before = (self.party_count(), self.box_count())
 
     def effect(self, obs):
@@ -1045,14 +1074,9 @@ class DepositPokemon(PCShortcut):
         return 'Deposited the Pokemon in the current box.'
 
     def flow(self):
-        yield from self.open_submenu()
-        yield from self.choose('DEPOSIT PKMN')
-        if not (yield from self.until_screen('pc_party', limit=40)):
-            self.no_effect()
+        yield from self.open_list('DEPOSIT PKMN', 'pc_party')
         self.guard_party(self.slot, self.target_id)
-        yield from self.pick_list(self.slot)
-        if not (yield from self.until_screen('pc_mon_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_mon_action(self.slot)
         yield from self.choose('DEPOSIT')
         yield from self.commit_wait(stay=('pc_party', 'pc_mon_action'))
 
@@ -1089,13 +1113,8 @@ class WithdrawPokemon(BoxShortcut):
         return 'Withdrew the Pokemon to the party.'
 
     def flow(self):
-        yield from self.open_submenu()
-        yield from self.choose('WITHDRAW PKMN')
-        if not (yield from self.until_screen('pc_box', limit=40)):
-            self.no_effect()
-        yield from self.pick_list(self.position)
-        if not (yield from self.until_screen('pc_mon_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_list('WITHDRAW PKMN', 'pc_box')
+        yield from self.open_mon_action(self.position)
         yield from self.choose('WITHDRAW')
         yield from self.commit_wait(stay=('pc_box', 'pc_mon_action'))
 
@@ -1131,43 +1150,25 @@ class ReleasePokemon(BoxShortcut):
                 raise Abort('The Pokemon holds mail. Remove it first. No input sent.', cleanup=False)
 
     def flow(self):
-        yield from self.open_submenu()
         if self.gen == 2:
-            yield from self.choose('WITHDRAW PKMN')
-            if not (yield from self.until_screen('pc_box', limit=40)):
-                self.no_effect()
-            yield from self.pick_list(self.position)
-            if not (yield from self.until_screen('pc_mon_action', limit=10, press_text=False)):
-                self.no_effect()
+            yield from self.open_list('WITHDRAW PKMN', 'pc_box')
+            yield from self.open_mon_action(self.position)
             yield from self.choose('RELEASE')
-            if not (yield from self.until_screen('yes_no', limit=10, press_text=False)):
-                self.no_effect()
+            yield from self.await_screen('yes_no', limit=10, press_text=False)
             if 'RELEASE' not in normalize(self.obs.text):
                 raise Abort('Unexpected prompt before release. Stopped.')
             self.committed = True
             yield from self.choose('YES')
             yield from self.commit_wait(stay=('pc_box',))
             return
-        yield from self.choose('RELEASE PKMN')
-        if not (yield from self.until_screen('pc_box', limit=40)):
-            self.no_effect()
+        yield from self.open_list('RELEASE PKMN', 'pc_box')
         yield from self.pick_list(self.position)
         yield from self.commit_wait(stay=('pc_box',))
 
 
-class ItemPCShortcut(PCShortcut):
+class ItemPCShortcut(ItemAmountShortcut, PCShortcut):
     submenu = 'players_pc'
     submenu_row = 1
-
-    def __init__(self, item, quantity=1, **options):
-        if isinstance(item, bool) or not isinstance(item, (int, str)):
-            raise ValueError('item must be an item ID or name')
-        _count(quantity)
-        super().__init__(**options)
-        self.item, self.amount = item, quantity
-
-    def result_fields(self):
-        return {'item_id': getattr(self, 'item_id', self.item), 'quantity': self.amount}
 
     def pc_items(self, obs=None):
         if self.gen == 2:
@@ -1191,11 +1192,8 @@ class DepositItem(ItemPCShortcut):
     label = 'deposit_item'
 
     def check_pc(self, obs):
-        self.item_id = self.resolve_item(self.item)
-        self.before = self.quantity(self.item_id)
+        self.need_in_bag()
         self.top = self.before
-        if not self.before:
-            raise Abort('Requested item is not in the bag. No input sent.', cleanup=False)
         if self.amount > self.before or (self.is_key_item(self.item_id) and self.amount != 1):
             raise Abort(f'Only {self.before} in the bag. No input sent.', cleanup=False)
         if self.gen == 2 and tm_number(self.item_id, self.version):
@@ -1213,13 +1211,8 @@ class DepositItem(ItemPCShortcut):
         return f'Stored {self.amount} in the PC.'
 
     def flow(self):
-        yield from self.open_submenu()
-        yield from self.choose('DEPOSIT ITEM')
-        if not (yield from self.until_screen('bag', limit=40)):
-            self.no_effect()
-        if self.gen == 2:
-            yield from self.turn_pocket(self.item_id)
-        yield from self.pick_list(self.bag_index(self.item_id))
+        yield from self.open_list('DEPOSIT ITEM', 'bag')
+        yield from self.pick_bag_item()
         yield from self.pick_quantity()
         yield from self.commit_wait(stay=('bag',))
 
@@ -1245,36 +1238,21 @@ class WithdrawItem(ItemPCShortcut):
         return f'Withdrew {self.amount} from the PC.'
 
     def flow(self):
-        yield from self.open_submenu()
-        yield from self.choose('WITHDRAW ITEM')
-        if not (yield from self.until_screen('pc_items', limit=40)):
-            self.no_effect()
-        index = next((i for i, (entry, _) in enumerate(self.pc_items()) if entry == self.item_id), None)
-        if index is None:
-            raise Abort('Requested item disappeared. Stopped.')
-        yield from self.pick_list(index)
+        yield from self.open_list('WITHDRAW ITEM', 'pc_items')
+        yield from self.pick_list(self.index_of(self.item_id, self.pc_items()))
         yield from self.pick_quantity()
         yield from self.commit_wait(stay=('pc_items',))
 
 
-class HeldItemShortcut(GameShortcut):
+class HeldItemShortcut(PartySlotShortcut):
     """Gen 2 held items, outside battle."""
-
-    def __init__(self, slot, **options):
-        _slot(slot, 'Party slot', 6)
-        super().__init__(**options)
-        self.slot = slot
-        self.committed = False
 
     def check_mon(self, obs):
         if self.gen != 2:
             raise Abort('Held items exist only in Gold, Silver and Crystal. No input sent.', cleanup=False)
         if obs.battle:
             raise Abort('Held items change only outside battle. No input sent.', cleanup=False)
-        party = self.party()
-        if self.slot >= len(party):
-            raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
-        mon = party[self.slot]
+        mon = self.party_member(self.slot)
         if mon.get('egg'):
             raise Abort('An Egg cannot hold an item. No input sent.', cleanup=False)
         if gen2ui.holds_mail(mon):
@@ -1297,10 +1275,8 @@ class GiveItem(HeldItemShortcut):
     label = 'give_item'
 
     def __init__(self, item, slot, *, swap=False, **options):
-        if isinstance(item, bool) or not isinstance(item, (int, str)):
-            raise ValueError('item must be an item ID or name')
         super().__init__(slot, **options)
-        self.item, self.swap = item, swap is True
+        self.item, self.swap = _item(item), swap is True
 
     def result_fields(self):
         return {'item_id': getattr(self, 'item_id', self.item), 'party_slot': self.slot + 1,
@@ -1308,10 +1284,7 @@ class GiveItem(HeldItemShortcut):
 
     def check(self, obs):
         self.check_mon(obs)
-        self.item_id = self.resolve_item(self.item)
-        self.before = self.quantity(self.item_id)
-        if not self.before:
-            raise Abort('Requested item is not in the bag. No input sent.', cleanup=False)
+        self.need_in_bag()
         kind = item_kind(self.item_id, self.version).kind
         if self.is_key_item(self.item_id) or kind in ('tm', 'hm'):
             raise Abort('This item cannot be held. No input sent.', cleanup=False)
@@ -1346,13 +1319,9 @@ class GiveItem(HeldItemShortcut):
         return super().prompt_answer(obs)
 
     def flow(self):
-        yield from self.open_bag(self.item_id)
-        yield from self.pick_list(self.bag_index(self.item_id))
-        if not (yield from self.until_screen('item_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_item_action()
         yield from self.choose('GIVE')
-        if not (yield from self.until_screen('item_target', 'party', limit=40, press_text=False)):
-            self.no_effect()
+        yield from self.await_screen('item_target', 'party', press_text=False)
         self.guard_party(self.slot, self.target_id)
         self.committed = True
         yield from self.pick_party(self.slot)
@@ -1383,15 +1352,9 @@ class TakeItem(HeldItemShortcut):
         return 'Took the held item into the bag.'
 
     def flow(self):
-        yield from self.open_party()
-        self.guard_party(self.slot, self.target_id)
-        yield from self.pick_party(self.slot)
-        if not (yield from self.until_screen('party_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_party_action(self.slot, self.target_id)
         yield from self.choose('ITEM')
-        if not (yield from self.until(lambda obs: 'TAKE' in {normalize(label) for label, _ in
-                                                              obs.extra.get('choices', [])},
-                                      limit=20, press_text=False)):
+        if not (yield from self.until(lambda obs: 'TAKE' in self.choice_labels(obs), limit=20, press_text=False)):
             self.no_effect()
         self.committed = True
         yield from self.choose('TAKE')
@@ -1405,10 +1368,8 @@ class RegisterItem(GameShortcut):
     label = 'register_item'
 
     def __init__(self, item, **options):
-        if isinstance(item, bool) or not isinstance(item, (int, str)):
-            raise ValueError('item must be an item ID or name')
         super().__init__(**options)
-        self.item = item
+        self.item = _item(item)
 
     def result_fields(self):
         return {'item_id': getattr(self, 'item_id', self.item)}
@@ -1422,9 +1383,7 @@ class RegisterItem(GameShortcut):
             raise Abort('Only Gold, Silver and Crystal register items. No input sent.', cleanup=False)
         if obs.battle:
             raise Abort('Items can be registered only outside battle. No input sent.', cleanup=False)
-        self.item_id = self.resolve_item(self.item)
-        if not self.quantity(self.item_id):
-            raise Abort('Requested item is not in the bag. No input sent.', cleanup=False)
+        self.need_in_bag()
         if not self.is_key_item(self.item_id):
             raise Abort('Only a key item can be registered. No input sent.', cleanup=False)
         if self.registered(obs):
@@ -1437,10 +1396,7 @@ class RegisterItem(GameShortcut):
         return 'Registered the item to SELECT.'
 
     def flow(self):
-        yield from self.open_bag(self.item_id)
-        yield from self.pick_list(self.bag_index(self.item_id))
-        if not (yield from self.until_screen('item_action', limit=10, press_text=False)):
-            self.no_effect()
+        yield from self.open_item_action()
         self.committed = True
         yield from self.choose('SEL')
         yield from self.commit_wait(stay=('bag', 'item_action'))
@@ -1466,7 +1422,6 @@ class LearnMove(GameShortcut):
             _slot(forget, 'forget', 4)
         super().__init__(**options)
         self.forget = forget
-        self.committed = False
 
     def result_fields(self):
         return {'forget': self.forget if self.forget == 'keep' else self.forget + 1}
@@ -1518,34 +1473,25 @@ class LearnMove(GameShortcut):
             return 'Kept the current moves.'
         return 'Forgot the requested move and learned the new one.'
 
+    def prompt_answer(self, obs):
+        answer = super().prompt_answer(obs)
+        if self.forget == 'keep' and answer == 'YES':
+            # The only YES that keeps the moves is the one to giving up on the new move.
+            self.committed = True
+        return answer
+
+    def on_menu(self, screen):
+        if screen != 'move_list':
+            return False
+        if self.forget == 'keep':
+            yield 'b'
+        else:
+            self.committed = True
+            yield from self.pick_move(self.forget, learn=True)
+        return True
+
     def flow(self):
-        idle = 0
-        for _ in range(240):
-            screen = self.obs.screen
-            if self.refusal:
-                self.no_effect()
-            if screen in ('yes_no', 'switch_prompt'):
-                answer = self.prompt_answer(self.obs)
-                if answer is None:
-                    raise Abort('Stopped at a game prompt the shortcut does not answer.', completed=False)
-                words = normalize(' '.join(self.recent[-2:] + [self.obs.text]))
-                if self.forget == 'keep' and answer == 'YES' and ('ABANDON' in words or 'STOPLEARNING' in words):
-                    self.committed = True
-                yield Choose(answer)
-            elif screen == 'move_list':
-                if self.forget == 'keep':
-                    yield 'b'
-                    continue
-                self.committed = True
-                yield from self.pick_move(self.forget, learn=True)
-            elif screen in ('dialogue', 'transition', 'unknown'):
-                yield from self.text_or_wait()
-            else:
-                idle += 1
-                if idle > 12:
-                    self.no_effect()
-                yield None
-        raise Abort(NO_RESPONSE)
+        yield from self.converse()
 
 
 class ChangeBox(PCShortcut):
@@ -1563,7 +1509,7 @@ class ChangeBox(PCShortcut):
         if self.gen == 1:
             _slot(box, 'Box', 12)
         self.box = box
-        self.committed = False
+        self.picked = False
 
     def result_fields(self):
         return {'box': self.box + 1}
@@ -1585,6 +1531,8 @@ class ChangeBox(PCShortcut):
         return f'Changed to box {self.box + 1}.'
 
     def prompt_answer(self, obs):
+        if self.gen == 2 and self.picked:
+            self.committed = True
         text = normalize(' '.join(self.recent[-2:] + [obs.text]))
         if any(word in text for word in ('SAVE', 'CHANGEABOX', 'DATAWILLBE')):
             return 'YES'
@@ -1595,51 +1543,57 @@ class ChangeBox(PCShortcut):
             return obs.memory.byte('wMenuSelection') - 1
         return obs.memory[0xCC26]
 
-    def labels_of(self, obs):
-        if self.gen == 2:
-            return {normalize(label) for label, _ in obs.extra.get('choices', [])}
-        return set()
+    def on_menu(self, screen):
+        if screen != 'menu':
+            return False
+        if 'SWITCH' in self.choice_labels(self.obs):
+            yield Choose('SWITCH')
+            return True
+        if self.picked:
+            return False
+        yield from self.move_index(self.box, self.box_cursor)
+        self.picked = True
+        if self.gen == 1:
+            self.committed = True
+        yield 'a'
+        return True
 
     def flow(self):
         yield from self.open_submenu()
         yield from self.choose('CHANGE BOX')
-        picked = False
-        idle = 0
-        for _ in range(200):
-            obs = self.obs
-            screen = obs.screen
-            if self.refusal:
-                self.no_effect()
-            if screen in ('yes_no', 'switch_prompt'):
-                answer = self.prompt_answer(obs)
-                if answer is None:
-                    raise Abort('Stopped at a game prompt the shortcut does not answer.', completed=False)
-                if self.gen == 2 and picked:
-                    self.committed = True
-                yield Choose(answer)
-            elif screen == 'menu' and 'SWITCH' in self.labels_of(obs):
-                yield Choose('SWITCH')
-            elif screen == 'menu' and not picked:
-                yield from self.move_index(self.box, self.box_cursor)
-                picked = True
-                if self.gen == 1:
-                    self.committed = True
-                yield 'a'
-            elif screen in ('dialogue', 'transition', 'unknown'):
-                yield from self.text_or_wait()
-            else:
-                idle += 1
-                if idle > 16:
-                    self.no_effect()
-                yield None
-        raise Abort(NO_RESPONSE)
+        yield from self.converse()
 
 
-class DeleteMove(GameShortcut):
+class PersonShortcut(GameShortcut):
+    """Talk to a person who acts on party ``slot``, from the greeting or first YES/NO."""
+
+    person = 'the person'
+
+    def check(self, obs):
+        if obs.battle:
+            raise Abort('Not available in battle. No input sent.', cleanup=False)
+        self.need_screen('dialogue', 'yes_no', what=f"{self.person}'s greeting")
+
+    def on_menu(self, screen):
+        if screen == 'party' and self.slot is not None:
+            self.guard_party(self.slot, self.target_id)
+            yield from self.pick_party(self.slot)
+            return True
+        if screen == 'overworld' and not self.committed:
+            # The person said goodbye without the requested change.
+            self.no_effect()
+        return False
+
+    def flow(self):
+        yield from self.converse()
+
+
+class DeleteMove(PersonShortcut):
     """Gen 2 only. Start at the Move Deleter's greeting or first YES/NO. He also deletes HM moves."""
 
     kind = 'delete_move'
     label = 'delete_move'
+    person = 'the Move Deleter'
 
     def __init__(self, slot, move_slot, **options):
         _slot(slot, 'Party slot', 6)
@@ -1648,22 +1602,15 @@ class DeleteMove(GameShortcut):
         if self.gen != 2:
             raise ValueError('delete_move is a Gen 2 shortcut (the Move Deleter)')
         self.slot, self.move_slot = slot, move_slot
-        self.committed = False
 
     def result_fields(self):
         return {'party_slot': self.slot + 1, 'move_slot': self.move_slot + 1}
 
     def check(self, obs):
-        if obs.battle:
-            raise Abort('Not available in battle. No input sent.', cleanup=False)
-        if obs.screen not in ('dialogue', 'yes_no'):
-            raise Abort("delete_move starts at the Move Deleter's greeting. No input sent.", cleanup=False)
+        super().check(obs)
         if 'FORGET' not in normalize(obs.text) and 'MOVEDELETER' not in normalize(obs.text):
             raise Abort("The Move Deleter's greeting is not on screen. No input sent.", cleanup=False)
-        party = self.party(obs)
-        if self.slot >= len(party):
-            raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
-        member = party[self.slot]
+        member = self.party_member(self.slot)
         if member.get('egg'):
             raise Abort('An Egg knows no moves. No input sent.', cleanup=False)
         moves = [move for move in member['moves'] if move]
@@ -1693,33 +1640,12 @@ class DeleteMove(GameShortcut):
             return 'YES'
         return super().prompt_answer(obs)
 
-    def flow(self):
-        idle = 0
-        for _ in range(240):
-            screen = self.obs.screen
-            if self.refusal:
-                self.no_effect()
-            if screen == 'yes_no':
-                answer = self.prompt_answer(self.obs)
-                if answer is None:
-                    raise Abort('Stopped at a game prompt the shortcut does not answer.', completed=False)
-                yield Choose(answer)
-            elif screen == 'party':
-                self.guard_party(self.slot, self.target_id)
-                yield from self.pick_party(self.slot)
-            elif screen == 'move_list':
-                yield from self.pick_move(self.move_slot)
-            elif screen in ('dialogue', 'transition', 'unknown'):
-                yield from self.text_or_wait()
-            elif screen == 'overworld' and not self.committed:
-                # The Move Deleter said goodbye without a deletion.
-                self.no_effect()
-            else:
-                idle += 1
-                if idle > 12:
-                    self.no_effect()
-                yield None
-        raise Abort(NO_RESPONSE)
+    def on_menu(self, screen):
+        if screen == 'move_list':
+            yield from self.pick_move(self.move_slot)
+            return True
+        return (yield from super().on_menu(screen))
+
 
 # wPokegearFlags bits (Gen 2).
 POKEGEAR_RADIO_CARD = 0x02
@@ -1805,7 +1731,7 @@ class Radio(GameShortcut):
         self.no_effect()
 
 
-class DayCare(GameShortcut):
+class DayCare(PersonShortcut):
     """Leave party ``slot`` (0 based) at the Day Care, or take place ``parent``'s Pokémon back with ``slot=None``.
 
     Gen 2 has two places: ``parent`` 0 is wBreedMon1 (the Day-Care Man) and 1 is wBreedMon2
@@ -1816,6 +1742,7 @@ class DayCare(GameShortcut):
 
     kind = 'day_care'
     label = 'day_care'
+    person = 'the Day Care person'
 
     def __init__(self, parent, slot=None, **options):
         _slot(parent, 'Day Care parent', 2)
@@ -1842,10 +1769,7 @@ class DayCare(GameShortcut):
         return None if held is None else (held['species'], held['trainer_id'], tuple(held['dvs']), held['nickname'])
 
     def check(self, obs):
-        if obs.battle:
-            raise Abort('Not available in battle. No input sent.', cleanup=False)
-        if obs.screen not in ('dialogue', 'yes_no'):
-            raise Abort("day_care starts at the Day Care person's greeting. No input sent.", cleanup=False)
+        super().check(obs)
         held = self.held(obs)
         party = self.party(obs)
         if self.slot is None:
@@ -1857,15 +1781,14 @@ class DayCare(GameShortcut):
             return
         if held is not None:
             raise Abort('That Day Care place is taken. No input sent.', cleanup=False)
-        if self.slot >= len(party):
-            raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
-        if party[self.slot].get('egg'):
+        mon = self.party_member(self.slot)
+        if mon.get('egg'):
             raise Abort('An Egg cannot stay at the Day Care. No input sent.', cleanup=False)
         if self.gen == 1 and len(party) == 1:
             raise Abort('The party has only one Pokemon. No input sent.', cleanup=False)
-        if self.gen == 1 and GEN1_HM_MOVES.intersection(party[self.slot]['moves']):
+        if self.gen == 1 and GEN1_HM_MOVES.intersection(mon['moves']):
             raise Abort('A Pokemon that knows an HM move cannot stay at the Day Care. No input sent.', cleanup=False)
-        self.target_id = identity(party[self.slot])
+        self.target_id = identity(mon)
 
     def effect(self, obs):
         held = self.held(obs)
@@ -1883,31 +1806,8 @@ class DayCare(GameShortcut):
     def prompt_answer(self, obs):
         return 'YES'
 
-    def flow(self):
-        idle = 0
-        for _ in range(240):
-            screen = self.obs.screen
-            if self.refusal:
-                self.no_effect()
-            if screen == 'yes_no':
-                yield Choose('YES')
-            elif screen == 'party' and self.slot is not None:
-                self.guard_party(self.slot, self.target_id)
-                yield from self.pick_party(self.slot)
-            elif screen in ('dialogue', 'transition', 'unknown'):
-                yield from self.text_or_wait()
-            elif screen == 'overworld':
-                # The person said goodbye without the requested change.
-                self.no_effect()
-            else:
-                idle += 1
-                if idle > 12:
-                    self.no_effect()
-                yield None
-        raise Abort(NO_RESPONSE)
 
-
-class ShowPartner(GameShortcut):
+class ShowPartner(PersonShortcut):
     """Gen 2 only: show party ``slot`` (0 based) to a person who asks to see a Pokémon.
 
     Start at the person's greeting or first YES/NO. Every YES/NO is answered YES. Success is
@@ -1934,16 +1834,10 @@ class ShowPartner(GameShortcut):
         return bool(obs.memory.byte('wEventFlags', self.event // 8) >> (self.event % 8) & 1)
 
     def check(self, obs):
-        if obs.battle:
-            raise Abort('Not available in battle. No input sent.', cleanup=False)
-        if obs.screen not in ('dialogue', 'yes_no'):
-            raise Abort("show_partner starts at the person's greeting. No input sent.", cleanup=False)
+        super().check(obs)
         if self.flag(obs):
             raise Abort('That event flag is already set. No input sent.', cleanup=False)
-        party = self.party(obs)
-        if self.slot >= len(party):
-            raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
-        self.target_id = identity(party[self.slot])
+        self.target_id = identity(self.party_member(self.slot))
 
     def effect(self, obs):
         return self.flag(obs)
@@ -1953,26 +1847,6 @@ class ShowPartner(GameShortcut):
 
     def prompt_answer(self, obs):
         return 'YES'
-
-    def flow(self):
-        idle = 0
-        for _ in range(240):
-            screen = self.obs.screen
-            if screen == 'yes_no':
-                yield Choose('YES')
-            elif screen == 'party':
-                self.guard_party(self.slot, self.target_id)
-                yield from self.pick_party(self.slot)
-            elif screen in ('dialogue', 'transition', 'unknown'):
-                yield from self.text_or_wait()
-            elif screen == 'overworld':
-                self.no_effect()
-            else:
-                idle += 1
-                if idle > 12:
-                    self.no_effect()
-                yield None
-        raise Abort(NO_RESPONSE)
 
 
 __all__ = ['UseItem', 'SwitchPokemon', 'ReorderParty', 'ChooseMove', 'RunAway', 'FieldMove', 'TossItem',

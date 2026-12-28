@@ -1,41 +1,16 @@
 """Presentation data for the party, including the original game's XP curves."""
-from math import isqrt, sqrt
-
-from pokecore.gen1_battle_power import dv_rating as dv_rating
+from pokecore import gen1_battle_power
+from pokecore.gen1_battle_power import STAT_NAMES as STAT_NAMES, dv_rating as dv_rating
 
 from .strategy_data import MOVES, SPECIES
 
 TYPES = {0: "Normal", 1: "Fighting", 2: "Flying", 3: "Poison", 4: "Ground", 5: "Rock",
          6: "Bird", 7: "Bug", 8: "Ghost", 20: "Fire", 21: "Water", 22: "Grass",
          23: "Electric", 24: "Psychic", 25: "Ice", 26: "Dragon"}
-STAT_NAMES = ('HP', 'Attack', 'Defense', 'Speed', 'Special')
 
 
 def stored_strength(mon):
-    """Stats after withdrawal, as CalcStat in pokered home/move_mon.asm computes them."""
-    species = SPECIES.get(mon.get('species'))
-    level = mon.get('level')
-    dvs, training = mon.get('dvs'), mon.get('stat_exp')
-    if (not species or type(level) is not int or not 1 <= level <= 100
-            or not isinstance(dvs, (list, tuple)) or len(dvs) != 5
-            or not isinstance(training, (list, tuple)) or len(training) != 5
-            or any(type(v) is not int or not 0 <= v <= 15 for v in dvs)
-            or any(type(v) is not int or not 0 <= v <= 65535 for v in training)):
-        return {'calculated_stats': None, 'stat_total': None, 'power': None}
-    stats = {}
-    for index, (label, base, dv, exp) in enumerate(zip(STAT_NAMES, species['stats'], dvs, training)):
-        # The cartridge rounds the square root up and caps it before division.
-        root = isqrt(exp)
-        bonus = min(255, root + (root * root < exp)) // 4
-        value = ((base + dv) * 2 + bonus) * level // 100
-        stats[label] = min(999, value + (level + 10 if index == 0 else 5))
-    hp, attack, defense, speed, special = (stats[name] for name in STAT_NAMES)
-    offense = (3 * max(attack, special) + min(attack, special)) / 4
-    # Equal physical and special exposure limits the benefit of one huge defense.
-    durability = 2 * defense * special / (defense + special)
-    power = int(offense * sqrt(hp * durability) * (1 + speed / 500) / 50)
-    return {'calculated_stats': stats, 'stat_total': sum(stats.values()), 'power': power}
-
+    return gen1_battle_power.stored_strength(mon, SPECIES)
 
 
 def experience_at_level(level, growth):

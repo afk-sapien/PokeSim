@@ -42,7 +42,7 @@ def pinned(name, env, revision):
     src = checkout(name, env)
     if src is None:
         pytest.skip(f'no {name} checkout, set {env} or fill .reference/{name}')
-    if tool.source(src)[1] != revision:
+    if tool.gen1_source(src)[1] != revision:
         pytest.skip(f'{name} checkout is not at the pinned commit')
     return src
 

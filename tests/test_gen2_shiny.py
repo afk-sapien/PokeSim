@@ -315,28 +315,16 @@ def test_a_shiny_received_in_a_pokesim_trade_is_acquired_once_on_the_receiving_s
     store.close()
 
 
-def test_an_owner_driven_session_counts_each_shiny_received_but_not_eggs(real_data, tmp_path):
+def test_a_stored_manual_session_counts_each_shiny_received_once(tmp_path):
+    """An older version could commit one exchange of several Pokémon, which this one may have to finish."""
     from test_managed_participant import committed
     from pokesim.runtime.participant import _promote
-    trainer = bytes.fromhex('8081825050505050505050')
-    name = bytes.fromhex('8081825050505050505050')
-    kept, sent = struct(1, PLAIN), struct(4, SHINY)
-    got = [struct(130, SHINY), struct(25, PLAIN), struct(175, SHINY)]
-    before = [{'struct': kept, 'nickname': name, 'trainer': trainer}] + [
-        {'struct': sent, 'nickname': name, 'trainer': trainer}, {'struct': struct(7, PLAIN), 'nickname': name, 'trainer': trainer},
-        {'struct': struct(10, PLAIN), 'nickname': name, 'trainer': trainer}]
-    after = [{'struct': kept, 'nickname': name, 'trainer': trainer},
-             {'struct': got[0], 'nickname': name, 'trainer': trainer},
-             {'struct': got[1], 'nickname': name, 'trainer': trainer},
-             {'struct': got[2], 'nickname': EGG_NAME, 'trainer': trainer}]  # an Egg counts when it hatches
     store = Store(tmp_path)
     record = committed(store)
-    record.update(cartridge_generation=2, session=True)
-    receiving(real_data).incoming_record(record, {'result': {'party_before': [hexed(row) for row in before],
-                                                             'party_after': [hexed(row) for row in after]}})
+    record.update(cartridge_generation=2, session=True, incoming_shiny=[25, 130])
     _promote(store, record)
     _promote(store, record)
-    assert (shiny.status(store, 2)['acquired'], shiny.status(store, 2)['acquired_species']) == (1, [130])
+    assert (shiny.status(store, 2)['acquired'], shiny.status(store, 2)['acquired_species']) == (2, [25, 130])
     store.close()
 
 

@@ -8,7 +8,7 @@ import tomllib
 
 import pytest
 
-from pokesim.cartridges import supported_names
+from pokecore.cartridges import supported_names
 from tools.check_container import compose_command, compose_environment
 from tools.release import package_version
 

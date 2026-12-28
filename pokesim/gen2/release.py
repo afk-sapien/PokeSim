@@ -27,6 +27,11 @@ def room(snapshot):
     return headroom(snapshot) + max(6 - len(getattr(snapshot, 'party', ())), 0)
 
 
+def free_box(snapshot):
+    """The first box with a free slot, or None when all are full."""
+    return next((box for box, count in enumerate(snapshot.box_counts) if count < BOX_CAPACITY), None)
+
+
 def roomiest_box(snapshot):
     """The box other than the active one with the most free slots, or None when all are full."""
     active = getattr(snapshot, 'active_box', None)

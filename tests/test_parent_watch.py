@@ -105,7 +105,7 @@ def in_a_pokemon_center(rom):
         game.memory[address] = value
     state = io.BytesIO()
     game.save_state(state)
-    return state.getvalue(), individual_key(party(game, RED['symbols'])[0])
+    return state.getvalue(), individual_key(party(game.memory, RED['symbols'])[0])
 
 
 def test_the_trade_worker_keeps_reporting_and_ends_with_its_parent(start, tmp_path):

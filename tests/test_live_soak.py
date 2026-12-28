@@ -622,7 +622,7 @@ def smoke_once(tmp_path, monkeypatch, **changes):
 def test_the_smoke_work_folder_names_its_commit_before_anything_is_copied_in(tmp_path, monkeypatch):
     """A deploy's cleanup removes the folder only when this file names the commit of its report."""
     candidate = 'c' * 40
-    monkeypatch.setattr(live_soak, '_under_heavy_gate', lambda args: None)
+    monkeypatch.setattr(live_soak, 'under_heavy_gate', lambda script, argv: None)
     monkeypatch.setattr(live_soak, '_inputs', lambda inputs: (tmp_path / 'inputs', {}, {}))
     monkeypatch.setattr(live_soak, 'full_sha', lambda ref: candidate)
 
@@ -632,7 +632,7 @@ def test_the_smoke_work_folder_names_its_commit_before_anything_is_copied_in(tmp
     monkeypatch.setattr(live_soak, 'stage', stage)
     work = tmp_path / 'work'
     with pytest.raises(SystemExit, match='stop after'):
-        live_soak.smoke(SimpleNamespace(inputs=tmp_path / 'inputs', candidate='main', work=work))
+        live_soak.smoke(SimpleNamespace(inputs=tmp_path / 'inputs', candidate='main', work=work, argv=[]))
     assert (work / live_soak.OWNER).read_text(encoding='utf-8') == candidate + '\n'
     owner = json.loads((work / live_soak.MARKER).read_text(encoding='utf-8'))
     assert (owner['kind'], owner['commit'], owner['inputs'], owner['passed']) == ('smoke', candidate, 'inputs', None)

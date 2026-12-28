@@ -140,7 +140,7 @@ def install_cartridges(app, manager, access):
 
     @app.get('/api/v1/cartridges')
     def cartridges(request: Request):
-        from ..cartridges import supported_names
+        from pokecore.cartridges import supported_names
         return {'slots': manager.assets.cartridge_slots(shelf(request)), 'supported': supported_names(),
                 'battle_animations': config.BATTLE_ANIMATIONS}
 

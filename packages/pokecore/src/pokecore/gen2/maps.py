@@ -39,21 +39,23 @@ def slide(grid, width, height, point, button, enter, solid=frozenset(), stop=fro
     can be walked on. ``solid`` holds tiles occupied by objects. A tile in ``stop`` ends the
     slide when entered, as warps do.
     """
-    dx, dy = DIRS[button]
     x, y = point
     while grid[y * width + x] in ICE and (x, y) not in stop:
-        nx, ny = x + dx, y + dy
-        if (not 0 <= nx < width or not 0 <= ny < height or (nx, ny) in solid
-                or side_blocked(grid[y * width + x], button)
-                or side_blocked(grid[ny * width + nx], OPPOSITE[button])
-                or not enter(grid[ny * width + nx])):
+        ahead = _next_tile(grid, width, height, (x, y), button, enter, solid)
+        if ahead is None:
             break
-        x, y = nx, ny
+        x, y = ahead
     return x, y
 
 
 def move(grid, width, height, point, button, enter, solid=frozenset(), stop=frozenset()):
     """Where one step from ``point`` ends, or None when the first tile cannot be entered."""
+    ahead = _next_tile(grid, width, height, point, button, enter, solid)
+    return None if ahead is None else slide(grid, width, height, ahead, button, enter, solid, stop)
+
+
+def _next_tile(grid, width, height, point, button, enter, solid):
+    """The tile next to ``point`` in the direction of ``button``, or None when it cannot be entered."""
     dx, dy = DIRS[button]
     x, y = point
     nx, ny = x + dx, y + dy
@@ -62,7 +64,7 @@ def move(grid, width, height, point, button, enter, solid=frozenset(), stop=froz
             or side_blocked(grid[ny * width + nx], OPPOSITE[button])
             or not enter(grid[ny * width + nx])):
         return None
-    return slide(grid, width, height, (nx, ny), button, enter, solid, stop)
+    return nx, ny
 
 
 def decode_blocks(blocks, width, height, table):

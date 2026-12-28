@@ -19,17 +19,19 @@ from pokesim.app import cli
 # Loaded by every Python the app starts. It may not load numpy: on Windows a first numpy import behind a waiting
 # read of standard input freezes, and loading it here would hide that.
 KNOWN = '''
-import sys
+import dataclasses, hashlib, sys
 ROMS = {roms!r}
 import pokecore.rom
 import pokecore.gen1_link_metadata as link
 import pokesim.cartridges as cartridges
+known, identify = {{}}, cartridges.identify
+cartridges.identify = lambda raw: known.get(hashlib.sha1(raw).hexdigest()) or identify(raw)
 red = next(build for build in link.BUILDS.values() if build['version'] == 'Red')
 for version, sha1 in ROMS.items():
-    real = next(cartridge for cartridge in cartridges.CARTRIDGES if cartridge.version == version)
+    real = cartridges.by_version(version)
     pokecore.rom.KNOWN_ROM_SHA1[sha1] = pokecore.rom.KNOWN_ROM_SHA1[real.sha1]
     link.BUILDS[sha1] = dict(red, version=version.capitalize(), signatures={{}})
-    cartridges.CARTRIDGES += (cartridges.Cartridge(version, 1, sha1, real.title, real.starters),)
+    known[sha1] = dataclasses.replace(real, sha1=sha1)
 assert 'numpy' not in sys.modules and 'pokesim.config' not in sys.modules
 '''
 RUNS = int(os.environ.get('POKESIM_WHOLE_TRADES', '1'))
