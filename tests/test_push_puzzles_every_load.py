@@ -1,9 +1,7 @@
 """Every Strength puzzle the policies carry, from every load state its flags allow.
 
-A case starts on one entry of the floor, with one combination of the puzzle's flags set and every boulder without
-a toggle on its load square, and plays the policy's own pushes to the end. An entry in a pocket that no boulder
-can be pushed from asks for no push, or for the floor reset where the policy has one. An independent search over
-every push sequence found no flag that a pocket entry can set.
+A boulder without a toggle always loads on its own square. A pocket is an entry no boulder can be pushed from. An
+independent search over every push sequence found no flag that a pocket entry can set.
 """
 import itertools
 from dataclasses import replace
@@ -37,7 +35,7 @@ SOUTH = ((MAPS['ROUTE_23'], 4, 31),)
 
 
 def toggle(room, name):
-    """The toggle bit and object index of the object whose name ends in ``name``."""
+    """(toggle bit, object index) of the object whose name ends in ``name``."""
     index = next(i for i, obj in enumerate(WORLD[room]['objects']) if obj[4].endswith(name))
     return DATA['toggle_objects'].index([room, index]), index
 
@@ -88,14 +86,12 @@ def play(room, entry, done, hide, pick, limit=600):
 
 
 def current_pick(planner, s, nav):
-    """The current floor's hook: the task's boulder, routed by the planner."""
     task = seafoam_current_task(s, nav)
     return planner.route(s, nav, task) if task else None
 
 
 def test_the_current_floor_fills_both_holes_from_every_load_state():
-    """The two entries that reach the boulders fill both holes from every flag combination, with the boulder
-    that fell hidden or back on the floor and the boulders from the floor above hidden or shown."""
+    """Only two entries reach the boulders. A boulder that fell can be hidden or back on the floor."""
     room = MAPS['SEAFOAM_ISLANDS_B3F']
     fell = {FIRST: toggle(room, 'BOULDER2')[0], SECOND: toggle(room, 'BOULDER3')[0]}
     above = [toggle(room, name)[0] for name in ('BOULDER5', 'BOULDER6')]
@@ -113,7 +109,6 @@ def test_the_current_floor_fills_both_holes_from_every_load_state():
 
 
 def switch_pick(planner, s, nav):
-    """The switch puzzle's hook: a push onto an open switch, else a push that opens a way toward the goal."""
     return planner.switch_push(s, nav)[1] or planner.exit_push(s, nav, SOUTH)[1]
 
 
@@ -130,9 +125,8 @@ SWITCH_REACH = {
 
 @pytest.mark.parametrize('name', list(SWITCH_REACH))
 def test_each_switch_floor_sets_every_switch_its_entry_reaches(name):
-    """From every entry, and on the second floor the square the hole drops onto, with every combination of the
-    floor's switches set (and on the second floor the third floor's hole), the run sets every switch the entry
-    reaches. The east corridor of the third floor with its hole filled needs the push that opens a way first."""
+    """The second floor can also be entered from the square the third floor's hole drops onto. The third floor's east
+    corridor with its hole filled needs the push that opens a way first."""
     room = MAPS[name]
     mine = [flag for floor, flag, _, _ in BOULDER_SWITCHES if floor == name]
     relevant = list(dict.fromkeys(mine + ([VR3_2] if name == 'VICTORY_ROAD_2F' else [])))
@@ -160,8 +154,8 @@ def blockers(data, entry, done):
 
 
 def push(data, entry, player, positions, goal, done=()):
-    """Make the push ``goal`` asks for and return the square the player ends on. The push must be one the player
-    can walk to from ``player`` and make, with the floor's boulders at ``positions`` (object index: square)."""
+    """Make the push ``goal`` asks for and return the square the player ends on. ``positions`` maps each boulder's
+    object index to its square. A push the player cannot walk to and make fails the test."""
     dx, dy = GEN2_DIRS[goal.face]
     stone = (goal.x + dx, goal.y + dy)
     index = next(i for i, point in positions.items() if point == stone)
@@ -194,7 +188,7 @@ class Floor:
 
 
 def fill_holes(data, name, holes, prefix, start, done):
-    """Play the story's hole order on ``name`` from ``start``. Returns (flags set, how it ended)."""
+    """Returns (flags set, how it ended)."""
     floor, room = Floor(data), data.map_ids[name]
     entry = data.maps[room]
     known = floor.nav.objects.setdefault(room, {})
@@ -300,9 +294,8 @@ def test_the_union_cave_goal_writes_nothing_on_the_map(real_data):
 
 @pytest.mark.parametrize('leaving', [(7, 11), (17, 15)])
 def test_the_well_boulder_opens_each_way_out_from_its_push_square(real_data, leaving):
-    """The boulder goes back to its place on every visit. With the way out shut, the pushes open it. Strength
-    comes after the well is cleared, and the script that clears it sends the Rockets, Kurt and the Slowpokes
-    away together, so the well has one load state."""
+    """The boulder goes back to its place on every visit. Strength comes after the well is cleared, and the script that
+    clears it sends the Rockets, Kurt and the Slowpokes away together, so the well has one load state."""
     well = real_data.map_ids['SLOWPOKE_WELL_B1F']
     entry = real_data.maps[well]
     done = {'EVENT_SLOWPOKE_WELL_ROCKETS', 'EVENT_SLOWPOKE_WELL_KURT', 'EVENT_SLOWPOKE_WELL_SLOWPOKES'}

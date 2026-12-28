@@ -1,14 +1,11 @@
-"""Stable individual signatures and trade keys for Red, Blue, Yellow, Gold, Silver and Crystal.
+"""Stable signatures and trade keys for individual Pokémon.
 
-Neither generation stores a unique ID per Pokémon, so a key is built from what the cartridge
-does keep: the original trainer ID, the DVs and the evolution family. The family lets a key
-survive evolution while still telling apart two species that share a trainer and DVs, which
-emulator reloads and Gold, Silver and Crystal breeding both produce.
+Neither generation stores a unique ID per Pokémon, so a key is built from the original trainer
+ID, the DVs and the evolution family. Emulator reloads and breeding both produce two species
+with the same trainer and DVs, which the family tells apart.
 
-A family is every species linked by evolution in either generation, and its root is the lowest
-Pokédex number in it. That is a Kanto species for every family that has one, so a Pokémon keeps
-its key through the Time Capsule: Pichu, Pikachu and Raichu are all family 25, and Tyrogue joins
-Hitmonlee, Hitmonchan and Hitmontop as family 106, since it can become any of them.
+A family's root is its lowest Pokédex number across both generations, so a key survives
+evolution and the Time Capsule.
 """
 from functools import lru_cache
 import hashlib
@@ -21,7 +18,7 @@ def _key(trainer, dvs):
 
 
 def pokemon_identity(trainer, dvs):
-    """Preserve the existing signature format, caching only immutable inputs."""
+    """The trainer and DV signature. Stored keys depend on its format."""
     if trainer is None or len(dvs) != 5:
         return None
     values = tuple(dvs)
@@ -30,7 +27,7 @@ def pokemon_identity(trainer, dvs):
     return hashlib.sha256(json.dumps([trainer, list(dvs)]).encode()).hexdigest()[:24]
 
 
-# Red, Blue and Yellow species index order (1 to 190) as Pokédex numbers. 0 marks an unused index.
+# Pokédex numbers in Gen I species index order (1 to 190). 0 marks an unused index.
 _GEN1_ORDER = (
     112, 115, 32, 35, 21, 100, 34, 80, 2, 103, 108, 102, 88, 94, 29, 31, 104, 111, 131, 59,
     151, 130, 90, 72, 92, 123, 120, 9, 127, 114, 0, 0, 58, 95, 22, 16, 79, 64, 75, 113,
@@ -44,10 +41,9 @@ _GEN1_ORDER = (
     0, 0, 0, 0, 43, 44, 45, 69, 70, 71,
 )
 GEN1_DEX = {index: dex for index, dex in enumerate(_GEN1_ORDER, 1) if dex}
-# Pokédex number to the Red, Blue and Yellow species index.
 GEN1_INDEX = {dex: index for index, dex in GEN1_DEX.items()}
 
-# Every evolution family of two or more species across both generations, by Pokédex number.
+# Every family of two or more species across both generations, by Pokédex number.
 FAMILIES = (
     (1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12), (13, 14, 15), (16, 17, 18), (19, 20),
     (21, 22), (23, 24), (25, 26, 172), (27, 28), (29, 30, 31), (32, 33, 34), (35, 36, 173),
@@ -67,16 +63,12 @@ FAMILY_ROOTS = {dex: min(family) for family in FAMILIES for dex in family}
 
 
 def family(dex, families=None):
-    """The lowest Pokédex number in a species' evolution family, the same in both generations.
-
-    ``families`` maps a Pokédex number to its root and defaults to :data:`FAMILY_ROOTS`.
-    """
+    """The root of a species' family. ``families`` maps a Pokédex number to its root."""
     return (FAMILY_ROOTS if families is None else families).get(dex, dex)
 
 
 def dex_of(mon):
-    """A Pokémon record's Pokédex number. Gold, Silver and Crystal records carry ``dex``. A Red,
-    Blue or Yellow record without it has the cartridge's species index in ``species``."""
+    """A Gen I record without ``dex`` has the cartridge's species index in ``species``."""
     dex = mon.get('dex')
     if dex:
         return dex
@@ -85,10 +77,7 @@ def dex_of(mon):
 
 
 def family_key(trainer, dvs, dex, families=None):
-    """The trade key: the trainer and DV signature, then the family root after a hyphen.
-
-    None when the trainer, the DVs or the Pokédex number is missing.
-    """
+    """The trade key: the trainer and DV signature, a hyphen, then the family root. None with a part missing."""
     signature = pokemon_identity(trainer, dvs)
     if signature is None or not dex:
         return None
@@ -96,7 +85,7 @@ def family_key(trainer, dvs, dex, families=None):
 
 
 def legacy(value):
-    """The trainer and DV signature a key starts with, which is the whole of a key without a family."""
+    """The trainer and DV signature a key starts with, the whole of an old key without a family."""
     return value.split('-', 1)[0] if isinstance(value, str) else None
 
 
@@ -107,9 +96,8 @@ def is_legacy(value):
 def same(current, wanted):
     """Whether a Pokémon's current key answers to a stored key.
 
-    A key without a family part answers to every Pokémon with the same trainer and DVs. Callers
-    still insist on exactly one match, so such a key that fits two different species is refused
-    rather than guessed.
+    A key without a family part answers to every Pokémon with the same trainer and DVs, so
+    callers must insist on exactly one match.
     """
     if not current or not wanted:
         return False

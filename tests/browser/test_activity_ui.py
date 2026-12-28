@@ -32,7 +32,6 @@ def test_activity_pages_search_sort_and_navigation(page, game, width):
     page.get_by_role('navigation', name='Stats pages').get_by_role('link', name='Pokémon', exact=True).click()
     expect(page.locator('#ledger-rows tr')).to_have_count(151)
     expect(page.locator('#ledger-coverage')).to_contain_text('Earlier activity is not estimated')
-    # The pressed order key is the order shown, and a screen reader hears it pressed.
     order = page.get_by_role('group', name='Order')
     pressed = order.locator('[aria-pressed="true"]')
     expect(pressed).to_have_text('Ascending')
@@ -177,7 +176,6 @@ def test_champion_shop_lists_one_offer_per_row_under_the_filters(page, game, wid
     tools = page.locator('.ledger-tools').bounding_box()
     assert shop.bounding_box()['y'] >= tools['y'] + tools['height']
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    # The Pokémon page has no shop.
     page.goto(url + '/stats/pokemon')
     expect(page.locator('#ledger-rows tr')).to_have_count(1)
     expect(shop).to_be_hidden()

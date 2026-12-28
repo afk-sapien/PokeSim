@@ -12,7 +12,7 @@ from test_managed_supervisor import adventure, due_after, supervisor  # noqa: F4
 
 
 def answering(child, frames=None, **status):
-    """Give the fake worker a summary whose frame count comes from `frames`, one value per call."""
+    """`frames` gives the summary's frame count, one value per call."""
     counts = iter(frames or [])
 
     def request(method, path, data=None, timeout=None):
@@ -54,7 +54,6 @@ def test_a_worker_that_keeps_exiting_keeps_restarting_with_a_longer_wait(supervi
         count, due, why = supervisor.restarts[aid]
         assert count == made and why == 'its worker exited'
         assert due_after(restart_delay(made - 1), before, due, after)
-        # Nothing starts before the wait is over.
         supervisor.run_restarts()
         assert aid not in supervisor.children
         make_due(supervisor, aid)
@@ -140,7 +139,6 @@ def test_a_game_whose_frames_stop_moving_fails_and_then_restarts(supervisor, mon
     row = supervisor.registry.adventure(aid)
     assert row['state'] == 'failed' and row['error'] == 'Adventure game stopped moving for 0 seconds'
     assert child.stops == 1
-    # The monitor's next look finds the stopped worker, keeps why it failed and schedules a restart.
     supervisor.check(aid, child)
     row = supervisor.registry.adventure(aid)
     assert row['error'] == 'Adventure game stopped moving for 0 seconds'
@@ -148,7 +146,6 @@ def test_a_game_whose_frames_stop_moving_fails_and_then_restarts(supervisor, mon
 
 
 def test_one_missed_health_check_is_news_and_a_second_in_a_row_warns(supervisor, monkeypatch, caplog):  # noqa: F811
-    # The hosted log held 43 of these warnings since 0.7.12, and not one became a failed worker.
     aid = adventure(supervisor)
     supervisor.start(aid)
     child = supervisor.children[aid]

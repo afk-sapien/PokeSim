@@ -20,21 +20,19 @@ def test_wild_levels_are_read_again_once_the_wild_table_is_replaced():
 
 
 def mon(level, trainer_id=1, experience=1000, moves=(15, 57, 0, 0)):
-    """A party member. It knows Cut and Surf unless ``moves`` says otherwise, since a walk past a tree or
-    across water needs one that does."""
+    """It knows Cut (15) and Surf (57), which a walk past a tree or across water needs."""
     return SimpleNamespace(species=155, level=level, egg=False, trainer_id=trainer_id, dvs=(level % 16,) * 5,
                            experience=experience, name='MON', moves=moves)
 
 
 def outside_the_route_32_center(data, *party):
-    """Where a Gold run blacked out to after losing to the rival in Azalea Town, with the Zephyr and Hive
-    Badges and the Sudowoodo still on Route 36."""
+    """With the Zephyr and Hive Badges and the Sudowoodo still on Route 36."""
     return SimpleNamespace(data=data, map=data.map_ids['ROUTE_32'], x=11, y=74, badges=3, party=party, stored=(),
                            items=(), event=lambda name: False, event_flags=b'', in_battle=0)
 
 
 def at_mr_pokemons_house(data, *party):
-    """Where a Gold run stood for hours once the Exp. Share errand ended (#359), with every Johto badge."""
+    """With every badge."""
     mid = data.map_ids['MR_POKEMONS_HOUSE']
     door = data.maps[mid]['warps'][0]
     return SimpleNamespace(map=mid, x=door['x'], y=door['y'], badges=0xFF, party=party, stored=(), items=(),
@@ -44,9 +42,7 @@ def at_mr_pokemons_house(data, *party):
 def mid_jump_outside_silver_cave(data, *party):
     """Halfway down the left ledge at (21, 20) outside the Silver Cave Pokémon Center.
 
-    In a ledge jump the coordinates read the wall tile jumped over until the player lands. A Crystal
-    postgame run found no route to Mt. Silver from there, ended training, and stood down one trainee
-    after another (#376).
+    In a ledge jump the coordinates read the wall tile jumped over until the player lands.
     """
     mid = data.map_ids['SILVER_CAVE_OUTSIDE']
     entry = data.maps[mid]
@@ -76,8 +72,7 @@ def test_named_training_maps_have_wild_tables(data):
 
 
 def test_a_victory_road_walk_aims_at_floor_it_can_reach(data):
-    """Victory Road's top left corner is cave floor outside its walls. A walk once aimed there, found no
-    route and stood in Mr. Pokémon's House while each trainee in turn gained nothing."""
+    """Victory Road's top left corner is cave floor outside its walls."""
     from pokesim.gen2 import training
     from pokesim.gen2.policy import Goal
     policy = policy_for(data)
@@ -92,9 +87,7 @@ def test_a_victory_road_walk_aims_at_floor_it_can_reach(data):
 
 
 def test_a_map_past_a_cut_tree_is_out_of_reach_until_a_party_member_knows_cut(data):
-    """That Gold run planned training on Route 34. The Hive Badge alone opened the tree in Ilex Forest to
-    the training walk, but the walk itself needs a party member that knows Cut as well. It found no route,
-    stepped onto the Pokémon Center stairs looking for one, and went up and down them until it stalled."""
+    """Route 34 is past the tree in Ilex Forest. The Hive Badge alone does not open it."""
     from pokesim.gen2 import training
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.world import update
@@ -154,7 +147,6 @@ def test_a_stint_without_experience_fails_its_site_for_the_next_trainee(data):
     key = site_key(road)
     assert standing_down(policy, key)
     assert policy.monitor_tables[STAND_DOWNS][key] == 1
-    # The next trainee does not take the same walk.
     assert training.site(policy, snapshot, {'map': 'VICTORY_ROAD'}, second) not in {None, 'VICTORY_ROAD'}
 
 
@@ -168,8 +160,7 @@ def test_a_stint_that_gained_keeps_its_site(data):
 
 
 def test_a_stint_split_by_a_break_is_one_stint(data):
-    """A heal between two halves of one stint keeps the first half's experience, so the second half never
-    counts as a stint without experience."""
+    """A heal between two halves of one stint keeps the first half's experience."""
     from pokesim.gen2 import training
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.standdown import site_key, standing_down
@@ -196,7 +187,7 @@ def test_a_stint_split_by_a_break_is_one_stint(data):
 
 
 def test_a_reload_for_lack_of_progress_fails_the_site_of_a_stint_without_experience(data):
-    """A walk with no route ends in a reload, and that reload counts as a failed attempt at the site."""
+    """A walk with no route ends in a reload."""
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.standdown import site_key, stalled_objectives, train_key
     policy = policy_for(data)
@@ -218,7 +209,6 @@ def test_a_trainee_mid_jump_keeps_its_site(data):
     assert training.site(policy, snapshot, {}, trainee) == training.SITE
     goal = training.walk_goal(policy, snapshot, Goal, lambda: 'Train')
     assert goal is not None and goal.map_name == training.SITE
-    # Once landed, the walk judges the route again.
     landed = mid_jump_outside_silver_cave(data, trainee)
     landed.x = 19
     assert training.walk_points(policy, landed, data.map_ids[training.SITE])
@@ -236,8 +226,6 @@ def region(policy, mid, x, y):
 
 
 def test_a_shelf_without_encounter_tiles_trains_on_the_floor_its_ledge_leads_to(data):
-    """A Silver run stood here on a walk to train, was told to wait for the map to load, and backed out of
-    the wait again and again."""
     from pokesim.gen2 import training
     from pokesim.gen2.policy import Goal
     policy = policy_for(data)
@@ -287,14 +275,12 @@ def test_the_walk_off_the_shelf_hops_the_ledge_and_reaches_a_tile(data):
 
 @pytest.mark.parametrize('y', [15, 16])
 def test_a_person_on_one_ledge_tile_sends_the_walk_over_the_next(data, y):
-    """Two ledge tiles of Route 45 hop down to the same grass, and a Hiker can stand on the first. The walk
-    knew only that one, found no route and paced between two tiles."""
+    """Two ledge tiles of Route 45 hop down to the same grass, and a Hiker can stand on the first."""
     policy = policy_for(data)
     snapshot = on_the_silver_cave_shelf(data, mon(60))
     snapshot.map, snapshot.x, snapshot.y = data.map_ids['ROUTE_45'], 11, y
     snapshot.objects = ((1, 10, 16),)
     assert walk_to_train(data, policy, snapshot) == [(11, 16, 'down')]
-    # With the first one free, the walk takes it as before.
     snapshot.x, snapshot.y, snapshot.objects = 10, 16, ()
     assert walk_to_train(data, policy, snapshot) == [(10, 16, 'down')]
 
@@ -365,8 +351,7 @@ def test_gen1_training_sites_have_wild_tables_and_tiles():
 
 
 def test_the_last_gym_trains_on_ground_as_strong_as_the_gym_before_it():
-    # Route 21's wild Pokémon are about six levels below the Mansion's, so the team that had just trained for
-    # Blaine there earned less per battle for Giovanni.
+    # Route 21's wild Pokémon are about six levels below the Mansion's, where the team trains for Blaine.
     from pokesim.policies.collection import DATA
     from pokesim.policies.progression import GYMS
     from pokesim.strategy_data import MAPS

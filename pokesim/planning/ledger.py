@@ -1,14 +1,7 @@
-"""One resource ledger for bag pockets, box and party slots and money, for both generations.
+"""One resource ledger for bag pockets, box and party slots and money.
 
-A goal says what it needs with a ``Need``. The ledger reads what is free from a snapshot through a
-generation adapter, holds one reservation per goal, and answers a shortfall with the units worth least
-that would cover it. A unit is something that can be given up to free room: a bag entry put in the PC,
-sold or tossed, a boxed Pokémon released, or a held item taken off first. Each unit has a value from
-the goals that want it, so a ball is worth more while a legendary goal runs. A unit a reservation keeps
-is never offered.
-
-The ledger keeps no game knowledge. Each generation's adapter turns a snapshot into ``Resources`` and
-turns the units ``make_room`` picks into menu tasks.
+It holds one reservation per goal and answers a shortfall with the units worth least that would cover
+it. A unit a reservation keeps is never offered.
 """
 from __future__ import annotations
 
@@ -21,25 +14,22 @@ log = logging.getLogger('pokesim.ledger')
 MONEY = 'money'
 BOX = 'box'
 PARTY = 'party'
-# Battle resources: the HP the weakest Pokémon has above the heal line, and the attack uses the
-# Pokémon with the fewest have left. A goal that walks somewhere spends them in wild battles.
+# The HP the weakest Pokémon has above the heal line, and the attack uses the Pokémon with the fewest has.
 HP = 'hp'
 PP = 'pp'
 # A unit worth this much is never given up, whatever the shortfall.
 PRICELESS = float('inf')
-# Move slots the ledger keeps in Gold, Silver and Crystal: Cut, Fly, Surf, Strength, Flash, Whirlpool and
-# Waterfall. No machine, level-up move or Move Deleter visit replaces one of these.
+# Moves never replaced in Gen II: Cut, Fly, Surf, Strength, Flash, Whirlpool and Waterfall.
 FIELD_MOVES = frozenset({15, 19, 57, 70, 148, 250, 127})
 # A level-up move also leaves Headbutt and Rock Smash, which shake trees and break rocks.
 LEARN_KEPT = FIELD_MOVES | {29, 249}
-# Free box slots kept across all boxes, so catching never stalls. A release visit that starts below
-# BOX_RESERVE frees slots up to BOX_REFILL, so one catch after it does not send the run back to the PC.
+# Free box slots kept across all boxes. A release visit starts below BOX_RESERVE and frees up to
+# BOX_REFILL, so one catch after it does not send the run back to the PC.
 BOX_RESERVE = 5
 BOX_REFILL = 10
 
 
 def box_wanted(headroom, releasing):
-    """Box slots to free now: below the reserve a visit starts, and a visit under way fills to the refill mark."""
     return max((BOX_REFILL if releasing else BOX_RESERVE) - headroom, 0)
 
 
@@ -60,7 +50,7 @@ class Need:
     pp: int = 0
 
     def amounts(self):
-        """The need as one table of kinds: pocket names, ``box``, ``party``, ``money``, ``hp`` and ``pp``."""
+        """Kind to count: pocket names, ``box``, ``party``, ``money``, ``hp`` and ``pp``."""
         table = {pocket: count for pocket, count in self.pocket_slots.items() if count > 0}
         for kind, count in ((BOX, self.box_slots), (PARTY, self.party_slots), (MONEY, self.money),
                             (HP, self.hp), (PP, self.pp)):
@@ -74,9 +64,8 @@ class Unit:
     """Something that can be given up for room.
 
     ``frees`` is the kind it frees and ``amount`` how much: one slot, or the money a sale brings.
-    ``action`` says how (deposit, sell, toss, release, unequip), ``needs`` what the action itself
-    takes first, such as a bag entry for the item a release takes off, and ``detail`` is the
-    adapter's own handle on it.
+    ``action`` is deposit, sell, toss, release or unequip. ``needs`` is what the action itself takes
+    first, such as a bag entry for the item a release takes off.
     """
     key: object
     frees: str
@@ -91,7 +80,6 @@ class Unit:
 
 @dataclass(frozen=True)
 class Resources:
-    """Free room per kind and the units that could be given up for more."""
     free: dict
     money: int = 0
     units: tuple = ()
@@ -121,11 +109,7 @@ class Shortfall:
 
 
 class Ledger:
-    """Reservations against one generation's resources.
-
-    ``read`` turns a snapshot into ``Resources``. Reservations last until ``release`` and are kept for
-    the session only, since every goal reserves again when it starts.
-    """
+    """Reservations against one generation's resources, kept for the session only."""
 
     def __init__(self, read):
         self.read = read
@@ -133,20 +117,15 @@ class Ledger:
         self.resources = None
 
     def snapshot(self, snapshot, kinds=None):
-        """Read the resources from ``snapshot`` and keep them for ``reserve`` and ``make_room``.
-
-        ``kinds`` limits the units read to the kinds a caller is about to ask for, since ranking every
-        boxed Pokémon costs more than reading the bag.
-        """
+        """Read and keep the resources. ``kinds`` limits the units read, since ranking every boxed Pokémon
+        is slow."""
         self.resources = self.read(snapshot, kinds)
         return self.resources
 
     def kept(self, goal=None):
-        """Units some reservation other than ``goal``'s relies on."""
         return frozenset().union(*(need.keep for name, need in self.reservations.items() if name != goal))
 
     def held(self, kind, goal=None):
-        """How much of ``kind`` the other goals hold."""
         return sum(need.amounts().get(kind, 0) for name, need in self.reservations.items() if name != goal)
 
     def available(self, kind, goal=None, resources=None):
@@ -172,9 +151,8 @@ class Ledger:
     def make_room(self, shortfall, resources=None, keep=frozenset()):
         """Units to give up, worth least first, that cover ``shortfall``, or [] when nothing covers it.
 
-        A unit whose action needs room of its own, such as a held item taken off before a release, is
-        chosen only when that room is free or can itself be made from other units. The plan lists those
-        units first. ``keep`` adds units the caller relies on beyond the reservations.
+        A unit whose action needs room of its own is chosen only when that room is free or can be made
+        from other units, which the plan lists first.
         """
         resources = resources or self.resources
         kept = self.kept(shortfall.goal) | frozenset(keep)
@@ -207,11 +185,8 @@ class Ledger:
         return plan
 
     def compare(self, goal, kind, existing, count=1, resources=None):
-        """Log when the ledger would free ``kind`` with other units than the existing check picked.
-
-        ``existing`` is the detail of the unit the older check chose, or None when it found nothing.
-        Returns the ledger's own choice as a list of details, so callers and tests can read it.
-        """
+        """The details of the units the ledger would free, logged when they differ from ``existing``, the
+        detail another check chose or None."""
         resources = resources or self.resources
         plan = self.make_room(Shortfall(goal, {kind: count}), resources)
         chosen = [unit.detail for unit in plan if unit.frees == kind]

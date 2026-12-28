@@ -1,4 +1,4 @@
-// Progress of a chosen (manual) trade, for the library's trade page.
+// Progress of a chosen (manual) trade.
 (() => {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&': '&amp', '<': '&lt', '>': '&gt', '"': '&quot', "'": '&#39'}[char] + String.fromCharCode(59)))
   const steps = [
@@ -43,7 +43,6 @@
     return {done: false}
   }
 
-  // The step list, the line under it and the outcome, ready to place in a card.
   function view(status, name = unnamed) {
     const result = outcome(status, name)
     const step = status.state === 'queued' ? 0 : stepOf[status.phase] ?? 0
@@ -63,7 +62,6 @@
     return {steps: list, text, outcome: result}
   }
 
-  // The same progress as one block of markup, for pages that list several trades.
   function card(status, name = unnamed) {
     const shown = view(status, name)
     const result = shown.outcome.done ? `<p class="manual-result${shown.outcome.failed ? ' error' : ''}">${esc(shown.outcome.text)}</p>` : ''

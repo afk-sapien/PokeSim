@@ -1,8 +1,6 @@
 """The Stats page shows the goal the decision made, in both generations.
 
-The code that builds a training walk records what it trains on the walk's Goal (progress_events.Choice), a hunt
-names what it looks for, and the goal watch keeps both for the pages. Each table below has one row for every kind
-in its generation's rules, driven through the real goal builder and decision hook to the page's own payload.
+Each table below needs one row for every kind in its generation's rules.
 """
 from contextlib import contextmanager
 from dataclasses import replace
@@ -36,8 +34,6 @@ NOTHING = {'trainee': None, 'level': None, 'hunt': None}
 
 
 def shown(emu, store):
-    """What the Stats page gets for the running goal: the trainee's party slot and level, and the hunt's species,
-    kind and method."""
     client = TestClient(create_app(emu, store))
     plan = client.get('/api/state?view=live').json()['strategy']
     hunt = client.get('/api/statistics').json()['hunt']
@@ -72,7 +68,6 @@ def gold(tmp_path, gen2_data):  # noqa: F811
 
 
 def decide_red(emu, project, party=None, items=None):
-    """One Red, Blue or Yellow decision under ``project``: its own goal builder, then the decision hook."""
     changes = {name: value for name, value in (('party', party), ('items', items)) if value is not None}
     emu.snapshot = replace(emu.snapshot, **changes)
     collection = emu.policy.collection
@@ -105,8 +100,7 @@ def owned(mon):
     return replace(live(mon), trainer_id=100)
 
 
-# Every Gen I kind: the project, the party and bag it runs with, the goal its builder makes, and
-# what the page shows.
+# (kind, project, party and bag, goal key, what the page shows)
 GEN1 = [
     ('grass', project_of('grass'), {}, 'collect_hunt', hunts(16, 'catch', 'grass')),
     ('grass', project_of('grass', dv_hunt=True), {}, 'collect_hunt', hunts(16, 'better', 'grass')),
@@ -154,7 +148,6 @@ def test_the_page_shows_the_goal_a_gen1_decision_made(red, method, project, held
 
 
 def test_a_gen1_trade_partner_hunt_says_it_is_for_the_trade(red):
-    """The reason beside the hunt agrees with its kind, and nothing else about the goal differs."""
     plain, partner_hunt = (decide_red(red[0], project_of('grass', dv_hunt=True, **extra)) for extra in ({}, {'partner': True}))
     assert plain.reason.endswith('for more chances to find high DV partners')
     assert partner_hunt.reason.endswith('for a partner an in-game trade needs')
@@ -162,7 +155,6 @@ def test_a_gen1_trade_partner_hunt_says_it_is_for_the_trade(red):
 
 
 def test_the_page_shows_the_partner_a_gen1_errand_trains(red):
-    """The errand that gives a promising partner some experience trains it to its next level."""
     from pokesim.policies.progression import Goal
     emu, store = red
     policy = emu.policy
@@ -181,8 +173,7 @@ def test_the_page_shows_the_partner_a_gen1_errand_trains(red):
 
 
 def test_the_page_shows_the_partner_the_gen1_league_waits_for(red):
-    """Before the League the plan raises the sturdy partner beside the strongest to the League's level, and
-    says so while the party's strongest stands at level 60."""
+    """Before the League the plan raises the sturdy partner beside the strongest to the League's level."""
     from pokesim.planning.losses import Losses
     from pokesim.planning.readiness import MARGIN
     from pokesim.policies.progression import BOSS_TABLE, Goal, boss_training
@@ -201,7 +192,6 @@ def clock():
 
 
 def decide_gold(emu, build):
-    """One Gold, Silver or Crystal decision: ``build`` returns the goal its own builder makes, then the hook."""
     policy = emu.policy
     # The walks take the tile in front of the player, since no map is loaded, and nothing waits at the PC.
     from pokesim.gen2 import training
@@ -264,7 +254,7 @@ def gen2_train(emu):
                                'level_goal': 40})
 
 
-# Every Gen II kind: how its decision is made, the goal its builder makes, and what the page shows.
+# kind: (decision, goal key, what the page shows)
 GEN2 = {
     'hunt': (gen2_hunt, 'collection_hunt', hunts(19, 'catch', 'grass')),
     'training': (lambda emu: training_goal(emu, False, target=2), 'collection_train', trains(0, 16)),
@@ -310,15 +300,12 @@ def test_gen2_counts_a_trainee_past_its_evolution_level_toward_its_next_level(go
 
 
 class Blank:
-    """Raw memory that reads as zeros in every bank."""
-
     def __getitem__(self, index):
         return bytes(index[1].stop - index[1].start) if isinstance(index[1], slice) else 0
 
 
 def test_gen2_names_the_trainee_only_while_its_walk_runs(gold, monkeypatch):
-    """The training project stays set while a legend's lead step or the Bug-Catching Contest holds the plan. Those
-    decisions train nobody, and a walk that raises the sleeper for a roaming beast names it, whichever rung asks."""
+    """The training project stays set while a legend's lead step or the Bug-Catching Contest holds the plan."""
     from pokesim.gen2 import contest, quests
     from pokesim.gen2.policy import Goal
     emu, store = gold
@@ -368,8 +355,8 @@ def test_gen2_names_the_trainee_only_while_its_walk_runs(gold, monkeypatch):
 
 
 def a_trade_shows_nothing(emu, store, page):
-    """A trade preparation decides without the goal watch, which still holds what it interrupted. It ends at the
-    Cable Club, where the game waits for the exchange and decides nothing. ``page`` is back once that ends too."""
+    """A trade preparation decides without the goal watch, which still holds what it interrupted. ``page`` is
+    what shows again once the exchange ends."""
     assert shown(emu, store) == page
     emu.preparation = SimpleNamespace(details=lambda strategy: strategy)
     assert shown(emu, store) == NOTHING
@@ -391,8 +378,7 @@ def test_a_gen2_trade_names_no_trainee(gold):
 
 
 def test_the_page_shows_the_walk_and_not_the_hunt_it_interrupts(gold):
-    """A kept hunt target stays the goal's key while a training walk holds the plan. The page shows the walk, and
-    the hunt with its counts again once a decision hunts."""
+    """A kept hunt target stays the goal's key while a training walk holds the plan."""
     emu, store = gold
     gen2_hunt(emu)
     encounter(store, 19)
@@ -404,8 +390,7 @@ def test_the_page_shows_the_walk_and_not_the_hunt_it_interrupts(gold):
 
 
 def test_the_page_shows_no_hunt_while_gen2_changes_boxes_for_it(gold):
-    """A full party switches boxes before the active one runs out. The hunt target stays the goal's key through
-    that errand, and the hunt is back with its counts once a decision hunts."""
+    """The hunt target stays the goal's key through the box errand."""
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Goal
     emu, store = gold
@@ -446,7 +431,6 @@ def test_a_gen2_trade_shows_no_hunt(gold):
 
 
 def loading_names_no_trainee(emu, store, module, metadata, monkeypatch):
-    """A loaded checkpoint holds the same Pokémon and no decision, so the pages name no trainee until the next one."""
     party = emu.snapshot.party
     assert shown(emu, store) == trains(0, 30)
     monkeypatch.setattr(module, 'read_snapshot', lambda *args: emu.snapshot)
@@ -465,7 +449,7 @@ def test_a_gen1_checkpoint_load_names_no_trainee(red, monkeypatch):
     emu, store = red
     decide_red(emu, dict(TRAIN))
     loading_names_no_trainee(emu, store, emulator, None, monkeypatch)
-    # A save made in a battle: its decisions keep the goal the policy held before the load.
+    # Decisions in a battle keep the goal the policy held before the load.
     invariants.decided(emu, emu.snapshot, emu.mem)
     assert shown(emu, store) == NOTHING
     decide_red(emu, dict(TRAIN))
@@ -505,7 +489,7 @@ def test_the_mark_follows_a_gen2_trainee_or_names_no_one(gold):
 
 
 def test_the_gen2_mark_and_the_party_come_from_one_reading(gold, monkeypatch):
-    """The game reads the party again while a page builds its answer, here with the trainee moved to the back."""
+    """The game can read the party again while a page builds its answer."""
     emu, store = gold
     training_goal(emu, True, target=1, level_goal=30)
     mon, details = emu.snapshot.party[0], emu.policy.details
@@ -519,13 +503,11 @@ def test_the_gen2_mark_and_the_party_come_from_one_reading(gold, monkeypatch):
 
 
 def evolution(mon):
-    """A Bulbasaur party record of either generation once it evolved, which also renames it."""
+    """An evolution also renames a Pokémon with no nickname."""
     return replace(mon, species=2 if hasattr(mon, 'egg') else BY_LEVEL['species'], nick='IVYSAUR')
 
 
 def mark_follows(emu):
-    """The party changes between decisions. The mark goes with the trainee to its new slot and through a level, and
-    marks no one once it left or once two members match it with neither in its slot."""
     mon, watch = emu.snapshot.party[0], emu.goal_watch
     other = replace(mon, trainer_id=mon.trainer_id + 1)
     grown = replace(mon, level=mon.level + 1)
@@ -533,14 +515,13 @@ def mark_follows(emu):
     assert trained(watch, (grown, mon)) == (0, 30)
     assert trained(watch, (other,)) == trained(watch, ()) == (None, None)
     assert trained(watch, (other, mon, grown)) == (None, None)
-    # A member of its evolution family can share its trainer and DVs. Its own species goes first in any slot, and
-    # the other answers only when no member of its species is left, as when the trainee evolved.
+    # A member of its evolution family can share its trainer and DVs. It answers only when no member of the
+    # trainee's species is left, as when the trainee evolved.
     evolved = evolution(mon)
     assert trained(watch, (evolved, mon)) == (1, 30)
     assert trained(watch, (evolved, other)) == trained(watch, (evolved, evolved)) == (0, 30)
     assert trained(watch, (other, evolved)) == (1, 30)
     assert trained(watch, (evolved, mon, grown)) == (None, None)
-    # A new game starts with nobody in training.
     watch.restart()
     assert trained(watch, (mon,)) == (None, None)
 
@@ -550,8 +531,6 @@ def rows(store):
 
 
 def test_the_choice_follows_a_decision_under_the_same_key(tmp_path):
-    """A new trainee, or a heal, under an unchanged key reaches the page at that decision. It neither restarts the
-    hunt nor writes a goal row."""
     store = Store(tmp_path)
     store.clock = lambda: 7200
     store.goal_watch = watch = GoalWatch()
@@ -569,8 +548,7 @@ def test_the_choice_follows_a_decision_under_the_same_key(tmp_path):
 
 
 def test_the_choice_follows_a_decision_while_the_database_is_busy(tmp_path, monkeypatch):
-    """The old goal waits for its row while the database is busy, and the page still shows this decision's
-    trainee, or none for a heal."""
+    """The old goal waits for its row while the database is busy."""
     from pokesim import progress_events
     store = Store(tmp_path)
     store.clock = lambda: 7200
@@ -593,8 +571,7 @@ def test_the_choice_follows_a_decision_while_the_database_is_busy(tmp_path, monk
 
 
 def test_a_hunt_that_turns_to_a_better_copy_under_one_key_counts_from_there(tmp_path, caplog):
-    """A catch and a search for a better copy of one species share a key, a map and a method. What the hunt looks
-    for still tells them apart, so the second counts from its own start, and each end line names its own."""
+    """A catch and a search for a better copy of one species share a key, a map and a method."""
     store = Store(tmp_path)
     store.clock = lambda: 7200
     store.goal_watch = watch = GoalWatch()
@@ -645,8 +622,7 @@ def test_a_page_read_while_a_hunt_begins_never_counts_the_searches_before_it(tmp
 
 
 def page_thread(store, pages):
-    """The page reads the hunt on a thread of its own from here on. It gets a moment to finish, and waits longer
-    only where the game holds the store's lock."""
+    """Read the hunt on another thread. It is still running after this only where the game holds the store's lock."""
     page = threading.Thread(target=lambda: pages.append(statistics.running_hunt(store, str, str)))
     page.start()
     page.join(0.3)
@@ -654,8 +630,8 @@ def page_thread(store, pages):
 
 
 def test_a_page_read_while_a_new_game_starts_never_shows_the_old_hunt_below_zero(tmp_path):
-    """The restart empties the counts the old hunt's starting count is taken from, here with the page reading right
-    after that commit. A restart that fails before it leaves the old hunt as it was."""
+    """The restart empties the counts the old hunt's starting count is taken from. The page reads right after
+    that commit."""
     from pokesim.state.journal import add_encounters
     store = Store(tmp_path)
     store.clock = lambda: 7200
@@ -741,9 +717,8 @@ def test_a_page_read_while_a_decision_files_its_encounters_counts_each_once(tmp_
 
 
 def test_only_what_the_health_clock_told_apart_before_resets_it(tmp_path):
-    """A partner catch and a search for a better copy were one hunt to the health clock before the hunt named
-    what it looks for. Their turn starts the Stats counts again and leaves the last battle, so a hunt with no
-    battle for a while is not called healthy by it. A plain catch that turns to a DV hunt still resets both."""
+    """A partner catch and a search for a better copy are one hunt to the health clock and two to the Stats
+    counts. A plain catch that turns to a DV hunt resets both."""
     from types import SimpleNamespace
     from pokesim.policies.collection import Collection
     store = Store(tmp_path)
@@ -777,8 +752,7 @@ def test_only_what_the_health_clock_told_apart_before_resets_it(tmp_path):
     ('postgame.quality', ('postgame.quality', 'better'), True),
 ])
 def test_a_save_from_before_the_hunt_named_what_it_looks_for_keeps_its_counts(tmp_path, kind, now, same):
-    """0.7.15 saved the hunt as species, map and kind. The same hunt after the update counts on from its own
-    start, and another hunt from the restart."""
+    """0.7.15 and older save the hunt as species, map and kind."""
     store = Store(tmp_path)
     store.clock = lambda: 7200
     store.goal_watch = watch = GoalWatch()
@@ -793,8 +767,7 @@ def test_a_save_from_before_the_hunt_named_what_it_looks_for_keeps_its_counts(tm
 
 
 def test_a_hunt_whose_starting_count_could_not_be_read_shows_its_counts_as_unknown(tmp_path):
-    """A failed read when a hunt begins leaves what its key counted before it unknown. Its counts stay
-    unknown for the whole hunt, through a worker restart, and never take in the earlier searches'."""
+    """They stay unknown for the whole hunt, or they would take in the earlier searches' counts."""
     from pokesim.state.journal import add_encounters
     store = Store(tmp_path)
     store.clock = lambda: 7200
@@ -814,13 +787,11 @@ def test_a_hunt_whose_starting_count_could_not_be_read_shows_its_counts_as_unkno
     store.goal_watch = again = GoalWatch().restore(json.loads(json.dumps(watch.state_dict())))
     again.observe(store, 'quality', hunt=hunt, place='ROUTE_30', method='grass')
     assert statistics.running_hunt(store, str, str)['encounters'] is None
-    # The next hunt reads its own start again.
     again.observe(store, 'quality', hunt=(16, 'ROUTE_29', 'postgame.quality', 'better'), place='ROUTE_29', method='grass')
     assert statistics.running_hunt(store, str, str)['encounters'] == 0
 
 
 def test_a_goals_choice_never_tells_two_goals_apart():
-    """Display data only: two goals that differ in their choice alone are one goal to every comparison in play."""
     from pokesim.gen2.policy import Goal as Gen2Goal
     from pokesim.policies.progression import Goal
     assert Goal('a', 'b', 'c', ()) == Goal('a', 'b', 'c', (), choice=object())

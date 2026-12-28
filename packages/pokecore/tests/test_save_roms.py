@@ -1,8 +1,5 @@
-"""Cartridge clock and Save-menu exports on real cartridges.
-
-Collected only when POKESIM_CORE_GEN2_ROMS (gold.gbc, silver.gbc, crystal.gbc) or
-POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) names a folder of ROMs. No saves are
-committed, so each case plays a new game from the title screen first.
+"""Collected only when POKESIM_CORE_GEN2_ROMS (gold.gbc, silver.gbc, crystal.gbc) or
+POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) names a folder of ROMs.
 """
 import io
 import os

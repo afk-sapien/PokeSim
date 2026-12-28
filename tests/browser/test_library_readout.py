@@ -53,8 +53,7 @@ def lit(reading, key):
     return reading.locator(f'[data-meter="{key}"] i.on')
 
 
-# Two phones, a tablet with the narrowest desktop card, the two card widths where the strip changes, and three
-# desktop pages. A card width sets the grid's own.
+# 413 and 414 are the two card widths where the strip changes. A card width sets the grid's own.
 @pytest.mark.parametrize('width, card_width', [(320, None), (390, None), (768, None), (1600, 413), (1600, 414),
                                                (1280, None), (1440, None), (1600, None)])
 def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, monkeypatch, width, card_width):
@@ -68,7 +67,6 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
         running, large, full, measuring = (strip(page, CARDS[index][0]) for index in range(4))
         stopped, unread = strip(page, 'Stopped'), strip(page, 'Unread')
 
-        # The label shows "Hours". Its tooltip and a screen reader say "Hours played".
         expect(running.locator('dt')).to_have_text(['Hours played', 'Speed', 'CPU', 'Memory'])
         expect(running.locator('dt [title="Hours played"]')).to_have_count(1)
         unseen = running.locator('dt .vh')
@@ -104,7 +102,6 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             for edge in ('top', 'keys'):
                 assert max(card[edge] for card in row) - min(card[edge] for card in row) < 1, edge
 
-        # The name is the largest text on the card, the labels are the smallest, and the four values share a size.
         for card in page.locator('.adventure-card').all():
             sizes = card.evaluate('''card => {
                 const size = element => parseFloat(getComputedStyle(element).fontSize)
@@ -118,8 +115,7 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             assert sizes['name'] > max(sizes['others']) and max(sizes['labels']) == min(sizes['others']), sizes
             assert sizes['name'] == 24 and set(sizes['values']) == {16}, sizes
 
-        # Four across from a 414px card up. A narrower card has hours and speed over CPU and memory.
-        # Labels and values in a row each share a line, and no cell moves with its value.
+        # A card narrower than 414px has hours and speed over CPU and memory.
         across = page.locator('.adventure-card').first.bounding_box()['width'] >= 414
         assert across == (width >= 1440 and card_width != 413)
         cells = page.locator('.card-strip').evaluate_all("""strips => strips.map(strip => {
@@ -134,7 +130,6 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             assert hours == speed and cpu == memory and (hours == cpu if across else hours < cpu), cells
         assert len(set(cells[0]['edges'])) == (4 if across else 2), cells
 
-        # The same hairline and space lie over each row, and a rule has 8px on both sides.
         rules = page.locator('.card-strip').first.evaluate("""strip => {
             const place = element => element.getBoundingClientRect()
             const [hours, speed, cpu, memory] = strip.children
@@ -149,8 +144,7 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
         for beside in rules['beside'] if across else rules['beside'][:2]:
             assert beside == pytest.approx([8, 8], abs=0.1)
 
-        # Every label and number is whole inside its own cell, 8px clear of the rule beside it. Only 1,234×,
-        # which is rare, may use that space, and it stays 3px clear of the rule.
+        # Text stays 8px clear of the rule beside it. Only 1,234×, which is rare, may come within 3px.
         spill = page.locator('.card-strip dt, .card-strip dd.readout').evaluate_all('''values => values.map(value => {
             const text = document.createRange()
             text.selectNodeContents(value)
@@ -225,7 +219,6 @@ def test_a_long_name_stays_on_one_line_and_can_be_read_whole(page, tmp_path, mon
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(url + ('/?view=archived' if archived else ''))
         short, long = (page.get_by_role('link', name=name, exact=True).locator('.card-name') for name in ('Red', LONG))
-        # A screen reader and the tooltip get all of it. The card shows one line, cut with an ellipsis.
         expect(long).to_have_text(LONG)
         for name, text in ((short, 'Red'), (long, LONG)):
             expect(name).to_have_attribute('title', text)
@@ -233,7 +226,6 @@ def test_a_long_name_stays_on_one_line_and_can_be_read_whole(page, tmp_path, mon
         assert long.bounding_box()['height'] == short.bounding_box()['height']
         assert long.evaluate('name => name.scrollWidth > name.clientWidth')
         assert short.evaluate('name => name.scrollWidth <= name.clientWidth')
-        # The tooltip belongs to the name alone. The rest of the card is still the link, without it.
         for spot, title in (('.card-name', LONG), ('.card-screen', None)):
             card = page.locator('.adventure-card', has=long)
             part = card.locator(spot)
@@ -262,7 +254,6 @@ def test_a_short_name_and_its_hover_underline_are_not_cut(page, tmp_path, monkey
         plain = page.screenshot(clip=area, animations='disabled')
         if hover:
             body.hover()
-        # The one-line cut hides nothing here, so the name looks the same without it.
         shown = page.screenshot(clip=area, animations='disabled')
         page.add_style_tag(content='.card-name { overflow: visible !important }')
         assert page.screenshot(clip=area, animations='disabled') == shown
@@ -306,7 +297,6 @@ def test_lit_and_unlit_cells_differ_in_forced_colors(page, tmp_path, monkeypatch
         page.goto(url)
         reading = strip(page, 'Running')
         expect(lit(reading, 'cpu')).to_have_count(5)
-        # Every level a meter can have, and none, follows the one rule.
         for level in ('signal', 'ok', 'warn', 'crit', None):
             on, off, highlight, canvas = reading.locator('[data-meter="cpu"]').evaluate('''(meter, level) => {
                 if (level) meter.dataset.level = level
@@ -332,7 +322,7 @@ def test_an_unchanged_reading_is_left_alone_and_a_new_one_is_drawn(page, tmp_pat
         page.goto(url)
         reading = strip(page, 'Running')
         expect(lit(reading, 'memory')).to_have_count(2)
-        # Mark the text and the meter. A refresh that works on an unchanged card would undo the marks.
+        # A refresh that works on an unchanged card would undo these marks.
         reading.evaluate('''strip => {
             strip.querySelector('[data-usage="memory"]').textContent = 'marked'
             strip.querySelector('[data-meter="memory"] i').classList.remove('on')
@@ -356,7 +346,6 @@ def test_an_archived_card_shows_its_hours_alone(page, tmp_path, monkeypatch):
         expect(strip(page, 'Stopped').locator('dt .vh')).to_have_text(' played')
         expect(strip(page, 'Stopped').locator('dd.readout')).to_have_text(['46,003'])
         expect(strip(page, 'Unread')).to_have_count(0)
-        # With nothing under or beside the hours, a narrow card draws no rule there.
         page.set_viewport_size({'width': 320, 'height': 1000})
         assert strip(page, 'Stopped').locator('.card-played').evaluate(
             'cell => [getComputedStyle(cell).borderBottomWidth, getComputedStyle(cell).borderRightWidth]') == ['0px', '0px']

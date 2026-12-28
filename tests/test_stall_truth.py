@@ -24,7 +24,6 @@ LOOP = 'It received and released Rattata 6 times without other progress'
 
 
 def truth(store, kind=None):
-    """The rows without the id and wall time, which differ between two runs of the same situation."""
     return [{k: v for k, v in row.items() if k not in ('id', 'ts')} for row in stall_truth.rows(store.db, kind)]
 
 
@@ -40,7 +39,6 @@ class LastScan:
 
 
 def stalled_game(store, loop):
-    """The parts of a stalled run that a help request reads, for both generations."""
     stall = StallWatch(game_minutes=120, real_minutes=0)
     stall.progress(0, 0)
     return dict(store=store, stall=stall, frame=130 * MINUTE, play_clock=PlayClock({'frames': 130 * MINUTE}),
@@ -49,7 +47,6 @@ def stalled_game(store, loop):
 
 def gen1_help(game):
     from pokesim.emulator import Emulator
-    # The same call the status makes.
     return stall_truth.observe_help(game, Emulator.help_request(game, {'action': 'exploring'}))
 
 
@@ -190,7 +187,7 @@ def test_a_new_game_and_a_rewind_from_the_page_are_owner_restarts(tmp_path, monk
     store.clock = lambda: 7
     emu = Mock()
     emu.call.side_effect = lambda function, timeout=30: function()
-    # The game kept the one it replaces, so it writes the row before it replaces it.
+    # The row is written before the game is replaced.
     emu.replace_game.side_effect = lambda name, value=None, before=None, since=None: before()
     try:
         state = store.write_checkpoint(b'state', MANIFEST).name
@@ -212,7 +209,6 @@ def library(supervisor):  # noqa: F811
 
 
 def offline_rows(folder):
-    """Read the rows from the database file alone, as from a copy of the data folder."""
     with closing(sqlite3.connect(folder / 'pokesim.sqlite')) as db:
         return [{k: row[k] for k in ('frame', 'source', 'action')} for row in stall_truth.rows(db, 'restart')]
 
@@ -225,7 +221,6 @@ def test_library_start_and_stop_are_owner_restarts_and_a_crash_restart_is_not(su
     store.close()
     manager = library(supervisor)
     Manager.start_adventure(manager, aid)
-    # A second press while it runs changes nothing.
     Manager.start_adventure(manager, aid)
     child = supervisor.children[aid]
     child.process.poll = lambda: 1
@@ -255,13 +250,11 @@ def test_an_adventure_that_never_ran_gets_no_database(tmp_path):
 
 @dataclass
 class Toss:
-    """A menu task as the policy keeps it."""
     step: int = 2
 
 
 def reload_host(store, tmp_path, **parts):
-    """A worker as its stuck guard finds it, with what Gold, Silver and Crystal hold in memory then. The
-    tracer has no segment open and saw ten decisions."""
+    """A worker as its stuck guard finds it, with what Gold, Silver and Crystal hold in memory then."""
     from pokesim.planning.arbiter import Candidate, Tier
     from pokesim.planning.losses import LastBattle
     from pokesim.planning.pin import Pin
@@ -348,7 +341,6 @@ def test_only_the_newest_reload_rows_are_kept(tmp_path, monkeypatch):
         stall_truth.write(store, 'help', request='stall')
         for n in range(5):
             stall_truth.write(store, 'reload', n=n)
-        # The other kinds keep every row.
         assert [row.get('n') for row in truth(store)] == [None, 2, 3, 4]
     finally:
         store.close()

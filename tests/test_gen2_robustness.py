@@ -1,4 +1,3 @@
-"""Nickname and menu-word collisions, stuck recovery and trade preparation edge cases."""
 import copy
 from collections import deque
 from types import SimpleNamespace
@@ -14,8 +13,7 @@ from pokesim.runtime.policy import PolicyContext
 from pokesim.runtime.supervision import REFUSED_SHORTCUT
 from pokecore.textmatch import ScreenText, has_word
 
-# Words the Gen 2 policy, menus and Gen 1 screen classifiers search for. A mon nicknamed with
-# any of them (or containing one) must never change which screen the bot thinks it sees.
+# Words the Gen 2 policy, menus and Gen 1 screen classifiers search for, used here as nicknames.
 KEYWORDS = (
     'CANCEL', 'QUIT', 'USE', 'TYPE', 'FIGHT', 'PACK', 'RUN', 'PKMN', 'SWITCH', 'STATS', 'SAVE', 'DEL', 'END',
     'YES', 'NO', 'ITEM', 'ABLE', 'TOSS', 'GIVE', 'TAKE', 'BUY', 'SELL', 'LEVEL', 'GEAR', 'NAME', 'GAME',
@@ -70,8 +68,8 @@ def move_menu(nick):
 
 
 def no_pp_prompt(nick):
-    """The game's refusal of a move with no PP, as a Gold run's screen held it: the text box covers the move
-    list and the refused move's info box stays drawn above it."""
+    """The game's refusal of a move with no PP. Its text box covers the move list, and the refused move's info box
+    stays drawn above it."""
     rows = fight_menu(nick)
     rows[8:] = ['┌─────────┐   100♂  ', '│TYPE/    │         ', '│ FIGHTING│244/277” ', '│     0/20│       ぇ ',
                 '┌──────────────────┐', '│                  │', "│There's no PP left │", '│                  │',
@@ -88,7 +86,6 @@ def disabled_prompt(nick):
 
 
 def disabled_list(nick):
-    """The move list itself, its cursor on the disabled move, before any refusal."""
     rows = disabled_prompt(nick)
     rows[12:] = ['    ┌───────────────┐', '    │ COMET PUNCH   │', '    │ COUNTER       │', '    │▶STRENGTH      │',
                  '    │ MEGA PUNCH    │', '    └───────────────┘']
@@ -140,11 +137,10 @@ def decision(policy, layout, nick, **values):
 
 @pytest.fixture(scope='module')
 def new_policy(real_data):
-    """Policies for one game, each in the state a new one starts in. Building one reads every map,
-    which took most of the nickname sweep, so one is built per game and each call copies it."""
+    """Building a policy reads every map, so one is built per game and each call copies it."""
     from pokesim.gen2.policy import Policy
     template = Policy(real_data, seed=1, starter='cyndaquil')
-    # Each copy shares the game data, as every policy built from it does.
+    # The memo makes each copy share the game data.
     return lambda: copy.deepcopy(template, {id(real_data): real_data})
 
 
@@ -164,8 +160,8 @@ def test_menu_words_as_nicknames_never_change_the_battle_decision(new_policy, la
 
 
 def refused_move(real_data, layout, policy=None, **values):
-    """The battle button for ``layout`` with a level 100 Hitmonchan out against a wild level 12 Nidoran♂, as
-    in the Gold run the no-PP refusal held for 39 hours. Counter (slot 2) has no PP left."""
+    """The battle button for ``layout`` with a level 100 Hitmonchan out against a wild level 12 Nidoran♂.
+    Counter (slot 2) has no PP left."""
     from pokesim.gen2.policy import Policy
     lead = mon(species=107, level=100, moves=(4, 68, 70, 5), pp=(15, 0, 2, 20), hp=244, max_hp=277,
                stats=(277, 245, 199, 186, 109, 251))
@@ -175,10 +171,7 @@ def refused_move(real_data, layout, policy=None, **values):
 
 
 def test_a_learn_flag_left_from_an_earlier_battle_does_not_answer_the_battle_move_list(real_data):
-    """The Gold run's saved policy still held the flag of a level-up learn from long before, since only the
-    FIGHT menu's answer cleared it and every battle since was fled. The battle's own move list was then
-    answered as the forget list: its target was Counter, the move a learn would replace, and A was pressed
-    on it with no PP left. The forget list says "Which move should be forgotten?" and has no info box."""
+    """The forget list says "Which move should be forgotten?" and has no info box. The battle's move list has one."""
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data, seed=1, starter='cyndaquil')
     policy.learning = True
@@ -187,20 +180,18 @@ def test_a_learn_flag_left_from_an_earlier_battle_does_not_answer_the_battle_mov
 
 
 def test_the_no_pp_refusal_is_closed_with_b(real_data):
-    """The refusal waits for A or B. The game counts the move list's cursor from 0 once A picked a move, so the
-    move list's answer read Counter's slot as one above the target and pressed Down at the refusal for good."""
+    """The refusal waits for A or B. The game counts the move list's cursor from 0 once A picked a move."""
     assert refused_move(real_data, no_pp_prompt, wMenuCursorY=1) == 'b'
 
 
 def test_the_disabled_refusal_is_closed_with_b(real_data):
-    """Strength (slot 3) is disabled. The refusal is a text box too, over an info box that says "Disabled!"."""
+    """Strength (slot 3) is disabled."""
     assert refused_move(real_data, disabled_prompt, wMenuCursorY=2, wPlayerDisableCount=0x35,
                         wDisabledMove=70) == 'b'
 
 
 def test_the_disabled_info_box_alone_is_still_the_move_list(real_data):
-    """With no refusal drawn, "Disabled!" is only the info box of the move under the cursor, and the move list
-    is answered by moving to the move the battle picks."""
+    """With no refusal drawn, "Disabled!" is only the info box of the move under the cursor."""
     assert refused_move(real_data, disabled_list, wMenuCursorY=3, wPlayerDisableCount=0x35,
                         wDisabledMove=70) in ('up', 'down')
 
@@ -254,8 +245,6 @@ def test_default_pool_names_are_whole_word_safe_for_every_keyword():
             assert keyword not in text, (name, keyword)
 
 
-# Gen 1 classifiers
-
 def test_gen1_vending_machine_needs_the_real_drink_labels():
     from pokesim.screen import Screen
     from test_events import snap
@@ -285,8 +274,6 @@ def test_gen1_pp_prompt_and_forget_prompt_remain_distinct():
     nickname = menu({8: '      SURF', 14: ' PPUPPER of which', 16: ' PPUP'}, (5, 8), top=(5, 7))
     assert Screen(nickname).kind(s) != 'item_moves'
 
-
-# Recovery
 
 def test_policy_recovery_drops_plans_and_presses_back_out_buttons(real_data):
     from pokesim.gen2.policy import Policy
@@ -333,13 +320,13 @@ def test_menu_tasks_give_up_after_their_step_limit(real_data, name, limit):
 
 
 def boxed_spare():
-    """A snapshot with the spare Release(2, 7) names in its box."""
+    """A snapshot whose box holds the spare that Release(2, 7) names."""
     spare = SimpleNamespace(box=2, position=7, egg=False, species=141, trainer_id=4321, dvs=(3, 4, 5, 6, 7))
     return SimpleNamespace(stored=(spare,), active_box=2)
 
 
 def test_a_release_the_pc_values_keep_is_refused_before_its_first_press(real_data, monkeypatch):
-    # Crystal released five spares the visit had seen in its party, so every Release asks the release rule first.
+    # A release cannot be undone, so every Release asks the release rule first.
     from pokesim.gen2 import release
     from pokesim.gen2.menus import Release
     from pokesim.gen2.policy import Policy
@@ -348,15 +335,13 @@ def test_a_release_the_pc_values_keep_is_refused_before_its_first_press(real_dat
     monkeypatch.setattr(release, 'may_release', lambda policy, snapshot, box, position: asked.append((box, position)))
     policy.menu, policy.clock = Release(2, 7, [141, 4321, [3, 4, 5, 6, 7]]), 100
     mem = SimpleNamespace(memory=screen_memory([' ' * 20] * 18, real_data.game), data=real_data)
-    # The refused task presses nothing on the map and ends.
     assert [policy.menu_step(boxed_spare(), mem) for _ in range(2)] == ['wait', None]
     assert asked == [(2, 7)]
     assert policy.blocked[policy.task_key(Release(2, 7))] == REFUSED_SHORTCUT.until(100)
 
 
 def test_a_refused_shortcut_waits_one_game_minute_across_a_reload(real_data, monkeypatch):
-    # The wait used to count the emulator frame, which a reload sets back, so it lasted a minute
-    # plus however far the reload went back.
+    # A reload sets the emulator frame back, so the wait counts the policy's clock.
     from pokesim.gen2 import release
     from pokesim.gen2.menus import Release
     from pokesim.gen2.policy import Policy
@@ -439,8 +424,7 @@ def test_a_hung_battle_reloads():
 
 
 def test_long_battle_that_keeps_bringing_out_new_opponents_is_not_hung():
-    """Regression: a level 80 lead against Red's six Pokémon took about 50k frames, past the 54k
-    battle timeout once healing was included, and the run reloaded a save from before Brock."""
+    """A level 80 lead against Red's six Pokémon takes about 50k frames, and the battle timeout is 54k."""
     from pokesim.gen2.emulator import Emulator
     emu = SimpleNamespace(frame=0, battle_frame=None)
     seen = lambda species, level=80: SimpleNamespace(in_battle=2, enemy_species=species, enemy_level=level)
@@ -497,8 +481,6 @@ def test_third_consecutive_unstick_raises_a_stuck_event():
     assert events[0].title.startswith('Stuck?')
 
 
-# Smaller fixes
-
 def test_trade_inventory_before_the_game_starts_does_not_raise(real_data):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data, seed=1, starter='cyndaquil')
@@ -549,11 +531,7 @@ def test_stale_trade_hold_is_cleared_when_the_exchange_is_gone(monkeypatch):
 
 
 def test_walking_an_egg_toward_hatching_is_progress():
-    """A Day Care walk outlasts the no-progress limit, so each egg cycle and each hatch must count.
-
-    A hatched egg keeps its species, level and experience, so a run breeding a species it already
-    owns once looked idle for its whole walk and was reloaded, losing the eggs it had hatched.
-    """
+    """A Day Care walk outlasts the no-progress limit, and a hatched egg keeps its species, level and experience."""
     from pokesim.gen2.emulator import progress_key
 
     def key(*party, steps=0, compatible=False):
@@ -570,17 +548,13 @@ def test_walking_an_egg_toward_hatching_is_progress():
     # Friendship of a hatched Pokémon rises while walking without ever ending, so it is not progress.
     assert key(mon(species=7, level=40, experience=60000, friendship=71), hatched) == key(lead, hatched)
     assert key(lead, mon(species=7, level=5, experience=135, friendship=121)) == key(lead, hatched)
-    # Each step while a compatible pair waits is another draw at an egg; once it is made, steps are just walking.
+    # Each step while a compatible pair waits is another draw at an egg.
     assert key(lead, steps=41, compatible=True) != key(lead, steps=40, compatible=True)
     assert key(lead, steps=41) == key(lead, steps=40)
 
 
 def test_reordering_the_party_is_not_progress():
-    """A swap moves no member, level or experience, so it must not reset the no-progress clock.
-
-    Two setup steps that undid each other swapped a Silver party's lead back and forth with no trip started,
-    and each swap read as progress, so neither the stuck nor the no-progress guard ever saw the loop.
-    """
+    """Two setup steps can undo each other's swap without end, which the no-progress guard must see."""
     from pokesim.gen2.emulator import progress_key
 
     def key(*party):
@@ -593,17 +567,13 @@ def test_reordering_the_party_is_not_progress():
     third = mon(species=7, level=40, experience=60000, friendship=70)
     assert key(first, second) == key(second, first)
     assert key(first, second, third) == key(third, first, second)
-    # A member that leaves, joins or gains experience is still progress.
     assert key(first, second) != key(first)
     assert key(first, second) != key(first, second, third)
     assert key(first, second) != key(second, mon(species=7, level=40, experience=60100, friendship=70))
 
 
 def test_gen2_preparation_hands_an_unloaded_map_to_the_policy(monkeypatch):
-    """A reset during a Cable Club walk reads map 0, which has no layout to look up.
-
-    Preparation asked the navigator for that map's collision, and the KeyError ended a live Crystal run.
-    """
+    """A reset during a Cable Club walk reads map 0, which has no layout to look up."""
     import time
     from pokesim.gen2 import preparation
     from pokesim.runtime.policy import Action
@@ -635,7 +605,6 @@ def screen_memory(rows, version):
     symbols = gen2ui.tables(version).symbols
     bank, address = symbols['wTilemap']
     banks[bank][address:address + 360] = bytes(codes[char] for row in rows for char in row)
-    # The game has started.
     bank, address = symbols['wGameTimerPaused']
     banks[bank][address] = 1
 
@@ -665,11 +634,7 @@ def prepare_on_screen(monkeypatch, rows, version, script):
 
 
 def test_gen2_preparation_closes_a_start_menu_the_policy_left_open(monkeypatch):
-    """A live Silver trade began while the policy had the start menu open to Fly.
-
-    The menu runs as a script, so preparation pressed A and opened the party screen, then B closed it
-    back to the start menu. The two repeated until the preparation deadline ran out.
-    """
+    """The start menu runs as a script, which preparation would press A through."""
     rows = ['          ┌────────┐', '          │        │', '          │ POKéDEX│', '          │        │',
             '          │▶POKéMON│', '          │        │', '          │ PACK   │', '          │        │',
             '          │ SILVER │', '          │        │', '          │ SAVE   │', '          │        │',
@@ -679,12 +644,7 @@ def test_gen2_preparation_closes_a_start_menu_the_policy_left_open(monkeypatch):
 
 
 def test_gen2_preparation_closes_the_pack_the_policy_left_open(monkeypatch):
-    """A live Crystal trade began with the Pack open on a key item, in Goldenrod City.
-
-    The item's description box and the running script both read as text to press A through, so
-    preparation opened the item menu, used or quit it, and came back to the Pack for 15 minutes,
-    until the Cable Club timeout. These are that screen's rows.
-    """
+    """A key item's description box and the running script both read as text to press A through."""
     blank = ' ' * 20
     rows = [blank, blank, '        SQUIRTBOTTLE', blank, '       ▶BASEMENT KEY', blank, '        CARD KEY    ', blank,
             '        CLEAR BELL  ', blank, '        GOOD ROD    ', blank, '┌──────────────────┐',
@@ -694,12 +654,7 @@ def test_gen2_preparation_closes_the_pack_the_policy_left_open(monkeypatch):
 
 
 def test_gen2_preparation_runs_the_bicycle_registration_its_walk_starts(monkeypatch):
-    """A Silver trade owned the Bicycle with nothing registered to SELECT, in the Goldenrod Bike Shop.
-
-    The walk to the Pokémon Center gave the policy a task that registers it and waited a step. Preparation
-    clears the policy's menu on every step, so the task never ran and the trainer stood still until the
-    preparation deadline.
-    """
+    """Preparation clears the policy's menu on every step, which must not drop the registration task."""
     from pokesim.gen2 import preparation
     from pokesim.runtime.policy import Action
     monkeypatch.setattr(preparation, 'Memory', lambda memory, data: SimpleNamespace(byte=lambda name: 0))
@@ -732,7 +687,6 @@ def test_gen2_preparation_runs_the_bicycle_registration_its_walk_starts(monkeypa
 
 
 def pressing_through(monkeypatch, frame=0):
-    """A preparation that presses A through a running script on one spot, as the live Pack stall did."""
     from pokesim.gen2 import preparation
     from pokesim.runtime.policy import Action
     monkeypatch.setattr(preparation, 'Memory', lambda memory, data: SimpleNamespace(byte=lambda name: 1))
@@ -753,13 +707,8 @@ def pressing_through(monkeypatch, frame=0):
 
 
 def test_gen2_preparation_gives_up_once_it_stops_making_progress(monkeypatch):
-    """The live Crystal trade in the Pack pressed A on one spot for 15 minutes, until the coordinator gave up.
-
-    Nothing but the deadline ended a preparation that stood still. The longest pause in 120 traced Gen II
-    preparations that reached the Cable Club was 2,056 frames, at a PC, so a minute of game time on one
-    spot with the same party and boxes now ends it by name. A battle is the policy's, so it starts the
-    minute again.
-    """
+    """The limit is a minute of game time on one spot with the same party and boxes. A normal pause at a PC runs
+    to about 2,000 frames. A battle starts the minute again."""
     emu, snapshot = pressing_through(monkeypatch)
     prep = emu.preparation
     for frame in range(0, 3000, 40):
@@ -779,9 +728,7 @@ def test_gen2_preparation_gives_up_once_it_stops_making_progress(monkeypatch):
 
 
 def test_preparations_give_up_inside_the_coordinators_wait(monkeypatch):
-    """The coordinator waits 900 real seconds for a preparation, and Gen I and Gen II gave themselves 108,000
-    frames, 1,800 seconds at normal speed. A slow walk ran out the coordinator's wait first, and it failed
-    without the preparation's own reason."""
+    """If the coordinator's wait (real seconds) runs out first, the trade fails without the preparation's reason."""
     import inspect
     from pokesim.app.coordinator import Coordinator
     from pokesim.runtime import preparation as gen1

@@ -1,16 +1,9 @@
 """Item kinds and where each item can be used, by item ID.
 
-The tables hold item IDs and mechanical facts only, as ``RESTORATIVE_ITEMS`` does.
-Names are never shipped. ``item_names`` and ``move_names`` decode them from the
-cartridge in memory, and callers may pass their own labels instead.
-
-Gen 1 IDs follow pret pokered. Gen 2 IDs follow pret pokecrystal and pokegold,
-which share one item list, and Berries count as heal or status items.
-
 Kinds: heal, status, revive, pp, ball, repel, escape, evolution, tm, hm, key,
-fishing, battle-stat, vitamin, rare-candy, held (Gen 2 hold items), mail and other. ``target`` is what the item
-asks for after USE: ``party`` (a party slot), ``move`` (a party slot, then a
-move), or ``none``.
+fishing, battle-stat, vitamin, rare-candy, held (Gen 2 hold items), mail and
+other. ``target`` is what the item asks for after USE: ``party`` (a party slot),
+``move`` (a party slot, then a move), or ``none``.
 """
 from __future__ import annotations
 
@@ -71,20 +64,19 @@ GEN1_KINDS = _table(
     (range(0xC9, 0xFB), ItemKind('tm', True, False, 'party')),
 )
 
-# Items the bag never lets the player toss or sell (pret KeyItemFlags, plus HMs).
+# Items the bag never lets the player toss or sell, HMs included.
 GEN1_KEY_ITEMS = frozenset((0x05, 0x06, 0x07, 0x08, 0x09, *range(0x15, 0x1D), 0x1F, 0x29, 0x2A, 0x2B, 0x2C,
                             0x2D, 0x30, 0x3F, 0x40, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4C, 0x4D,
                             0x4E, *range(0xC4, 0xC9)))
-# Gen 1 move IDs of the five HM moves, which the learn-move menu refuses to forget.
+# Move IDs the learn-move menu refuses to forget.
 GEN1_HM_MOVES = frozenset((15, 19, 57, 70, 148))
-# Badge bit in wObtainedBadges for each field move, and the move ID.
+# (move ID, badge bit in wObtainedBadges)
 GEN1_FIELD_MOVES = {'CUT': (15, 1), 'FLY': (19, 2), 'SURF': (57, 4), 'STRENGTH': (70, 3), 'FLASH': (148, 0)}
 
 _HELD = ItemKind('held', False, False, note='hold item, pass it to give_item')
 _MAIL = ItemKind('mail', False, False, note='mail is not supported by the shortcuts')
 _SPOT = dict(note='works only at one place in the story')
 
-# Gen 2 kinds from the pret pokecrystal and pokegold item attributes (pocket, field and battle menus).
 GEN2_KINDS = _table(
     ((0x01, 0x02, 0x04, 0x05, 0x9D, 0x9F, 0xA0, 0xA1, 0xA4, 0xA5, 0xA6), ItemKind('ball', False, True,
                                                                                     wild_only=True)),
@@ -122,15 +114,13 @@ GEN2_KINDS = _table(
 )
 GEN2_KINDS.pop(0xC3)
 GEN2_KINDS.pop(0xDC)
-# Crystal-only key items. Gold and Silver keep unused placeholders at these IDs.
+# Gold and Silver keep unused placeholders at these IDs.
 GEN2_CRYSTAL_ONLY = frozenset((0x46, 0x73, 0x74, 0x81))
-# Gen 2 items the pack never lets the player toss or sell (pret CANT_TOSS).
 GEN2_KEY_ITEMS = frozenset((0x07, 0x36, 0x37, 0x3A, 0x3B, 0x3D, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x73, 0x74,
                             0x7F, 0x80, 0x81, 0x82, 0x85, 0x86, 0xAF, 0xB2, *range(0xF3, 0xFA)))
 GEN2_BALLS = frozenset(item for item, kind in GEN2_KINDS.items() if kind.kind == 'ball')
 GEN2_POCKETS = ('items', 'balls', 'key', 'tms_hms')
-# Gen 2 field moves: move ID and the Johto badge bit, None when no badge is needed.
-# The badge bits follow the game's order, where MINERALBADGE (4) comes before STORMBADGE (5).
+# (move ID, Johto badge bit or None). In the game's order MINERALBADGE (4) comes before STORMBADGE (5).
 GEN2_FIELD_MOVES = {'CUT': (15, 1), 'FLY': (19, 5), 'SURF': (57, 3), 'STRENGTH': (70, 2), 'FLASH': (148, 0),
                     'WHIRLPOOL': (250, 6), 'WATERFALL': (127, 7), 'ROCKSMASH': (249, None),
                     'HEADBUTT': (29, None)}
@@ -150,7 +140,7 @@ def generation(version):
 
 
 def item_kind(item_id, version=None):
-    """The :class:`ItemKind` of an item ID. Unknown IDs are ``other`` and not usable."""
+    """Unknown IDs are ``other`` and not usable."""
     if generation(version) == 1:
         return GEN1_KINDS.get(item_id, _OTHER)
     if item_id in GEN2_CRYSTAL_ONLY and getattr(version, 'version', version) != 'crystal':
@@ -159,7 +149,7 @@ def item_kind(item_id, version=None):
 
 
 def gen2_pocket(item_id, version='crystal'):
-    """The Gen 2 pack pocket of an item ID: items, balls, key or tms_hms."""
+    """'items', 'balls', 'key' or 'tms_hms'."""
     if tm_number(item_id, version):
         return 'tms_hms'
     if item_id in GEN2_BALLS:

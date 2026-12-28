@@ -1,4 +1,3 @@
-"""A Lugia or Ho-Oh trip short of its balls starts with their buy, as its own first step at its own price."""
 import ast
 import inspect
 from types import SimpleNamespace
@@ -17,10 +16,8 @@ FLAGS = {243: None, 244: None, 245: None, 249: 'EVENT_FOUGHT_LUGIA', 250: 'EVENT
 
 
 def postgame(data, dex, whose, balls, money, roaming=False):
-    """A Champion training under the collection's training rung with every legendary owned and fought but
-    ``dex``, which is missing from the Pokédex or walks back as a delivered return (``whose``).
-
-    The bag holds ``balls`` and ``money``. With ``roaming`` a beast still roams and is wanted."""
+    """A training Champion with every legendary owned and fought but ``dex``, which is missing from the
+    Pokédex or walks back as a delivered return (``whose``). With ``roaming`` a beast roams and is wanted."""
     from pokesim.gen2.policy import Goal, Policy
     policy = Policy(data)
     policy.person = lambda snapshot, key, label, map_name, script: Goal(key, label, map_name, 0, 0)
@@ -47,12 +44,11 @@ def postgame(data, dex, whose, balls, money, roaming=False):
 
 
 def trip(goal, key):
-    """Whether ``goal`` is the trip ``key`` or one of its setup steps (policy/state.py Goal.trip)."""
+    """A setup step carries its trip in Goal.trip."""
     return goal is not None and (goal.key == key or goal.trip is not None and goal.trip.key == key)
 
 
 def going(goal, key):
-    """Whether ``goal`` is the trip ``key`` or a setup step past its ball buy."""
     return trip(goal, key) and goal.key != BUY
 
 
@@ -62,7 +58,6 @@ def rows(policy, snapshot):
 
 
 def sells(data, goal, item):
-    """Whether a clerk on ``goal``'s map sells ``item``."""
     return any(item in shop['items'] for shop in data.maps[data.map_ids[goal.map_name]]['shops'])
 
 
@@ -76,8 +71,7 @@ def crystal():
 
 
 def test_each_rung_asks_the_quest_with_its_own_pokedex(crystal):
-    """In Crystal a walking return of Suicune clears its fought flag, so its rung goes back to the Tin Tower,
-    while the legends rung owns Suicune and goes on to Lugia, whose trip starts with its balls."""
+    """In Crystal a walking return of Suicune clears its fought flag."""
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import legends, trip_due
     great, ultra = crystal.items['GREAT_BALL'], crystal.items['ULTRA_BALL']
@@ -92,9 +86,7 @@ def test_each_rung_asks_the_quest_with_its_own_pokedex(crystal):
 
 
 def test_only_the_trips_own_step_holds_it_back_for_balls():
-    """ball_ready holds a trip back in one place, static_trip, which then returns the buy (quests.ball_buy), so no
-    trip waits for balls without the step that starts their buy. static_quest sends each trip in TRIPS through
-    it."""
+    """A trip held back anywhere but in static_trip would wait for balls that no step buys."""
     from pokesim.gen2 import quests
     tree = ast.parse(inspect.getsource(quests))
     callers = {function.name for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
@@ -111,10 +103,8 @@ def test_only_the_trips_own_step_holds_it_back_for_balls():
 @pytest.mark.parametrize('why', ['stock', 'ball'])
 @pytest.mark.parametrize('dex', sorted(TRIPS))
 def test_every_trip_short_of_balls_buys_them_first_then_goes(data, dex, why, whose):
-    """A trip ball_ready holds back starts with the buy that ends the wait, and once that is in the bag the trip
-    goes. It waits for a full Ultra Ball stock it can afford (stock), or for any ball but the Master Ball, which
-    a roaming beast keeps, and then the best ball the money covers is bought (ball). A missing legendary and a
-    delivered return with no copy held alike."""
+    """A trip waits for a full Ultra Ball stock it can afford (stock), or for the best ball the money covers when
+    only the Master Ball is held, which a roaming beast keeps (ball)."""
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import ULTRA_STOCK, ball_ready, legends, trip_balls
     master, great, ultra = (data.items[name] for name in ('MASTER_BALL', 'GREAT_BALL', 'ULTRA_BALL'))
@@ -138,8 +128,6 @@ def test_every_trip_short_of_balls_buys_them_first_then_goes(data, dex, why, who
 
 @pytest.mark.parametrize('whose', ['missing', 'returned'])
 def test_a_trip_never_walks_in_with_no_ball_to_throw(data, whose):
-    """With no ball at all and no roaming beast, ball_ready held nothing back, so the trip walked in with nothing
-    to throw. Now it starts with the buy, and with no money for a ball no trip is offered."""
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import ULTRA_STOCK, ball_ready, legends, trip_balls
     ultra = data.items['ULTRA_BALL']
@@ -155,8 +143,8 @@ def test_a_trip_never_walks_in_with_no_ball_to_throw(data, whose):
 
 
 def test_the_shop_row_for_a_legendary_is_the_one_before_the_buy_step(data):
-    """A legendary missing from the Pokédex keeps its Ultra Ball row under any goal (ledger.supplies,
-    quests.static_wanted). A delivered return has none: its trip's first step opens the row while it is the work."""
+    """A legendary missing from the Pokédex keeps its Ultra Ball row under any goal. A delivered return has a row
+    only while its trip's first step is the work."""
     great, ultra = data.items['GREAT_BALL'], data.items['ULTRA_BALL']
     policy, snapshot = postgame(data, 249, 'missing', [(great, 20), (ultra, 3)], 50000)
     assert 'ultras' in rows(policy, snapshot)
@@ -166,8 +154,6 @@ def test_the_shop_row_for_a_legendary_is_the_one_before_the_buy_step(data):
 
 @pytest.mark.parametrize('gate', ['gift_master_ball', 'rock_smash', 'pewter_wing'])
 def test_no_ball_is_bought_or_kept_for_a_trip_before_the_quest_reaches_it(data, gate):
-    """The buy step and the reserve read one answer (quests.static_gate). While the quest still has a step to take
-    before the trip, that step is offered, not the buy, and no Ultra Ball is kept."""
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import legends, reserved_ultras, trip_due
     great, ultra = data.items['GREAT_BALL'], data.items['ULTRA_BALL']

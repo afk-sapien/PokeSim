@@ -1,11 +1,8 @@
-"""Resumable menu shortcuts for Red, Blue, Yellow, Gold, Silver and Crystal, plus read-only queries.
+"""Resumable menu shortcuts for all six games, plus read-only queries.
 
 Each action is a machine with ``step(memory, ui) -> button | None | Done``: one
-input per call, no memory writes. ``run(port, machine)`` is the blocking wrapper
-over a ``controls.ControllerPort`` and ``drive(machine, emulator)`` runs one on a
-Core emulator. The functions below build a machine and run it on a port.
-Gen 2 machines resolve menu labels themselves, so ``run`` sends only single
-buttons through ``port.send`` on Gold, Silver and Crystal.
+input per call, no memory writes. ``run(port, machine)`` runs one on a
+``controls.ControllerPort`` and ``drive(machine, emulator)`` on a Core emulator.
 """
 from ..controls import machine_options, switch_pokemon, use_item
 from .actions import (BuyItem, ChangeBox, ChooseMove, DayCare, DeleteMove, DepositItem, DepositPokemon, FieldMove,
@@ -36,7 +33,6 @@ def run_away(port, **options):
 
 
 def reorder_party(port, first, second, **options):
-    """Swap two party slots outside battle."""
     return _run(port, ReorderParty, first, second, **options)
 
 
@@ -53,12 +49,12 @@ def toss_item(port, item, quantity=1, **options):
 
 
 def buy_item(port, item, quantity=1, **options):
-    """Buy at a mart. Start at the clerk's BUY/SELL/QUIT menu."""
+    """Start at the clerk's BUY/SELL/QUIT menu."""
     return _run(port, BuyItem, item, quantity, **options)
 
 
 def sell_item(port, item, quantity=1, **options):
-    """Sell at a mart. Start at the clerk's BUY/SELL/QUIT menu."""
+    """Start at the clerk's BUY/SELL/QUIT menu."""
     return _run(port, SellItem, item, quantity, **options)
 
 
@@ -73,7 +69,6 @@ def withdraw_pokemon(port, position, **options):
 
 
 def release_pokemon(port, position, *, allow_release=False, **options):
-    """Release current-box ``position``. Refuses unless ``allow_release=True``."""
     return run(port, ReleasePokemon(position, allow_release=allow_release, **machine_options(port, **options)))
 
 
@@ -88,17 +83,17 @@ def withdraw_item(port, item, quantity=1, **options):
 
 
 def give_item(port, item, slot, *, swap=False, **options):
-    """Gen 2: give a bag item to party ``slot`` to hold. ``swap=True`` trades a held item back to the bag."""
+    """Gen 2 only. ``swap=True`` returns an item already held to the bag."""
     return run(port, GiveItem(item, slot, swap=swap, **machine_options(port, **options)))
 
 
 def take_item(port, slot, **options):
-    """Gen 2: take party ``slot``'s held item into the bag."""
+    """Gen 2 only."""
     return _run(port, TakeItem, slot, **options)
 
 
 def register_item(port, item, **options):
-    """Gen 2: register key item ``item`` to SELECT, from the pack's SEL."""
+    """Gen 2 only: register a key item to SELECT."""
     return _run(port, RegisterItem, item, **options)
 
 

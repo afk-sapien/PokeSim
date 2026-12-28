@@ -1,15 +1,9 @@
 """Seeded randomizer runs: the patched cartridge and the game data the planner sees.
 
-An adventure stores one share code, such as ``PSR1-RED-WS-12345``, chosen when it is created.
-Its worker patches the clean ROM in memory and boots from those bytes. The patched copy is never
-written to disk, so the clean file keeps the identity that trackers and trades rely on. Saves,
-checkpoints, stall reports and fixtures name the clean ROM's SHA-1 and, beside it, the sha256 of the
-bytes booted, and a load on other bytes is refused (cartridges.check_bytes). Only the tables the
-planner reads (wild slots, starters and leader parties) follow the seed. Fishing, gifts, trades and
-static encounters are not randomized.
-
-An offline tool plays an adventure's cartridge with ``--adventure`` (``use_adventure``). The code
-stays in the process: no log line, report or message prints it.
+An adventure stores one share code, such as ``PSR1-RED-WS-12345``. No log line, report or message may
+print it. The ROM is patched in memory and never written to disk, so the clean file keeps the SHA-1
+that trackers and trades rely on. Saves also name the sha256 of the bytes booted (cartridges.check_bytes).
+Wild slots, starters and leader parties follow the seed. Fishing, gifts, trades and static encounters do not.
 """
 from __future__ import annotations
 
@@ -22,8 +16,7 @@ from pathlib import Path
 
 ENV = 'RANDOMIZER'
 log = logging.getLogger(__name__)
-# Whether this process has read a Gen I table the settings rewrite. Settings given after that would
-# leave the planner on the clean tables while the emulator plays the patched cartridge.
+# Settings given after a Gen I table was read would leave the planner on the clean tables.
 _tables_read = False
 
 
@@ -66,7 +59,6 @@ def _run(code, rom_path, size, mtime):
 
 
 def current(rom_path=None):
-    """This process's randomized run, or None. The worker's settings install the share code."""
     code = os.environ.get(ENV, '')
     if not code:
         return None
@@ -78,7 +70,6 @@ def current(rom_path=None):
 
 
 def rom_stream(rom_path):
-    """What an emulator boots from: the patched bytes in memory, or the clean path."""
     run = current(rom_path)
     if run is None:
         return str(rom_path)
@@ -87,12 +78,10 @@ def rom_stream(rom_path):
 
 
 def use_adventure(path, roms):
-    """Play this process on the cartridge an adventure plays, from its ``adventure.json`` or a fixture's
-    ``fixture.json`` at ``path``. ``roms`` is the clean ROM or ROMs a tool was given.
+    """Install the settings of an ``adventure.json`` or ``fixture.json``, before any table is read.
 
-    Returns None for a clean cartridge, which changes nothing. For a patched one it returns the ROM of
-    the adventure's game and installs the settings as the worker does, before any table is read. The
-    code is read here and kept in the environment, and nothing prints it."""
+    ``roms`` is the clean ROM or ROMs a tool was given. Returns the one of the adventure's game, or None
+    for a clean cartridge, which changes nothing."""
     settings = json.loads(Path(path).read_text(encoding='utf-8')).get('settings') or {}
     code = settings.get('randomizer') or ''
     if not code:
@@ -116,22 +105,19 @@ def use_adventure(path, roms):
         raise ValueError(f'The adventure plays Pokémon {game.title()}. Give the tool that clean cartridge')
     os.environ[ENV] = validate(code, game)
     os.environ['ROM_PATH'] = str(rom.resolve())
-    # The ROM the tables' run is read from, which config fixed when it was first imported.
+    # config fixed its ROM_PATH when it was first imported.
     config.ROM_PATH = Path(os.environ['ROM_PATH'])
     log.info("playing the adventure's patched Pokémon %s cartridge", game.title())
     return rom
 
 
 def status():
-    """Share code and options for the run page, or None when this adventure is not randomized."""
     run = current()
     if run is None:
         return None
     return {'code': run.code, 'wild': run.options.wild, 'starters': run.options.starters,
             'trainers': run.options.trainers}
 
-
-# Gen I ----------------------------------------------------------------------------------------
 
 def _gen1_tables(run):
     grass, surf = {}, {}
@@ -142,7 +128,6 @@ def _gen1_tables(run):
 
 
 def gen1_game_data(name, data, variant):
-    """Rewrite a loaded Gen I bundle file for this process's randomized run."""
     global _tables_read
     if name in ('strategy.json', 'collection.json'):
         _tables_read = True
@@ -206,8 +191,3 @@ def gen1_opponents(opponents, species):
                 result[bit] = (name, names.get(run.effective.trainers[key]['party'][slot]['species'], ace), level)
                 break
     return result
-
-
-# Gen II ---------------------------------------------------------------------------------------
-
-# Gen II grass and surf rows come from the cartridge's own tables in planning/cost.py, shuffled or not.

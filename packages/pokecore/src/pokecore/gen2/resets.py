@@ -1,9 +1,7 @@
-"""Explicit trusted Gold, Silver and Crystal setup writes, separate from read-only decoders.
+"""Direct Gold, Silver and Crystal memory writes for setup, not for agents.
 
-These mirror :mod:`pokecore.resets` for Gen II's banked memory. They are not controller
-actions, so do not expose them as agent commands. The consumer decides which flags to change,
-when and why, and verifies the result. Call only while the emulator is paused or under its
-exclusive simulation lock. ``memory`` is written as ``memory[bank, address] = byte``.
+Call only while the emulator is paused or under its exclusive simulation lock.
+``memory`` is written as ``memory[bank, address] = byte``.
 """
 from __future__ import annotations
 
@@ -15,7 +13,6 @@ GS_BALL = 0x0B
 
 
 def write(memory, data, symbol, raw, offset=0):
-    """Write the bytes ``raw`` at ``symbol`` + ``offset``. High RAM has no bank."""
     bank, address = data.symbols[symbol]
     for index, byte in enumerate(raw):
         if address >= 0xFF80:
@@ -25,7 +22,7 @@ def write(memory, data, symbol, raw, offset=0):
 
 
 def write_byte(memory, data, name, value, offset=0):
-    """Set one byte of ``name``. Returns whether it changed."""
+    """Returns whether the byte changed."""
     if Memory(memory, data).byte(name, offset) == value:
         return False
     write(memory, data, name, (value,), offset)
@@ -38,17 +35,16 @@ def _flag(data, name):
 
 
 def write_flag(memory, data, name, value):
-    """Set or clear the event flag ``name`` (a key of ``data.events``). Returns whether it changed."""
+    """Returns whether the event flag ``name`` (a key of ``data.events``) changed."""
     offset, mask = _flag(data, name)
     old = Memory(memory, data).byte('wEventFlags', offset)
     return write_byte(memory, data, 'wEventFlags', old | mask if value else old & ~mask, offset)
 
 
 def reset_event(memory, data, flags):
-    """Apply (event name, bool) pairs together, preserving other bits. Returns the names that changed.
+    """Apply (event name, bool) pairs together. Returns the names that changed.
 
-    Every name is checked and conflicting values are refused before any write. Each written byte
-    is read back. On a failure every byte already written is restored and the error re-raised.
+    On a failure every byte already written is restored and the error re-raised.
     """
     requested = {}
     for name, value in flags:
@@ -94,11 +90,9 @@ def reset_event(memory, data, flags):
 def box_gift(memory, data, species, seed, box, position, *, nicknames=None, special=None, ot='POKESIM'):
     """Put a level 5 ``species`` in PC ``box`` (0 to 13) at ``position``, the next free slot.
 
-    ``seed`` fixes the trainer ID and DVs. Moves are the last four it learns by level 5, with
-    full PP and 70 happiness. The nickname is drawn from ``nicknames`` with the same generator,
-    or is the species name when ``nicknames`` is None. ``special(dvs, nickname)`` may replace the
-    drawn nickname from the two DV bytes, or return None to keep it.
-    The Pokédex caught and seen bits are set.
+    ``seed`` fixes the trainer ID, the DVs and the draw from ``nicknames``, where None gives the
+    species name. ``special(dvs, nickname)`` may replace the drawn nickname from the two DV
+    bytes, or return None to keep it. The Pokédex caught and seen bits are set.
     Raises ValueError unless the box holds exactly ``position`` Pokémon.
     Reads ``data.species`` (``learnset``, ``growth``, ``name``), ``data.moves`` and ``data.charmap``.
     """
@@ -142,10 +136,7 @@ def box_gift(memory, data, species, seed, box, position, *, nicknames=None, spec
 
 
 def set_gs_ball(memory, data):
-    """Turn on Crystal's GS Ball distribution flag, so the Goldenrod Pokémon Center hands it out.
-
-    Raises ValueError on Gold and Silver, which have no GS Ball event.
-    """
+    """Make Crystal's Goldenrod Pokémon Center hand out the GS Ball."""
     if data.game != 'crystal':
         raise ValueError('Only Crystal has the GS Ball event')
     write(memory, data, 'sGSBallFlag', bytes((GS_BALL,)))

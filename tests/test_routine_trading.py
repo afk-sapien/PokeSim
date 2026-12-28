@@ -1,4 +1,3 @@
-"""Automatic trades offer only copies the adventure can spare, and rate what a copy brings."""
 from pokesim.broker import routine
 from pokesim.trade import worth
 from test_broker import DEX_TO_SPECIES, KADABRA, MAGIKARP, ZUBAT, boxed, inv, status
@@ -41,12 +40,10 @@ def test_a_stronger_copy_alone_is_no_gain_once_registered():
 
 
 def test_a_trade_evolution_is_worth_taking_even_once_the_evolution_is_registered():
-    """The cable is the only way Kadabra evolves, so the swap brings an Alakazam the PC keeps as its
-    only copy, which beats a DV upgrade."""
+    """The cable is the only way Kadabra evolves, so the swap brings the PC its only Alakazam."""
     alakazam = 65
     red = status({KADABRA, alakazam}, stored=[(KADABRA, 20), (KADABRA, 25)])
     gain = worth.gain(red, {**boxed(KADABRA, 20), 'arrived_dex': alakazam})
     assert (gain.points, gain.reason, gain.new) == (20, 'Only copy', ())
-    # A plain species with nothing to evolve into still scores on its own merits, not on this.
     plain = status({ZUBAT}, stored=[(ZUBAT, 20), (ZUBAT, 25)])
     assert worth.gain(plain, boxed(ZUBAT, 20)).points < 20

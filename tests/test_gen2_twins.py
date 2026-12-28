@@ -1,4 +1,4 @@
-"""Two Pokémon alike in trainer ID and DVs are told apart by species and evolution family (#705)."""
+"""Two Pokémon alike in trainer ID and DVs are told apart by species and evolution family."""
 from types import SimpleNamespace
 
 from pokecore.identity import pokemon_identity

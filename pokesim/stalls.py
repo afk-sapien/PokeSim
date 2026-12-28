@@ -11,45 +11,34 @@ from .state import journal
 log = logging.getLogger(__name__)
 
 FRAMES_PER_GAME_MINUTE = 3600
-# The game minutes without an achievement that the replay gate's stall watch counts as a stall. The
-# collection's comeback hunt ends inside it (collection.comeback_bound).
+# The replay gate's stall limit in game minutes. The collection's comeback hunt must end inside it
+# (collection.comeback_bound).
 GATE_QUIET = 20
-# The first autosave after progress, kept under this name so a capture can start from before the stall.
+# The first autosave after progress, so a capture can start from before the stall.
 BEFORE_STALL_CHECKPOINT = 'before-stall.state'
-# The journal kinds a Red, Blue or Yellow scenario report lists as achievements. A managed trade is
-# arranged by the coordinator, so it says nothing about the run's own progress.
+# Managed trades are left out, since the coordinator arranges them.
 PROGRESS_EVENTS = ('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'trainer', 'level', 'map')
-# Red, Blue and Yellow also restart the stall clock when the run holds more Pokémon, so a long hunt
-# that catches species the Pokédex already has is not a stall. A held rise is churn (goal-system.md
-# section 4), and the hunt's encounter rate is what should tell a healthy hunt apart. This setting goes
-# when that rate leaves shadow, in the switch to net rows. Gold, Silver and Crystal never count it.
+# Gen I also restarts the stall clock when the run holds more Pokémon, so a long hunt that catches
+# known species is not a stall. Gen II never counts it.
 GEN1_HELD_RISE = True
-# The library watchdog's no_progress alert line, an hour of quiet as it always was. The watchdog reads the
-# worker's quiet time in its status against it and keeps no clock of its own.
+# The library watchdog's no_progress line.
 ALERT_GAME_MINUTES = 60
-# The store key a worker keeps its StallWatch under, beside the PlayClock it counts on (StallWatch.state_dict).
 KEY = 'stall-watch-v1'
-# The tries of a quiet stretch, one stall limit apart (StallWatch.try_due): the game saved and loaded back in
-# place, then the save kept from before the stall, then a hold that asks the owner for help.
+# The tries of a quiet stretch, one stall limit apart (StallWatch.try_due): save and load in place, load
+# the save from before the stall, then ask the owner for help.
 IN_PLACE, BEFORE_STALL, HOLD = 1, 2, 3
-# The longest a named Gold, Silver or Crystal clock wait stays out of the quiet stretch (StallWatch.waits): a game
-# week, since the longest gate the cartridge clock has is a weekday.
+# A game week, since the longest gate the Gen II cartridge clock has is a weekday (StallWatch.waits).
 WAIT_FRAMES = 7 * 24 * 60 * FRAMES_PER_GAME_MINUTE
 
 
 class StallWatch:
-    """Game time decides a stall, so pace does not matter. Real time only paces the alert and its
-    repeat, so Max pace does not send one every few minutes.
+    """Game time decides a stall. Real time only paces the alerts (docs/design/progress-and-recovery.md
+    section 4.3.1).
 
-    The frames are PlayClock frames, which a reload never takes back. A reload is not progress, so the
-    quiet stretch goes on through every reload that tries to escape it.
-
-    A frame a healthy hunt spent from its budget is no quiet (PlayClock.exempt, invariants.spare), so the
-    stretch counts the frames played since the last progress less those. ``exempt`` reads that count now,
-    or is None where no hunt is spared, as in Gold, Silver and Crystal. The watchdog's alert comes at
-    ALERT_GAME_MINUTES of quiet and the stall at ``game_minutes`` (docs/design/progress-and-recovery.md
-    section 4.3.1). Every read counts up to the frame ``settled`` gives (progress_events.settled), so no
-    frame a decision still to come can spare is counted, or the frame itself where ``settled`` is None."""
+    Frames are PlayClock frames, which a reload never takes back, so the quiet stretch goes on through
+    every reload. ``exempt`` reads the frames a healthy hunt spent from its budget, which count as no
+    quiet, or is None in Gen II. ``settled`` gives the frame to count up to (progress_events.settled), so no
+    frame a coming decision can still spare is counted."""
 
     def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6, exempt=None, settled=None):
         self.game_frames = game_minutes * FRAMES_PER_GAME_MINUTE
@@ -61,28 +50,24 @@ class StallWatch:
         self.base = 0
         # True until the next autosave, which is then the save to keep from before any stall.
         self.fresh = True
-        # The clocks from before a boss attempt under way, which a loss to the boss puts back.
+        # The clocks from before a boss attempt under way, which a loss puts back.
         self.held = None
         # The start frame of the quiet stretch that already has a capture.
         self.captured = None
-        # The start frame of the quiet stretch and the last try it had (try_due), or None.
+        # (start frame of the quiet stretch, its last try), or None.
         self.tried = None
-        # The frame of the first check of a named clock wait since the last progress (waits), or None.
+        # The frame of the first check of a named clock wait since the last progress, or None.
         self.waited = None
 
-    # What a worker restart keeps (state_dict): each is a PlayClock frame or count, a time.time() or a flag,
-    # none of which a restart takes back. The PlayClock is kept in the same write.
+    # What a worker restart keeps. The PlayClock must be saved in the same write.
     KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'base', 'tried', 'waited')
 
     def state_dict(self):
         return {name: getattr(self, name) for name in self.KEPT}
 
     def restore(self, saved):
-        """Go on with the quiet stretch a worker restart left (state_dict). The watchdog reads the quiet
-        minutes from the worker's status and keeps no window of its own, so a worker that started the
-        stretch again at each restart, more often than the alert line, never alerted. Nothing kept starts
-        the stretch at the first check, as before. A boss hold of any shape but the four clocks ``attempt``
-        holds is dropped, so a loss after the restart puts back nothing."""
+        """Go on with the quiet stretch a worker restart left, or a worker that restarts often never alerts.
+        A boss hold of an older shape is dropped."""
         if isinstance(saved, dict):
             for name in self.KEPT:
                 if name in saved:
@@ -92,7 +77,6 @@ class StallWatch:
         return self
 
     def spent(self):
-        """The exempt frames now (PlayClock.exempt), 0 where no hunt is spared."""
         return self.exempt() if self.exempt is not None else 0
 
     def progress(self, frame, now):
@@ -100,8 +84,7 @@ class StallWatch:
         self.base, self.waited = self.spent(), None
 
     def counted(self, frame):
-        """Frames of quiet at ``frame``: played since the last progress up to the settled frame, less those a
-        healthy hunt spent from its budget since. 0 before the stretch begins. It changes nothing."""
+        """Frames of quiet at ``frame``. Changes nothing, so any thread may ask."""
         if frame is None or self.frame is None:
             return 0
         at = self.settled(frame) if self.settled is not None else frame
@@ -115,35 +98,28 @@ class StallWatch:
         return True
 
     def settle(self):
-        """End a boss attempt that did not black out, so the progress it made stands."""
         self.held = None
 
     def lost(self):
-        """Put back the clocks from before a boss attempt that blacked out, so its progress does not count."""
+        """Progress made during a boss attempt that blacked out does not count."""
         if self.held is not None:
             self.frame, self.since, self.alerted, self.base = self.held
             self.held = None
 
     def quiet(self, frame, now):
-        """Game minutes of quiet and real minutes since the last progress, starting the clocks on first use."""
+        """(game minutes of quiet, real minutes since the last progress). Starts the clocks on first use."""
         if self.frame is None:
             self.frame, self.since, self.alerted, self.base = frame, now, None, self.spent()
         return self.counted(frame) // FRAMES_PER_GAME_MINUTE, int(now - self.since) // 60
 
     def game_minutes(self, frame):
-        """Game minutes of quiet, for the status page. Like ``stalled`` it changes nothing."""
         return self.counted(frame) // FRAMES_PER_GAME_MINUTE
 
     def alerting(self, frame):
-        """Whether the quiet stretch has reached the watchdog's no_progress line. It changes nothing."""
         return self.frame is not None and self.counted(frame) >= ALERT_GAME_MINUTES * FRAMES_PER_GAME_MINUTE
 
     def stalled(self, frame):
-        """Whether the quiet stretch has passed the stall limit.
-
-        It changes nothing, so the web status thread can ask at any time without moving the clocks
-        the emulator thread keeps.
-        """
+        """Must change nothing: the web status thread asks too."""
         return bool(self.game_frames) and self.frame is not None and self.counted(frame) >= self.game_frames
 
     def check(self, frame, now):
@@ -156,17 +132,15 @@ class StallWatch:
         return quiet
 
     def capture_due(self, frame):
-        """True once for each quiet stretch past the game-minute limit, so its capture never waits
-        for the real-minute pacing of the alert. Call it after ``check``, which starts the clocks."""
+        """True once for each quiet stretch past the limit. Call it after ``check``, which starts the clocks."""
         if not self.stalled(frame) or self.captured == self.frame:
             return False
         self.captured = self.frame
         return True
 
     def try_due(self, frame):
-        """The next try of a quiet stretch past its capture, or 0 when none is due. The capture's reload in
-        place is try 1 (IN_PLACE). One stall limit later comes BEFORE_STALL, and one more limit later HOLD.
-        Each is due once a stretch. Call it after ``capture_due``."""
+        """The next try of a captured quiet stretch, or 0 when none is due. Each is due once a stretch, and
+        the capture's own reload is IN_PLACE. Call it after ``capture_due``."""
         if self.frame is None or self.captured != self.frame:
             return 0
         last = self.tried[1] if self.tried and self.tried[0] == self.frame else IN_PLACE
@@ -176,9 +150,10 @@ class StallWatch:
         return last + 1
 
     def waits(self, frame, named):
-        """Whether a Gold, Silver or Crystal wait at ``frame`` stays out of the quiet stretch, with ``named`` the clock
-        wait it names or None. A wait that names none, as a finished adventure's patrol, always does, since only a trade
-        or a return ends it. A named clock wait does for WAIT_FRAMES from its first check since the last progress."""
+        """Whether a Gen II wait stays out of the quiet stretch. ``named`` is the clock wait it names or None.
+
+        An unnamed one, such as a finished adventure's patrol, always does, since only a trade or a return
+        ends it. A named one does for WAIT_FRAMES from its first check since the last progress."""
         if not named:
             return True
         if self.waited is None:
@@ -187,37 +162,28 @@ class StallWatch:
 
 
 def quiet_sources(store):
-    """The exempt and settled sources of a StallWatch, read from the store ``store()`` gives at each read: the
-    frames a healthy hunt spent from its budget and the frame a quiet threshold reads up to
-    (progress_events.exempt and settled). A worker and an offline run, the gate, the stage ladder and a
-    scenario, all read these two, so a stretch is as quiet offline as live."""
+    """(exempt, settled) for a StallWatch. Live and offline runs share them, so a stretch is as quiet offline as live."""
     from . import progress_events
     return lambda: progress_events.exempt(store()), lambda frame: progress_events.settled(store(), frame)
 
 
 def worker_watch(store, saved=None):
-    """A worker's StallWatch on the configured lines, reading its quiet from ``store`` (quiet_sources) and
-    going on with the quiet stretch ``saved``, which a new game leaves None."""
     from . import config
     return StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                       config.STALL_ALERT_REPEAT_HOURS, *quiet_sources(lambda: store)).restore(saved)
 
 
-# The Gold, Silver and Crystal collection field that counts the goal runs ended normally (ended). It is a
-# collection field so a rung's build that was asked and undone, or not picked, counts nothing.
+# A Gen II collection field, so a rung's build that was undone or not picked counts nothing.
 RUNS_ENDED = 'runs_ended'
 
 
 def ended(policy):
-    """Count a Gold, Silver or Crystal goal run that just ended normally (runs_ended)."""
     policy.collection[RUNS_ENDED] = policy.collection.get(RUNS_ENDED, 0) + 1
 
 
 def runs_ended(policy):
-    """The goal runs ``policy`` ended normally so far, by finishing or winning: never idle, given up or set
-    aside. Red, Blue and Yellow count the projects their director recorded as completed, Gold, Silver and
-    Crystal the ends their goals counted (ended). A load gives back the save's count, so it never rises
-    by a load."""
+    """The goal runs ``policy`` finished or won so far, never those given up or set aside. A load gives back
+    the save's count, so it never rises by a load."""
     collection = getattr(policy, 'collection', None)
     director = getattr(collection, 'director', None)
     if director is not None:
@@ -226,23 +192,17 @@ def runs_ended(policy):
 
 
 def run_ended(watch, policy):
-    """Whether ``policy`` ended a goal run normally since ``watch`` last asked, a sign of life that restarts
-    the quiet stretch whatever the run's kind. A filler that never ends a run still stalls. The first ask
-    after a worker starts only takes the count."""
+    """Whether ``policy`` ended a goal run normally since ``watch`` last asked, which restarts the quiet
+    stretch. The first ask after a worker starts only takes the count."""
     count = runs_ended(policy)
     seen, watch.runs_seen = getattr(watch, 'runs_seen', None), count
     return seen is not None and count > seen
 
 
 def raced(host, rows):
-    """``rows``, a host's queue of journal entries and progress rows, as a list, after restarting ``host``'s
-    quiet stretch if they reach a Marathon checkpoint (progress_events.checkpoints).
+    """``rows`` as a list, after restarting ``host``'s quiet stretch if they reach a Marathon checkpoint.
 
-    Each checkpoint is new and the race is bounded, so one reached is progress, as the progress ledger
-    already reads it (runtime/ledger.py). A Silver race's leg of 27 game minutes after a long shiny session
-    reached the no_progress line between two checkpoints (Dec 15). Pass the rows policies.marathon.written
-    leaves, so a checkpoint a reload to a save taken during the race writes again counts nothing, and a race
-    stuck between two checkpoints still stalls."""
+    Pass the rows policies.marathon.written leaves, so a checkpoint reached again after a reload counts nothing."""
     rows = list(rows)
     stall = getattr(host, 'stall', None)
     if stall is not None and any(isinstance(row, dict) and row.get('progress') == 'checkpoint' for row in rows):
@@ -251,29 +211,19 @@ def raced(host, rows):
 
 
 def held(snapshot):
-    """Pokémon in the party, every box and the Day Care. A catch of a species already registered is still
-    progress. Leaving a copy at the Day Care or taking it back changes nothing held."""
+    """Pokémon in the party, every box and the Day Care."""
     return (len(snapshot.party) + (sum(snapshot.box_counts) if snapshot.box_counts else len(snapshot.boxed_pokemon))
             + (getattr(snapshot, 'daycare', None) is not None))
 
 
 def collected(previous, snapshot, rarity, demand):
-    """The Pokémon a Gold, Silver or Crystal run caught as a better copy, caught for a linked adventure
-    or evolved for one (evolved_for_peer) since the ``previous`` snapshot. Achievements.credit takes
-    those it never credited, so a load from before one and the same Pokémon again counts once.
+    """The Pokémon a Gen II run caught as a better copy, or caught or evolved for a linked adventure, since
+    ``previous``. A finished run spends its play on these. Other catches are churn.
 
-    A finished run with every entry and a level 100 team spends its play on these, and none is a new
-    best (Supervisor.progressed), so the stall alert fired every hour between League wins while the
-    run caught, hatched and traded. Other catches are churn and count nothing, as GEN1_HELD_RISE
-    counts no catch in these games. A hatch is the Supervisor's own, once per egg (runtime.achievement),
-    so a load back to the egg and the same hatch again counts nothing.
-
-    A better copy is better as the PC counts it (pcvalue.verdict): at least RARITY_STEP times rarer
-    than the rarest copy of its species held before. A species with no copy held before has no copy to
-    beat, and a new Pokédex entry is a new best. ``rarity`` gives a Pokémon's rarity. A copy for a
-    linked adventure is one more of a species in ``demand`` while the PC held fewer than its own
-    one and one for each adventure that misses it. A copy counts only by a species and a Pokémon
-    (runtime.ledger.pokemon_key) not held before, so a box read twice in one look adds nothing.
+    A better copy is at least RARITY_STEP times rarer than the rarest of its species held before, as in
+    pcvalue.verdict. A copy for a linked adventure is one more of a species in ``demand`` while the PC held
+    fewer than its own one and one for each adventure that misses it. Only a species and pokemon_key not
+    held before counts, so a box read twice in one look adds nothing.
     """
     if previous is None or not (previous.valid and previous.started and snapshot.valid and snapshot.started):
         return []
@@ -281,7 +231,7 @@ def collected(previous, snapshot, rarity, demand):
     from .pcvalue import RARITY_STEP
     from .runtime.ledger import pokemon_key as key
 
-    # A catch adds a Pokémon, so most looks end here. An evolution keeps the count.
+    # A catch adds a Pokémon. An evolution keeps the count.
     if len(snapshot.party) + len(snapshot.stored) <= len(previous.party) + len(previous.stored):
         return evolved_for_peer(previous, snapshot, demand)
     before = [mon for mon in (*previous.party, *previous.stored) if not mon.egg]
@@ -301,15 +251,10 @@ def collected(previous, snapshot, rarity, demand):
 
 
 def evolved_for_peer(previous, snapshot, demand):
-    """The party Pokémon that evolved since ``previous`` into a species in ``demand``, could travel to a
-    linked adventure (training.could_travel) and found no copy of that species held before that could.
+    """The party Pokémon that evolved since ``previous`` into a species in ``demand``, can travel to a linked
+    adventure (training.could_travel) and found no copy held before that could.
 
-    An evolution keeps the held count, so the catch rules never see it. A Crystal run past the League
-    whose stones went only to spare copies for its peers counted none of them, and the gate stopped it
-    as stalled after 20 game minutes. A second copy of a species that could already travel gives a
-    peer nothing, and nor does a veteran, which automatic trading keeps. With stones for any copy, the
-    same run evolved a level 100 Pikachu, and Nidorino and Poliwhirl twice each. An evolution keeps
-    the party slot and runtime.ledger.pokemon_key.
+    An evolution keeps the party slot and runtime.ledger.pokemon_key.
     """
     if not demand:
         return []
@@ -330,17 +275,11 @@ LOSS_GAME_MINUTES = 120
 
 
 class LossLoop:
-    """Notice a run that keeps losing to the same boss, in either generation.
+    """Notice a run that keeps losing to the same boss, whatever levels it gains in between.
 
-    Silver blacked out in the League eight times in under three hours of play while its ace gained a
-    level or two between losses. Each gain a progress row counts cuts the quiet stretch short.
-    LOSS_LIMIT losses to one boss within LOSS_GAME_MINUTES game minutes are a stall whatever else the
-    run gained. A boss is named by the key its losses are kept under (planning/league.boss_key), so
-    every League room is one boss. The frames are PlayClock frames, which a reload never takes back.
-
-    The limit and the window were picked on the second soak's stores, the same data the progress
-    bar replays. The supervisor keeps one (Supervisor.lost) and ``reason`` holds the last loop it
-    found, but nothing acts on it while the progress model stays in shadow."""
+    A boss is named by planning/league.boss_key, so every League room is one boss. Frames are PlayClock
+    frames. ``reason`` holds the last loop found, but nothing acts on it while the progress model stays in
+    shadow."""
 
     def __init__(self, saved=None, limit=LOSS_LIMIT, game_minutes=LOSS_GAME_MINUTES):
         self.limit, self.frames = limit, game_minutes * FRAMES_PER_GAME_MINUTE
@@ -348,8 +287,7 @@ class LossLoop:
         self.reason = None
 
     def note(self, boss, frame):
-        """Count a loss to ``boss`` at PlayClock ``frame``. Returns the reason when it makes a loop,
-        which starts the count for that boss again, else None."""
+        """Returns the reason when this loss makes a loop, which starts the boss's count again, else None."""
         kept = [at for at in self.losses.get(boss, ()) if frame - at <= self.frames] + [frame]
         if len(kept) < self.limit:
             self.losses[boss] = kept
@@ -364,15 +302,14 @@ class LossLoop:
         return {key: list(frames) for key, frames in self.losses.items()}
 
 
-# Events a gift and release loop cannot fake. A received gift, an item and a release are left out.
+# Events a gift and release loop cannot fake.
 REAL_PROGRESS = ('badge', 'catch', 'event_return', 'evolve', 'hatch', 'champion', 'trainer', 'level', 'map')
-# Repeats that count as a loop: the same Pokémon received and released.
+# Times the same Pokémon is received and released.
 LOOP_LIMIT = 6
 LOOP_EVENTS = 400
-# The loop guard reads the journal at most once in this many game frames, half a game minute.
+# Half a game minute.
 SCAN_FRAMES = 1800
-# How far back a progress entry is compared after a reload. A reload rewinds the run, and the replay
-# journals the same maps, trainers and levels again, which is not progress.
+# How far back a progress entry is compared after a reload, whose replay journals the same entries again.
 REPLAY_EVENTS = 2000
 # Gen II names the species, Gen I the nickname and then the species in brackets.
 _RECEIVED = re.compile(r'^Received (?:[^(]+ \()?(.+?)\)? (?:from|for) ')
@@ -382,24 +319,17 @@ _RETURNED = re.compile(r'^(?:Caught the returning (.+)|Completed (?:the )?(.+?)(
 
 
 def species_key(name):
-    """One key per species for both spellings: Gen I gifts say SQUIRTLE, MR_MIME or NIDORAN_F, releases
-    Squirtle, Mr. Mime or Nidoran♀."""
+    """Gen I gifts say MR_MIME or NIDORAN_F, releases Mr. Mime or Nidoran♀."""
     return re.sub(r"[\s.'’_]", '', name.casefold().replace('♀', 'f').replace('♂', 'm'))
 
 
 class LoopGuard:
-    """Notice a run caught repeating itself since its last real progress, in either generation.
+    """Notice a run that receives and releases the same gift over and over since its last real progress.
 
-    Live, a League gift went in and the same starter came out at every PC visit, hundreds of times,
-    and each gift counted as progress, so neither the reload limit nor the stall alert ever fired.
-    Once the same gift and release repeats LOOP_LIMIT times, the run asks for help, gifts stop and
-    reloading stops, until it makes real progress again. The reload ladder counts reloads itself.
-
-    ``clock`` counts game frames, PlayClock frames in both emulators, so a scan falls at the same
-    point of a replay at any pace. ``replaying`` says the run has reloaded since its last new high,
-    so a journal entry that repeats a recent one is the replay. Only the emulator thread scans. The
-    web status thread reads ``reason``, so when it asks cannot move a scan. The state is still
-    behind a lock.
+    The run then asks for help, and gifts and reloading stop until it makes real progress again.
+    ``clock`` counts PlayClock frames, so a scan falls at the same point of a replay at any pace.
+    ``replaying`` says the run has reloaded since its last new high, so a repeated entry is the replay.
+    Only the emulator thread may scan. The web status thread reads ``reason``.
     """
 
     def __init__(self, clock, limit=LOOP_LIMIT, every=SCAN_FRAMES, replaying=lambda: False):
@@ -408,25 +338,22 @@ class LoopGuard:
         self.reason, self.checked = None, None
         # The last real progress from before a boss attempt under way.
         self.held = None
-        # A new loop reason that the emulator has not kept a capture of yet (take_trip).
+        # A loop reason without a capture yet (take_trip).
         self.tripped = None
         self.lock = threading.Lock()
 
     def hold(self, store):
-        """Note where real progress stood as a boss attempt starts (Supervisor.watch_boss)."""
         with self.lock:
             with store.reading() as db:
                 self._advance(db)
             self.held = self.since
 
     def settle(self):
-        """Keep the progress of a boss attempt that ended without a blackout."""
         with self.lock:
             self.held = None
 
     def lost(self, store):
-        """Drop the progress of a boss attempt that was lost. Its entries are scanned past, and
-        ``since`` goes back to where it stood when it started."""
+        """Scan past the lost attempt's entries and put ``since`` back to where it stood before it."""
         with self.lock:
             if self.held is None:
                 return
@@ -435,10 +362,7 @@ class LoopGuard:
             self.since, self.held, self.checked = self.held, None, None
 
     def looping(self, store):
-        """Why the run is in a loop, or None. Reads the journal at most once every ``every`` frames.
-
-        A clock that went back, as on a new game, scans again at once.
-        """
+        """Why the run is in a loop, or None. A clock that went back, as on a new game, scans again at once."""
         with self.lock:
             now = self.clock()
             if self.checked is not None and 0 <= now - self.checked < self.every:
@@ -467,22 +391,16 @@ class LoopGuard:
             return reason
 
     def take_trip(self):
-        """The reason of a loop noticed since the last call, or None, so each new loop keeps one capture.
-        A loop noticed by a reward check waits here for the emulator's next guard check."""
+        """The reason of a loop noticed since the last call, or None, so each loop keeps one capture."""
         with self.lock:
             tripped, self.tripped = self.tripped, None
             return tripped
 
     def _advance(self, db):
-        """Move ``since`` to the newest real progress entry. Only entries after the last scan are read,
-        and after a reload one that repeats a recent entry is the replay, not progress.
-
-        A caught return or completed gift counts once it has been kept for a check, so one the PC
-        releases straight away, as Sudowoodo was 11 seconds after its return, is not progress.
-        """
+        """Move ``since`` to the newest real progress entry. A caught return or completed gift counts only
+        once it has been kept for a check, since the PC may release it straight away."""
         kinds = (*REAL_PROGRESS, 'release')
         if self.scanned is None:
-            # A release already in the journal is scanned past, but only real progress moves ``since``.
             self.since, self.scanned = journal.marked(db, kinds)
             self.since, self.scanned = self.since or 0, self.scanned or 0
             return

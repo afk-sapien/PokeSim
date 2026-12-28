@@ -1,25 +1,22 @@
-"""Backend provenance and explicitly supported checkpoint compatibility."""
 from functools import lru_cache
 import hashlib
 from importlib.metadata import distribution
 from pathlib import Path
 
-# A PyBoy 2.7.0 format 15 state. PyBoy and pyboy-rs 0.1.9 and older save it with nothing after it.
-# pyboy-rs 0.2 and later save a section of their own after that body, and name the format with a plus
-# sign and the section, so an older build that requires this exact name refuses their checkpoints.
+# A PyBoy 2.7.0 format 15 state. pyboy-rs 0.2 and later add a section of their own after that body
+# and append a plus sign and its name to the format, so older builds refuse their checkpoints.
 LEGACY_STATE_FORMAT = "pyboy-format-15"
 LEGACY_PYBOY_VERSION = "2.7.0"
 
 
 @lru_cache(maxsize=1)
 def backend_formats():
-    """The state format the installed pyboy-rs writes, and every format it loads, as it names them."""
+    """(the format the installed pyboy-rs writes, every format it loads)."""
     from pyboy_rs import execution
     return execution.STATE_FORMAT, frozenset(execution.STATE_FORMATS)
 
 
 def _body(state_format):
-    """The PyBoy format of a state's body, the part before any pyboy-rs section."""
     return str(state_format or "").partition("+")[0]
 
 
@@ -46,11 +43,11 @@ def runtime_provenance():
 
 
 def validate_runtime(metadata, *, exact=False, version=False):
-    """Allow known legacy imports, require the original build for exact resume.
+    """Raise when the installed backend may not load a checkpoint with this metadata.
 
-    exact compares the full provenance, including the compiled binary hashes, which change
-    with every rebuild and platform. version requires the same backend version without the
-    hashes. The default checks only the backend and that the installed backend loads the state format.
+    exact compares the full provenance, whose binary hashes change with every rebuild and
+    platform. version requires the same backend version. The default checks only the backend
+    and that it loads the state format.
     """
     source = metadata.get("emulator")
     if source is None:
@@ -72,11 +69,9 @@ def validate_runtime(metadata, *, exact=False, version=False):
 
 
 def _legacy_fields(metadata):
-    """The PyBoy 2.7.0 version tag, only when a PyBoy 2.7.0 build could load these states.
+    """The PyBoy 2.7.0 version tag, only when PyBoy 2.7.0 could load the state.
 
-    pyboy-rs writes a PyBoy 2.7.0 format 15 body, and PyBoy 2.7.0 loads it and leaves any pyboy-rs
-    section after it unread. A clock lock is the exception: PyBoy 2.7.0 has no lock, so a checkpoint
-    saved while locked is not tagged.
+    It loads a format 15 body and leaves any pyboy-rs section after it unread, but has no clock lock.
     """
     if _body(runtime_provenance()["state_format"]) != LEGACY_STATE_FORMAT:
         return {}
@@ -86,8 +81,7 @@ def _legacy_fields(metadata):
 
 
 def checkpoint_metadata(*, rtc_clock=None):
-    """Provenance for a checkpoint about to be written, with the PyBoy 2.7.0 tag that lets an
-    older application still load it. Pass the checkpoint's rtc_clock so a locked save is not tagged."""
+    """Provenance for a checkpoint about to be written. ``rtc_clock`` is its clock lock, or None."""
     return {"emulator": dict(runtime_provenance()), **_legacy_fields({"rtc_clock": rtc_clock})}
 
 
@@ -98,14 +92,13 @@ def runtime_identity(metadata):
 
 
 def retag_checkpoint(metadata):
-    """Describe newly serialized Rust output while retaining its source lineage."""
+    """Metadata for a loaded checkpoint saved again by this build, keeping its source lineage."""
     previous = dict(runtime_identity(metadata))
     current = runtime_provenance()
     result = dict(metadata)
     result.pop("pyboy_version", None)
     result["emulator"] = current
-    # Keep the PyBoy 2.7.0 tag when the source lineage and the new output both have a format 15 body,
-    # so a downgrade to an application that still requires it can load the checkpoint.
+    # An older application requires the PyBoy 2.7.0 tag to load the checkpoint after a downgrade.
     legacy_source = (previous.get("backend") == "pyboy" and previous.get("version") == LEGACY_PYBOY_VERSION) \
         or (previous.get("backend") == "pyboy-rs" and _body(previous.get("state_format")) == LEGACY_STATE_FORMAT)
     if legacy_source:

@@ -1,9 +1,3 @@
-"""Observed controller actions with explicit frame budgets.
-
-All inputs use ControllerPort.send so consumers retain locking and recording.
-Selection confirms once, then waits for the caller's observed postcondition.
-"""
-
 from copy import deepcopy
 
 from .controls import normalize
@@ -78,7 +72,6 @@ def _wait(budget, predicate, poll_frames, allowed_kinds=None):
 
 
 def wait_until(port, predicate, *, max_frames, poll_frames=4, allowed_kinds=None):
-    """Wait without pressing buttons and succeed only on an observed predicate."""
     if not callable(predicate):
         raise TypeError('predicate must be callable')
     _integer(poll_frames, 'poll_frames', 1)
@@ -86,7 +79,6 @@ def wait_until(port, predicate, *, max_frames, poll_frames=4, allowed_kinds=None
 
 
 def open_menu(port, *, max_frames, menu_kind='menu', held_frames=8, released_frames=24, poll_frames=4):
-    """Press Start once from the overworld and verify that a menu appears."""
     _integer(held_frames, 'held_frames', 1)
     _integer(released_frames, 'released_frames')
     _integer(poll_frames, 'poll_frames', 1)
@@ -106,12 +98,10 @@ def open_menu(port, *, max_frames, menu_kind='menu', held_frames=8, released_fra
 def select_visible_option(port, label, *, verify, max_frames, held_frames=8, released_frames=24,
                           poll_frames=4, allowed_kinds=('menu', 'battle_menu', 'move_menu'),
                           result_kinds=None):
-    """Navigate observed menu coordinates, confirm once and verify the effect.
+    """Move to ``label``, confirm once and wait until ``verify`` holds.
 
-    Supply ControllerPort.menu_rows for custom layouts. Otherwise use Core's
-    observed Red/Blue menu rows. Duplicate labels and unrecognized cursors stop.
-    After a timeout with confirmed=True, use wait_until rather than selecting
-    again. verify owns the game-specific success condition.
+    Layouts other than Red and Blue menus need ControllerPort.menu_rows. After a timeout
+    with confirmed=True, use wait_until instead of selecting again.
     """
     if not isinstance(label, str) or not normalize(label):
         raise ValueError('label must name a visible option')

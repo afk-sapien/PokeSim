@@ -1,9 +1,8 @@
 """Optional owner-requested artwork downloads, separate from cartridge artwork.
 
-A pack holds one or more sets, each a folder of the pinned PokeAPI/sprites tree. The
-portrait pack holds one set per supported game so every adventure can show the artwork
-of its own version. Downloads are staged in a resumable `.install-` folder (excluded
-from backups) and the pack only becomes visible once every set is complete.
+A pack holds one or more sets, each a folder of the pinned PokeAPI/sprites tree. Downloads are staged in
+a resumable `.install-` folder (excluded from backups), and the pack becomes visible only once every set
+is complete.
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import io
@@ -37,7 +36,6 @@ PORTRAIT_SETS = {
     'silver': (VERSIONS + 'generation-ii/silver/transparent/', GEN2),
     'crystal': (VERSIONS + 'generation-ii/crystal/transparent/', GEN2),
 }
-# Adventure version -> portrait set.
 VERSION_SETS = {'red': 'red-blue', 'blue': 'red-blue', 'yellow': 'yellow',
                 'gold': 'gold', 'silver': 'silver', 'crystal': 'crystal'}
 log = logging.getLogger(__name__)
@@ -79,10 +77,8 @@ class PortraitPacks:
     def __init__(self, registry, cancelled, *, images=None, folder=FOLDER,
                  pack='portrait-packs', setting='community_portraits', sets=None, legacy=None,
                  versions=None):
-        """`sets` maps set names to (folder, images). Without it the pack is one set kept
-        at the pack root, which is also how a single-set install from an older release is
-        laid out. `legacy` names the set such an install holds. `versions` maps an
-        adventure version to its set, the portrait sets by default."""
+        """`sets` maps set names to (folder, images). Without it the pack is one set kept at the pack root,
+        the layout of an older release's install. `legacy` names the set such an install holds."""
         self.registry = registry
         self.versions = VERSION_SETS if versions is None else versions
         self.cancelled = cancelled
@@ -102,8 +98,6 @@ class PortraitPacks:
     @classmethod
     def portraits(cls, registry, cancelled):
         return cls(registry, cancelled, sets=PORTRAIT_SETS, legacy='red-blue')
-
-    # Layout ---------------------------------------------------------------------------------
 
     def _manifest(self):
         try:
@@ -140,8 +134,6 @@ class PortraitPacks:
                     'error': self.error, 'revision': REVISION, 'source': source,
                     'license': 'https://github.com/PokeAPI/sprites/blob/' + REVISION + '/LICENCE.txt'}
 
-    # Switching ------------------------------------------------------------------------------
-
     def begin(self):
         with self.lock:
             if self.busy:
@@ -162,11 +154,7 @@ class PortraitPacks:
             self.error = None
 
     def path(self, key, *, version=None, preview=False, shiny=False):
-        """The installed image for `key`, from the set matching the adventure `version`.
-
-        Without a version the pack's first set answers (the only set for item artwork,
-        Red/Blue for portraits). A version the pack has no set for gets nothing. A shiny
-        image comes from the set's `shiny` subfolder, and nothing answers when it has none."""
+        """The installed image for `key`, or None. Without a version the pack's first set answers."""
         if version is None:
             name = next(iter(self.sets))
         else:
@@ -180,8 +168,6 @@ class PortraitPacks:
             return None
         path = (folder / 'shiny' if shiny else folder) / f'{key}.png'
         return path if path.is_file() else None
-
-    # Download -------------------------------------------------------------------------------
 
     def _seed(self):
         """Carry images from an existing install into staging so they are not fetched again."""

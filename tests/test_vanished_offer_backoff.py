@@ -30,12 +30,10 @@ def test_a_vanished_offer_is_skipped_quietly_and_then_left_out(setup, monkeypatc
     assert setup.registry.transactions() == []
     assert (left, peer.key) in c.ineligible
     assert left in caplog.text and peer.key in caplog.text
-    # The next pass no longer picks it, so nothing else is proposed and nothing fails.
     def propose(data, **chosen):
         raise Picked(data)
     monkeypatch.setattr(c, 'propose', propose)
     assert c.schedule_once() is None
-    # Once the wait is over the Pokémon can be picked again.
     c.ineligible = {side: 0 for side in c.ineligible}
     with pytest.raises(Picked) as picked:
         c.schedule_once()

@@ -1,4 +1,3 @@
-"""Gen II decoding on synthetic banked memory. No cartridge data is used."""
 import copy
 import random
 from collections import defaultdict
@@ -10,7 +9,7 @@ from pokecore import gen2
 from pokecore.gen2 import charmap, memory_map, ram
 from pokecore.gen2.ram import read_snapshot
 
-# A synthetic Gen II layout: every symbol read_snapshot reads, placed in fake banked memory.
+# Every symbol read_snapshot reads, with its size, for fake banked memory.
 SYMBOLS = {'wPartyCount': 1, 'wPartySpecies': 7, 'wPartyMons': 288, 'wPartyMonNicknames': 66, 'wCurBox': 1,
            'wNumItems': 41, 'wNumBalls': 25, 'wNumKeyItems': 27, 'wTMsHMs': 57, 'wObjectStructs': 520,
            'wMapGroup': 1, 'wMapNumber': 1, 'wEventFlags': 256, 'wMapObjects': 256, 'wPokedexSeen': 32,
@@ -183,7 +182,7 @@ def test_a_boulder_off_screen_is_listed_until_its_flag_is_set():
 
 
 def boulder_data():
-    """The synthetic tables with maps that hold boulders, some of them behind an event flag."""
+    """Maps that hold boulders, some of them behind an event flag."""
     data = synthetic_data()
     maps = {mid: {'objects': [{'sprite': 'SPRITE_BOULDER' if (mid + i) % 3 else 'OTHER', 'event': f'E{(mid * 7 + i) % 40}'}
                               for i in range(15)]} for mid in range(0, 1024, 3)}
@@ -223,7 +222,6 @@ def test_a_part_is_built_again_when_only_one_of_its_inputs_changes(name, offset,
 
 
 def test_a_long_random_run_reads_the_same_as_a_fresh_decode():
-    """Bytes that change, change back and stay, on maps with boulders."""
     data, rng, memory = boulder_data(), random.Random(77), BankedMemory()
     fill(memory, data, rng)
     ram.clear_region_cache()
@@ -290,7 +288,7 @@ def test_one_decode_asks_for_each_memory_block_once():
 
 
 class AskedSymbols(dict):
-    """A symbol table that counts how often a place in it is looked up."""
+    """Counts how often a symbol is looked up."""
     asked = 0
 
     def __getitem__(self, name):
@@ -472,8 +470,6 @@ def test_version_of_rejects_unknown_roms():
         raise AssertionError('unknown ROMs are rejected')
 
 
-# Ported from PokeSim's PC detail, shiny and Day Care tests.
-
 ROUTE_30_MAPS = {1: {'landmark': 4, 'environment': 'INDOOR', 'name': 'Route 30 Berry House'},
                  2: {'landmark': 4, 'environment': 'ROUTE', 'name': 'Route 30'},
                  3: {'landmark': 10, 'environment': 'CAVE', 'name': 'Union Cave B1F'}}
@@ -524,7 +520,7 @@ def test_decoded_mons_carry_pokerus_caught_data_move_power_and_egg_cycles():
     cured = gen2.decode_mon(raw_mon(121, 30, pokerus=0x20), name, crystal).to_dict()
     assert cured['pokerus'] == 'cured' and 'caught' not in cured
     assert gen2.decode_mon(raw_mon(121, 30), name, crystal).to_dict()['pokerus'] is None
-    # Gold and Silver have no caught data, so the bytes are never read as such.
+    # Gold and Silver have no caught data.
     gold = gen2.decode_mon(raw_mon(121, 30, caught=(2 << 14) | (12 << 8) | 4), name, tables('gold')).to_dict()
     assert 'caught' not in gold
     egg = gen2.decode_mon(raw_mon(215, 5, friendship=20), name, crystal, egg=True, box=0, position=1).to_dict()
@@ -542,7 +538,7 @@ def test_each_pp_up_adds_a_fifth_of_the_base_at_most_seven():
 def test_the_egg_view_is_opt_in():
     crystal, name = tables('crystal'), bytes([0x50] * 11)
     egg = gen2.decode_mon(raw_mon(215, 5, friendship=20), name, crystal, egg=True)
-    # The default keeps Core 0.6.0 values: an egg reports the species inside it.
+    # By default an egg reports the species inside it.
     plain = egg.to_dict()
     assert (plain['dex'], plain['name'], plain['types'], plain['type_names']) == (215, 'Species 215', [215 % 17], ['Normal'])
     masked = egg.to_dict(egg_view=True)
@@ -625,7 +621,6 @@ def test_the_snapshot_carries_world_facts_outside_its_equality():
     second = read_snapshot(memory, data, cache=False)
     assert (second.bug_contest, second.script_running, second.wild_pending, second.map_music) == (True, True, 201, 64)
     assert (second.strength, second.flash, second.map_width) == (True, True, 20)
-    # Snapshots of the same game state stay equal while these change.
     assert first == second
     crystal = copy.copy(data)
     crystal.symbols = dict(data.symbols, wFarfetchdPosition=(5, 0xD000))
@@ -660,6 +655,5 @@ def test_enemy_shiny_is_unknown_without_any_enemy_dvs():
     partial.symbols = symbols
     snapshot = read_snapshot(memory, partial, cache=False)
     assert snapshot.enemy_shiny is None and snapshot.to_dict()['enemy_shiny'] is None
-    # Outside a wild battle there is nothing to judge, so the answer stays False.
     put(memory, data, 'wBattleMode', 2)
     assert read_snapshot(memory, partial, cache=False).enemy_shiny is False

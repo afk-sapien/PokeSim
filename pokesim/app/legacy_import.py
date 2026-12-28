@@ -157,11 +157,7 @@ def _copy(source, destination):
 
 
 def import_pair(manager, *, sources, roms, coordinator_root, stopped=False, names=None, request_id=None):
-    """Register both stopped copies together after validating the resolved old coordinator.
-
-    Existing histories, rewind barriers, campaign rewards, and checkpoint bytes are
-    preserved. Missing peer evidence never clears the single-import trading block.
-    """
+    """Missing peer evidence never clears the single-import trading block."""
     if not stopped:
         raise Conflict('Confirm both legacy services and their coordinator are stopped before import')
     if set(sources) != set(PEERS) or set(roms) != set(PEERS):
@@ -222,8 +218,7 @@ def import_pair(manager, *, sources, roms, coordinator_root, stopped=False, name
                 copied_evidence = validate_pair({name: stage / name for name in PEERS}, roms, coordinator)
                 if copied_evidence != evidence:
                     raise Conflict('Legacy source evidence changed while copying')
-                # Source game state remains unchanged. Registry visibility is a
-                # single database commit after both complete directories are ready.
+                # Both show up in the registry in one commit, after both directories are complete.
                 published = []
                 try:
                     for name in PEERS:

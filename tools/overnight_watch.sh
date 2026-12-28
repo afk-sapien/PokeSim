@@ -3,12 +3,8 @@
 # private saves CI lacks at the commit the local dev instance runs, checks that the hosted
 # app is up, and checks that the dev instance's Gen 2 adventures go back to quality hunts
 # once training runs out. The hosted app gets the health check alone.
-# Each test that fails tonight and did not fail the night before goes to POKESIM_WATCH_ALERT_COMMAND
-# once, so a new failure is not left to the log.
-# Writes one log per night and keeps the newest 14. A test step that could not reach the network
-# ran no tests, and the log ends with "== no network, tests not run: <steps>" and a failed unit.
-# PokeSim's suite needs memory for two workers (tools/test_workers.sh). Without it the log ends with
-# "== too little memory, tests not run: pokesim" and a failed unit.
+# Each test that fails tonight and did not fail the night before goes to POKESIM_WATCH_ALERT_COMMAND once.
+# Writes one log per night and keeps the newest 14.
 # Settings come from POKESIM_WATCH_* environment variables. HOST has no default.
 # The systemd units in deploy/systemd run it from the watch's own PokeSim clone, which it
 # moves to origin/main first. The whole script is one function, so bash has read all of it
@@ -34,11 +30,9 @@ CONTAINER=${POKESIM_WATCH_CONTAINER:-pokesim-app-pokesim-1}
 # the Python and the data folder, so the tests and the quality hunts follow it after each rebuild.
 DEV_UNIT=${POKESIM_WATCH_DEV_UNIT:-pokesim-local-sims}
 LOGS=${POKESIM_WATCH_LOGS:-$HOME/.local/state/pokesim-overnight}
-# The command the main-page alerts go to, which reads one alert on stdin. Without it a failing test
-# reaches no one, so each one fails the night as a hand-off that did not happen.
+# Reads one alert on stdin. Without it a new failing test fails the night as a missed hand-off.
 COMMAND=${POKESIM_WATCH_ALERT_COMMAND:-}
 KEEP=${POKESIM_WATCH_KEEP:-14}
-# The tests wait for the heavy lock of tools/load_gate.sh, so they never overlap a replay batch.
 GATE=${POKESIM_LOAD_GATE:-$HOME/.local/state/pokesim-load}
 # One wait covers both test steps. 20 minutes leaves 40 for the memory wait and the tests inside
 # the unit's 1 hour start timeout.
@@ -49,10 +43,9 @@ log=$LOGS/$(date +%F).log
 exec >>"$log" 2>&1
 echo "== $(date -Is) overnight watch"
 failed=()
-# A git fetch or uv sync that fails for lack of network fails nothing: the night names the step under
-# "no network, tests not run". Each test step syncs its clone once on the network and runs offline after,
-# because uv run --locked asks GitHub again for every platform's pyboy-rs wheel once its cached copy
-# goes stale.
+# The steps that ran no tests for lack of network. Each test step syncs its clone once on the network and runs
+# offline after, because uv run --locked asks GitHub again for every platform's pyboy-rs wheel once its
+# cached copy goes stale.
 offline=()
 no_memory=''
 no_network=''
@@ -72,10 +65,8 @@ missed() {
   no_network=''
 }
 
-# The watch's clone moves to origin/main, and the tests run at the commit the dev instance runs.
 [ -d "$POKESIM/.git" ] || git clone -q "$POKESIM_REPO" "$POKESIM"
-# Without the network the clone stays where it was: the tests still run at the dev instance's commit
-# when the clone has it, and the step's sync below says whether they could.
+# Without the network the tests still run at the dev instance's commit when the clone has it.
 if ! { online git -C "$POKESIM" fetch -q origin && git -C "$POKESIM" reset -q --hard origin/main \
     && git -C "$POKESIM" clean -qfdx -e .venv; }; then
   if [ -n "$no_network" ]; then
@@ -90,7 +81,7 @@ fi
 # with POKESIM_REVISION and GEN2_DATA_DIR in its environment.
 dev_python='' dev_data='' dev_code='' dev_revision='' dev_gen2=''
 dev_pid=$(systemctl --user show -p MainPID --value "$DEV_UNIT" 2>/dev/null)
-# A transient unit is gone from systemd once it stops, so a machine without a dev instance has no such unit.
+# A transient unit is gone from systemd once it stops.
 dev_loaded=$(systemctl --user show -p LoadState --value "$DEV_UNIT" 2>/dev/null)
 if [ "$dev_loaded" != loaded ]; then
   echo "-- there is no dev instance: $DEV_UNIT is not a unit on this machine"
@@ -131,7 +122,6 @@ else
     slots+=("$fd")
   done
 
-  # The watch keeps its own Core clone at origin/main, apart from any working checkout.
   [ -d "$CORE/.git" ] || git clone -q "$CORE_REPO" "$CORE"
   if ! { online git -C "$CORE" fetch -q origin && git -C "$CORE" reset -q --hard origin/main \
       && git -C "$CORE" clean -qfdx -e .venv; }; then
@@ -158,10 +148,6 @@ else
     fi
   fi
 
-  # PokeSim's whole suite with every private input, so a test CI skips for lack
-  # of private saves cannot hide a regression for more than a night. The worktree
-  # keeps its generated Gen II data between nights, and the helper checks it and
-  # prepares it again when it is stale or broken.
   [ -d "$DEPLOYED/.git" ] || [ -f "$DEPLOYED/.git" ] || git -C "$POKESIM" worktree add -q --detach "$DEPLOYED" "$revision"
   if git -C "$DEPLOYED" checkout -q --detach "$revision" && git -C "$DEPLOYED" reset -q --hard \
       && git -C "$DEPLOYED" clean -qfdx -e .venv -e .release-local; then
@@ -184,7 +170,7 @@ else
         uv run -q --locked --extra dev pytest -q -rfE --tb=short -p no:cacheprovider --ignore=tests/browser 2>&1)
       rc=$?
       rm -rf "$DEPLOYED-tmp"
-      # Everything but the progress dots: each failure with its short traceback, the summary and the counts.
+      # Everything but the progress dots.
       grep -v -E '^[.sSxXFE]+ *(\[ *[0-9]+%\])?$' <<<"$out"
       case $rc in
         0) ;;
@@ -212,11 +198,10 @@ else
     exec {fd}>&-
   done
 fi
-# Free the gate before the app check, which needs no machine time.
+# The checks below need no machine time, so the gate is free from here.
 exec 9>&-
 
 echo "-- app on $HOST"
-# The container must report healthy and pass the smoke check inside it, which needs no login.
 if ! ssh -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "
   set -e
   docker inspect -f '{{.State.Health.Status}} {{.Config.Image}}' $CONTAINER | tee /dev/stderr | grep -q '^healthy '
@@ -226,10 +211,8 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "
 fi
 
 echo "-- Gen 2 quality hunts on the dev instance"
-# A Gold, Silver or Crystal adventure with no trainee left must start a better-DV hunt within 6 game
-# hours. The state file keeps the game hour at which each one was first seen without a trainee.
-# It reads the adventures' files in the dev instance's data folder with the dev instance's own Python,
-# never the site. The hosted app's main-page alerts stay with the pokesim-alerts timer.
+# tools/quality_hunt_watch.py says what it checks. It runs with the dev instance's own Python and never reads
+# the site.
 if [ "$dev_loaded" != loaded ]; then
   echo "-- no dev instance, so no quality hunt was read"
 elif [ -z "$dev_data" ] || [ -z "$dev_code" ]; then

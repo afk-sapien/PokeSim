@@ -1,7 +1,6 @@
 """A state written by the Rust backend loads into PyBoy 2.7.0, which is what a 0.4.x rollback runs.
 
-Skipped when PyBoy is absent, because 0.5.0 does not depend on it. The CI tests job runs it once on
-Python 3.12 with `uv run --with pyboy==2.7.0`. Locally, install pyboy==2.7.0 in a scratch environment.
+PyBoy is not a dependency, so run this with `uv run --with pyboy==2.7.0`, as one CI job does.
 """
 import io
 from importlib.metadata import version

@@ -1,4 +1,3 @@
-"""An adventure's state changes only through the lifecycle, which logs each move with its reason."""
 import logging
 
 import pytest
@@ -27,7 +26,6 @@ def test_each_state_change_logs_one_line_with_its_reason(supervisor, caplog):  #
         registry.transition(aid, 'starting', 'test start again')
         row = registry.transition(aid, 'running', 'test worker up')
     assert row['state'] == 'running'
-    # Staying in the same state is not a change, so it logs nothing.
     assert registry_lines(caplog) == [('INFO', f'Adventure {aid} went from stopped to starting: test start'),
                                       ('INFO', f'Adventure {aid} went from starting to running: test worker up')]
 

@@ -1,8 +1,6 @@
 """No errand and no recovery press goes to a ball that holds no supply. Each such ball is a starter or gift pick,
-a wild Pokémon in a ball's disguise or a pen's display: an A at one makes a pick, starts a battle or opens a page,
-which only that ball's own goal decides. In a Red opening the walk stood one step below a starter ball that was not
-the adventure's, the chat rolled its talk, faced that ball and pressed A, and the yes or no question that followed
-took that starter."""
+a wild Pokémon in a ball's disguise or a pen's display, so an A at one makes a pick, starts a battle or opens a
+page."""
 import random
 
 import pytest

@@ -1,8 +1,5 @@
-"""The roaming search's clock (roam_started) runs only while a beast it wants roams.
-
-Rungs.offer lands a rung's writes even when it offers nothing, so a clock that ran while no beast was
-wanted stood a beast that came back down for up to 18,000 decisions (roam_after).
-"""
+"""Rungs.offer lands a rung's writes even when it offers nothing. A search clock (roam_started) that ran while
+no beast was wanted would stand down a beast that came back for up to 18,000 decisions (roam_after)."""
 from types import SimpleNamespace
 
 import pytest
@@ -37,7 +34,6 @@ def plan(data, owned, roaming=False):
 
 @pytest.fixture(autouse=True)
 def search(monkeypatch):
-    """The search past roamers()'s clock: no lead to prepare, and a shift goal for whatever is wanted."""
     from pokesim.gen2 import quests
     from pokesim.gen2.policy import Goal
     monkeypatch.setattr(quests, 'prepare_lead', lambda *args, **kwargs: None)
@@ -46,7 +42,7 @@ def search(monkeypatch):
 
 
 def ask(policy, snapshot, returned=frozenset()):
-    """One decision's ask of the legends rung, as collection.journey asks it: the goal it offered, or None."""
+    """One decision's ask of the legends rung, as collection.journey asks it."""
     from pokesim.gen2.collection import Rungs
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import legends
@@ -88,9 +84,8 @@ def test_a_roamer_back_after_11000_idle_decisions_keeps_its_whole_window(data):
 
 
 def test_a_return_after_every_legend_is_caught_starts_a_new_window(data):
-    # Raikou's search ran from decision 0 (a picked search lands its clock), then Raikou was caught with
-    # every other legend, so the legends rung stops before roamers(). A walking return 13,000 decisions on
-    # gets its own window.
+    # Raikou's search ran from decision 0, then every legend was caught, so the legends rung stops before
+    # roamers(). A walking return 13,000 decisions on gets its own window.
     policy = planner(data)
     policy.collection['roam_started'] = 0
     everything = {RAIKOU, 244, 245, 249, 250, 251}

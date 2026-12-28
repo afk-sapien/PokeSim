@@ -24,7 +24,7 @@ ENCOUNTERS = tuple(encounters())
 
 class LegendaryRecovery(LegendaryRetries):
     def observe(self, snapshot, memory, now, *, repeat=(), blocked=()):
-        """Only change flags for an unloaded room, once the retry wait has passed at PlayClock frame ``now``."""
+        """``now`` is a PlayClock frame. Flags change only while their room is unloaded."""
         s = snapshot
         self.count_from(now)
         if not s.valid or not s.started:
@@ -33,7 +33,7 @@ class LegendaryRecovery(LegendaryRetries):
         changed = False
         for dex, room, obj, flag in ENCOUNTERS:
             key = str(dex)
-            # The owned bit stays set after a trade or release. This is not a source of duplicates.
+            # The owned bit stays set after a trade or release.
             if dex in blocked or dex in s.owned and dex not in repeat:
                 self.pending.pop(key, None)
                 continue
@@ -49,8 +49,7 @@ class LegendaryRecovery(LegendaryRetries):
                 continue
             if now < self.pending[key] or s.map == room or s.textbox or s.start_menu:
                 continue
-            # EndTrainerBattle sets the event and hides the sprite. Clear both, leaving the
-            # current map script alone. The cartridge reloads the sprite on the next visit.
+            # EndTrainerBattle sets the event and hides the sprite. The sprite reloads on the next visit.
             update_flags(memory, (
                 (Flag(W_EVENT_FLAGS, EVENTS[flag]), False),
                 (Flag(W_TOGGLE_OBJECT_FLAGS, DATA['toggle_objects'].index([room, obj])), False),

@@ -31,7 +31,6 @@ def sha(data):
 
 
 def kept(store):
-    """The one bundle the store holds, and its report."""
     folder, = store.stalls.iterdir()
     return folder, json.loads((folder / 'report.json').read_text(encoding='utf-8'))
 
@@ -61,7 +60,6 @@ def test_each_new_loop_is_taken_once(tmp_path):
             add(store, 'release', 'Said goodbye to a spare Totodile')
         reason = guard.looping(store)
         assert reason and guard.take_trip() == reason and guard.take_trip() is None
-        # The same loop seen again is not a new one.
         guard.looping(store)
         assert guard.take_trip() is None
     finally:
@@ -111,7 +109,6 @@ def test_pruning_holds_the_segments_from_the_save_before_a_stall(segments, monke
     autosaves = [held.with_name('auto-v1-4.state'), held.with_name('auto-v1-5.state')]
     tracer.prune(autosaves, hold=held)
     assert names(trace.segments(tracer.folder)) == ['auto-v1-2', 'auto-v1-3', 'auto-v1-4', 'auto-v1-5']
-    # The hold keeps at most the newest HELD_SEGMENTS.
     monkeypatch.setattr(trace, 'HELD_SEGMENTS', 1)
     tracer.prune(autosaves, hold=held)
     assert names(trace.segments(tracer.folder)) == ['auto-v1-4', 'auto-v1-5']
@@ -186,9 +183,7 @@ def test_a_gen2_quiet_stretch_keeps_a_bundle_from_the_first_autosave_after_progr
     # The minutes are on the PlayClock. The emulator frame, still 0 here, goes back with every reload.
     assert report['quiet_game_minutes'] == 130
     assert report['has_before'] and report['party'] == [['Lapras', 40, 0, 0]] and len(seen) == 1
-    # Then the game is saved and loaded back, once.
     assert playing.loads == [playing.store.latest_state()]
-    # The same stretch keeps no second bundle and loads nothing again.
     playing.play_clock.frames += MINUTE
     Gen2Emulator._check_stall(playing)
     assert len(list(playing.store.stalls.iterdir())) == 1 and len(playing.loads) == 1
@@ -198,7 +193,7 @@ def test_a_gen2_give_up_keeps_a_bundle_before_the_rung_stands_down(tmp_path, mon
     stood = []
     monkeypatch.setattr(standdown, 'rung_key', lambda rung: rung)
     monkeypatch.setattr(standdown, 'stalled_objectives', lambda policy, snapshot=None: {'keys': []})
-    # A stand-down returns the PlayClock frame it ends, which the give-up passes on.
+    # A stand-down returns the PlayClock frame it ends.
     monkeypatch.setattr(standdown, 'stand_down', lambda policy, key: stood.append(key) or 500)
     playing = gen2(tmp_path, [], supervisor=ladder(5), _reset_watch=lambda: None)
     playing.policy.ladder_rung, playing.policy.goal, playing.policy.menu = 'dex_10', None, None
@@ -222,7 +217,6 @@ def test_a_headless_run_keeps_the_same_bundle(tmp_path):
 
 
 def bundle(tmp_path, compress=False):
-    """A quiet stall bundle whose save from before it is at frame 100, noticed at frame 900."""
     before = CheckpointStore(tmp_path / 'states').write_checkpoint(
         b'before', dict(MANIFEST, frame=100, rom_sha1='f' * 40), compress=compress)
     return write_bundle(tmp_path / 'stall', b'noticed', dict(MANIFEST, frame=900), {'kind': 'quiet', 'frame': 900},

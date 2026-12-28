@@ -1,4 +1,3 @@
-"""The PC and Pokédex load fast: reference data revalidates by ETag, and nothing unused is built."""
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -41,7 +40,6 @@ def test_pokedex_reference_answers_a_matching_etag_with_304(client):
     assert again.status_code == 304 and again.content == b'' and again.headers['etag'] == etag
     assert client.get('/api/pokedex', headers={'If-None-Match': f'"stale", W/{etag}'}).status_code == 304
     assert client.get('/api/pokedex', headers={'If-None-Match': '"stale"'}).status_code == 200
-    # Each version has its own data and its own validator.
     assert client.get('/api/pokedex?version=red').headers['etag'] != client.get('/api/pokedex?version=blue').headers['etag']
 
 

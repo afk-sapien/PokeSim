@@ -1,7 +1,4 @@
-"""Bounded serial transport for two isolated Generation II cartridges.
-
-The transport is Core's. PokeSim's side still builds and checks its own emulator from a session spec.
-"""
+"""One side of a Gen II link: Core's serial transport on an emulator built from a session spec."""
 from pokecore.gen2.cable import CableSide as CoreSide
 from pokecore.gen2.ram import Memory
 

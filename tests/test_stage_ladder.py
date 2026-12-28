@@ -23,7 +23,6 @@ GEN2_DATA = os.environ.get('GEN2_DATA_DIR')
 
 @pytest.fixture(autouse=True)
 def no_work_limits(tmp_path_factory, monkeypatch):
-    """The gate's work counts have their own test."""
     path = tmp_path_factory.mktemp('limits') / 'work-limits.json'
     path.write_text(json.dumps({'frames': 216000, 'games': {}}), encoding='utf-8')
     monkeypatch.setattr(stage_ladder, 'WORK_LIMITS', path)
@@ -123,7 +122,6 @@ def test_a_stall_keeps_a_bundle_and_goes_back_to_the_save_before_it(tmp_path, mo
     assert [kept['rung'] for kept in report['kept']] == ['new_game']
     assert [stall['reason'] for stall in report['stalls']] == ['nothing achieved for 30 game minutes'] * 2
     assert report['gave_up'] == 'too many stalls' and report['missing'][0] == 'badges_2'
-    # The first stall went back to the save taken at the start, the last progress there was.
     assert run.reloads == [0]
     bundle = ladder / report['stalls'][0]['bundle']
     assert {path.name for path in bundle.iterdir()} >= {'before.state', 'before.json', 'noticed.state', 'report.json'}
@@ -157,7 +155,7 @@ def test_a_snapshot_says_where_the_game_is_each_hour_and_where_it_ended(tmp_path
     hour = 60 * 3600
 
     def read():
-        # The first badge comes after half an hour. A read during a map change is not valid and says nothing.
+        # A read during a map change is not valid.
         badges, valid = 1 if run.frame >= hour // 2 else 0, run.frame != hour
         return SimpleNamespace(valid=valid, in_battle=0, textbox=False, start_menu=False, map=0x26,
                                badges=badges if valid else 0xFF, hall_of_fame_count=0, map_name='Viridian City',
@@ -337,8 +335,7 @@ GOLD_BASE = {'gold/badges_6': {'stall': None, 'errors': 0, 'waste': 10.0, 'story
 
 
 def test_a_rung_past_its_baseline_goal_passes_with_a_flag_up_to_ten_points_more_waste():
-    # Further along the story is better play, so up to ten more points of waste pass and the flag asks
-    # for a reviewed rewrite of the baseline.
+    # Further along the story is better play, so up to ten more points of waste pass.
     further = _result('badges_6', waste=17.0, story=['fog', 'storm', 'mineral'])
     assert stage_ladder.compare([further], GOLD_BASE) == []
     assert stage_ladder.past_baseline([further], GOLD_BASE) == [
@@ -360,7 +357,7 @@ def test_a_rung_level_with_its_baseline_keeps_the_two_point_rule_and_a_stall_fai
     stalled = _result('badges_6', waste=11.0, stall='quiet', story=['fog', 'storm', 'mineral'])
     assert stage_ladder.compare([stalled], GOLD_BASE) == ['gold/badges_6: a new stall, quiet']
     assert stage_ladder.past_baseline([stalled], GOLD_BASE) == []
-    # A baseline taken before the gate counted milestones ranks every run level with it.
+    # A baseline with no milestones ranks every run level with it.
     old = {'gold/badges_6': {'stall': None, 'errors': 0, 'waste': 10.0}}
     assert stage_ladder.compare([_result('badges_6', waste=17.0, story=['fog', 'storm', 'mineral'])], old) == [
         'gold/badges_6: 17.0% wasted, 10.0% before']
@@ -403,7 +400,7 @@ def test_the_gate_takes_the_heavy_lock_and_plays_every_rung_niced_in_its_own_pro
 
     monkeypatch.setattr(stage_ladder.subprocess, 'run', fake)
     monkeypatch.setattr(stage_ladder, 'GATE_BASELINE', root / 'gate-baseline.json')
-    # The paired stage has its own test. With no room for it, a rung up on waste alone fails on the screen.
+    # With no room for the paired stage, a rung up on waste alone fails on the screen.
     monkeypatch.setattr(stage_ladder, 'GATE_PAIRED_RUNGS', 0)
     monkeypatch.delenv(stage_ladder.GATE_HELD, raising=False)
     monkeypatch.setenv('POKESIM_GEN1_VARIANT', 'yellow')
@@ -433,7 +430,7 @@ def test_the_gate_takes_the_heavy_lock_and_plays_every_rung_niced_in_its_own_pro
         main(args + ['--frames', '36000'])
     with pytest.raises(SystemExit, match='taken on seeds 7, 8, 9, not 7'):
         main(args + ['--seeds', '7'])
-    # A baseline from before the gate played several seeds stands for seed 7 alone.
+    # A baseline with no seeds stands for seed 7 alone.
     del stored['seeds']
     (root / 'gate-baseline.json').write_text(json.dumps(stored), encoding='utf-8')
     with pytest.raises(SystemExit, match='taken on seeds 7, not 7, 8, 9'):
@@ -441,8 +438,7 @@ def test_the_gate_takes_the_heavy_lock_and_plays_every_rung_niced_in_its_own_pro
 
 
 def test_the_early_postgame_red_rung_plays_its_own_frames_and_every_other_rung_the_gate_frames(tmp_path, monkeypatch):
-    # Its coin visits need longer than 30 game minutes to reach the rematch floor and stop, so a visit that
-    # stands down on every stop shows there as a retry loop.
+    # Its coin visits need longer than 30 game minutes to reach the rematch floor and stop.
     root = tmp_path / 'ladders'
     _ladder(root, 'red', 1, '', ['badges_2', 'post_game'])
     _ladder(root, 'blue', 1, '', ['post_game'])
@@ -462,14 +458,12 @@ def test_the_early_postgame_red_rung_plays_its_own_frames_and_every_other_rung_t
     assert main(['gate', str(tmp_path / 'roms'), str(root), '--out', str(tmp_path / 'out'), '--write-baseline']) == 0
     assert frames == {'red/post_game': 895680, 'red/badges_2': stage_ladder.GATE_FRAMES,
                       'blue/post_game': stage_ladder.GATE_FRAMES}
-    # A shorter run plays its own count on every rung.
     assert main(['gate', str(tmp_path / 'roms'), str(root), '--out', str(tmp_path / 'short'), '--frames', '5000',
                  '--write-baseline', '--baseline', str(tmp_path / 'short.json')]) == 0
     assert set(frames.values()) == {5000}
 
 
 def test_the_gate_fails_and_names_a_baseline_rung_whose_save_is_missing(tmp_path, monkeypatch, capsys):
-    # A lost save must not pass the gate by playing fewer rungs, and a whole lost ladder counts too.
     root = tmp_path / 'ladders'
     _ladder(root, 'red', 1, '', ['badges_2'])
     rung = {'stall': None, 'stalls': 0, 'errors': 0, 'waste': 10.0, 'restock': 5.0, 'milestones': 0, 'story': []}
@@ -491,7 +485,6 @@ def test_the_gate_fails_and_names_a_baseline_rung_whose_save_is_missing(tmp_path
     out = capsys.readouterr().out
     assert f'red/badges_4: in the baseline, but {root / "red" / "badges_4" / "start.state"} is missing' in out
     assert f'blue/badges_2: in the baseline, but {root / "blue" / "badges_2" / "start.state"} is missing' in out
-    # A ladder left out with --ladder is not missing.
     (root / 'red' / 'badges_4').mkdir()
     (root / 'red' / 'badges_4' / 'start.state').write_bytes(b'state')
     assert main(args + ['--ladder', 'red']) == 0
@@ -543,7 +536,6 @@ def test_the_gate_fails_when_a_deep_save_does_or_repeats_more_work_than_its_limi
     counts['goal_drafts'] = {'count': 1, 'same': 0}
     code, out = gate('unknown')
     assert code == 1 and 'red work: goal_drafts has no limit' in out
-    # A run that fails, for a lost fixture or an error, never passes for want of counts.
     counts.clear()
     code, out = gate('failed')
     assert code == 1 and 'red work: no counts' in out
@@ -688,10 +680,8 @@ def test_the_baseline_age_counts_play_code_commits_on_main_since_the_baseline_wa
     _git(root, 'checkout', '-q', '-b', 'bundle')
     _commit_file(root, 'pokesim/e.py')
     assert stage_ladder.baseline_age(baseline, root) == 2
-    # The bundle's last commit rewrites the baseline.
     _commit_file(root, 'tools/ladder/gate-baseline.json', '{"rungs": {}}')
     assert stage_ladder.baseline_age(baseline, root) == 0
-    # A baseline outside the checkout or never committed has no age.
     assert stage_ladder.baseline_age(tmp_path / 'gate-baseline.json', root) is None
     (root / 'tools' / 'ladder' / 'other.json').write_text('{}', encoding='utf-8')
     assert stage_ladder.baseline_age(root / 'tools' / 'ladder' / 'other.json', root) is None
@@ -724,8 +714,6 @@ def test_the_gate_stops_on_a_baseline_more_than_ten_play_code_commits_behind_mai
 
 
 def test_the_paired_judgment_passes_a_mean_rise_of_at_most_one_point():
-    # The battle goal fix on blue/badges_4 moved the mean by +0.56 on 23 pairs, the first Mt. Moon
-    # version red/badges_6 by +1.65. These pairs give the same means.
     harmless = [(seed, 20.0, 20.56) for seed in range(7, 30)]
     verdict = stage_ladder.paired(harmless)
     assert verdict['passed'] and verdict['mean'] == 0.56 and verdict['error'] == 0.0 and len(verdict['pairs']) == 23
@@ -733,18 +721,17 @@ def test_the_paired_judgment_passes_a_mean_rise_of_at_most_one_point():
     verdict = stage_ladder.paired(costly)
     assert not verdict['passed'] and verdict['mean'] == 1.65 and verdict['median'] == 0.0
     assert verdict['error'] == 0.37
-    # A mean of exactly a point passes, as it prints.
+    # A mean of exactly a point passes.
     assert stage_ladder.paired([(7, 10.0, 10.3), (8, 10.0, 11.7)])['passed']
     assert not stage_ladder.paired([(7, 10.0, 10.3), (8, 10.0, 11.72)])['passed']
 
 
 def _milestones(lost, gained=()):
-    """23 paired milestone counts, one on both trees, with the head one short on ``lost`` and one up on ``gained``."""
+    """23 (seed, base count, head count) pairs."""
     return [(seed, 1, 1 - (seed in lost) + (seed in gained)) for seed in range(7, 30)]
 
 
 def test_the_paired_milestones_fail_only_below_zero_by_more_than_their_error():
-    # Two seeds gained and two lost, as crystal/badges_2 on seeds 10 to 29 under the Gen II loss note.
     neutral = stage_ladder.paired_milestones(_milestones(lost={9, 15}, gained={10, 11}))
     assert neutral['passed'] and (neutral['mean'], neutral['error'], neutral['gained'], neutral['lost']) == (0, 0.09, 2, 2)
     # One seed down on the net stays inside the error.
@@ -763,8 +750,7 @@ def test_only_a_rung_up_on_waste_or_short_of_milestones_alone_goes_to_the_paired
                _result('badges_6', waste=11.0, story=['fog']), _result('badges_8', waste=25.0, story=['fog', 'storm']),
                _result('league_first', story=[]), _result('post_game', waste=30.0, story=[]),
                _result('red', stall='quiet', story=[]), _result('new_game', errors=1, story=[])]
-    # Fewer milestones go to the pairs with or without more waste. A stall or more errors fail as before, with
-    # or without the milestones, and a rung past its baseline keeps its own ten point limit.
+    # Fewer milestones go to the pairs with or without more waste. A stall or more errors never do.
     assert [result['rung'] for result in stage_ladder.pairable(results, baseline)] == [
         'badges_2', 'league_first', 'post_game']
 
@@ -776,7 +762,7 @@ def test_a_restock_rise_shows_on_the_gate_line_and_fails_nothing():
     assert stage_ladder.compare([risen], base) == [] and stage_ladder.pairable([risen], base) == []
     assert stage_ladder._gate_line(risen, base['gold/badges_6']).startswith(
         'gold/badges_6                   10.0% wasted ( +0.0), 45.0% restock (+40.0), 0 errors')
-    # A baseline from before the restock share shows the share alone.
+    # An older baseline has no restock share.
     older = {'stall': None, 'errors': 0, 'waste': 10.0, 'story': ['fog']}
     assert ', 45.0% restock, 0 errors' in stage_ladder._gate_line(risen, older)
 
@@ -792,8 +778,7 @@ def test_the_shares_of_a_run_count_restock_heal_and_pc_goals_by_their_key():
 
 
 def test_the_bounded_and_unresolved_shares_are_reported_per_run_and_judge_nothing():
-    # The design note's bounded join and the frames in the open and paused spans go on the gate line, seed by
-    # seed, so the lead can rule on them. A run file from before has neither.
+    # The bounded join and the unresolved frames go on the gate line, seed by seed. An older run file has neither.
     result = {'frames': 1000, 'wasted': {'elevator': 125}, 'frames_by_goal': {'elevator': 1000},
               'bounded': {'wasted': 50, 'credited': [0], 'shown': 0}, 'unresolved': 200}
     assert shares(result) == {'waste': 12.5, 'restock': 0.0, 'heal': 0.0, 'pc': 0.0, 'bounded': 5.0,
@@ -809,12 +794,10 @@ def test_the_bounded_and_unresolved_shares_are_reported_per_run_and_judge_nothin
 
 def _paired_gate(tmp_path, monkeypatch, base_waste, base='b' * 40, head_only=None, head_waste=13.0, short=None,
                  worse_seed=12):
-    """A gate over red/badges_2 and red/badges_4 that plays no game. The head wastes 10% on badges_2 and
-    ``head_waste`` on badges_4 on every seed, the merge base ``base`` ``base_waste`` on badges_4, and both
-    baselines are 10%. ``head_only`` adds its stall or errors to the head's badges_4 run on ``worse_seed``
-    alone.
-    With ``short``, the badges_4 baseline earned one story milestone, and a run on badges_4 earns it unless
-    its seed is in ``short[tree]``."""
+    """A gate over red/badges_2 and red/badges_4 that plays no game. Both baselines waste 10%.
+
+    ``head_only`` adds its stall or errors to the head's badges_4 run on ``worse_seed`` alone. With ``short``,
+    the badges_4 baseline earned one story milestone, and a run earns it unless its seed is in ``short[tree]``."""
     root = tmp_path / 'ladders'
     _ladder(root, 'red', 1, '', ['badges_2', 'badges_4'])
     rung = {'stall': None, 'stalls': 0, 'errors': 0, 'waste': 10.0, 'restock': 5.0, 'milestones': 0, 'story': []}
@@ -877,7 +860,6 @@ def test_a_rung_up_on_waste_alone_passes_on_paired_seeds_when_the_merge_base_was
     ({'errors': 1}, 'red/badges_4: 0.04 errors, 0 before')])
 def test_a_stall_or_error_the_head_alone_has_on_the_paired_seeds_fails_the_gate(tmp_path, monkeypatch, head_only,
                                                                                  problem):
-    # The merge base wastes nearly as much, so the waste passes, and seed 12 on the head alone goes worse.
     code, _, report = _paired_gate(tmp_path, monkeypatch, base_waste=12.5, head_only=head_only)
     assert report['paired']['red/badges_4']['mean'] == 0.5
     assert code == 1 and report['problems'] == [f'{problem} on the merge base bbbbbbbb']
@@ -893,15 +875,14 @@ def test_a_paired_failure_prints_the_pairs_and_the_frames_under_each_goal(tmp_pa
         'head': {'collection_hunt': 2760, 'collection_restock': 1840}}
     out = capsys.readouterr().out
     assert '     7  11.50  13.00       +1.50' in out and '    29  11.50  13.00       +1.50' in out
-    # The goal the head spent most more on comes first.
+    # The goal with the largest rise comes first.
     goals = out[out.index('frames under each goal over the 23 seeds'):]
     assert goals.index('collection_restock') < goals.index('collection_hunt')
     assert '  collection_restock                1150      1840       +690' in goals
 
 
 def test_a_rung_short_of_milestones_passes_when_its_paired_drop_is_inside_the_error(tmp_path, monkeypatch, capsys):
-    # The head misses the milestone on screen seed 8, so the screen fails it, and over the 23 pairs it lost
-    # three seeds and gained two.
+    # Seed 8 is a screen seed, so the screen fails the head. Over the 23 pairs it lost three seeds and gained two.
     code, calls, report = _paired_gate(tmp_path, monkeypatch, base_waste=10.0, head_waste=10.0,
                                        short={'base': {16, 21}, 'head': {8, 15, 20}})
     assert code == 0 and report['problems'] == []
@@ -952,8 +933,7 @@ def test_a_rung_on_three_seeds_keeps_the_mean_and_counts_its_stalls():
 
 
 def test_a_tripped_invariant_fails_the_rung_whatever_its_baseline():
-    # The invariant counters are hard fails. No baseline entry, no stall it already had and no waste share
-    # excuses one, and the paired stage never judges it again.
+    # The invariant counters are hard fails, which no baseline entry excuses and no paired stage judges again.
     churn = 'KAKUNA moved between the party and the PC 40 times in 60 game minutes, more than 12'
     clean = {'pc_churn': [3, 'KAKUNA'], 'back_outs': [1, None], 'tripped': {}}
     churned = {'pc_churn': [40, 'KAKUNA'], 'back_outs': [0, None], 'tripped': {'pc_churn': churn}}
@@ -994,7 +974,6 @@ def test_a_rung_on_three_seeds_fails_on_more_stalls_fewer_milestones_or_a_higher
 
 
 def test_the_tracked_baseline_is_the_default_and_names_every_rung_once():
-    # The baseline moves only in a pull request, so it lives in the checkout beside the gate.
     assert stage_ladder.GATE_BASELINE == stage_ladder.ROOT / 'tools' / 'ladder' / 'gate-baseline.json'
     stored = json.loads(stage_ladder.GATE_BASELINE.read_text(encoding='utf-8'))
     assert stored['frames'] == stage_ladder.GATE_FRAMES and stored['commit'] and stored['taken']
@@ -1012,13 +991,13 @@ def test_the_tracked_baseline_is_the_default_and_names_every_rung_once():
 
 @pytest.fixture(autouse=True)
 def no_wait_for_memory(monkeypatch):
-    """Keep a load gate from waiting on this machine's memory when the tests themselves run under a cap."""
+    """The tests themselves may run under a memory cap."""
     monkeypatch.setenv('POKESIM_LOAD_GATE_MEMORY', '')
 
 
 @pytest.mark.linux_host
 def test_a_load_gate_inside_a_heavy_run_runs_at_once(tmp_path, monkeypatch):
-    # A gate run under the heavy lock once waited 14 hours on the lock its own parent held.
+    # A gate run under the heavy lock must not wait on the lock its own parent holds.
     monkeypatch.setenv('POKESIM_LOAD_GATE', str(tmp_path))
     monkeypatch.setenv('POKESIM_LOAD_GATE_SLICE', '')
     monkeypatch.delenv('POKESIM_LOAD_GATE_HEAVY', raising=False)
@@ -1031,7 +1010,6 @@ def test_a_load_gate_inside_a_heavy_run_runs_at_once(tmp_path, monkeypatch):
 @pytest.mark.linux_host
 @pytest.mark.parametrize('mode', ['pytest', 'heavy'])
 def test_a_load_gate_runs_its_command_at_nice_10_or_lower_priority(tmp_path, monkeypatch, mode):
-    # The local runs rule asked agents to add nice -n 10 by hand, and a full suite once ran at nice 0.
     monkeypatch.setenv('POKESIM_LOAD_GATE', str(tmp_path))
     monkeypatch.setenv('POKESIM_LOAD_GATE_SLICE', '')
     monkeypatch.delenv('POKESIM_LOAD_GATE_HEAVY', raising=False)
@@ -1064,7 +1042,7 @@ def fake_systemd(tmp_path, fragment):
 @pytest.mark.linux_host
 @pytest.mark.parametrize('mode', ['pytest', 'heavy'])
 def test_a_load_gate_runs_its_command_in_the_tests_slice_once(tmp_path, monkeypatch, mode):
-    # The owner caps all local PokeSim work at 12 cores, so test runs go in the slice the sims share.
+    # The slice caps the cores all local PokeSim work shares.
     bin_dir, log = fake_systemd(tmp_path, '/units/pokesim-tests.slice')
     monkeypatch.setenv('PATH', f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv('FAKE_SYSTEMD_RUN_LOG', str(log))
@@ -1108,7 +1086,7 @@ def test_a_load_gate_without_the_slices_runs_uncapped(tmp_path, monkeypatch, fra
 @pytest.mark.linux_host
 @pytest.mark.parametrize('available', [1500, 9000])
 def test_a_load_gate_names_the_ram_disk_when_memory_is_low(tmp_path, monkeypatch, available):
-    # /dev/shm is RAM. Finished test scratch once filled 13 GB of it, and runs saw only low memory.
+    # /dev/shm is RAM, so finished test scratch there shows as low memory.
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
     (bin_dir / 'free').write_text(
@@ -1158,7 +1136,6 @@ def fake_memory(tmp_path, monkeypatch, available):
 @pytest.mark.parametrize('mode', ['pytest', 'heavy'])
 @pytest.mark.parametrize('available', [5000, 7168])
 def test_a_load_gate_waits_for_as_much_memory_as_the_jobs_cap(tmp_path, monkeypatch, mode, available):
-    # A replay batch capped at 7G once had to be held back by hand while 5 GB was available.
     sleeps = fake_memory(tmp_path, monkeypatch, available)
     monkeypatch.setenv('POKESIM_LOAD_GATE_MEMORY', '7168')
     gate = str(stage_ladder.ROOT / 'tools' / 'load_gate.sh')
@@ -1195,7 +1172,6 @@ def test_a_load_gate_with_no_cap_does_not_wait_for_memory(tmp_path, monkeypatch)
 
 
 def slices_installed():
-    """Whether a systemd user manager runs here with the PokeSim tests slice installed."""
     try:
         done = subprocess.run(['systemctl', '--user', 'show', '-p', 'FragmentPath', '--value', 'pokesim-tests.slice'],
                               capture_output=True, text=True, timeout=30, check=False)
@@ -1231,12 +1207,10 @@ def test_a_load_gate_reads_the_cap_of_the_unit_it_runs_in(tmp_path, monkeypatch)
         assert ('7168 MB' in done.stderr) is (code == 69)
 
 
-# Not linux_host, which may not skip: the scope needs a systemd user manager with the slices, and CI has none.
 @pytest.mark.skipif(not slices_installed(), reason='needs a systemd user manager with the PokeSim slices installed')
 @pytest.mark.parametrize('mode', ['pytest', 'heavy'])
 @pytest.mark.parametrize('ending', ['exits', 'is killed', 'times out', 'gets ctrl-c', 'has its scope stopped'])
 def test_nothing_a_gated_command_started_outlives_it(tmp_path, monkeypatch, mode, ending):
-    # On 2026-12-01 a replay run's process pool outlived the run by 27 minutes and held 2.5 GB.
     monkeypatch.setenv('POKESIM_LOAD_GATE', str(tmp_path))
     monkeypatch.delenv('POKESIM_LOAD_GATE_SLICE', raising=False)
     monkeypatch.delenv('POKESIM_LOAD_GATE_HEAVY', raising=False)

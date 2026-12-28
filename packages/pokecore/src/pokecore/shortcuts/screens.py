@@ -1,17 +1,11 @@
-"""Read-only screen classification for English Red, Blue, Yellow, Gold, Silver and Crystal.
+"""Screen classification from the tilemap and menu WRAM.
 
-``current_screen`` names the screen from the tilemap and menu WRAM only. It never
-writes memory and never guesses a menu from a nickname: party rows must match the
-owned party, and menu words are matched against whole visible rows.
+Nicknames can contain menu words, so party rows must match the owned party and menu
+words must match whole visible rows.
 
-Before the game starts, the intro and title screen are ``title`` and the CONTINUE and
-NEW GAME menu is ``main_menu``. A soft reset can keep the last game in WRAM, so the
-title is told apart by the play time flag only a started game sets: bit 0 of
-``wStatusFlags6`` in Gen 1 and of ``wGameTimerPaused`` in Gen 2. Text boxes are read
-first, so Oak's speech before a new game is ``dialogue``.
-
-``continue_ready`` recognizes the cartridge's continue-only text wait from live
-stack words, so callers never press A on a menu.
+The intro and title screen are ``title`` and the CONTINUE and NEW GAME menu is
+``main_menu``. A soft reset can keep the last game in WRAM, so the play time flag tells
+the title apart. Oak's speech before a new game is ``dialogue``.
 """
 from __future__ import annotations
 
@@ -30,7 +24,6 @@ SCREENS = ('overworld', 'dialogue', 'transition', 'naming', 'battle_menu', 'move
            'unsupported')
 # Bit 0 of wStatusFlags6 counts play time. Init clears it and only a started game sets it.
 W_STATUS_FLAGS_6 = 0xD732
-# Whole menu rows of the CONTINUE, NEW GAME and OPTION menu shown before the game starts.
 MAIN_MENU_WORDS = ({'CONTINUE', 'NEWGAME'}, {'NEWGAME', 'OPTION'})
 
 
@@ -72,21 +65,17 @@ def menu_rows(memory, screen, spacing=2):
 
 
 def tile_text(tiles):
-    """Decode tiles one by one, so two-letter glyphs like PK MN and contractions stay in place."""
+    """Decode with two-letter glyphs like PK MN and contractions spelled out."""
     return ''.join(_CONTRACTIONS.get(tile) or (decode_text(bytes([tile])) if tile != 0x50 else '') or ' '
                    for tile in tiles)
 
 
-# Contraction tiles ('d 'l 's 't 'v 'r 'm), which the shared screen decoder shows as blanks.
+# The shared screen decoder shows these as blanks.
 _CONTRACTIONS = {0xBB: "'d", 0xBC: "'l", 0xBD: "'s", 0xBE: "'t", 0xBF: "'v", 0xE4: "'r", 0xE5: "'m"}
 
 
 def text_lines(memory):
-    """Text box rows 12 to 17 joined with spaces, with contractions spelled out.
-
-    Rows are decoded tile by tile, since PK and MN tiles each print two letters.
-    A short read returns what it holds.
-    """
+    """Text box rows 12 to 17 joined with spaces. A short read returns what it holds."""
     raw = bytes(memory[W_TILEMAP + 240:W_TILEMAP + 360])
     out = []
     for start in range(0, len(raw), 20):
@@ -97,10 +86,7 @@ def text_lines(memory):
 
 
 def text_rows(memory):
-    """The lines inside the framed bottom text box (rows 13 to 16), or [] when no box is framed there.
-
-    Blank lines are left out and contractions are spelled out. ``memory`` is Red layout.
-    """
+    """The non-blank lines inside the bottom text box, or [] with no box. ``memory`` is Red layout."""
     raw = bytes(memory[W_TILEMAP:W_TILEMAP + 360])
     if raw[12 * 20] != 0x79:
         return []
@@ -109,7 +95,7 @@ def text_rows(memory):
 
 
 def screen_words(memory):
-    """All visible tilemap text normalized to capital letters and digits, for marker checks."""
+    """All visible text as capital letters and digits only."""
     return normalize(' '.join(read_screen(memory)['rows']))
 
 
@@ -155,12 +141,11 @@ def _fly_map(screen):
 
 
 def fly_destination(screen):
-    """The town name the FLY map points at."""
     return tile_text(screen['tiles'][3:18]).strip()
 
 
 def current_screen(memory, ui=None, *, version=None):
-    """Name the visible screen. See ``SCREENS``. Gen 2 screens come from ``gen2ui.classify``."""
+    """One of ``SCREENS``."""
     if generation(version) != 1:
         from . import gen2ui
         return gen2ui.classify(gen2ui.View(memory, version))[0]
@@ -240,7 +225,7 @@ _TEXT_WAIT = (rb'\xf0(.)\xf5\xf0(.)\xf5\xaf\xe0\1\x3e\x06\xe0\2'
               rb'\x3e\x2d\xcd..(?P<delay>)\xf0.\xe6\x03\x28.\xf1\xe0\2\xf1\xe0\1\xc9')
 _POKEDEX_WAIT = rb'\xcd..\xf0.\xe6\x03\x28\xf7\xf1\xe0.\xcd..\xcd..\xcd..\xcd..\xcd..'
 _WAIT_CACHE = {}
-# Unpacks the live stack in one call, by its number of words.
+# By number of words.
 _WORDS = [struct.Struct(f'<{words}H') for words in range(41)]
 
 
@@ -277,7 +262,7 @@ def _wait_returns(memory):
 
 
 def stack_words(memory, sp):
-    """The live stack's words from ``sp`` in WRAM up, 40 at most, read in one call.
+    """The live stack's words from ``sp`` in WRAM up, 40 at most.
 
     The games start their stack at 0xDFFF or below, so no word reaches that byte.
     """
@@ -288,10 +273,9 @@ def stack_words(memory, sp):
 def continue_ready(memory, sp):
     """True when the game waits for A or B only to continue printed text.
 
-    ``sp`` is the CPU stack pointer (``emulator.register_file.SP``). Only live stack
-    words are inspected. Returns None when the routine is not found, so shortcuts
-    fall back to text that stopped changing. Yellow's Red-layout memory is read
-    through to the raw stack, since its shifted WRAM would misalign the words.
+    ``sp`` is the CPU stack pointer (``emulator.register_file.SP``). Returns None when
+    the routine is not found. Yellow's stack is read from the raw memory, since the
+    shifted Red-layout view would misalign the words.
     """
     if not 0xC000 <= sp < 0xE000:
         return False

@@ -1,10 +1,7 @@
 """A postgame Fighting Dojo return takes the Hitmon the collection chose, from its own ball, on purpose.
 
 The replays need private checkpoints, kept as stuck scenarios under the data folder: a Yellow run that
-wants Hitmonlee and a Red run that wants Hitmonchan, both with the dojo flags reset. The walk from the
-Karate Master to the ball kept one goal key while its targets changed, so the stall timer from the
-battle ran out at the ball. The random recovery step then pressed A below the other ball and took the
-wrong Hitmon, and the project waited for a gift that was gone.
+wants Hitmonlee and a Red run that wants Hitmonchan, both with the dojo flags reset.
 """
 import json
 import os
@@ -16,8 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO_ROOT = Path(os.environ.get('POKESIM_SCENARIOS') or Path(os.environ.get('DATA_DIR', ROOT / 'data')) / 'scenarios')
-# The Red run finishes its Kanto Marathon first, which takes about 42000 frames. It catches a wanted foe on the
-# way and restocks balls after, which puts the gift at about 122500 frames.
+# The Red run finishes its Kanto Marathon first and reaches the gift at about 122500 frames.
 FRAMES = 150000
 # The tile below each ball, where the player stands facing up to take it.
 BALLS = {'HITMONLEE': (4, 2), 'HITMONCHAN': (5, 2)}
@@ -38,7 +34,7 @@ def replay(folder):
         recovery_step = run.policy._recovery_step
 
         def watched(s):
-            # The recovery step walks and presses A at random, so the gift walk must never use it.
+            # The recovery step walks and presses A at random, which can take the other Hitmon.
             if s.map == MAPS['FIGHTING_DOJO'] and run.policy.goal.key == 'collect_gift':
                 walks.append([s.frame - start, s.x, s.y])
             return recovery_step(s)
@@ -52,7 +48,7 @@ def replay(folder):
             names = [SPECIES_NAMES.get(mon.species, '').upper() for mon in snapshot.party]
             joined = [name for name in names if name in BALLS and names.count(name) > held.count(name)]
             if joined or len(snapshot.party) < len(held):
-                # A release before the gift makes room. Count from the new party.
+                # A release before the gift makes room.
                 held = [mon.species for mon in snapshot.party]
             if joined:
                 return {'received': joined[0], 'place': place, 'random_walks': walks, 'frames': run.frame - start}
@@ -85,7 +81,6 @@ def test_the_dojo_gift_is_the_chosen_hitmon_from_its_own_ball(name, wanted):
         pytest.skip(f'No cartridge for {name}')
     result = _replay_in_variant(folder, gen1_variant(scenario))
     assert result['received'] == wanted, result
-    # Taken from the tile below its ball with no random recovery step in the dojo.
     assert tuple(result['place']) == BALLS[wanted], result
     assert result['random_walks'] == [], result
 

@@ -1,14 +1,12 @@
 // The community sprite pack and the item icons in Settings.
 (() => {
   const {$, permissions, api, write, act, notice} = Library
-  // Artwork changes only while a pack downloads, so Settings reads it every refresh only then.
-  // Otherwise it is read when the tab comes back into view and once a minute.
+  // Artwork changes only while a pack downloads, so only then is it read on every refresh.
   const artwork = {portraits: {busy: false, at: 0}, items: {busy: false, at: 0}}
   const due = kind => artwork[kind].busy || Date.now() - artwork[kind].at > Library.SLOW_POLL
   // An older pack covers only Red and Blue, so its button stays to fetch the other games.
   const partialPack = data => !data.installed && Object.values(data.sets || {}).some(Boolean)
 
-  // What both packs show: the state, the install key, the way back, the progress bar and the feedback line.
   function renderPack(kind, prefix, data, text) {
     artwork[kind] = {busy: Boolean(data.busy), at: Date.now()}
     const active = data.active === 'community'

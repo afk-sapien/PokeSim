@@ -1,4 +1,3 @@
-"""Rewinding past a completed trade or custom reward is refused, and never ends the adventure."""
 from unittest.mock import Mock
 
 import pytest
@@ -75,8 +74,7 @@ def restartable(tmp_path, generation):
 @pytest.mark.parametrize('generation', [1, 2])
 @pytest.mark.parametrize('barrier', BARRIERS)
 def test_a_restart_keeps_the_barriers_so_an_older_checkpoint_stays_refused(tmp_path, monkeypatch, generation, barrier):
-    """Restarting cleared them, so loading a checkpoint from before a trade brought the traded Pokemon back
-    while the partner kept it too, and a custom reward could be undone the same way."""
+    """Loading a checkpoint from before a trade would bring the traded Pokemon back while the partner keeps it too."""
     if generation == 2:
         from pokesim.gen2 import emulator as module
         from types import SimpleNamespace
@@ -104,7 +102,6 @@ BARRIER_FIELDS = [('trade_barrier', 'trade_id'), ('custom-reward-barrier-v1', 'r
 
 @pytest.mark.parametrize('generation', [1, 2])
 def test_a_rewind_to_a_damaged_save_is_refused_and_not_fatal(tmp_path, generation):
-    """Red, Blue and Yellow caught only a refused rewind, so a damaged save raised out of the command."""
     if generation == 1:
         from pokesim.emulator import Emulator
     else:
@@ -126,8 +123,7 @@ def test_a_rewind_to_a_damaged_save_is_refused_and_not_fatal(tmp_path, generatio
 
 
 def test_gen1_unstick_keeps_playing_when_every_save_predates_a_trade():
-    """Red, Blue and Yellow picked among every save, so the refused one spent a reload, and with no
-    other save a power cycle fell back on the cartridge's own save, which can predate the trade too."""
+    """A power cycle would fall back on the cartridge's own save, which can predate the trade too."""
     from pathlib import Path
     from types import SimpleNamespace
     from pokesim.emulator import Emulator

@@ -1,4 +1,4 @@
-"""Generation II data presented through the shared adventure interface."""
+"""Gen II payloads for the shared web pages."""
 import json
 import re
 
@@ -33,10 +33,7 @@ def evolution_label(data, row):
 
 
 def other_locations(data):
-    """Standing encounters, gifts, in-game trades and Game Corner prizes, keyed by species.
-
-    They come from the same tables the sim's own plan reads, so the page and the plan agree.
-    """
+    """{species: [places]} for standing encounters, gifts, in-game trades and Game Corner prizes."""
     from .dex_sources import SOURCES, _trade_place
     from .gamecorner import prizes
     from .npc_trades import trades
@@ -48,7 +45,6 @@ def other_locations(data):
     for kind, label in (('static', 'Standing encounter'), ('gift', 'Gift')):
         for sid, source in SOURCES:
             if source.kind == kind and data.game in source.games:
-                # The detail names the place. A label that only repeats the species adds nothing.
                 add(sid, kind, label, source.detail,
                     detail=None if source.label == data.species[sid]['name'] else source.label)
     for trade in trades(data.game):
@@ -89,7 +85,6 @@ class Reference:
                 if row['species'] != sid:
                     continue
                 key = (row['map'], row['method'], row['time'])
-                # Fishing reads like Red's Pokédex: one Fishing tag, with the rod beside the place.
                 rod = row['method'].title() if row['method'].endswith(' rod') else None
                 place = locations.setdefault(key, {'map': row['map'], 'map_name': data.maps[row['map']]['name'],
                                                    'method': 'fish' if rod else row['method'],
@@ -117,7 +112,6 @@ class Reference:
 
 
 def dex_plan(game, collection, data):
-    """The Gen 2 Pokédex status table: per-species state, plan status and every known source."""
     from .dex_sources import describe
     held = {mon.get('species') for mon in game.get('party', [])}
     held |= {mon.get('species') for mon in (game.get('storage') or {}).get('pokemon', [])}
@@ -139,16 +133,13 @@ def rate(mon, data):
 
 
 def live_party(party, data):
-    """The Live page's party with the fields the PC detail popup reads, so a partner opens complete."""
+    """The Live page's party with the fields the PC detail popup reads."""
     return [{**rate(mon, data), 'slot': index + 1} if isinstance(mon, dict) and not mon.get('pending') else mon
             for index, mon in enumerate(party)]
 
 
 def live_status(game, collection=None, *, data=None, plan=True, **kwargs):
-    """The Pokédex, PC and Trading payload. ``plan=False`` skips the per-species Pokédex plan.
-
-    Core builds it, rating each Pokémon with ``rate``. Only the Pokédex plan is the app's own.
-    """
+    """The Pokédex, PC and Trading payload. ``plan=False`` skips the per-species Pokédex plan."""
     payload = status.live_status(game, collection, data=data, rate=lambda mon: rate(mon, data))
     if plan and not payload['plan'] and data is not None and getattr(data, 'game', None) in status.VERSIONS:
         payload['plan'] = dex_plan(game or {}, collection or {}, data)

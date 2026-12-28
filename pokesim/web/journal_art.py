@@ -1,8 +1,7 @@
 """Which Pokémon a journal entry is about, so the journal can draw it.
 
-A catch, gift, hatch, evolution or level-up is often logged mid-cutscene, while the screen is
-black or showing a dialog box, so its screenshot says little. The title names the species, so the
-journal can show that Pokémon's sprite instead, the way a cable trade already does.
+A catch, gift, hatch, evolution or level-up is often logged while the screen is black or showing a dialog
+box, so its screenshot says little.
 """
 from __future__ import annotations
 
@@ -25,7 +24,6 @@ PATTERNS = (
 
 
 def species_index(names: dict[int, str]) -> dict[str, int]:
-    """Map lowercase species names to their Pokédex numbers."""
     return {str(name).strip().lower(): dex for dex, name in names.items() if name}
 
 

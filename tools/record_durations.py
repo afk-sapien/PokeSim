@@ -49,7 +49,7 @@ def merge(old, new, root=ROOT):
 
 
 def render(modules):
-    """The file's text, one module to a line so a rewrite shows as a short diff."""
+    """One module to a line, so a rewrite shows as a short diff."""
     lines = ',\n'.join(f'  {json.dumps(name)}: {json.dumps(entry)}' for name, entry in modules.items())
     return '{\n "about": ' + json.dumps(ABOUT) + ',\n "modules": {\n' + lines + '\n }\n}\n'
 

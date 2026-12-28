@@ -1,4 +1,3 @@
-"""A wild Ditto that used Transform is still the Ditto the hunt came for."""
 from pokesim.policies.battle import (TRANSFORMED, W_BATTLE_MON, W_ENEMY_MON, W_ENEMY_SPECIES2, W_ENEMY_STATUS3,
                                      choose_battle, read_battler)
 from pokesim.ram import W_IS_IN_BATTLE, read_snapshot

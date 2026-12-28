@@ -345,7 +345,7 @@ GEN2_IMAGES = {
 
 FOLDER = '/sprites/items/'
 # Set name -> (folder at the pinned revision, {item ID: upstream file name}). The first set
-# answers when no adventure version is given, and is what a single-set install held.
+# answers when no adventure version is given.
 SETS = {'generation-i': (FOLDER, IMAGES), 'generation-ii': (FOLDER, GEN2_IMAGES)}
 VERSION_SETS = {'red': 'generation-i', 'blue': 'generation-i', 'yellow': 'generation-i',
                 'gold': 'generation-ii', 'silver': 'generation-ii', 'crystal': 'generation-ii'}

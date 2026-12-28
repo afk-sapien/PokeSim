@@ -22,8 +22,7 @@ def mon(data, trainer_id, level, hp=100, held=0):
 
 
 def walk(data):
-    """A policy on the training walk at SITE and that map's top wild level. The walk is the one the real
-    training.walk_goal builds on one grass tile, so it carries the walk's own lead owner."""
+    """(policy on the training walk at SITE, that map's top wild level). The real training.walk_goal builds the walk."""
     from unittest.mock import patch
     from pokesim.gen2 import training
     from pokesim.gen2.policy import Goal, Policy
@@ -35,7 +34,6 @@ def walk(data):
 
 
 def train(policy, party, slot):
-    """The training project raises ``party[slot]``, which holds the Exp. Share."""
     from pokesim.gen2.training import identity
     party[slot].held_item = policy.data.items['EXP_SHARE']
     policy.collection['training'] = {'identity': identity(party[slot])}
@@ -55,7 +53,6 @@ def test_a_worn_partner_waits_while_another_member_can_fight(data):
     assert training_spent(policy, snapshot) is False
     goal, _ = policy.heal.offer(policy, snapshot)
     assert goal is None
-    # Once the lead is worn too no fighter is left, and the party heals.
     party[0].hp = 30
     assert training_spent(policy, snapshot) is True
     goal, _ = policy.heal.offer(policy, snapshot)
@@ -80,14 +77,13 @@ def test_the_trainee_leads_the_walk_once_it_can_fight_there(data):
     party[2].level = top
     assert training_lead(policy, snapshot) == 0
     assert policy.level_lead(snapshot) is None
-    # A worn lead gives way to the fighter with the most room.
     party[0].hp = 30
     assert training_lead(policy, snapshot) == 1
     assert policy.level_lead(snapshot) == Lead(1, (2, (2, 0, 0, 0)))
 
 
 def foe(policy, *effects):
-    """The wild foe's moves as the battle reads them: one move of each effect in ``effects``."""
+    """A wild foe with one move of each effect."""
     moves = tuple(next(mid for mid, entry in policy.data.moves.items() if entry.get('effect') == effect)
                   for effect in effects)
     policy.reads = SimpleNamespace(enemy=SimpleNamespace(moves=moves, stats=(100, 50, 50, 50, 50, 50), status=0,
@@ -101,7 +97,6 @@ def test_a_trainee_leading_the_walk_switches_out_of_a_close_battle(data):
     snapshot = train(policy, party, 0)
     snapshot.enemy_level = top + 2
     assert policy.trainee_switch(snapshot, 0) == 1
-    # Far enough above the foe it fights the battle out.
     snapshot.enemy_level = top
     assert policy.trainee_switch(snapshot, 0) is None
     # Off the training walk a trainee with its Exp. Share is no lead of its own.
@@ -115,20 +110,18 @@ def test_a_leading_trainee_leaves_a_foe_that_would_trap_it_in_a_lost_fight(data)
     party = [mon(data, 3, top + 20), mon(data, 1, top + 10, hp=70), mon(data, 2, top + 10)]
     snapshot = train(policy, party, 0)
     snapshot.enemy_level = top
-    # Far above an ordinary foe it fights the battle out.
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_NORMAL_HIT')
     assert policy.trainee_switch(snapshot, 0) is None
-    # It beats a foe with Mean Look in fewer turns than the foe needs, so it stays and keeps all the experience.
+    # It beats this foe in fewer turns than the foe needs.
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_MEAN_LOOK', 'EFFECT_NORMAL_HIT')
     assert policy.trainee_switch(snapshot, 0) is None
-    # Its Tackle cannot touch a Gastly, so the trap would hold it in a fight it loses, and it gives way to the
-    # fighter with the most room.
+    # Its Tackle cannot touch a Gastly, so the trap would hold it in a fight it loses.
     snapshot.enemy_species = next(sid for sid, entry in data.species.items() if entry['constant'] == 'GASTLY')
     assert policy.trainee_switch(snapshot, 0) == 2
-    # Without Mean Look it can still leave once its HP runs low, so it fights on.
+    # Without Mean Look it can still leave once its HP runs low.
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_NORMAL_HIT')
     assert policy.trainee_switch(snapshot, 0) is None
-    # A foe that cannot hurt it never wins, trap or not.
+    # This foe has no move that can hurt it.
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_MEAN_LOOK')
     assert policy.trainee_switch(snapshot, 0) is None
     # Off the training walk the usual rule decides.
@@ -138,8 +131,7 @@ def test_a_leading_trainee_leaves_a_foe_that_would_trap_it_in_a_lost_fight(data)
 
 
 def self_ko_walk(data):
-    """A trainee far above a foe LEAD_MARGIN below it, with more HP than the trainee takes in the turns the foe
-    needs, and two partners that can fight on the walk."""
+    """A trainee far above a foe that outlasts it, and two partners that can fight on the walk."""
     policy, top = walk(data)
     party = [mon(data, 3, top + 20), mon(data, 1, top + 10, hp=70), mon(data, 2, top + 10)]
     snapshot = train(policy, party, 0)
@@ -148,8 +140,7 @@ def self_ko_walk(data):
 
 
 def test_the_self_ko_race_runs_only_in_a_wild_battle_and_the_trap_race_in_any(data):
-    """A trainer that stops the walk is no wild battle of the map, so the self-KO race leaves it to the usual rule.
-    A trainer's Mean Look traps the trainee as a wild one's does, so that race runs in every battle."""
+    """A trainer's Mean Look traps the trainee as a wild one's does."""
     policy, party, snapshot = self_ko_walk(data)
     foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
     snapshot.in_battle = 2
@@ -161,9 +152,7 @@ def test_the_self_ko_race_runs_only_in_a_wild_battle_and_the_trap_race_in_any(da
 
 
 def test_a_lost_race_sends_only_a_partner_that_can_damage_the_foe(data):
-    """A partner that cannot damage the foe would be sent straight back for a trainee that can by the zero-score
-    switch on the next turn, so the race sends only one that can, else that trainee stays in. A trainee that
-    cannot damage it either gives way to the fighter with the most room (the trap test above)."""
+    """The zero-score switch would send a partner that cannot damage the foe straight back on the next turn."""
     from pokesim.gen2.ledger import fight_room
     policy, party, snapshot = self_ko_walk(data)
     foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
@@ -173,33 +162,26 @@ def test_a_lost_race_sends_only_a_partner_that_can_damage_the_foe(data):
                  and entry.get('power') and entry.get('effect') == 'EFFECT_NORMAL_HIT')
     party[0].moves, party[0].pp = (water,), (data.moves[water]['pp'],)
     assert policy.trainee_switch(snapshot, 0) is None
-    # The partner with less room that can damage the foe takes the battle over the one with more that cannot.
     party[1].moves, party[1].pp = (water,), (data.moves[water]['pp'],)
     assert fight_room(data, party[2]) > fight_room(data, party[1])
     assert policy.trainee_switch(snapshot, 0) == 1
 
 
 def test_a_leading_trainee_still_fights_out_a_foe_it_beats_or_has_no_one_to_leave_to(data):
-    """Guards that pass before the self-KO race too: it changes nothing in these cases."""
     policy, party, snapshot = self_ko_walk(data)
-    # An ordinary wild foe runs the same race. The trainee needs 22 turns to the foe's 8, so it gives way to the
-    # fighter with the most room however far above the foe it stands.
+    # The trainee needs 22 turns to the foe's 8.
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_NORMAL_HIT')
     assert policy.trainee_switch(snapshot, 0) == 2
-    # It knocks out a weak foe first, so it stays and keeps all the experience.
     foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
     snapshot.enemy_hp = 20
     assert policy.trainee_switch(snapshot, 0) is None
-    # With no partner that can fight on the walk, the race has no one to send, and the rule below decides as it
-    # did before: it fights out.
     snapshot.enemy_hp = 300
     party[1].hp = party[2].hp = 0
     assert policy.trainee_switch(snapshot, 0) is None
 
 
 def race_walk(data, trainee_hp, enemy_hp, over=16):
-    """A trainee at full HP ``over`` levels above a wild foe on the walk whose one move is Double-Edge, and two
-    partners whose Tackle can damage it."""
+    """A trainee at full HP ``over`` levels above a wild foe that knows only Double-Edge, and two partners with Tackle."""
     policy, top = walk(data)
     move = next(mid for mid, entry in data.moves.items() if entry['constant'] == 'DOUBLE_EDGE')
     policy.reads = SimpleNamespace(enemy=SimpleNamespace(moves=(move,), stats=(100, 50, 50, 50, 50, 50), status=0,
@@ -212,18 +194,13 @@ def race_walk(data, trainee_hp, enemy_hp, over=16):
 
 
 def test_a_leading_trainee_leaves_a_wild_foe_it_loses_the_race_to_however_far_above_it(data):
-    """Three Crystal trainees 16 or 17 levels above a wild foe stayed in by level, needed 4 turns to knock it out
-    against its 2, and fainted before any experience. The faint alone sent the party to heal. On the walk every
-    wild foe now runs the race the trap and self-KO foes run, so a lost race hands the battle to a partner that
-    can damage the foe before its next hit."""
     # 28 HP takes 2 Double-Edges, and a 40 HP foe takes 4 Tackles.
     policy, party, snapshot = race_walk(data, 28, 40)
     assert policy.trainee_switch(snapshot, 0) == 1
-    # A trainer that stops the walk is left to the level rule, as the self-KO race leaves it.
+    # A trainer that stops the walk is left to the level rule.
     snapshot.in_battle = 2
     assert policy.trainee_switch(snapshot, 0) is None
-    # With no partner that can damage the foe, the race has no one to send and the level rule decides: Tackle
-    # cannot touch a Gastly, and the trainee's Water move can.
+    # The partners' Tackle cannot touch a Gastly, so the race has no one to send.
     snapshot.in_battle, snapshot.enemy_hp = 1, 400
     snapshot.enemy_species = next(sid for sid, entry in data.species.items() if entry['constant'] == 'GASTLY')
     water = next(mid for mid, entry in sorted(data.moves.items()) if entry['type'] == data.types['WATER']
@@ -233,8 +210,6 @@ def test_a_leading_trainee_leaves_a_wild_foe_it_loses_the_race_to_however_far_ab
 
 
 def test_a_leading_trainee_that_wins_the_race_keeps_the_level_rule(data):
-    """A won race changes nothing: the trainee far enough above the foe fights it out and keeps all the experience,
-    as the Kingler in trainee_switch's docstring did, and one closer than LEAD_MARGIN still gives way."""
     # A 12 HP foe falls to one Tackle, and 40 HP takes 3 Double-Edges.
     policy, _, snapshot = race_walk(data, 40, 12)
     assert policy.trainee_switch(snapshot, 0) is None
@@ -243,16 +218,12 @@ def test_a_leading_trainee_that_wins_the_race_keeps_the_level_rule(data):
 
 
 def test_a_switch_on_the_walk_sends_a_fighter_and_never_a_trainee_below_the_margin(data):
-    """The switch after a faint and the switch away from a member that cannot damage the foe pick by move score.
-    On the walk they pick among its fighters that can damage the foe, so a trainee too low to lead, which holds
-    its Exp. Share behind them, is never sent into a battle it may not survive. Its faint alone would send the
-    party to heal (training_spent)."""
+    """The trainee's faint alone would send the party to heal (training_spent)."""
     policy, top = walk(data)
     party = [mon(data, 1, top + 30, hp=0), mon(data, 3, top + 1), mon(data, 2, top + 10)]
     snapshot = train(policy, party, 1)
-    # The trainee's move scores best, as a stronger move than the fighter's would.
     assert policy.walk_send(snapshot, [0, 30, 10], [1, 2]) == 2
-    # With no fighter there that can damage the foe, the best score decides as before.
+    # With no fighter that can damage the foe, the best score decides.
     assert policy.walk_send(snapshot, [0, 30, 0], [1, 2]) == 1
     # So it does off the training walk.
     policy.goal = None
@@ -262,7 +233,7 @@ def test_a_switch_on_the_walk_sends_a_fighter_and_never_a_trainee_below_the_marg
 def test_a_trainee_losing_on_the_walk_hands_the_battle_to_the_fighter_with_most_room(data):
     policy, top = walk(data)
     foe(policy)
-    # The highest member is worn below the heal line, so the walk would pull it again a turn later.
+    # The highest member is worn below the heal line.
     party = [mon(data, 3, top + 5), mon(data, 1, top + 30, hp=30), mon(data, 2, top + 10)]
     snapshot = train(policy, party, 0)
     snapshot.enemy_level = top + 2
@@ -279,14 +250,12 @@ def test_a_spent_member_gives_way_mid_battle_on_the_walk(data):
     snapshot = train(policy, party, 2)
     snapshot.enemy_level = top
     assert policy.trainee_switch(snapshot, 0) is None
-    # Its last strong PP went this battle, so the fighter with room takes over before it is left with
-    # nothing but a move that knocks itself out.
+    # With its last strong PP gone, only a move that knocks itself out would be left.
     party[0].pp = (0,)
     assert policy.trainee_switch(snapshot, 0) == 1
-    # Below the heal line it gives way the same way.
     party[0].pp, party[0].hp = (35,), 40
     assert policy.trainee_switch(snapshot, 0) == 1
-    # A member no higher than the foe is no fighter here, so it is left as it is.
+    # A member no higher than the foe is no fighter here.
     party[0].level = top
     assert policy.trainee_switch(snapshot, 0) is None
     # So is any member off the training walk.
@@ -302,13 +271,11 @@ def test_a_trainee_leading_the_walk_with_its_share_heals_on_its_own_wear(data):
     party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
     snapshot = train(policy, party, 0)
     assert training_spent(policy, snapshot) is False
-    # Worn below the heal line it fights on at a loss, so the party heals while the partner is still fresh.
     party[0].hp = 30
     assert training_spent(policy, snapshot) is True
-    # So it does once its strong PP is gone.
     party[0].hp, party[0].pp = 100, (0,)
     assert training_spent(policy, snapshot) is True
-    # A trainee too low for the map never leads, so its wear alone keeps the party on the walk.
+    # A trainee too low for the map never leads, so its wear does not count.
     party[0].level, party[0].hp, party[0].pp = top, 30, (35,)
     assert training_spent(policy, snapshot) is False
 
@@ -323,7 +290,6 @@ def wins(policy, snapshot, slot, count):
 
 
 def heal_trip(policy, snapshot, worn, hp):
-    """The worn member falls to ``hp``, the walk sends the party to heal, and the nurse heals it."""
     worn.hp = hp
     goal, _ = policy.heal.offer(policy, snapshot)
     assert goal is not None and goal.key == 'heal'
@@ -342,7 +308,7 @@ def test_a_trainee_that_falls_twice_hands_the_lead_back_for_its_project(data):
         assert training_lead(policy, snapshot) == 0
         heal_trip(policy, snapshot, party[0], 0)
         wins(policy, snapshot, 0, 2)
-    # The partner leads again, and the trainee heals only once it faints, as it did before it led.
+    # The partner leads again, and the trainee heals only once it faints.
     assert training_lead(policy, snapshot) == 1
     assert policy.level_lead(snapshot) == Lead(1, (1, (1, 0, 0, 0)))
     party[0].hp = 30
@@ -374,19 +340,18 @@ def test_two_heal_trips_with_one_win_between_hand_the_lead_back(data):
 
 
 def taught(data, member, move):
-    """``member`` knowing only ``move``, with its full PP."""
     member.moves, member.pp = (move,), (data.moves[move]['pp'],)
 
 
 def electric(data):
-    """A damaging Electric move, picked by its type from the cartridge data."""
+    """A damaging Electric move."""
     return next(mid for mid, entry in sorted(data.moves.items()) if entry['type'] == data.types['ELECTRIC']
                 and entry.get('power') and entry.get('effect') == 'EFFECT_PARALYZE_HIT')
 
 
 def on_screen(policy, snapshot, top, text):
-    """``snapshot`` showing ``text`` in a wild battle against a Ground and Water foe at the map's top level, which
-    takes no damage from an Electric move, and the fake memory the battle reads. A battle task returns its button."""
+    """(snapshot, fake memory) of a wild battle against a Ground and Water foe, which no Electric move damages.
+    A battle task returns its button."""
     from battle_fakes import reading
     data = policy.data
     policy.battle_task = lambda task, snapshot, mem: SimpleNamespace(button=task.key())
@@ -405,8 +370,7 @@ def on_screen(policy, snapshot, top, text):
 
 
 def electric_walk(data, partner_electric):
-    """A wild battle on the training walk: the trainee leads with only a damaging Electric move against a Ground
-    and Water foe, which takes no damage from it. Both are picked by their types from the cartridge data."""
+    """The trainee leads with only an Electric move against a Ground and Water foe, which takes no damage from it."""
     policy, top = walk(data)
     party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
     for member in party[:2 if partner_electric else 1]:
@@ -416,23 +380,20 @@ def electric_walk(data, partner_electric):
 
 
 def test_a_trainee_that_cannot_damage_the_foe_gives_the_battle_to_one_that_can(data):
-    # The zero-score switch already sends the member that can damage the foe, on the walk as anywhere.
     from pokesim.gen2.menus import Send
     policy, snapshot, mem = electric_walk(data, partner_electric=False)
     assert policy.battle(snapshot, mem).button == Send(1).key()
 
 
 def best_score(policy, snapshot, slot):
-    """The move score the battle's switches pick ``snapshot.party[slot]`` by."""
     member, opponent = snapshot.party[slot], policy.battle_target(snapshot, measured=False)
     return max((policy.move_score(move, member, opponent) for move, pp in zip(member.moves, member.pp) if pp),
                default=0)
 
 
 def low_trainee_walk(data, fainted):
-    """A wild battle on the walk whose lead has fainted, or else knows only an Electric move the foe takes no
-    damage from. Behind it a trainee too low to lead the walk, with its Exp. Share, knows Strength, which scores
-    better than the Tackle of the walk fighter behind it, so a pick by move score alone would send the trainee."""
+    """The lead has fainted or cannot damage the foe. The low trainee's Strength outscores the walk fighter's Tackle,
+    so a pick by move score alone would send the trainee."""
     policy, top = walk(data)
     party = [mon(data, 1, top + 30, hp=0 if fainted else 100), mon(data, 3, top + 1), mon(data, 2, top + 10)]
     taught(data, party[1], next(mid for mid, entry in data.moves.items() if entry['constant'] == 'STRENGTH'))
@@ -445,16 +406,12 @@ def low_trainee_walk(data, fainted):
 
 
 def test_the_switch_after_a_faint_sends_a_walk_fighter_from_the_party_screen(data):
-    """The battle's switch after a faint picks through walk_send (the helper test above), so the low trainee stays
-    behind the fighter."""
     from pokesim.gen2.menus import Send
     policy, snapshot, mem = low_trainee_walk(data, fainted=True)
     assert policy.battle(snapshot, mem).button == Send(2).key()
 
 
 def test_the_switch_from_a_lead_that_cannot_damage_the_foe_sends_a_walk_fighter(data):
-    """The battle's switch away from a lead that cannot damage the foe picks through walk_send too, so the fighter
-    takes the lead's place and the low trainee stays behind it."""
     from pokesim.gen2.menus import Send
     policy, snapshot, mem = low_trainee_walk(data, fainted=False)
     assert best_score(policy, snapshot, 0) == 0
@@ -466,9 +423,8 @@ def test_the_walk_runs_from_a_foe_no_member_can_damage(data):
     policy, snapshot, mem = electric_walk(data, partner_electric=True)
     assert policy.battle(snapshot, mem).button == Flee().key()
     assert policy.flees['attempts'] == 1
-    # The FIGHT menu comes back, so the run failed, and the walk runs again.
+    # The FIGHT menu coming back means the run failed.
     assert policy.battle(snapshot, mem).button == Flee().key()
-    # Once two runs failed the battle is fought out, as every other run is.
     assert policy.battle(snapshot, mem).button != Flee().key()
     assert (policy.flees['attempts'], policy.flees['failures'], policy.flee_tries) == (2, 2, 2)
     # Off the training walk the usual rule decides.
@@ -477,11 +433,10 @@ def test_the_walk_runs_from_a_foe_no_member_can_damage(data):
 
 
 def sleeper_walk(data, item='share'):
-    """The training walk with a low sleeper in front, a fighter far above the map in slot 1 and the trainee in
-    slot 2, LEAD_MARGIN and one above the map's top wild level, so the walk leads with the trainee.
+    """A low sleeper in front, a fighter in slot 1 and the trainee in slot 2, high enough to lead the walk.
 
     ``item`` is what the trainee holds: 'share' the Exp. Share, 'egg' the Lucky Egg with the share in the bag and
-    the project's site on the walk's map (the Gold save's shape), None nothing, with no share anywhere."""
+    the project's site on the walk's map, None nothing, with no share anywhere."""
     policy, top = walk(data)
     party = [mon(data, 9, 3), mon(data, 1, top + 30), mon(data, 2, top + 6)]
     snapshot = train(policy, party, 2)
@@ -497,7 +452,7 @@ def sleeper_walk(data, item='share'):
 
 def stand(policy, snapshot, party, record):
     """Leave the record a roaming search ('roam'), a static legendary quest ('quest') or a prepared Battle Tower
-    challenge ('tower') keeps while another goal runs, with the sleeper in front."""
+    challenge ('tower') keeps while another goal runs."""
     if record == 'roam':
         policy.collection['roam_lead'] = True
         snapshot.roamers = ({'species': 243, 'map': snapshot.map},)
@@ -511,9 +466,6 @@ def stand(policy, snapshot, party, record):
 @pytest.mark.parametrize('item', ['egg', 'share'])
 @pytest.mark.parametrize('record', ['roam', 'quest', 'tower'])
 def test_the_trainee_leads_its_walk_whatever_record_another_goal_left(data, record, item):
-    """While the training walk runs, training decides the lead, and no record another goal left vetoes it. Gold's
-    trainee held the Lucky Egg on the walk while a roaming search's record kept its low sleeper in front, so the
-    sleeper fought every battle and the trainee gained no experience for 55 game minutes."""
     from pokesim.gen2.menus import Lead
     policy, top, party, snapshot = sleeper_walk(data, item)
     assert policy.level_lead(snapshot) == Lead(2, (2, (2, 0, 0, 0)))
@@ -523,8 +475,7 @@ def test_the_trainee_leads_its_walk_whatever_record_another_goal_left(data, reco
 
 @pytest.mark.parametrize('place', ['site', 'harder'])
 def test_the_trainee_holds_the_lucky_egg_only_while_it_leads_its_walk(data, place):
-    """The egg pays a trainee that leads and wins its battles, and nothing to one behind another member. One
-    decision gives both the item and the lead, so the trainee never holds the egg while another member leads."""
+    """The egg pays nothing to a trainee behind another member."""
     from dataclasses import replace
     from pokesim.gen2.training import held_wanted, wild_levels
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
@@ -540,10 +491,7 @@ def test_the_trainee_holds_the_lucky_egg_only_while_it_leads_its_walk(data, plac
 @pytest.mark.parametrize('trainee, item', [('leads', 'LUCKY_EGG'), ('too low', 'EXP_SHARE'),
                                            ('no attack', 'EXP_SHARE')])
 def test_the_lucky_egg_goes_to_the_trainee_the_walk_leads_with(data, trainee, item):
-    """One rule picks both the walk's lead and the trainee's item. A trainee that can fight on the walk's map
-    leads and holds the egg. One too low for the map, or with no attack, walks behind a partner and holds the
-    Exp. Share, the only item that pays a member that does not fight. A Gold replay trained a Ditto that knew
-    only Transform: the egg went on it while a partner led, and it gained nothing in 28 battles."""
+    """The Exp. Share is the only item that pays a member that does not fight."""
     from pokesim.gen2.training import LEAD_MARGIN, held_wanted
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
     if trainee == 'too low':
@@ -558,10 +506,7 @@ def test_the_lucky_egg_goes_to_the_trainee_the_walk_leads_with(data, trainee, it
 
 
 def test_a_walk_whose_only_tall_member_cannot_attack_heals_by_the_usual_rule(data):
-    """A member that knows no attack is no fighter however tall (walk_fit), so a party whose only tall member is
-    a Transform-only Ditto has no walk fighters and heals by the rule for any party with none that far above the
-    map: at the usual line, not at full HP. Counting the Ditto as a fighter with no room sent the party to the
-    nurse at full HP on every decision."""
+    """Counted as a fighter with no room, a Ditto with only Transform would send the party to heal at full HP."""
     from pokesim.gen2.training import training_spent, walk_fighters
     policy, top = walk(data)
     transform = next(mid for mid, entry in data.moves.items() if entry['constant'] == 'TRANSFORM')
@@ -579,9 +524,7 @@ def test_a_walk_whose_only_tall_member_cannot_attack_heals_by_the_usual_rule(dat
 
 @pytest.mark.parametrize('wear', ['hp', 'pp'])
 def test_a_worn_trainee_with_the_egg_heals_before_another_walk_battle(data, wear):
-    """Wear is the one thing that parts the lead from the item: a worn trainee gives the lead to a partner, while
-    the egg stays on it. Its own wear sends the party to heal (training_spent), so no walk battle begins with the
-    egg behind another member."""
+    """A worn trainee gives the lead to a partner but keeps the egg, which pays nothing behind another member."""
     from pokesim.gen2.training import held_wanted, training_lead
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
     egg = data.items['LUCKY_EGG']
@@ -600,8 +543,7 @@ def test_a_worn_trainee_with_the_egg_heals_before_another_walk_battle(data, wear
 
 @pytest.mark.parametrize('record', ['roam', 'quest', 'tower'])
 def test_a_goal_with_no_lead_of_its_own_leads_with_the_shareless_trainee(data, record):
-    """A hunt, a story step and every other goal with no lead of its own fall to one rule: a trainee with no
-    Exp. Share leads so it joins every battle, then the level reorder. No record another goal left vetoes it."""
+    """A trainee with no Exp. Share gains only from the battles it joins, so it leads."""
     from pokesim.gen2.menus import Lead
     from pokesim.gen2.policy import Goal
     policy, top, party, snapshot = sleeper_walk(data, None)
@@ -613,9 +555,6 @@ def test_a_goal_with_no_lead_of_its_own_leads_with_the_shareless_trainee(data, r
 
 @pytest.mark.parametrize('lead', ['roam_hunt', 'legend', 'static_lead', 'release', 'box'])
 def test_a_goal_that_owns_the_lead_keeps_the_sleeper_beside_a_training_project(data, lead):
-    """The roaming search and the static trips lead with their sleeper while they run, and a PC errand keeps
-    whoever leads, even with a training project whose trainee could lead the walk. Each goal names its owner
-    (Goal.lead), as the journeys that return them stamp it."""
     from pokesim.gen2.policy import Goal
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
     if lead == 'roam_hunt':
@@ -629,7 +568,7 @@ def test_a_goal_that_owns_the_lead_keeps_the_sleeper_beside_a_training_project(d
         policy.goal = Goal(f'collection_{lead}', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up',
                            lead='keep')
     assert policy.level_lead(snapshot) is None
-    # Mid battle the walk never sends the sleeper out either, even worn and facing a foe that traps.
+    # Mid battle the sleeper stays in, even worn and facing a foe that traps.
     foe(policy, 'EFFECT_MEAN_LOOK')
     snapshot.enemy_level = top
     party[0].hp = 30
@@ -638,23 +577,15 @@ def test_a_goal_that_owns_the_lead_keeps_the_sleeper_beside_a_training_project(d
 
 @pytest.mark.parametrize('postgame', [False, True])
 def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(data, postgame):
-    """Each Gold stint spent its whole decision budget before it dropped its trainee and stood its site down,
-    and the next trainee walked into the same fault on a fresh site, so training never stood down. Won walk
-    battles in a row that pay the trainee nothing stand the training goal itself down, and leave the trainee
-    and the site to train later. A win that pays the trainee starts the run again. The goal that stands down
-    is the one that drafted the walk: the collection's training rung, or the postgame activity.
+    """The run counts battles once they are over, not experience writes. The game pays teammates in party order,
+    before or after the trainee, so a teammate's write alone is no idle win.
 
-    The run counts battles, not experience writes. A battle that pays the trainee pays its teammates in party
-    order too, before or after the trainee, and none of those writes is an idle win. A battle that pays two
-    teammates and not the trainee is one idle win. Each battle counts once it is over.
-
-    The project is the goal record a save or an offer builds, which refuses a write to a key its kind does not
-    list as run state."""
+    kinds.project builds the real goal record, which refuses a write to a key its kind does not list as run state."""
     from pokesim.gen2 import kinds, training
     from pokesim.gen2.standdown import kind_key, rung_key, site_key, standing_down, train_key
     bound = getattr(training, 'IDLE_WINS', None)
     assert bound, 'nothing bounds the walk battles won while the trainee gains no experience'
-    # A wrong stand-down costs the whole training project, so the bound never drops under 10 battles.
+    # A wrong stand-down costs the whole training project.
     assert bound >= 10
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
     project = policy.collection['training']
@@ -664,8 +595,7 @@ def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(dat
     goal = kind_key('train') if postgame else rung_key('training')
 
     def battle(paid=False, trainee_first=False, close=True):
-        # The sleeper in front and the fighter behind it each gain experience, and the trainee too when ``paid``,
-        # ahead of them when ``trainee_first``. The first decision after the battle closes it.
+        # The two teammates always gain experience. The first decision after the battle closes it.
         snapshot.in_battle = 1
         training.observe(policy, snapshot)
         order = [0, 1]
@@ -695,16 +625,13 @@ def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(dat
 
 
 def test_a_walk_battle_begun_with_the_egg_behind_another_member_trips_an_invariant(data):
-    """The Lucky Egg pays only the member that fights. A walk battle that begins with the trainee holding it
-    while another member goes out is the waste behind Gold's 55 game minutes, so one trips the ladder gate and
-    the stuck replays. A battle sends out the first member that can fight."""
+    """The Lucky Egg pays only the member that fights. A battle sends out the first member that can fight."""
     from pokesim.invariants import CLASSES, LIMITS, Invariants
     assert LIMITS[2].get('egg_behind') == 0 and 'egg_behind' in CLASSES
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
     counters = Invariants(2)
     snapshot.in_battle = 0
     assert counters.observe(policy, snapshot, 0) == []
-    # The trainee in front with the egg is the walk working.
     snapshot.party = (party[2], party[1], party[0])
     snapshot.in_battle = 1
     assert counters.observe(policy, snapshot, 100) == []

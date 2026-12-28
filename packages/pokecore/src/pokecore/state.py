@@ -1,14 +1,6 @@
-"""One typed game state for Red, Blue, Yellow, Gold, Silver and Crystal.
+"""One typed game state for both generations, holding the cartridge's IDs.
 
-:func:`read_state` builds it from the existing decoders, :mod:`pokecore.gen1` for
-Red, Blue and Yellow and :mod:`pokecore.gen2.state` for Gold, Silver and Crystal,
-and reads the same bytes they do. It never writes memory. The state holds the
-cartridge's IDs and no tables, so species, move and item names stay with the
-caller. A field a generation does not have is ``None``, and :data:`ABSENT` gives
-the reason for each one. :func:`read_battle` reads the battle part alone, and
-:func:`read_ui` the screen part. :func:`read_battlers` reads both sides' battle
-structures whatever the battle mode says. :func:`read_registered_item` reads the
-item a Gen II pack registered to SELECT.
+A field a generation does not have is ``None``, and :data:`ABSENT` gives the reason.
 """
 from __future__ import annotations
 
@@ -26,7 +18,6 @@ from .yellow import red_layout
 
 GENERATIONS = {'red': 1, 'blue': 1, 'yellow': 1, 'gold': 2, 'silver': 2, 'crystal': 2}
 
-# Fields that are None by design, by generation, as 'Class.field': reason.
 ABSENT = {
     1: {
         'Mon.held_item': 'Gen I has no held items',
@@ -106,7 +97,7 @@ class Mon:
 
 @dataclass(frozen=True, slots=True)
 class Party:
-    """The counted party slots, pending ones included."""
+    """Pending slots are included."""
     mons: tuple[Mon, ...]
 
     def __len__(self):
@@ -153,7 +144,6 @@ class StoredMon:
 
     @property
     def shiny(self) -> bool:
-        """Shiny DVs, as :attr:`Mon.shiny`."""
         return self.dvs[2:] == (10, 10, 10) and bool(self.dvs[1] & 2)
 
 
@@ -163,9 +153,8 @@ class Boxes:
 
     ``active`` is the selected box, or None before a Gen I game has selected one.
     ``counts`` holds each box's count, or None for a box in a cartridge RAM bank the
-    memory cannot serve, such as an inactive Gen I box in flat memory. Gen I counts
-    inactive boxes as 0 until the game initializes them. ``mons`` lists every stored
-    Pokémon in box order.
+    memory cannot serve. Gen I counts inactive boxes as 0 until the game initializes
+    them. ``mons`` is in box order.
     """
     active: int | None
     counts: tuple[int | None, ...]
@@ -177,7 +166,7 @@ class Boxes:
 
 @dataclass(frozen=True, slots=True)
 class Bag:
-    """Items as (item ID, quantity) pairs, and Gen II's other pockets.
+    """Items are (item ID, quantity) pairs.
 
     ``key_items`` holds item IDs. ``tms_hms`` is the 57 quantities of TM01 to TM50
     and HM01 to HM07.
@@ -191,7 +180,7 @@ class Bag:
 
 @dataclass(frozen=True, slots=True)
 class Player:
-    """The trainer. ``badges`` is the badge bit field, with Gen II's Kanto badges in bits 8 to 15."""
+    """``badges`` is a bit field, with Gen II's Kanto badges in bits 8 to 15."""
     name: str
     rival_name: str
     trainer_id: int
@@ -207,7 +196,7 @@ class Player:
 
 @dataclass(frozen=True, slots=True)
 class MapState:
-    """Where the player stands. ``map`` is Gen I's map ID, or Gen II's group times 256 plus number."""
+    """``map`` is Gen I's map ID, or Gen II's group times 256 plus number."""
     map: int
     group: int | None
     number: int
@@ -219,14 +208,12 @@ class MapState:
 class BattleMon:
     """One side's active Pokémon, as the battle structure holds it.
 
-    ``stats`` is in the cartridge's order, as in :class:`Mon`, and reflects
-    Transform. ``dvs`` are the mon's own DVs even while it is transformed.
-    ``shown_dvs`` are the two raw DV bytes the structure holds, which Transform
-    replaces with the target's, so they decide the shiny look and the Unown letter.
-    ``disabled_move`` is the move ID Disable holds while it lasts, else None.
-    ``last_move`` is the move ID this side used last, which the other side's Mirror
-    Move copies, or 0. ``holds_foe`` means this side's Mean Look or Spider Web keeps
-    the other side from running or switching.
+    ``stats`` is in the order of :class:`Mon` and reflects Transform. ``dvs`` are the
+    mon's own even while it is transformed. ``shown_dvs`` are the two raw DV bytes the
+    structure holds, which Transform replaces, so they decide the shiny look and the
+    Unown letter. ``disabled_move`` is the move ID Disable holds, or None.
+    ``last_move`` is the move ID this side used last, or 0. ``holds_foe`` means this
+    side's Mean Look or Spider Web keeps the other side from running or switching.
     """
     species: int
     dex: int | None
@@ -262,16 +249,13 @@ class BattleState:
     ``kind`` is one of :data:`BATTLE_KINDS`. ``tutorial`` is Gen I's old man and
     Gen II's catching lesson. ``scripted`` is a fixed encounter the game sets up:
     Yellow's Pikachu, or Gen II's shiny Gyarados, Headbutt trees, trap battles,
-    forced items, Celebi and Suicune. ``battle_type`` is the cartridge's raw battle
-    type byte. ``player_slot`` is the party slot of the player's active mon.
+    forced items, Celebi and Suicune. ``battle_type`` is the cartridge's raw byte.
     ``player`` and ``enemy`` are None outside a battle or before a side has sent a
     mon out. ``trapped`` means the enemy holds the player with a trapping move or,
     in Gen II, Mean Look or Spider Web. ``can_run`` says whether the game lets the
-    player try to run at all, and a link battle counts, since running forfeits it.
-    ``player_screens`` and ``enemy_screens`` name the screens up on each side, from
-    :data:`SCREENS`: Gen I has Light Screen and Reflect, and Gen II adds Safeguard
-    and Spikes. ``from_script`` means a map script started the battle, as Gen II's
-    ``loadwildmon`` and ``loadtrainer`` do.
+    player try to run at all, and is true in a link battle, where running forfeits.
+    ``player_screens`` and ``enemy_screens`` hold names from :data:`SCREENS`.
+    ``from_script`` means a map script started the battle.
     """
     kind: str
     battle_type: int
@@ -294,11 +278,10 @@ class BattleState:
         return None if self.enemy is None else self.enemy.hp
 
 
-# The screens where ``UiState.scroll`` counts the entries a list has scrolled past.
 LIST_SCREENS = ('bag', 'mart_list', 'pc_items', 'pc_party', 'pc_box')
-# Gen II wPlayerState values by movement. Skating has no name, as the games never use it.
+# Gen II wPlayerState values. The games never use skating.
 GEN2_MOVEMENT = {0: 'walking', 1: 'biking', 4: 'surfing', 8: 'surfing'}
-# Gen II wCurPocket values, by the names of the Bag fields.
+# In the order of Gen II's wCurPocket values.
 POCKETS = ('items', 'balls', 'key_items', 'tms_hms')
 
 
@@ -306,20 +289,16 @@ POCKETS = ('items', 'balls', 'key_items', 'tms_hms')
 class UiState:
     """What the screen shows and how the player moves.
 
-    ``screen`` is one of ``shortcuts.screens.SCREENS``, named as the shortcuts
-    name it. ``text_box`` is a text box framed at the bottom of the screen.
-    ``start_menu`` is the start menu outside a battle. In Gen I it stays True
-    under a menu the start menu opened, as the snapshot reader has it. ``cursor``
-    is the active menu cursor's (x, y) tile, or None. ``menu_item`` is the
-    highlighted entry counted from the top one shown, and ``scroll`` counts the
-    entries a screen in :data:`LIST_SCREENS` has scrolled past, so the list entry
-    is ``scroll + menu_item``. ``facing`` is down, up, left or right. ``movement``
-    is walking, biking or surfing, or None for a state without a name, and
-    ``movement_state`` is the cartridge's raw byte. ``menu_cursor`` is Gen II's
-    (column, row) menu cursor, counted from 1, which the battle menu and the move
-    list keep between turns. ``pocket`` is the bag pocket the pack showed last, one
-    of :data:`POCKETS`, or None for a byte that names none. ``party_slot`` is the
-    party slot a menu chose last, counted from 0.
+    ``screen`` is one of ``shortcuts.screens.SCREENS``. ``text_box`` is a text box
+    framed at the bottom of the screen. ``start_menu`` is the start menu outside a
+    battle, and in Gen I stays True under a menu it opened. ``cursor`` is the active
+    menu cursor's (x, y) tile, or None. On a screen in :data:`LIST_SCREENS` the list
+    entry is ``scroll + menu_item``. ``facing`` is down, up, left or right.
+    ``movement`` is walking, biking or surfing, or None, and ``movement_state`` the
+    raw byte. ``menu_cursor`` is Gen II's (column, row) menu cursor, counted from 1,
+    which the battle menu and the move list keep between turns. ``pocket`` is the one
+    of :data:`POCKETS` the pack showed last, or None. ``party_slot`` is the party slot
+    a menu chose last, counted from 0.
     """
     screen: str
     text_box: bool
@@ -337,11 +316,10 @@ class UiState:
 
 @dataclass(frozen=True, slots=True)
 class GameState:
-    """The typed state.
+    """``seen`` and ``owned`` are national Pokédex numbers.
 
-    ``seen`` and ``owned`` are national Pokédex numbers. ``events`` holds the indices,
-    counted from 0, of the event flags that are set, the values of the ``EVENT_``
-    constants in the pret disassemblies.
+    ``events`` holds the indices of the set event flags, the values of pret's ``EVENT_``
+    constants.
     """
     game: str
     generation: int
@@ -372,7 +350,6 @@ def read_state(memory, game, move_data=None) -> GameState:
 
 
 def read_battle(memory, game) -> BattleState:
-    """The battle state of ``game`` in ``memory``, read as :func:`read_state` reads."""
     game, generation = _game(game)
     if generation == 1:
         return _gen1_battle(red_layout(memory, game))
@@ -380,11 +357,8 @@ def read_battle(memory, game) -> BattleState:
 
 
 def read_battlers(memory, game) -> tuple[BattleMon | None, BattleMon | None]:
-    """The player's and the enemy's battlers as the battle structures stand.
-
-    :func:`read_battle` has no battlers while the battle mode says no battle, as
-    in the frames between a press and the next turn. This reads them whatever the
-    mode. A side whose structure is empty is None.
+    """(player, enemy) whatever the battle mode says, which reads as no battle between
+    a press and the next turn. An empty side is None.
     """
     game, generation = _game(game)
     if generation == 1:
@@ -393,7 +367,6 @@ def read_battlers(memory, game) -> tuple[BattleMon | None, BattleMon | None]:
 
 
 def read_ui(memory, game) -> UiState:
-    """The screen and movement state of ``game`` in ``memory``, read as :func:`read_state` reads."""
     game, generation = _game(game)
     if generation == 1:
         return _gen1_ui(red_layout(memory, game), game)
@@ -401,7 +374,7 @@ def read_ui(memory, game) -> UiState:
 
 
 def read_registered_item(memory, game) -> int | None:
-    """The item ID registered to SELECT, or None when none is. Gen I registers no item."""
+    """The item ID registered to SELECT, or None."""
     game, generation = _game(game)
     if generation == 1:
         return None
@@ -452,7 +425,7 @@ def _dvs(raw):
 
 _NO_BATTLE = {'player_slot': None, 'player': None, 'enemy': None, 'trapped': False, 'can_run': False, 'link': False,
               'player_screens': frozenset(), 'enemy_screens': frozenset()}
-# The screen bits of Gen I's battle status 3 bytes and Gen II's wPlayerScreens and wEnemyScreens.
+# Bits of Gen I's battle status 3 bytes and Gen II's wPlayerScreens and wEnemyScreens.
 GEN1_SCREENS = ((gen1.BIT_HAS_LIGHT_SCREEN_UP, 'light_screen'), (gen1.BIT_HAS_REFLECT_UP, 'reflect'))
 GEN2_SCREENS = ((0, 'spikes'), (2, 'safeguard'), (3, 'light_screen'), (4, 'reflect'))
 
@@ -461,7 +434,6 @@ def _screens(value, bits):
     return frozenset(name for bit, name in bits if value >> bit & 1)
 
 
-# Each Gen I side's battle structure, nickname, Disable byte, disabled move and last move.
 GEN1_PLAYER = (gen1.W_BATTLE_MON, gen1.W_BATTLE_MON_NICK, gen1.W_PLAYER_DISABLED_MOVE,
                gen1.W_PLAYER_DISABLED_MOVE_NUMBER, gen1.W_PLAYER_USED_MOVE)
 GEN1_ENEMY = (gen1.W_ENEMY_MON, gen1.W_ENEMY_MON_NICK, gen1.W_ENEMY_DISABLED_MOVE,
@@ -516,7 +488,6 @@ def _gen1_battle(mem):
     )
 
 
-# Gen II wBattleType values, by pret/pokecrystal name.
 BATTLETYPE_DEBUG, BATTLETYPE_TUTORIAL, BATTLETYPE_CONTEST = 2, 3, 6
 # Shiny Gyarados, Headbutt trees, trap battles, forced items, Celebi and Suicune.
 GEN2_SCRIPTED_BATTLES = frozenset({7, 8, 9, 10, 11, 12})
@@ -526,7 +497,6 @@ SUBSTATUS_TRANSFORMED, SUBSTATUS_CANT_RUN = 0x08, 0x80
 GEN2_BATTLE_STRUCT = 32
 # wBattleScriptFlags bit 7, which loadwildmon and loadtrainer set for the battle a map script starts.
 BATTLESCRIPT_FROM_SCRIPT = 0x80
-# Each Gen II side's battle structure, nickname, substatus 5, Disable count, disabled move and last move.
 GEN2_PLAYER = ('wBattleMon', 'wBattleMonNickname', 'wPlayerSubStatus5', 'wPlayerDisableCount', 'wDisabledMove',
                'wLastPlayerMove')
 GEN2_ENEMY = ('wEnemyMon', 'wEnemyMonNickname', 'wEnemySubStatus5', 'wEnemyDisableCount', 'wEnemyDisabledMove',
@@ -653,7 +623,7 @@ def _gen1(memory, game, move_data):
     )
     number = mem[gen1.W_CUR_MAP]
     bag = Bag(items=gen1.read_bag(mem), pc_items=gen1.read_pc_items(mem), balls=None, key_items=None, tms_hms=None)
-    # An owned flag without its seen flag is not Pokédex data, as in the snapshot reader.
+    # Before the Pokédex exists, other data here can set owned flags without seen flags.
     seen = frozenset(gen1.flag_bits(bytes(mem[gen1.W_DEX_SEEN:gen1.W_DEX_SEEN + 19])))
     owned = frozenset(gen1.flag_bits(bytes(mem[gen1.W_DEX_OWNED:gen1.W_DEX_OWNED + 19]))) & seen
     flags = bytes(mem[gen1.W_EVENT_FLAGS:gen1.W_EVENT_FLAGS + gen1.NUM_EVENTS // 8])

@@ -1,4 +1,3 @@
-"""Pre-beta review fixes: a restarted run watches itself again, and broken saves never end a run."""
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -32,7 +31,7 @@ def gen2_emu(tmp_path, monkeypatch):
 
 
 def test_restart_clears_the_old_runs_watch_and_bests(gen2_emu):
-    """The new run starts at frame 0, so the old frames and bests kept guards off and the run stalled."""
+    """The new run starts at frame 0, so frames and bests kept from the old one would hold the guards off."""
     from pokesim.runtime.achievement import BEST_KEY
     from pokesim.runtime.supervision import KEY, STALL_RELOADS, Supervisor
     emu = gen2_emu
@@ -62,7 +61,7 @@ def test_restart_clears_the_old_runs_watch_and_bests(gen2_emu):
 
 
 def test_journal_saves_are_compressed_and_keep_their_manifest(gen2_emu):
-    """Uncompressed, these were about 200 KB each and filled 8.6 GB of a live library."""
+    """An uncompressed save is about 200 KB."""
     from pokesim.checkpoints import GZIP_MAGIC, open_state
     from pokesim.events import Event
     from test_events import snap
@@ -80,7 +79,6 @@ def test_journal_saves_are_compressed_and_keep_their_manifest(gen2_emu):
 
 
 def test_a_new_holder_of_the_controls_never_runs_queued_presses(gen2_emu):
-    """Gen 1 already drops them. Gen 2 kept them, so the next holder ran the last holder's presses."""
     import queue
     emu = gen2_emu
     emu.manual = queue.Queue(maxsize=16)
@@ -162,7 +160,7 @@ def test_contest_entry_continues_on_a_contest_day(monkeypatch):
 
 @pytest.mark.parametrize('change', [{'day': 3}, {'flags': 2}])
 def test_contest_entry_is_dropped_once_the_contest_is_closed(monkeypatch, change):
-    """Midnight passing on the walk, or today's contest already run, once sent the run to the gate forever."""
+    """Midnight passes on the walk, or today's contest is already run."""
     contest, policy, snapshot = contest_case(monkeypatch, **change)
     assert contest.journey(policy, snapshot, goal) is None
     assert 'contest' not in policy.collection
@@ -191,7 +189,7 @@ def party_mon(species, moves=(33, 0, 0, 0)):
 
 
 def test_burned_tower_rock_needs_someone_who_can_smash_it(real_data):
-    """With TM08 used up and no one knowing Rock Smash, the run once waited at the rock forever."""
+    """TM08 (Rock Smash) is used up and no one knows the move."""
     from pokesim.gen2 import quests
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.standdown import standing_down
@@ -230,8 +228,6 @@ def menu_run(**fields):
 
 @pytest.mark.parametrize('key', ['collection_release_rock', 'collection_stone_pc', 'collection_gift_room'])
 def test_a_quest_arrival_never_sets_a_task_the_game_refuses(key):
-    """The quest arrivals set their PC or field task without asking allowed(), so the game was asked again
-    at once, or Bill's PC list met a nickname that stops it."""
     from pokesim.gen2 import quests
     from pokesim.gen2.menus import FieldMove, Storage
     from pokesim.gen2.standdown import standing_down
@@ -256,13 +252,12 @@ def test_a_quest_arrival_never_sets_a_task_the_game_refuses(key):
     assert quests.arrive(run, snapshot) == 'b'
     assert run.menu is None
     assert waits is None or standing_down(run, waits)
-    # Once the game takes the task again, the arrival sets it.
     run.blocked, snapshot.stored = {}, snapshot.stored[:1]
     assert quests.arrive(run, snapshot) in {'a', 'wait'} and run.menu == task
 
 
 class Zeros:
-    """Work RAM that reads as all zeros."""
+    """Work RAM."""
 
     def __getitem__(self, key):
         window = key[1] if isinstance(key, tuple) else key
@@ -348,7 +343,6 @@ def test_hm05_is_taught_before_the_walk_into_a_dark_cave(teaching_policy, real_d
     snapshot.map = real_data.map_ids['SILVER_CAVE_OUTSIDE']
     policy.step(PolicyContext(snapshot, policy.clock, ZEROS))
     assert policy.menu == Teach(148, 1)
-    # Once it knows Flash, it lights the cave on the way in.
     policy.menu = None
     natu.moves = (64, 43, 101, 148)
     snapshot.map, snapshot.flash = real_data.map_ids['SILVER_CAVE_ROOM_1'], False
@@ -368,7 +362,6 @@ def test_hm05_never_takes_the_place_of_a_field_move(teaching_policy, real_data):
     with pytest.raises(Onward):
         policy.step(PolicyContext(snapshot, policy.clock, ZEROS))
     assert policy.menu is None
-    # With one battle move among them, that move is the one forgotten.
     mew.moves = (15, 57, 94, 70)
     policy.step(PolicyContext(snapshot, policy.clock, ZEROS))
     assert policy.menu == Teach(148, 1)
@@ -405,8 +398,7 @@ def test_a_refused_iron_tail_lesson_is_not_asked_for_again_at_once(teaching_poli
 
 
 def test_the_slot_the_move_deleter_frees_goes_to_waterfall(teaching_policy, real_data):
-    """Strength was deleted to make room for Waterfall. The lesson that follows taught Strength back
-    into the freed slot, so the next visit deleted it again and Waterfall was never learned."""
+    """Strength was deleted to make room for Waterfall, and must not be taught back into the freed slot."""
     from pokesim.gen2.menus import Teach
     policy = teaching_policy
     policy.completed['ice_path'] = 1
@@ -427,7 +419,6 @@ def test_the_slot_the_move_deleter_frees_goes_to_waterfall(teaching_policy, real
 
 
 def test_a_stone_gone_before_the_evolution_drops_the_project(real_data):
-    """The evolution step read the stone's count with a lookup that raised once the stone was gone."""
     from pokesim.gen2.menus import Remedy
     from pokesim.gen2.training import arrive, identity, journey
     from pokesim.gen2.policy import Goal
@@ -446,7 +437,7 @@ def test_a_stone_gone_before_the_evolution_drops_the_project(real_data):
 
 
 def test_npc_trade_waits_while_the_party_and_every_box_are_full(monkeypatch):
-    """With nowhere to deposit a party member, fetching the boxed partner pressed B at the PC forever."""
+    """Fetching the boxed partner needs a slot to deposit a party member in."""
     from pokesim.gen2 import npc_trades
     monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: 0)
     data = SimpleNamespace(symbols={'wTradeFlags': (0, 0)}, game='gold',

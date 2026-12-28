@@ -1,5 +1,4 @@
-"""The Stats overview reads top to bottom at phone and desktop sizes: right now, the long run, lately,
-rare finds, then more detail closed until it is wanted."""
+"""The Stats overview at phone and desktop sizes."""
 from dataclasses import replace
 import re
 import time
@@ -37,21 +36,18 @@ def test_journal_entries_and_stats(page, game, width, theme):
     assert page.locator('#road').count() == 0
     page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Stats').click()
     expect(page.get_by_role('heading', name='Adventure stats')).to_be_visible()
-    # What the adventure is doing now comes first, from the live answer every page already reads.
     expect(page.locator('#stats-now')).to_be_visible()
     expect(page.locator('#stats-playback')).to_have_text('Running')
     expect(page.locator('#stats-place')).to_contain_text(emu.snapshot.map_name)
-    # The goal still moving gets the big number, and the others wait in the strip below it.
     lead = page.locator('#stats-long-lead')
     expect(lead).to_have_attribute('data-goal', 'badges')
     expect(lead.locator('.ov-px40')).to_have_text('0/8')
     expect(page.locator('#stats-done [data-strip="owned"]')).to_have_attribute('data-state', 'open')
     expect(page.locator('#stats-done [data-strip="owned"]')).to_contain_text('Pokédex 1/151')
     assert page.locator('#events').count() == 0
-    # Red, Blue and Yellow explain why wild shinies and perfect finds stay at zero with fair wild DVs off.
+    # With fair wild DVs off, wild shinies and perfect finds stay at zero in Red, Blue and Yellow.
     expect(page.locator('#stats-wild-dv-note')).to_contain_text('only fishing, gifts and trades can be shiny or perfect')
-    # One history chart, chosen from a list, in place of nineteen. An hour of Battle Power is too little to
-    # open on, so it opens on the stat total, over the last 30 days.
+    # An hour of Battle Power is too little to open on, so the chart opens on the stat total.
     open_details(page, 'history')
     metric = page.locator('#history-metric')
     chart = page.locator('#history-chart')
@@ -59,7 +55,6 @@ def test_journal_entries_and_stats(page, game, width, theme):
     expect(chart).to_contain_text('Total collection Stat Power')
     expect(chart.locator('svg')).to_have_count(1)
     expect(page.locator('#history-period [aria-pressed="true"]')).to_have_text('30 days')
-    # The stat-only strongest six stays in the data but leaves the list to Battle Power.
     assert metric.locator('option[value="stats:best_thirty_battle_power"]').count() == 1
     assert metric.locator('option[value="stats:strongest_six_power"]').count() == 0
     metric.select_option('stats:battles')
@@ -67,14 +62,12 @@ def test_journal_entries_and_stats(page, game, width, theme):
     metric.select_option('stats:collection_power')
     expect(chart).to_contain_text('Total collection Stat Power')
     expect(chart.locator('svg')).to_have_count(1)
-    # Identity values are not shown: no DV score and no Potential charts.
+    # Identity values are not shown.
     expect(page.locator('main')).not_to_contain_text('DV score')
     assert metric.locator('option[value="stats:average_dv"], option[value="stats:high_quality_held"]').count() == 0
-    # The type table names the weakest types in words and who answers each type best.
     expect(page.locator('#type-details')).to_be_visible()
     expect(page.locator('#type-summary')).to_contain_text('Weakest against')
     expect(page.locator('#rare-strong-foot')).to_contain_text('Weakest against')
-    # The long lists wait in one closed list, and only the one opened here is open.
     assert page.locator('main details').count() == 9
     page.locator('#history > summary').click()
     assert page.locator('main details[open]').count() == 0
@@ -84,8 +77,8 @@ def test_journal_entries_and_stats(page, game, width, theme):
 
 
 def test_the_type_table_claims_no_weakest_type_or_safety_it_cannot_show(page, game):
-    """A Magikarp that knows only Splash ties every type at zero, so no weakest type is named, and a best hit
-    under the cap is not proof against a one-hit knockout: accuracy lowers it too."""
+    """A Magikarp that knows only Splash ties every type at zero. A best hit under the cap is not proof
+    against a one-hit knockout, because accuracy lowers it too."""
     url, _, _, _ = game
     now = time.time()
     holder = {'name': 'MAGIKARP', 'species': 'MAGIKARP', 'dex': 129, 'level': 5, 'value': 0, 'box': None}
@@ -115,7 +108,7 @@ def test_marathons_chart_is_only_for_games_with_the_race(page, game, marathon, s
         'history': [{'ts': now - 3600, 'captures': 1, 'marathons': 0}, {'ts': now, 'captures': 3, 'marathons': 0}],
     }))
     page.goto(url + '/stats')
-    # The capture counter includes custom gifts, so it is named for both.
+    # The capture counter includes custom gifts.
     expect(page.locator('#history-metric option[value="stats:captures"]')).to_have_text('Catches and gifts')
     expect(page.locator('#history-metric option[value="stats:marathons"]')).to_have_count(1 if shown else 0)
     expect(page.locator('#marathon-records')).to_be_visible() if shown else expect(page.locator('#marathon-records')).to_be_hidden()
@@ -123,7 +116,7 @@ def test_marathons_chart_is_only_for_games_with_the_race(page, game, marathon, s
 
 @pytest.mark.parametrize('generation, shown', [(None, False), (2, True)])
 def test_steps_chart_is_only_for_games_that_count_every_step(page, game, generation, shown):
-    """Red, Blue and Yellow only sample steps, so their chart is gone, and so is the sampled hours chart."""
+    """Red, Blue and Yellow only sample steps."""
     url, _, _, _ = game
     now = time.time()
     page.route('**/api/statistics', lambda route: route.fulfill(json={
@@ -184,7 +177,7 @@ def test_history_chart_shows_the_change_over_30_days_7_days_or_the_whole_record(
     metric = page.locator('#history-metric')
     chart = page.locator('#history-chart')
     note = page.locator('#history-note')
-    # Battle Power opens first, and its change starts on its own first day, not the record's.
+    # The change starts on Battle Power's own first day, not the record's.
     expect(metric).to_have_value('stats:best_thirty_battle_power')
     expect(chart).to_contain_text('+100 (+20%) since ')
     expect(note).to_contain_text('Battle Power sums the 30 strongest held')
@@ -200,7 +193,6 @@ def test_history_chart_shows_the_change_over_30_days_7_days_or_the_whole_record(
     expect(chart).to_contain_text('+500 (+14.3%) in 7 days')
     period.get_by_role('button', name='All', exact=True).click()
     expect(chart).to_contain_text('+3,000 (+300%) since ')
-    # The series picked is kept for the next visit.
     page.reload()
     open_details(page, 'history')
     expect(metric).to_have_value('stats:collection_power')
@@ -224,17 +216,14 @@ def test_history_chart_opens_on_battle_power_once_it_has_7_days_of_samples(page,
     page.goto(url + '/journal/stats')
     open_details(page, 'history')
     metric = page.locator('#history-metric')
-    # Six days of Battle Power samples are too few, so the chart stays on the stat total.
+    # Battle Power needs samples over 7 days to open first.
     expect(metric).to_have_value('stats:collection_power')
-    # Once the line spans 7 days it opens on Battle Power by itself.
     battle_power_since(8)
     page.reload()
     open_details(page, 'history')
     expect(metric).to_have_value('stats:best_thirty_battle_power')
-    # A flat line reads as no change since the day it starts.
     expect(page.locator('#history-span')).to_contain_text(', no change since ')
     expect(page.locator('#history-note')).to_contain_text('This line starts on ')
-    # A series the reader picked stays picked.
     metric.select_option('stats:collection_power')
     page.reload()
     open_details(page, 'history')
@@ -246,7 +235,7 @@ def test_a_goal_with_no_recorded_value_reads_as_not_recorded(page, game):
     page.route('**/api/progress', lambda route: route.fulfill(json=[
         {'ts': time.time() - 60, 'badges': 0, 'owned': 1, 'level100': None, 'perfect': None, 'league': 0}]))
     page.goto(url + '/stats')
-    # No level 100 count was ever recorded, so the strip names none rather than a zero.
+    # No level 100 count was ever recorded.
     expect(page.locator('#stats-done [data-strip="owned"]')).to_be_visible()
     expect(page.locator('#stats-done [data-strip="level100"]')).to_have_count(0)
     open_details(page, 'history')
@@ -268,11 +257,9 @@ def test_right_now_shows_the_goal_the_live_page_shows(page, game, monkeypatch, w
     expect(page.locator('#stats-goal')).to_have_text('Train to level 30')
     expect(page.locator('#stats-goal-detail')).to_have_text('Train to level 30 before the Cerulean Gym')
     expect(page.locator('#stats-playback')).to_have_text('Running')
-    # Right now, the long run, lately, rare finds and more detail, in that order at every width.
     ids = ['stats-now', 'stats-progress', 'stats-recent', 'collection-details', 'stats-more']
     tops = [page.locator(f'#{name}').bounding_box()['y'] for name in ids]
     assert tops == sorted(tops), tops
-    # The party sits beside the goal on a wide screen and under it on a phone.
     goal = page.locator('.ov-goal').bounding_box()
     party = page.locator('#stats-party-section').bounding_box()
     if width >= 1280:
@@ -316,14 +303,13 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     expect(page.locator('#stats-hunt-where')).to_have_text('Safari Zone Center · Safari')
     expect(page.locator('#stats-hunt-count')).to_have_text(
         '1,201 wild encounters on this goal, 4 of them Scyther · 2h 14m of game time')
-    # The player is still in Viridian City, so the hunt's place stands alone and no second line names another map.
+    # The player is still in Viridian City, not at the hunt's place.
     expect(page.locator('#stats-place-row')).to_be_hidden()
     assert fits(page)
-    # A hunt that could not read its key's earlier counts when it began says its counts are not known.
+    # The hunt could not read its key's earlier counts when it began.
     store.goal_watch.base = [None, None]
     page.reload()
     expect(page.locator('#stats-hunt-count')).to_have_text('Wild encounters not known · 2h 14m of game time')
-    # A stopped adventure runs no hunt, so the last one is not shown as running, and the save's map comes back.
     original = emu.status
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True})
     page.reload()
@@ -346,7 +332,6 @@ def test_training_counts_the_partners_level_and_a_battle_step_is_left_to_live(pa
     detail = page.locator('#stats-goal-detail')
     value = page.locator('#stats-goal-meter-value')
     expect(page.locator('#stats-goal')).to_have_text('Train to level 30')
-    # The level comes from the party, so it moves with every level up, and the move in battle never shows.
     expect(value).to_have_text(f'Lv {level} / 30')
     expect(page.locator('#stats-goal-meter')).to_have_attribute('aria-label', f'Level {level} of 30')
     expect(detail).to_have_text('')
@@ -354,13 +339,12 @@ def test_training_counts_the_partners_level_and_a_battle_step_is_left_to_live(pa
     page.reload()
     expect(value).to_have_text(f'Lv {level} / 30')
     expect(detail).to_have_text('')
-    # A trainee that passed its goal before the next decision never reads as more than the meter holds.
+    # A trainee can pass its goal before the next decision.
     plan.update(trainee_goal=level - 1)
     page.reload()
     expect(value).to_have_text(f'Lv {level} / {level - 1}')
     expect(page.locator('#stats-goal-meter')).to_have_attribute('aria-valuenow', str(level - 1))
     plan.update(trainee_goal=30)
-    # Outside training a bare move is left to Live, and a reason that explains the goal stays.
     plan.update(trainee=None, trainee_goal=None, reason='Use THUNDERBOLT')
     page.reload()
     expect(page.locator('#stats-goal')).to_have_text('Train to level 30')
@@ -385,7 +369,6 @@ def test_a_long_stopped_adventure_dates_its_last_achievement_in_days_then_by_dat
     age[0] = 518 * 3600
     page.reload()
     expect(line).to_have_text('Caught Scyther!, 21 days ago')
-    # Past about two months the line names the day, never hundreds of hours or days.
     age[0] = 90 * 86400
     page.reload()
     day = page.evaluate("new Date(Date.now() - 90 * 86400000).toLocaleDateString(undefined, "
@@ -410,17 +393,15 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     top = rows.first.locator('.ov-mon-top')
     expect(top.locator('.ov-px16').first).to_have_text(name)
     expect(top.locator('.ov-num')).to_have_text(f"Lv {mon['level']}")
-    # The species sits beside the nickname as on Live, alone: no types, status or Pokédex number.
     assert name != mon['name']
     expect(top.locator('.ov-label')).to_have_text(mon['name'])
     expect(top.locator('.ov-label')).to_be_visible()
-    # Experience is the only meter: no health, moves, DVs or details button, even in titles or labels.
     expect(rows.first.locator('[role="meter"]')).to_have_attribute('aria-label', f'{name} progress to next level')
     expect(page.locator('#stats-party').locator('.move, .mon-moves, .dv, .mon-open, [data-partner]')).to_have_count(0)
     html = page.locator('#stats-party').inner_html()
     assert not any(word in html for word in ('Tackle', 'DV', 'health')), html
     assert fits(page)
-    # An Egg shows its cycles and the steps they take, 256 a cycle, and keeps its species and level to itself.
+    # An Egg cycle takes 256 steps.
     party.append(egg)
     page.reload()
     expect(rows).to_have_count(2)
@@ -428,13 +409,11 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     expect(rows.nth(1)).to_contain_text('7 egg cycles')
     expect(rows.nth(1)).to_contain_text('About 1,792 steps')
     expect(rows.nth(1).locator('img, .ov-num')).to_have_count(0)
-    # No partner yet: the one placeholder, not six empty bays.
     party.clear()
     page.reload()
     expect(page.locator('#stats-party-count')).to_have_text('No party yet')
     expect(rows).to_have_count(1)
     expect(rows.first).to_have_text('The first partner will appear here.')
-    # Live keeps the full bay: health, moves, DV lamps, the details button and a bay per slot.
     party.append(mon)
     page.goto(url + '/')
     expect(page.locator('#party > li')).to_have_count(6)
@@ -453,7 +432,6 @@ def test_stats_party_shows_a_partner_on_the_naming_screen_as_joining(page, game,
     expect(rows).to_have_count(2)
     joining = rows.nth(1)
     expect(joining).to_contain_text('Joining the team')
-    # Live shows the slot as arriving. It is no Egg and no level 0 Pokémon.
     expect(joining.locator('.ov-spr--egg')).to_have_count(0)
     expect(joining).not_to_contain_text('Lv 0')
 
@@ -471,9 +449,7 @@ def test_a_full_stats_party_sits_in_even_rows(page, game, monkeypatch, width, ro
     expect(cards).to_have_count(6)
     boxes = cards.evaluate_all('cards => cards.map(card => card.getBoundingClientRect().toJSON())')
     tops = [round(box['y']) for box in boxes]
-    # A full party never wraps 5 and 1: two abreast beside the goal, one a row on a phone.
     assert [tops.count(top) for top in sorted(set(tops))] == rows, tops
-    # Every row is the same height, so the six line up with the goal beside them.
     assert len({round(box['height']) for box in boxes}) == 1, boxes
     assert fits(page)
 
@@ -494,12 +470,11 @@ def test_stats_party_marks_the_partner_in_training(page, game, monkeypatch):
     page.goto(url + '/stats')
     cards = page.locator('#stats-party > li')
     expect(cards).to_have_count(3)
-    # Only the partner the planner names carries the mark and the signal edge, after its species.
     expect(cards.nth(1)).to_have_class(re.compile(r'\bis-training\b'))
     expect(cards.nth(1).locator('.ov-mon-top .ov-label')).to_have_text(f"{first['name']}, training")
     expect(page.locator('#stats-party .is-training')).to_have_count(1)
     assert fits(page)
-    # An Egg never trains, no slot is in training, and a stopped adventure trains no one.
+    # An Egg in the slot, no slot at all, and a stopped adventure.
     for trainee, stopped in ((2, False), (None, False), (1, True)):
         state.update(trainee=trainee, stopped=stopped)
         page.reload()
@@ -521,7 +496,6 @@ def test_the_long_run_gives_the_big_number_to_the_goal_still_moving(page, game, 
     page.set_viewport_size({'width': 390, 'height': 900})
     page.goto(url + '/stats')
     lead = page.locator('#stats-long-lead')
-    # Badges and the Pokédex are done, so level 100 takes the big slot and the done ones shrink to ticks.
     expect(lead).to_have_attribute('data-goal', 'level100')
     expect(lead.locator('.ov-px40')).to_have_text('40/151')
     expect(lead).to_contain_text('111 to go')
@@ -531,7 +505,7 @@ def test_the_long_run_gives_the_big_number_to_the_goal_still_moving(page, game, 
         expect(strip).to_contain_text(text)
     expect(page.locator('#stats-league')).to_have_text('1,204')
     assert fits(page)
-    # Every goal that ends has ended, so the League wins that keep growing take the big slot.
+    # League wins have no end, so they lead once every goal that ends is done.
     level100[0] = 151
     page.reload()
     expect(lead).to_have_attribute('data-goal', 'league')
@@ -548,14 +522,14 @@ def test_the_long_run_settles_when_progress_holds_no_level_100_count(page, game,
     badges = ['Boulder', 'Cascade', 'Thunder', 'Rainbow', 'Soul', 'Marsh', 'Volcano', 'Earth']
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'league_rewards': {'wins': 12},
                                                'game': {**original()['game'], 'badges': badges, 'owned': 151}})
-    # Rows rebuilt from an old journal, or from before the long goals were kept, have no level 100 count.
+    # Rows rebuilt from an old journal have no level 100 count.
     page.route('**/api/progress', lambda route: route.fulfill(json=[
         {'ts': time.time() - 60, 'badges': 8, 'owned': 151, 'level100': None, 'perfect': None, 'league': 12}]))
     with page.expect_response('**/api/progress'):
         page.goto(url + '/stats')
     expect(page.locator('#stats-league')).to_have_text('12')
     expect(page.locator('#stats-done [data-strip="owned"]')).to_contain_text('Pokédex 151/151')
-    # The progress answer came, so the lead no longer holds the dash it shows while one is on its way.
+    # A dash means an answer is still on its way.
     expect(page.locator('#stats-long-lead')).not_to_contain_text('—')
 
 
@@ -564,7 +538,6 @@ def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
     asked = []
     page.on('request', lambda request: asked.append(request.url))
     page.goto(url + '/stats')
-    # A first visit has no last visit to count from, so the choice is not offered and nothing is sent.
     expect(page.locator('#recent-note')).not_to_be_empty()
     expect(page.locator('#recent-period button:visible')).to_have_count(3)
     expect(page.locator('#recent-period [data-period="last"]')).to_be_hidden()
@@ -572,7 +545,6 @@ def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
     assert not any('since=' in seen for seen in asked)
     first = page.evaluate("Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))")
     assert first and int(first[1]) <= time.time()
-    # The next visit counts from the first. The moment goes only to this page's statistics request.
     page.evaluate(f"localStorage.setItem('{first[0]}', '{int(first[1]) - 3600}')")
     asked.clear()
     page.reload()
@@ -584,7 +556,6 @@ def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
     expect(page.locator('#recent-list li')).to_have_count(5)
     sent = [seen for seen in asked if 'since=' in seen]
     assert sent and all(f'/api/statistics?since={int(first[1]) - 3600}' in seen for seen in sent), sent
-    # A view the server answered moves the last visit on to now.
     assert int(page.evaluate(f"localStorage.getItem('{first[0]}')")) >= int(first[1])
 
 
@@ -606,15 +577,14 @@ def test_a_refresh_on_another_period_does_not_send_the_last_visit_again(page, ga
         page.reload()
     assert f'since={since}' in first.value.url
     expect(page.locator('#recent-period [aria-pressed="true"]')).to_have_text('7 days')
-    # The 30 second refresh, with the 7 days view still chosen, has no use for the last visit's window.
+    # The page refreshes every 30 seconds, and the 7 days view has no use for the last visit's window.
     with page.expect_request(statistics) as refresh:
         page.clock.fast_forward('00:31')
     assert 'since=' not in refresh.value.url, refresh.value.url
 
 
 def test_choosing_a_period_asks_for_fresh_totals(page, game):
-    """A period's totals come from the last answer, which can be up to 30 seconds old, so a choice asks again
-    at once, or as soon as a request under way ends. Since last visit sends the visit with that request."""
+    """The last answer can be up to 30 seconds old."""
     url, *_ = game
     page.clock.install()
     page.goto(url + '/stats')
@@ -674,13 +644,12 @@ def test_recent_progress_links_the_periods_moments_to_the_journal(page, game):
     page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     moments = page.locator('#recent-moments a')
-    # Seven days is the period the page opens on.
     expect(moments).to_have_count(2)
     expect(moments.first).to_contain_text('Caught Scyther!')
     assert moments.first.get_attribute('href').endswith(f'/events/{caught}')
     expect(moments.first.locator('img')).to_have_attribute('src', re.compile(r'/sprites/123\.png'))
     expect(moments.nth(1)).to_contain_text('Boulder Badge')
-    # A badge is about no Pokémon, so its row keeps the titles in line and draws no empty tile.
+    # A badge is about no Pokémon.
     expect(moments.nth(1).locator('img')).to_have_count(0)
     expect(moments.nth(1).locator('.ov-spr')).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
     expect(page.locator('#recent-moments-empty')).to_be_hidden()
@@ -688,7 +657,6 @@ def test_recent_progress_links_the_periods_moments_to_the_journal(page, game):
     expect(moments).to_have_count(1)
     expect(page.locator('#recent-title')).to_have_text('Totals for the last 24 hours')
     assert fits(page)
-    # A period with nothing to name says so.
     key = page.evaluate("Object.keys(localStorage).find((key) => key.startsWith('pokesim:stats-visit:'))")
     page.evaluate(f"localStorage.setItem('{key}', '{int(now) - 60}')")
     page.reload()
@@ -710,22 +678,22 @@ def test_lately_sets_each_total_against_the_period_before(page, game):
     delta = lambda key: page.locator(f'#recent-list [data-total="{key}"] .ov-delta')
     value = lambda key: page.locator(f'#recent-list [data-total="{key}"] .ov-val')
     expect(page.locator('#recent-against')).to_have_text('against the 7 days before')
-    # Large counts read as a share, small ones as a difference, and a rise is marked.
+    # Large counts read as a share, small ones as a difference.
     expect(delta('catches')).to_have_text('up 50%')
     expect(delta('catches')).to_have_class(re.compile(r'\bis-up\b'))
     expect(delta('league')).to_have_text('2 more')
     expect(delta('registered')).to_have_text('same')
     expect(delta('shinies')).to_have_text('1 fewer')
     expect(delta('shinies')).not_to_have_class(re.compile(r'\bis-up\b'))
-    # Pokédex and level 100 are net changes, so a gain carries its sign.
+    # Pokédex and level 100 are net changes.
     expect(value('registered')).to_have_text('+2')
     expect(value('level100')).to_have_text('0')
-    # No record covers the day before, so nothing is compared.
+    # No record covers the day before.
     page.get_by_role('button', name='24 hours').click()
     expect(value('catches')).to_have_text('4')
     for key in ('catches', 'league', 'registered', 'level100', 'shinies'):
         expect(delta(key)).to_have_text('')
-    # Thirty days were never answered, so the totals say they were not recorded.
+    # The fake answer holds no 30 days.
     page.get_by_role('button', name='30 days').click()
     expect(value('catches')).to_have_text('Not recorded')
     expect(page.locator('#recent-note')).to_have_text('Recent history is not available yet.')
@@ -761,11 +729,10 @@ def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(pa
     expect(page.locator('#stats-playback')).to_have_text('Stopped')
     expect(page.locator('#stats-health')).to_have_attribute('data-health', 'off')
     expect(page.locator('#stats-goal')).to_have_text('Not playing right now.')
-    # One sample is not a history yet, so no flat line stands in for one.
+    # One sample is not a history yet.
     expect(page.locator('#history-note')).to_have_text('History appears once the adventure starts moving.')
     expect(page.locator('#history-picker')).to_be_hidden()
     expect(page.locator('#history-chart svg')).to_have_count(0)
-    # No collection record exists yet, so the note says so instead of naming an unknown date.
     expect(page.locator('#recent-note')).to_contain_text('No collection records yet.')
     expect(page.locator('#recent-note')).not_to_contain_text('Date unknown')
     expect(page.locator('#recent-list [data-total="registered"] .ov-val')).to_have_text('Not recorded')
@@ -807,7 +774,6 @@ def test_marathon_records_and_current_clock(page, game, monkeypatch):
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'strategy': {'collection': collection.details()}})
     page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/journal/stats')
-    # Closed, the row still names the best time.
     expect(page.locator('#marathon-summary')).to_have_text('Best 20:56')
     open_details(page, 'marathon-records')
     expect(page.locator('#marathon-best')).to_have_text('20:56')
@@ -945,8 +911,6 @@ def test_stats_overview_milestones_and_recent_selector(page, game, monkeypatch):
     expect(page.locator('#stats-league')).to_have_text('123')
     expect(page.locator('[data-milestone="first_badge"]')).to_contain_text('2h 3m')
     expect(page.locator('[data-milestone="champion"]')).to_contain_text('Not reached')
-    # The strongest Pokémon stays, with the weakest types under it. The DV score card is gone because
-    # identity values are not shown.
     links = page.locator('#stats-highlights a')
     expect(links).to_have_text(['Ranked list', 'Each type'])
     assert links.first.get_attribute('href').startswith('/pc?scope=all')
@@ -957,7 +921,6 @@ def test_stats_overview_milestones_and_recent_selector(page, game, monkeypatch):
     expect(page.locator('#recent-note')).to_contain_text('Partial history')
     expect(page.locator('#recent-list')).to_contain_text('Catches and gifts')
     expect(page.locator('#stats-shiny-held')).to_be_visible()
-    # Milestones show how many are reached while closed, and the travel list opens on request.
     expect(page.locator('#milestone-summary')).to_have_text('1 of 7 reached')
     expect(page.locator('#tally-list')).to_be_hidden()
     open_details(page, 'tally-details')
@@ -1023,7 +986,6 @@ def test_shiny_log_shows_the_newest_and_loads_older_ones_with_a_species_summary(
             shiny.record(store.db, 'seen', f'wild-{index}', 129 if index % 3 else 25)
         shiny.record(store.db, 'acquired', 'gift', 25)
     page.goto(url + '/stats')
-    # Rare finds show the newest three, and their link opens the whole log.
     expect(page.locator('#rare-shiny-list li')).to_have_count(3)
     expect(page.locator('#rare-shiny-list li').first).to_contain_text('acquired')
     expect(page.locator('#shiny-log-count')).to_have_text('13 entries, 2 species')
@@ -1061,7 +1023,7 @@ def test_phone_tabs_show_the_current_tab_whole_and_cut_no_label_at_the_start(pag
               tabs: [...nav.children].map(tab => ({name: tab.textContent, current: tab.hasAttribute('aria-current'),
                                                    box: tab.getBoundingClientRect().toJSON(), label: label(tab).toJSON()}))}
     }''')
-    # Six tabs do not fit on a phone, so the strip scrolls to bring a late tab into view.
+    # Six tabs do not fit on a phone.
     assert strip['overflows']
     current = next(tab for tab in strip['tabs'] if tab['current'])
     assert strip['left'] - 1 <= current['box']['left'] and current['box']['right'] <= strip['right'] + 1
@@ -1158,7 +1120,6 @@ def test_the_overview_stays_on_one_adventure(page, game, viewer):
     page.set_viewport_size({'width': 1280, 'height': 900})
     managed_statistics(page, url, base='/view/example' if viewer else '/games/example', viewer=viewer)
     expect(page.locator('#stats-long-lead .ov-px40')).to_have_text('0/8')
-    # Other adventures are out of scope here, so no table sets this one beside them.
     expect(page.locator('#adventure-compare, script[src*="adventure-compare"]')).to_have_count(0)
     expect(page.locator('main')).not_to_contain_text('side by side')
     expect(page.locator('#ov-subline')).to_have_text(re.compile(r'^Red\b'))

@@ -1,4 +1,4 @@
-// What the keys on a card do: start, stop, archive, restore, delete, download a save, and the settings dialog.
+// What the keys on a card do, and the settings dialog.
 (() => {
   const {$, state, gameUrl, adventureUrl, running, johto, api, write, act, notice} = Library
   let leaseEnd = null
@@ -21,7 +21,7 @@
     let game = await api(adventureUrl(id))
     if (!archiving) {
       if (confirmation !== game.name) throw new Error('Type the adventure name to confirm permanent deletion')
-      // Restored in another tab since the dialog opened: the server refuses, so nothing is stopped first.
+      // The server refuses when another tab restored it since the dialog opened.
       if (!game.archived) throw new Error('Archive this adventure before deleting it')
       if (game.state === 'deleting') return
     }
@@ -77,7 +77,7 @@
     input.add(new Option(`${speed}×`, speed))
     input.value = speed
   }
-  // Yellow, Gold, Silver and Crystal already render in colour, so only Red and Blue offer a palette.
+  // Yellow, Gold, Silver and Crystal already render in colour.
   function fillPalette(game, settings) {
     const colour = johto(game.version) || game.version === 'yellow'
     $('#settings-palette').value = settings.palette || 'original'
@@ -104,7 +104,7 @@
     const randomized = Library.parseShareCode(code)
     $('#settings-randomizer-options').textContent = randomized ? `${[['wild', 'wild Pokémon'], ['starters', 'starters'], ['trainers', 'trainer parties']].filter(([name]) => randomized[name]).map(([, label]) => label).join(', ')}, seed ${randomized.seed}` : ''
   }
-  // Settings the game reads as it starts, so they rest while it runs. Each game offers its own.
+  // Settings the game reads as it starts, so they rest while it runs.
   function fillRewards(game, settings) {
     const second = johto(game.version)
     const crystal = game.version === 'crystal'
@@ -146,7 +146,6 @@
     Library.openFor('#adventure-settings', game)
   }
 
-  // The settings only this game has and takes in its present state.
   function rewardSettings(game) {
     if (!game) return {}
     const second = johto(game.version)
@@ -157,7 +156,6 @@
     if (!second) for (const [id, setting] of CHOICES) rewards[setting] = $(id).value
     return rewards
   }
-  // Only a switch that differs from the saved setting goes to the play route.
   function changedSwitches(game) {
     return Object.fromEntries(PLAY_SWITCHES.filter(([name, id]) => game && $(id).checked !== (game.settings?.[name] !== false))
       .map(([name, id]) => [name, $(id).checked]))

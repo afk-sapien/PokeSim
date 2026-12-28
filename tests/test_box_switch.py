@@ -1,9 +1,6 @@
 """A full party switches PC boxes before the active one runs out, so a shiny met next has a slot.
 
-With six in the party a catch goes to the active box only. A Gen II run once ran from a shiny with
-four free slots across its boxes: the active box was full, the switch waited for that, and it went
-to the first box with one slot, which the next catch filled. The box layout below is that run's.
-Gen I has the same box rule, so both generations switch early and to the roomiest box.
+With six in the party a catch goes to the active box only, in both generations.
 """
 from dataclasses import replace
 from types import SimpleNamespace
@@ -22,7 +19,7 @@ from tests.game_data import gen2_game
 from test_box_capacity import full_box
 from test_strategy import menu, mon
 
-# The Gen II run's boxes when it met the shiny: box 12 active and full, three slots in boxes 7, 10 and 14.
+# Box 12 is active and full. Boxes 7 and 10 have one slot and box 14 has two.
 SHINY_MISS = (20, 20, 20, 20, 20, 20, 19, 20, 20, 19, 20, 20, 20, 18)
 ACTIVE = 11
 PC = Goal('collection_box', 'Make room for new catches', 'Goldenrod Pokémon Center', 5, 5)
@@ -35,7 +32,6 @@ def boxes(counts, active=ACTIVE, party=6, can_catch=None):
 
 
 def last_slot(counts=SHINY_MISS):
-    """The run's boxes one catch earlier, with the active box down to its last slot."""
     return counts[:ACTIVE] + (19,) + counts[ACTIVE + 1:]
 
 
@@ -112,7 +108,6 @@ def test_gen2_a_better_copy_waits_for_the_box_switch_and_a_shiny_does_not(gold, 
     assert fight(policy, view, mem).button != throw
     view.enemy_shiny = True
     assert fight(policy, view, mem).button == throw
-    # Once the switch is made the better copy is caught again.
     view.enemy_shiny, view.active_box = False, 13
     assert fight(policy, view, mem).button == throw
 
@@ -134,7 +129,6 @@ def test_gen1_a_full_party_switches_to_the_roomiest_box_before_the_last_slot_fil
     p.step(PolicyContext(s, 0, memory))
     assert p.goal.key == 'party_box' and p.goal.reason.endswith('switch to Box 11')
     assert s.switch_box == 10
-    # A full box still goes to the roomiest box, and boxes with one slot each switch nothing early.
     full = full_box(box_counts=(20,) + GEN1_BOXES[1:])
     assert full.next_free_box == 10
     single = gen1_last_slot(box_counts=GEN1_BOXES[:10] + (19, 20))
@@ -143,8 +137,6 @@ def test_gen1_a_full_party_switches_to_the_roomiest_box_before_the_last_slot_fil
 
 
 def test_gen1_a_reserve_swap_waits_for_the_box_switch_in_the_center(monkeypatch):
-    # A swap that cut into the switch let a restock walk the run out of the Center, and outside the switch
-    # won again, so the two goals traded places at the door until the replay's goal churn cap.
     from pokesim.policies import strategic
     from pokesim.policies.progression import Goal as Gen1Goal
     from pokesim.strategy_data import MAPS
@@ -159,7 +151,6 @@ def test_gen1_a_reserve_swap_waits_for_the_box_switch_in_the_center(monkeypatch)
     p.goal = Gen1Goal('party_box', 'Make room for new catches', 'Box 1 is down to its last slot')
     p._overworld(s, fake_mem({}))
     assert p.goal.key == 'party_box' and p.pc.species is None
-    # Once the switch is made the swap is offered again.
     switched = replace(s, boxed_pokemon=((17, 20),), box_counts=GEN1_BOXES[:10] + (1, 20), active_box=10)
     assert switched.switch_box is None
     q = StrategicPolicy(7)
@@ -175,7 +166,6 @@ def test_gen1_a_better_copy_waits_for_the_box_switch_and_a_shiny_does_not():
     assert choose_battle(s, me, enemy, 0, can_switch=False, keeps=keeps).kind != 'item'
     shiny = choose_battle(replace(s, enemy_shiny=True), me, enemy, 0, can_switch=False, keeps=keeps)
     assert shiny.kind == 'item' and 'shiny' in shiny.reason
-    # With no switch to make, the better copy is caught as before.
     roomy = replace(s, boxed_pokemon=((165, 3),) * 18, box_counts=(18,) + GEN1_BOXES[1:])
     assert choose_battle(roomy, me, enemy, 0, can_switch=False, keeps=keeps).kind == 'item'
 
@@ -198,7 +188,7 @@ def pending_withdraw(case, policy, monkeypatch):
                'initial_level': 60, 'target_level': 100}
     goal = {'train': 'party_collection', 'league': 'party_league'}.get(case)
     if case == 'day_care':
-        # The live Red's errand: the copy is inside and the lent seat comes back from the full box.
+        # The copy is inside the Day Care and the lent seat comes back from the full box.
         [policy.collection.project] = errands(boxed(postgame(party=FULL), COPY))
     elif goal:
         policy.collection.project = {**project, 'method': 'train'} if case == 'train' else {
@@ -219,8 +209,6 @@ def pending_withdraw(case, policy, monkeypatch):
                                         ('league', 'party_league'), ('field_move', 'party_surf'),
                                         ('swap', 'party_upgrade')])
 def test_gen1_any_goal_with_a_pending_withdraw_from_a_full_box_keeps_that_box_open(case, kept, monkeypatch):
-    # A live Red's Day Care errand withdrew its lent seat from a full box. The make-room switch opened a roomier
-    # box, the errand opened the full one again, and the two traded the open box until the errand stood down.
     p = StrategicPolicy(7)
     s = pending_withdraw(case, p, monkeypatch)
     p.observed_map = s.map

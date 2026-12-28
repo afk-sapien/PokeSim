@@ -35,7 +35,7 @@ def status(emu, payload, adventure_id):
 
 
 def _paused(emu, snapshot):
-    """Why no boxed Pokémon can be offered right now, or '' when trading is open."""
+    """Why nothing can be offered right now, or '' when trading is open."""
     collection = emu.policy.collection
     if snapshot is None:
         return 'Waiting for the game to start'
@@ -62,9 +62,8 @@ def crowded(snapshot):
 def sealed(snapshot, policy=None):
     """Whether a full party and full PC leave a boxed Pokémon no way to reach the party.
 
-    Preparation must deposit a party member before it withdraws the offer, and Gen II has no PC swap.
-    When every box is full, preparation releases one safe spare duplicate first (see Policy.trade_spare),
-    so the PC only counts as sealed when there is none.
+    Gen II has no PC swap, so preparation must deposit a party member first. It may release one safe spare to
+    make room (Policy.trade_spare).
     """
     counts = getattr(snapshot, 'box_counts', ())
     if not (len(getattr(snapshot, 'party', ())) >= 6 and bool(counts) and all(count >= 20 for count in counts)):
@@ -87,7 +86,6 @@ def _kept(mon, stock):
     if preference == 'offered':
         return ''
     if mon['species'] in stock:
-        # The Day Care breeds a spare to send instead, so the parent itself stays.
         return 'Kept as a Day Care parent; a bred spare is sent instead'
     if sum(mon.get('stat_exp', ())) >= 20000:
         return 'Trained partner kept by automatic selection'
@@ -107,14 +105,12 @@ def offers(emu, payload):
     stored = (payload.get('storage') or {}).get('pokemon') or []
     held = Counter(mon['species'] for mon in party + stored)
     stock = _stock(emu, party + stored)
-    # A trade gives what the PC's own rows let go (trade/worth.py), the last copy of a species, which
-    # the coordinator sends only for a new Pokédex entry, or a Pokémon set to Prefer to trade.
+    # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
     from ..trade.worth import given
     from .ledger import fits, kept_item
     gives = given(emu.policy.pc_rated(snapshot)) if hasattr(emu.policy, 'pc_rated') else None
     result = []
-    # A boxed twin that shares its key with a party copy is not offered: a trade of that key picks
-    # the party copy first, and party members stay home.
+    # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     for mon in stored:
         if _kept(mon, stock) or mon.get('trade_key') in party_keys:
@@ -138,11 +134,7 @@ def offers(emu, payload):
 
 
 def listings(emu, payload):
-    """Every party and boxed Pokémon with its trade setting, for the Trading page's per-Pokémon list.
-
-    offers() stays the eligibility list the coordinator trades from. A boxed Pokémon it lists
-    carries that offer's details too.
-    """
+    """Every party and boxed Pokémon with its trade setting, for the Trading page. A party row has box 0."""
     party = payload.get('party') or []
     stored = (payload.get('storage') or {}).get('pokemon') or []
     eligible = {mon['trade_key']: mon for mon in offers(emu, payload)}
@@ -158,7 +150,6 @@ def listings(emu, payload):
 
 
 def capsule_reason(mon, data):
-    """Why one Gen II Pokémon cannot go through the Time Capsule to a Gen I game."""
     if mon is None or mon.egg:
         return 'Eggs cannot go through the Time Capsule'
     if not 1 <= mon.species <= 151:
@@ -183,7 +174,6 @@ class Participant(BaseParticipant):
                         self.store.trade_preferences())
         memory = Memory(self.emu.pb.memory, self.emu.data)
         player = memory.word('wPlayerID') if getattr(self.emu.snapshot, 'started', False) else None
-        # The PC's own rating, which the trade score rates an offer to this adventure with.
         from ..trade.worth import shipped
         from .release import families
         snapshot, policy = self.emu.snapshot, self.emu.policy
@@ -244,14 +234,12 @@ class Participant(BaseParticipant):
         # The demand steers the planner, so a replay has to see it arrive.
         trace.note(self.emu, 'trade_demand', {'requests': requests, 'supply': supply, 'peers': peers})
         self.emu.policy.demand = {int(k): v for k, v in requests.items()}
-        # Species a linked peer offers, which the store errand waits for instead of buying an item.
         self.emu.policy.peer_supply = set(supply)
         self.emu.policy.peers = peers
         merge_partners(self.store, data)
         return {'requests': self.emu.policy.demand}
 
     def requests_standing(self):
-        """Whether a request stands, from the last note or from a save (the policy keeps the demand)."""
         policy = self.emu.policy
         return bool(policy.demand or getattr(policy, 'peer_supply', None) or getattr(policy, 'peers', 0))
 

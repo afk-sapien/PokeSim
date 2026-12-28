@@ -86,7 +86,6 @@ def test_a_reload_keeps_the_stalled_hunt_and_training_standing_down():
     assert restored.collection['target'] is None and restored.collection['training'] is None
     for key in (hunt_key(201), train_key([5, [1, 2, 3, 4, 5]]), hunt_key(223)):
         assert standing_down(restored, key)
-    # The earlier stand-down keeps its time.
     assert restored.monitor_tables['stood_down'][hunt_key(223)] == 900
 
 
@@ -149,7 +148,6 @@ def test_the_catch_battle_does_not_spend_a_better_dv_hunt_budget():
     budget = round(3 * search_expected(50))
     for _ in range(budget - 1):
         collection.observe_search(policy, SimpleNamespace(in_battle=1, enemy_species=60))
-    # A dozen balls at a Golduck at full health is more than the whole search was expected to take.
     for _ in range(2 * budget):
         collection.observe_search(policy, SimpleNamespace(in_battle=1, enemy_species=55))
     assert not standing_down(policy, hunt_key(55))
@@ -179,11 +177,8 @@ def test_battles_on_the_way_do_not_spend_a_hunt_budget():
 
 
 def test_each_search_read_charges_its_frames_to_the_running_hunt():
-    """Each read that spends a hunt's budget hands invariants.spare the PlayClock frames since the last
-    read, at most READ_FRAMES, with the running goal's key, its pace in frames from one wild battle on its map
-    to the next and the hunt's record, as Collection.charged does in Red, Blue and Yellow. The first read
-    after a start charges nothing, and so does a read that spends nothing. Every kind of search takes the
-    pace of its encounter row (collection.pace)."""
+    """invariants.spare gets the PlayClock frames since the last read, at most READ_FRAMES, the goal's key, its pace in
+    frames between wild battles on its map (collection.pace) and the hunt's record. The first read charges nothing."""
     from pokesim.planning.cost import FRAMES_PER_BATTLE
     from pokesim.progress_events import READ_FRAMES
     policy = Policy('collection_hunt')
@@ -226,7 +221,7 @@ def test_an_older_save_moves_its_counts_onto_the_monitor():
     assert 'stood_down' not in policy.collection and 'progress_frames' not in policy.collection
     assert 'carrier_decisions' not in policy.collection and 'activity_blocked' not in policy.collection
     assert 'unavailable_steps' not in policy.collection['postgame']['activity']
-    # An adventure that has tables already keeps its own, as a reload to an older save does.
+    # An adventure that already has tables keeps them. A reload to an older save looks like this.
     policy.collection['stood_down'] = {hunt_key(41): 999}
     migrate(policy, 1000)
     assert hunt_key(41) not in tables['stood_down'] and 'stood_down' not in policy.collection

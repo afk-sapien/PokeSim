@@ -87,9 +87,8 @@ def test_a_kanto_marathon_checkpoint_replayed_after_a_reload_counts_nothing():
 
 
 def test_a_later_race_earns_only_past_the_best_checkpoint_of_the_run():
-    # A race's checkpoints are a long-term goal's own work, which repeats with every race and is no credit
-    # (docs/design/achievement-credit.md section 8, item 2). The watch counts them only so one race fits a
-    # scenario's quiet window, and the next race comes marathon.INTERVAL after the last one ends.
+    # A race's checkpoints are no credit (docs/design/achievement-credit.md section 8, item 2). The watch counts
+    # them only so one race fits a scenario's quiet window.
     collection = SimpleNamespace(project=None)
     watch = Gen1Watch(SimpleNamespace(memory=RunMemory(), policy=SimpleNamespace(collection=collection), events=[]))
     snapshot, earned = read_snapshot(cartridge(), 0), []
@@ -100,10 +99,8 @@ def test_a_later_race_earns_only_past_the_best_checkpoint_of_the_run():
 
 
 def test_a_scenario_names_the_legendaries_that_came_back(tmp_path, monkeypatch):
-    # The returns sit in the adventure's claims ledger, not in the save. A Red trip back to Zapdos
-    # replayed without them ended at once and never reached the Fuchsia Mart loop it stalled in.
-    # Each store observe reads them back from the run's own ledger, so the edit opens claims there,
-    # and a walking event keeps the gift the scenario chose.
+    # The returns sit in the adventure's claims ledger, not in the save, and each store observe reads them back
+    # from there, so the edit opens claims in the run's own ledger.
     import hashlib
     import json
     from pokesim import return_claims, scenarios, step_events
@@ -136,7 +133,7 @@ def species(dex):
 
 
 def held(*party, boxed=()):
-    """A snapshot holding these Pokédex numbers in the party and the boxes."""
+    """``party`` and ``boxed`` are Pokédex numbers."""
     return SimpleNamespace(valid=True, started=True, owned=frozenset(), items=(), event_flags=bytes(320),
                            party=[SimpleNamespace(species=species(dex)) for dex in party],
                            stored_pokemon=[(1, species(dex), 5, 'MON') for dex in boxed], boxed_pokemon=[])
@@ -181,7 +178,6 @@ def test_a_malformed_peer_demand_edit_is_refused(wanted):
 
 
 def test_a_returned_dojo_visit_counts_only_the_gift_it_offers_once_taken():
-    # A dojo return replayed without its ledger row passed on routine play and never showed the visit.
     from pokesim.scenarios import gen1_returned_events
     marks, memory = store_watch(gen1_returned_events({'dojo': 107}))
     assert marks(held(25)) == []                                   # the first look sets the count

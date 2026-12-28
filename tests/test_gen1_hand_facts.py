@@ -1,4 +1,4 @@
-"""The Gen I hand rows give navigation the tables it kept by hand, and each row matches its script."""
+"""Each Gen I hand row matches its script."""
 import itertools
 import re
 from pathlib import Path
@@ -13,10 +13,10 @@ from test_events import snap
 from test_gen1_map_facts import SOURCES, pinned, tool
 from test_strategy import flags
 
-# The tables navigation and data_tools/strategy.py kept by hand before the rows, keyed by map constant.
+# Separate tables to check the rows against, keyed by map constant.
 FORMER_LIFTS = {'CELADON_MART_ELEVATOR', 'SILPH_CO_ELEVATOR'}
 FORMER_VICTORY_ROAD_FALL = {('VICTORY_ROAD_3F', 23, 15): ('VICTORY_ROAD_2F', 22, 16)}
-# The third Mansion hole was missing by hand. It ends one floor down, not two.
+# The third Mansion hole ends one floor down, not two.
 MANSION_FALL_SQUARES = {('POKEMON_MANSION_3F', 16, 14): ('POKEMON_MANSION_1F', 16, 14),
                         ('POKEMON_MANSION_3F', 17, 14): ('POKEMON_MANSION_1F', 16, 14),
                         ('POKEMON_MANSION_3F', 19, 14): ('POKEMON_MANSION_2F', 18, 14)}
@@ -39,7 +39,6 @@ FORMER_SWITCH_BLOCKS = {
 
 
 def squares(names):
-    """Squares keyed by map constant, as navigation keys them."""
     return {(MAPS[name], x, y) for name, x, y in names}
 
 
@@ -114,7 +113,6 @@ def listed(lines):
 
 
 def compared(scope, coord):
-    """The values the script compares the player's coord with."""
     return {int(value) for value in re.findall(rf'ld a, \[{coord}\]\n\s*cp (\d+)\b', '\n'.join(scope))}
 
 
@@ -131,7 +129,6 @@ def test_each_hand_row_matches_its_script(row, name, env, revision):
     text = '\n'.join(scope)
     assert all(re.search(rf'\b{flag}\b', text) for flag in row.until)
     if row.kind == 'hole':
-        # Every hole the script lists has a row, and a fall ends where the cartridge sends that hole.
         holes = [square for square in listed(after) if (row.map, *square) not in SWITCHES]
         assert set(holes) == {tile for other in HAND if (other.map, other.kind) == (row.map, 'hole') for tile in other.tiles}
     if row.to:

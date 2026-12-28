@@ -15,7 +15,6 @@ def shiny_names(game):
 
 
 def shiny_records(game, shinies):
-    """The ledger's counts with the newest shiny log entries and how many of each species there were."""
     from .. import shiny
     generation, names = 2 if game.gen2 else 1, shiny_names(game)
     with game.store.reading() as db:
@@ -31,7 +30,6 @@ def current_hunt(game):
         return shiny_names(game).get(dex)
 
     def hunt_places(mid):
-        """The map's display name for the running hunt, or None for a map without one."""
         if game.gen2:
             return game.emu.data.maps.get(mid, {}).get('name')
         from ..ram import MAP_NAMES
@@ -40,7 +38,6 @@ def current_hunt(game):
 
 
 def recent_moments(game, periods):
-    """The recent windows, each moment with the species the journal draws for it."""
     for period in periods.values():
         for row in period['moments']:
             species_art(row, game.journal_species)
@@ -48,7 +45,6 @@ def recent_moments(game, periods):
 
 
 def shared_statistics(game, since):
-    """The parts both generations read from the store in the same way."""
     from ..statistics import status, recent
     from ..adventure_records import status as record_status
     from ..adventure_counters import status as tallies

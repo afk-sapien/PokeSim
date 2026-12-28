@@ -1,4 +1,3 @@
-"""Applications access emulation exclusively through Core's public contract."""
 import ast
 from pathlib import Path
 

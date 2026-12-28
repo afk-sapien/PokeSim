@@ -1,4 +1,3 @@
-"""Locked clocks through Core: exporting, and restoring checkpoints with and without clock data."""
 import io
 import struct
 import time

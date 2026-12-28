@@ -1,4 +1,3 @@
-"""A pokecore release must match its tag and source, and the pin must move only to a verified release wheel."""
 import hashlib
 import io
 import re

@@ -1,4 +1,3 @@
-"""The invariant counters in pokesim/invariants.py, on fake policies and snapshots, and in both workers."""
 import queue
 from dataclasses import replace
 from types import SimpleNamespace
@@ -32,9 +31,8 @@ def quiet():
 
 
 def test_one_pokemon_boxed_and_taken_out_again_trips_pc_churn():
-    # A live Gold run boxed one Pokémon and took it out again, 260 deposits and 259 withdrawals in 4 game
-    # hours (#791). Each party read is seen twice before it counts, so a read in the middle of a PC menu
-    # is no move. The 4 game hours hold no durable progress and no rung, so quiet_unclimbed trips later.
+    # 260 deposits and 259 withdrawals in 4 game hours. Each party read is seen twice before it counts, so a
+    # read in the middle of a PC menu is no move.
     counters, policy = Invariants(2), quiet()
     frame, tripped, gap = 0, [], 4 * 60 * MINUTE // 519
     for move in range(519):
@@ -66,9 +64,7 @@ def test_moves_count_in_any_60_game_minutes():
 
 
 def test_a_crystal_trade_preparation_pressing_a_in_the_pack_trips_task_repeat():
-    # A Crystal trade began in the Pack on a key item. Preparation pressed A, which cycled the Pack, the
-    # item menu and its text until the 108,000 frame deadline (#789). The counter must catch it inside
-    # 15 game minutes.
+    # The trade's own deadline is 108,000 frames. The counter must catch it inside 15 game minutes.
     counters, policy = Invariants(2), quiet()
     trade = {'phase': 'travelling'}
     tripped = []
@@ -80,7 +76,6 @@ def test_a_crystal_trade_preparation_pressing_a_in_the_pack_trips_task_repeat():
 
 
 def test_a_healthy_trade_preparation_and_a_rendezvous_wait_trip_nothing():
-    # A Red preparation walks to a Pokémon Center, uses the PC, walks to the Cable Club and waits there.
     # The rendezvous waits on the other player, so its time is not judged.
     counters, policy = Invariants(1), quiet()
     assert counters.observe(policy, read(LEAD), 0) == []
@@ -103,7 +98,6 @@ def test_a_trade_phase_begun_again_and_again_trips_task_repeat():
 
 
 def test_trades_one_after_another_count_their_phases_apart():
-    # A player who trades five times in an hour starts five preparations, each travelling once.
     counters, policy = Invariants(2, limits={'trade_repeat': 1}), quiet()
     counters.observe(policy, read(LEAD), 0)
     frame = 0
@@ -115,7 +109,7 @@ def test_trades_one_after_another_count_their_phases_apart():
 
 
 class Task:
-    """A fake Gold, Silver or Crystal menu task. A Use task holds its item, as gen2/menus.py Use does."""
+    """A fake Gen II menu task. A Use task holds its item, as gen2/menus.py Use does."""
 
     def __init__(self, *key):
         self._key = key
@@ -140,15 +134,13 @@ def test_the_same_menu_task_started_again_and_again_trips_task_repeat():
 
 
 def hunting(goal, species):
-    """A policy whose goal ``goal`` searches for ``species``, or for nothing when None."""
     policy = gen2_policy()
     policy.goal = Goal(goal, 'Search', 'ROUTE_12', 0, 0, species=species)
     return policy
 
 
 def cast(counters, policy, casts, frame, task=('Use', 61)):
-    """Start ``task``, the Super Rod's cast unless given, ``casts`` times, one every half game minute from
-    ``frame``. Returns what tripped and the frame after the last."""
+    """Start ``task``, the Super Rod's cast unless given, every half game minute. Returns (tripped, next frame)."""
     tripped = []
     for _ in range(casts):
         policy.menu = None
@@ -163,9 +155,8 @@ HEADBUTT = ('FieldMove', 0, 'HEADBUTT')
 
 
 def test_a_field_hunts_moves_for_different_targets_count_apart():
-    # Each hunt target ends on its own budget (gen2/collection.py observe_search). A Crystal replay cast 65
-    # times in one game hour across three targets, three healthy hunts, and tripped at 64. A move task that is
-    # no running hunt's own cast (here a fake task) still counts apart by target.
+    # Each hunt target ends on its own budget. A move task that is no running hunt's own cast, here a fake
+    # task, still counts apart by target.
     counters, policy = Invariants(2), hunting('collection_field', 129)
     tripped, frame = cast(counters, policy, 22, 0, HEADBUTT)
     for species in (118, 147):
@@ -177,8 +168,8 @@ def test_a_field_hunts_moves_for_different_targets_count_apart():
 
 
 def gold_hunt(goal, species, method, row_species=None):
-    """A Gold policy whose goal ``goal`` searches for ``species`` while the hunt's encounter row walks ``method``
-    for ``row_species`` (``species`` unless given). Its hunt_casts is the Gen II policy's own."""
+    """A Gold policy whose goal searches for ``species`` while the hunt's encounter row walks ``method`` for
+    ``row_species``. Its hunt_casts is the Gen II policy's own."""
     from pokesim.gen2.policy.menus import MenuPart
     policy = hunting(goal, species)
     policy.collection = {'target': {'method': method, 'species': species if row_species is None else row_species}}
@@ -188,9 +179,7 @@ def gold_hunt(goal, species, method, row_species=None):
 
 
 def test_headbutts_inside_a_running_headbutt_hunt_are_left_to_its_budget():
-    # A Gold headbutt hunt for one target on Route 30 started Headbutt 65 times in a game hour, about one foe
-    # for each 1.4 headbutts, and tripped task_repeat at 64 while it caught. Like a rod's, a field hunt's cast is
-    # its budget's to judge (gen2/collection.py observe_search).
+    # Like a rod's, a field hunt's cast is its budget's to judge (gen2/collection.py observe_search).
     from pokesim.gen2.menus import FieldMove
     for method, label in (('headbutt', 'HEADBUTT'), ('rock smash', 'ROCK SMASH')):
         counters, policy = Invariants(2), gold_hunt('collection_field', 190, method)
@@ -206,7 +195,6 @@ def test_headbutts_outside_a_running_headbutt_hunt_still_count():
     tripped, _ = cast(counters, policy, 65, 0, FieldMove(0, 'HEADBUTT'))
     assert tripped == ['task_repeat']
     assert counters.tripped['task_repeat'] == 'the FieldMove 0 HEADBUTT menu task started 65 times in 60 game minutes, more than 64'
-    # The goal searches for another target than the hunt's row, so the headbutts are another hunt's key.
     counters, policy = Invariants(2), gold_hunt('collection_field', 74, 'headbutt', row_species=190)
     tripped, _ = cast(counters, policy, 65, 0, FieldMove(0, 'HEADBUTT'))
     assert tripped == ['task_repeat']
@@ -234,8 +222,8 @@ def test_each_gold_hunt_method_names_the_cast_it_starts_encounters_with():
 
 
 def gen1_casts(counters, rod, casts, hunt_rod):
-    """Cast ``rod`` ``casts`` times in a Red policy whose fish hunt casts ``hunt_rod``, None with no hunt
-    running, 20 frames apart. Returns what tripped."""
+    """Cast ``rod`` 20 frames apart while a fish hunt casts ``hunt_rod``, or None with no hunt. Returns what
+    tripped."""
     policy = SimpleNamespace(shortcut=SimpleNamespace(machine=None, key=None),
                              hunt_casts=lambda menu: hunt_rod is not None and menu.item == hunt_rod)
     tripped = []
@@ -248,9 +236,6 @@ def gen1_casts(counters, rod, casts, hunt_rod):
 
 
 def test_casts_inside_a_running_fish_hunt_are_left_to_its_budget_in_both_games():
-    # A Red hunt cast its Super Rod 169 times in one game hour, inside its own budget, and tripped task_repeat
-    # at 168. A cast inside a fish hunt is the hunt's budget's to judge, as a battle turn is the battle
-    # timeout's.
     counters = Invariants(1)
     assert gen1_casts(counters, 78, 200, hunt_rod=78) == []
     assert counters.report()['task_repeat'] == [0, None]
@@ -277,7 +262,6 @@ def test_a_cast_with_no_fish_hunt_running_still_counts_in_both_games():
     counters = Invariants(1)
     assert gen1_casts(counters, 78, 200, hunt_rod=None) == ['task_repeat']
     assert counters.tripped['task_repeat'] == 'the item 78 None menu task started 169 times in 60 game minutes, more than 168'
-    # Another item used inside the hunt is no cast of its rod.
     counters = Invariants(1)
     assert gen1_casts(counters, 20, 200, hunt_rod=78) == ['task_repeat']
     # A Gold party that fishes for a Pokémon to teach Surf (goal fish_surf) runs no hunt.
@@ -289,7 +273,7 @@ def test_a_cast_with_no_fish_hunt_running_still_counts_in_both_games():
 
 
 def test_a_menu_task_outside_a_hunt_goal_keeps_its_bare_key():
-    # A hunt's target stays kept while training or another errand runs first, and those tasks are no hunt's.
+    # A hunt's target stays kept while training or another errand runs first.
     counters, policy = Invariants(2, limits={'task_repeat': 1}), hunting('collection_train', None)
     policy.collection = {'target': {'species': 148}}
     tripped, _ = cast(counters, policy, 2, 0)
@@ -298,7 +282,7 @@ def test_a_menu_task_outside_a_hunt_goal_keeps_its_bare_key():
 
 
 def test_a_menu_task_begun_in_battle_is_the_battle_clocks_and_counts_nothing():
-    # Each battle turn starts a move or ball task, and the battle timeout already judges a battle.
+    # The battle timeout already judges a battle.
     counters, policy = Invariants(2, limits={'task_repeat': 3, 'task_minutes': 1}), gen2_policy()
     for step in range(10):
         policy.menu = Task('Attack', 0) if step % 2 else None
@@ -323,8 +307,8 @@ def test_a_menu_task_held_past_its_budget_trips_task_repeat_and_one_that_ends_do
 
 
 def test_each_task_counter_trips_on_its_own():
-    # One false trip must not blind the rest. A task_repeat trip left task_minutes, trade_repeat and
-    # trade_minutes unable to trip for the worker's life, since all four trip the task_repeat class.
+    # task_repeat, task_minutes, trade_repeat and trade_minutes all trip the task_repeat class, and one false
+    # trip must not blind the rest.
     counters, policy = Invariants(2, limits={'task_repeat': 1, 'task_minutes': 10}), gen2_policy()
     tripped, frame = cast(counters, policy, 2, 0, ('Slots',))
     assert tripped == ['task_repeat']
@@ -386,7 +370,6 @@ def test_a_goal_that_keeps_standing_down_trips_goal_flap():
 
 
 def at(where):
-    """A party read on the map named ``where``."""
     return SimpleNamespace(**vars(read(LEAD)), map_name=where)
 
 
@@ -395,9 +378,7 @@ RELEASE = '(screen unchanged, goal party_release, at Cinnabar Pokémon Center)'
 
 
 def test_back_outs_trip_back_outs_and_name_the_classes_in_their_window():
-    # Yellow tripped at 13 back-outs in 60 game minutes: 12 on one blank dialogue box at the Mt. Moon B2F
-    # fossil spot and 1 on Bill's PC, both screens the bot named. Every back-out counts, whatever its class,
-    # and the trip names each class by its screen, cause, goal and map, so it needs no replay.
+    # Every back-out counts, whatever its class, and the trip names each class by its screen, cause, goal and map.
     counters = Invariants(1, limits={'back_outs': 4})
     policy = SimpleNamespace(backouts=7, backed_out=None)
     assert counters.observe(policy, at('Mt. Moon B2F'), 0) == []       # the policy's count before the run began
@@ -435,8 +416,7 @@ def test_each_gen1_back_out_notes_its_screen_cause_and_goal():
 
 
 def test_a_reload_starts_the_reads_again_but_keeps_the_windows():
-    # A reload restores the policy, so its back-out count, stand-downs and party can go back. None of that is
-    # a back-out, a stand-down or a move.
+    # A reload restores the policy, so its back-out count, stand-downs and party can go back.
     counters = Invariants(2, limits={'back_outs': 5, 'pc_churn': 1, 'goal_flap': 1})
     policy = SimpleNamespace(backouts=0, monitor_tables={'stood_down': {'restock': 5}})
     counters.observe(policy, read(LEAD, KAKUNA), 0)
@@ -472,7 +452,7 @@ def test_the_report_names_every_counter_and_what_tripped():
 
 
 def idle_game(generation, **changes):
-    """A finished adventure's policy with nothing drawn, and its snapshot."""
+    """(policy, snapshot) of a finished adventure with nothing drawn."""
     if generation == 1:
         collection = SimpleNamespace(**{'finished': True, 'project': None, 'walk': None, **changes})
         return SimpleNamespace(collection=collection, goal=SimpleNamespace(key='collect_plan')), read(LEAD)
@@ -483,7 +463,6 @@ def idle_game(generation, **changes):
 
 @pytest.mark.parametrize('generation', [1, 2])
 def test_a_finished_game_that_stands_idle_trips_idle_finished(generation):
-    # A finished Red adventure drew nothing 208 of 220 times and stood idle for hours.
     counters = Invariants(generation)
     policy, snapshot = idle_game(generation)
     limit = LIMITS[generation]['idle_minutes'] * MINUTE
@@ -523,7 +502,7 @@ def live_policy(policy):
 
 
 def play(host, kind):
-    """Two decisions of ``host`` as its worker counts them, the second doing the work of ``kind`` once."""
+    """Two decisions of ``host``, the second doing the work of ``kind`` once."""
     policy = host.policy
     for step in range(2):
         host.play_clock.frames += 60
@@ -596,7 +575,6 @@ def test_a_loop_or_a_stall_asks_before_a_tripped_counter(tmp_path):
 
 @pytest.mark.parametrize('generation', [1, 2])
 def test_a_reload_that_brings_back_an_older_party_moves_nothing(generation):
-    # A reload restores the save's party. Each worker's reload restarts its watch, and the counters' reads.
     worker = (Gen1, Gen2)[generation - 1]
     host = SimpleNamespace(frame=0, play_clock=SimpleNamespace(frames=0, exempt=0), policy=quiet(), explored=set(),
                            invariants=Invariants(generation, limits={'pc_churn': 0}))
@@ -636,8 +614,7 @@ class Travelling:
 
 
 def worker(cls, monkeypatch, stop=None):
-    """A worker of ``cls`` with fakes around its own run loop, which ticks the frames it is asked to on its
-    frame and its PlayClock, and stops once the PlayClock reaches ``stop``."""
+    """A worker of ``cls`` with fakes around its own run loop, which stops once the PlayClock reaches ``stop``."""
     emu = object.__new__(cls)
     emu.commands, emu.manual = queue.Queue(), queue.Queue()
     emu.store = Mock(get=Mock(return_value=None), read=Mock(return_value=None))
@@ -662,7 +639,7 @@ def worker(cls, monkeypatch, stop=None):
 
 @pytest.mark.parametrize('cls', [Gen1, Gen2])
 def test_each_worker_counts_every_decision_with_the_real_limits(cls, monkeypatch):
-    # No healthy Gen II run backed out of a screen, so its limit is 0. Gen I's is 12.
+    # The Gen II limit is 0. Gen I's is 12.
     emu = worker(cls, monkeypatch)
     generation = 1 if cls is Gen1 else 2
     emu.invariants = Invariants(generation)
@@ -684,7 +661,6 @@ def test_each_worker_counts_its_trade_preparation(cls, monkeypatch):
 
 
 def durable(level=50, egg=False, experience=0, **fields):
-    """A read of one Pokémon at ``level`` and the run's durable bests, which ``fields`` change."""
     values = dict(valid=True, started=True, in_battle=0, badges=1, event_flags=b'\x01', owned={14},
                   hall_of_fame_count=0, map=1)
     mon = SimpleNamespace(**vars(KAKUNA), level=level, egg=egg, experience=experience, friendship=0)
@@ -694,8 +670,7 @@ def durable(level=50, egg=False, experience=0, **fields):
 @pytest.mark.parametrize('saveable', [True, False])
 def test_a_stall_reload_that_cannot_save_climbs_nothing_so_its_stretch_trips_quiet_unclimbed(
         tmp_path, monkeypatch, saveable):
-    # A quiet stretch reloads in place once. While a trade holds the game it cannot be saved, so it is not
-    # reloaded, and the stall watch never tries again in that stretch. No rung is climbed at all.
+    # A quiet stretch reloads in place once. While a trade holds the game it cannot be saved or reloaded.
     from test_stall_bundles import game
     monkeypatch.setattr(config, 'KEEP_STALL_BUNDLES', 0)
     playing = game(tmp_path, STALL_NOTE='', _event=lambda event, snapshot: None, invariants=Invariants(1))
@@ -715,8 +690,7 @@ def test_a_stall_reload_that_cannot_save_climbs_nothing_so_its_stretch_trips_qui
     assert len(playing.loads) == saveable
     request = at(QUIET_LIMIT + RUNG_INTERVAL + MINUTE)
     if saveable:
-        # The reload in place was the first rung. Today nothing climbs the next, which comes due one
-        # interval after it, so the stretch counts one interval later.
+        # The reload in place was the first rung, and nothing climbs the next, due one interval later.
         assert request is None
         request = at(QUIET_LIMIT + MINUTE + 2 * RUNG_INTERVAL + MINUTE)
         assert len(playing.loads) == 1
@@ -729,9 +703,8 @@ def test_a_stall_reload_that_cannot_save_climbs_nothing_so_its_stretch_trips_qui
 
 @pytest.mark.parametrize('generation', [1, 2])
 def test_a_party_circling_under_level_100_trips_quiet_unclimbed_though_its_experience_rises(generation):
-    # Each battle won on a route already cleared earns experience, which the stall watch and the ladder
-    # take as progress, so the run is never stalled and never climbs. Its best level stands, so the quiet
-    # stretch goes on, and its first rung is overdue one interval after the limit.
+    # The stall watch and the ladder take experience as progress, so the run never stalls and never climbs.
+    # Its best level stands, so the quiet stretch goes on.
     counters, supervisor, tripped = Invariants(generation), Supervisor(), []
     end = QUIET_LIMIT + RUNG_INTERVAL + MINUTE
     for frame in range(0, end + 1, MINUTE):
@@ -855,7 +828,6 @@ def test_a_gen1_park_without_a_reload_is_a_climb(monkeypatch):
 
 
 def test_a_better_copy_caught_in_gold_ends_the_quiet_stretch(monkeypatch):
-    # Only the worker judges a better copy or a catch for a linked adventure (stalls.collected).
     from test_gen2_quiet_collection import COMMON, PIKACHU, RARE, TEAM, emulator, gen2_look, mon, rarity
     monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, caught: rarity(caught))
     emu, _ = emulator({})

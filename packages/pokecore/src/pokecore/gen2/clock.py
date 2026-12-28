@@ -1,12 +1,8 @@
-"""The Gold, Silver and Crystal cartridge clock on the Core emulator.
+"""The Gold, Silver and Crystal real-time clock on the Core emulator.
 
-Their MBC3 chip has a real-time clock. The Core emulator exposes it (``rtc_file``,
-``export_rtc``, ``lock_clock``), and these helpers wrap those calls for Gen II use.
-Runs can put the clock on game time: it is locked to emulated frames, so a fast run
-reaches the next hour, day and weekday as fast as it plays (see ``follow_game_time``).
-A backend without clock control raises CoreCapabilityError on the first clock call
-instead of silently restarting the cartridge clock, because Gen II treats a clock
-earlier than its saved time as a reset.
+A backend without clock control raises CoreCapabilityError on the first clock call.
+Restarting the clock instead would be unsafe: Gen II treats a clock earlier than its
+saved time as a reset.
 """
 from __future__ import annotations
 
@@ -21,15 +17,14 @@ from ..memory_snapshot import snapshot_emulator
 CLOCK_UNAVAILABLE = ('The installed PyBoy RS does not support the cartridge clock '
                      '(rtc_file, export_rtc and lock_clock), so this operation cannot be verified.')
 
-# A fixed instant for reproducible runs: 2023-11-14 22:13:20 UTC.
+# 2023-11-14 22:13:20 UTC.
 FIXED_CLOCK_EPOCH = 1_700_000_000.0
 
-# Core counts 4389/262144 seconds per completed frame, the Game Boy's real frame length.
+# The Game Boy's real frame length.
 SECONDS_PER_FRAME = 4389 / 262144
 
 
 def _method(emulator, name):
-    """A clock method of the emulator. An emulator without it is a missing capability."""
     try:
         return getattr(emulator, name)
     except AttributeError as error:
@@ -37,7 +32,6 @@ def _method(emulator, name):
 
 
 def _clock_call(function, *args, **kwargs):
-    """Run a Core clock call, reporting a backend without clock control as a missing capability."""
     try:
         return function(*args, **kwargs)
     except CoreCapabilityError:
@@ -55,11 +49,10 @@ def _clock_call(function, *args, **kwargs):
 
 
 def boot(rom, *, ram=None, rtc=None, sound=True, log_level='ERROR'):
-    """Open a Gen II cartridge on Core. Pass the ROM as a path, bytes or a byte stream.
+    """Open a Gen II cartridge on Core. The ROM is a path, bytes or a byte stream.
 
-    ``ram`` is the 32 KiB battery save and ``rtc`` the ten-byte clock file saved with the
-    cartridge, each as bytes or a stream. Core copies them, so the caller's streams are
-    never written later. The emulator serves memory reads between steps from a snapshot.
+    ``ram`` is the 32 KiB battery save and ``rtc`` the ten-byte clock file, each as bytes or a
+    stream, which are copied and never written.
     """
     if isinstance(rom, (bytes, bytearray, memoryview)):
         rom = io.BytesIO(bytes(rom))
@@ -96,21 +89,16 @@ def lock_clock(emulator, locked=True, *, at=None, follow_frames=False, rebase=Fa
 
 
 def stop_with_clock(emulator, save_stream, clock_stream):
-    """Persist cartridge RAM and its ten-byte clock file together, then close the emulator."""
     _clock_call(_method(emulator, 'stop'), ram_file=save_stream, rtc_file=clock_stream)
 
 
 def export_clock(emulator):
-    """The ten-byte clock file of a running emulator, leaving it open."""
+    """The ten-byte clock file of a running emulator."""
     return _clock_call(_method(emulator, 'export_rtc'))
 
 
 def clock_elapsed(emulator):
-    """Seconds the cartridge clock has counted: its current reading minus its zero point.
-
-    This is what the game sees (the RTC days, hours, minutes and seconds). Gen II adds its own
-    saved offsets to it, so this number going down is a clock going backward.
-    """
+    """Seconds the cartridge clock has counted. The game sees a lower number as a clock going backward."""
     state = _clock_call(_method(emulator, 'rtc_state'))
     return float(state['clock']) - float(state['timezero'])
 
@@ -127,10 +115,9 @@ def host_elapsed(emulator):
 
 
 def follow_game_time(emulator, elapsed=None):
-    """Lock the cartridge clock to emulated frames at ``elapsed`` seconds, by default its reading now.
+    """Lock the clock to emulated frames at ``elapsed`` seconds, by default its reading now.
 
-    From then on the clock moves only as frames run, so a run at 8x speed passes in-game hours
-    eight times as fast and a paused run stops the clock. Returns the elapsed seconds it locked at.
+    The clock then runs as fast as the game plays. Returns the elapsed seconds it locked at.
     """
     state = _clock_call(_method(emulator, 'rtc_state'))
     zero = float(state['timezero'])
@@ -140,7 +127,7 @@ def follow_game_time(emulator, elapsed=None):
 
 
 def _instant(zero, elapsed):
-    """The instant that reads at least ``elapsed`` against ``zero``, never a rounding step less."""
+    """``zero`` plus ``elapsed``, never a rounding step less, which would run the clock backward."""
     instant = zero + elapsed
     while instant - zero < elapsed:
         instant = math.nextafter(instant, math.inf)
@@ -150,10 +137,8 @@ def _instant(zero, elapsed):
 def rebase_to_host(emulator):
     """Keep the reading but move the zero point so the host clock now shows the same time.
 
-    A raw save state carries only the zero point. Anything that later opens it with an unlocked
-    clock (a cable session, a save export, a check of a trade result) reads host time against that
-    zero point. After this call that reading is the game time at the save plus the real time since,
-    never less, so no copy of the cartridge ever sees its clock run backward.
+    A raw save state carries only the zero point. Without this, a copy opened with an unlocked
+    clock could see its clock run backward.
     """
     elapsed = clock_elapsed(emulator)
     zero = time.time() - elapsed

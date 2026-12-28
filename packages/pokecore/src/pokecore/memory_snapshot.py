@@ -1,35 +1,19 @@
 """A per-step memory snapshot for Core emulators.
 
-Observation reads hundreds of small ranges from work RAM and cartridge RAM between two
-emulator steps. Reading each through the binding costs at least one native call per range,
-so a snapshot emulator keeps a lazy copy instead:
+Each small read through the binding costs a native call, so WRAM and cartridge RAM banks are
+copied whole on first use and served from the copy.
 
-- each WRAM bank (``0xD000-0xDFFF`` of banks 0 to 7, and ``0xC000-0xCFFF``) and each
-  cartridge RAM bank is copied with one ``read_bank_bytes`` call the first time a banked
-  read needs it (``snapshot_window``). PyBoy RS 0.1.1 serves that with a single native
-  call. Older bindings fall back to per-byte bank reads with identical values.
-- the unbanked view of ``0xC000-0xDFFF`` (what the CPU currently sees, which is all Gen I
-  needs) is copied with one ``read_bytes`` call, and plain ``memory[address]``,
-  ``memory[start:stop]`` and ``memory.read_bytes`` inside it are served from that copy.
-- a value decoded from memory, such as a game's snapshot, can be kept beside the copy with
-  ``snapshot_memo`` and is dropped with it.
-
-The copy is never stale. Every public emulator method except the short read-only list in
-READ_ONLY bumps a mutation counter before and after it runs, and so does every memory write.
-A copy or kept value taken under an older counter is discarded. Ticks, writes, state loads,
-checkpoint restores, clock changes and inputs therefore all invalidate it. While a mutating call
-is running, for example inside a hook callback during a tick, reads always go to the live machine
-and nothing is kept. Reads from a closed machine raise exactly as live reads do.
-
-Ported from PokeSim's pokesim/gen2/snapshot.py.
+The copy must never be stale. Every public emulator method outside READ_ONLY and every memory
+write bumps a counter, before and after it runs, and a copy taken under an older counter is
+discarded. While such a call runs, for example in a hook callback during a tick, reads go to the
+live machine and nothing is kept.
 """
 from __future__ import annotations
 
 import functools
 import operator
 
-# Public Core methods that never change emulated memory. Everything else invalidates the
-# snapshot, including methods a newer Core adds later.
+# Methods that never change emulated memory. Any other, a new one too, invalidates the snapshot.
 READ_ONLY = frozenset({
     'audio_samples', 'checkpoint', 'clock_control_available', 'clock_lock_state', 'clock_locked',
     'clock_now', 'export_rtc', 'has_rtc', 'profiling_counters', 'rtc_registers', 'rtc_state', 'save',
@@ -59,13 +43,11 @@ def _view_range(key):
 
 
 def snapshot_memory_class(base):
-    """The Core Memory class extended with snapshot windows and write invalidation."""
-
     class SnapshotMemory(base):
         def __init__(self, owner):
             super().__init__(owner)
             self._banks = (None, {})
-            # The unbanked view and the counter it was copied under, for the one-byte fast path.
+            # (the counter it was copied under, the unbanked view)
             self._view = (None, b'')
             self._memo = (None, {})
 
@@ -78,7 +60,7 @@ def snapshot_memory_class(base):
                 owner._generation += 1
 
         def _block(self, key, read):
-            """The cached block for ``key``, reading it with ``read`` once per generation, or None."""
+            """The block for ``key``, read once per counter value, or None during a mutating call."""
             owner = self._owner
             if owner._busy:
                 return None
@@ -106,12 +88,7 @@ def snapshot_memory_class(base):
             return bytes(bytearray(super().__getitem__((bank, slice(start, stop)))))
 
         def snapshot_window(self, bank, address, size):
-            """Bytes ``address .. address + size`` of ``bank`` from the snapshot, or None.
-
-            Returns None whenever the result could differ from a live banked read: outside
-            one WRAM or SRAM bank window, during a mutating call, on an invalid bank or a
-            closed machine. The caller then reads live memory.
-            """
+            """Bytes of ``bank`` from the snapshot, or None when the caller must read live memory."""
             end = address + size
             if 0xC000 <= address and end <= 0xE000 and address >> 12 == (end - 1) >> 12:
                 kind, start, offset = WRAM, address & 0xF000, address & 0xFFF
@@ -132,17 +109,14 @@ def snapshot_memory_class(base):
             block = self._block((VIEW, None), lambda: bytes(live(VIEW_START, VIEW_STOP)))
             if block is None:
                 return None
-            # _block returns a block only for the current counter.
             self._view = (self._owner._generation, block)
             return block[start - VIEW_START:stop - VIEW_START]
 
         def snapshot_memo(self, key, compute):
             """``compute()``, kept under ``key`` until the machine next changes.
 
-            The value is computed again after any tick, write, load or other mutating call. It
-            is not kept while a mutating call runs, or when ``compute`` itself changes the
-            machine. ``compute`` must depend only on this machine's memory, and the caller must
-            not change the value it returns.
+            ``compute`` must depend only on this machine's memory, and the caller must not change
+            the value it returns.
             """
             owner = self._owner
             if owner._busy:
@@ -160,7 +134,7 @@ def snapshot_memory_class(base):
             return value
 
         def __getitem__(self, key):
-            # One byte of a view already copied under the current counter, which is most reads.
+            # The fast path for most reads.
             owner = self._owner
             if type(key) is int and not owner._busy:
                 generation, view = self._view
@@ -201,11 +175,7 @@ def _mutating(function):
 
 @functools.cache
 def snapshot_emulator(base):
-    """``base`` (a Core Emulator class) whose ``memory`` serves reads from a per-step snapshot.
-
-    The result is a subclass with the same constructor and public API. Pass it wherever an
-    emulator class is expected, for example ``snapshot_emulator(Emulator)(rom)``.
-    """
+    """A subclass of ``base`` (a Core Emulator class) that reads memory from a per-step snapshot."""
     from .emulator import Memory
 
     memory_class = snapshot_memory_class(Memory)

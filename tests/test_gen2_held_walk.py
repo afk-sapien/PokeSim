@@ -128,8 +128,6 @@ def test_a_hold_past_its_planned_tiles_ends_off_the_line(place):
     assert stop.reason == 'off line'
 
 
-# held_tiles: which runs are held.
-
 WIDTH = HEIGHT = 12
 
 

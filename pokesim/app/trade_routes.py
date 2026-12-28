@@ -18,8 +18,7 @@ class TradeRights:
         self.manager = manager
 
     def require(self, request, action, *aids):
-        """Refuse unless this person may do `action` on every adventure named. Trades with
-        someone else's adventure go through trade offers."""
+        """Refuse unless this person may do `action` on every adventure named."""
         actor = request.state.actor
         if actor.admin:
             return
@@ -42,7 +41,7 @@ class TradeRights:
         return row
 
     def owned_ids(self, request):
-        """The adventures this person owns, or None for an admin, who sees every one."""
+        """None for an admin, who sees every one."""
         actor = request.state.actor
         if actor.admin:
             return None
@@ -55,8 +54,7 @@ class TradeRights:
             raise HTTPException(404, 'Trade not found') from None
 
     def open_to_offers(self, request, aid):
-        """Refuse unless this person manages the adventure, or it is shared with them and its owner
-        takes offers for it. Open to offers never shows an adventure to someone it is not shared with."""
+        """Open to offers must never show an adventure to someone it is not shared with."""
         actor = request.state.actor
         row = self.named(aid)
         if actor.admin or can(actor, 'adventure.manage', row):
@@ -86,7 +84,7 @@ def offer_targets(manager, request, from_id, from_key):
     names = {}
     for target in result['adventures']:
         game = rows.get(target['id']) or {}
-        # Trading between two of your own adventures goes through the trade builder, without an offer.
+        # Your own two adventures trade without an offer.
         target['offer'] = not (can(actor, 'adventure.own', sender) and can(actor, 'adventure.own', game))
         target['owner_name'] = manager.offers._owner_name(game, names)
     return result
@@ -144,7 +142,6 @@ def install_trades(app, manager, rights):
 
 
 def install_builder(app, manager, rights):
-    """Trade builder: the owner picks a Pokémon in two of their adventures and trades them."""
     require = rights.require
 
     @app.get('/api/v1/interactions/trade-builder/targets')
@@ -183,13 +180,10 @@ def install_builder(app, manager, rights):
 
 
 def install_offers(app, manager, rights):
-    """Trade offers: one adventure asks another, often someone else's, for a trade. Accepting queues a manual trade."""
     require, open_to_offers = rights.require, rights.open_to_offers
 
     def with_accounts(route):
-        """Register an offer route only on a Library with accounts. An offer goes to another person,
-        so an open Library has none. The picker reads (targets, limits, pokemon) serve Make a
-        trade in both modes."""
+        """Register an offer route only on a Library with accounts."""
         return route if manager.auth_mode == 'accounts' else (lambda handler: handler)
 
     @with_accounts(app.get('/api/v1/interactions/trade-offers'))
@@ -260,14 +254,12 @@ def install_offers(app, manager, rights):
 
 
 def install_auto_settings(app, manager, rights):
-    """Automatic trading settings: on or off, per adventure."""
     @app.get('/api/v1/interactions/auto-settings')
     async def auto_settings(request: Request, adventure_id: str):
         await run_in_threadpool(rights.require, request, 'adventure.watch', adventure_id)
 
         def read():
             aid = validate_id(adventure_id)
-            # Only the owner changes these switches. The page hides them from everyone else.
             return {**auto_settings_public(manager, aid),
                     'can_change': can(request.state.actor, 'adventure.own', manager.registry.adventure(aid))}
         return await asyncio.to_thread(read)
@@ -284,8 +276,8 @@ def install_auto_settings(app, manager, rights):
         def write():
             if manager.builder.viewer_only(aid):
                 raise HTTPException(403, 'This adventure is view-only')
-            # Ownership is read again under the guard a transfer holds, which resets these switches,
-            # so an old owner's request that was still sending its body cannot turn them back on.
+            # A transfer resets these switches under the same guard, so an old owner's request that was still
+            # sending its body cannot turn them back on.
             with owned_by(manager, request.state.actor, (aid,)):
                 try:
                     trade_settings.update(manager.registry, aid, **data)

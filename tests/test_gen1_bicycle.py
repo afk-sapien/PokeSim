@@ -22,7 +22,7 @@ FLASH_KNOWN = (mon(level=40, moves=(15, 33, 22, 45)), mon(species=ABRA, level=20
 
 
 def line(m, x, y, steps, dy=-1):
-    """A route of ``steps`` steps north from (x, y) on map ``m``, as navigation keeps it."""
+    """A straight route of ``steps`` steps, as navigation keeps it."""
     return [((m, x, y + dy * k), 'up', (m, x, y + dy * (k + 1))) for k in range(steps)]
 
 
@@ -31,12 +31,11 @@ def test_the_voucher_comes_before_the_bicycle_and_neither_once_it_is_owned():
     assert bicycle_goal(snap(items=((ITEMS['BIKE_VOUCHER'], 1),))).key == 'bicycle'
     assert bicycle_goal(snap(items=BIKE)) is None
     assert bicycle_goal(snap(event_flags=flags('EVENT_GOT_BICYCLE'))) is None
-    # A voucher put away in the PC never comes back to the bag, so the run goes on without the Bicycle.
+    # A voucher put away in the PC never comes back to the bag.
     assert bicycle_goal(snap(event_flags=flags('EVENT_GOT_BIKE_VOUCHER'))) is None
 
 
 def test_the_bicycle_waits_for_room_in_the_bag():
-    """A deep Red save carried twenty kinds and nothing to sell, so the chairman had no room to give to."""
     fill = lambda n, *extra: tuple((ITEMS['POTION'] + k, 1) for k in range(n)) + extra
     voucher = (ITEMS['BIKE_VOUCHER'], 1)
     assert bicycle_goal(snap(items=fill(18))).key == 'bike_voucher'
@@ -56,7 +55,6 @@ def test_the_bicycle_is_fetched_after_flash_and_only_before_rock_tunnel():
 
 
 def test_a_run_past_the_league_fetches_the_bicycle_only_between_projects():
-    """Victory Road replays took the voucher errand and a project under way in turns, 121 changes an hour."""
     policy = StrategicPolicy(7)
     hunt = Goal('collect_hunt', 'Hunt', 'Find grass', ((255, 1, 1), (255, 2, 1)))
     policy.collection.completed_champion = True
@@ -73,7 +71,7 @@ def test_a_run_past_the_league_fetches_the_bicycle_only_between_projects():
 
 
 def test_the_bicycle_fetch_after_the_league_draws_no_project():
-    """The fetch won every draw, and each draw cost about half a second on red post_game."""
+    """The fetch wins every draw, and a draw is slow."""
     policy = StrategicPolicy(7)
     collection = policy.collection
     collection.completed_champion = True
@@ -104,8 +102,7 @@ def walkable_from_door(m):
 
 @pytest.mark.parametrize('key, items', [('bike_voucher', ()), ('bicycle', ((ITEMS['BIKE_VOUCHER'], 1),))])
 def test_each_errand_stands_where_the_door_leads(key, items):
-    """The bike shop clerk stands behind his counter, so the tiles beside him were out of reach and a fresh
-    Red run explored Vermilion for the shop's goal until its hours ran out."""
+    """The bike shop clerk stands behind his counter, so the tiles beside him are out of reach."""
     goal = bicycle_goal(snap(items=items))
     assert goal.key == key
     assert any((x, y) in walkable_from_door(m) for m, x, y in goal.targets)
@@ -192,8 +189,7 @@ def test_a_boulder_push_on_foot_presses_a_full_step():
 
 
 def test_a_rider_gets_off_the_bicycle_before_a_boulder_push():
-    """The push plan moves a square per press. On the Bicycle the press covered two, so on Victory Road 3F the
-    walk to the square behind a boulder stepped over it and back again."""
+    """The push plan moves a square per press, and on the Bicycle a press covers two."""
     policy, shortcuts, _ = pushing(1)
     assert shortcuts.kinds() == ['use_item'] and policy.shortcut.key == ('item', ITEMS['BICYCLE'], None)
     assert policy.shortcut.purpose == 'Get off the Bicycle to push the boulder'

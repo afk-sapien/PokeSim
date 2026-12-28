@@ -18,7 +18,6 @@ def test_counters_show_a_dash_until_the_data_arrives(page, game, path):
     url = game[0]
     held, released = [], []
 
-    # Hold every data request, so the page shows only what it draws before an answer.
     def hold(route):
         if released:
             route.continue_()
@@ -35,6 +34,5 @@ def test_counters_show_a_dash_until_the_data_arrives(page, game, path):
     released.append(True)
     for route in held:
         route.continue_()
-    # The real answers then replace the dashes.
     selector, text = next(iter(PAGES[path].items()))
     expect(page.locator(selector)).not_to_have_text(text)

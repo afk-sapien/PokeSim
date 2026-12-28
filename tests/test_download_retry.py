@@ -1,4 +1,3 @@
-"""Pinned data downloads retry brief outages, explain failures in words, and heal themselves."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 from types import SimpleNamespace

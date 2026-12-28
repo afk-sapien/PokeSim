@@ -52,8 +52,7 @@ def test_missing_application_identity_gives_actionable_error(tmp_path):
 
 @pytest.mark.parametrize('auth', ['none', 'accounts'])
 def test_commands_reach_a_server_whose_public_address_is_elsewhere(tmp_path, auth):
-    """In a container PUBLIC_URL names the published port or a proxy, so a command run there, through
-    `docker compose exec` for one, connects to the port the server itself listens on."""
+    """In a container PUBLIC_URL names the published port or a proxy."""
     root = tmp_path / 'library'
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(('POKESIM_', 'AUTH', 'OIDC_')) and key not in {'HOST', 'PORT', 'PUBLIC_URL'}}
@@ -73,7 +72,7 @@ def test_commands_reach_a_server_whose_public_address_is_elsewhere(tmp_path, aut
         app = cli.RunningApplication(root)
         try:
             assert app.request('GET', '/api/v1/adventures')['adventures'] == []
-            # A change gets past the CSRF check, so the refusal is about the missing adventure.
+            # Past the CSRF check, the refusal is about the missing adventure.
             with pytest.raises(ValueError, match='not found'):
                 app.request('POST', f'/api/v1/adventures/{"a" * 32}/stop', json={})
         finally:

@@ -55,7 +55,6 @@ def test_generation_one_rules_and_move_choice():
 
 
 def test_gengar_uses_night_shade_and_saves_dream_eater_for_sleeping_targets():
-    # Lick, Dream Eater, Night Shade, Hypnosis against a wild Gastly in Pokemon Tower.
     names = {MOVES[mid]['name']: mid for mid in MOVES}
     gengar = mon(species=0x0E, level=41, hp=120, max_hp=120, types=(8, 3), special=110,
                  moves=(names['LICK'], names['DREAM_EATER'], names['NIGHT_SHADE'], names['HYPNOSIS']),
@@ -119,7 +118,6 @@ def test_progression_uses_flags_and_training_prerequisite():
     ready = snap(party=(mon(),), event_flags=flags('EVENT_GOT_POKEDEX'))
 
     def journey(s):
-        # The goal the policy takes: the story's, or the training the readiness oracle asks for first.
         goal = story_goal(s)
         return (boss_training(s, goal, Losses()) or goal).key
 
@@ -183,7 +181,6 @@ def test_a_step_a_trainer_interrupts_still_shows_the_way_is_open():
     nav, step = landed_twice((MAPS['SILPH_CO_5F'], 9, 16))
     assert step not in nav.blocked
     assert nav.failures[step] == 1
-    # The step taken while held teaches no edge.
     assert not nav.edges
 
 
@@ -251,8 +248,7 @@ def test_healing_prompt_and_shop_transition_do_not_cancel():
 
 def test_reading_menus_close_with_b_under_a_collection_goal():
     # The link cable help in the Celadon Mansion Roof House and the Viridian school blackboard. A
-    # reads a page and returns to the same menu, so a collection goal that pressed A on dialogue
-    # never left it.
+    # reads a page and returns to the same menu.
     s = snap(map=MAPS['CELADON_MANSION_ROOF_HOUSE'], x=3, y=1, textbox=True)
     link = menu({2: '  HOW TO LINK', 4: '  COLOSSEUM', 6: '  TRADE CENTER', 8: '  STOP READING',
                  14: 'the right in any'}, (1, 2), top=(1, 2))
@@ -282,7 +278,6 @@ def test_faint_dialogue_at_map_edge_does_not_deadlock_transition():
     mem = fake_mem({14: 'FROGDEBT', 16: 'fainted!'})
     state = snap(map=MAPS['ROUTE_15'], x=255, y=9, frame=100, textbox=True,
                  party=(mon(hp=0), mon()), playtime=(10, 0, 0))
-    # Still allow the usual brief settling period after a map change.
     assert pol.step(PolicyContext(state, 0, mem))[0].button is None
     state = replace(state, frame=160)
     action = pol.step(PolicyContext(state, 0, mem))[0]
@@ -342,7 +337,7 @@ def test_weak_partners_pp_does_not_hide_an_exhausted_lead():
 
 def test_strength_is_only_used_when_a_boulder_push_is_actually_planned():
     # Victory Road's floors are linked by ladders, so a boulder in another section cannot be
-    # reached on foot. Reaching for Strength before planning meant every step reopened the menu.
+    # reached on foot.
     from unittest.mock import patch
     from pokesim.runtime.policy import PolicyContext
     from pokesim.policies.strategic import StrategicPolicy
@@ -358,12 +353,10 @@ def test_strength_is_only_used_when_a_boulder_push_is_actually_planned():
     recorder = Recorder.on(p)
     p.observed_map = s.map
 
-    # No push available: the run must not use Strength.
     with patch.object(type(p.boulders), 'route', return_value=None):
         p.step(PolicyContext(s, 0, memory))
     assert not recorder.started
 
-    # A push is available: Strength is activated so the boulder can be moved.
     with patch.object(type(p.boulders), 'route', return_value='left'):
         p.step(PolicyContext(s, 0, memory))
     assert recorder.last.kind == 'use_field_move' and recorder.last.move == 'STRENGTH'
@@ -371,8 +364,7 @@ def test_strength_is_only_used_when_a_boulder_push_is_actually_planned():
 
 
 def test_victory_road_climbs_only_after_this_floor_is_done():
-    # The ascent used to fire on every visit to 2F, replacing whatever the run came for with
-    # "climb to 3F" — unroutable from the entrance pocket, so it shuttled out and back instead.
+    # 3F cannot be reached from 2F's entrance pocket.
     from pokesim.policies.strategic import ready_to_climb
     from test_events import snap
 
@@ -388,8 +380,8 @@ def test_victory_road_climbs_only_after_this_floor_is_done():
 
 
 def test_victory_road_does_not_ride_the_ladder_between_floors():
-    # 2F sends the run up to 3F whenever 3F's switch is unset; if 3F sent it straight back down on
-    # the same condition the two goals mirror each other and the run never leaves Victory Road.
+    # 2F sends the run up to 3F whenever 3F's switch is unset. If 3F sent it back down on the same
+    # condition, the run would never leave Victory Road.
     from pokesim.policies.strategic import ready_to_drop
     from test_events import snap
 
@@ -484,7 +476,6 @@ def test_boulder_search_that_failed_is_not_repeated_until_its_inputs_change():
                  and planner.failed[(s.map, task)][1] and (x, y) in planner.failed[(s.map, task)][1])
     reads.clear()
     assert planner.route(moved, nav, task) is None and not reads
-    # A changed tile searches again and still agrees with a fresh planner.
     nav.tile_overrides[(s.map, 0, 0)] = 0
     assert planner.route(moved, nav, task) == BoulderPlanner().route(moved, nav, task)
     assert reads
@@ -507,7 +498,7 @@ def test_boulder_searches_after_each_push_reuse_walks_and_match_a_fresh_planner(
     plan = list(planner.path)
     walked = len(planner._walks)
     # The cartridge moves the boulder before the player, so a push leaves a state the plan never
-    # named and the next step searches again. Every such search agrees with a fresh planner.
+    # named and the next step searches again.
     for (x, y, rx, ry), _ in plan[1::3]:
         nav.live_positions[index] = (rx, ry)
         here = snap(map=s.map, x=x, y=y, party=s.party, event_flags=s.event_flags)
@@ -533,8 +524,7 @@ def test_learn_prompt_runs_the_core_shortcut_and_falls_back_to_the_menu():
 
 
 def test_the_recovery_walk_never_reads_the_sign_it_faces():
-    # A Fuchsia pen sign opens a Pokédex page. The recovery walk's random A read it again each time the walk stood
-    # facing it, and reading a sign never clears the way. A person can still be talked to.
+    # A Fuchsia pen sign opens a Pokédex page, and reading a sign never clears the way.
     import random
     from pokecore.gen1 import W_FACING
     from pokesim.policies.navigation import DIRS, FACING

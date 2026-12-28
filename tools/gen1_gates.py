@@ -15,11 +15,10 @@ import sys
 from pathlib import Path
 
 COORD_CHECK = re.compile(r'ld hl, (\.?\w+)\s*\n\s*call ArePlayerCoordsInArray')
-# A guard row may check only the tiles west of a column: cp <row>, a jump past the column test,
-# then cp <x> and ret nc.
+# A guard row that checks only the tiles west of a column.
 ROW_LIMIT = re.compile(r'cp (\d+)\s*\n\s*jr nz, \.\w+\s*\n\s*ld a, \[wXCoord\]\s*\n\s*cp (\d+)\s*\n\s*ret nc')
 BOULDER_CHECK = re.compile(r'ld hl, (\.?\w+)\s*\n\s*call CheckBoulderCoords')
-# Each switch sets its own flag. ResetEvent clears a flag, so the match starts at a word boundary.
+# The word boundary keeps ResetEvent, which clears a flag, from matching.
 SWITCH_FLAG = re.compile(r'\b(?:SetEvent\w*|CheckAndSetEvent)\s+(EVENT_\w+_BOULDER_ON_SWITCH\d*)')
 
 
@@ -28,12 +27,10 @@ def _read(src, path):
 
 
 def _code(text):
-    """The source without comments."""
     return '\n'.join(line.split(chr(59))[0].rstrip() for line in text.splitlines())
 
 
 def _block(text, label):
-    """The lines under ``label`` up to the next label."""
     match = re.search(rf'^{re.escape(label)}:+\n(.*?)(?=^\S|\Z)', text, re.M | re.S)
     if not match:
         raise ValueError(f'no {label} block')
@@ -92,9 +89,9 @@ def cinnabar_gym(src):
 
 
 def boulder_switches(src):
-    """(map, flag, x, y) for each square where a pushed boulder sets a flag, in the order the script lists them.
+    """(map, flag, x, y) for each square where a pushed boulder sets a flag, in the script's order.
 
-    Seafoam's scripts check pushed boulders too, but they drop them down holes and set no switch flag.
+    Seafoam's scripts check pushed boulders too, but drop them down holes and set no switch flag.
     """
     found = []
     for script in sorted((Path(src) / 'scripts').glob('*.asm')):
@@ -140,7 +137,7 @@ def _rows(name, rows):
 
 
 def body(src):
-    """The table without its header, the same for every source that agrees on the gates."""
+    """The table without its header, which names the source."""
     lines = [
         '# (map, tiles) where a guard walks the player back without a Bicycle.',
         *_rows('CYCLING_ROAD', _guarded(src, 'IsBicycleInBagScript')),

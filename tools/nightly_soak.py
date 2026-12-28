@@ -31,8 +31,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 GAME_HOUR = 216_000        # frames, at 60 a second
 SEED = 12345
-# Game hours per real hour of each game's slowest fixture with all ten playing at once, the slower of the
-# whole nights of 2026-12-18 and 2026-12-19 on the test machine (docs/design/nightly-soak.md, section 4).
+# Game hours per real hour of each game's slowest fixture with all fixtures playing at once, as measured on
+# the test machine.
 RATES = {'red': 90.7, 'blue': 95.0, 'yellow': 92.7, 'gold': 70.1, 'silver': 73.1, 'crystal': 75.0}
 FILL_MINUTES = 90          # what each child's budget fills at its game's rate
 WALL_SECONDS = 2 * 3600    # from the first take of the lock, paused time included
@@ -41,8 +41,8 @@ FREE_SECONDS = 60          # how long the heavy lock stays free before the soak 
 TICK_SECONDS = 2
 GRACE_SECONDS = 120        # for a stopped child to write its report
 MEMORY_FLOOR_MB = 2048
-START_MEMORY_MB = 4096     # the floor plus the 2,010 MB the six children and their copies took, as measured
-COPIES_FLOOR_MB = 5734     # twice the 2,867 MB a full night's six copies peaked at, as measured
+START_MEMORY_MB = 4096     # the floor plus what the children and their copies take
+COPIES_FLOOR_MB = 5734     # twice the measured peak of a full night's copies
 LOCKS = ('heavy', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5')
 MB = 2 ** 20
 
@@ -63,8 +63,6 @@ def write(path, record):
 
 
 def budget_hours(game):
-    """The game hours a child of ``game`` plays, what its measured rate fills in FILL_MINUTES. A game with
-    no measured rate takes the slowest."""
     return int(RATES.get(game, min(RATES.values())) * FILL_MINUTES / 60)
 
 
@@ -108,8 +106,8 @@ class Gate:
         self.held = []
 
     def take(self):
-        """Takes the next free locks in order, and returns True once it holds all six."""
-        import fcntl  # Linux only, as the soak is, so the tests of its pure parts import it anywhere
+        """Returns True once it holds all six locks. Otherwise it keeps the ones it got."""
+        import fcntl  # Linux only, and the tests of the pure parts import this module anywhere
         self.directory.mkdir(parents=True, exist_ok=True)
         while len(self.held) < len(LOCKS):
             handle = open(self.directory / LOCKS[len(self.held)], 'a', encoding='utf-8')
@@ -126,13 +124,10 @@ class Gate:
             self.held.pop().close()
 
     def others(self):
-        """The other processes holding and waiting on the heavy lock."""
         return lockers(self.directory / 'heavy', exclude=os.getpid())
 
 
 class Night:
-    """One soak: its children, the lock, the floors and what they measured."""
-
     def __init__(self, fixtures, copies, keep, gate, child, stopping):
         self.fixtures, self.copies, self.keep, self.gate = fixtures, copies, keep, gate
         self.child, self.stopping = child, stopping
@@ -259,9 +254,8 @@ class Night:
 
 
 def verdict(children, broken, short):
-    """What the night's verdict line gains, and whether the soak fails the night. What a child reports
-    and fails nothing (invariants.Invariants.reported), such as an adventure found finished, is named
-    after the rest."""
+    """Returns (what the night's verdict line gains, whether the soak fails the night). What a child only
+    reports (invariants.Invariants.reported) comes last and fails nothing."""
     parts, failed, noted = [], bool(broken), []
     for name in sorted(children):
         report = children[name]
@@ -285,7 +279,7 @@ def verdict(children, broken, short):
 
 
 def default_copies():
-    """The RAM disk where there is one, since the root disk of the test machine is nearly full."""
+    """The RAM disk where there is one, since the root disk of the test machine has little room."""
     shm = Path('/dev/shm')
     return shm if shm.is_dir() and os.access(shm, os.W_OK) else Path(tempfile.gettempdir())
 
@@ -333,9 +327,7 @@ def run(args, child=None, stopping=()):
     return 1 if failed else 0
 
 
-# ---------------- one child ----------------
 def last_row(database):
-    """The highest stall_truth id in ``database``, 0 when it has none."""
     from pokesim import state
     if not database.exists():
         return 0
@@ -347,7 +339,7 @@ def last_row(database):
 
 
 def new_rows(database, after):
-    """The stall_truth rows past id ``after`` in ``database``, counted by kind."""
+    """The stall_truth rows past id ``after``, as {kind: count}."""
     from pokesim import state
     if not database.exists():
         return {}
@@ -360,8 +352,7 @@ def new_rows(database, after):
 
 
 def keep(states, frame, target):
-    """Copies the newest autosave in ``states`` played at or before PlayClock ``frame``, with its metadata,
-    to ``target``, and returns its name. None when there is no such autosave."""
+    """Copies the newest autosave at or before PlayClock ``frame`` to ``target``. Returns its name, or None."""
     best = None
     for state in states.glob('auto-*.state'):
         try:
@@ -382,7 +373,6 @@ def keep(states, frame, target):
 
 
 def prepare(fixture, work):
-    """A fresh copy of the fixture's adventure in ``work`` and the settings that play it."""
     from pokesim.cartridges import identify
     from pokesim.runtime import SimulationSettings
     meta = json.loads((fixture / 'fixture.json').read_text(encoding='utf-8'))
@@ -391,8 +381,7 @@ def prepare(fixture, work):
     cartridge = identify((fixture / 'rom.gb').read_bytes())
     game_data = fixture / 'game-data'
     if cartridge is not None and cartridge.generation == 2:
-        # The deep Gen II fixtures' own Gen II data fails verification on today's tree, so a Gen II child
-        # plays with the suite's (docs/design/nightly-soak.md, fact 13).
+        # The fixtures' own Gen II data can be too old to pass verification, so the suite's replaces it.
         source = os.environ.get('GEN2_DATA_DIR')
         if not source:
             raise RuntimeError('a Gen II fixture needs GEN2_DATA_DIR')
@@ -460,7 +449,7 @@ def child(args):
         if emu.executed_frames >= args.frames and not emu.stopping:
             report['stopped'] = 'budget'
             emu.stopping = True
-            # The Gen II loop ends only on a stop command, as profile-simulation's budget knows.
+            # The Gen II loop ends only on a stop command.
             emu.commands.put(('stop', None))
         when = emu.invariants.when.copy()
         for kind in sorted(set(when) - set(report['trips'])):

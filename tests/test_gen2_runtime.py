@@ -71,8 +71,6 @@ def test_game_corner_waits_for_earned_money(real_data):
 
 
 def test_game_corner_funding_starts_the_league_run_in_the_same_decision(real_data, monkeypatch):
-    # A Crystal replay alternated between the Tohjo Falls Moon Stone and League funding after every
-    # Hall of Fame entry, because the Game Corner asked for funding and then let a later goal through.
     from pokesim.gen2 import celebi, contest, npc_trades, quests, ruins, tower
     from pokesim.gen2 import breeding
     from pokesim.gen2.collection import journey
@@ -94,7 +92,6 @@ def test_game_corner_funding_starts_the_league_run_in_the_same_decision(real_dat
     policy.collection['funding'] = 11
     assert journey(policy, snapshot, None, Goal).key == 'funds_will'
     assert policy.collection['funding'] == 12
-    # The League run is the collection's only offer, as upkeep from funding, and no rung's pick stands.
     [offered] = policy.collection_offers
     assert (offered.source, offered.candidate.tier) == ('funding', Tier.UPKEEP)
     assert policy.ladder_rung == 'funding' and policy.ladder_pick is None
@@ -151,7 +148,6 @@ def test_real_reference_has_all_species_correct_types_and_versioned_encounters(r
     assert reference['entries'][154]['hms'] == ['Cut']
     assert reference['entries'][18]['locations']
     by = {entry['name']: entry for entry in reference['entries']}
-    # Read more uses Red's link targets with the Johto name and number.
     assert by['Celebi']['links']['serebii'] == 'https://www.serebii.net/pokedex/251.shtml'
     assert by['Mr.Mime']['links']['bulbapedia'] == 'https://bulbapedia.bulbagarden.net/wiki/Mr.%20Mime_(Pok%C3%A9mon)'
     places = lambda name, method: [place for place in by[name]['locations'] if place['method'] == method]
@@ -312,15 +308,13 @@ def test_a_version_1_save_loads_its_errands_from_the_flat_keys(real_data):
     restored.load_state_dict(state)
     assert restored.starter == 'totodile' and restored.heal.map == 263
     assert (restored.shop.purchase, restored.shop.location) == ((4, 20), (1030, 'Clerk', 4))
-    # A save from a later build is not read, so the policy starts afresh.
     later = Policy(real_data, starter='cyndaquil')
     later.load_state_dict({**state, 'version': 99})
     assert later.starter == 'cyndaquil' and later.heal.map is None and later.completed == {}
 
 
 def test_a_capture_replays_with_the_stand_downs_that_were_still_waiting(real_data):
-    # A capture keeps only the policy's save. Its replay starts with no tables, on its own clock 840 frames
-    # ahead of the play clock the live run counted on.
+    # A replay starts with no tables, on its own clock 840 frames ahead of the live run's play clock.
     from pokesim.gen2.policy import Policy
     from pokesim.gen2.standdown import hunt_key, stand_down, standing_down
     from pokesim.runtime.supervision import Tables
@@ -346,9 +340,7 @@ def test_a_capture_replays_with_the_stand_downs_that_were_still_waiting(real_dat
 
 
 def test_a_refused_hunt_stays_stood_down_through_a_stall_reload(real_data, monkeypatch):
-    # The stand-down is kept in the monitor's tables (runtime/supervision.Tables), in the adventure store
-    # and not in the save. A stall reload brings back the save's target, and the next decision drops it
-    # again, even once the battle would keep the catch, until the stand-down's wait runs out.
+    # A stall reload brings back the save's target. The stand-down is in the adventure store, not in the save.
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Policy
     from pokesim.gen2.standdown import hunt_key, standing_down
@@ -495,7 +487,6 @@ def test_gen2_trade_evolution_requirements(real_data, species, item, result):
 
 
 def test_a_gen2_exchange_is_checked_by_cores_trade_rules(monkeypatch):
-    # The app kept its own copy of core's evolution, friendship and received checks, free to drift from it.
     from pokecore import trade
     from pokesim.gen2 import cable_verification as verification
     row = {'struct': bytes(48), 'nickname': b'A', 'trainer': b'B'}
@@ -565,12 +556,10 @@ def test_leaf_stone_evolves_a_peer_request_when_the_only_copy_is_a_kept_veteran(
     veteran, seed = mon(103, 6, 18000), mon(102, 14, 0, level=23)
     snapshot = SimpleNamespace(items=[(stone, 1)], party=(), stored=(veteran, seed), owned={102, 103})
     policy = SimpleNamespace(data=real_data)
-    # Without a request the owned entry needs no stone.
     assert not projects(policy, snapshot, 'day')
-    # Peers ask for Exeggutor, and the only copy here is a trained partner automatic trading keeps.
+    # The only Exeggutor here is a trained partner automatic trading keeps.
     rows = projects(policy, snapshot, 'day', {103: 2})
     assert [(row[4], row[5]) for row in rows] == [(103, stone)]
-    # A spare copy can travel instead, so the stone stays in the bag.
     spare = mon(103, 7, 0)
     snapshot.stored = (veteran, seed, spare)
     assert not projects(policy, snapshot, 'day', {103: 2})
@@ -589,18 +578,16 @@ def test_a_stone_for_a_peer_goes_only_to_a_copy_that_could_travel_once_evolved(r
         return SimpleNamespace(species=species, egg=False, level=level, experience=1000000, friendship=70,
                                box=box, trainer_id=1, dvs=(9, 9, 9, 9, 9), shiny=False, held_item=0,
                                stat_exp=(stat_exp,) * 5, position=0, moves=())
-    # Peers ask for Raichu, and the only Raichu here is a veteran automatic trading keeps. So is the
-    # Pikachu, whose stat experience stays through evolution, so its Raichu could never travel either.
+    # Automatic trading keeps both veterans. Stat experience stays through evolution, so the Pikachu's
+    # Raichu could never travel either.
     raichu, pikachu = mon(26, 3, 65535), mon(25, 4, 65535)
     snapshot = SimpleNamespace(items=[(stone, 1)], party=(), stored=(raichu, pikachu), owned=frozenset({25, 26}))
     assert not projects(SimpleNamespace(data=real_data), snapshot, 'day', {26: 2})
     assert item_needs(_item_policy(real_data, {26: 2}), SimpleNamespace(**{**vars(snapshot), 'items': ()})) == {}
-    # A Pikachu that could travel gets the stone, and the bag lacks one until it is there.
     fresh = mon(25, 4, 0, level=20)
     snapshot.stored = (raichu, fresh)
     assert [(row[4], row[5]) for row in projects(SimpleNamespace(data=real_data), snapshot, 'day', {26: 2})] == [(26, stone)]
     assert item_needs(_item_policy(real_data, {26: 2}), SimpleNamespace(**{**vars(snapshot), 'items': ()})) == {stone: 1}
-    # A stone project kept from before is dropped once its trainee's Raichu could not travel.
     policy = SimpleNamespace(data=real_data, demand={26: 2}, monitor_tables={}, clock=0, decisions=0,
                              collection={'training': {'identity': [1, [9, 9, 9, 9, 9]], 'species': 25,
                                                       'target': 26, 'item': stone}})
@@ -611,8 +598,7 @@ def test_a_stone_for_a_peer_goes_only_to_a_copy_that_could_travel_once_evolved(r
 
 
 def _clefs(real_data):
-    """A Silver party lead, a Clefable that could travel and a boxed Clefairy that could travel, with a
-    Moon Stone in the bag."""
+    """A party lead, a Clefable and a boxed Clefairy that could both travel, and a Moon Stone in the bag."""
     def mon(species, box, level, dvs):
         return SimpleNamespace(species=species, egg=False, level=level, experience=100000, friendship=70,
                                box=box, trainer_id=13132, dvs=dvs, shiny=False, held_item=0,
@@ -634,23 +620,17 @@ def test_a_stone_for_a_peer_sees_a_party_copy_the_peer_store_would_box(real_data
     def view(party, stored):
         return SimpleNamespace(items=[(stone, 1)], party=party, stored=stored, owned=frozenset({35, 36, 157}),
                                roamers=roamers, event=lambda flag: False)
-    # A peer asks for Clefable. A Silver run withdrew its Clefable to train, and the Clefable in the
-    # party started a Moon Stone project for the Clefairy, which dropped the training. The peer store
-    # then boxed the Clefable, and the boxed copy ended the stone project, so training withdrew it
-    # again, every minute for hours. The peer store boxes this Clefable, so the answer is the same
-    # with it in the party and in the box.
+    # The peer store boxes this Clefable, so the answer is the same with it in the party and in the box.
     boxed_clefable = SimpleNamespace(**{**vars(clefable), 'box': 12, 'position': 4})
     party, boxed = view((lead, clefable), (clefairy,)), view((lead,), (clefairy, boxed_clefable))
     assert projects(policy, party, 'day', {36: 1}) == projects(policy, boxed, 'day', {36: 1}) == []
-    # Training puts the Clefable in the lead. Once another goal drops the training, the level reorder
-    # moves the level 100 lead back in front and the peer store boxes the Clefable, so it counts too.
+    # The level reorder moves the level 100 lead back in front, so a leading Clefable is boxed too.
     assert projects(policy, view((clefable, lead), (clefairy,)), 'day', {36: 1}) == []
-    # Within 5 levels of the rest the Clefable keeps the lead, the peer store keeps it, and the stone
-    # project starts.
+    # Within 5 levels of the rest the Clefable keeps the lead, and the peer store never boxes the lead.
     close = SimpleNamespace(**{**vars(lead), 'level': 12})
     assert [(row[4], row[5]) for row in projects(policy, view((clefable, close), (clefairy,)), 'day', {36: 1})] \
         == [(36, stone)]
-    # The kept answer follows the peer store: once a plan keeps the Clefable, the stone project starts.
+    # The peer store leaves the Clefable alone once the roam plan names it (roam_lead).
     assert kept_projects(policy, party, 'day') == []
     policy.collection['roam_lead'] = [13132, [1, 12, 14, 14, 11]]
     assert [(row[4], row[5]) for row in kept_projects(policy, party, 'day')] == [(36, stone)]
@@ -661,8 +641,7 @@ def test_a_stone_for_a_peer_still_starts_beside_a_lead_the_peer_store_keeps(real
     _, clefable, clefairy, stone = _clefs(real_data)
     policy = SimpleNamespace(data=real_data, demand={36: 1}, monitor_tables={}, clock=0, decisions=0, collection={})
     snapshot = SimpleNamespace(items=[(stone, 1)], party=(clefable,), stored=(clefairy,), owned=frozenset({35, 36}))
-    # The peer store never boxes the party lead, so a lead Clefable never reaches the peer, and the
-    # Clefairy gets the stone.
+    # The peer store never boxes the party lead, so a lead Clefable never reaches the peer.
     assert [(row[4], row[5]) for row in projects(policy, snapshot, 'day', {36: 1})] == [(36, stone)]
 
 
@@ -862,8 +841,7 @@ def test_postgame_restocking_reaches_a_mart_beyond_the_local_map_limit(real_data
 
 
 def test_restocking_skips_medicine_a_full_items_pocket_cannot_take(real_data):
-    # The purchase shortcut refuses a pocket with no free entry, so a trip for medicine with 20 other
-    # items in the bag only repeated the refused purchase.
+    # The Items pocket holds 20 entries, and the purchase shortcut refuses a pocket with none free.
     from pokesim.gen2.policy import Policy, Goal
     policy = Policy(real_data)
     policy.completed.update(ice_path=1)
@@ -888,9 +866,8 @@ def test_restocking_skips_medicine_a_full_items_pocket_cannot_take(real_data):
 
 
 def test_restock_does_not_walk_to_a_mart_through_ice_path(real_data):
-    # Shopping is off inside Ice Path. The Blackthorn Mart is three maps from Route 44 through the
-    # cave, nearer than Ecruteak's, but the trip was dropped at the cave mouth, the Radio Card goal
-    # walked back out, and the mart won again.
+    # Shopping is off inside Ice Path. From Route 44 the Blackthorn Mart, three maps on through the cave,
+    # is nearer than Ecruteak's.
     from pokesim.gen2.policy import Policy, Goal
     policy = Policy(real_data)
     policy.completed.update(ice_path=1)
@@ -911,13 +888,11 @@ def test_restock_does_not_walk_to_a_mart_through_ice_path(real_data):
 
 
 def test_a_ledge_hop_keeps_the_shop_already_chosen(real_data):
-    # The walk from Route 38 to Olivine Mart drops three ledges on Route 39 at x=12. In each hop the
-    # coordinates read the wall tile between two ledges, which is in no region, so no route could be
-    # judged. The shop was dropped for that decision and picked again on landing, three times, and
-    # the gate counted the cut walk on gold/badges_4 as 1216 frames of waste.
+    # The walk drops three ledges on Route 39 at x=12. In a hop the coordinates read the wall tile between
+    # two ledges, which is in no region, so no route can be judged.
     from pokesim.gen2.policy import Policy, Goal
     policy = Policy(real_data)
-    # The tile in front of the Olivine Mart clerk, which the gate run walked to.
+    # The tile in front of the Olivine Mart clerk.
     policy.person = lambda snapshot, key, label, name, script: Goal(key, label, name, 3, 3)
     ids = real_data.map_ids
     snapshot = SimpleNamespace(map=ids['ROUTE_39'], x=12, y=24, items=(), party=(), owned=set(),
@@ -925,7 +900,6 @@ def test_a_ledge_hop_keeps_the_shop_already_chosen(real_data):
         hall_of_fame_count=0, event=lambda name: True)
     landed, commit = policy.shop.offer(policy, snapshot)
     assert landed is not None and landed.map_name == 'OLIVINE_MART'
-    # The shop is chosen when the trip is picked.
     commit()
     chosen = policy.shop.location, policy.shop.purchase
     hop = SimpleNamespace(**{**vars(snapshot), 'y': 25})
@@ -949,7 +923,7 @@ def test_restock_prefers_ultra_balls_while_a_legendary_is_uncaught(real_data, ow
                                                 if target in {near, far} else None)
     policy.nav.regions.route = lambda snapshot, target, *args, **kwargs: [(None, (target, 0), None, 'warp')] * (1 if target == near else 3)
     policy.person = lambda snapshot, key, label, name, script: Goal(key, label, name, 1, 1)
-    # Twenty Great Balls already meet the legendary ball count; only Ultra Balls are worth the walk.
+    # Twenty Great Balls already meet the legendary ball count.
     snapshot = SimpleNamespace(map=ids['ECRUTEAK_CITY'], items=(), party=(), owned=owned,
         pockets={'balls': [(real_data.items['GREAT_BALL'], 20)]}, money=30000, can_catch=True,
         badges=65535, hall_of_fame_count=1, event=lambda name: True)
@@ -963,10 +937,7 @@ def test_restock_prefers_ultra_balls_while_a_legendary_is_uncaught(real_data, ow
 
 
 def test_a_ball_buy_the_breeding_funds_cut_short_ends_the_ball_trips(real_data, monkeypatch):
-    # Gold badges_4 seed 8 (#957): with a Day Care pairing waiting on 3,000 money, the Olivine Mart buy
-    # stopped at two Great Balls, under the hunt floor. The shop then walked to Ecruteak Mart for the Poké
-    # Balls the money past the funds still bought, a cure bought there took the purse under 3,000, and a
-    # third ball buy spent the funds anyway.
+    # A Day Care pairing waits on 3,000 money.
     from pokesim.gen2 import breeding, ledger, standdown
     from pokesim.gen2.policy import Policy, Goal
     policy = Policy(real_data)
@@ -993,27 +964,22 @@ def test_a_ball_buy_the_breeding_funds_cut_short_ends_the_ball_trips(real_data, 
     commit()
     # The funds cut the buy to two Great Balls, which leaves the hunt floor unmet.
     assert policy.shop.purchase == (great, 2)
-    # On the walk there the trip keeps its shop.
     goal, _ = policy.shop.offer(policy, snapshot)
     assert goal is not None and goal.map_name == 'OLIVINE_MART'
     snapshot.money, snapshot.pockets = 3420, {'balls': ((poke, 1), (great, 2)), 'items': ()}
     assert ledger.hunt_balls(policy, snapshot) < ledger.HUNT_BALLS
-    # The trip is over: no walk to another mart for cheaper balls, and no ball buy once the purse is under
-    # the funds while the pairing still waits.
+    # The purse still covers cheaper balls at another mart, and then falls under the funds.
     assert policy.shop.offer(policy, snapshot) == (None, None)
     snapshot.money = 2820
     assert policy.shop.offer(policy, snapshot) == (None, None)
-    # Once the pairing has started, the floor is bought back.
     policy.collection['breeding'] = {'target': 1}
     goal, _ = policy.shop.offer(policy, snapshot)
     assert goal is not None and goal.map_name == 'OLIVINE_MART'
 
 
 def test_a_ball_buy_the_breeding_funds_cut_short_in_the_story_does_not_end_ball_buys_until_red(real_data, monkeypatch):
-    """Astra 1, 0.7.16 review. #958's ``Shop.held`` ends the ball trips until the pairing stops waiting. Before Red
-    no breeding project starts (kanto.journey runs the collection only once Red is beaten), so a pairing found
-    in the story waits all story. Money past the funds must buy balls again, or a story catch such as a
-    field move partner has no ball to throw."""
+    """No breeding project starts before Red is beaten (kanto.journey), so a pairing found in the story waits all
+    story, and a story catch such as a field move partner still needs balls."""
     from pokesim.gen2 import breeding, ledger, standdown
     from pokesim.gen2.policy import Policy, Goal
     policy = Policy(real_data)
@@ -1037,7 +1003,7 @@ def test_a_ball_buy_the_breeding_funds_cut_short_in_the_story_does_not_end_ball_
     assert policy.shop.purchase == (great, 2) and policy.shop.held
     snapshot.money, snapshot.pockets = 3420, {'balls': ((poke, 1), (great, 2)), 'items': ()}
     assert policy.shop.offer(policy, snapshot) == (None, None)
-    # The story earns 20,000 and throws every ball. The pairing still waits, since breeding runs after Red.
+    # The story earns 20,000 and throws every ball.
     snapshot.money, snapshot.pockets = 23420, {'balls': (), 'items': ()}
     assert 'red' not in policy.completed and ledger.pairing_waits(policy, snapshot)
     assert ledger.buy_reserve(policy, snapshot, 'balls') == ledger.BREEDING_FUNDS
@@ -1051,13 +1017,12 @@ def test_ultra_ball_top_up_waits_for_the_legendary_floor_outside_legendary_work(
     from pokesim.gen2.quests import ULTRA_STOCK
     policy = Policy(real_data)
     ultra = real_data.items['ULTRA_BALL']
-    # Lugia and Ho-Oh are still to catch, and the story is the work: a top-up is not worth a trip.
+    # Lugia and Ho-Oh are still to catch, and the story is the work.
     snapshot = SimpleNamespace(map=real_data.map_ids['ROUTE_10_SOUTH'], items=(), party=(), owned=set(),
         pockets={'balls': [(ultra, 17)], 'items': ()}, money=4511, can_catch=True, badges=0x3cff,
         hall_of_fame_count=1, event=lambda name: False)
     policy.goal = Goal('power_plant', 'Investigate the Power Plant theft', 'POWER_PLANT', 1, 1)
     assert 'ultras' not in [row[0] for row in supplies(policy, snapshot)]
-    # Under the floor the legendary trip waits for, the stock is filled.
     snapshot.pockets, snapshot.money = {'balls': [(ultra, ULTRA_STOCK - 1)], 'items': ()}, 20000
     assert ('ultras', ('ULTRA_BALL',), BALL_STOCK - ULTRA_STOCK + 1) in supplies(policy, snapshot)
     # With a legendary as the goal, the stock is filled before it.
@@ -1152,7 +1117,6 @@ def test_faster_roamer_lead_traps_then_sleeps_and_never_paralyzes(real_data):
     assert reading(policy, mem).capture_move(snapshot) == 2
     memory['wEnemyMonStatus'] = 3
     assert reading(policy, mem).capture_move(snapshot) is None
-    # Without a sleep move the lead throws balls rather than paralyzing or hitting the beast.
     memory['wEnemyMonStatus'] = 0
     lead.pp = (20, 5, 0, 15)
     assert reading(policy, mem).capture_move(snapshot) is None
@@ -1170,15 +1134,13 @@ def test_catch_never_picks_a_move_the_foe_has_disabled(real_data):
     memory = {}
     mem = SimpleNamespace(byte=lambda name: memory.get(name, 0), word=lambda name: memory.get(name, 0))
     assert reading(policy, mem).capture_move(snapshot) == 1
-    # With Stun Spore disabled the game only says "Disabled!" and the turn never passes, so sleep it instead.
+    # With Stun Spore disabled the game only says "Disabled!" and the turn never passes.
     memory['wDisabledMove'], memory['wPlayerDisableCount'] = 78, 3
     assert reading(policy, mem).capture_move(snapshot) == 2
-    # The member on the bench still has Stun Spore.
     assert reading(policy, mem).capture_move(snapshot, slot=1) == 1
     # Absorb drains and Solarbeam charges, so with both status moves barred nothing weakens it.
     snapshot.party[0].pp = (20, 28, 0, 10)
     assert reading(policy, mem).capture_move(snapshot) is None
-    # Disable wears off, and Stun Spore is back.
     memory['wPlayerDisableCount'] = 0
     assert reading(policy, mem).capture_move(snapshot) == 1
 
@@ -1193,7 +1155,6 @@ def test_false_swipe_never_weakens_a_ghost(real_data):
         pockets={'balls': [(real_data.items['POKE_BALL'], 20)]})
     mem = SimpleNamespace(byte=lambda name: 0, word=lambda name: 40)
     assert reading(policy, mem).capture_move(snapshot) is None
-    # A Rattata takes the swipe, so the Scyther still uses it there.
     snapshot.enemy_species = 19
     assert reading(policy, mem).capture_move(snapshot) == 0
 
@@ -1201,16 +1162,16 @@ def test_false_swipe_never_weakens_a_ghost(real_data):
 def test_a_paralyzed_lead_still_sleeps_a_beast_its_mean_look_holds(real_data):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data)
-    # Gengar outran Raikou and Mean Looked it, then Thundershock paralyzed it and quartered its speed.
+    # Gengar outruns Raikou until paralysis (status 64) quarters its speed.
     lead = SimpleNamespace(species=94, level=40, status=64, moves=(212, 95, 101, 0),
         pp=(4, 20, 15, 0), stats=(120, 60, 60, 110, 120, 80))
     snapshot = SimpleNamespace(party=(lead,), enemy_species=243, enemy_hp=150, enemy_max_hp=150,
         pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
     memory = {'wEnemyMonSpeed': 97}
     mem = SimpleNamespace(byte=lambda name: memory.get(name, 0), word=lambda name: memory.get(name, 0))
-    # Untrapped, the beast flees before the slower lead moves, so the lead throws.
+    # Untrapped, the beast flees before the slower lead moves.
     assert reading(policy, mem).capture_move(snapshot) is None
-    # Trapped, the beast cannot flee, so the lead puts it to sleep.
+    # Bit 7 is set while Mean Look holds the beast.
     memory['wPlayerSubStatus5'] = 128
     assert reading(policy, mem).capture_move(snapshot) == 1
 
@@ -1225,9 +1186,7 @@ def test_a_disabled_normal_move_does_not_save_the_low_pp_moves(real_data):
     snapshot = SimpleNamespace(in_battle=2, enemy_hp=100)
     memory = {}
     mem = SimpleNamespace(byte=lambda name: memory.get(name, 0))
-    # Tackle can do the work, so the last Embers are kept.
     assert reading(policy, mem).move_choice(snapshot, mon, None, None) == 2
-    # With Tackle disabled nothing Normal can, so Ember is used.
     memory['wDisabledMove'], memory['wPlayerDisableCount'] = 33, 3
     assert reading(policy, mem).move_choice(snapshot, mon, None, None) == 1
 
@@ -1383,7 +1342,7 @@ def test_kings_rock_stays_in_the_bag_while_an_evolved_copy_can_travel(real_data)
     from pokesim.gen2.cable_verification import available_trade_item
     rock = real_data.items['KINGS_ROCK']
     inventory = {rock: 1}
-    # Each cartridge has one King's Rock. Spending it on a second Slowking left Politoed unreachable.
+    # Each cartridge has one King's Rock, and both Slowking and Politoed need one.
     assert available_trade_item(real_data, 79, 0, inventory) == rock
     assert available_trade_item(real_data, 79, 0, inventory, held_species={79, 199}) is None
     assert available_trade_item(real_data, 61, 0, inventory, held_species={61, 199}) == rock
@@ -1426,8 +1385,8 @@ def test_trade_preparation_heals_poison_before_freezing_the_source(real_data, mo
 
 
 def test_time_capsule_preparation_heals_before_depositing_the_last_pokemon_that_can_battle(real_data, monkeypatch):
-    # Live Crystal: the lead had fainted and the only other member could not enter the Time Capsule.
-    # The game refuses that deposit, so the PC opened and closed until the preparation deadline.
+    # The lead has fainted and the other member cannot enter the Time Capsule. The game refuses to deposit
+    # the last healthy one.
     import time
     from pokesim.gen2 import preparation, timecapsule
     from pokesim.gen2.menus import Storage
@@ -1462,15 +1421,12 @@ def test_time_capsule_preparation_heals_before_depositing_the_last_pokemon_that_
     assert controller.advance(snapshot).button == 'down'
     assert controller.menu is None and policy.mode == 'Heal the party before the Cable Club exchange'
     spot['at'] = None
-    # One step away from the PC, the trainer keeps walking to the nurse instead of turning back.
     assert controller.advance(snapshot).button == 'down'
     assert policy.mode == 'Heal the party before the Cable Club exchange'
-    # Once the nurse has revived the lead, the incompatible member goes to the PC as before.
     healed = (SimpleNamespace(**{**vars(party[0]), 'hp': 150}), party[1])
     snapshot.party = healed
     assert controller.advance(snapshot).button == 'down'
     assert policy.mode == 'Prepare the Cable Club exchange'
-    # The PC is chosen again from wherever the nurse was.
     assert controller.center[0] == center
     spot['at'] = controller.center[1]
     assert controller.advance(snapshot).button == 'a'
@@ -1478,8 +1434,7 @@ def test_time_capsule_preparation_heals_before_depositing_the_last_pokemon_that_
 
 
 def test_a_time_capsule_deposit_ahead_of_a_copy_followed_by_its_slot_moves_the_slot_up(real_data, monkeypatch):
-    # A copy picked by a stamped key is followed by its party slot. Chikorita cannot enter the Time
-    # Capsule, so it goes to the PC and Pikachu moves from slot 1 to slot 0.
+    # Chikorita cannot enter the Time Capsule, so it goes to the PC and Pikachu moves from slot 1 to slot 0.
     from pokesim.gen2 import preparation, timecapsule
     from pokesim.gen2.menus import Storage
     monkeypatch.setattr(preparation, 'update_world', lambda *args: None)
@@ -1699,7 +1654,6 @@ def test_tower_prepares_near_entrance_before_removing_field_partners(real_data):
     goal = journey(policy, snapshot, Goal)
     assert goal.map_name == 'OLIVINE_POKECENTER_1F'
     assert goal.key == 'tower_travel'
-    # The walk is travel, so the battle stance runs it past plain wild battles.
     from pokesim.planning.stance import TRAVEL
     assert goal.kind == TRAVEL
     assert 'activity_team' not in policy.collection
@@ -1902,7 +1856,7 @@ def test_breeding_pair_search_is_reused_until_the_collection_changes(real_data, 
     assert [row[0] for row in breeding.pairings(policy, snapshot)] == [172] and len(calls) == 3
     snapshot.stored = ()
     assert breeding.pairings(policy, snapshot) == [] and len(calls) == 3
-    # The cartridge adds experience to each Day Care parent on every step, and the kept search outlasts it.
+    # The cartridge adds experience to each Day Care parent on every step.
     from dataclasses import replace
     from pokecore.gen2.ram import Mon
     parent = Mon(25, 'PIKACHU', 20, 50, 50, 0, 0, (33, 0, 0, 0), (35, 0, 0, 0), (35, 0, 0, 0),
@@ -1971,8 +1925,7 @@ def test_under_demand_the_pair_search_counts_every_field(real_data):
 
 
 def test_the_pair_search_gives_the_same_answer_on_objects_that_hold_only_its_view(real_data):
-    """The guard for the view: a search that read any other field fails here on a missing attribute, and one that
-    read a box number, a plain move or a level other than 100 gives another answer."""
+    """A search that reads a field outside its view fails here on a missing attribute or a changed answer."""
     import random
     from pokecore.gen2.breeding import TYROGUE
     from pokesim.gen2 import breeding
@@ -2092,8 +2045,7 @@ def test_pokedex_hunt_asks_each_species_once_and_skips_a_table_nobody_is_hunted_
 @pytest.mark.parametrize('kept', [None, 129])
 @pytest.mark.parametrize('searched', [125, None])
 def test_a_postgame_searchs_menu_tasks_name_the_species_it_searches(real_data, monkeypatch, searched, kept):
-    # A better-copy search walks its own row and a shiny session takes any species. The Pokédex target
-    # kept in the collection is another hunt, or none, and names none of their menu tasks.
+    # The Pokédex target kept in the collection is another hunt, or none.
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Goal
     from pokesim.invariants import menu_task
@@ -2128,8 +2080,6 @@ def test_encounter_search_can_leave_and_reenter_a_disconnected_map(real_data, mo
 
 
 def test_a_hunt_with_no_reachable_tile_on_another_map_waits_where_the_player_stands(real_data, monkeypatch):
-    # The wait names the player's own map and tile. The target map paired with the player's x and y
-    # named a tile there that nothing chose.
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Goal
     here, there = real_data.map_ids['ROUTE_29'], real_data.map_ids['ROUTE_10_NORTH']
@@ -2367,15 +2317,13 @@ def test_exp_share_goes_to_training_partner_after_storage_retrieval(real_data):
     assert arrive(policy, SimpleNamespace(party=(partner, holder), stored=(), items=(), frame=0)) == 'wait'
     assert isinstance(policy.menu, Give)
     assert policy.menu.slot == 0
-    # Once the game refused the swap, the plan waits instead of starting it again at once.
     policy.blocked[policy.task_key(policy.menu)], policy.menu = 3600, None
     snapshot = SimpleNamespace(party=(partner, holder), stored=(), items=(), frame=0)
     assert arrive(policy, snapshot) == 'wait' and policy.menu is None
 
 
 def test_the_exp_share_fetch_withdraws_the_copy_that_holds_it(real_data):
-    """Issue #113: copies alike in trainer and DVs, one boxed with the Exp. Share and one in the party. The
-    party copy answered to the holder's identity, so each PC visit ended the fetch and the plan sent it back."""
+    """The party copy has the holder's trainer and DVs, so both answer to one identity."""
     from pokesim.gen2.training import arrive
     from pokesim.gen2.menus import ChangeBox, Storage
     from pokesim.gen2.policy import Goal, Policy
@@ -2394,7 +2342,6 @@ def test_the_exp_share_fetch_withdraws_the_copy_that_holds_it(real_data):
     snapshot.active_box, policy.menu = 9, None
     assert arrive(policy, snapshot) == 'a'
     assert isinstance(policy.menu, Storage) and (policy.menu.operation, policy.menu.slot) == ('WITHDRAW', 0)
-    # Once the holder is in the party the fetch is done.
     holder.box, policy.menu = None, None
     assert arrive(policy, SimpleNamespace(party=(lead, twin, holder), stored=(), items=(), frame=0)) == 'b'
     assert 'share_holder' not in policy.collection
@@ -2702,7 +2649,6 @@ def test_idle_collection_says_it_is_waiting_for_a_contest_day(real_data):
         policy, snapshot, mem = _clock_policy(real_data, day=day, daily=2)
         assert waiting_for_day(policy, snapshot, mem) == (
             f"the Bug-Catching Contest waits for {after}, as today's was entered")
-    # Sun Stones already in the bag and every contest-only species owned mean there is nothing to wait for.
     policy, snapshot, mem = _clock_policy(real_data, day=1)
     snapshot.owned = {182, 192}
     assert 'Tuesday' in (waiting_for_day(policy, snapshot, mem) or '') or not targets(policy, snapshot)
@@ -2816,7 +2762,7 @@ def test_real_lighthouse_jasmine_is_reached_while_amphy_blocks_the_near_side():
 
 def test_a_sale_skips_a_shop_whose_clerk_has_left(real_data, monkeypatch):
     # Clearing the Rocket hideout sets EVENT_TEAM_ROCKET_BASE_POPULATION, which hides Mahogany Mart's
-    # pharmacist for good; talking to his empty counter used to stall the sale forever.
+    # pharmacist for good.
     from pokesim.gen2.policy import Goal, Policy
     policy = Policy(real_data, starter='cyndaquil')
     mart = real_data.map_ids['MAHOGANY_MART_1F']
@@ -2834,14 +2780,12 @@ def test_a_sale_skips_a_shop_whose_clerk_has_left(real_data, monkeypatch):
     goal, _ = policy.shop.offer(policy, snapshot)
     assert (goal.key, goal.label) == ('sell_supplies', granny['script'])
     assert pharmacist['script'] not in chosen
-    # Before the hideout falls the pharmacist runs the shop, so both counters stay open.
     flags.discard('EVENT_TEAM_ROCKET_BASE_POPULATION')
     assert policy.clerk_present(snapshot, entry, pharmacist)
 
 
 def test_the_pharmacist_stops_selling_once_the_player_helps_lance(real_data):
-    # During the hideout the pharmacist stays on the map but only talks about Lance. Asking him for
-    # balls looped between the restock and the hideout passwords forever (#240).
+    # During the hideout the pharmacist stays on the map but only talks about Lance.
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data, starter='cyndaquil')
     entry = real_data.maps[real_data.map_ids['MAHOGANY_MART_1F']]
@@ -2874,10 +2818,9 @@ def test_static_legendary_is_slept_then_chipped_and_never_paralyzed(real_data):
     memory['wEnemyMonStatus'] = 3
     snapshot.enemy_hp = 70
     assert reading(policy, mem).capture_move(snapshot) is None
-    # Awake again: sleep it again before anything else, even below half HP.
     memory['wEnemyMonStatus'] = 0
     assert reading(policy, mem).capture_move(snapshot) == 1
-    # Safeguard blocks sleep, and a 3/256 throw is mostly a wasted ball: chip or stall until it drops.
+    # Safeguard blocks sleep, and a throw at 3 in 256 is mostly a wasted ball.
     memory['wEnemyScreens'] = 4
     snapshot.enemy_hp = 141
     assert reading(policy, mem).capture_move(snapshot) == 2
@@ -2887,7 +2830,7 @@ def test_static_legendary_is_slept_then_chipped_and_never_paralyzed(real_data):
     assert reading(policy, mem).capture_move(snapshot) == 3
     memory['wEnemyDisableCount'] = 4
     assert reading(policy, mem).capture_move(snapshot) == 2
-    # With no sleeper left, an awake Lugia Recovers any chip: throw.
+    # With no sleep move left, an awake Lugia Recovers any chip.
     memory['wEnemyScreens'], lead.pp = 0, (20, 0, 35, 20)
     memory['wEnemyMonMoves'] = (177, 219, 16, 105)  # Aeroblast, Safeguard, Gust, Recover
     assert reading(policy, mem).capture_move(snapshot) is None
@@ -2918,7 +2861,7 @@ def test_static_legendary_awake_keeps_out_a_sleeper_that_cannot_land_sleep(real_
     assert fight(policy, snapshot, mem).button[0] != 'Send'
     odds['chance'] = 0.4
     assert fight(policy, snapshot, mem).button == ('Send', 1)
-    # Once it sleeps, no switch to a chipper: switching would spend a sleep turn.
+    # Switching would spend a sleep turn.
     memory['wEnemyMonStatus'], snapshot.enemy_hp = 5, 141
     assert fight(policy, snapshot, mem).button[0] != 'Send'
 
@@ -2956,7 +2899,6 @@ def test_static_lead_is_the_sleeper_most_likely_to_land_sleep(real_data, monkeyp
     goal = static_lead(policy, snapshot, 249, Goal)
     assert goal.key == 'collection_activity_team'
     assert policy.collection['activity_team'] == ['Feraligatr', 'Wigglytuff']
-    # Once it is in the party the sleeper moves to the front.
     snapshot.party, snapshot.stored = [feraligatr, wigglytuff], [gloom]
     wigglytuff.box = None
     assert static_lead(policy, snapshot, 249, Goal).key == 'collection_static_lead'
@@ -2965,8 +2907,8 @@ def test_static_lead_is_the_sleeper_most_likely_to_land_sleep(real_data, monkeyp
 
 
 def chaotic_escape(real_data, monkeypatch):
-    """Chaotic Escape: a level 100 lead and a much lower sleeper for Lugia, with every box full. The PC goal
-    stands in for the walk to the nearest PC, and every Pokémon in the boxes may go."""
+    """A level 100 lead and a much lower sleeper for Lugia, with every box full. The PC goal stands in for the
+    walk to the nearest PC, and every Pokémon in the boxes may go."""
     # The tower module keeps the teams.key it finds when first imported, so it is imported before the patch.
     from pokesim.gen2 import teams, tower  # noqa: F401
     from pokesim.gen2.policy import Goal, Policy
@@ -2998,16 +2940,14 @@ def test_the_static_sleeper_keeps_the_lead_through_a_box_release(real_data, monk
     assert static_lead(policy, snapshot, 249, Goal).key == 'collection_static_lead'
     assert policy.menu == Lead(1, (54, (54, 0, 0, 0)))
     snapshot.party = [sleeper, leader]
-    # The release visit takes over the goal, and the level reorder used to put the level 100 lead back each step.
     policy.goal = policy.release_goal(snapshot, None)
     assert policy.goal.key == 'collection_release'
     assert policy.level_lead(snapshot) is None
-    # So does the box goal once a catch has nowhere to go and a box has room.
+    # A catch has nowhere to go, and only the last box has room.
     snapshot.can_catch, snapshot.box_counts = False, (BOX_CAPACITY,) * 13 + (BOX_CAPACITY - 1,)
     policy.goal = collection.holds(policy, snapshot, None, Goal)
     assert policy.goal.key == 'collection_box'
     assert policy.level_lead(snapshot) is None
-    # A later quest step under its own goal keeps the sleeper too.
     policy.goal = legends(policy, snapshot, Goal)
     assert policy.goal.key == 'collection_box'
     assert policy.level_lead(snapshot) is None
@@ -3019,8 +2959,6 @@ def test_the_static_sleeper_keeps_the_lead_through_a_box_release(real_data, monk
 
 @pytest.mark.parametrize('errand', ['release', 'box'])
 def test_a_pc_errand_and_the_static_lead_step_reorder_the_party_once_between_them(real_data, monkeypatch, errand):
-    """Two goals that take turns may not each reorder the party in turn. Chaotic Escape's release visit put
-    the level 100 lead back in front at each step, and the static lead step put the sleeper back at the next."""
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import static_lead
@@ -3071,12 +3009,11 @@ def test_a_pokemon_of_another_family_with_the_sleepers_trainer_and_dvs_is_not_th
     snapshot = SimpleNamespace(party=[leader, sleeper], stored=[], map=real_data.map_ids['CHERRYGROVE_CITY'],
                                x=1, y=1, active_box=0)
     assert static_lead(policy, snapshot, 249, Goal).key == 'collection_static_lead'
-    # The release visit keeps whoever leads, as policy/storage.py builds it (Goal.lead).
+    # The release goal as policy/storage.py builds it.
     policy.goal = Goal('collection_release', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up', lead='keep')
     snapshot.party = [sleeper, leader]
     assert policy.level_lead(snapshot) is None
-    # The sleeper left in the release and a Ditto with its trainer and DVs leads. The quest picks its sleeper by
-    # sleep chance, so it never takes the Ditto for one, and a goal with no lead of its own reorders by level.
+    # The sleeper is gone and a Ditto with its trainer and DVs leads. The quest picks its sleeper by sleep chance.
     snapshot.party = [mon(132, 54, (144, 0, 0, 0), (169, 100, 100, 100, 100, 100)), leader]
     assert static_lead(policy, snapshot, 249, Goal) is None
     policy.goal = Goal('walk', 'Walk', 'CHERRYGROVE_CITY', 1, 1)
@@ -3085,8 +3022,6 @@ def test_a_pokemon_of_another_family_with_the_sleepers_trainer_and_dvs_is_not_th
 
 @pytest.mark.parametrize('quest', ['static', 'roam'])
 def test_a_refused_lead_reorder_hands_the_quest_on(real_data, quest):
-    """The legendary and roamer quests set a Lead the game had just refused, so it was refused again each
-    decision until the run failed. Now the quest goes on and the reorder waits (MenuPart.allowed)."""
     from pokecore.gen2.ram import experience_at
     from pokesim.gen2.menus import Lead
     from pokesim.gen2.policy import Goal, Policy
@@ -3131,7 +3066,6 @@ def test_wild_carriers_are_hunted_for_the_kings_rock_once_the_bag_has_none(real_
     assert item_hunts(policy, with_rock) == {}
     carrier = SimpleNamespace(party=(), stored=(*stored, mon(61, rock)), items=(), owned=owned)
     assert item_hunts(policy, carrier) == {}
-    # A peer asking for Kingdra, with none here to send, starts a Dragon Scale hunt too.
     asked = SimpleNamespace(data=real_data, demand={230: 1}, collection={})
     no_kingdra = SimpleNamespace(party=(), stored=stored[:4], items=(), owned=owned)
     assert item_hunts(asked, no_kingdra) == {61: rock, 117: scale}
@@ -3146,7 +3080,6 @@ def test_item_hunts_are_worked_out_again_only_when_an_input_changes(real_data, m
     policy = SimpleNamespace(data=real_data, demand={}, collection={})
     asked, work = [], collection._item_hunts
     monkeypatch.setattr(collection, '_item_hunts', lambda *args: asked.append(1) or work(*args))
-    # Each caller gets its own copy, so clearing one leaves the kept answer whole.
     collection.item_hunts(policy, snapshot).clear()
     assert collection.item_hunts(policy, snapshot) == {61: rock} and len(asked) == 1
     # The demand is a dict the policy edits in place, so the key holds a copy and sees the edit.
@@ -3208,8 +3141,8 @@ def test_a_peer_requested_evolution_is_boxed_so_it_can_be_offered(real_data):
                                held_item=item, level=23 + slot, trainer_id=1000 + slot, dvs=(slot, 8, 9, 10, 11),
                                stat_exp=(stat_exp,) * 5, box=None)
 
-    # Ho-Oh leads; Exeggutor was just evolved with a Leaf Stone for a peer; Alakazam arrived over
-    # the cable; Machamp is trained and Gyarados is the active training partner.
+    # Ho-Oh leads. Exeggutor was just evolved with a Leaf Stone for a peer. Alakazam arrived over
+    # the cable. Machamp is trained and Gyarados is the active training partner.
     party = (mon(250, 0), mon(103, 1), mon(65, 2), mon(68, 3, stat_exp=30000), mon(160, 4), mon(130, 5))
     snapshot = SimpleNamespace(party=party, stored=(), box_counts=[20, 3] + [0] * 12, active_box=0,
                                map=real_data.map_ids['VIOLET_POKECENTER_1F'], x=3, y=3, event=lambda flag: False)
@@ -3221,15 +3154,12 @@ def test_a_peer_requested_evolution_is_boxed_so_it_can_be_offered(real_data):
     policy.collection['training']['identity'] = [1002, [2, 8, 9, 10, 11]]
     party = party[:5] + (mon(65, 5),)
     snapshot.party = party
-    # Alakazam in training stays; the other cable arrival in the last slot goes instead.
     assert peer_store_slots(policy, snapshot) == [1, 5]
     assert peer_store(policy, snapshot, Goal).label == 'Store Exeggutor where a peer trade can reach it'
-    # The open box is full, so the trip changes to one with room first, then deposits.
     assert peer_store_arrive(policy, snapshot) == 'a' and policy.menu.box == 1
     snapshot.active_box = 1
     assert peer_store_arrive(policy, snapshot) == 'a'
     assert isinstance(policy.menu, Storage) and policy.menu.operation == 'DEPOSIT'
-    # Nothing to store when no peer asks and no cable evolution is in the party.
     policy.demand = {}
     assert peer_store_slots(policy, SimpleNamespace(**{**vars(snapshot), 'party': party[:2]})) == []
 
@@ -3275,7 +3205,6 @@ def test_item_needs_count_stones_for_missing_and_requested_evolutions(real_data)
     assert item_needs(_item_policy(real_data), snapshot) == {}
     stocked = SimpleNamespace(party=held[1:], stored=held[:1], items=((leaf, 1),), owned=frozenset({102, 103}))
     assert item_needs(_item_policy(real_data, {103: 1}), stocked) == {}
-    # A missing Pokédex entry needs a stone without any request, one per evolution still missing.
     eevee = SimpleNamespace(party=(), stored=(_item_mon(133),), items=(), owned=frozenset({133, 135}))
     assert item_needs(_item_policy(real_data), eevee) == {real_data.items['WATER_STONE']: 1, real_data.items['FIRE_STONE']: 1}
 
@@ -3305,7 +3234,6 @@ def test_crystal_phone_trainers_are_registered_waited_for_and_visited_for_a_ston
     assert (goal.key, goal.map_name) == ('collection_phone_gift', 'ROUTE_34') and 'LEAF STONE' in goal.label.upper()
     rematch = _ItemMemory(real_data, wPhoneList=[1, 4, 21], wDailyRematchFlags=[0, 1 << 4])
     assert item_sources.pickups(policy, snapshot, rematch, Goal).key == 'collection_phone_gift'
-    # A bag with the stone stops the plan.
     stocked = SimpleNamespace(**{**vars(snapshot), 'items': ((leaf, 1),)})
     assert item_sources.pickups(policy, stocked, called, Goal) is None
     assert item_sources.phones(policy, stocked, registered, Goal) is None
@@ -3323,7 +3251,7 @@ def test_phone_waits_and_full_phone_lists_stand_down_instead_of_looping(real_dat
     registered = _ItemMemory(real_data, wPhoneList=[1, 4, 21])
     while policy.decisions < item_sources.WAIT_DECISIONS:
         wait = item_sources.phones(policy, snapshot, registered, Goal)
-        # The wait says so, so the Bicycle loan may start while it waits (policy/story.py).
+        # The Bicycle loan may start while a goal waits (policy/story.py).
         assert wait.key == 'collection_phone_wait' and wait.waits
         policy.decisions += 500
     assert item_sources.phones(policy, snapshot, registered, Goal) is None
@@ -3346,15 +3274,12 @@ def test_a_short_turn_at_another_item_step_keeps_the_first_steps_count():
             continue
         limited = _limited(policy, 'register:LEAF_STONE', REGISTER_DECISIONS) or limited
     assert limited, 'one decision away, far under the gap, started the count over'
-    # A step left alone past the gap drops out, since it would start over anyway.
     policy.decisions += GAP + 1
     _limited(policy, 'register:LEAF_STONE', REGISTER_DECISIONS)
     assert list(policy.collection['item_sources']) == ['register:LEAF_STONE']
 
 
 def test_a_phone_wait_keeps_its_budget_through_other_work_and_stands_down_for_no_call(real_data):
-    """A Crystal wait by the phone sat in a Pokémon Center for hours: a rematch the caller asked for
-    started its count over, and so did every reload."""
     if real_data.game != 'crystal':
         pytest.skip('Phone trainers give stones only in Crystal')
     from pokesim.gen2 import item_sources
@@ -3370,7 +3295,7 @@ def test_a_phone_wait_keeps_its_budget_through_other_work_and_stands_down_for_no
     for _ in range(half // 100):
         assert item_sources.phones(policy, snapshot, registered, Goal).key == 'collection_phone_wait'
         policy.decisions += 100
-    # Gina asks for a rematch, and her pickup step runs for a while before the wait comes back.
+    # Gina asks for a rematch, which takes a while before the wait comes back.
     assert item_sources.pickups(policy, snapshot, rematch, Goal).key == 'collection_phone_gift'
     policy.decisions += 500
     spent = monitor(policy).spent(item_sources.wait_key('LEAF_STONE'))
@@ -3380,10 +3305,8 @@ def test_a_phone_wait_keeps_its_budget_through_other_work_and_stands_down_for_no
         policy.decisions += 100
         assert policy.decisions <= half + item_sources.WAIT_DECISIONS
     assert policy.decisions <= item_sources.WAIT_DECISIONS + 1000
-    # The stand-down says why, which the goal catalogue shows while it waits.
     assert monitor(policy).failure('phone:LEAF_STONE', policy.clock) == decide.NO_CALL.kind
     assert decide.FAILURES[decide.NO_CALL.kind] is decide.NO_CALL
-    # A stone that comes leaves no wait behind for the next one needed.
     other = _item_policy(real_data, {103: 1})
     item_sources.phones(other, snapshot, registered, Goal)
     other.decisions += 100
@@ -3395,8 +3318,6 @@ def test_a_phone_wait_keeps_its_budget_through_other_work_and_stands_down_for_no
 
 
 def test_a_phone_wait_by_the_pc_is_a_wait_not_a_frozen_screen(real_data):
-    """Standing by the PC for a call looked like a frozen screen: recoveries every 30 seconds, a reload
-    after 30 game minutes that rewound the call timer, and a stall report at two game hours."""
     from pokesim.gen2.emulator import Emulator
     from pokesim.gen2.policy import Goal, Policy
     center = 'VIOLET_POKECENTER_1F'
@@ -3422,7 +3343,7 @@ def test_a_phone_wait_by_the_pc_is_a_wait_not_a_frozen_screen(real_data):
         return emu
     emu = guard('collection_phone_wait')
     assert not reloads and not recoveries and emu.waiting and emu.stall.frame is None
-    # A headless run, as the replays play, holds the same wait.
+    # The replays play through the headless adapter.
     from pokesim.gen2.adapter import SCREEN_FRAMES, Gen2Adapter
     adapter = Gen2Adapter.__new__(Gen2Adapter)
     adapter.screen_key, adapter.screen_frame = None, 0
@@ -3431,7 +3352,6 @@ def test_a_phone_wait_by_the_pc_is_a_wait_not_a_frozen_screen(real_data):
     for run.frame in range(0, 4 * SCREEN_FRAMES, 24):
         adapter.after_step(run, shown)
     assert not recoveries
-    # Any other goal standing that long still reloads as stuck, and a headless run backs out.
     emu = guard('collection_phone_register')
     assert reloads == ['stuck'] and not emu.waiting
     for run.frame in range(4 * SCREEN_FRAMES, 6 * SCREEN_FRAMES, 24):
@@ -3465,7 +3385,7 @@ def test_mt_moon_square_moon_stone_waits_for_monday_night_and_smashes_the_rock(r
     assert (goal.key, goal.map_name, goal.x, goal.y) == ('collection_square', 'MOUNT_MOON_SQUARE', 7, 11)
     assert item_sources.pickups(policy, snapshot, _ItemMemory(real_data, wCurDay=2, wTimeOfDay=2), Goal) is None
     assert item_sources.pickups(policy, snapshot, _ItemMemory(real_data, wCurDay=1, wTimeOfDay=1), Goal) is None
-    # The dance uncovered the rock: smash it, then pick up the stone, both from below.
+    # The dance uncovered the rock over the stone. Both are reached from below.
     danced = _ItemMemory(real_data, wCurDay=1, wTimeOfDay=2, wDailyFlags2=1)
     there = SimpleNamespace(**{**vars(snapshot), 'map': square, 'objects': ((3, 7, 7),)})
     goal = item_sources.pickups(policy, there, danced, Goal)
@@ -3474,7 +3394,6 @@ def test_mt_moon_square_moon_stone_waits_for_monday_night_and_smashes_the_rock(r
     assert item_sources.pickups(policy, smashed, danced, Goal).key == 'collection_square_stone'
     events.add('EVENT_MOUNT_MOON_SQUARE_HIDDEN_MOON_STONE')
     assert item_sources.pickups(policy, smashed, danced, Goal) is None
-    # Without Rock Smash the stone cannot be reached, so the square is not visited.
     plain = SimpleNamespace(**{**vars(snapshot), 'party': (_item_mon(35, box=None),)})
     assert item_sources.pickups(policy, plain, monday_night, Goal) is None
 
@@ -3526,13 +3445,11 @@ def test_a_shiny_leaves_the_master_ball_to_a_legend_still_to_catch(real_data):
                                enemy_shiny=True, event=lambda name: name in fought, pockets={'balls': ()})
     # A roaming beast is still wanted.
     assert 'MASTER BALL' not in policy.ball_labels(snapshot)
-    # Lugia is still waiting in its chamber.
     snapshot.owned = {130} | legends - {249}
     assert 'MASTER BALL' not in policy.ball_labels(snapshot)
-    # Lugia was fought and knocked out, so nothing is left to keep it for.
+    # Lugia was fought and knocked out, so it never comes back.
     fought.add('EVENT_FOUGHT_LUGIA')
     assert policy.ball_labels(snapshot)[-1] == 'MASTER BALL'
-    # A plain foe gets no Master Ball.
     snapshot.enemy_shiny = False
     assert 'MASTER BALL' not in policy.ball_labels(snapshot)
     snapshot.enemy_shiny = True
@@ -3578,8 +3495,7 @@ def test_a_pokemon_with_no_damaging_move_is_no_fighter_for_falkner(real_data, ro
     from pokesim.gen2.policy import Policy
     from pokesim.planning.losses import best_level
     policy = Policy(real_data)
-    # The Gold party: Chikorita 13 plus a Metapod that knows only Harden is not ready for Falkner.
-    # The Metapod is no fighter at any level, and an egg never is, so only Chikorita counts.
+    # A Metapod that knows only Harden is no fighter at any level, and an egg never is.
     chikorita = SimpleNamespace(level=13, egg=False, moves=(TACKLE, 0, 0, 0))
     metapod = SimpleNamespace(level=20, egg=False, moves=(HARDEN, 0, 0, 0))
     egg = SimpleNamespace(level=20, egg=True, moves=(TACKLE, 0, 0, 0))
@@ -3595,8 +3511,7 @@ def test_a_pokemon_with_no_damaging_move_is_no_fighter_for_falkner(real_data, ro
 def test_a_loss_to_falkner_raises_the_level_the_team_trains_to(real_data, route_31_walk):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data)
-    # Like the Gold save at Violet Gym: a Chikorita, a bench at Lv 3 to 5 and a Metapod with only
-    # Harden, which went in at Lv 12 and lost. Here Chikorita meets the floor and still loses.
+    # The Lv 14 fighter meets the floor for Falkner and still loses.
     party = tuple(SimpleNamespace(level=level, egg=False, hp=0, moves=(TACKLE,)) for level in (14, 5, 4, 3, 3))
     party += (SimpleNamespace(level=7, egg=False, hp=0, moves=(HARDEN,)),)
     snapshot = SimpleNamespace(map=real_data.map_ids['VIOLET_GYM'], frame=1000, badges=0, hall_of_fame_count=0,
@@ -3613,7 +3528,6 @@ def test_a_loss_to_falkner_raises_the_level_the_team_trains_to(real_data, route_
         policy.note_boss_loss(snapshot)
     assert boss_bar(policy, 'zephyr') == 19
     assert policy.journey(snapshot, None).key == 'zephyr'
-    # A blackout on the way to the gym is no loss to Falkner.
     other = Policy(real_data)
     other.goal = policy.goal
     other.note_boss_loss(SimpleNamespace(map=real_data.map_ids['ROUTE_32'], party=party))
@@ -3633,7 +3547,6 @@ def test_a_boss_loss_outlives_the_reload_in_the_store(real_data, tmp_path):
     party = (SimpleNamespace(level=15, egg=False, hp=0, moves=(TACKLE,)),)
     policy.goal = SimpleNamespace(key='zephyr', map_name='VIOLET_GYM')
     policy.note_boss_loss(SimpleNamespace(map=real_data.map_ids['VIOLET_GYM'], party=party))
-    # The reload builds a new policy, which reads the loss back from the adventure's store.
     reloaded = Policy(real_data)
     store.attach(reloaded, 2)
     assert boss_bar(reloaded, 'zephyr') == 17
@@ -3646,8 +3559,7 @@ def test_a_boss_loss_outlives_the_reload_in_the_store(real_data, tmp_path):
 
 
 def test_a_stall_reload_inside_a_boss_battle_counts_as_a_loss_and_the_team_trains(real_data, tmp_path):
-    # Gold at Azalea Gym ran out of attacks with no one fainted, so the guard reloaded a battle that
-    # only ran long. Without a loss noted the reload went straight back into the same fight.
+    # The party is out of attacks with no one fainted, so the battle only runs long.
     from pokesim.gen2.emulator import Emulator
     from pokesim.gen2.policy import Policy
     from pokesim.store import Store
@@ -3667,14 +3579,12 @@ def test_a_stall_reload_inside_a_boss_battle_counts_as_a_loss_and_the_team_train
                           _state_bytes=lambda: b'', _clock_reading=lambda: None)
     Emulator._unstick(emu, 100000, 'battle never ended')
     assert loaded and boss_bar(policy, 'zephyr') == 17
-    # The reload builds a new policy from the store, and its next goal trains before Falkner.
     reloaded = Policy(real_data)
     store.attach(reloaded, 2)
     outside = SimpleNamespace(map=real_data.map_ids['VIOLET_CITY'], x=1, y=8, frame=1000, badges=0, party=party,
                               event=lambda name: True)
     goal = reloaded.boss_training(outside, policy.goal)
     assert goal.key == 'collection_train' and goal.map_name == 'ROUTE_31'
-    # A stall in a battle with a trainer outside the boss's room is no loss.
     other = Policy(real_data)
     other.goal = policy.goal
     emu.policy, emu.snapshot = other, SimpleNamespace(**{**vars(battle), 'map': real_data.map_ids['ROUTE_32']})
@@ -3684,8 +3594,8 @@ def test_a_stall_reload_inside_a_boss_battle_counts_as_a_loss_and_the_team_train
 
 
 def test_a_stall_reload_in_the_burned_tower_rival_battle_counts_against_the_goal_under_way(real_data):
-    # Crystal at Burned Tower: Quilava fainted and a Togepi with only Growl and Charm was left against
-    # the rival. The tower is no gym, so the trainer, not the room, names the boss.
+    # Quilava has fainted and the Togepi left knows only Growl and Charm. Burned Tower is no gym, so the
+    # trainer, not the room, names the boss.
     from pokesim.gen2.emulator import Emulator
     from pokesim.gen2.policy import Goal, Policy
     policy = Policy(real_data)
@@ -3704,7 +3614,7 @@ def test_a_stall_reload_in_the_burned_tower_rival_battle_counts_against_the_goal
                           _state_bytes=lambda: b'', _clock_reading=lambda: None)
     Emulator._unstick(emu, 100000, 'battle never ended')
     assert policy.losses.levels() == {'burned_tower': 28} and policy.losses.aces() == {'burned_tower': 22}
-    # Next the team trains on Route 37, before Morty, the next gym, until the best fighter is Lv 30.
+    # Morty is the next gym.
     outside = SimpleNamespace(map=real_data.map_ids['ECRUTEAK_CITY'], x=23, y=28, frame=1000, badges=7, party=party,
                               event=lambda name: True)
     training = policy.boss_training(outside, goal)
@@ -3733,7 +3643,6 @@ def _shiny_lead():
     (True, (('MASTER_BALL', 1),), 'only the Master Ball, kept for a legendary'),
 ])
 def test_an_uncatchable_shiny_is_run_from_not_knocked_out(real_data, can_catch, balls, why):
-    """Red, Blue and Yellow run from a shiny they cannot catch. Gold, Silver and Crystal used to attack it."""
     from pokesim.gen2.policy import Policy
     policy = started(Policy(real_data))
     policy.needed_move = lambda snapshot: 0
@@ -3745,10 +3654,9 @@ def test_an_uncatchable_shiny_is_run_from_not_knocked_out(real_data, can_catch, 
     mem = SimpleNamespace(byte=lambda name: bytes_.get(name, 0), word=lambda name: 0, read=lambda name, size: bytes(size))
     assert fight(policy, snapshot, mem).button == ('Flee',)
     assert policy.shiny_missed == why
-    # A Mean Look or a wrap forbids running, so the turn is fought instead.
+    # A Mean Look or a wrap forbids running.
     bytes_['wEnemySubStatus5'] = 128
     assert fight(policy, snapshot, mem).button == ('Attack', 0)
-    # A plain opponent is fought as before, and no notice is due.
     bytes_.clear()
     snapshot.enemy_shiny = False
     assert fight(policy, snapshot, mem).button == ('Attack', 0)
@@ -3792,13 +3700,11 @@ def test_a_missed_shiny_is_reported_once_per_battle_like_red_blue_and_yellow(rea
     event = emu._event.call_args[0][0]
     assert (event.type, event.priority) == ('shiny_missed', LOW)
     assert event.title == f"Shiny {real_data.species[130]['name']} could not be caught: no balls"
-    # The battle ends, and the next uncatchable shiny gets its own notice.
     assert not emu._report_missed_shiny(out(200))
     emu.policy.shiny_missed = 'no storage space'
     assert emu._report_missed_shiny(SimpleNamespace(**{**vars(snapshot), 'frame': 300}))
     assert emu._event.call_args[0][0].title.endswith('could not be caught: no storage space')
     assert emu._event.call_count == 2
-    # A shiny the policy can catch is never reported.
     emu._report_missed_shiny(out(400))
     emu.policy.shiny_missed = None
     assert not emu._report_missed_shiny(SimpleNamespace(**{**vars(snapshot), 'frame': 500}))
@@ -3806,8 +3712,7 @@ def test_a_missed_shiny_is_reported_once_per_battle_like_red_blue_and_yellow(rea
 
 
 def test_postgame_searches_flee_plain_battles_and_catch_their_species(real_data):
-    """A shiny session walks a hunt goal, so the battle stance runs from ordinary wild battles to
-    meet the next one sooner. A better-DV hunt catches every copy of its species, owned or not."""
+    """A better-DV hunt catches every copy of its species, owned or not."""
     from pokesim.gen2.policy import Goal, Policy
     from pokesim.planning.stance import HUNT
     policy = started(Policy(real_data))
@@ -3821,15 +3726,12 @@ def test_postgame_searches_flee_plain_battles_and_catch_their_species(real_data)
     session = {'kind': 'shiny', 'row': {'map': snapshot.map, 'method': 'grass', 'time': 'any', 'species': None},
                'started': 0, 'shinies': 0}
     policy.collection['postgame'] = {'activity': session, 'searches': {}, 'shiny_maps': []}
-    # The session alone no longer runs: the goal under way decides.
     assert fight(policy, snapshot, mem).button == ('Attack', 0)
     policy.goal = Goal('postgame_hunt', 'Look for shiny Pokémon in Route 36', 'ROUTE_36', 5, 5, kind=HUNT)
     assert fight(policy, snapshot, mem).button == ('Flee',) and policy.shiny_missed is None
-    # A trap that forbids running leaves the turn to be fought.
     bytes_['wEnemySubStatus5'] = 128
     assert fight(policy, snapshot, mem).button == ('Attack', 0)
     bytes_.clear()
-    # A shiny met deep into a search still gets its capture attempt.
     session['encounters'] = 100
     snapshot.enemy_shiny = True
     assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['POKE_BALL'])
@@ -3854,8 +3756,7 @@ def _stance_battle(real_data):
 
 @pytest.mark.parametrize('kind,button', [('story', ('Attack', 0)), ('travel', ('Flee',))])
 def test_each_goal_kind_meets_a_plain_wild_battle_its_own_way(real_data, kind, button):
-    """Travel runs and the story fights while the party has HP and PP to spare. Hunts and training have their
-    own tests."""
+    """Hunts and training have their own tests."""
     from pokesim.gen2.policy import Goal
     policy, snapshot, mem, _ = _stance_battle(real_data)
     policy.goal = Goal('goal', 'A goal', 'ROUTE_37', 5, 5, kind=kind)
@@ -3863,7 +3764,6 @@ def test_each_goal_kind_meets_a_plain_wild_battle_its_own_way(real_data, kind, b
 
 
 def test_a_goal_whose_hp_or_pp_is_spent_runs_before_it_reaches_its_destination(real_data):
-    """A walk under the heal line, or out of attack PP, runs from wild battles on its way to heal."""
     from pokesim.gen2.policy import Goal
     policy, snapshot, mem, _ = _stance_battle(real_data)
     policy.goal = Goal('heal', 'Restore the team at a Pokémon Center', 'ROUTE_36', 5, 5)
@@ -3881,9 +3781,7 @@ def test_a_goal_whose_hp_or_pp_is_spent_runs_before_it_reaches_its_destination(r
 
 
 def test_a_spent_party_fights_the_transmitter_electrode_it_talked_to(real_data):
-    """The state a Gold run stalled in: Team Rocket Base B2F, the story goal on the third Electrode, the
-    party under the heal line. It ran from each Electrode and talked to it again for 300 game minutes,
-    since a run leaves the Electrode in place and the game keeps the player in the room."""
+    """Running leaves the Electrode in place, and the game keeps the player in the room."""
     from pokesim.gen2.policy import Goal
     policy, snapshot, mem, bytes_ = _stance_battle(real_data)
     snapshot.map, snapshot.enemy_species, snapshot.owned = real_data.map_ids['TEAM_ROCKET_BASE_B2F'], 101, {101}
@@ -3891,13 +3789,11 @@ def test_a_spent_party_fights_the_transmitter_electrode_it_talked_to(real_data):
     policy.goal = Goal('electrode_3', 'Stop the radio transmitter', 'TEAM_ROCKET_BASE_B2F', 5, 13)
     bytes_['wBattleScriptFlags'] = 0x80
     assert fight(policy, snapshot, mem).button == ('Attack', 0)
-    # A plain wild battle on a spent walk still runs.
     bytes_.clear()
     assert fight(policy, snapshot, mem).button == ('Flee',)
 
 
 def test_a_hunt_runs_twice_then_fights_a_battle_it_cannot_escape(real_data):
-    """Two failed run attempts in one battle and it is fought out. The next battle runs again."""
     from pokesim.gen2.policy import Goal
     from pokesim.planning.stance import HUNT
     policy, snapshot, mem, _ = _stance_battle(real_data)
@@ -3911,7 +3807,6 @@ def test_a_hunt_runs_twice_then_fights_a_battle_it_cannot_escape(real_data):
 
 
 def test_every_hunt_goal_is_a_hunt_and_the_old_flee_rules_are_gone():
-    """The hunt scope lives in collection.hunt alone, and no goal key or session decides a flee."""
     import inspect
     from pokesim.gen2 import collection, policy
     assert 'kind=HUNT' in inspect.getsource(collection.hunt)

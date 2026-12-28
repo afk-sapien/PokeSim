@@ -116,7 +116,6 @@ def test_every_name_is_one_the_cartridge_can_hold():
 
 
 def test_the_pool_outgrows_a_single_adventure_and_keeps_the_written_names():
-    """Names ran out after 100 catches and started repeating; pairs push that well past a run."""
     from pokesim.policies.naming import CURATED_NAMES
 
     assert len(POKEMON_NAMES) == len(set(POKEMON_NAMES))
@@ -210,7 +209,7 @@ def test_an_empty_nickname_pool_is_accepted_and_long_full_names_are_rejected():
 
 
 def nickname_mode(monkeypatch, mode):
-    """Set up nicknames as on with no saved pool, off, or on with a saved pool that leaves nothing."""
+    """Nicknames on with no saved pool, off, or on with a saved pool that leaves nothing."""
     from pokesim import config
     from pokesim.nicknames import CURATED_NAMES, NAME_PREFIXES, nickname_defaults
     for field, words in nickname_defaults().items():
@@ -249,7 +248,6 @@ def test_gen1_answers_no_when_nicknames_are_off_or_the_saved_pool_is_empty(monke
     # A naming screen opened before the switch clears its letters and accepts the species name.
     assert controller.step(Screen(grid('NICKNAME', entered='AB')), snap()).button == "b"
     assert controller.step(Screen(grid('NICKNAME')), snap()).button == "start"
-    # Player and rival naming still pick names.
     controller.step(Screen(grid('YOUR NAME')), snap())
     assert controller.target in TRAINER_NAMES
 

@@ -16,46 +16,32 @@ class Goal:
     x: int
     y: int
     face: str | None = None
-    # The goal kind the battle stance follows (planning/stance.py): story, travel, train or hunt.
+    # The battle stance follows it (planning/stance.py): story, travel, train or hunt.
     kind: str = STORY
-    # The goal waits on the clock or the game and does no work, so the Bicycle loan may start while it waits
-    # (policy/story.py, loan_waits).
+    # The goal waits on the clock and does no work, so the Bicycle loan may start.
     waits: bool = False
-    # The species this goal goes out to catch. It decides which balls the goal may throw (ledger.empty_hunt)
-    # and names its menu tasks (invariants.menu_task). None for any other goal, for a setup step, whose trip
-    # names it, and for a shiny session, which takes any species.
+    # The species this goal goes out to catch. None for a setup step, whose trip names it, and a shiny session.
     species: int | None = None
-    # The trip a setup step prepares, such as the sleeper's lead swap before a legendary trip. The collection
-    # offers the step under the trip's key and prices it as the trip (collection.Rungs.offer), so no setup
-    # outranks the trip it prepares. None for any other goal.
+    # The trip a setup step prepares. The step is priced as the trip, so no setup outranks it.
     trip: Goal | None = None
-    # Who chooses the party's lead while the goal runs (battle.level_lead): 'roam' (a roaming beast's search
-    # and its setups), 'static' (a static legendary's trip and its steps), 'tower' (the Bell Tower or Lugia
-    # trip), 'train' (a training walk, the trainee or its partner) or 'keep' (a PC errand that moves the
-    # party and keeps the lead it found). None is the default rule: the shareless trainee, then the
-    # strongest member by level.
+    # Who chooses the party's lead while the goal runs (battle.level_lead): 'roam', 'static', 'tower', 'train',
+    # 'keep' (a PC errand that keeps the lead it found) or None for the default rule.
     lead: str | None = None
-    # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
-    # two goals that differ only here are equal.
+    # A progress_events.Choice, for the Stats page alone. Play never reads it.
     choice: object = field(default=None, compare=False, repr=False)
 
 
-# The version Policy.state_dict writes. Version 1 kept the heal and shop errands in flat keys.
+# Version 1 kept the heal and shop errands in flat keys.
 SAVE_VERSION = 2
 
 
 @dataclass
 class Saved:
-    """The policy state a save keeps, written under ``SAVE_VERSION``.
+    """The policy state a save keeps. A save with no version is version 1, and an unknown version reads as nothing.
+    runtime/reload.py reads ``menu`` at the top level.
 
-    Each errand keeps its own state under ``errands`` by its key. A save from before the version was
-    written is version 1, whose flat ``healing_map``, ``shopping`` and ``shop_location`` keys read as
-    the heal and shop errands' state. A version this build does not know reads as nothing. Other
-    readers find the ``menu`` (runtime/reload.py) at the top.
-
-    ``progress`` is a copy of the monitor's tables and ``progress_clock`` the frame they count on, so a
-    run that starts from the save with no tables, as a scenario replay does, waits out the stand-downs
-    the save was still waiting on. A save from before them loads with no waits, as it did.
+    ``progress`` is a copy of the monitor's tables and ``progress_clock`` the frame they count on, for a run that
+    starts from the save with no tables, as a scenario replay does.
     """
     starter: str | None = None
     rng: object = None
@@ -73,9 +59,7 @@ class Saved:
     objects: dict = field(default_factory=dict)
     progress: dict = field(default_factory=dict)
     progress_clock: int | None = None
-    # The ladder's record, the rung the last decision picked, so the first decision after a load knows which
-    # rung is running: another rung still pays to cut into it, and the Bicycle loan sees no hand-over. The
-    # pick itself, ladder_rung, is not saved. Older saves read none.
+    # The rung the last decision picked, so the first decision after a load knows which rung is running.
     ladder_record: str | None = None
 
     def to_dict(self):

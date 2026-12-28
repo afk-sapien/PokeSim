@@ -72,7 +72,6 @@ def test_a_ready_party_goes_straight_in_and_never_searches_for_a_center():
 def test_low_hp_heals_and_the_trip_holds_until_the_party_is_ready():
     gate = boss.Gate()
     assert gate.decide('brock', fighters(hp=60), lambda: True) == boss.HEAL
-    # The walk to the nurse keeps healing without searching again.
     assert gate.decide('brock', fighters(hp=55), lambda: pytest.fail('searched')) == boss.HEAL
     assert gate.decide('brock', fighters(), lambda: True) == boss.READY
     assert gate.trips == 1
@@ -88,7 +87,6 @@ def test_an_approach_takes_at_most_its_trips_then_goes_in():
         assert gate.decide('red', fighters(hp=60), lambda: True) == boss.HEAL
         assert gate.decide('red', fighters(), lambda: True) == boss.READY
     assert gate.decide('red', fighters(hp=60), lambda: True) == boss.UNREADY
-    # A new boss is a new approach.
     assert gate.decide('lance', fighters(hp=60), lambda: True) == boss.HEAL
 
 
@@ -100,7 +98,7 @@ def test_a_side_goal_on_the_way_does_not_start_the_trips_over():
         assert gate.decide(None, fighters(), lambda: True) == boss.READY
     assert gate.decide('red', hurt, lambda: pytest.fail('searched')) == boss.UNREADY
     assert gate.note()
-    # The hurt team catches something, then takes the same leg up again, and the journal has its row.
+    # The hurt team catches something, then takes the same leg up again.
     assert gate.decide(None, hurt, lambda: True) == boss.READY
     assert gate.decide('red', hurt, lambda: pytest.fail('searched')) == boss.UNREADY
     assert not gate.note()
@@ -139,7 +137,6 @@ def replace_hp(snapshot, hp):
 
 
 def trip(gate, key, cave, center):
-    """One boss heal trip from ``cave`` to the Center ``center``, and the verdict once it is done."""
     assert gate.decide(key, fighters(hp=60), lambda: True, where=cave) == boss.HEAL
     assert gate.decide(key, fighters(hp=60), lambda: pytest.fail('searched'), where=center, center=True) == boss.HEAL
     return gate.decide(key, fighters(), lambda: True, where=center, center=True)
@@ -153,7 +150,7 @@ def test_victory_road_trips_used_up_still_heal_at_the_indigo_center():
         assert trip(gate, 'league_lorelei', road, viridian) == boss.READY
     assert gate.decide('league_lorelei', fighters(hp=60), lambda: True, where=road) == boss.UNREADY
     assert gate.note()
-    # The Indigo Plateau lobby is a Center the walk to Lorelei crosses, so it starts a new leg.
+    # The Indigo Plateau lobby is a Center the walk to Lorelei crosses.
     assert gate.decide('league_lorelei', fighters(hp=60), lambda: True, where=lobby, center=True) == boss.HEAL
     assert gate.decide('league_lorelei', fighters(), lambda: True, where=lobby, center=True) == boss.READY
     assert gate.trips == 1
@@ -164,7 +161,6 @@ def test_the_trip_cap_still_stops_a_heal_loop_within_one_leg():
     for _ in range(boss.TRIPS):
         assert trip(gate, 'league_lorelei', 'cave', 'center') == boss.READY
     assert gate.trips == boss.TRIPS
-    # Back at the same Center the leg goes on, so the cave cannot send the party there again.
     assert gate.decide('league_lorelei', fighters(hp=60), lambda: True, where='cave') == boss.UNREADY
     assert gate.decide('league_lorelei', fighters(hp=60), lambda: True, where='center', center=True) == boss.UNREADY
     assert gate.decide('league_lorelei', fighters(hp=59), lambda: True, where='cave') == boss.UNREADY
@@ -201,7 +197,6 @@ def test_gen1_logs_a_pp_heal_once_the_nurse_restores_spent_attacks():
     assert len(rows) == 1 and rows[0]['title'] == f'PP heal at {snap(map=center).map_name}'
     assert rows[0]['priority'] == 1 and rows[0]['notable'] is False
     assert not policy.heal.latched and not policy.heal.pp
-    # A heal for HP alone writes no PP row.
     policy.heal.update(policy, snap(party=(gen1_mon(30, MAX_PP),)))
     policy.heal.update(policy, snap(party=(gen1_mon(180, MAX_PP),), map=center))
     assert len([row for row in policy.collection.activity_events if row['title'].startswith('PP heal')]) == 1
@@ -274,8 +269,6 @@ def test_gen1_latches_the_heal_when_a_nurse_is_in_reach():
 
 
 def test_a_league_rematch_heals_at_the_indigo_center_before_lorelei():
-    # Red's rematch party walked from the lobby into Lorelei's room with its level 100 fighters out of
-    # PP, met the Elite Four unready over and over, and a battle at Lance never ended.
     from pokesim.policies.kinds import Rematch
     from pokesim.policies.progression import MAPS
     from pokesim.policies.strategic import StrategicPolicy
@@ -314,7 +307,6 @@ def test_gen2_heals_before_red_when_a_center_is_in_reach(gen2, monkeypatch):
 
 
 def healing(policy, snapshot):
-    """The heal goal Gold, Silver and Crystal offer now, or None."""
     goal, commit = policy.heal.offer(policy, snapshot)
     assert commit is None
     return goal
@@ -353,9 +345,7 @@ def replace_map(snapshot, mid):
 
 
 def test_gen2_heals_in_full_at_the_indigo_center_before_a_league_rematch(gen2, monkeypatch):
-    # Gold walked from the Indigo Plateau Center into a postgame League run with its ace's strong
-    # attacks at four fifths of their PP. The run's goal was no boss goal, the half rule would have
-    # called that ready anyway, and nothing restores PP inside the League.
+    # Nothing restores PP inside the League, so half the PP is not enough at its door.
     from pokesim.gen2.collection import pin_events
     from pokesim.gen2.readiness import BOSS_TABLE
     from pokesim.planning import league
@@ -369,7 +359,7 @@ def test_gen2_heals_in_full_at_the_indigo_center_before_a_league_rematch(gen2, m
         snapshot = replace_map(gen2_snapshot(gen2, 180), gen2.map_ids[map_name])
         snapshot.party = (gen2_mon(180, (12, 12, 30, 20)),)
         return snapshot
-    # Away from a Pokémon Center the half rule holds, so the walk there does not turn back for a few PP.
+    # Away from a Pokémon Center the half rule holds.
     assert healing(policy, worn('ROUTE_23')) is None
     assert healing(policy, worn('INDIGO_PLATEAU_POKECENTER_1F')).map_name == 'INDIGO_PLATEAU_POKECENTER_1F'
     assert healing(policy, replace_map(gen2_snapshot(gen2, 180), mid)) is None
@@ -406,11 +396,10 @@ def test_gen2_logs_a_pp_heal_at_the_center(gen2, monkeypatch):
 
 
 def test_the_league_kit_spends_half_the_spare_money():
-    # 1431 spare at Hyper Potion prices buys nothing: half of it is under one potion.
+    # Half of 1431 is under one potion.
     assert boss.kit(0, 0, 1431, 1200, 1500) == (0, 0)
     assert boss.kit(0, 0, 14856, 1200, 1500) == (5, 0)
     assert boss.kit(0, 0, 40000, 1200, 1500) == (5, 2)
-    # Restores and Revives already in the bag count toward the kit.
     assert boss.kit(4, 1, 40000, 1200, 1500) == (1, 1)
     assert boss.kit(9, 3, 40000, 1200, 1500) == (0, 0)
     # Bought over several trips, the kit stops at the same share of the money.
@@ -450,7 +439,6 @@ def test_league_items_revive_first_then_lift_past_the_bar():
     # The smallest restore that lifts 30 of 180 HP past half is a Hyper Potion. A Super Potion lifts 60.
     assert boss.treatment(party[:1], (FULL, SUPER, HYPER)) == (0, HYPER, None)
     assert boss.treatment((member(60),), (FULL, SUPER, HYPER)) == (0, SUPER, None)
-    # With no restore that lifts it, the largest one goes in.
     assert boss.treatment((member(10),), (SUPER,)) == (0, SUPER, None)
     # A fainted level 7 filler is not worth a Revive.
     assert boss.treatment((member(180), filler), (REVIVE,)) is None
@@ -458,9 +446,9 @@ def test_league_items_revive_first_then_lift_past_the_bar():
 
 
 def test_league_items_restore_the_spent_strong_move():
-    # Flamethrower is spent and Strength is full: an Ether on Flamethrower, not an Elixir.
+    # Flamethrower is spent and Strength is full.
     assert boss.treatment((member(180, (2, 14, 30, 20)),), (ETHER, ELIXIR)) == (0, ETHER, 0)
-    # Both strong attacks spent takes the Elixir.
+    # Both strong attacks are spent.
     assert boss.treatment((member(180, (1, 1, 30, 20)),), (ETHER, ELIXIR)) == (0, ELIXIR, None)
     assert boss.treatment((member(180, (1, 1, 30, 20)),), (ETHER,)) == (0, ETHER, 0)
     assert boss.treatment((member(180, (1, 1, 30, 20)),), (HYPER, REVIVE)) is None
@@ -495,14 +483,13 @@ def test_gen2_buys_the_league_kit_before_the_first_room(gen2):
     assert ledger.supplies(policy, lobby) == [('potions', ('HYPER_POTION',), 5)]
     stocked = league_snapshot(gen2, lobby.party, items=((gen2.items['HYPER_POTION'], 5),), money=14856)
     assert ledger.supplies(policy, stocked) == [('revives', ('REVIVE',), 2)]
-    # Back from a loss to Lance, a training goal shops by the same kit: half of 7133 buys two.
+    # Back from a loss to Lance: half of 7133 buys two.
     training = league_policy(gen2, 'collection_train')
     back = league_snapshot(gen2, lobby.party, money=7133, room='INDIGO_PLATEAU_POKECENTER_1F')
     assert ledger.supplies(training, back) == [('potions', ('HYPER_POTION',), 2)]
 
 
 def test_gen2_ranks_the_league_kit_ahead_of_ultra_balls_before_the_first_hall_of_fame(gen2):
-    # A Silver run with a legendary still wanted at 8 badges bought Ultra Balls ahead of the League kit.
     from pokesim.gen2 import ledger
     policy = league_policy(gen2, 'snorlax')
     lobby = league_snapshot(gen2, (gen2_mon(180, (15, 15, 30, 20)),), money=30000, room='INDIGO_PLATEAU_POKECENTER_1F')
@@ -521,6 +508,5 @@ def test_gen2_uses_league_items_between_rooms(gen2):
     found = policy.league_items(spent) and policy.menu
     assert isinstance(found, UseOn) and (found.item, found.slot, found.move) == (ether, 0, 0)
     assert not policy.league_items(league_snapshot(gen2, (gen2_mon(180, (15, 15, 30, 20)),), items=((hyper, 2),)))
-    # A short fighter the bag can treat is healed in the room, not sent in unready.
     assert policy.boss_ready(hurt, True) == boss.HEAL
     assert policy.boss_ready(league_snapshot(gen2, (gen2_mon(40, (15, 15, 30, 20)),)), True) == boss.UNREADY

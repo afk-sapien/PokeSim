@@ -3,7 +3,6 @@ import pytest
 
 PAGES = ('/stats', '/stats/pokemon', '/stats/items')
 
-# The keys' boxes and type, the current key's colours, and the title above them, as the eye sees them.
 MEASURE = """() => {
   const box = el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(v => Math.round(v * 100) / 100) }
   const type = el => { const s = getComputedStyle(el); return [s.fontFamily, s.fontSize, s.fontWeight, s.letterSpacing, s.textTransform, s.lineHeight] }
@@ -37,9 +36,7 @@ def test_stats_pages_share_one_head(page, game, width):
     page.set_viewport_size({'width': width, 'height': 900})
     seen = {path: measure(page, url + path) for path in PAGES}
     first = seen[PAGES[0]]
-    # Every key sets its text in one face and size, whichever page it sits on.
     assert len({tuple(t) for t in first['type']}) == 1
-    # The longest title stays on one line, uncut, so no page's head grows taller than another's.
     for path in PAGES:
         assert seen[path]['fits'], path
     for path in PAGES[1:]:

@@ -1,12 +1,7 @@
-"""The rules of each Gen II goal kind: the Pokédex hunt's target, training and the postgame activities.
+"""The rules of each Gen II goal kind (docs/design/typed-goals.md).
 
-Gen II keeps three goal records in its collection state, each a GoalRun (planning/goals.py) with its
-kind's rules from here: the hunt target ``collection['target']``, the training project
-``collection['training']`` and the postgame activity ``collection['postgame']['activity']``. The other
-collection rungs keep their own tables.
-
-``run`` names the fields a kind writes once its goal is under way. Every other field is a param, and
-GoalRun refuses a write to one. The design is in docs/design/typed-goals.md.
+Three goal records are a GoalRun: ``collection['target']``, ``collection['training']`` and
+``collection['postgame']['activity']``. ``run`` names the fields written once a goal is under way.
 """
 from __future__ import annotations
 
@@ -19,13 +14,11 @@ from .standdown import forget, forget_hunt, hunt_key, standing_down, train_key
 
 
 class Kind(Rules):
-    """A Gen II goal kind's rules."""
     # The tier progress_events files the goal's rows under.
     tier = ''
     # What a hunt of the kind looks for: 'catch', a 'better' copy or a 'shiny' (standdown.hunt).
     aim = 'catch'
-    # A Gen II record names no kind of its own, and a hunt target's ``method`` is its encounter method,
-    # a param like any other.
+    # A hunt target's ``method`` is its encounter method, a param and not the kind.
     spec_fields = frozenset()
 
     # A pickled goal finds its kind's one rules object again by name.
@@ -36,7 +29,7 @@ class Kind(Rules):
         return self.goal_key(record)[0]
 
     def goal_key(self, record):
-        """The goal's key and tier for the goal rows in progress_events."""
+        """(key, tier) for the goal rows in progress_events."""
         return None, self.tier
 
     def counters(self, record):
@@ -44,16 +37,15 @@ class Kind(Rules):
         return None
 
     def place(self, record):
-        """The map the goal searches, whose encounters alone count as its targets met (standdown.hunt), or
-        None for anywhere."""
+        """The map whose encounters alone count as targets met (standdown.hunt), or None for anywhere."""
         return None
 
 
 class Hunt(Kind):
     """The Pokédex hunt's target, an encounter row the hunt walks until it catches the species."""
     kind = 'hunt'
-    # The walk's expected decisions, which a target from an older save or a replay fills in later, the
-    # number and cap invariants.allowance writes, and the chance and F its price wrote (collection.hunt_price).
+    # ``expected`` is filled in later for a target from an older save or a replay. invariants.allowance writes
+    # the number and the cap.
     run = frozenset({'expected', 'hunt_number', 'capped', 'hunt_chance', 'hunt_F'})
 
     def goal_key(self, record):
@@ -67,7 +59,6 @@ class Hunt(Kind):
 
 
 class Training(Kind):
-    """A training project, which levels one Pokémon toward its evolution, item or level goal."""
     kind = 'training'
     run = frozenset({'site', 'refused', 'experience', 'gained', 'start_level', 'others', 'walk_battle'})
 
@@ -82,11 +73,10 @@ class TerminalTraining(Training):
 
 
 class Activity(Kind):
-    """A postgame activity. A kind with no class of its own walks its row as a search, as the old
-    switch's last branch did."""
+    """A postgame activity. A kind with no class of its own walks its row as a search."""
     kind = 'postgame'
-    # Every activity is suspended while other work holds the plan (policy.story). A search also takes the
-    # number and cap invariants.allowance writes.
+    # An activity is suspended while other work holds the plan (policy.story). invariants.allowance writes the
+    # number and the cap of a search.
     run = frozenset({'suspended', 'hunt_number', 'capped'})
 
     def goal_key(self, record):
@@ -104,10 +94,10 @@ class Activity(Kind):
         return None
 
     def observe(self, policy, snapshot, activity):
-        """Watch the step for the activity, as each one is observed even while other work holds the plan."""
+        """Called on every step, even while other work holds the plan."""
 
     def picked(self, policy, activity):
-        """Note that the arbiter picked the activity."""
+        """Called when the arbiter picked the activity."""
 
     def outranked(self, policy, snapshot, activity, current_time):
         """Whether another offer takes the turn from the activity in progress."""
@@ -119,7 +109,6 @@ class Activity(Kind):
         from .collection import matching_time
         if not matching_time(activity['row']['time'], current_time):
             return True
-        # A search that spared its cap (invariants.allowance) ends as at any other end.
         return self.searched(policy, snapshot, activity) or bool(activity.get('capped'))
 
     def searched(self, policy, snapshot, activity):
@@ -150,7 +139,6 @@ class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
     aim = 'better'
-    # The chance and F its price wrote when it was picked (postgame.choose) are run fields too.
     run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail', 'hunt_chance', 'hunt_F'}
 
     def search_row(self, activity):
@@ -165,18 +153,17 @@ class Quality(Activity):
     def searched(self, policy, snapshot, activity):
         new = {repr(row) for row in activity['seen']}
         species = activity['species']
-        # Older saves did not record the tail the hunt set out to beat, so they beat today's best.
+        # Older saves lack the tail the hunt set out to beat, so they beat today's best.
         start = activity.setdefault('tail', pg.best_tail(policy.data, snapshot, species))
         better = False
         for mon in pg.held(snapshot):
             if mon.species == species and repr(pg.ident(mon)) not in new:
                 activity['seen'] = [*activity['seen'], pg.ident(mon)]
                 activity['caught'] += 1
-                # Better as the PC counts it: at least RARITY_STEP times rarer (pcvalue.worth).
+                # Better as the PC counts it (pcvalue.worth).
                 better = better or pg.tail(policy.data, mon) * RARITY_STEP <= start
-        # The hunt ends at its first better copy, which makes the next one rarer, so the arbiter weighs
-        # it afresh. It also ends once the next catch is worth less per decision than WORTH, as at a hunt
-        # running dry. That ends it before the stand-down budget, which is left for stuck hunts.
+        # A better copy makes the next one rarer, so the hunt ends and the arbiter weighs it afresh. A hunt
+        # running dry ends by its worth, which leaves the stand-down budget for stuck hunts.
         activity['better'] = activity.get('better') or better
         return (activity['better'] or standing_down(policy, hunt_key(species))
                 or not pg.worth_hunting(pg.best_tail(policy.data, snapshot, species), [activity['row']],
@@ -222,8 +209,7 @@ class Shiny(Activity):
         data['shiny_maps'] = (data['shiny_maps'] + [activity['row']['map']])[-3:]
 
     def outranked(self, policy, snapshot, activity, current_time):
-        # A shiny search has no end of its own short of a shiny, so this is what hands the turn back,
-        # asked once after each of its battles.
+        # A shiny search has no other end short of a shiny. This is asked once after each of its battles.
         if activity.get('in_battle') or snapshot.in_battle:
             return False
         met = activity.get('encounters', 0)
@@ -261,15 +247,15 @@ class Train(Activity):
 class Marathon(Activity):
     """A Johto Marathon race, whose clock runs on every step."""
     kind = 'postgame.marathon'
-    # 'race' is the race's number (policies.marathon.written), taken when its first row is written.
+    # 'race' is the race's number (policies.marathon.written).
     run = Activity.run | {'checkpoint', 'race_frames', 'gains', 'healed_here', 'progress_frame', 'race'}
     tier = 'RACE'
 
     def observe(self, policy, snapshot, activity):
         from . import marathon
         marathon.observe(policy, snapshot, activity)
-        # The race ends here even while other work holds the plan, so it never outruns its budget. Only here does
-        # a leg with no route end it, since a survey asks done() too and must leave the race alone.
+        # Ending here keeps the race within its budget while other work holds the plan. The no-route check is not
+        # in done(), since a survey asks that too and must leave the race alone.
         if snapshot.valid and (marathon.done(policy, snapshot, activity) or marathon.no_way(policy, activity)):
             pg.finish(policy)
 
@@ -282,7 +268,7 @@ class Marathon(Activity):
         marathon.finish(policy, activity)
 
     def step(self, policy, snapshot, mem, Goal, data, activity):
-        # A race goes straight to the next checkpoint. Clock-gated filler waits until it is over.
+        # Clock-gated filler (while_waiting) waits until the race is over.
         from . import marathon
         return marathon.goal(policy, activity, Goal)
 
@@ -312,47 +298,36 @@ RULES = {rules.kind: rules for rules in (HUNT, TRAINING, TERMINAL, OTHER, *ACTIV
 
 
 def rules(kind):
-    """The rules of the kind named ``kind``."""
     return RULES[kind]
 
 
 def activity(record):
-    """The rules of the postgame activity ``record``."""
     return ACTIVITIES.get(record['kind'], OTHER)
 
 
 def training(record):
-    """The rules of the training project ``record``."""
     return TERMINAL if record.get('terminal') else TRAINING
 
 
 def start(rules, record):
-    """A goal of ``rules`` from ``record``, which a save or an offer built, or None for no record."""
     if record is None or isinstance(record, GoalRun):
         return record
     return GoalRun.start(record, rules)
 
 
 def target(record):
-    """The hunt target's goal from ``record``."""
     return start(HUNT, record)
 
 
 def project(record):
-    """The training project's goal from ``record``."""
     return start(training(record), record)
 
 
 def running(collection):
-    """The rules and record of the goal running now: the postgame activity unless other work holds the plan,
-    else the hunt target, else the training project. (None, None) when there is none.
+    """(rules, record) of the goal running now, or (None, None).
 
-    The goal watch (standdown.goal_key and standdown.hunt) and the search read (postgame.running_search) both
-    take this one answer, so the frames a read charges and the targets the watch counts land under one key.
-    policy.story suspends the activity at the start of each decision and only its own step resumes it
-    (postgame.step), so a suspended activity is never the running goal. With a shiny search suspended on its
-    map and the Pokédex hunt's target hunted on another, the watch held the search while the read charged the
-    hunt, so the hunt's frames spared nothing and its targets met never counted as found.
+    The goal watch (standdown.goal_key and standdown.hunt) and the search read (postgame.running_search) must
+    both take this answer, so the frames a read charges and the targets the watch counts land under one key.
     """
     record = (collection.get('postgame') or {}).get('activity')
     if record and not record.get('suspended'):
@@ -365,13 +340,12 @@ def running(collection):
 
 
 def runs(collection):
-    """Every goal run the state holds now, any of them None: the postgame activity, the hunt target and the
-    training project (invariants.live)."""
+    """(postgame activity, hunt target, training project), any of them None."""
     return (collection.get('postgame') or {}).get('activity'), collection.get('target'), collection.get('training')
 
 
 def adopt(collection):
-    """Make the goal records in a loaded collection state GoalRuns, after standdown.migrate tidied them."""
+    """Make the goal records in a loaded collection state GoalRuns. Runs after standdown.migrate."""
     if collection.get('target'):
         collection['target'] = target(collection['target'])
     if collection.get('training'):

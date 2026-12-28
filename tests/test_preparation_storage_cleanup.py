@@ -1,4 +1,3 @@
-"""Completely full storage can free exactly one safe spare through PC inputs."""
 from dataclasses import asdict, replace
 
 from pokesim.runtime import preparation
@@ -76,7 +75,6 @@ def test_only_offered_spare_and_unique_pokemon_are_never_released(participant):
 
 
 def test_a_pc_nothing_can_be_released_from_is_sealed_for_offers(participant):
-    """A full party and PC with no spare to release would only fail preparation, so offers stop."""
     _, snap, candidate = participant
     full = full_storage(snap, candidate)
     assert not preparation.sealed(full, {})

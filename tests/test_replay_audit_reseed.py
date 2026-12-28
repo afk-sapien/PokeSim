@@ -1,4 +1,3 @@
-"""Goal reseeding in the replay audit: the same goal on the same save meets the same random numbers."""
 import os
 from pathlib import Path
 import random
@@ -63,7 +62,7 @@ def test_the_seed_follows_the_save_the_goal_and_its_occurrence():
 
 
 def test_two_seeds_on_one_save_meet_different_rolls():
-    # Seed 7 keeps the key of runs made before the seed joined it.
+    # Seed 7 is the default and must keep the key that has no seed in it.
     assert GoalSeeds('auto-v1-1.state', 7).seed('collection_hunt', 0) == \
         GoalSeeds('auto-v1-1.state').seed('collection_hunt', 0)
     assert GoalSeeds('auto-v1-1.state', 7).seed('collection_hunt', 0) != \
@@ -97,9 +96,8 @@ def differences(first, second):
 
 
 def assert_reseeding_aligns(open_run):
-    """The rolls match frame for frame. A frame ends a few cycles apart from run to run, so the divider
-    the game adds can read one tick apart on some frames. Those read one higher or lower, which changes
-    an encounter only when the roll sits right on its threshold, and the next seed undoes it."""
+    """A frame ends a few cycles apart from run to run, so the divider the game adds to its random numbers can read
+    one higher or lower on some frames."""
     base = rolls(open_run, 0, True)
     for lead in (1, 37, 600):
         other = rolls(open_run, lead, True)

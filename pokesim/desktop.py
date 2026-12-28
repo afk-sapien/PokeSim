@@ -7,7 +7,6 @@ import sys
 
 
 def check(argv):
-    """Run --check-runtime, for this command and for ``python -m pokesim``."""
     parser = argparse.ArgumentParser(description='Check the bundled PokeSim runtime')
     parser.add_argument('--check-runtime', action='store_true', help='Check dependencies with a demo ROM, then exit')
     parser.add_argument('--reference-archive', type=Path, help='Use the pinned reference ZIP instead of downloading it')

@@ -1,4 +1,3 @@
-"""Healing routes avoid disconnected observations and unnecessary dungeon puzzles."""
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -80,7 +79,6 @@ def test_healing_does_not_skip_current_puzzle_for_a_closed_remote_gate(monkeypat
     memory = bytearray(65536)
     memory[0xD728] = 1
     assert policy._overworld(state, memory)[0].button == 'left'
-    # Every loose boulder is planned against every open switch of the floor.
     assert puzzle.called
 
 
@@ -102,8 +100,7 @@ def test_open_route_rechecks_remote_switches_after_a_map_change():
 
 
 def test_route_23_takes_the_open_route_south_instead_of_a_closed_victory_road():
-    # A Red postgame save walked into Victory Road 1F and straight back out for 90 minutes: from
-    # Route 23 the Indigo Plateau looked nearer past unsolved switches, and inside only open gates count.
+    # The Indigo Plateau is nearer from here, but only past the unsolved switches of Victory Road.
     policy = StrategicPolicy(7)
     state = snap(map=MAPS['ROUTE_23'], x=4, y=33, frame=1000,
                  badges=255, party=(mon(level=100, hp=10, moves=(57, 70, 33)),))
@@ -164,7 +161,7 @@ def hurt(place, x, y):
 
 
 def heal_step(policy, state):
-    """One step of a hurt party, and the Center its walk ends at."""
+    """The Center the walk of one step ends at."""
     policy.nav.update_story(state)
     policy._overworld(state, bytearray(65536))
     assert policy.goal.key == 'heal'
@@ -172,14 +169,13 @@ def heal_step(policy, state):
 
 
 def test_a_heal_leaves_a_floor_whose_nurse_is_walled_off():
-    # Red stood in the east of Silph Co. 9F. The heal named the nurse behind the locked doors alone and
-    # stood down four times in a row.
+    # In the east of Silph Co. 9F the floor's own nurse is behind locked doors.
     state = hurt(MAPS['SILPH_CO_9F'], 21, 11)
     assert heal_step(StrategicPolicy(7), state) == MAPS['SAFFRON_POKECENTER']
 
 
 def test_a_started_heal_keeps_its_center_while_it_stays_reachable():
-    # Pewter and Mt. Moon are equally far from the middle of Route 3, so one step aside made the other nearer.
+    # Pewter and Mt. Moon are equally far from the middle of Route 3, so one step changes which is nearer.
     route, pewter, moon = (MAPS[n] for n in ('ROUTE_3', 'PEWTER_POKECENTER', 'MT_MOON_POKECENTER'))
     west, east = hurt(route, 25, 6), hurt(route, 26, 6)
     assert heal_step(StrategicPolicy(7), west) == pewter
@@ -230,7 +226,6 @@ def shut_entrance():
 
 
 def test_a_heal_walks_again_as_soon_as_the_person_in_its_way_has_moved():
-    # The walk stood down for a game minute and more, long after the way was open again.
     policy, state, pewter = shut_entrance()
     start = policy.clock
     assert heal_step(policy, state) is None and policy.mode == 'no route'
@@ -252,7 +247,6 @@ def test_a_center_with_no_open_way_is_searched_for_once():
     for frame in (1060, 1080, 1100):
         assert policy.nav.still_reaches(replace(state, frame=frame), center)
     assert not searches
-    # The answer is asked for again once the party moves or a block ends.
     assert policy.nav.still_reaches(replace(state, y=27, frame=1120), center) and searches
     searches.clear()
     assert policy.nav.still_reaches(replace(state, y=27, frame=1640), center) and searches == ['route']
@@ -292,7 +286,6 @@ def test_a_heal_is_never_aimed_only_at_a_place_with_no_route():
             nearest = policy.nav.distance_lookup(pos, state.frame)
             if nearest(everywhere) is not None:
                 assert nearest(goal.targets) is not None, (world['name'], pos)
-            # One start serves the whole room it stands in.
             room, seen = [pos], {pos}
             while room:
                 for _, q in policy.nav.neighbors(room.pop(), state.frame):

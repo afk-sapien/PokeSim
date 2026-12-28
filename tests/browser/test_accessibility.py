@@ -1,10 +1,8 @@
 """The axe-core accessibility scan. test_layout_audit.py runs it on every page and dialog it opens.
 
-Each page is scanned at a phone, a tablet and a desktop width, in the light and the dark theme,
-with the WCAG 2.1 A and AA rules plus axe's best-practice rules. Serious and critical findings
-fail the test. Moderate and minor ones never fail, but set AXE_REPORT to a folder and run
-test_layout_audit.py to collect them in report.json and summary.md, with the checks axe could
-not decide (outcome "review"), such as text over a gradient.
+Serious and critical findings fail the test. Set AXE_REPORT to a folder and run test_layout_audit.py
+to collect the lesser ones in report.json and summary.md, with the checks axe could not decide
+(outcome "review"), such as text over a gradient.
 
 axe-core is vendored under vendor/axe-core at a pinned version, so the scan never fetches anything.
 """
@@ -26,8 +24,7 @@ FAIL = {'serious', 'critical'}
 FAIL_RULES = {'landmark-complementary-is-top-level', 'landmark-no-duplicate-banner', 'landmark-unique',
               'aria-allowed-role'}
 
-# Each entry is a deliberate design choice with its reason, never a way to hide a real problem.
-# A finding is allowed when its element sits inside the selector.
+# Deliberate design choices only. A finding is allowed when its element sits inside the selector.
 ALLOW = [
 ]
 

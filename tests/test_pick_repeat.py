@@ -1,5 +1,3 @@
-"""The repeat count in pokesim/invariants.py (pick_repeat, docs/design/finished-adventures.md section 2.f):
-picks of one project key since the last progress, from progress rows, in a live worker and over a store."""
 import os
 import sqlite3
 from pathlib import Path
@@ -32,7 +30,6 @@ def test_picks_of_one_key_count_through_other_picks_and_laps_until_progress():
          ('checkpoint', MARATHON, 1, None, 1), goal(REMATCH), goal(REMATCH))
     assert repeats.picks[REMATCH] == 3 and repeats.worst == [3, 'rematch']
     feed(repeats, ('dex', TRAIN, 1, None, None), goal(REMATCH))
-    # A dex row starts every count again, and the worst so far stays.
     assert repeats.picks[REMATCH] == 1 and repeats.picks[MARATHON] == 0 and repeats.worst == [3, 'rematch']
 
 
@@ -56,7 +53,6 @@ def test_the_progress_definition():
     assert not progressed('league', 1) and not progressed('checkpoint', 1)
     assert not progressed('catch', 0) and not progressed('plan', 0) and not progressed('item', 0)
     assert progressed('item', 1)
-    # The purse counts only while it rose from below the cap.
     assert progressed(PURSE, score=40000, best=10000)
     assert not progressed(PURSE, score=PURSE_CAP, best=PURSE_CAP)
     assert not progressed(PURSE, score=5000, best=10000) and not progressed(PURSE, score=5000, best=None)
@@ -79,7 +75,7 @@ def write(store, kind, goal, net=None, identity=None, score=None):
 
 
 def decide(worker, key, money=PURSE_CAP, valid=True):
-    """One decision of ``worker`` with ``key`` running: the count, then the goal watch, as Red's worker."""
+    """One decision of ``worker`` with ``key`` running, in the order the real worker does it."""
     worker.play_clock.frames += 60
     count(worker, snapshot(money, valid))
     worker.goal_watch.observe(worker.store, key)
@@ -88,14 +84,12 @@ def decide(worker, key, money=PURSE_CAP, valid=True):
 @pytest.mark.parametrize('generation', [1, 2])
 def test_a_live_worker_counts_the_picks_its_goal_watch_writes(tmp_path, generation):
     worker = host(tmp_path, generation)
-    # Rows from before the worker started only set the best levels.
     write(worker.store, 'goal', MARATHON)
     write(worker.store, 'level', REMATCH, identity='a', score=60)
     for key in [REMATCH, MARATHON] * 4:
         decide(worker, key)
     # A pick's goal row is written as it ends and read at the next decision, so the last is not counted yet.
     assert worker.invariants.repeats.picks == {REMATCH: 3, MARATHON: 3}
-    # The level the Pokémon already had before the worker started is no progress.
     write(worker.store, 'level', REMATCH, identity='a', score=60)
     decide(worker, REMATCH)
     decide(worker, MARATHON)
@@ -113,7 +107,6 @@ def test_a_purse_that_rose_below_the_cap_during_a_pick_is_progress(tmp_path):
     for key, money in ((REMATCH, 10000), (MARATHON, 10000), (REMATCH, 10000), (MARATHON, 40000)):
         decide(worker, key, money)
     decide(worker, REMATCH, 40000)
-    # The rematch the purse rose in counts once, from the progress it made.
     assert worker.invariants.repeats.picks == {REMATCH: 1}
     # An untrusted read keeps the last purse, so a glitched value is no rise.
     decide(worker, MARATHON, 900000, valid=False)
@@ -139,8 +132,7 @@ def test_more_picks_than_the_limit_trip_pick_repeat_once(tmp_path):
 
 
 def test_a_won_league_lap_is_no_progress(tmp_path):
-    # A finished adventure wins the League again and again (LAPS). Every rematch pick here wins it and writes its
-    # league row with net 1, with the purse full, so the picks count on and trip past the limit.
+    # Every rematch pick here wins the League and writes its league row with net 1, with the purse full.
     worker = host(tmp_path)
     for _ in range(REPEAT_LIMIT + 2):
         decide(worker, REMATCH)
@@ -160,8 +152,7 @@ def test_an_adventure_the_planner_finds_finished_is_reported_in_place_of_a_trip(
 
 
 def test_a_last_draw_of_only_filler_is_reported_in_place_of_a_trip(tmp_path):
-    # Every option the last draw offered was filler, the finished state seen from the draw, so the picks past
-    # the limit are reported as only_filler and fail nothing.
+    # Every option the last draw offered was filler.
     worker = host(tmp_path)
     worker.policy = SimpleNamespace(collection=SimpleNamespace(finished=False, only_filler=True))
     past_the_limit(worker)
@@ -171,9 +162,9 @@ def test_a_last_draw_of_only_filler_is_reported_in_place_of_a_trip(tmp_path):
 
 @pytest.fixture(params=['finished', 'only_filler'])
 def excused(request, tmp_path):
-    """A worker, and a call that picks the rematch and then the marathon ``times`` times, each pick from a
-    draw that did or did not hold the excuse. Every pick lasts one decision, so the next draw has already
-    changed the flags when a goal row is read, and the last call reads the last rematch's row."""
+    """(worker, pick, flag). ``pick`` takes the rematch and then the marathon ``times`` times, each from a draw that
+    did or did not hold the excuse. A pick lasts one decision, so the next draw has already changed the flags
+    when its goal row is read."""
     worker = host(tmp_path)
     collection = SimpleNamespace(finished=False, only_filler=False)
     worker.policy = SimpleNamespace(collection=collection)
@@ -193,12 +184,10 @@ def test_picks_past_the_limit_do_not_trip_once_their_excuse_ends(excused):
     worker, pick, flag = excused
     pick(92, True)
     assert worker.invariants.reported() == {flag: [92, 'rematch']}
-    # A peer's request, say, ends the finished state. The picks before it stay excused.
     pick(REPEAT_LIMIT, False)
     assert worker.invariants.tripped == {}
     pick(1, False)
     assert 'rematch project was picked 15 times' in worker.invariants.tripped['pick_repeat']
-    # The full count keeps every pick, the excused ones too.
     assert worker.invariants.report()['pick_repeat'] == [92 + REPEAT_LIMIT + 1, 'rematch']
 
 
@@ -217,7 +206,6 @@ def test_progress_clears_the_excused_and_the_unexcused_picks(excused):
     write(worker.store, 'dex', MARATHON, net=1)
     pick(REPEAT_LIMIT, False)
     assert worker.invariants.tripped == {}
-    # An old excused count hides no new picks.
     pick(1, False)
     assert 'rematch project was picked 15 times' in worker.invariants.tripped['pick_repeat']
 
@@ -228,7 +216,6 @@ def test_unexcused_picks_split_by_excused_draws_still_trip_at_the_limit(excused)
         pick(1, False)
         pick(2, True)
     assert worker.invariants.tripped == {}
-    # The draw after the 15th is excused, and that hides nothing.
     pick(1, False)
     assert 'rematch project was picked 15 times' in worker.invariants.tripped['pick_repeat']
 
@@ -350,7 +337,6 @@ def test_the_repeat_class_shows_on_the_red_fixture_and_on_no_other(name):
         repeats.read(db, 0)
     finally:
         db.close()
-    # Red's store holds the class docs/design/finished-adventures.md describes, and the others are healthy.
     if name == 'red-deep':
         assert repeats.worst == [1313, 'rematch']
     else:

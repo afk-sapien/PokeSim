@@ -1,7 +1,7 @@
 """An open menu or a talk keeps the journey goal it began under, except where a Pokémon could be lost.
 
-The plan used to be asked on every menu and talk step. A release or an in-game trade cannot be undone, so
-those still ask it on every step until the Pokémon is gone, the step that presses YES included.
+A release or an in-game trade cannot be undone, so those ask the plan on every step until the Pokémon is
+gone, the step that presses YES included.
 """
 import json
 from types import SimpleNamespace
@@ -63,10 +63,9 @@ def releasing(data, monkeypatch, protect_at):
 def test_a_pokemon_protected_after_the_release_menu_opened_is_not_released(data, monkeypatch):
     policy, snapshot, asks = releasing(data, monkeypatch, protect_at=3)
     question = screen_memory(QUESTION, data.game)
-    # The first two steps release as planned. The third ask protects the spare, on the step that would say YES.
+    # The third ask protects the spare, on the step that would say YES.
     assert [step(policy, snapshot, question).button for _ in range(4)] == ['a', 'a', 'b', 'b']
     assert policy.blocked[policy.task_key(Release(2, 7))] > policy.clock
-    # B closes the menus and the task ends, with nothing released.
     show(snapshot, MAP)
     overworld = screen_memory(MAP, data.game)
     assert [step(policy, snapshot, overworld).button for _ in range(2)] == [None, None]
@@ -79,7 +78,7 @@ def test_a_release_asks_the_plan_on_every_step_until_the_pokemon_is_gone(data, m
     for _ in range(3):
         step(policy, snapshot, question)
     assert len(asks) == 3
-    # The rest of the text runs to its end under the kept goal, and the rule is not asked about an empty slot.
+    # The slot is empty while the rest of the text runs to its end.
     snapshot.stored = ()
     assert [step(policy, snapshot, question).button for _ in range(2)] == ['a', 'a']
     assert len(asks) == 3
@@ -133,7 +132,6 @@ def test_a_trade_preparation_asks_the_plan_before_each_press_of_its_release(data
     prep.menu.machine = Presser()
     presses = [prep.advance(snapshot).button for _ in range(3)]
     assert presses == (['a', 'b', 'b'] if protected else ['a', 'a', 'a'])
-    # Once it backs out nothing can be lost, so the plan is not asked again.
     assert len(asks) == (2 if protected else 3)
     assert policy.menu is None
 
@@ -205,7 +203,6 @@ def test_a_hunt_kept_through_a_talk_is_still_the_hunts_and_parks(data, monkeypat
     hunting_rung(policy, hunt)
     policy.on_restore()
     policy.nav.observe = lambda snapshot, interrupted=False: None
-    # The talk plans once, then keeps the hunt it planned.
     for _ in range(3):
         step(policy, snapshot, memory)
         assert policy.goal is hunt
@@ -240,7 +237,6 @@ def test_a_goal_set_aside_during_a_talk_does_not_come_back_at_the_next_decision(
     else:
         Emulator._check_guards(emu)
     assert not loaded and policy.goal is None
-    # The talk is still open, and the plan offers something else now that the hunt stands down.
     hunting_rung(policy, other)
     step(policy, snapshot, memory)
     assert policy.goal is other
@@ -258,9 +254,6 @@ def test_a_hunt_kept_into_its_battle_is_still_the_hunts(data, monkeypatch):
 
 
 def test_a_cast_whose_request_ended_begins_no_training_battle_with_the_egg_behind(data, monkeypatch):
-    """Gold's trade request ended while the rod was out. The menu step planned again and the training walk took
-    the goal over, so the bite began a training battle with the low sleeper in front and the Lucky Egg on the
-    trainee behind it. The cast now ends under the hunt it began with."""
     walker, _, party, scene = sleeper_walk(data, 'egg')
     policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
     policy.heal.offer = lambda policy, snapshot: (None, None)
@@ -335,9 +328,8 @@ def test_a_release_restored_at_its_question_while_blocked_is_backed_out(data, mo
 
 
 def test_a_question_that_stays_open_is_never_left_to_the_talk(data, monkeypatch):
-    """The exit gave up after 40 presses, and the talk's A then answered YES at the question."""
     policy, snapshot, question = open_release(data, monkeypatch)
-    # The step limit reports the menu, and the release goes on backing out.
+    # The talk's A would answer YES, so B goes on past the menu's step limit.
     assert [step(policy, snapshot, question).button for _ in range(200)] == ['b'] * 200
     closes(policy, snapshot, data)
 
@@ -500,7 +492,7 @@ def test_a_trade_preparation_that_fails_hands_its_open_release_back_closing(data
     emu = preparing(data, monkeypatch, policy, snapshot, question)
     preparation, preparation.claimed = emu.preparation, True
     preparation.menu, policy.menu = policy.menu, None
-    # Past its deadline, a preparation gives the adventure back.
+    # Past the preparation's deadline.
     emu.frame = 10 ** 9
     assert preparation.step(snapshot).button is None and emu.preparation is None
     assert [step(policy, snapshot, question).button for _ in range(6)] == ['b'] * 6

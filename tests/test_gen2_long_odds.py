@@ -52,7 +52,6 @@ def test_a_long_shot_switches_to_a_member_that_can_weaken_it(real_data):
 
 
 def test_a_member_the_target_knocks_out_in_one_hit_is_not_switched_in(real_data):
-    # A level 40 Ursaring on Route 28 knocked out three low level members in turn this way.
     policy, snapshot, mem = meeting(real_data, TANGELA, (LEAD, HELPER))
     mem.read = lambda name, size: bytes([33, 0, 0, 0]) if name == 'wEnemyMonMoves' else bytes(size)
     policy.move_score = lambda move, attacker, target: 40 if target.enemy_species == HELPER.species else 1
@@ -84,9 +83,7 @@ def test_a_one_time_encounter_always_gets_throws(real_data):
 
 
 def test_a_battle_a_map_script_started_always_gets_throws(real_data):
-    # The transmitter's Electrodes in the Mahogany hideout are under 1 in 10 a Poké Ball. A run left
-    # each one and the story talked to it again, 90 game minutes without progress in
-    # silver-mahogany-pharmacist.
+    # The story talks to each of the transmitter's Electrodes in the Mahogany hideout again until it is gone.
     assert gen2_throw(60, 1, 60, 60, 0) < THROW_BAR
     policy, snapshot, mem = meeting(real_data, ELECTRODE, (LEAD,))
     snapshot.map = real_data.map_ids['TEAM_ROCKET_BASE_B2F']
@@ -113,8 +110,6 @@ def healed(real_data, party, ball='POKE_BALL'):
 
 
 def test_a_hunt_skips_a_catch_the_battle_would_only_leave(real_data):
-    # A Lv 40 Kingler on a super rod took 17 minutes of fishing on Route 36 for one battle that left it
-    # at once, and Tangela was hunted four times over for the same answer.
     policy, snapshot = healed(real_data, (STRONG,))
     assert policy.leaves_wild(snapshot, KINGLER, 40) and policy.leaves_wild(snapshot, TANGELA, 23)
     # A Great Ball lifts a Kingler throw over 1 in 10, so the hunt goes for it once one is held.
@@ -134,7 +129,6 @@ QUICK = member(16, 14, (QUICK_ATTACK, 0, 0, 0), (35, 20, 18, 25, 18, 18), 35)
 
 
 def test_a_gentle_priority_hit_weakens_before_a_throw_at_full_hp(real_data):
-    # Quick Attack weakens as safely as Tackle does, so the balls wait for it.
     policy, snapshot, mem = meeting(real_data, TANGELA, (QUICK,), ball='ULTRA_BALL')
     assert fight(policy, snapshot, mem).button == ('Attack', 0)
     # A priority hit that could knock the target out is not used, so the ball goes.
@@ -189,5 +183,4 @@ def test_a_catch_never_weakens_with_an_attack_that_keeps_hitting(real_data):
     for move in found:
         pidgey = member(16, 14, (move, 0, 0, 0), HELPER.stats, 35)
         assert policy.weakening_move(pidgey, pidgey.pp, foe) is None
-        # Nor does a sleeping static legend get chipped with one.
         assert sleeping_lugia_move(real_data, move) != 2

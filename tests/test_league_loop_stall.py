@@ -1,4 +1,3 @@
-"""A champion with no money must still reach the League, and a full party of keepers must not wait at a PC."""
 from pokesim.policies.collection import Collection
 from pokesim.policies.team import reserve_to_deposit
 from pokesim.strategy_data import MAPS
@@ -37,9 +36,7 @@ def test_a_rematch_that_only_walks_is_still_given_up_after_two_minutes():
 
 
 def walk_back_after_agatha(blackout):
-    """A rematch that saw Route 23, Victory Road 3F and its switch on the way to Agatha loses there, then
-    walks 90 seconds of Route 23, 90 seconds of Victory Road 3F, pushes the boulder onto the switch the
-    game had cleared, and walks 90 seconds more."""
+    """A rematch that loses to Agatha and walks back. A blackout clears the Victory Road 3F switch."""
     c = rematch()
     off = flags('EVENT_GOT_POKEDEX')
     on = flags('EVENT_GOT_POKEDEX', 'EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH1')
@@ -60,7 +57,6 @@ def walk_back_after_agatha(blackout):
 def test_after_a_blackout_the_walk_back_is_a_new_route_with_new_switches():
     c = walk_back_after_agatha(blackout=True)
     assert c.project is not None
-    # The count started again at the switch.
     assert c.idle_frames <= 45 * 120
 
 
@@ -83,8 +79,7 @@ def test_the_flags_a_project_has_seen_are_merged_only_when_a_new_one_shows():
 
 
 def test_a_gift_is_not_offered_when_no_party_member_may_be_deposited(monkeypatch):
-    # The strongest battler, one sole holder of each field move and Yellow's starter Pikachu:
-    # nothing can go to the PC.
+    # The strongest battler, one sole holder of each field move and Yellow's starter Pikachu.
     from pokesim.policies import team
     monkeypatch.setattr(team, 'STAYS_IN_PARTY', {sid(25)})
     party = (mon(level=100, moves=(52, 0, 0, 0)),) + tuple(

@@ -1,7 +1,4 @@
-"""Gen II collision decoding, ice slides and event map changes without a ROM.
-
-Cartridge cases are in test_gen2_maps_roms.py.
-"""
+"""Cartridge cases are in test_gen2_maps_roms.py."""
 from types import SimpleNamespace
 
 from pokecore import gen2
@@ -147,7 +144,7 @@ def test_event_changes_open_doors_on_maps_that_are_not_loaded():
 
 
 def test_event_changes_copy_each_map_once():
-    # The switch room's 16 doors are one map, so its live grid is copied once, not once per door.
+    # The switch room's 16 doors are one map, so one copy of its live grid is enough.
     class Live(dict):
         reads = 0
 

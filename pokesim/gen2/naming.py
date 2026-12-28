@@ -27,8 +27,7 @@ def decline(snapshot):
 
 class Naming:
     def __init__(self, seed=None):
-        # Seeded from the adventure seed and saved with the names, as Gen I naming is, so a restart
-        # picks the name it would have picked before.
+        # Seeded from the adventure seed and saved, so a restart picks the same names.
         self.rng = random.Random(seed)
         self.target = None
         self.subject = None
@@ -58,8 +57,7 @@ class Naming:
             return 'a' if self.steps % 2 else 'start'
         subject = mem.byte('wNamingScreenType') & 7
         if subject == 0 and not configured_pool():
-            # The prompt was answered YES before nicknames went off. The game keeps the species
-            # name when END accepts a blank name.
+            # The game keeps the species name when END accepts a blank name.
             self.target = ''
             self.subject = subject
         if self.target is None or self.subject != subject:

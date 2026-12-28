@@ -1,9 +1,6 @@
-"""Portraits and species tables on real cartridges.
-
-Collected only when POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) or POKESIM_CORE_GEN2_ROMS
+"""Collected only when POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) or POKESIM_CORE_GEN2_ROMS
 (gold.gbc, silver.gbc, crystal.gbc) names a folder of ROMs. The digests cover every portrait's
-colour indices (and, for Gold, Silver and Crystal, both palettes). They were checked against
-PokeSim's decoders, whose Red, Blue and Yellow output matches pret's reference art pixel for pixel.
+colour indices (and, for Gold, Silver and Crystal, both palettes).
 """
 import hashlib
 import os
@@ -24,7 +21,7 @@ DIGESTS = {
 }
 # PokedexOrder, species index to Pokédex number, from pret/pokered and pret/pokeyellow.
 POKEDEX_ORDER = {'red': 0x41024, 'blue': 0x41024, 'yellow': 0x410B1}
-# EvosAttacksPointers from the pinned pret symbol files.
+# EvosAttacksPointers.
 EVOS = {'gold': (0x10, 0x67BD), 'silver': (0x10, 0x67BD), 'crystal': (0x10, 0x65B1)}
 EVOLVE_STAT = 5
 

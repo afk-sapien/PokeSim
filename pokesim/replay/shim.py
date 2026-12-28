@@ -1,18 +1,9 @@
 """Play one ladder rung at any commit with a trace recorder attached.
 
-The replay tool runs this file with the commit's own environment, from the commit's checkout:
-
     <env>/bin/python shim.py TRACE_PY OUT FIELDS_JSON STAGE_LADDER -- gate-rung ARGS...
 
-``TRACE_PY`` is the trace module of the checkout that runs the tool. It is loaded by path, so a
-commit whose pokecore has no trace module, or an older one, still writes the current format.
-``FIELDS_JSON`` goes into the segment header. The shim runs the commit's ``STAGE_LADDER`` as
-the gate does, and writes ``OUT/trace/0001.jsonl.gz`` with its start state, and ``OUT/shim.json``.
-
-A recorder attaches to every Core emulator built while ``HeadlessRun.__init__`` runs, so hooks
-the run registers there are known. Once the run is built, the recorder of ``run.pb`` begins the
-segment and the others detach. Each policy step logs a decide record with its goal key and
-position before the step's inputs, and each goal reseed logs an input record. Only the standard
+This runs in the commit's own environment and checkout. ``TRACE_PY``, the running tool's trace module, is
+loaded by path, so a commit with an older one or none still writes the current format. Only the standard
 library is imported before the commit's code, since Gen I modules read their tables at import.
 """
 import importlib.util
@@ -51,7 +42,8 @@ def _mark(function):
 
 
 def wrap_emulator(cls):
-    """Attach a recorder to each Core emulator built while a run is being built."""
+    """Attach a recorder to each Core emulator built while a run is being built, so the hooks the run
+    registers there are recorded."""
     if _wrapped(cls, '__init__'):
         return
     original = cls.__init__
@@ -151,7 +143,7 @@ def wrap_seeds(module):
     cls.start = traced_start
 
 
-# A bisect runs older checkouts too, so the runners' names before the shared headless run stay.
+# A bisect runs older checkouts too, so their module names stay.
 AFTER = {'pokesim.runtime.headless': wrap_run, 'pokesim.headless': wrap_run, 'pokesim.gen2.headless': wrap_run,
          'pokesim.replay.rung': wrap_seeds, 'tools.replay_audit': wrap_seeds}
 
@@ -214,7 +206,7 @@ def main(argv):
             code = exit.code or 0
         else:
             code, error = 1, str(exit.code)
-    except BaseException:  # Keep the report. The traceback goes to the log.
+    except BaseException:  # Still write the report.
         code, error = 1, traceback.format_exc()
     recorder = STATE.recorder
     report = {'code': code, 'attached': recorder is not None, 'runs': STATE.runs, 'decides': STATE.decides,

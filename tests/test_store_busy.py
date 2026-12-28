@@ -38,7 +38,6 @@ def holder(path):
 
 
 def waited(connection):
-    """How long a write on ``connection`` waits for the held lock before it fails busy."""
     start = time.monotonic()
     with pytest.raises(sqlite3.OperationalError) as failed:
         connection.execute('BEGIN IMMEDIATE')
@@ -76,15 +75,14 @@ def test_every_writer_waits_the_one_busy_timeout(tmp_path, monkeypatch):
 
 @pytest.fixture
 def busy_store(tmp_path, monkeypatch):
-    """A store whose writes give up after 0.05 seconds, as a hosted one does after BUSY_SECONDS."""
     monkeypatch.setattr(schema, 'BUSY_SECONDS', 0.05)
     store = Store(tmp_path)
     yield store
     store.close()
 
 
-# The nine hooks of section 4. Each builds its tracker and gives back the hook to fire and what it has
-# written so far: the receipts and the count they stand behind.
+# The nine hooks of section 4. Each gives back the hook to fire, and what it has written so far as the
+# receipts and their count.
 
 def rows(store, table):
     return store.db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
@@ -136,7 +134,6 @@ GEN2 = {'wBattleMode': 0xD22D, 'wBattleType': 0xD230, 'wWildMon': 0xD20C, 'wEnem
 
 
 def gen2_tracker(store, **values):
-    """A Gold tracker over a flat bus that holds ``values`` at the symbols above."""
     from test_gen2_shiny import Ram
     from pokesim.gen2.tracking import Tracker
     data = SimpleNamespace(game='gold', symbols={name: (1, address) for name, address in GEN2.items()})
@@ -191,8 +188,7 @@ HOOKS = {'Gen I activity': gen1_activity, 'Gen II activity': gen2_activity, 'Gen
 
 @pytest.mark.parametrize('name', HOOKS, ids=[name.replace(' ', '-') for name in HOOKS])
 def test_a_busy_hook_write_is_dropped_and_counted_without_raising(busy_store, name, caplog):
-    """A busy write raised out of the hook and the tick, and lost the receipt and its count anyway. Nothing
-    keeps it for later, so nothing can land out of order (docs/design/store-busy-writes.md section 4)."""
+    """Nothing keeps the write for later, so nothing can land out of order (section 4)."""
     fire, written = HOOKS[name](busy_store)
     other = holder(busy_store.dir / 'pokesim.sqlite')
     try:
@@ -213,7 +209,7 @@ def journal(connection):
 
 
 def test_an_adventure_store_and_the_registry_run_in_wal_and_stay_full(tmp_path):
-    """Without WAL a reader in the middle of a read held up every commit. FULL keeps durable() durable."""
+    """Without WAL a reader in the middle of a read holds up every commit. FULL keeps durable() durable."""
     store = Store(tmp_path / 'adventure')
     registry = Registry(tmp_path / 'application')
     try:
@@ -226,7 +222,6 @@ def test_an_adventure_store_and_the_registry_run_in_wal_and_stay_full(tmp_path):
 
 
 def test_a_worker_commit_goes_through_while_another_connection_reads(busy_store):
-    """A trade pass's read of the adventure held up the worker's commit until it failed busy."""
     reader = sqlite3.connect(busy_store.dir / 'pokesim.sqlite', timeout=0.02)
     try:
         reader.execute('BEGIN')
@@ -255,8 +250,7 @@ def test_the_stopped_viewer_opens_a_cleanly_closed_wal_store(tmp_path):
 
 
 def test_a_store_held_at_its_open_stays_in_its_old_mode_and_switches_at_the_next(tmp_path, caplog):
-    """The switch needs the file to itself. Another connection's read turns it away, and losing it loses
-    nothing, so the store opens in its old mode and the next open tries again."""
+    """The switch to WAL needs the file to itself, so another connection's read turns it away."""
     database = tmp_path / 'pokesim.sqlite'
     schema.connect(database).close()
     with closing(sqlite3.connect(database)) as db:

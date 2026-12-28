@@ -1,4 +1,4 @@
-"""Retry missed static encounters with the same resource preservation as Gen I."""
+"""Reopen legendary encounters that ended without a catch."""
 from .. import config
 from ..runtime.supervision import LegendaryRetries
 from pokecore.gen2.ram import Memory
@@ -7,11 +7,7 @@ NOTICES = 'gen2-legendary-retry-notices-v1'
 
 
 def first_notice(store, species, attempt):
-    """True once per (species, attempt).
-
-    Recovery state travels with each checkpoint, so a reload can reopen the same miss again. The
-    encounter must reopen in the restored RAM, but the player has already been told about it.
-    """
+    """True once per (species, attempt). A reload can reopen the same miss again, which needs no second notice."""
     notices = store.get(NOTICES) or {}
     if notices.get(str(species), 0) >= attempt:
         return False
@@ -21,9 +17,9 @@ def first_notice(store, species, attempt):
 
 class Recovery(LegendaryRetries):
     def observe(self, snapshot, memory, now, *, repeat=frozenset(), blocked=frozenset()):
-        """Reopen a missed encounter once its wait has passed at PlayClock frame ``now``.
+        """Reopen each missed encounter whose wait has passed at PlayClock frame ``now`` and return their species.
 
-        `repeat` holds walking returns that are owned but not yet caught again.
+        ``repeat`` holds walking returns that are owned but not yet caught again.
         """
         from .returns import celebi_spent, encounter, roaming, rooms
         data = snapshot.data

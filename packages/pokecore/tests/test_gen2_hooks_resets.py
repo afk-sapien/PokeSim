@@ -1,4 +1,4 @@
-"""Gen II hook finders and trusted setup writes without a ROM. Cartridge cases are in test_gen2_hooks_roms.py."""
+"""Cartridge cases are in test_gen2_hooks_roms.py."""
 import random
 from types import SimpleNamespace
 
@@ -14,7 +14,7 @@ CHIKORITA = {'name': 'Chikorita', 'growth': 'MEDIUM_SLOW', 'stats': [45, 49, 65,
 
 
 class Banked:
-    """A flat banked image. Every bank shares one 64 KiB array, as in PokeSim's returns tests."""
+    """Every bank shares one 64 KiB array."""
 
     def __init__(self):
         self.raw = bytearray(65536)
@@ -40,8 +40,6 @@ def event(memory, data, name):
     index = data.events[name]
     return bool(memory.raw[base + index // 8] & 1 << index % 8)
 
-
-# Write-level cases from PokeSim's walking returns: flags and bytes the returns flip.
 
 def test_write_flag_sets_and_clears_one_bit_and_reports_a_change():
     memory, data = Banked(), tables()
@@ -177,8 +175,6 @@ def test_set_gs_ball_is_crystal_only():
     with pytest.raises(ValueError, match='Only Crystal'):
         resets.set_gs_ball(memory, tables('gold'))
 
-
-# Hook finders on a synthetic image laid out as each finder expects.
 
 def word(value):
     return bytes((value & 0xFF, value >> 8))

@@ -1,8 +1,7 @@
-"""Verified English Gold, Silver and Crystal Cable Club boundaries. No reference checkout is needed at runtime.
+"""Cable Club code and RAM addresses of English Gold, Silver and Crystal.
 
-Banked symbols are (bank, address). WRAM symbols use bank 0 or 1 for the
-switchable WRAM bank they live in. Signatures are the first eight bytes at each
-code site, checked against the clean retail cartridges.
+Banked symbols are (bank, address). WRAM symbols use bank 0 or 1. Signatures are
+the first eight bytes at each code site.
 """
 from .gen1_link_metadata import rom_offset
 
@@ -94,7 +93,6 @@ BUILDS = {'d8b8a3600a465308c9953dfa04f0081c05bdcb94': {'version': 'gold',
 
 
 def build(sha1):
-    """The Gen 2 link build for a cartridge SHA-1, or None."""
     return BUILDS.get(sha1)
 
 

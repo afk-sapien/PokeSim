@@ -1,9 +1,6 @@
 """The party's matchup against a Gen II boss's ace, read from the cartridge (planning/readiness.py).
 
-The ace is the top level Pokémon of the boss's party in the cartridge's trainer tables, with the moves
-the cartridge gives it, so a randomized run meets its own. Damage both ways is the battle's own
-estimate (Policy.move_score). Without the cartridge's tables there is no score, and the gates that
-ask for one stand aside.
+Without the cartridge's trainer tables there is no score, and the gates that ask for one stand aside.
 """
 from types import SimpleNamespace
 
@@ -16,7 +13,7 @@ CLASSES = {'zephyr': 1, 'hive': 3, 'plain': 2, 'fog': 4, 'storm': 7, 'mineral': 
            'brock': 17, 'misty': 18, 'surge': 19, 'erika': 21, 'janine': 26, 'sabrina': 35, 'blaine': 46,
            'blue': 64, 'red': 63}
 LEAGUE = ('league_will', 'league_koga', 'league_bruno', 'league_karen', 'league_lance')
-# A clean cartridge's League: the five battles field 26 Pokémon, all at level 40 or over.
+# A clean cartridge's League: (Pokémon in the five battles, lowest level).
 CLEAN_LINEUP = (26, 40)
 LEAGUE_ROOMS = frozenset({'WILLS_ROOM', 'KOGAS_ROOM', 'BRUNOS_ROOM', 'KARENS_ROOM', 'LANCES_ROOM'})
 
@@ -26,21 +23,12 @@ def _row(key, name, ace, training, rooms, badge, **rest):
 
 
 def _gym(key, name, ace, training, room, badge):
-    """A gym the oracle judges by the team's matchup with the leader's ace, as Red, Blue and Yellow do."""
+    """A gym judged by the team's matchup with the leader's ace."""
     return _row(key, name, ace, training, (room,), badge, scores=(key,))
 
 
-# Gold, Silver and Crystal's bosses for planning/league.py, in the order the story takes them, by map
-# constant. Each names its trainer, the level of its ace when the cartridge's tables were not read
-# (ace_level), the map the team trains on and the badge that marks it won. The Elite Four and Lance
-# share the key 'league', since their rooms run back to back, and the Hall of Fame wins it. Falkner
-# and the Kanto gyms have no matchup score, so the loss bar alone holds them, and Falkner keeps a
-# level floor. Red is never won, and his gains still count toward the matchup level over his ace,
-# Pikachu's Lv 81 plus MARGIN, which is also the most a loss bar before him asks (readiness.CEILING).
-# The rival's battles are scripted on the way to other goals, so none is a goal. A postgame League
-# run also needs the stamina and depth to finish (league.run). Its goals, which fund the next
-# expedition room by room (collection.league_funding), are guarded by the boss check as the League's
-# own are, and it heals in full at the Indigo Plateau Center before the first room (league.check).
+# In story order. Falkner and the Kanto gyms have no matchup score, so the loss bar alone holds them. Red is
+# never won. The rival's battles are scripted on the way to other goals, so none is a goal.
 BOSS_TABLE = league.Table(
     generation=2,
     rows=(_row('zephyr', 'Falkner', 9, 'ROUTE_31', ('VIOLET_GYM',), 1, floor=14),
@@ -68,9 +56,7 @@ BOSS_TABLE = league.Table(
 
 
 def league_lineup(data):
-    """The number of Pokémon the five League battles field and the lowest level among them.
-
-    A randomized cartridge reads its own from the trainer tables, and a clean one's stands in without them."""
+    """(Pokémon in the five League battles, lowest level among them)."""
     parties = [getattr(data, 'boss_parties', {}).get(CLASSES[room]) for room in LEAGUE]
     if not all(parties):
         return CLEAN_LINEUP
@@ -78,7 +64,7 @@ def league_lineup(data):
 
 
 def boss_parties(rom_path, game):
-    """The party of each boss trainer class on the cartridge, by class, or {} when it cannot be read."""
+    """The first party of each boss trainer class, by class, or {} when the cartridge cannot be read."""
     from ..planning.cost import game_data
     tables = game_data(rom_path, game)
     if tables is None or tables.generation != 2:
@@ -92,19 +78,16 @@ def boss_parties(rom_path, game):
 
 
 def ace(data, key):
-    """The top level Pokémon of the party boss goal ``key`` battles, or None when it is unknown."""
     party = getattr(data, 'boss_parties', {}).get(CLASSES.get(key))
     return max(party, key=lambda mon: mon['level']) if party else None
 
 
 def ace_level(data, key):
-    """The level of the boss's ace. The key 'league' names the top ace of the Elite Four and Lance."""
     levels = [ace(data, room) for room in (LEAGUE if key == 'league' else (key,))]
     return None if None in levels else max(mon['level'] for mon in levels)
 
 
 def aces(data):
-    """The ace level of each boss row, from the cartridge's trainer tables when they were read."""
     return lambda row: ace_level(data, row.key) or row.ace
 
 

@@ -1,7 +1,4 @@
-"""The Gen I Day Care copy: the snapshot reads it (pokesim/ram.py), the journal shows the levels it walks and
-its return (pokesim/events.py), and only the return counts as progress, as a trained copy's level does.
-The planner leaves a boxed copy there and takes it back at level 100 (pokesim/policies/collection.py).
-docs/design/finished-adventures.md section 3.2."""
+"""The Gen I Day Care, docs/design/finished-adventures.md section 3.2."""
 import random
 from dataclasses import asdict, replace
 from types import SimpleNamespace
@@ -115,7 +112,7 @@ def test_another_copy_a_deposit_and_an_answer_of_no_write_nothing():
     mem = RunMemory(seen_maps={1})
     assert diff(snap(inside(44, dvs=(1, 1, 1, 1, 1))), snap(inside(60)), mem) == []
     assert diff(snap(party=(party_copy(44),)), snap(inside(44)), mem) == []
-    # A refused fee or an answer of no leaves the copy inside, so every read holds it.
+    # A refused fee or an answer of no leaves the copy inside.
     assert diff(snap(inside(100)), snap(inside(100)), mem) == []
 
 
@@ -127,7 +124,6 @@ def test_the_return_writes_the_level_row_a_trained_copy_writes_once():
         ('level', 'Chansey came back from the Day Care at level 100', HIGH)]
     assert evs[0].identity == mon_identity(OT, DVS, 113) and evs[0].score == 100 and evs[0].species == 113
     assert evs[0].still(snap()) and not evs[0].still(snap(inside(100)))
-    # The party copy that arrives on the next read has no earlier copy, so it writes no second row.
     assert diff(snap(), snap(party=(party_copy(100),)), mem) == []
 
 
@@ -186,8 +182,8 @@ def test_walked_levels_end_no_quiet_stretch():
 
 
 def test_the_copy_inside_is_held_so_a_catch_while_it_walks_is_a_rise():
-    """The quiet ledger keeps the most Pokémon ever held. Were the copy inside not held, the deposit would
-    drop the count by one and the next catch would only bring it back, so that catch would be no progress."""
+    """The quiet ledger keeps the most Pokémon ever held. Were the copy inside not held, the next catch would only
+    bring the count back."""
     one_boxed = (1,) + (0,) * 11
     boxed, deposited, caught = snap(box_counts=one_boxed), snap(inside(60)), snap(inside(60), box_counts=one_boxed)
     assert held(boxed) == held(deposited) == held(caught) - 1
@@ -210,7 +206,7 @@ def test_the_copy_is_shown_but_never_offered_from_the_boxes_or_counted_as_held()
     assert snap().to_dict()['daycare'] is None
 
 
-# The planner's errand. STRONG is the party's strongest, SEAT the level 100 member a full party lends.
+# STRONG is the party's strongest, SEAT the level 100 member a full party lends.
 STRONG, SEAT = individual(100, 11, 6), individual(100, 12, 9)
 OTHERS = tuple(individual(70, 13 + i, dex) for i, dex in enumerate((3, 65, 68, 94)))
 FULL = (STRONG, SEAT, *OTHERS)
@@ -225,14 +221,12 @@ def as_stored(mon, box=0):
 
 
 def left(mon, level=None):
-    """``mon`` at the Day Care, grown to ``level``."""
     level = mon.level if level is None else level
     return replace(as_stored(mon, None), level=level, experience=experience_at(level, SPECIES[mon.species]['growth']))
 
 
 def boxed(s, *mons, active=0, bench=True):
-    """``s`` with ``mons`` in the boxes in order, each in box 0 unless it is a StoredMon already, and
-    BENCH after them unless ``bench`` is False."""
+    """``s`` with ``mons`` in box 0 in order, or where a StoredMon says, and then BENCH."""
     rows, counts = [], [0] * 12
     for mon in mons + ((BENCH,) if bench else ()):
         row = mon if isinstance(mon, StoredMon) else as_stored(mon)
@@ -265,7 +259,6 @@ def drawn_projects(c, snapshot, seed=4):
 
 
 def errands(snapshot, **attrs):
-    """The Day Care errands the collection offers for ``snapshot``."""
     return [p for p in drawn_projects(planner(snapshot, **attrs), snapshot) if p['method'] == 'day_care']
 
 
@@ -341,12 +334,11 @@ def test_a_copy_the_pc_would_let_go_once_raised_never_goes_in():
 
 
 def test_a_copy_goes_in_when_level_100_puts_it_ahead_of_an_equal_one():
-    # The equal copy is locked at a higher level, so it never goes in, and it is ahead only until this one is raised.
+    # The equal copy is locked, so it never goes in.
     s = postgame(party=(STRONG,))
     twin = replace(individual(COPY.level + 10, 21), species=COPY.species, dvs=COPY.dvs)
     locked = {key(twin): {'state': 'locked'}}
     assert [row['trainee_key'] for row in errands(boxed(s, COPY, twin), trade_preferences=lambda: locked)] == [key(COPY)]
-    # One already at level 100 stays the better copy.
     assert errands(boxed(s, COPY, replace(twin, level=100)), trade_preferences=lambda: locked) == []
 
 
@@ -398,7 +390,6 @@ def test_a_deposit_frees_a_seat_carries_the_copy_and_puts_the_same_seat_back():
     waiting = boxed(replace(start, party=(STRONG, *OTHERS), daycare=left(COPY)), SEAT)
     assert moved(waiting, p) == ('withdraw', (SEAT.species, 0, 0))
     assert moved(boxed(replace(start, party=(STRONG, *OTHERS, SEAT), daycare=left(COPY))), p) is None
-    # With a seat free there is nothing to put back.
     alone = boxed(postgame(party=(STRONG,)), COPY)
     [p] = errands(alone)
     assert moved(alone, p) == ('withdraw', (COPY.species, 0, 0))
@@ -424,7 +415,6 @@ def test_an_errand_that_loses_its_copy_or_its_seat_gives_up():
     # The copy went elsewhere, or two copies match it, or another copy took the Day Care first.
     assert isinstance(Collection.day_care_move(postgame(party=FULL), p), Abandon)
     assert isinstance(Collection.day_care_move(boxed(start, COPY, COPY), p), Abandon)
-    # Its lent seat comes home first, with room made by the team's own deposit rule.
     taken = boxed(replace(start, party=(STRONG, *OTHERS, COPY), daycare=left(individual(60, 7))), SEAT)
     assert moved(taken, p) == ('deposit', 5)
     assert moved(boxed(replace(taken, party=(STRONG, *OTHERS)), SEAT, COPY), p) == ('withdraw', (SEAT.species, 0, 0))
@@ -446,14 +436,13 @@ def test_the_errand_runs_again_before_any_rematch_or_training_while_its_seat_is_
     for seed in range(20):
         goal = c.pick(seat_out, nav, random.Random(seed), main)[0]
         assert c.project['method'] == 'day_care' and goal.key == 'party_collection'
-        # A manager sets it aside, as a pin does, and the next pick takes the errand up again.
         c.abandon('A manager set the next activity', stand_down=False)
     assert c.day_care_errand['trainee_key'] == key(COPY)
     assert reloaded(c).day_care_errand == c.day_care_errand
 
 
 def stood_down(start):
-    """A planner whose Day Care errand, drawn and started at ``start``, stood down, with its navigator and errand."""
+    """(planner, navigator, the errand that stood down)."""
     c = planner(start)
     nav = navigator()
     [p] = [p for p in drawn_projects(c, start) if p['method'] == 'day_care']
@@ -467,17 +456,15 @@ def test_a_waiting_errand_runs_only_the_leg_that_brings_its_seat_home():
     start = boxed(postgame(party=FULL), COPY)
     c, nav, p = stood_down(start)
     main = Goal('story', 'S', 'S')
-    # The copy is in the party and the seat in a box. The errand's own next move is the gift, but while it
-    # waits only its return leg runs: room for the seat by the team's deposit rule, then the same seat.
+    # The copy is in the party and the seat in a box. While the errand waits only its return leg runs.
     carried = boxed(replace(start, party=(STRONG, *OTHERS, COPY)), SEAT)
     assert moved(carried, p) == ('give', 5)
     goal = c.pick(carried, nav, random.Random(0), main)[0]
     leg = c.project
     assert leg is not None and leg.get('return_leg') and goal.key == 'party_collection'
     assert moved(carried, leg)[0] == 'deposit'
-    # The leg stands down under its own key, and the errand keeps its own.
     assert leg['key'] != p['key'] and c.day_care_errand == p
-    # Live deep Red: the copy inside, the seat boxed, and the errand waiting. The seat comes home and the leg ends.
+    # The copy inside, the seat boxed, and the errand waiting.
     c, nav, p = stood_down(start)
     seat_out = boxed(replace(start, party=(STRONG, *OTHERS), daycare=left(COPY)), SEAT)
     c.pick(seat_out, nav, random.Random(0), main)
@@ -498,7 +485,6 @@ def test_a_return_leg_that_stands_down_waits_out_its_own_stand_down():
         c.pick(seat_out, nav, random.Random(seed), main)
         assert not (c.project and c.project['method'] == 'day_care')
     assert [o['key'] for o in c.director.outcomes].count(leg['key']) == 1
-    # Once the waits run out the seat comes home again.
     c.clock = RETRY.wait(1)
     c.pick(seat_out, nav, random.Random(0), main)
     assert c.project['method'] == 'day_care' and moved(seat_out, c.project) == ('withdraw', (SEAT.species, 0, 0))
@@ -509,7 +495,7 @@ def test_with_its_seat_home_a_waiting_errand_holds_back_no_rematch_or_other_fami
     c, nav, p = stood_down(start)
     methods = {q['method'] for q in drawn_projects(c, start)}
     assert {'rematch', 'train'} <= methods and 'day_care' not in methods
-    # With the seat out, the party is a member short, so neither runs until it is home.
+    # With the seat out, the party is a member short.
     seat_out = boxed(replace(start, party=(STRONG, *OTHERS)), SEAT)
     assert not {'rematch', 'train'} & {q['method'] for q in drawn_projects(c, seat_out)}
 
@@ -524,16 +510,14 @@ def test_a_seat_a_newcomer_took_comes_back_before_the_errand_ends():
     # The copy is inside and the errand was set aside before its last move, and a catch took the lent seat.
     newcomer = individual(12, 9, 19)
     gap = boxed(replace(start, party=(STRONG, *OTHERS, newcomer), daycare=left(COPY)), SEAT)
-    # The team's own deposit rule makes room, here by boxing the newcomer, and then the same seat comes back.
     assert moved(gap, p) == ('deposit', 5)
     goal = c.pick(gap, nav, random.Random(0), Goal('story', 'S', 'S'))[0]
     assert c.project['method'] == 'day_care' and goal.key == 'party_collection'
     assert moved(boxed(replace(gap, party=(STRONG, *OTHERS)), SEAT, newcomer), p) == ('withdraw', (SEAT.species, 0, 0))
     assert moved(boxed(replace(gap, party=(STRONG, *OTHERS, SEAT)), newcomer), p) is None
-    # An errand that lost its copy brings the seat home before it gives up.
     assert moved(boxed(replace(gap, daycare=None), SEAT), p) == ('deposit', 5)
-    # One the team would box no one for gives up: each member is the strongest or the only holder of a
-    # field move it keeps, Flash among them while Rock Tunnel is still ahead.
+    # Each member is the strongest or the only holder of a field move the team keeps, Flash among them while
+    # Rock Tunnel is still ahead.
     holders = tuple(replace(mon, moves=(move, 0, 0, 0)) for mon, move in zip((*OTHERS, newcomer), (15, 19, 57, 70, 148)))
     assert isinstance(Collection.day_care_move(replace(gap, party=(STRONG, *holders), towns_visited=0), p), Abandon)
 
@@ -566,7 +550,6 @@ def test_the_pc_carries_out_the_errands_moves():
     assert pc.step(start, root, 'pc', 'party_collection', p, {}).request == ('deposit', 1)
     seat_out = boxed(replace(start, party=(STRONG, *OTHERS)), COPY, SEAT)
     assert pc.step(seat_out, root, 'pc', 'party_collection', p, {}).request == ('withdraw', 0)
-    # A copy in another box is opened first.
     elsewhere = boxed(replace(start, party=(STRONG, *OTHERS)), as_stored(COPY, 3), SEAT)
     assert pc.step(elsewhere, root, 'pc', 'party_collection', p, {}).request == ('change_box', 3)
     assert pc.box_target(elsewhere, 'party_collection', p, {}) == 3

@@ -3,28 +3,25 @@ import errno
 import os
 import time
 
-# The event loop of every PokeSim server, by the name uvicorn takes. On Windows uvicorn would pick the proactor loop,
-# which raises while it closes a connection the browser dropped and then never tells the server that it closed.
+# On Windows uvicorn would pick the proactor loop, which raises while it closes a connection the browser
+# dropped and then never tells the server that it closed.
 SERVER_LOOP = 'asyncio:SelectorEventLoop'
 
 
 def replace_file(source, destination, attempts=10, delay=0.02):
-    """Replace a file, retrying while another process briefly holds it open on Windows."""
     for attempt in range(attempts):
         try:
             os.replace(source, destination)
             return
         except PermissionError:
-            # Windows refuses to replace a file a reader still has open. Readers
-            # here close within milliseconds, so back off and try again.
+            # Windows refuses to replace a file a reader still has open. Readers close within milliseconds.
             if os.name != 'nt' or attempt == attempts - 1:
                 raise
             time.sleep(delay * (attempt + 1))
 
 
 def sync_directory(path):
-    # Windows does not expose directory fsync through Python. File contents are
-    # still flushed before replacement, but directory crash durability differs.
+    # Python has no directory fsync on Windows, so a rename there can be lost in a crash.
     if os.name == 'nt':
         return
     fd = os.open(path, os.O_RDONLY)

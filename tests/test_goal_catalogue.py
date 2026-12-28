@@ -1,7 +1,6 @@
-"""The goal catalogue (docs/design/typed-goals.md section 4): what a director can ask for, read only.
+"""The goal catalogue (docs/design/typed-goals.md section 4).
 
-Serving the catalogue draws no random numbers and writes no state, so a run that serves it plays the
-same game as one that does not. Cost and worth are the prices the planners' own candidates carry.
+Serving it must draw no random numbers and write no state, or a run that serves it plays another game.
 """
 import os
 import random
@@ -78,7 +77,6 @@ def test_gen1_the_catalogue_prices_the_draws_goals_and_says_why_the_rest_wait():
     rows, reason = c.catalogue(s, nav, random.Random(3))
     open_now = [row for row in rows if row['feasible']]
     assert reason is None and rows[:len(open_now)] == open_now
-    # The goals the draw ranks come first in its order, each with the price its candidate carries.
     assert [row['key'] for row in open_now] == [option.key for option in ranked[1:]]
     for row, option in zip(open_now, ranked[1:]):
         assert row['tier'] == catalogue.tier_name(option.tier)
@@ -155,7 +153,6 @@ def test_both_generations_record_the_running_goal_the_same_way():
     # An offer counts only while its goal still runs.
     gen1.goal = PLAN
     assert StrategicPolicy.goal_record(gen1)['tier'] is None
-    # A collection goal is known by its project.
     gen1.goal_offer = offer('collection', PLAN, 'collection', Tier.PROGRESS, kind='collection')
     gen1.collection = SimpleNamespace(project={'method': 'grass'}, project_key='4:grass:59:')
     assert StrategicPolicy.goal_record(gen1) == {**plain, 'key': '4:grass:59:', 'kind': 'grass', 'title': 'Plan',
@@ -218,7 +215,7 @@ def test_web_anyone_who_can_watch_reads_the_catalogue(web):
 
 
 def post_game(generation):
-    """A post-game checkpoint from the private ladder, where the catalogue lists goals, and its cartridge."""
+    """A post-game checkpoint from the private ladder and its cartridge."""
     pytest.importorskip('pyboy_rs')
     ladder = Path(os.environ.get('DATA_DIR', 'data')) / 'ladder'
     if generation == 1:
@@ -234,8 +231,7 @@ def post_game(generation):
 
 
 def play(generation, rom, checkpoint, folder, read):
-    """Play ``REPLAY_FRAMES`` from ``checkpoint``, serving the catalogue every ``READ_EVERY`` frames when
-    ``read``. Gives the trace head, the frame, the policy's save and tables, and the catalogues served."""
+    """Returns the trace head, the frame, the policy's save and tables, and the catalogues served."""
     from pokesim.runtime.headless import HeadlessRun
     data_root = os.environ['GEN2_DATA_DIR'] if generation == 2 else None
     run = HeadlessRun(rom, checkpoint, seed=7, trace=folder, data_root=data_root)

@@ -5,7 +5,7 @@ import re
 import pytest
 from test_flows import expect
 
-# Tag every card, then count the cards after each change to the grid.
+# A card drawn anew has no tag.
 WATCH = """selector => {
   const grid = document.querySelector(selector)
   for (const card of grid.children) card.tagged = true
@@ -134,7 +134,6 @@ def test_a_poll_leaves_an_open_popup_and_its_typed_text_alone(page, game):
     top = page.evaluate("document.querySelector('#pc-detail').scrollTop")
     page.clock.run_for(6000)
     assert page.evaluate("document.querySelector('#pc-detail-body').firstElementChild.tagged")
-    # The popup's own Pokémon changes, so it is drawn again with the text and scroll it had.
     polls.append(True)
     page.clock.run_for(6000)
     expect(page.locator('#pc-detail-body')).to_contain_text('CHANGED')

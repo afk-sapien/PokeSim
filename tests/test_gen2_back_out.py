@@ -1,9 +1,4 @@
-"""A Gen II back-out reads the screen from the memory each host really hands a decision.
-
-The hosts boot pokecore's emulators, which serve memory between steps from a snapshot. The decision gets
-``pb.memory`` through ``Decider.ask``. These tests boot the demo cartridge the same way, so they run where no
-cartridge is installed.
-"""
+"""A Gen II back-out reads the screen from the memory each host hands a decision: a snapshot between steps."""
 import os
 
 import pytest
@@ -51,7 +46,7 @@ def test_a_back_out_names_the_screen_of_the_memory_the_host_hands(data, host):
     from pokesim.gen2.policy import Policy, back_out
     pb, recorder = host()
     policy = Policy(data, seed=1, starter='cyndaquil')
-    # A rescue under way, so the decision plays its next button and reads nothing more of the demo cartridge.
+    # With a rescue under way the decision reads nothing more of the demo cartridge.
     policy.recover(1)
     snapshot = screen(['Huh?'] * 18, started=True, valid=True, in_battle=0)
     assert [action.button for action in Decider(lambda: 0).ask(policy, snapshot, pb)] == ['b']

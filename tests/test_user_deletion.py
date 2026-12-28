@@ -31,8 +31,6 @@ def offer(library, from_id, to_id, sender=None):
         {'id': identifier(), 'from_id': from_id, 'from_key': '0', 'to_id': to_id, 'to_key': '1', 'sender_id': sender})
 
 
-# Running caps --------------------------------------------------------------------------------
-
 def test_the_server_cap_refuses_one_more_start(quiet, people):  # noqa: F811
     admin = quiet.login('admin')
     assert admin.put('/api/v1/running-caps', json={'server': 2, 'member': None}).status_code == 200
@@ -50,7 +48,6 @@ def test_the_member_cap_counts_each_owner_and_spares_admins(quiet, people):  # n
     alice = quiet.login('alice')
     refused = alice.post(f'/api/v1/adventures/{people.red}/start', json={})
     assert refused.status_code == 409 and 'has 1 of 1 adventures running' in refused.json()['detail']
-    # Bob has nothing running, so his own start passes.
     assert quiet.login('bob').post(f'/api/v1/adventures/{people.blue}/start', json={}).status_code == 200
     running(quiet, people.admin, 3)
     mine = quiet.adventure('Admin game', people.admin)
@@ -74,8 +71,6 @@ def test_only_admins_change_caps_and_bad_values_are_refused(quiet, people):  # n
     assert admin.put('/api/v1/running-caps', json={'server': 5, 'member': 2}).json()['member'] == 2
 
 
-# Transfer ------------------------------------------------------------------------------------
-
 def test_a_transfer_moves_ownership_and_clears_the_old_owners_open_work(quiet, people):  # noqa: F811
     manager = quiet.manager
     manager.auth.grant(people.red, people.bob['id'], 'player', people.alice['id'])
@@ -92,7 +87,6 @@ def test_a_transfer_moves_ownership_and_clears_the_old_owners_open_work(quiet, p
     assert manager.registry.trade_offer(sent['id'])['status'] == 'withdrawn'
     assert manager.registry.trade_offer(received['id'])['status'] == 'declined'
     assert (people.red, people.alice['id']) in forgotten
-    # Alice no longer sees it, Bob owns it now.
     assert alice.get(f'/api/v1/adventures/{people.red}').status_code in {403, 404}
     assert quiet.login('bob').get(f'/api/v1/adventures/{people.red}').json()['access'] == 'owner'
 
@@ -136,8 +130,6 @@ def test_only_the_owner_transfers_and_only_to_a_real_person(quiet, people):  # n
     assert alice.post(f'/api/v1/adventures/{people.red}/transfer', json={'user_id': people.alice['id']}).status_code == 409
     assert alice.post(f'/api/v1/adventures/{people.red}/transfer', json={}).status_code == 409
 
-
-# Deleting a user -----------------------------------------------------------------------------
 
 def test_deleting_a_user_needs_a_choice_for_every_adventure(quiet, people):  # noqa: F811
     admin = quiet.login('admin')
@@ -189,7 +181,6 @@ def test_deleting_is_for_admins_and_never_yourself_or_the_last_admin(quiet, peop
     other = quiet.user('second', 'admin')
     second = quiet.login('second')
     assert second.request('DELETE', f'/api/v1/users/{people.admin["id"]}', json={'adventures': {}}).status_code == 200
-    # The admin who is left cannot be removed by anyone.
     assert quiet.manager.auth._admins() == 1 and quiet.manager.auth.user(other['id'])
 
 
@@ -223,7 +214,6 @@ def test_nothing_new_can_belong_to_a_user_being_deleted(quiet, people, monkeypat
     delete, attempts = auth.delete_user, []
 
     def racing(uid, heirs=(), successor=None):
-        # Bob starts a new adventure and Carol gives him one, after the plan was checked.
         for attempt in (lambda: registry.create('Late', 'fixture', {'starter': 'random'}, identifier(), owner=uid),
                         lambda: registry.set_owner(people.red, uid)):
             try:
@@ -240,7 +230,7 @@ def test_nothing_new_can_belong_to_a_user_being_deleted(quiet, people, monkeypat
 
 
 def test_a_promotion_and_a_demotion_cannot_delete_the_last_admin(quiet, people, monkeypatch):  # noqa: F811
-    """The deletion read Alice as a member. She became the only admin before it ran."""
+    """The deletion reads Alice as a member. She becomes the only admin before it runs."""
     auth = quiet.manager.auth
     read, raced = auth.user, []
 
@@ -349,7 +339,6 @@ def test_deleting_a_user_leaves_an_adventure_already_being_deleted_on_its_way_ou
     assert manager.registry.adventure(people.red)['state'] == 'deleting'
     assert manager.registry.adventure(kept)['owner_id'] == people.admin['id']
     assert started == [(kept,)]
-    # No audit row says it was archived or given to anyone.
     moved = [entry for entry in manager.auth.audit_rows() if entry['action'] in {'adventure.archive', 'adventure.transfer'}]
     assert [entry['adventure_id'] for entry in moved] == [kept]
     recover_deletions(manager)

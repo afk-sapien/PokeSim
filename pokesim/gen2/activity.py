@@ -1,22 +1,12 @@
-"""Gold, Silver and Crystal action receipts in the shared activity ledger.
-
-The counts use the Red, Blue and Yellow table and increment path (activity_ledger.py), keyed by
-National Pokédex number and Gen II item number. Each hook sits at a ROM label from the pinned pret
-symbol files, and the opening bytes there are checked before it is placed:
+"""Gen II action receipts in the shared activity ledger, from hooks at checked ROM labels:
 
 - ``wild``: InitEnemyWildmon, once for every wild battle, after the species is chosen
 - ``trainer``: LoadEnemyMonToSwitchTo, each time a trainer sends out a Pokémon, with its slot in B
 - ``defeated``: FaintEnemyPokemon, as an opposing Pokémon faints
-- ``used``: UseDisposableItem, the Poké Ball toss at the end of PokeBallEffect, and ConsumeTM
-  after it has checked a TM is left
+- ``used``: UseDisposableItem, the ball toss in PokeBallEffect, and ConsumeTM once a TM is known to be left
 - ``vended``: Script_takemoney, where a map script charges for an item it has just given
 
-Purchases from a BUY menu (marts, the Goldenrod Underground bargain shop, the rooftop sale) come
-from the hook that store_stock.py already places after ReceiveItem, and catches from the capture
-receipts tracking.py keeps. Link battles and the catching tutorial are
-not this adventure's actions. Each receipt is the WRAM at the hook, so a reload that replays the
-same moment counts nothing.
-"""
+Each receipt is the WRAM at the hook, so a reload that replays the same moment counts nothing."""
 import hashlib
 import logging
 import time
@@ -39,7 +29,7 @@ def _code(memory, bank, address, size):
 
 
 def hooks(memory, data):
-    """(kind, bank, address) of each action hook, verified on the cartridge. ValueError on a mismatch."""
+    """(kind, bank, address) of each action hook. ValueError when the cartridge's code differs."""
     symbols = data.symbols
     at = lambda name: tuple(symbols[name])
     address = lambda name: symbols[name][1]
@@ -84,10 +74,9 @@ GIVEITEM, IFFALSE, TAKEMONEY, YOUR_MONEY, ITEM_FROM_MEM = 0x1F, 0x08, 0x23, 0, 0
 def vended(memory, mem):
     """(item, quantity) a map script has just charged for, or None for any other payment.
 
-    A script sale (the drink machines, Moomoo Milk, the RageCandyBar seller) runs ``giveitem``,
-    ``iffalse`` for a full bag and then ``takemoney YOUR_MONEY``, with at most ``waitsfx`` and
-    ``playsound`` between the last two. At Script_takemoney the script engine has read the
-    command byte, so wScriptPos points at its account byte.
+    A script sale runs ``giveitem``, ``iffalse`` for a full bag and then ``takemoney YOUR_MONEY``, with at
+    most ``waitsfx`` and ``playsound`` between the last two. At Script_takemoney wScriptPos points at the
+    account byte after the command.
     """
     bank, position = mem.byte('wScriptBank'), int.from_bytes(mem.read('wScriptPos', 2), 'little')
     if not 0x4000 + 12 <= position < 0x8000:
@@ -105,7 +94,7 @@ def vended(memory, mem):
 
 
 def start(store, fresh):
-    """Begin counting once, from now. Catches already kept as receipts are counted again from them."""
+    """Begin counting once, from now. Catches are counted again from their receipts."""
     from .. import trade_statistics
     with store.transaction() as db:
         value = kv.get(db, KEY)
@@ -138,7 +127,6 @@ class Ledger:
         try:
             rows = hooks(pb.memory, self.data)
         except (KeyError, ValueError) as error:
-            # A cartridge these sites do not match still plays. It just keeps no counts.
             log.warning('Gen II activity tracking is off: %s', error)
             unavailable(self.store)
             return
@@ -184,7 +172,6 @@ class Ledger:
             self._record(pb, kind, species)
 
     def bought(self, pb):
-        """A purchase has landed in the bag through the BUY menu."""
         mem = Memory(pb.memory, self.data)
         item, quantity = mem.byte('wCurItem'), mem.byte('wItemQuantityChange')
         if 1 <= item <= 249 and 1 <= quantity <= 99:
@@ -192,26 +179,26 @@ class Ledger:
 
 
 def gift(db, identifier, species):
-    """Count a custom gift once inside the transaction that commits it."""
+    """Count a custom gift once. ``db`` must be the transaction that commits it."""
     if 1 <= species <= 251 and tracking.add_activity_receipt(db, 'gift', f'gen2-gift:{identifier}'.encode()):
         increment(db, 'gift', species)
 
 
 def npc_trade(store, trade):
-    """Count a completed in-game trade. Each one has its own flag, so it can happen only once."""
+    """Each in-game trade has its own flag, so it can happen only once."""
     from ..trade_statistics import record_gen2
     with store.transaction() as db:
         record_gen2(db, f'gen2-npc:{trade.index}', trade.request, trade.give)
 
 
 def real_items(data):
-    """(item, name) for every item number the cartridge can hold, without its unused placeholders."""
+    """(item, name) for every item number, without the unused placeholders."""
     return [(item, name) for item, name in sorted(data.item_names.items())
             if 1 <= item <= 249 and name.upper() not in ('TERU-SAMA', '?', '')]
 
 
 def consumable(data, item):
-    """Bag items a use takes away: balls, other ITEM pocket items and TMs. Key items and HMs stay."""
+    """Whether a use takes the item away. Key items and HMs stay."""
     pocket = (getattr(data, 'item_attributes', None) or {}).get(item, {}).get('pocket')
     if pocket == 'TM_HM':
         return not data.item_names.get(item, '').upper().startswith('HM')

@@ -1,4 +1,3 @@
-"""Trade settings persist by individual and reach the automatic selector."""
 from copy import deepcopy
 import json
 from unittest.mock import Mock
@@ -39,7 +38,7 @@ def test_choice_follows_box_moves_training_and_evolution_after_restart(tmp_path,
     store = Store(tmp_path)
     rows = preferences.apply(moved, store.trade_preferences())['storage']['pokemon']
     assert rows[0]['trade_key'] == key
-    # Withdrawn and locked both became Keep.
+    # Withdrawn and locked are older names for Keep.
     assert rows[0]['trade_preference'] == preferences.KEEP
     assert rows[0]['trade_setting'] == 'keep' and rows[0]['trade_locked']
     assert rows[1]['trade_preference'] == 'auto'
@@ -80,7 +79,6 @@ def test_ambiguous_individuals_are_never_spent(monkeypatch):
     a, b = data['storage']['pokemon']
     b['dvs'] = a['dvs'][:]
     key = preferences.identity(a)
-    # Twins whose stats differ are each named by a stamp, so offers and edits work.
     red = normal(data, {key: {'state': 'offered'}})
     assert routine.offers(red, True)
     assert all(row['editable'] for row in routine.listings(red))
@@ -240,7 +238,7 @@ def test_preference_endpoint_reports_a_stopped_or_busy_adventure_as_conflict(gam
 
 @pytest.mark.parametrize('current', [None, 'auto', 'offered'])
 def test_a_lock_left_under_an_older_key_still_locks(current):
-    # An older release stored the lock under the trainer and DV key, and the upgrade left it there.
+    # An older release stored the lock under the trainer and DV key.
     data = payload()
     mon = data['storage']['pokemon'][0]
     choices = {preferences.signature(mon): {'state': 'locked'}}

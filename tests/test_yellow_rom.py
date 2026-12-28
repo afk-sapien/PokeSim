@@ -27,7 +27,6 @@ def boot(rom=YELLOW_ROM):
 
 
 def checkpoint(directory, rom, name, contents):
-    """A save state whose boxes hold `contents`, written into a freshly booted game."""
     directory.mkdir(parents=True, exist_ok=True)
     pb = boot(rom)
     try:
@@ -149,7 +148,7 @@ def test_strategic_opening_receives_pikachu_without_reloads():
 
 
 def test_a_headless_run_refuses_a_cartridge_the_loaded_game_data_does_not_match():
-    """Yellow replayed under Red data read menus at Red's addresses, so each battle shortcut timed out."""
+    """Yellow under Red data would read menus at Red's addresses."""
     from pokesim.policies.progression import YELLOW
     from pokesim.runtime.headless import HeadlessRun
     rom, variant = (RED_ROM, 'red') if YELLOW else (YELLOW_ROM, 'yellow')

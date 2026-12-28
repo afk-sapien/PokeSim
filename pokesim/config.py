@@ -8,7 +8,6 @@ from pokecore.rom import KNOWN_ROM_SHA1 as KNOWN_ROM_SHA1
 from .nicknames import NICKNAME_FIELDS, SPECIAL_WORDS, validate_words
 from .yellow import YELLOW_NAME, YELLOW_SHA1
 
-# Gen 1 cartridges whose verified layout PokeSim reads. Yellow uses translated Red addresses.
 GEN1_ROM_SHA1 = {**KNOWN_ROM_SHA1, YELLOW_SHA1: YELLOW_NAME}
 
 
@@ -27,7 +26,7 @@ NICKNAME_NAMES = tuple(filter(None, _env("NICKNAME_NAMES", "").split(",")))
 NICKNAME_EXCLUDED_PREFIXES = tuple(filter(None, _env("NICKNAME_EXCLUDED_PREFIXES", "").split(",")))
 NICKNAME_EXCLUDED_SUFFIXES = tuple(filter(None, _env("NICKNAME_EXCLUDED_SUFFIXES", "").split(",")))
 NICKNAME_EXCLUDED_NAMES = tuple(filter(None, _env("NICKNAME_EXCLUDED_NAMES", "").split(",")))
-# Unset keeps the default marker words. Set but empty means none, so those Pokémon get ordinary names.
+# Unset keeps the default marker words. Set but empty means none.
 NICKNAME_SHINY_PREFIXES, NICKNAME_SHINY_SUFFIXES, NICKNAME_PERFECT_PREFIXES, NICKNAME_PERFECT_SUFFIXES = (
     tuple(filter(None, _env(field.upper(), ",".join(words)).split(","))) for field, words in SPECIAL_WORDS.items())
 POLICY = _env("POLICY", "strategic")
@@ -51,7 +50,7 @@ STALL_ALERT_REAL_MINUTES = int(_env("STALL_ALERT_REAL_MINUTES", "15"))
 STALL_ALERT_REPEAT_HOURS = int(_env("STALL_ALERT_REPEAT_HOURS", "6"))
 # Each stall keeps the moment it was noticed and the save from before it began. 0 = keep none.
 KEEP_STALL_BUNDLES = int(_env("KEEP_STALL_BUNDLES", "5"))
-# Record every press, tick and policy step in the adventure's states/trace folder, kept as long as the autosaves.
+# Record every press, tick and policy step in states/trace, kept as long as the autosaves.
 TRACE = _env("TRACE", "1") == "1"
 STREAM_FPS = int(_env("STREAM_FPS", "15"))
 FEED_TITLE = _env("FEED_TITLE", "pokesim")
@@ -61,8 +60,7 @@ VIEWER_ONLY = _env("VIEWER_ONLY", "0") == "1"
 LEGENDARY_RETURN_STEPS = int(_env("LEGENDARY_RETURN_STEPS", "1000000"))
 EVENT_RETURN_STEPS = int(_env('EVENT_RETURN_STEPS', '100000'))
 MEW_RETURN_STEPS = int(_env('MEW_RETURN_STEPS', '1000000'))
-# Headless and CLI runs keep gifts off unless asked. A managed adventure installs its own choice,
-# and the create route turns both on, so every worker sets these before it plays.
+# Defaults for headless and CLI runs. A managed adventure's worker installs its own choice before it plays.
 LEAGUE_REWARDS = _env('LEAGUE_REWARDS', '0') == '1'
 MEW_EVENT = _env('MEW_EVENT', '0') == '1'
 FOSSIL_PREFERENCE = _env('FOSSIL_PREFERENCE', 'auto')
@@ -74,7 +72,6 @@ EVENT_MILESTONE_SHOT_KEEP = int(_env("EVENT_MILESTONE_SHOT_KEEP", "1000"))
 
 
 def validate():
-    """Reject invalid configuration before starting the emulator."""
     ranges = {
         "SPEED": (SPEED, 0, 16),
         "PORT": (PORT, 1, 65535),
@@ -105,7 +102,7 @@ def validate():
         raise ValueError("POLICY must be strategic, smart_random, or guided_random")
     if STARTER not in {"random", "bulbasaur", "charmander", "squirtle"}:
         raise ValueError("STARTER must be random, bulbasaur, charmander, or squirtle")
-    # Kept as checked, so a word written in lower case can be typed.
+    # validate_words returns the words in letters the naming screen can type.
     for field in NICKNAME_FIELDS:
         try:
             globals()[field.upper()] = tuple(validate_words(field, globals()[field.upper()]))
@@ -132,7 +129,7 @@ REMOVED_TRADING = ('TRADING_URL', 'TRADING_INSTANCE', 'BROKER_INSTANCES', 'BROKE
 
 
 def warn_removed_trading(log):
-    """Say once at startup that settings of the removed pair trading are ignored. Names only, never values."""
+    """Logs names only, never values."""
     names = [name for name in REMOVED_TRADING if _env(name, '')]
     if names:
         log.warning('Automatic trading between separate PokeSim installations was removed, so these settings do nothing '

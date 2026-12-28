@@ -1,4 +1,3 @@
-"""Capture and storage decisions account for the whole collection."""
 from dataclasses import replace
 
 import pytest
@@ -37,7 +36,6 @@ def test_machoke_pile_does_not_justify_another_capture():
 
 @pytest.mark.parametrize('level', [10, 100])
 def test_an_owned_species_is_caught_only_by_the_pc_catch_rule(level):
-    # No level and no type is a reason. Only the PC's catch rule (keeps) is.
     state = collection(party=(mon(level=10), mon(level=100)), stored_pokemon=())
     assert not useful_capture(state, sid(67), level)
     assert not useful_capture(state, sid(67), level, keeps=lambda: False)
@@ -45,7 +43,6 @@ def test_an_owned_species_is_caught_only_by_the_pc_catch_rule(level):
 
 
 def test_higher_level_tentacool_with_common_dvs_is_not_caught_over_a_better_copy():
-    # Soak red caught a level-30 Tentacool with DVs 2, 8, 2, 9, 10 and released it at the next PC.
     held = stored(0, species=sid(72), level=12, dvs=(15, 15, 15, 15, 15))
     state = replace(snapshot([held], party=(mon(level=35),)), owned=frozenset({1, 72}), in_battle=1)
     assert not improves(state, sid(72), (2, 8, 2, 9, 10))
@@ -79,7 +76,6 @@ def test_cleanup_releases_the_lowest_value_spares_first():
     # Stock holds a plan role for its best two copies, so the second best Machoke is a floor.
     rated = {row.entry.slot: row.status for row in release_rated(state, stock={sid(67)})}
     assert rated[0, 2] == 'floor' and rated[0, 1] == 'spare'
-    # One PC visit releases them in slot order, skipping slots it cannot reach.
     assert release_target(state) == (0, 0)
     assert release_target(state, reserved={(0, 0)}) == (0, 1)
     assert release_target(state, reserved={(0, 0), (0, 1), (0, 2)}) == (0, 4)
@@ -92,7 +88,6 @@ def test_cleanup_preserves_best_copy_and_releases_least_invested_equal_level():
 
 
 def test_a_team_member_deposited_at_this_visit_is_never_released_at_it():
-    # Soak red deposited its Lv 43 Weezing and released it at the same visit, keeping four rarer Lv 5 copies.
     rare = [(10, 9, 14, 11, 12), (10, 13, 12, 9, 10), (3, 14, 8, 9, 11), (13, 5, 1, 8, 13)]
     team = mon(species=sid(110), level=43, dvs=(14, 7, 1, 3, 8))
     copies = [stored(i, species=sid(110), level=5, dvs=dvs) for i, dvs in enumerate(rare)]
@@ -107,14 +102,12 @@ def test_a_team_member_deposited_at_this_visit_is_never_released_at_it():
     assert release_target(state, reserved={(0, 1), (0, 2), (0, 3)}, team=keys) is None
     rated = {row.entry.slot: row for row in release_rated(state, team=keys)}
     assert rated[0, 4].status == 'floor' and rated[0, 4].reason == 'Team member'
-    # A later visit, on another map, may let it go as a spare.
+    # A later visit, on another map.
     assert visit.observe(8, team_keys(())) == frozenset()
 
 
 def test_an_incoming_copy_is_never_a_team_member():
-    # A wild or traded copy is not in the party, though its DVs may match a party member's. The worst wild
-    # copy a peer hunt asks about (collection.keeps_worst_copy) was kept as a team member while a party
-    # member had those DVs, so the hunt reopened for a species the PC already held enough of.
+    # A wild or traded copy is not in the party, though its DVs may match a party member's.
     team = mon(species=sid(110), level=43, dvs=pcvalue.WORST_WILD)
     keys = team_keys((team,))
     held = [stored(i, species=sid(110), level=5, dvs=(10, 9, 14, 11, 12)) for i in range(2)]
@@ -126,7 +119,7 @@ def test_an_incoming_copy_is_never_a_team_member():
 
 
 def test_a_spare_withdrawn_only_to_take_its_item_off_is_no_team_member():
-    # Soak crystal withdrew boxed Kabutops and Kingler to take their items off, then released them as Team members.
+    # An errand withdraws a boxed Pokémon to take its item off.
     lead, kabutops = (157, (15, 12, 10, 9, 8)), (141, (3, 4, 5, 6, 7))
     visit = pcvalue.VisitTeam()
     assert visit.observe(7, {lead}) == {lead}
@@ -140,7 +133,7 @@ def test_a_spare_withdrawn_only_to_take_its_item_off_is_no_team_member():
 
 
 def test_a_boxed_league_partner_withdrawn_at_a_visit_is_never_released_at_it():
-    # A readiness step withdraws a boxed partner. It was seen in a box first, and it is still a team member.
+    # A readiness step withdraws a boxed partner.
     partner = mon(species=sid(141), level=40, dvs=(3, 4, 5, 6, 7))
     visit = pcvalue.VisitTeam()
     assert visit.observe(7, team_keys(())) == frozenset()

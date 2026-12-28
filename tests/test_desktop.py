@@ -100,7 +100,7 @@ with open(sys.argv[1], 'a+b') as stream:
 
 def test_windows_atomic_write_flushes_file_without_opening_directory(tmp_path, monkeypatch):
     path = tmp_path / 'save'
-    # Change only the directory-sync platform decision, leaving pathlib intact.
+    # Setting os.name itself would break pathlib.
     windows = Mock()
     windows.name = 'nt'
     windows.replace = os.replace

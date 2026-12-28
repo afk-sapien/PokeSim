@@ -1,9 +1,7 @@
 """Background loops in the manager that log every failure and say when they stop.
 
-A loop runs its body every few seconds on a daemon thread. A body that raises is logged with its
-traceback and the loop goes on. The same failure in the same place is logged again at most once a
-minute, with the number of times it failed in between. Each loop keeps a heartbeat, the time it
-last made progress, so /health/ready can name a loop whose thread died or that stopped moving.
+A body that raises is logged and the loop goes on. Each loop keeps a heartbeat, the time it last made
+progress, so /health/ready can name a loop whose thread died or that stopped moving.
 """
 from __future__ import annotations
 
@@ -14,7 +12,7 @@ import time
 
 log = logging.getLogger(__name__)
 
-REPEAT_SECONDS = 60   # a failure that keeps happening is logged once a minute
+REPEAT_SECONDS = 60
 
 
 class Throttle:
@@ -28,8 +26,7 @@ class Throttle:
         self.seen = {}   # (place, error type) -> [time last logged, failures not logged since]
 
     def failed(self, place, error):
-        """Log `error` raised in `place` unless the same failure was logged under a minute ago.
-        Returns True when it wrote a log line."""
+        """Returns True when it wrote a log line."""
         key = (place, type(error).__qualname__)
         now = self.clock()
         with self.lock:
@@ -38,7 +35,6 @@ class Throttle:
                 entry[1] += 1
                 return False
             hidden = entry[1] if entry is not None else 0
-            # Failures that stopped happening drop out, so the table stays small.
             for old in [old for old, (logged, count) in self.seen.items()
                         if not count and now - logged >= self.every]:
                 del self.seen[old]
@@ -51,10 +47,9 @@ class Throttle:
 class Loop:
     """Run `body` every `interval` seconds on a daemon thread until `wait` says to stop.
 
-    `interval` is a number of seconds, or a function that returns one and is read before each
-    wait. `wait(seconds)` works like Event.wait and returns True when the loop should end. With
-    `first` the body runs once before the first wait. `stale` is how many seconds may pass without
-    a heartbeat before readiness names the loop. Bodies that do long work call `beat` as they go.
+    `interval` is seconds, or a function read before each wait. `wait(seconds)` works like Event.wait and
+    returns True when the loop should end. With `first` the body runs before the first wait. `stale` is the
+    seconds without a heartbeat before readiness names the loop. Bodies that do long work must call `beat`.
     """
 
     def __init__(self, name, body, interval, wait, *, first=False, stale=None, logger=log,
@@ -73,7 +68,6 @@ class Loop:
         self.finished = False   # the loop ended because it was told to
 
     def start(self):
-        """Start the thread once. A second call while it runs returns the same thread."""
         if self.thread is not None and self.thread.is_alive():
             return self.thread
         self.finished = False
@@ -111,9 +105,8 @@ class Loop:
             self.failures.failed(place, error)
 
     def problem(self, now=None, held=False):
-        """Why readiness fails because of this loop, or None. A loop that never started or that
-        was told to stop is not a problem. With `held` the loop waits for a lock by design, so
-        only a dead thread is."""
+        """Why readiness fails because of this loop, or None. With `held` the loop waits for a lock by
+        design, so only a dead thread is a problem."""
         thread = self.thread
         if thread is None or self.finished:
             return None
@@ -127,6 +120,5 @@ class Loop:
 
 
 def problems(loops, now=None, held=False):
-    """Readiness problems of the loops given, in order."""
     found = (loop.problem(now, held) for loop in loops if loop is not None)
     return [problem for problem in found if problem]

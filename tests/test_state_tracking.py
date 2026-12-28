@@ -1,9 +1,4 @@
-"""Slice R2 of docs/design/adventure-state-store.md: the trackers keep no SQL of their own.
-
-The catch, shiny, statistics, tally and record trackers of both generations decide what to count.
-They pass the handle ``Store.transaction()`` or ``Store.reading()`` yields to pokesim/state/kv.py
-and pokesim/state/tracking.py, which hold every statement. test_state_remaining.py checks that.
-"""
+"""The trackers keep no SQL of their own (docs/design/adventure-state-store.md)."""
 from contextlib import closing
 
 import pytest
@@ -54,11 +49,10 @@ def test_one_pass_counts_the_receipts_dated_in_each_span(store):
     from pokesim.state import journal
     spans = [(0, 200), (0, 100), (50, 100), (10, 50), (100, 160), (160, 200), (50, 50), (300, 400)]
     with store.transaction() as db:
-        # No receipt yet counts none in any span.
         assert tracking.captures_in(db, spans[:2]) == [0, 0]
         for index, recorded in enumerate((5.0, 20.0, 50.0, 50.0, 99.0, 150.0)):
             assert tracking.add_capture(db, f'catch-{index}', 16, recorded)
-        # A gift recovered from an older journal was written later, so it counts at its entry's date.
+        # A gift's receipt can be written long after its journal entry, so it counts at the entry's date.
         early = journal.add(db, 10.0, 'obtain', 'Received a gift', '', 1, 4, '')
         assert tracking.add_capture(db, f'gift-event:{early}', 151, 160.0)
         late = journal.add(db, 120.0, 'obtain', 'Received a gift', '', 1, 4, '')
@@ -69,7 +63,7 @@ def test_one_pass_counts_the_receipts_dated_in_each_span(store):
         assert tracking.undated_gifts(db)
         counts = tracking.captures_in(db, spans)
         assert tracking.captures_in(db, []) == []
-    # Both ends of a span count, and neither gift counts at the time its receipt was written.
+    # Both ends of a span count.
     assert counts == [8, 6, 3, 4, 2, 0, 2, 0]
 
 

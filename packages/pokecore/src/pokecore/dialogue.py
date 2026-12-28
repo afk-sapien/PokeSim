@@ -1,4 +1,3 @@
-"""Read-only detection of continue-only text waits and bounded controller input."""
 import re
 
 from .gen1 import decode_text
@@ -17,11 +16,9 @@ def ui_state(memory):
 
 
 def continue_ready(engine, *, observe=ui_state):
-    """Recognize the active text wait, never a menu wait or a strategy condition.
+    """Whether the game waits for A or B to continue text, never for a menu choice.
 
-    Match the pinned English Red home-bank routine rather than trusting a
-    blinking arrow or an unchanged screenshot. Inspect only live stack words.
-    No hooks, ROM patches, memory writes or future text reads are performed.
+    Matches the English Red home-bank routine against the live stack words.
     """
     registers = getattr(engine, "register_file", None)
     if registers is None:
@@ -44,12 +41,11 @@ def continue_ready(engine, *, observe=ui_state):
     if live & addresses:
         return True
     if observe(engine.memory).get("panel") == "pokedex":
-        # The visible data card has a separate A/B-only dismissal loop.
+        # The Pokédex data card has its own A/B-only dismissal loop.
         pattern = rb"\xcd..\xf0.\xe6\x03\x28\xf7\xf1\xe0.\xcd..\xcd..\xcd..\xcd..\xcd.."
         addresses = getattr(engine, "_pokedex_wait_returns", None)
         if addresses is None:
-            # English Red keeps this routine in bank 16. VBlank can temporarily
-            # map another bank, so read the ROM bank without changing emulation.
+            # English Red keeps this routine in bank 16. VBlank can map another bank.
             try:
                 bank = bytes(engine.memory[16, 0x4000:0x7FFF])
             except (TypeError, IndexError):
@@ -62,7 +58,6 @@ def continue_ready(engine, *, observe=ui_state):
 
 
 def input_locked(engine):
-    """Read the active game's controller lock, without reading its script goal."""
     addresses = getattr(engine, "_input_lock_addresses", None)
     if addresses is None:
         pattern = (rb"\xfa(..)\xcb\x7f\xc8\xf0.\x47\xfa..\xa0\xc0\x21..\x35\x7e\xfe\xff"
@@ -74,7 +69,7 @@ def input_locked(engine):
 
 
 class Transcript:
-    """Retain visible text pages, collapsing incremental typing only."""
+    """Visible text pages, with incremental typing collapsed."""
 
     def __init__(self, *, observe=ui_state, screen_reader=read_screen):
         self.observe = observe
@@ -90,7 +85,6 @@ class Transcript:
         pokedex = ui.get("panel") == "pokedex"
         if not screen["textbox"] and not pokedex:
             return
-        # These printed ligatures occupy one tile but represent multiple characters.
         glyphs = {0xBB: "'d", 0xBC: "'l", 0xBD: "'s", 0xBE: "'t", 0xBF: "'v",
                   0xE4: "'r", 0xE5: "'m", 0x9A: "(", 0x9B: ")", 0x9C: ":",
                   0x9D: chr(59), 0x9E: "[", 0x9F: "]", 0xF3: "/", 0x75: "..."}
@@ -125,10 +119,9 @@ class Transcript:
 
 def collect_dialogue(port, *, max_frames, transcript=None, input_locked=lambda: False,
                      stable_frames=120, uncertain_polls=120):
-    """Collect already-visible text through a budgeted controller, stopping at choices.
+    """Advance and collect visible text, stopping at choices.
 
-    No future script text is read. The caller owns permission to invoke this
-    helper and may capture every frame into the same transcript for fuller text.
+    The caller may capture every frame into the same transcript for fuller text.
     """
     if port.version not in (None, 'red', 'blue'):
         raise ValueError('collect_dialogue currently supports Red and Blue only')

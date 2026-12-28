@@ -1,13 +1,9 @@
 """Counts the large pieces of work a run does, and how many of them had nothing new to work on.
 
-``profile-simulation run --profiler work`` installs the count and ``tools/stage_ladder.py gate`` compares it
-with ``tools/ladder/work-limits.json``. It counts work done and not seconds, and the writes the game spaces by
-seconds are spaced by the run's frames here, so a busy machine changes nothing.
-
-A piece counts where the work happens, below any cache, so an answer that was kept is not counted. A piece is
-the same when it repeats the last one of its kind. Where the input is small enough to compare, that is the
-input. A decode reads all of the game's memory and a draft all of the policy, so for those, and for a rating
-of the project's partner, the same answer stands for the same input. Frame and play clock do not count as new.
+Writes the game spaces by seconds are spaced by the run's frames here, so a busy machine changes nothing. A
+piece counts where the work happens, below any cache. It is the same when it repeats the last one of its
+kind, judged by its input, or by its answer where the input is too large to compare (a memory decode, a
+goal draft, a partner rating).
 """
 from __future__ import annotations
 
@@ -39,8 +35,6 @@ def content(value):
 
 
 class WorkCount:
-    """The counts of one run, taken on the ``threads`` named."""
-
     def __init__(self, threads):
         self.threads = threads
         # The run sets this to its emulator's own count of frames.
@@ -61,7 +55,7 @@ class WorkCount:
         last[kind] = found
 
     def statement(self, sql):
-        """Follow a connection's statements, values included, and count each commit that wrote something."""
+        """Count each commit that wrote something. ``sql`` includes the values."""
         word = sql.lstrip()[:8].upper()
         if word.startswith(('BEGIN', 'ROLLBACK')):
             self._statements = []
@@ -76,7 +70,6 @@ class WorkCount:
         db.set_trace_callback(self.statement)
 
     def seconds(self):
-        """The time by the frames played, at the 60 a second of normal speed."""
         return self._began + self.frames() / 60
 
     def _time_writes(self, tracker, *modules):
@@ -107,7 +100,7 @@ class WorkCount:
                 setattr(other, name, getattr(module, name))
 
     def install(self, generation):
-        """Wrap the work of ``generation``. Call it once the settings are installed and before the run starts."""
+        """Call it once the settings are installed and before the run starts."""
         from pokecore.trace import Recorder
         from pokesim.checkpoints import CheckpointStore
         from pokesim.goal_time import GoalTime
@@ -207,10 +200,9 @@ class WorkCount:
 
 
 def compare(limits, counts, game):
-    """The lines that fail ``game`` and the lines that name a limit the counts are now below.
+    """(lines that fail ``game``, lines that name a limit the counts are now below).
 
-    A count above its limit fails, and so does a piece without a limit or a count. Work done below half its
-    limit fails too, since a counter whose function moved finds none. Repeats may fall to nothing."""
+    Work done below half its limit fails too, since a counter whose function moved finds none."""
     failed, under = [], []
     for piece in sorted(limits.keys() | counts.keys()):
         if piece not in limits or piece not in counts:

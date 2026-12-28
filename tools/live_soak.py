@@ -60,30 +60,27 @@ PARALLEL = 3
 POLL_SECONDS = 2
 ADVENTURE_TIMEOUT = 40 * 60
 SEED = 7
-# The smoke plays five game minutes per adventure, six at once, and gives each one five minutes in all.
 SMOKE_FRAMES = 5 * 60 * 60
 SMOKE_PARALLEL = 6
 SMOKE_TIMEOUT = 5 * 60
-# The smoke's trade pass boots every adventure at once, and gives them this long to load, trade and play on.
 TRADE_PASS_TIMEOUT = 10 * 60
 TRADE_PASS = 'trade-pass'
-# The file in a smoke or image trial work folder that names the commit whose run made the folder. A deploy's
-# cleanup removes a folder only when this file names the commit of the report that points at it, since a
-# later run can reuse the path (tools/image_trial.py clean).
+# The file in a smoke or image trial work folder that names the commit whose run made it. A deploy's cleanup
+# removes only a folder whose file names the commit of the report that points at it, since a later run can
+# reuse the path (tools/image_trial.py clean).
 OWNER = 'commit'
-# The JSON marker that makes a folder the soak's own to prune: its kind, the time it was written, and what it
-# names. A backup copy's sits beside it as <copy>.owner.json. Each command holds its markers locked while it runs.
+# The JSON marker that makes a folder the soak's own to prune. A backup copy's sits beside it as
+# <copy>.owner.json. Each command holds its markers locked while it runs.
 MARKER = 'owner.json'
 KEEP = {'smoke': 2, 'run': 2, 'inputs': 2, 'backup': 1}
 _HELD = []
-# Worker log lines a healthy run never writes. The soak's two hour runs write none.
+# Worker log lines a healthy run never writes.
 WORKER_ERROR = re.compile(r' ERROR |^Traceback')
 # The smoke also fails a refused save. Gen 1 logs one as a warning and falls back to an older save.
 SMOKE_ERROR = re.compile(r' ERROR |^Traceback|(?i:cannot restore)')
 # Settings of this shell that would point a played commit at another game or service.
 FOREIGN_ENV = ('VIRTUAL_ENV', 'POKESIM_GEN1_VARIANT', 'RANDOMIZER', 'ROM_PATH', 'TRADING_URL', 'NTFY_URL')
-# Catches under one goal in a row with no improvement that count as churn. Live, Yellow caught 1518
-# and released 1498 in a day with no new best copy and no new entry.
+# Catches under one goal in a row with no improvement that count as churn.
 CHURN_CATCHES = 10
 # How many times rarer than the rarest copy held a new copy must be to improve the PC, as
 # pcvalue.RARITY_STEP. Kept here so the judge runs on commits without it.
@@ -104,8 +101,7 @@ PRIVATE_SETTINGS = ('notifications', 'trade_requests', 'manual_trades')
 
 
 def soak_root():
-    """The one setting for where the copies, runs and reports go. They grow to about 100 GB, so the default
-    is outside the checkout, and LIVE_SOAK_ROOT moves them onto a data drive."""
+    """The copies and runs grow to about 100 GB, so LIVE_SOAK_ROOT can move them onto a data drive."""
     share = os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share'
     return Path(os.environ.get('LIVE_SOAK_ROOT') or Path(share) / 'pokesim-live-soak')
 
@@ -126,8 +122,8 @@ def hashes(folder):
 
 
 def hold(marker, **fields):
-    """Hold a shared lock on a folder's marker for the rest of this process, so no prune removes the folder, after
-    writing ``fields`` into it with the time when given. A folder without a marker is no prune's, so needs none."""
+    """Hold a shared lock on a folder's marker for the rest of this process, so no prune removes the folder. Given
+    ``fields`` are written into it first. A prune never touches a folder without a marker, so that needs no lock."""
     if fields:
         Path(marker).write_text(json.dumps({'written': time.time(), **fields}) + '\n', encoding='utf-8')
     elif not Path(marker).exists():
@@ -138,7 +134,6 @@ def hold(marker, **fields):
 
 
 def lock_alone(stream):
-    """Take an exclusive lock on an open marker, or return False while another open of it holds a lock."""
     try:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -147,8 +142,8 @@ def lock_alone(stream):
 
 
 def _stale(kind):
-    """The markers of the soak's own folders of one kind that a prune may remove: all but the newest KEEP[kind] by
-    the time inside each marker, never mtime, and none a kept folder names. The newest passing smoke always stays."""
+    """The markers a prune may remove: all but the newest KEEP[kind] by the time inside each marker, never mtime,
+    and none a kept folder names. The newest passing smoke always stays."""
     root = soak_root()
     folder, pattern = {'inputs': ('inputs', f'*/{MARKER}'), 'backup': ('backups', f'*.tar.gz.{MARKER}')}.get(
         kind, ('runs', f'*/{MARKER}'))
@@ -168,8 +163,6 @@ def _stale(kind):
 
 
 def _remove(marker, kind):
-    """Remove one folder, or a backup copy with its json and marker, unless it is a link or someone holds it: a
-    lock on its marker, or a file under it another process has open."""
     target = marker.with_name(marker.name.removesuffix(f'.{MARKER}')) if kind == 'backup' else marker.parent
     with marker.open(encoding='utf-8') as lock:
         if not lock_alone(lock) or target.is_symlink() or holders(target):
@@ -184,8 +177,7 @@ def _remove(marker, kind):
 
 
 def prune(kind):
-    """Remove the soak's own older folders of one kind. A prune only frees space, so a failure prints one line
-    and never fails the command that pruned."""
+    """A prune only frees space, so a failure prints one line and never fails the command that pruned."""
     try:
         for marker in _stale(kind):
             _remove(marker, kind)
@@ -198,15 +190,11 @@ def species_key(name):
     return re.sub(r"[\s.'’_]", '', str(name).casefold().replace('♀', 'f').replace('♂', 'm'))
 
 
-# Prepare -------------------------------------------------------------------------------------------
-
 # The registry and the -wal that may hold its newest rows.
 REGISTRY = ('app/app.sqlite', 'app/app.sqlite-wal')
 
 
 def _keep(member, running):
-    """Whether a backup member belongs in the slim copy: the registry, cartridges, game data, and each
-    running adventure without its screenshots, sprites, journal saves, logs and stall bundles."""
     name = member.name.removeprefix('./')
     if name in (*REGISTRY, 'app/manager.json'):
         return True
@@ -221,7 +209,7 @@ def _keep(member, running):
 
 
 def _trim_autosaves(states, keep=3):
-    """Keep the newest autosaves, by the order CheckpointStore resumes from, and the named saves."""
+    """The order must be the one CheckpointStore resumes from. Named saves stay."""
     def order(path):
         stamp = path.stem.removeprefix('auto-v1-')
         return path.stat().st_mtime_ns, int(stamp) if stamp.isdecimal() else 0, path.name
@@ -232,7 +220,6 @@ def _trim_autosaves(states, keep=3):
 
 
 def scrub_registry(path, running):
-    """Take notifications, trades and the stopped adventures out of the copied registry."""
     with sqlite3.connect(path) as db:
         db.executemany('DELETE FROM settings WHERE key=?', [(key,) for key in PRIVATE_SETTINGS])
         marks = ','.join('?' * len(running))
@@ -243,8 +230,8 @@ def scrub_registry(path, running):
 
 
 def registry_running(backup, scratch):
-    """The running adventures and the schema version of the registry in ``backup``, read from a copy
-    in ``scratch``. Its -wal comes too when the backup has one, since a row can be only there."""
+    """Returns (ids of the running adventures, schema version). The -wal is read too, since a row can be only
+    there."""
     with tarfile.open(backup) as archive:
         registry = [member for member in archive if member.name.removeprefix('./') in REGISTRY]
         archive.extractall(scratch, members=registry, filter='data')
@@ -295,9 +282,8 @@ def host_sha256(host, path):
 
 
 def pull(host, source, names, to):
-    """Copy the files ``names`` of the host's folder ``source`` into ``to`` under fixed partial names, and check the
-    first one's sha256 against the host's. Returns that sha256 and the partial path of each name. The next pull
-    overwrites a partial copy that a failed one left."""
+    """Copy files from the host under fixed partial names, so the next pull overwrites what a failed one left. Only
+    the first file's sha256 is checked. Returns (that sha256, {name: partial path})."""
     there = host_sha256(host, f'{source}/{names[0]}')
     partials = {name: Path(to) / f'.fetch-partial{Path(name).suffix}' for name in names}
     for name, partial in partials.items():
@@ -308,9 +294,8 @@ def pull(host, source, names, to):
 
 
 def fetch(args):
-    """Copy the host's newest backup and its json into the soak's backups folder, checked against the host's sha256,
-    then mark the copy as the soak's own and prune older copies. A copy already there under that name is left as it
-    is. Prints the copy's path last."""
+    """Prints the copy's path last. A copy already there is left as it is. It gets no marker, since this tool may
+    not have made it."""
     newest = _ssh(args.host, f"cd '{args.folder}' && ls -t backups/*.tar.gz | grep -v '^backups/rewind-undo-' | head -1")
     if not newest:
         raise SystemExit('fetch: the host has no backup')
@@ -412,10 +397,9 @@ def seed_rung_state(args):
     return 0
 
 
-# Runner, inside each commit's own tree and environment ---------------------------------------------
+# From here to ``runner`` the code runs inside each commit's own tree and environment.
 
 def _readonly(path):
-    # Each commit's runner reads with its own pokesim.state, which every playable commit has since #452.
     from pokesim import state
     return state.connect(path, read_only=True, timeout=30)
 
@@ -425,9 +409,7 @@ def _kv_bytes(db):
 
 
 def _new_receipts(db, after):
-    """The capture receipts added after rowid `after`, oldest first, and the rowid to read after next.
-    A soak only adds receipts, since only an owner restart empties them, so a poll reads the new rows
-    and not the whole history again."""
+    """Returns ([(fingerprint, dex, recorded_at)] oldest first, the rowid to read after next)."""
     rows = db.execute('SELECT rowid, fingerprint, dex, recorded_at FROM capture_receipts WHERE rowid > ? ORDER BY rowid',
                       (after,)).fetchall()
     return [tuple(row[1:]) for row in rows], rows[-1][0] if rows else after
@@ -446,7 +428,7 @@ def _goal(states):
 
 
 def _held(game, dex_of):
-    """The best DV tail kept of each species, lower is better, and every species held."""
+    """{dex: best DV tail held}, in percent, lower is better."""
     from pokesim.investment import assessment
     best = {}
     for mon in [*(game or {}).get('party', []), *((game or {}).get('storage') or {}).get('pokemon', [])]:
@@ -477,8 +459,8 @@ class Catches:
         self.arrivals, self.polls = {}, 0
 
     def poll(self, receipts, goal, best, arrivals=None):
-        """``arrivals`` is Copies.poll's new copies of this poll by species, each its rarity and the rarest
-        copy held before it. A catch takes one that arrived at its receipt's poll or the next."""
+        """``arrivals`` is what Copies.poll returns, {dex: [(rarity, rarest held before)]}. A catch takes one that
+        arrived at its receipt's poll or the next."""
         if self.latest is None:
             # Catches before the first poll are judged against the PC as first seen.
             self.latest = best
@@ -523,9 +505,8 @@ class RatingFailed(RuntimeError):
 
 
 class CartridgeRarity:
-    """A Gen I copy's rarity as the adventure's own process rates it. The weights count the TMs its
-    cartridge teaches, and this runner loads no cartridge and one Gen I variant, so a helper process
-    gets the adventure's cartridge at ROM_PATH and its variant, as runtime/settings.py gives a worker."""
+    """A Gen I copy's rarity as the adventure's own process rates it. The weights depend on the cartridge's TMs
+    and a process loads one Gen I variant, so a helper process rates with the adventure's cartridge."""
 
     def __init__(self, rom):
         import pokesim
@@ -591,9 +572,8 @@ def rate_copies(args):
 
 
 def _rarity(manager, adventure):
-    """A copy's rarity for its family from its Pokédex number and DVs, as the commit under test rates
-    it, or its DV tail when that commit has no rarity.py. Raises RatingFailed when a Gen I commit with
-    rarity.py cannot rate with its adventure's cartridge."""
+    """A function of (dex, dvs) that rates a copy as the commit under test does, or by its DV tail when that
+    commit has no rarity.py."""
     try:
         if adventure['version'] in ('gold', 'silver', 'crystal'):
             from pokesim.gen2.data import GameData
@@ -611,28 +591,14 @@ def _rarity(manager, adventure):
 
 
 class Copies:
-    """Every held copy at each poll, to find a catch released at its first PC visit and a release that
-    takes a copy rarer than every newer copy, of any species, that pushed it out. When the commit sends
-    PC scores, the release is judged by them instead, as the release order is.
+    """Follows every held copy from poll to poll and lists the releases that took one they should not have.
 
-    A copy is followed by its DVs, which evolution keeps, so its species is the latest one seen. A PC
-    visit is a run of poll intervals with a release in the journal. A copy released at the first visit after it
-    arrived counts unless a rarer copy of its species that arrived after it is still held, as when a
-    hunt's best copy is replaced by a better one.
+    A copy is known by its DVs, which evolution keeps, so its species is the latest one seen. A PC visit is a
+    run of polls with a release in the journal. ``first_wave`` counts the first visit's releases, since a
+    change to the scores re-ranks every PC then.
 
-    ``first_wave`` counts the releases of the first visit after the start, or stays None when the run
-    released nothing. A change to the scores re-ranks every PC at that visit, so it shows the size of
-    that wave.
-
-    A release may only take a spare stored copy, in both gens. ``best_copy`` holds each release of a
-    species' rarest copy by the judge's own rater while others stay, ``only_copy`` each that leaves no
-    copy of its species in the party or the PC, ``locked`` each of a copy the trade preferences lock
-    (Keep) and ``from_party`` each of a copy in the party at the poll before, at any poll of the
-    visit or since the player entered its map, as a team member, trainee or League partner deposited
-    there is. A Gen II spare withdrawn only to take its item off is no team member (_errands).
-
-    A poll can read the party and the PC while a copy moves between them, so a copy missing at one poll
-    and back at a later one never left. Its rows are withdrawn and it is no new arrival.
+    A poll can read the party and the PC while a copy moves between them, so a copy missing at one poll and
+    back at a later one never left. Its rows are withdrawn and it is no new arrival.
     """
 
     def __init__(self, rarity):
@@ -646,7 +612,6 @@ class Copies:
         self.gone = {}
 
     def rarest(self):
-        """The rarest copy held of each species at the last poll."""
         found = {}
         for key in self.held or {}:
             tail = self.tail(key)
@@ -730,9 +695,8 @@ class Copies:
         return arrivals
 
     def _errands(self, carrying, bare, party, same):
-        """A Gen II spare boxed with an item at this visit that loses the item in the party made one trip for
-        the item route (gen2.ledger.unequip_step), so it is no team member at its release. One withdrawn
-        for a role keeps its item, so it is still a member."""
+        """A Gen II spare withdrawn only to take its item off (gen2.ledger.unequip_step) is no team member at its
+        release. One withdrawn for a role keeps its item, so it is still a member."""
         if not same:
             self.carrying, self.errands = set(), set()
         self.carrying |= carrying - (self.party if same else set())
@@ -757,14 +721,14 @@ class Copies:
         if key in self.party:
             self.from_party.append(row)
         if key in self.arrived and not self.visits.get(key):
+            # A hunt's best copy replaced by a rarer one that is still held is no wasted catch.
             replaced = tail is not None and any(self.arrived[other] > self.arrived[key] and self.tail(other) < tail
                                                 for other in same)
             if not replaced:
                 self.first_visit.append(row)
-        # Every copy that arrived since the last visit, of any species, filled the boxes this visit
-        # empties. A shiny is kept whatever its DVs, so it is no measure of the copy it pushed out. Nor
-        # is a copy no release may take: the rarest or only copy of its species, as Soak Yellow's gift
-        # Mew was when a rarer Grimer went, a party member or a Keep.
+        # Every copy that arrived since the last visit, of any species, filled the boxes this visit empties. A
+        # copy no release may take is no measure of the one it pushed out: a shiny, the rarest or only copy of
+        # its species, a party member or a Keep.
         rarest = {}
         for other in current:
             if self.tail(other) is not None:
@@ -787,8 +751,7 @@ class Copies:
 
 
 def _pc_scores(child, game, boxed):
-    """The boxed copies' DVs and their PC scores (pcvalue.annotate), read from the PC view only when the
-    boxes change. An empty map when the commit sends none. A copy without a score is judged by its tail."""
+    """Returns (the boxed copies' DVs, {dvs: PC score}). The scores are read only when the boxes change."""
     stored = sorted(tuple(mon['dvs']) for mon in ((game or {}).get('storage') or {}).get('pokemon') or []
                     if isinstance(mon.get('dvs'), (list, tuple)) and len(mon['dvs']) == 5)
     if not stored or stored == boxed:
@@ -804,7 +767,6 @@ def _pc_scores(child, game, boxed):
 
 
 def _names(manager, adventure):
-    """Every spelling of each species name, by its key, for the version."""
     if adventure['version'] in ('gold', 'silver', 'crystal'):
         from pokesim.gen2.data import GameData
         data = GameData.load(manager.assets.game_data_dir, adventure['version'])
@@ -831,7 +793,7 @@ def _dex_of(version):
 
 
 def _worker_log(folder, problem=WORKER_ERROR):
-    """Reloads by save name, and the lines matching `problem`, in this run's two worker logs."""
+    """Returns ({save name: reloads}, [lines matching ``problem``])."""
     lines = []
     for name in ('worker.previous.log', 'worker.log'):
         path = folder / 'logs' / name
@@ -956,7 +918,7 @@ def play_one(manager, aid, frames, progress):
 
 
 def _game_state(manager, aid, deadline):
-    """The worker's next state that shows a game, or None and the reason there is none."""
+    """Returns (the worker's next state that shows a game, None) or (None, the reason there is none)."""
     while time.monotonic() < deadline:
         try:
             status = manager.supervisor.child(aid).request('GET', '/api/state')
@@ -1050,14 +1012,14 @@ def smoke_one(manager, aid, frames, progress):
 
 
 def _log_mark(folder):
-    """Where a worker's log ends now, as its file's inode and size."""
+    """Where a worker's log ends now, as (inode, size)."""
     path = folder / 'logs' / 'worker.log'
     return (path.stat().st_ino, path.stat().st_size) if path.exists() else (None, 0)
 
 
 def _errors_since(folder, mark):
-    """The lines matching SMOKE_ERROR that a worker logged after ``mark``. The supervisor rotates a
-    full worker.log to worker.previous.log, so the marked file may now carry that name."""
+    """The supervisor rotates a full worker.log to worker.previous.log, so the marked file may now carry that
+    name."""
     inode, offset = mark
     lines = []
     for name in ('worker.previous.log', 'worker.log'):
@@ -1071,15 +1033,10 @@ def _errors_since(folder, mark):
 
 
 def trade_pass(manager, ids, progress):
-    """Boot every adventure at once and run one automatic trade pass over them, as the live coordinator
-    does every ten seconds (Coordinator.schedule_once).
+    """Boot every adventure at once and run one automatic trade pass over them, as the live coordinator does.
 
-    Auto trading is on for every copy, so each offer is rated for every other adventure of its owner,
-    and the receiver is asked whether it would keep the best one. The trade the pass picks never starts.
-    Every offer is then rated for every other adventure of its owner directly as well. Every adventure
-    must give its inventory, the pass must rate an offer when there is one, and every adventure must
-    play on past the pass, so its own decisions run beside it. A pass or a rating that raises, or an
-    error line in a worker log after it starts, fails it.
+    The trade the pass picks never starts. Every adventure must give its inventory and play on past the pass.
+    A pass or a rating that raises, or an error line in a worker log after it starts, fails it.
     """
     from pokesim.app import coordinator as cable, trade_settings
     from pokesim.app.registry import identifier
@@ -1137,10 +1094,9 @@ def trade_pass(manager, ids, progress):
             coordinator.schedule_once()
         finally:
             del coordinator.propose
-        # The pass counts the offers it rated itself, so the count follows however it rates them.
         result.update(rated=sum(coordinator.pass_rated.values()), picked=bool(picked))
-        # Then every offer for every other adventure of its owner, which the pass above leaves out for
-        # an adventure that traded in the last few minutes or a Pokémon a hand-picked trade holds.
+        # The pass leaves out an adventure that traded in the last few minutes and a Pokémon a hand-picked trade
+        # holds, so every offer is rated directly too.
         owners = {aid: manager.registry.adventure(aid).get('owner_id') for aid in ids}
         pairs = 0
         for left_id, left in inventories.items():
@@ -1179,7 +1135,6 @@ def trade_pass(manager, ids, progress):
 
 
 def add_rung(manager, rung, info, rom):
-    """Create a seeded rung as a new adventure with its gift backlog, as the create route would."""
     from pokesim import rewards
     from pokesim.app.registry import identifier
     from pokesim.checkpoints import CheckpointStore
@@ -1203,8 +1158,6 @@ def add_rung(manager, rung, info, rom):
 
 
 def runner(args):
-    """Play every copied adventure and rung with `args.play`, play_one for ``run`` or smoke_one for ``smoke``.
-    The smoke then runs its trade pass over all of them."""
     from pokesim.app.manager import Manager
     manifest = json.loads((args.inputs / 'manifest.json').read_text(encoding='utf-8'))
     manager = Manager(args.work / 'app', game_data_dir=args.game_data)
@@ -1228,8 +1181,6 @@ def runner(args):
     return 0
 
 
-# Invariants ----------------------------------------------------------------------------------------
-
 def repeated_sequence(titles, times=5, longest=20):
     """The shortest run of 2 to ``longest`` titles that repeats ``times`` times in a row, or None."""
     for length in range(2, longest + 1):
@@ -1243,10 +1194,9 @@ def repeated_sequence(titles, times=5, longest=20):
 
 
 def churned_species(result, limit=3):
-    """Species received and released ``limit`` times with no real progress between, by Pokédex number.
+    """{dex: times received and released with no real progress between}, from ``limit`` up.
 
-    Receipts are gifts in the journal and catches in capture_receipts, since a catch of a species
-    already registered writes no journal entry.
+    Catches come from capture_receipts, since a catch of a species already registered writes no journal entry.
     """
     names = result['names']
     timeline = [(row[1], row[2], row[3]) for row in result['events']]
@@ -1274,8 +1224,7 @@ def churned_species(result, limit=3):
 
 
 def goal_churn(catches, limit=CHURN_CATCHES):
-    """Per goal: catches, improvements, their ratio and the longest run of catches with no improvement.
-    Gifts are left out, since the goal did not choose them."""
+    """Gifts are left out, since the goal did not choose them."""
     goals = {}
     for row in catches:
         if row['gift']:
@@ -1317,17 +1266,16 @@ def measure(result):
     inferred = (result['held_end'] or 0) - (result['held_start'] or 0) + releases
     obtains = max(journaled, len(result['receipts']), inferred)
     improvements = sum(row['improved'] for row in result['catches'] if not row['gift'])
-    # A catch kept as its species' best copy is the PC improving, so the obtains limit counts the rest.
-    # Phantoms, catches that beat nothing and gifts still count.
+    # A catch kept as its species' best copy is the PC improving, so the obtains limit counts only the rest.
     kept_better = sum(bool(row.get('kept')) for row in result['catches'] if not row['gift'])
     progress = sum(kinds.get(kind, 0) for kind in REAL_PROGRESS) + improvements
     return {'game_hours': round(hours, 3), 'releases': round(releases / hours, 2),
             'obtains': round(max(obtains - kept_better, 0) / hours, 2),
-            # Reported only: every obtain, and the kept improving catches the limit leaves out.
+            # Reported only: no limit reads these.
             'all_obtains': round(obtains / hours, 2), 'kept_better': kept_better,
-            # Reported only: each catch's rarity and the rarest copy of its species held before it, as 1 in N.
+            # Reported only, as 1 in N.
             'catch_rarity': [catch_rarity(row) for row in result['catches'] if not row['gift']],
-            # Reported only: the catches and releases of the whole soak window, as counts.
+            # Reported only, as counts over the whole soak window, except progress.
             'catches': caught, 'window_releases': releases, 'improvements': improvements, 'progress': round(progress / hours, 2),
             'reloads': round(sum(result['reloads'].values()) / hours, 2),
             'most_reloaded': max(result['reloads'].items(), key=lambda item: item[1], default=(None, 0)),
@@ -1339,7 +1287,7 @@ def measure(result):
             'pushed_out_rarer': len(result['pushed_out']) if 'pushed_out' in result else None,
             'phantom_catches': len(phantom_catches(result)) if 'first_visit' in result else None,
             **{key: len(result[key]) if key in result else None for key in RELEASE_CHECKS},
-            # Reported only: the releases of the first PC visit, the wave a change to the scores brings.
+            # Reported only.
             'first_wave_releases': result.get('first_wave')}
 
 
@@ -1388,15 +1336,15 @@ def invariants(candidate, baseline):
     return problems
 
 
-# Releases that may never happen in either gen, by result key: a release takes only a spare stored copy.
+# Releases that may never happen, by result key. A release takes only a spare stored copy.
 RELEASE_CHECKS = {'best_copy': "a species' best copy", 'only_copy': "a species' only copy",
                   'locked_release': 'a copy the trade preferences lock',
                   'party_release': 'a party member, the trainee, a League partner or a team member'}
 
 
 def phantom_catches(result):
-    """Each catch that did not improve the PC, gifts aside, paired with a copy of its species released
-    at its first PC visit, as Red's Tentacool and Yellow's Nidorina were."""
+    """Each catch that did not improve the PC, gifts aside, whose species had a copy released at its first PC
+    visit."""
     released = {}
     for row in result.get('first_visit') or ():
         released[row['dex']] = released.get(row['dex'], 0) + 1
@@ -1436,8 +1384,6 @@ def judge(candidate, deployed):
     return problems, rows
 
 
-# Run -----------------------------------------------------------------------------------------------
-
 def schema_of(tree):
     text = (tree / 'pokesim' / 'app' / 'registry.py').read_text(encoding='utf-8')
     match = re.search(r'^SCHEMA = (\d+)$', text, re.M)
@@ -1464,8 +1410,8 @@ NETWORK_ERROR = re.compile(r'Failed to (?:fetch|download)|HTTP status (?:server|
 
 
 def sync_environment(tree, env, log=print):
-    """Build a commit's environment with uv. A download that fails on the network is tried once more
-    offline, from uv's cache, since the lock pins every wheel's hash."""
+    """A download that fails on the network is tried once more offline from uv's cache. That is safe, since the
+    lock pins every wheel's hash."""
     command = ['uv', 'sync', '--locked', '--no-dev', '--project', str(tree), '-q']
     done = subprocess.run(command, env=env, cwd=tree, capture_output=True, text=True)
     if done.returncode and NETWORK_ERROR.search(done.stderr or ''):
@@ -1493,8 +1439,8 @@ def _under_heavy_gate(args):
 
 
 def holders(folder):
-    """The ids of the other processes that hold a file under ``folder`` open, from /proc, or [] where a system has
-    no /proc. A process this user may not inspect is not counted."""
+    """The ids of the other processes that hold a file under ``folder`` open. A process this user may not inspect is
+    not counted, and a system without /proc gives []."""
     folder = str(Path(folder).resolve())
     found = set()
     for fds in Path('/proc').glob('[0-9]*/fd'):
@@ -1518,10 +1464,8 @@ def holders(folder):
 
 
 def _inputs(folder):
-    """A prepared inputs folder, the newest by default, its manifest and its hashes, checked against the manifest.
-
-    It is refused while another process holds a file in it open. A reader of an inputs database, even a read-only
-    one, can write its -shm and -wal files beside it, which changes the inputs under a smoke or a run."""
+    """Returns (folder, manifest, hashes). A folder another process holds a file open in is refused, since even a
+    read-only reader of a database can write -shm and -wal files beside it, which changes the inputs."""
     inputs = (folder or max((soak_root() / 'inputs').glob('*/manifest.json'), key=os.path.getmtime).parent).resolve()
     if held := holders(inputs):
         raise SystemExit(f'processes {", ".join(map(str, held))} hold files in {inputs} open, close them first')
@@ -1552,8 +1496,7 @@ def stage(sha, folder, inputs, manifest):
 
 
 def play_staged(folder, env, inner, inputs, args):
-    """Sync a staged commit's environment and play the inputs there with the `inner` runner command.
-    The runner starts in the staged tree, so the caller's folders go to it resolved."""
+    """The runner starts in the staged tree, so the caller's folders go to it resolved."""
     sync_environment(folder / 'tree', env, lambda line: print(line, flush=True))
     command = ['nice', '-n', str(args.nice), 'uv', 'run', '--locked', '--no-dev', '--no-sync', '--project',
                str(folder / 'tree'), 'python', str(Path(__file__).resolve()), inner, str(inputs), str(folder),
@@ -1601,7 +1544,6 @@ def smoke_line(row):
 
 
 def smoke(args):
-    """The deploy gate. Every copied adventure and rung boots on the candidate, plays, saves and reloads."""
     if (code := _under_heavy_gate(args)) is not None:
         return code
     inputs, manifest, before = _inputs(args.inputs)
@@ -1643,13 +1585,11 @@ def smoke(args):
 
 
 def rejudge(args):
-    """Judge a finished run again, after a change to the invariants, without playing it again."""
     hold(args.work.resolve() / MARKER)
     return write_report(args.work.resolve())
 
 
 def report_line(row):
-    """One adventure's printed row, ending with its catches and releases over the window and at its first PC visit."""
     c = row['candidate']
     wave =lambda measured: '-' if not measured or measured.get('first_wave_releases') is None else measured['first_wave_releases']  # noqa: E731
     released = c.get('window_releases', '-')
@@ -1701,8 +1641,8 @@ def git_tree(sha):
 
 
 def same_tree_report(reports, sha):
-    """A passing report for another commit with this commit's git tree, such as the soaked head of a
-    merge commit that changed nothing. The tree comes from git, never from the report."""
+    """The commit of a passing report with this commit's git tree, such as the soaked head of a merge commit. The
+    tree comes from git, never from the report."""
     tree = git_tree(sha)
     if not tree:
         return None
@@ -1726,9 +1666,7 @@ def _read_report(path):
 
 
 def check(args):
-    """Exit 0 when a passing smoke report names this commit or one with the same git tree. Print the
-    behaviour comparison's result when there is one, which never blocks. tools/deploy_host.sh runs this
-    with no dependencies."""
+    """The behaviour comparison never blocks. tools/deploy_host.sh runs this with no dependencies."""
     reports = args.reports or reports_dir()
     behaviour = _read_report(reports / f'{args.sha}.json')
     if behaviour is not None and behaviour.get('commit') == args.sha:

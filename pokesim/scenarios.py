@@ -1,9 +1,8 @@
 """Stuck scenarios: saved moments the player once could not get out of, replayed as regression tests.
 
-A scenario is a folder holding scenario.json and a checkpoint. The checkpoint is a moment shortly
-before a stall (kept by the application or by ``python -m pokesim.replay find-stalls``), optionally edited into a
-harder situation: a frozen lead, an empty bag, no money. It passes when the player achieves
-something again within the budget without going quiet for too long.
+A scenario is a folder holding scenario.json and a checkpoint from shortly before a stall, optionally
+edited into a harder situation. It passes when the player achieves something again within the budget
+without going quiet for too long.
 
 Checkpoints are private game data, so scenario folders live outside the checkout or under data/.
 """
@@ -51,12 +50,11 @@ def _bcd(value, size):
 
 
 def edit_party(mem, slot, status=None, hp=None, pp=None, moves=None, species=None):
-    """Change one partner. hp below 1 is a share of full health, pp is one number or four. moves are
-    up to four move numbers, each with its full PP, for a partner the save never taught them to.
-    species is an internal species number for a partner the save never caught. Its types and Pokédex
-    entry follow, and its stats and nickname stay."""
+    """hp below 1 is a share of full health, pp is one number or four, moves are up to four move numbers,
+    each given its full PP. species is an internal species number. Its types and Pokédex entry follow, its
+    stats and nickname stay."""
     base = W_PARTY_MONS + slot * PARTY_STRUCT
-    # The active battler is copied out of the party when it enters, so an edit during battle goes to both.
+    # The active battler is a copy of its party slot, so an edit during battle goes to both.
     active = mem[W_IS_IN_BATTLE] in (1, 2) and mem[W_PLAYER_MON_NUMBER] == slot
     if species is not None:
         from .strategy_data import SPECIES
@@ -92,7 +90,7 @@ def edit_party(mem, slot, status=None, hp=None, pp=None, moves=None, species=Non
 
 
 def edit_bag(mem, changes):
-    """Set item quantities by name. Zero removes the item, anything else is left alone."""
+    """``changes`` is {item name: quantity}. Zero removes the item."""
     count = min(mem[W_NUM_BAG_ITEMS], BAG_CAPACITY)
     bag = [(mem[W_BAG_ITEMS + i * 2], mem[W_BAG_ITEMS + i * 2 + 1]) for i in range(count)]
     for name, quantity in changes.items():
@@ -109,13 +107,13 @@ def edit_bag(mem, changes):
 
 
 def edit_unowned(mem, species):
-    """Clear Pokédex numbers from the owned list, so the player hunts them again."""
+    """``species`` are Pokédex numbers."""
     for dex in species:
         mem[W_DEX_OWNED + (dex - 1) // 8] &= ~(1 << (dex - 1) % 8) & 0xFF
 
 
 def edit_story(mem, badges=None, events=()):
-    """Move the story on: hold the first ``badges`` badges, and set story events by name."""
+    """Hold the first ``badges`` badges, and set story events by name."""
     if badges is not None:
         mem[W_BADGES] = (1 << min(badges, 8)) - 1
     for name in events:
@@ -141,8 +139,7 @@ def apply_edits(mem, edits):
 
 
 def returned_activities(rows):
-    """The walking events (step_events.activities) behind returned_events rows, with the dojo gift and
-    the fossil the rows name."""
+    """The step_events.activities with the dojo gift and the fossil the rows name."""
     from .step_events import FOSSILS, activities
     dojo = rows.get('dojo', {}).get('dex', 106)
     item = rows.get('fossil', {}).get('item')
@@ -151,9 +148,8 @@ def returned_activities(rows):
 
 
 def gen1_returned_events(wanted):
-    """The returned walking events a live Red, Blue or Yellow run reads from its claims ledger
-    (step_events.available), from a scenario's {activity: choice}. The dojo's choice is the Pokédex
-    number of the gift the visit offers, the fossil's is helix, dome or amber, and the rest take true."""
+    """step_events.available from a scenario's {activity: choice}. The dojo's choice is the Pokédex number
+    of its gift, the fossil's is helix, dome or amber, and the rest take true."""
     from .step_events import FOSSILS, activities
     dojo, fossil = wanted.get('dojo'), wanted.get('fossil')
     specs = {spec.key: spec for spec in activities(fossil if fossil in FOSSILS else 'helix',
@@ -167,7 +163,7 @@ def gen1_returned_events(wanted):
 
 
 def gen1_demand(wanted):
-    """The copies other adventures ask for (Collection.set_demand), from a scenario's {Pokédex number: count}."""
+    """Collection.set_demand's value from a scenario's {Pokédex number: count}."""
     demand = {}
     for key, count in wanted.items():
         if not str(key).isdigit() or not 1 <= int(key) <= 151 or type(count) is not int or count < 1:
@@ -177,14 +173,13 @@ def gen1_demand(wanted):
 
 
 def held_dex(snapshot, dexes):
-    """How many Pokémon with these Pokédex numbers a Red, Blue or Yellow run holds in its party and boxes."""
+    """How many Pokémon with these Pokédex numbers a Gen I run holds."""
     from .strategy_data import SPECIES
     stored = snapshot.stored_pokemon
     boxed = [sid for _, sid, _, _ in stored] if stored else [sid for sid, _ in snapshot.boxed_pokemon]
     return sum(SPECIES.get(sid, {}).get('dex') in dexes for sid in [mon.species for mon in snapshot.party] + boxed)
 
 
-# Gen II edits. Addresses come from the cartridge's symbol file and the layout from Core.
 GEN2_EDITS = ('party', 'money', 'unowned', 'clock', 'boxes', 'tower', 'returned', 'events', 'machines')
 GEN2_PARTY = {'moves': 2, 'pp': 23, 'status': 32, 'hp': 34, 'max_hp': 36}
 # A box is its count, a species list of 20 and a terminator, then the structs, trainer names and nicknames.
@@ -192,7 +187,7 @@ BOX_SPECIES, BOX_STRUCTS = 1, 22
 
 
 def _gen2_write(memory, symbols, name, values, offset=0):
-    """Write bytes at a named address. WRAM, VRAM and cartridge RAM take the symbol's bank."""
+    """WRAM, VRAM and cartridge RAM take the symbol's bank."""
     bank, start = symbols[name]
     for index, value in enumerate(values):
         address = start + offset + index
@@ -203,7 +198,7 @@ def _gen2_write(memory, symbols, name, values, offset=0):
 
 
 def gen2_edit_party(run, slot, status=None, hp=None, pp=None):
-    """Change one Gen II partner as :func:`edit_party` does a Gen I one."""
+    """As :func:`edit_party`."""
     from pokecore.gen2.ram import Memory
     from pokecore.gen2.state import PARTY_STRUCT as STRUCT
     memory, symbols = run.pb.memory, run.data.symbols
@@ -235,7 +230,7 @@ def gen2_edit_party(run, slot, status=None, hp=None, pp=None):
 
 
 def gen2_unown(run, species):
-    """Clear Pokédex numbers from the caught list and the run's history, so the player hunts them again."""
+    """Clears the run's history too, or the player would not hunt them again."""
     from pokecore.gen2.ram import Memory
     caught = bytearray(Memory(run.pb.memory, run.data).read('wPokedexCaught', 32))
     for dex in species:
@@ -247,10 +242,7 @@ def gen2_unown(run, species):
 
 def gen2_clock(run, hour, weekday=None):
     """Run the cartridge clock forward to the next ``hour`` o'clock, on ``weekday`` when one is named.
-
-    The clock only moves forward, as Gen II reads a clock that went back as a reset. A clock already
-    in that hour, on that day, is left alone.
-    """
+    Never back, which Gen II reads as a clock reset."""
     from pokecore.gen2.clock import clock_elapsed, follow_game_time
     from pokecore.gen2.state import WEEKDAYS, read_clock
     now = read_clock(run.pb.memory, run.game)
@@ -263,7 +255,7 @@ def gen2_clock(run, hour, weekday=None):
 
 
 def gen2_fill_boxes(run, box, slot):
-    """Fill every free box slot with copies of the Pokémon stored at ``box``, ``slot`` (both from 0)."""
+    """Fill every free slot with copies of the Pokémon at ``box``, ``slot``, both from 0."""
     from pokecore.gen2.ram import Memory
     from pokecore.gen2.state import BOX_CAPACITY, BOX_COUNT, BOX_SIZE, BOX_STRUCT, NAME_LENGTH, box_symbol, read_box_counts
     memory, symbols = run.pb.memory, run.data.symbols
@@ -284,7 +276,7 @@ def gen2_fill_boxes(run, box, slot):
 
 
 def gen2_tower(run, rested=False, first=False):
-    """Forget the Battle Tower's level cap rests, and with ``first`` its finished challenge, so it is offered again."""
+    """``rested`` forgets the Battle Tower's level cap rests, ``first`` its finished challenge."""
     from .gen2.standdown import monitor
     from .planning.monitor import STOOD_DOWN
     policy = run.policy
@@ -298,14 +290,13 @@ def gen2_tower(run, rested=False, first=False):
 
 
 def gen2_events(run, names):
-    """Set story events by name, as :func:`edit_story` does in Gen I."""
     from pokecore.gen2.resets import write_flag
     for name in names:
         write_flag(run.pb.memory, run.data, name, True)
 
 
 def gen2_machines(run, counts):
-    """Set TM and HM quantities by name, such as {"HM05": 1}. The pocket holds TM01 to TM50, then HM01 to HM07."""
+    """``counts`` is such as {"HM05": 1}. The pocket holds TM01 to TM50, then HM01 to HM07."""
     for name, count in counts.items():
         kind, number = name[:2], int(name[2:])
         if kind not in ('TM', 'HM') or not 1 <= number <= (50 if kind == 'TM' else 7):
@@ -314,14 +305,13 @@ def gen2_machines(run, counts):
 
 
 def check_gen2_edits(edits):
-    """Refuse an edit Gold, Silver and Crystal do not have, such as the Red, Blue and Yellow bag."""
     unknown = sorted(set(edits) - set(GEN2_EDITS))
     if unknown:
         raise ValueError(f'Gen II scenarios cannot edit {", ".join(unknown)}')
 
 
 def apply_gen2_edits(run, edits, reload=False):
-    """Edit a Gold, Silver or Crystal run. A reload keeps the clock it reached, so the clock edit is not repeated."""
+    """A reload keeps the clock it reached, so the clock edit is not repeated."""
     check_gen2_edits(edits)
     from pokecore.gen2.ram import Memory
     for change in edits.get('party', ()):
@@ -342,20 +332,15 @@ def apply_gen2_edits(run, edits, reload=False):
         gen2_events(run, edits['events'])
     if edits.get('machines'):
         gen2_machines(run, edits['machines'])
-    # A reload goes back to before any catch, so the returns open again (open_returns).
     open_returns(run, edits)
 
 
 def open_returns(run, edits):
-    """Open a claim in the run's own claims ledger (return_claims.py) for each legendary (returned) and each
-    Red, Blue or Yellow walking event (returned_events) a scenario says came back.
+    """Open a claim for each legendary (returned) and Gen I walking event (returned_events) a scenario says
+    came back.
 
-    The returns sit in the adventure's ledger, not in the save, and each store observe reads them back from
-    the ledger (store_observe.py, gen2/store_observe.py). An edit that set them on the policy was gone by the
-    first decision, so a Silver replay never offered the trips back its adventure had. The next safe frame
-    delivers an open claim, as after a reload to a save from before it, which writes the encounter or clears
-    the event's flags. A reload to the checkpoint goes back to before any catch, so it opens them again.
-    A scenario that names no return leaves the ledger alone.
+    Each store observe reads the returns from the claims ledger, not from the save or the policy, so they
+    must be opened there. A reload to the checkpoint goes back to before any catch, so it opens them again.
     """
     from . import legendary_returns, return_claims, step_events
     from .progress_events import frame
@@ -370,7 +355,6 @@ def open_returns(run, edits):
         for key, row in gen1_returned_events(wanted).items():
             return_claims.mark(db, key, ledger.OPEN, now, row['dex'])
         if wanted:
-            # Each event's clock offers the gift the scenario chose, as a walking milestone keeps the one it offered.
             value = kv.get(db, step_events.KEY) or {'clocks': {}}
             total = (kv.get(db, legendary_returns.STEPS) or {}).get('total', 0)
             fossil, dojo = wanted.get('fossil', 'helix'), wanted.get('dojo', 106)
@@ -390,41 +374,30 @@ class Scenario:
     budget_game_minutes: int = 240
     max_quiet_game_minutes: int = 90
     max_reloads: int = 2
-    # An event type that must happen, such as badge or champion. Both generations also mark a new
-    # Pokédex entry (owned) and a stand-down (stand_down). Gen II marks a timed hunt (timed_hunt), a
-    # ladder pick (rung), a static legendary battle (legend) and a battle turn (turn). Red, Blue and Yellow mark a returned
-    # walking event completed (event_return) and one more copy of a species another adventure asked
-    # for (demand). Both mark a battle reload that brought the same battle back (repeat), which ends the
-    # replay as it ends the application's reloads. Add a colon and a detail to name one, as in owned:61,
-    # timed_hunt:191, legend:249, event_return:dojo, demand:26, stand_down:tower:room or repeat:battle cannot end.
+    # An event type or mark that must happen, such as badge or champion. The marks are owned, learned,
+    # flash, stand_down and repeat, in Gen II also timed_hunt, rung, legend, turn and experience, and in
+    # Gen I also fly, event_return and demand. A colon and a detail name one, as in owned:61, legend:249,
+    # event_return:dojo, demand:26, stand_down:tower:room or repeat:battle cannot end.
     until: str | None = None
     # Game minutes to keep playing after ``until``, in which ``then`` must happen if it is set.
     after_game_minutes: int = 0
     then: str | None = None
     fallback: Path | None = None      # an unedited save the second reload goes to, as the League entry save is
     seed: int = 7
-    # Frames to idle once the save loads, before the first decision. The game's own random numbers follow
-    # the frame and the divider timer, so an idle plays the same save on another stream of in-game luck.
-    # When a change lands the plain replay on a later stall its capture was not about, the scenario idles
-    # to a trajectory that still tests its capture, and the later stall gets a scenario of its own.
+    # Frames to idle once the save loads. The game's random numbers follow the frame and the divider timer,
+    # so an idle plays the same save with other in-game luck.
     idle_frames: int = 0
-    # Trainer ids of linked adventures whose Pokémon the run may release (trade/partners.py). A live
-    # adventure learns them from its trades and the coordinator. A scenario has neither, so it names them.
+    # Trainer ids of linked adventures whose Pokémon the run may release (trade/partners.py).
     trade_partners: list = field(default_factory=list)
-    # Run attempts the battle stance must make (planner design S5), so a hunt shows it ran from
-    # the battles it could not catch from. A run that meets fewer such battles owes one run for each.
+    # Run attempts the battle stance must make. A run that meets fewer battles it cannot catch from owes
+    # one for each.
     min_flees: int = 0
-    # Goal changes the run may make in any 60 game minutes. A run that trades one goal for another and
-    # back, as a Gold run boxed a Kakuna and took it out again every minute, churns while it passes the
-    # quiet check. That loop made 160 to 195 changes a game hour, and no replay that passed made more
-    # than 84 in any 60 game minutes, so 120 fails the loop and keeps the margin. None leaves it unchecked.
+    # Goal changes the run may make in any 60 game minutes, since trading one goal for another and back
+    # passes the quiet check. A healthy replay stays under 84. None leaves it unchecked.
     max_goal_switches_per_hour: int | None = 120
-    # Game minutes a goal may hold in one stretch, by goal key. A restock is short upkeep. A Blue run north
-    # of the shut Victory Road gates held one for 50 game minutes on its way to marts it could not reach,
-    # and the battles on the road kept the quiet check passing. A goal not named here is unchecked.
+    # Game minutes a goal may hold in one stretch, by goal key. A goal not named here is unchecked.
     max_goal_game_minutes: dict = field(default_factory=dict)
-    # Times the party may change order with the same members in it (PartyOrder). A Silver run swapped its
-    # lead back and forth for two legendary trips and started neither. None leaves it unchecked.
+    # Times the party may change order with the same members in it (PartyOrder). None leaves it unchecked.
     max_party_reorders: int | None = None
 
     @classmethod
@@ -434,8 +407,7 @@ class Scenario:
         checkpoint = (folder / data.pop('checkpoint', 'start.state')).resolve()
         if data.get('fallback'):
             data['fallback'] = (folder / data['fallback']).resolve()
-        # Scenarios are private data every checkout shares, so a key a newer checkout added must not
-        # stop an older one from loading the rest.
+        # Every checkout shares the scenarios, so an older one must load a key a newer one added.
         known = {f.name for f in fields(cls)}
         for key in sorted(set(data) - known):
             warnings.warn(f'{folder.name}: scenario.json key {key!r} is not known here and is ignored', stacklevel=2)
@@ -449,7 +421,7 @@ def discover(root):
 
 
 def cartridge(checkpoint):
-    """The generation and ROM hash a checkpoint's manifest names."""
+    """(generation, ROM SHA-1) from the checkpoint's manifest."""
     metadata = read_manifest(Path(checkpoint).with_suffix('.json'))
     return (2 if metadata.get('generation') == 2 else 1), metadata.get('rom_sha1')
 
@@ -458,7 +430,6 @@ _HASHES = {}
 
 
 def find_rom(sha1, roms):
-    """The first of ``roms`` whose SHA-1 is ``sha1``, or None."""
     for path in roms:
         path = Path(path)
         if not path.is_file():
@@ -480,18 +451,15 @@ def gen2_data_root(environ=None):
 
 
 class PlannerMarks:
-    """Marks both generations share: a Pokédex entry the run gained, a move learned and a stand-down.
+    """Marks both generations share.
 
-    An entry counts once it holds on two snapshots in a row, as half-written RAM can show one for a
-    frame. The same goal standing down more than three times in a row is a retry loop, which
-    ``loop`` names.
+    A Pokédex entry counts once it holds on two snapshots in a row, as half-written RAM can show one for
+    a frame. ``loop`` names a goal that stood down more than three times in a row.
     """
 
     def passed(self, reached):
-        """Whether the race passed a checkpoint, ``reached``, that no race of the run passed before. A reload
-        restores the race the save held, so the run passes some checkpoints again, and they count once, as
-        the progress ledger counts each (ledger._read_rows). The first look only sets the mark, as does the
-        first after a reload."""
+        """Whether the race passed a checkpoint that no race of the run passed before, since a reload passes
+        some again. The first look, and the first after a reload, only sets the mark."""
         passed = reached is not None and self.checkpoint is not None and reached > self.raced
         self.checkpoint = reached
         if reached is not None:
@@ -502,21 +470,18 @@ class PlannerMarks:
         self.entries, self.unconfirmed = None, frozenset()
         self.stood = dict(self.stand_downs())
         self.streak, self.loop = (None, 0), None
-        # Each party member's species and moves at the last look, for the learned mark.
         self.party_moves = None
 
     def stand_downs(self):
-        """The planner's stand-down table, goal key to retry time."""
+        """{goal key: retry time}."""
         raise NotImplementedError
 
     def move_name(self, move):
-        """A move's name in upper case with underscores, as a scenario's ``learned:`` mark spells it."""
+        """In upper case with underscores, as a scenario's ``learned:`` mark spells it."""
         raise NotImplementedError
 
     def learned_marks(self, snapshot):
-        """A party member learning a move (learned), with the move's name as its detail, as a TM, an HM
-        or a level up teaches it. A party that changed since the last look (a catch, a swap, a deposit)
-        is only looked at again, since its new members bring their moves with them."""
+        """A party whose members changed since the last look gives no mark, since new members bring their moves."""
         if snapshot is None or not snapshot.valid or not snapshot.started:
             return []
         party = [(mon.species, frozenset(move for move in getattr(mon, 'moves', ()) if move))
@@ -553,9 +518,7 @@ class PlannerMarks:
 
 
 def run_watch(run):
-    """The stall watch of an offline run, ``run``, its stretch begun at the run's frame. It reads its quiet from
-    the run's store as a worker's does from its own (stalls.quiet_sources), so a frame a healthy hunt spent from
-    its budget is no quiet here either and a run's quiet limit reads the worker's clock (StallWatch.counted)."""
+    """The stall watch of an offline run, which reads its quiet as a live worker's does (stalls.quiet_sources)."""
     exempt, settled = quiet_sources(lambda: getattr(run, 'store', None))
     watch = StallWatch(exempt=exempt, settled=settled)
     watch.progress(getattr(run, 'frame', 0), 0)
@@ -563,39 +526,34 @@ def run_watch(run):
 
 
 class Gen1Watch(PlannerMarks):
-    """Progress as the Red, Blue and Yellow application counts it for its stall watch: any achievement
-    (Supervisor.progressed). Unlike live, it holds no boss attempt (Supervisor.watch_boss), so a lost
-    fight keeps its credit. ``clock`` is that stall watch (run_watch). The journal entries are the report's
-    achievements, and an entry alone restarts nothing.
+    """Progress as the Gen I application counts it: any achievement (Supervisor.progressed). Unlike live, a
+    lost boss fight keeps its credit. A journal entry alone restarts nothing.
 
-    A Kanto Marathon checkpoint counts too, as a Johto one does for Gen II. The race runs longer than
-    a scenario's quiet window and earns nothing else, so a Red dojo return failed while it ran well.
+    A Kanto Marathon checkpoint counts too, since the race runs longer than a scenario's quiet window and
+    earns nothing else.
     """
 
     def __init__(self, run):
         self.run = run
-        # The bests so far, kept across a reload as the application keeps them, so a replay is not progress,
-        # and what the last reading achieved.
+        # The bests and the race's checkpoints stay across a reload, so a replay is not progress.
         self.supervisor, self.reasons = Supervisor(), []
         self.clock = run_watch(run)
-        # The most checkpoints a race reached, kept across a reload (passed).
         self.raced = 0
         self.reset()
 
     def reset(self):
-        """After a reload, so the rise in Pokémon held counts from the next reading, as in the application."""
+        """After a reload."""
         self.supervisor.achievements.restored()
         self.previous, self.checkpoint = None, None
         self.throws = ThrowClock()
         self.counts, self.rising = None, {}
-        # The map at the last look and whether it was dark, for the flash mark.
+        # (map, whether it was dark) at the last look.
         self.dark = None
-        # Flights the policy had counted at the last look, for the fly mark.
         self.flights_seen = getattr(self.run.policy, 'flights', 0)
         self.reset_marks()
 
     def race_checkpoint(self):
-        """The checkpoint the current Kanto Marathon has reached, or None outside a race."""
+        """None outside a race."""
         project = getattr(getattr(self.run.policy, 'collection', None), 'project', None) or {}
         return project.get('checkpoint') if project.get('method') == 'marathon' else None
 
@@ -604,8 +562,7 @@ class Gen1Watch(PlannerMarks):
         return director.monitor.stood_down() if director is not None else {}
 
     def marks(self, snapshot=None):
-        """What the planner just did, as (kind, detail, title): a returned walking event completed, one
-        more copy another adventure asked for, Flash lighting a cave, a Pokédex entry or a stand-down."""
+        """What the planner just did, as (kind, detail, title) rows."""
         return (self.store_marks(snapshot) + self.flash_marks(snapshot) + self.fly_marks() + self.learned_marks(snapshot)
                 + self.shared_marks(snapshot))
 
@@ -614,7 +571,6 @@ class Gen1Watch(PlannerMarks):
         return MOVES.get(move, {}).get('name', str(move))
 
     def fly_marks(self):
-        """A flight landing (fly), with the town as its detail, once per flight the policy counts."""
         flights, town = getattr(self.run.policy, 'flights', 0), getattr(self.run.policy, 'flown', None)
         # A reload starts the policy's count again, so any change to a nonzero count is a new flight.
         found = [('fly', town, f'Flew to {town}')] if flights and flights != self.flights_seen else []
@@ -622,8 +578,7 @@ class Gen1Watch(PlannerMarks):
         return found
 
     def flash_marks(self, snapshot):
-        """Flash lighting Rock Tunnel (flash): the snapshot's ``dark`` turns off on the map it was on at
-        the last look. Walking out clears it too, but on another map, so that is no mark."""
+        """``dark`` must turn off on the same map, since walking out of the cave clears it too."""
         if snapshot is None or not snapshot.valid or not snapshot.started:
             return []
         dark = (getattr(snapshot, 'map', None), getattr(snapshot, 'dark', False))
@@ -633,13 +588,11 @@ class Gen1Watch(PlannerMarks):
         return found
 
     def store_marks(self, snapshot):
-        """A returned walking event completed (event_return) and one more copy of a species another
-        adventure asked for (demand). A live run journals the first from its claims ledger and hands
-        the second over through the coordinator, and a replay has neither, so the watch marks them.
+        """The event_return and demand marks.
 
-        An event counts as step_events.observe counts it, once a done flag is set and the run holds
-        more than at the first look. The dojo counts only the gift the return offers, so taking the
-        other one is no mark. A count counts once it holds on two looks in a row.
+        An event counts as in step_events.observe, once a done flag is set and the run holds more than at
+        the first look. The dojo counts only the gift the return offers. A count must hold on two looks in
+        a row.
         """
         collection = getattr(self.run.policy, 'collection', None)
         rows = getattr(collection, 'returned_events', None) or {}
@@ -667,7 +620,6 @@ class Gen1Watch(PlannerMarks):
                  else f'One more of Pokédex {detail} for another adventure') for kind, detail in found]
 
     def observe(self, snapshot):
-        # The journal entries the run's read confirmed and wrote, taken once.
         events, self.run.events = self.run.events, []
         memory = self.run.memory
         self.reasons = self.supervisor.progressed(snapshot, len(memory.seen_maps), memory.championships,
@@ -681,8 +633,7 @@ class Gen1Watch(PlannerMarks):
         return [(event.type, event.title) for event in events if event.type in PROGRESS_EVENTS], earned
 
     def battle_clock(self, snapshot, since, frame):
-        """The frame the hung-battle clock counts from, or None outside battle. A ball thrown restarts
-        it, as in the application."""
+        """The frame the hung-battle clock counts from, or None outside battle. A ball thrown restarts it."""
         self.throws.look(snapshot, frame, gen1_balls)
         return self.throws.since(since or frame) if snapshot.in_battle and snapshot.started else None
 
@@ -694,22 +645,17 @@ class Gen1Watch(PlannerMarks):
 
 
 class Gen2Watch(PlannerMarks):
-    """Achievements as the Gen II runtime counts them for its stall watch, ``clock``: any achievement
-    (Supervisor.progressed), a better copy caught and a catch for a linked adventure (stalls.collected),
-    and a Johto Marathon checkpoint, since a race runs longer than the scenario's quiet window and earns
-    nothing else. Unlike live, it holds no boss attempt (Supervisor.watch_boss), so a lost fight keeps its credit.
-    The entries it names (``gained``) are the report's, and an entry alone restarts nothing."""
+    """Progress as the Gen II runtime counts it: Supervisor.progressed, stalls.collected and a Johto Marathon
+    checkpoint. Unlike live, a lost boss fight keeps its credit. A ``gained`` entry alone restarts nothing."""
 
     def __init__(self, run):
         self.run = run
         history = run.history
         self.maps, self.owned = set(history.get('maps', ())), set(history.get('owned', ()))
         self.badges, self.league = history.get('badges', 0), history.get('league', 0)
-        # The bests so far, kept across a reload as the application keeps them, so a replay is not progress,
-        # and what the last reading achieved.
+        # The bests and the race's checkpoints stay across a reload, so a replay is not progress.
         self.supervisor, self.reasons = Supervisor(), []
         self.clock = run_watch(run)
-        # The most checkpoints a race reached, kept across a reload (passed).
         self.raced = 0
         self.reset()
 
@@ -719,7 +665,6 @@ class Gen2Watch(PlannerMarks):
         self.throws = ThrowClock()
         policy = getattr(self.run, 'policy', None)
         collection = getattr(policy, 'collection', {})
-        # A reload restores the policy, so the marks count from what it holds now.
         self.rung, self.timed = getattr(policy, 'ladder_rung', None), None
         self.collection = collection
         self.fought = None
@@ -732,12 +677,7 @@ class Gen2Watch(PlannerMarks):
         return (getattr(policy, 'monitor_tables', None) or {}).get('stood_down') or {}
 
     def marks(self, snapshot=None):
-        """What the planner just did, as (kind, detail, title): a ladder pick, a timed hunt, a static
-        legendary battle, a battle turn, a move learned, a Pokédex entry or a stand-down.
-
-        These are not progress. A scenario can wait for one, and the same goal standing down more than
-        three times in a row is a retry loop, which ``loop`` names.
-        """
+        """What the planner just did, as (kind, detail, title) rows. These are not progress."""
         policy = self.run.policy
         found = self.legend_marks(snapshot) + self.flash_marks(snapshot) + self.turn_marks(snapshot)
         rung = getattr(policy, 'ladder_rung', None)
@@ -756,8 +696,8 @@ class Gen2Watch(PlannerMarks):
         return self.run.data.moves.get(move, {}).get('constant', str(move))
 
     def legend_marks(self, snapshot):
-        """Lugia, Ho-Oh or Crystal's Suicune met in its room: the script sets the fought flag as the
-        battle starts. A returned legendary is already in the Pokédex, so no owned mark shows the trip."""
+        """The script sets a static legendary's fought flag as the battle starts. A returned one is already in
+        the Pokédex, so no owned mark shows the trip."""
         if snapshot is None or not snapshot.valid or not snapshot.started:
             return []
         from .gen2.returns import STATICS
@@ -769,8 +709,7 @@ class Gen2Watch(PlannerMarks):
         return found
 
     def turn_marks(self, snapshot):
-        """A battle turn passing (turn): the foe's HP, the party's HP, PP or status, or the bag changing in a battle,
-        so a battle held on one screen never shows it. The first look in a battle only sets it."""
+        """A turn passes when the foe's HP, the party's HP, PP or status, or the bag changes in a battle."""
         if snapshot is None or not snapshot.valid or not snapshot.started or not getattr(snapshot, 'in_battle', 0):
             self.turn = None
             return []
@@ -780,8 +719,7 @@ class Gen2Watch(PlannerMarks):
         return [] if before is None or before == turn else [('turn', None, 'A battle turn passed')]
 
     def flash_marks(self, snapshot):
-        """Flash lighting a dark cave (flash), a PALETTE_DARK map whose snapshot turns ``flash`` on.
-        A cave already lit at the first look is no mark."""
+        """A PALETTE_DARK map whose snapshot turns ``flash`` on. One already lit at the first look is no mark."""
         if not getattr(self.run.data, 'maps', None) or snapshot is None or not snapshot.valid or not snapshot.started:
             return []
         from .gen2.flash import dark
@@ -830,8 +768,7 @@ class Gen2Watch(PlannerMarks):
 
     @staticmethod
     def trainee_gain(policy, snapshot, previous):
-        """The training project's trainee gaining experience since the last reading (experience), the end a
-        stuck training walk's scenario waits for. Another member's experience is no such mark."""
+        """The experience mark. Only the training project's trainee counts."""
         if not (getattr(policy, 'collection', None) or {}).get('training'):
             return []
         from .gen2.training import trainee_index
@@ -845,8 +782,7 @@ class Gen2Watch(PlannerMarks):
         return [('experience', f'{mon.nick} gained {mon.experience - old.experience} experience')]
 
     def battle_clock(self, snapshot, since, frame):
-        """The runtime restarts its hung-battle clock each time a new opposing Pokémon enters, and each
-        time a ball is thrown."""
+        """Restarts each time a new opposing Pokémon enters or a ball is thrown, as the runtime's clock does."""
         from .gen2.ledger import balls
         self.throws.look(snapshot, frame, balls)
         if not snapshot.in_battle or not snapshot.started:
@@ -866,7 +802,7 @@ class Gen2Watch(PlannerMarks):
 
 
 def open_run(scenario, rom=None):
-    """Boot the scenario's cartridge at its checkpoint. ``rom`` is a file or a list of files to choose from."""
+    """(run, watch). ``rom`` is a file or a list of files to choose from."""
     generation, sha1 = cartridge(scenario.checkpoint)
     roms = [rom] if isinstance(rom, (str, Path)) else list(rom or ()) or rom_candidates()
     path = find_rom(sha1, roms)
@@ -876,7 +812,7 @@ def open_run(scenario, rom=None):
     if generation == 2:
         check_gen2_edits(scenario.edits)
     else:
-        # Refused before the cartridge boots. open_returns reads the returned events again.
+        # Refuses a bad edit before the cartridge boots.
         gen1_returned_events(scenario.edits.get('returned_events') or {})
         demand = gen1_demand(scenario.edits.get('peer_demand') or {})
     run = HeadlessRun(path, scenario.checkpoint, scenario.seed, rng=random.Random(scenario.seed),
@@ -890,12 +826,8 @@ def open_run(scenario, rom=None):
             raise
         return run, Gen2Watch(run)
     apply_edits(run.pb.memory, scenario.edits)
-    # The legendaries and walking events that came back sit in the adventure's claims ledger, not in
-    # the save, so a scenario names them (returned, returned_events) to replay a return trip.
     open_returns(run, scenario.edits)
     if demand:
-        # A request stands until the coordinator's next note, so a scenario's demand (peer_demand)
-        # holds for the whole replay.
         run.policy.collection.set_demand(demand)
     return run, Gen1Watch(run)
 
@@ -904,15 +836,14 @@ HOUR = 60 * MINUTE
 
 
 class GoalChurn:
-    """How often the running goal changes: per game hour of the run, and the most in any 60 game minutes."""
+    """Counts goal changes per game hour, and the most in any 60 game minutes."""
 
     def __init__(self, start):
         self.start, self.key, self.seen, self.since = start, None, False, start
         self.recent, self.hours, self.worst = deque(), Counter(), 0
 
     def look(self, policy, frame):
-        """Note the policy's goal at ``frame`` and return the changes in the last 60 game minutes. The
-        first goal seen is no change. ``since`` is the frame the goal took over."""
+        """The changes in the last 60 game minutes. ``since`` is the frame the goal took over."""
         key = getattr(getattr(policy, 'goal', None), 'key', None)
         if key != self.key:
             if self.seen:
@@ -930,8 +861,7 @@ class GoalChurn:
 
 
 class PartyOrder:
-    """How often the party changes order with the same members in it, as a lead swap does. A member who
-    joins, leaves or levels up is no change, and neither is a look in battle."""
+    """Counts order changes with the same members, outside battle. A join, a leave or a level up is none."""
 
     def __init__(self):
         self.order, self.changes = None, 0
@@ -947,7 +877,7 @@ class PartyOrder:
 
 
 def matches(wanted, kind, detail):
-    """Whether an event or mark is the ``until`` or ``then`` a scenario names: a kind, or kind:detail."""
+    """``wanted`` is a kind, or kind:detail."""
     if not wanted:
         return False
     name, _, value = wanted.partition(':')
@@ -955,7 +885,6 @@ def matches(wanted, kind, detail):
 
 
 def wild_dex(generation, snapshot):
-    """The Pokédex number of the wild Pokémon a battle is against."""
     if generation == 2:
         return snapshot.enemy_species
     from .strategy_data import SPECIES
@@ -963,17 +892,14 @@ def wild_dex(generation, snapshot):
 
 
 def gen1_variant(scenario):
-    """The Gen I game data a scenario needs, or None for Gen II, which loads its data per run."""
+    """'red', 'yellow', or None for Gen II, which loads its data per run."""
     generation, sha1 = cartridge(scenario.checkpoint)
     return None if generation == 2 else 'yellow' if sha1 == YELLOW_SHA1 else 'red'
 
 
 def play(scenario, rom=None, progress=None):
-    """Replay one scenario and say whether the player got going again.
-
-    The Gen I policy reads its game data once at import, so a Yellow scenario in a Red process, or
-    the reverse, replays in a fresh interpreter with the matching data.
-    """
+    """The Gen I policy reads its game data once at import, so a Yellow scenario in a Red process, or the
+    reverse, replays in a fresh interpreter."""
     variant = gen1_variant(scenario)
     if variant is not None and variant != current_variant():
         return _play_elsewhere(scenario, rom, variant)
@@ -983,7 +909,6 @@ def play(scenario, rom=None, progress=None):
         if scenario.idle_frames:
             run.tick(scenario.idle_frames)
         start = run.frame
-        # The stall watch's last progress.
         clock = watch.clock
         clock.progress(start, 0)
         budget = scenario.budget_game_minutes * MINUTE
@@ -991,24 +916,19 @@ def play(scenario, rom=None, progress=None):
         worst, reloads, achieved, failure, reached = 0, 0, [], None, scenario.until is None
         end, reached_frame, followed, followed_frame = start + budget, None, scenario.then is None, None
         marks = getattr(watch, 'marks', None)
-        # Wild battles the run met under a hunt goal, against anything but an ``owned:`` target, each
-        # counted as it ends. These are the battles min_flees asks the run to leave, so a hunt whose first
-        # wild battle is its target owes no run. A battle met under any other goal, or under way at the
-        # checkpoint before the run has a goal, owes none. The Gold Mareep hunt starts in a Silver Cave
-        # battle and fights an Ursaring under the box goal before its hunt begins.
+        # The wild battles min_flees asks the run to leave: met under a hunt goal, against anything but an
+        # ``owned:`` target. A battle under any other goal, or already under way at the checkpoint, owes none.
         name, _, value = (scenario.until or '').partition(':')
         target = int(value) if name == 'owned' and value.isdigit() else None
         others, foe, hunted = 0, None, None
         churn, churn_limit = GoalChurn(start), scenario.max_goal_switches_per_hour
         party = PartyOrder()
-        # The run counts each decision as the application's worker does (HeadlessRun.step).
         invariants = run.invariants
         while run.frame < end:
             snapshot = read()
             if snapshot.in_battle == 1:
                 if hunted is None:
-                    # As the battle stance reads it. The policy's goal has no default, so a renamed one stops
-                    # the replay instead of counting no battle.
+                    # run.policy.goal has no default, so a renamed one stops the replay.
                     hunted = getattr(run.policy.goal, 'kind', None) == HUNT
                 foe = wild_dex(run.generation, snapshot)
             else:
@@ -1058,23 +978,18 @@ def play(scenario, rom=None, progress=None):
             if quiet >= scenario.max_quiet_game_minutes * MINUTE:
                 failure = f'nothing achieved for {scenario.max_quiet_game_minutes} game minutes'
                 break
-            # A battle times out on the application's own limit, so a replay gives it no more time than the app.
             # As in both live guards, the timeout comes before the question whether the battle can end.
             timed_out = bool(battle_frame) and run.frame - battle_frame > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
             hopeless = battle_frame is not None and not timed_out and watch.hopeless(snapshot)
             if battle_frame and (timed_out or hopeless):
-                # The application reloads a save from before a battle that never ends, and restarts
-                # the League attempt from its entry save when that did not help. Gen II restarts it at
-                # once when the battle inside the League cannot be won. The same reload is not repeated:
-                # when the last reload brought the same battle back with no progress since and this one
-                # would go to the same save, it holds with one capture (Supervisor.climb), so the replay
-                # ends there and marks it as repeat.
+                # As the application does: reload a save from before the battle, then the League entry save, or
+                # that one at once when a Gen II League battle cannot be won. A reload that would only bring
+                # the same battle back is a hold (Supervisor.climb), so the replay ends with a repeat mark.
                 why = CANNOT_END if hopeless else NEVER_ENDED
                 fallback = scenario.fallback and (reloads >= 1 or hopeless and watch.in_league(snapshot))
                 save = scenario.fallback if fallback else scenario.checkpoint
                 rung = watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot), save=str(save))
                 if rung.repeat:
-                    # The repeat is a mark like any other, for the until match and then the follow-up.
                     if reached and matches(scenario.then, 'repeat', why):
                         followed, followed_frame = True, run.frame - start
                     elif not reached and matches(scenario.until, 'repeat', why):
@@ -1089,8 +1004,6 @@ def play(scenario, rom=None, progress=None):
                 if fallback:
                     run.reload(scenario.fallback, why)
                     if run.generation == 2:
-                        # As the application does after a League attempt restarts from its entry save, a
-                        # trainee the run took in stands down from League runs and the run is called off.
                         from .gen2.collection import call_off_league, league_restarted
                         if league_restarted(run.policy, snapshot):
                             call_off_league(run.policy)
@@ -1105,7 +1018,6 @@ def play(scenario, rom=None, progress=None):
                 watch.reset()
                 # The checkpoint's party order is no swap the run made.
                 party.order = None
-                # The run's frame goes on through a reload, so the quiet stretch does too.
                 invariants.quiet.climbed(run.frame, BATTLE_RELOAD)
                 battle_frame = None
                 continue
@@ -1136,9 +1048,7 @@ class WorkerDied(RuntimeError):
     """A replay's process ended on a signal, such as a segfault or the out of memory killer."""
 
 
-# A replay in its own interpreter took 7 to 109 s over nine plays under a full replay run's load, so one still
-# running at 10 minutes is stuck.
-# It fails its own scenario by name instead of holding the pool's exit, and the whole replay run, with no end.
+# A replay in its own interpreter takes under 2 minutes, and a stuck one would hold the pool's exit forever.
 HANDOFF_SECONDS = 600
 
 
@@ -1161,11 +1071,9 @@ def _play_elsewhere(scenario, rom, variant):
 def replay_all(work, folders, jobs, retrying=None):
     """Run work(folder) for every scenario folder in a process pool, yielding (folder, result or exception).
 
-    A pool worker that dies breaks the whole pool. Every replay still in it then fails with
-    BrokenProcessPool, which names neither the scenario nor the cause. Those replays, any whose
-    own interpreter ended on a signal, any the broken pool was never handed, and any cut short when
-    a hung replay's pool was ended run once more in a fresh pool, and retrying(folders) hears about
-    them first. A replay that dies again is yielded as WorkerDied naming its scenario.
+    A pool worker that dies breaks the whole pool, and BrokenProcessPool names neither the scenario nor the
+    cause. Every replay without an outcome runs once more in a fresh pool, after retrying(folders). One that
+    dies again is yielded as WorkerDied.
     """
     from concurrent.futures import ProcessPoolExecutor
     from concurrent.futures.process import BrokenProcessPool
@@ -1189,11 +1097,9 @@ def replay_all(work, folders, jobs, retrying=None):
 def _outcomes(pool, work, folders, jobs):
     """Yield (folder, result or exception) for each replay in pool as it ends.
 
-    The pool is handed one replay per process, so each one starts when it is handed over. A replay
-    handed to its own interpreter is ended at HANDOFF_SECONDS. One that runs in the pool has no limit
-    of its own, so once one has run twice that, the pool's processes are ended. That replay fails
-    with TimeoutError, and the others it cut short or that never started yield BrokenProcessPool,
-    so they play again in a fresh pool.
+    The pool is handed one replay per process, so each starts when it is handed over. A replay in the pool
+    has no limit of its own, so after twice HANDOFF_SECONDS the pool's processes are ended. That replay
+    yields TimeoutError and the others BrokenProcessPool.
     """
     from concurrent.futures import FIRST_COMPLETED, wait
     from concurrent.futures.process import BrokenProcessPool

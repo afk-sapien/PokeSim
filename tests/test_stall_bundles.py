@@ -25,7 +25,6 @@ def test_a_kept_autosave_outlives_pruning_and_still_validates(tmp_path):
     kept = store.state_path(BEFORE_STALL_CHECKPOINT)
     assert not first.exists() and kept.read_bytes() == b'before'
     assert store.checkpoint_metadata(kept)['frame'] == 5
-    # Keeping a newer save replaces the old one instead of failing on the existing name.
     store.keep_as(store.latest_state(), BEFORE_STALL_CHECKPOINT)
     assert kept.read_bytes() == b'later 2' and len(store.autosaves()) == 2
 
@@ -74,7 +73,7 @@ def test_only_progress_marks_the_next_autosave_as_the_one_to_keep():
     assert watch.fresh
     watch.fresh = False
     watch.quiet(10 * MINUTE, 20)
-    # The play clock goes on through a reload, so the quiet stretch does too, and nothing is fresh.
+    # The play clock goes on through a reload, so the quiet stretch does too.
     assert not watch.fresh and watch.quiet(12 * MINUTE, 80) == (2, 1)
     watch.progress(13 * MINUTE, 90)
     assert watch.fresh
@@ -87,7 +86,6 @@ def game(tmp_path, **extra):
     store.get = store.read = lambda key: None
     store.set = store.prune_events = store.prune_attachments = store.prune_reward_results = lambda *a: None
     store.prune_milestone_saves = store.prune_milestone_shots = lambda *a: None
-    # The autosave writes the clock and the stretch in one store transaction.
     store.transaction = nullcontext
     playing = SimpleNamespace(store=store, snapshot=snapshot, stall=StallWatch(game_minutes=120, real_minutes=0),
                               play_clock=SimpleNamespace(state_dict=dict, frames=0), policy=SimpleNamespace(state_dict=dict, details=dict),
@@ -118,7 +116,6 @@ def test_the_first_quiet_bundle_saves_the_game_and_loads_it_back_once_until_prog
     loaded, = playing.loads
     assert loaded == playing.store.latest_state() and loaded.read_bytes() == b'state'
     assert playing.store.state_path(BEFORE_STALL_CHECKPOINT) is None
-    # The bundle and the alert are as they were.
     assert len(list(playing.store.stalls.iterdir())) == 1 and [event.type for event in seen] == ['stall']
     # A reload is not progress, so the same quiet stretch goes on. With no save from before the stall it never loads
     # again, and the hold one more stall limit on asks for help once.

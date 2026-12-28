@@ -1,11 +1,7 @@
-/* Stats overview: one adventure, read top to bottom.
-
-   Right now, the long run, lately, rare finds, then more detail closed until it is wanted.
-   Every class here starts with ov- so nothing leaks into the shared panel styles, and every
-   size comes from tokens.css: space on the 4px grid, the display face at 16, 24, 32 or 40 only. */
+/* Stats overview. Every class starts with ov- so nothing leaks into the shared panel styles. */
 
 .ov {
-  /* The goal bezel's lit readouts. The bezel is near black in both themes, so one value serves. */
+  /* The bezel is near black in both themes, so one value serves. */
   --bezel-lit: #DCE3BF;
   --bezel-lamp: #5FBF6E;
   --bezel-cell: #2A2F20;
@@ -21,11 +17,9 @@
 .ov-label { font-size: 13px; line-height: 20px; color: var(--ink-2); }
 .ov-dim { color: var(--ink-3); }
 .ov-num { font-variant-numeric: tabular-nums; }
-/* One class of weight, so any later class rule (.ov-foot, .ov-empty) sets its own spacing. */
+/* :where() keeps this at one class of weight, so a later class rule can set its own spacing. */
 .ov :where(h1, h2, h3, p, ul, ol, dl, dd) { margin: 0; padding: 0; }
 .ov ul, .ov ol { list-style: none; }
-/* A key is a link too, and keeps the key's own colour, as it does on the other Stats pages. The head and
-   the keys are in stats-pages.css. */
 .ov a:not(.filters > a) { color: var(--link); }
 
 /* ---- sections ---- */
@@ -36,14 +30,14 @@
 .ov-note { margin-top: var(--s3); font-size: 13px; line-height: 20px; color: var(--ink-3); max-width: 80ch; }
 .ov-note:empty { display: none; }
 
-/* A meter counts in 8px cells, never a smooth bar. --v is the share lit, --cell a cell's color. */
+/* --v is the share lit, --cell a cell's color. */
 .ov-meter { height: 12px; outline: var(--hair) solid var(--rule); --cell: var(--meter-off); }
 .ov-meter, .ov-meter > i { background: repeating-linear-gradient(90deg, var(--cell) 0 6px, transparent 6px 8px); }
 .ov-meter > i { display: block; height: 100%; width: var(--v, 0%); width: round(down, var(--v, 0%), 8px); --cell: var(--signal-lamp); }
 .ov-meter--thin { height: 8px; }
 .ov-meter--ok > i { --cell: var(--ok-lamp); }
 
-/* Portraits are the cartridge's 56px art, at full size in the party and at half size in a row. */
+/* Cartridge portraits are 56px art. */
 .ov-spr { display: block; flex: none; width: 56px; height: 56px; background: var(--plate); border: 1px solid var(--rule); overflow: hidden; }
 .ov-spr img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .ov-spr--s { width: 28px; height: 28px; border: 0; }
@@ -75,7 +69,7 @@
 .ov-goal dd { color: var(--bezel-lit); min-width: 0; overflow-wrap: anywhere; }
 .ov-party-wrap { display: flex; flex-direction: column; }
 .ov-party-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); padding: 0 var(--s5); height: 48px; border-bottom: 1px solid var(--rule-faint); }
-/* Three rows of two always, so a party arriving or shrinking leaves the block its size. */
+/* Always three rows, so a party arriving or shrinking leaves the block its size. */
 .ov-party { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, minmax(80px, 1fr)); grid-auto-rows: 1fr; }
 .ov-mon { display: grid; grid-template-columns: 56px 1fr; gap: var(--s1) var(--s4); align-items: center; align-content: center;
   padding: var(--s3) var(--s5); border-bottom: 1px solid var(--rule-faint); min-height: 80px; min-width: 0; }
@@ -85,8 +79,7 @@
 .ov-mon--joining { grid-template-columns: 1fr; }
 .ov-mon-top { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; }
 .ov-mon-top .ov-px { white-space: nowrap; flex: none; }
-/* The nickname stays whole. When the species does not fit beside it, the species drops under it
-   instead, and each shortens only when its own line is too narrow for it alone. */
+/* A species that does not fit beside the nickname drops under it, so the nickname stays whole. */
 .ov-mon-id { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s2); }
 .ov-mon-top .ov-mon-id > * { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-mon.is-training { background: var(--wash); box-shadow: inset 3px 0 0 var(--signal); }
@@ -107,7 +100,6 @@
 .ov-done { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); align-items: center;
   padding: var(--s3) var(--s5) !important; border-right: 0 !important; border-top: 1px solid var(--rule-faint);
   background: var(--panel-2); font-size: 13px; line-height: 20px; color: var(--ink-2); }
-/* Empty until the first answer, but already one line tall. */
 .ov-done:empty::before { content: "\00a0"; }
 .ov-done b { color: var(--ink); font-weight: 600; }
 .ov-done > span { display: flex; align-items: center; gap: var(--s2); }
@@ -133,8 +125,7 @@ a.ov-row:hover { background: var(--panel-2); }
 .ov-sub-head > :last-child { text-align: right; }
 .ov-empty { padding: var(--s4) var(--s5); color: var(--ink-3); font-size: 13px; line-height: 20px; }
 .ov-empty[hidden] { display: none; }
-/* A period with no moments says so in one strip above the totals, rather than leave half the panel empty
-   beside them. The message takes the place of the feed's heading and the journal link stays at its end. */
+/* A period with no moments: one strip above the totals. */
 .ov-recent.is-quiet { grid-template-columns: 1fr; }
 .ov-recent.is-quiet .ov-feed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 0 var(--s3); padding: 0 var(--s5); border-right: 0; border-bottom: 1px solid var(--rule); }
@@ -180,7 +171,7 @@ a.ov-row:hover { background: var(--panel-2); }
 .ov-table th:last-child, .ov-table td:last-child { padding-right: 0; }
 .ov-r { text-align: right !important; }
 .ov-table td .ov-meter { min-width: 160px; }
-/* The type table names who answers each type: a small sprite, the name, then the level and place under it. */
+/* The type table */
 .ov-who { display: flex; align-items: center; gap: var(--s2); }
 .ov-who > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .ov-types td[title] { cursor: help; }
@@ -200,29 +191,23 @@ a.ov-row:hover { background: var(--panel-2); }
 .ov-chart-line { fill: none; stroke: var(--signal); stroke-width: 2; }
 .ov-chart-area { fill: var(--wash); stroke: none; }
 .ov-chart-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s4); gap: var(--s4); flex-wrap: wrap; }
-/* The house field: a .micro label beside a recessed well, as tall as the period keys. */
 .ov-chart-bar select { height: 32px; padding: 0 var(--s3); font: 13px/1 var(--font-text); color: var(--ink); background: var(--well);
   border: var(--hair) solid var(--rule); border-radius: 0; box-shadow: var(--well-inset); max-width: 100%; }
 .ov-chart-bar label { display: flex; align-items: center; gap: var(--s2); }
 .ov-more-button { margin-top: var(--s3); }
 
 /* ---- narrow laptop and tablet ---- */
-/* Below the width where a ten-letter nickname and its level fit in a party row beside the goal, the
-   party goes under it, still two across. */
+/* Below this width a ten-letter nickname and its level no longer fit in a party row beside the goal. */
 @media (max-width: 1279px) {
   .ov-now { grid-template-columns: 1fr; }
 }
-/* The totals keep their value and comparison columns by going under the moments. */
 @media (max-width: 1100px) {
   .ov-recent { grid-template-columns: 1fr; }
   .ov-feed { border-right: 0; border-bottom: 1px solid var(--rule); }
-  /* Three narrow rare-find columns put the nickname under the species rather than cut it. */
   .ov-rare .ov-row > span:not(.ov-label) { white-space: normal; }
 }
 
 /* ---- tablet and phone ---- */
-/* Below the tablet width the rare finds and the party names no longer fit side by side, so every
-   section stacks. */
 @media (max-width: 860px) {
   .ov-sec { margin-bottom: var(--s6); }
   .ov-sec-head { flex-wrap: wrap; }
@@ -239,21 +224,19 @@ a.ov-row:hover { background: var(--panel-2); }
   .ov-mon:nth-child(odd) { border-right: 0; }
   .ov-mon:nth-last-child(-n+2):nth-child(odd) { border-bottom: 1px solid var(--rule-faint); }
   .ov-mon:last-child { border-bottom: 0; }
-  /* The two side figures share a row while both fit and take a row each once one is too wide for
-     half, so a long playtime never runs past its cell. Their rules are top and left borders; the
-     panel clips the left one in the first column. */
+  /* The panel clips the left border of the cell in the first column. */
   .ov-long { display: flex; flex-wrap: wrap; overflow: hidden; }
   .ov-long > div { padding: var(--s4); border-right: 0; }
   .ov-long > div:first-child, .ov-long > .ov-done { flex: 1 1 100%; }
   .ov-long > div:nth-child(2), .ov-long > div:nth-child(3) { flex: 1 1 0; min-width: max-content; margin-left: -1px;
     border-top: 1px solid var(--rule-faint); border-left: 1px solid var(--rule-faint); }
-  /* Only the figure decides whether a side cell fits; its label and line wrap to the width it gets. */
+  /* Only the figure decides whether a side cell fits. Its label and line wrap. */
   .ov-long > div:nth-child(2) > :is(.ov-label, p), .ov-long > div:nth-child(3) > :is(.ov-label, p) { display: block; contain: inline-size; }
   .ov-done { padding: var(--s3) var(--s4) !important; gap: var(--s1) var(--s5); }
   .ov-feed { border-right: 0; border-bottom: 1px solid var(--rule); }
   .ov-row, .ov-sub-head, .ov-empty { padding-left: var(--s4); padding-right: var(--s4); }
   .ov-recent.is-quiet .ov-feed { padding: 0 var(--s4); }
-  /* Small enough that a 390 px phone keeps each half of the totals head on one line. */
+  /* Keeps each half of the totals head on one line of a 390px phone. */
   .ov-sub-head { font-size: 12px; gap: var(--s2); }
   .ov-row time { width: 64px; }
   .ov-row time span { display: none; }
@@ -281,7 +264,6 @@ a.ov-row:hover { background: var(--panel-2); }
   .ov-visits td:nth-child(2) { text-align: right; }
   .ov-visits td:nth-child(3) { grid-column: 1; grid-row: 2; align-self: center; }
   .ov-visits td:nth-child(4) { grid-column: 2; grid-row: 2; font-size: 13px; color: var(--ink-3); }
-  /* Each type is two lines on a phone: the type and its power, then who answers it and the best hit. */
   .ov-types thead { display: none; }
   .ov-types tr { display: grid; grid-template-columns: 1fr auto; gap: var(--s1) var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--rule-faint); }
   .ov-types tr:last-child { border-bottom: 0; padding-bottom: 0; }

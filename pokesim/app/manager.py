@@ -41,7 +41,7 @@ from .registry import LIBRARY_OWNER, Registry
 from .supervisor import Supervisor
 
 log = logging.getLogger(__name__)
-# Browsers with no login. One address keeps a few tabs, and the whole table stays small.
+# Browsers with no login.
 ANONYMOUS_PER_ADDRESS = 16
 ANONYMOUS_SESSIONS = 1024
 CLI_HEADER = 'x-pokesim-cli-token'
@@ -50,7 +50,6 @@ SHARE_COOKIE = 'pokesim_share'
 
 
 def loopback(host):
-    """Whether a server listening on this address serves only its own machine."""
     if host == 'localhost':
         return True
     try:
@@ -63,15 +62,15 @@ class Manager:
     def __init__(self, root, public_url='http://127.0.0.1:8000', *, game_data_dir=None,
                  reference_archive=None, child_factory=None, auth='none'):
         self.public_url = public_origin(public_url)
-        # run() sets the address the server listens on. The open notice reads it.
+        # run() sets the real one. The open notice reads it.
         self.listen_host = '127.0.0.1'
         self.root = Path(root).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = (self.root / 'application.lock').open('a+b')
         try:
             lock_file(self.lock)
-            # Left by a backup, upload, Load or import cut off by a stop. The lock above keeps out any other copy
-            # of the app, and a folder that cannot be removed never stops a start.
+            # Left by a backup, upload, Load or import cut off by a stop. Safe only under the lock above, which
+            # keeps out any other copy of the app.
             for pattern in ('backups/*.pending', 'backups/.pokesim-backup-*', '.pokesim-verify-*', '.pokesim-import-*'):
                 for path in self.root.glob(pattern):
                     with suppress(OSError):
@@ -102,15 +101,12 @@ class Manager:
         if self.auth_mode == 'accounts' and self.auth.setup_done():
             self.bind_library_owner()
         self.assets = Assets(self.registry, game_data_dir, reference_archive)
-        # Rating a Red, Blue or Yellow trade in this process imports the Gen I tables, which load from
-        # GAME_DATA_DIR or DATA_DIR/game-data. The image sets neither to a folder that holds them, so
-        # this process reads them where the app keeps them, as its adventure and cable workers do.
+        # Rating a Gen I trade in this process loads the Gen I tables from GAME_DATA_DIR or
+        # DATA_DIR/game-data, and the image sets neither to a folder that holds them.
         if 'GAME_DATA_DIR' not in os.environ and not (game_data.directory() / 'current.json').exists():
             os.environ['GAME_DATA_DIR'] = str(self.assets.game_data_dir)
-        # That rating also reads the TMs each species learns from the cartridge at ROM_PATH. The image
-        # names one it does not hold, so this process reads the library's own cartridge of the version
-        # its game data is, as each adventure reads its own. A library without one rates by the HMs
-        # alone, as a run without a cartridge does.
+        # That rating also reads the TMs each species learns from the cartridge at ROM_PATH. The image names
+        # one it does not hold. Without a cartridge it rates by the HMs alone.
         if not config.ROM_PATH.is_file():
             versions = ('yellow',) if game_data.current_variant() == 'yellow' else ('red', 'blue')
             owned = [self.assets.root / 'roms' / row['id'] / 'rom.gb' for row in self.registry.roms()
@@ -131,7 +127,7 @@ class Manager:
         self.closing = False
         self._closed = False
         self.tasks = set()
-        # Background threads started off the event loop, which shutdown waits for.
+        # Background threads shutdown waits for.
         self.threads = set()
         self.sessions = {}
         self.session_lock = threading.Lock()
@@ -153,7 +149,7 @@ class Manager:
                    'mew_event', 'celebi_event', 'extra_store_items', 'fair_wild_dvs', 'legendary_return_steps', 'event_return_steps', 'mew_return_steps',
                    'fossil_preference', 'dojo_preference', 'event_retention_days', 'palette', 'randomizer', 'nicknames'}
         from ..runtime.settings import without_retired
-        # A backup or an older library can still hold a retired setting, which is dropped.
+        # A backup or an older library can still hold a retired setting.
         values = without_retired(values) if isinstance(values, dict) else values
         if not isinstance(values, dict) or not set(values) <= allowed:
             raise Conflict('Unsupported adventure settings')
@@ -181,10 +177,9 @@ class Manager:
         played = {name: result[name] for name in PLAY_SETTINGS if name in result}
         if played:
             validate_play_settings(played)
-        # Off is stored as absent, so releases that predate the setting still open the adventure.
+        # Defaults are stored as absent, so releases that predate a setting still open the adventure.
         if result.get('fair_wild_dvs') is False:
             del result['fair_wild_dvs']
-        # Play settings at their default are stored as absent for the same reason.
         for name, default in PLAY_SETTINGS.items():
             if result.get(name, default) == default:
                 result.pop(name, None)
@@ -193,8 +188,7 @@ class Manager:
             result['randomizer'] = validate_randomizer(result['randomizer'])
             if not result['randomizer']:
                 del result['randomizer']
-        # Every notable event keeps a full save state beside its screenshot, which is about
-        # 40 MB an hour, so an adventure needs a way to bound its own journal. Zero keeps all.
+        # Notable events keep full save states, about 40 MB an hour. event_retention_days of zero keeps all.
         for name, low, high in [('autosave_seconds', 1, 86400), ('keep_autosaves', 1, 10000),
                                 ('event_return_steps', 0, 1000000000), ('mew_return_steps', 0, 1000000000),
                                 ('stream_fps', 1, 60), ('legendary_return_steps', 0, 1000000000), ('event_retention_days', 0, 36500)]:
@@ -213,13 +207,12 @@ class Manager:
             self.check_available()
             with self.maintenance, self.supervisor._lock(aid):
                 row = self.registry.adventure(aid)
-                # Only the Start and Stop buttons come here. The rows are written while no worker holds the
-                # adventure's database, after a stop and before a start.
+                # Write the lifecycle rows only while no worker holds the adventure's database, after a stop
+                # and before a start.
                 running = aid in getattr(self.supervisor, 'children', {})
                 if row['desired_state'] == 'stopped':
                     if self.coordinator.reserved(aid):
                         return row
-                    # The next start runs on its autopilot, so no Pause or Resume from this run follows it.
                     result = self.leases.stop_worker(aid, preserve_desired=True)
                     if running:
                         stall_truth.lifecycle(self.root / 'adventures' / aid, 'stop', 'owner')
@@ -227,8 +220,8 @@ class Manager:
                 self.supervisor.setup_retries.pop(aid, None)
                 if not running:
                     stall_truth.lifecycle(self.root / 'adventures' / aid, 'start', 'owner')
-            # The start takes its own locks, and it downloads data and boots the worker without the
-            # maintenance lock, so a backup or another adventure's start never waits behind it.
+            # Outside the maintenance lock: a start downloads data and boots the worker, and a backup or
+            # another start must not wait behind it.
             return self.supervisor.start(aid)
         except Exception as error:
             row = self.registry.adventure(aid)
@@ -241,20 +234,18 @@ class Manager:
             raise Conflict('PokeSim is saving, backing up, or shutting down')
 
     def running_caps(self):
-        """The server-wide cap and the per-member cap on running adventures. None means no cap."""
+        """None means no cap."""
         caps = self.registry.setting('running_caps', {})
         return {'server': caps.get('server'), 'member': caps.get('member')}
 
     @staticmethod
     def suggested_member_cap():
-        """2 on a Pi or another arm64 machine with 4 GB of RAM or less, otherwise 4."""
         import platform
         import psutil
         small = platform.machine().lower() in {'aarch64', 'arm64', 'armv7l'} and psutil.virtual_memory().total <= 4 * 1024 ** 3
         return 2 if small else 4
 
     def check_running_cap(self, aid):
-        """Refuse a start over a cap. Adventures already running are never stopped."""
         caps = self.running_caps()
         if self.registry.adventure(aid)['desired_state'] == 'running':
             return
@@ -291,8 +282,6 @@ class Manager:
                     and (adventure['desired_state'] == 'running' or adventure['settings'].get('auto_start'))):
                 try:
                     if adventure['desired_state'] != 'running':
-                        # Started only because it starts with PokeSim, so it takes a place under the caps
-                        # like any other start. One already running keeps its place.
                         with self.cap_lock:
                             try:
                                 self.check_running_cap(adventure['id'])
@@ -308,11 +297,8 @@ class Manager:
                     except NotReady:
                         if self.closing:
                             raise
-                        # A host still busy after a power cut can keep a worker from getting ready in
-                        # time for minutes. The failed start stopped that worker and left the adventure
-                        # failed, so it restarts later like a worker that exited, waiting twice as long
-                        # after each start that is not ready. The other adventures start meanwhile.
-                        # Any other error fails the adventure at once.
+                        # A host still busy after a power cut can keep a worker from getting ready for
+                        # minutes, so it restarts later. Any other error fails the adventure at once.
                         self.supervisor.schedule_restart(adventure['id'], 'it was not ready in time at startup')
                 except Exception as error:
                     self.registry.transition(adventure['id'], 'failed', f'it did not start with PokeSim: {error}',
@@ -321,16 +307,14 @@ class Manager:
         self.coordinator.start_scheduler()
         self.watchdog.run()
         if self.auth_mode == 'accounts':
-            # An open Library has no trade offers, so offers stored before 0.5.0 stay as they are.
+            # An open Library has no trade offers. Stored ones stay as they are.
             self.offers.run()
             self.leases.run()
             threading.Thread(target=self.resume_orphans, name='resume-manual', daemon=True).start()
 
     def loop_problems(self):
-        """Background loops whose thread died or whose heartbeat is too old, for /health/ready.
-
-        A backup, a migration or an import holds the registry's lock until it ends, and the
-        supervisor's monitor waits for that lock, so while one runs only a dead loop counts."""
+        """For /health/ready. The supervisor's monitor waits for the registry's lock, which a backup, a
+        migration or an import holds until it ends, so while one runs only a dead loop counts."""
         owners = (self.supervisor, self.coordinator, self.watchdog, getattr(self, 'offers', None),
                   getattr(self, 'leases', None))
         found = [getattr(owner, 'monitor', None) or getattr(owner, 'loop', None) for owner in owners]
@@ -365,11 +349,9 @@ class Manager:
         self._closed = True
 
     def background(self, function, *args):
-        """Run `function` in a thread, which shutdown waits for.
-
-        Callers run this after their changes are saved, so it never refuses. Off the event loop
-        a thread of its own runs it, since a callback handed to a loop that is stopping is lost.
-        """
+        """Run `function` in a thread, which shutdown waits for. Callers have already saved their changes, so
+        it never refuses. A callback handed to a stopping event loop is lost, so off the loop it gets a
+        thread of its own."""
         def call():
             try:
                 function(*args)
@@ -399,13 +381,9 @@ class Manager:
             for thread in list(self.threads):
                 thread.join(max(0, deadline - time.monotonic()))
 
-    # Accounts ---------------------------------------------------------------------------
     def resolve_auth(self, requested):
-        """none or accounts. With AUTH unset a Library stays open until it uses accounts.
-
-        It uses accounts once it had them (an admin, or the setting a start with accounts keeps),
-        or when the environment sets up a login: OpenID Connect, a trusted proxy or a first admin.
-        """
+        """'none' or 'accounts'. With AUTH unset a Library uses accounts once it had them, or when the
+        environment sets up a login."""
         if requested == 'auto':
             requested = os.environ.get('AUTH', '').strip().lower() or 'auto'
         if requested in {'none', 'accounts'}:
@@ -424,22 +402,16 @@ class Manager:
         return self.auth_mode == 'accounts' and not self.auth.setup_done()
 
     def open_notice(self):
-        """Whether an open Library tells its visitors that anyone who reaches it controls PokeSim.
-
-        Only a server that listens beyond its own machine says so, and only until an admin
-        dismisses it. The desktop app and a server on 127.0.0.1 never do.
-        """
+        """Whether an open Library tells its visitors that anyone who reaches it controls PokeSim."""
         return not loopback(self.listen_host) and not self.registry.setting('open_notice_dismissed')
 
     def announce_setup(self):
-        """Log a fresh one-time setup code while the Library has no admin."""
         if self.needs_setup:
             log.warning('PokeSim needs its first admin. Open %s/setup and enter this one-time code: %s',
                         self.public_url, self.setup_code.issue())
 
     def bootstrap_admin(self, username, password):
-        """Create the first admin from POKESIM_ADMIN_USER and POKESIM_ADMIN_PASSWORD, so a
-        server that nobody opens in a browser first does not wait on the setup page."""
+        """Create the first admin from POKESIM_ADMIN_USER and POKESIM_ADMIN_PASSWORD."""
         if not self.needs_setup or not username or not password:
             return None
         with self.auth.lock:
@@ -453,8 +425,8 @@ class Manager:
         return self.auth.library_owner()
 
     def bind_library_owner(self, uid=None):
-        """Give adventures from before setup, and adventures of missing users, to the first admin.
-        A library owner that was deleted is replaced by `uid`, or else the oldest admin."""
+        """Give adventures from before setup, and adventures of missing users, to the library owner. A deleted
+        one is replaced by `uid`, or else the oldest admin."""
         owner = self.auth.rebind_library_owner(uid)
         if owner == LIBRARY_OWNER:
             return []
@@ -466,10 +438,9 @@ class Manager:
         return moved
 
     def issue_cli_token(self):
-        """A token for `pokesim` commands on this machine. The file is readable only by its owner, and a
-        command reads the whole old token or the whole new one, never an empty file."""
+        """A token for `pokesim` commands on this machine."""
         token = secrets.token_urlsafe(32)
-        # The staged file is mkstemp's, readable only by its owner, and the rename keeps that.
+        # Atomic, so a command never reads an empty file. mkstemp makes it readable only by its owner.
         CheckpointStore.atomic_write(self.root / 'cli.token', token.encode('ascii'))
         self.cli_token = token
         return token
@@ -493,8 +464,8 @@ class Manager:
                 user = self.auth.create_user(self.auth.free_username(name), role=role, display_name=name)
                 self.auth.link_identity(user['id'], 'proxy', 'header', name)
                 self.auth.audit('user.create', user_id=user['id'], target='proxy')
-                # Setup is done from here on, so its route never binds the older adventures and ROMs. The first
-                # admin is their owner before the lock is free, and gets them after it (AuthStore.lock).
+                # The setup route no longer runs, so bind the first admin as library owner here. The older
+                # adventures move after the lock is free, since registry.lock must not be taken in it.
                 if first and role == 'admin':
                     self.auth.rebind_library_owner(user['id'])
                     owns = True
@@ -510,7 +481,7 @@ class Manager:
         return user
 
     def actor(self, request):
-        """Who is behind this request. Under AUTH=none everyone is the admin, as before accounts."""
+        """Who is behind this request. Under AUTH=none everyone is the admin."""
         if self.auth_mode == 'none':
             return Actor(self.open_user())
         user = None
@@ -520,8 +491,8 @@ class Manager:
                 user = self.proxy_user(*named)
         if user is None:
             session = self.auth.session(request.cookies.get(SESSION_COOKIE))
-            # A proxy user's stored session only holds their CSRF token. Once the proxy stops naming
-            # them, say after they leave its groups, the cookie lets nobody in.
+            # A proxy user's stored session only holds their CSRF token. It must let nobody in once the
+            # proxy stops naming them.
             user = session['user'] if session and not session['proxied'] else None
         if user is None and self.cli_request(request):
             user = self.auth.user(self.auth.library_owner())
@@ -544,7 +515,7 @@ class Manager:
         return self.actor_for(user, actor.share)
 
     def browser_session(self, request, actor=None):
-        """The session that holds this browser's CSRF token: a stored login or an anonymous one."""
+        """The stored login or anonymous session that holds this browser's CSRF token."""
         session_id = request.cookies.get(SESSION_COOKIE, '')
         if self.auth_mode == 'accounts':
             stored = self.auth.session(session_id)
@@ -565,14 +536,13 @@ class Manager:
         return 86400 if self.auth_mode == 'none' else 3600
 
     def anonymous_session(self, role, address=None):
-        """A new CSRF token for a browser with no login. A full table drops its oldest sessions, first
-        those of the same address, so cookieless requests can never turn every new browser away."""
+        """A full table drops its oldest sessions, first those of the same address, so cookieless requests can
+        never turn every new browser away."""
         session_id = secrets.token_urlsafe(32)
         now = time.time()
         current = {'csrf_token': secrets.token_urlsafe(32), 'role': role, 'expires': now + self.anonymous_seconds,
                    'address': address}
         with self.session_lock:
-            # A dict keeps insertion order, so the first entries are the oldest.
             self.sessions = {key: value for key, value in self.sessions.items() if value['expires'] > now}
             same = [key for key, value in self.sessions.items() if value['address'] == address]
             for key in same[:max(0, len(same) - ANONYMOUS_PER_ADDRESS + 1)]:
@@ -605,7 +575,7 @@ class Manager:
 
 
 def open_session(manager, request):
-    """This browser's session on a Library without accounts, made now when it has none."""
+    """For a Library without accounts."""
     current = manager.browser_session(request)
     extra = {'auth': 'none', 'authenticated': True, 'user': None,
              'setup_recommended': manager.open_notice()}
@@ -656,15 +626,13 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.manager = manager
-    # One pooled client for every proxied game request. Building a client loads a TLS
-    # context, which alone cost 20 to 60 ms a request, and a fresh one reconnects each time.
+    # One pooled client for every proxied game request: building one loads a TLS context, 20 to 60 ms.
     app.state.children = None
 
     error_answers.install(app)
     access = Access(app, manager)
 
-    # Compress text on the way out. Frames and portraits are already compressed, and
-    # the live stream must reach the browser frame by frame.
+    # The live stream must reach the browser frame by frame, so it is not compressed.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
                        exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, 'multipart/x-mixed-replace'))
 
@@ -680,7 +648,6 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     @app.get('/trade')
     @app.get('/trading')
     def retired_trade_page():
-        # Trading lives inside each game now. Old library links land on the library.
         return RedirectResponse('/', status_code=308)
 
     @app.get('/health/live')
@@ -693,8 +660,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         body = {'ok': not manager.closing}
         problems = [] if manager.closing else manager.loop_problems()
         if problems:
-            # A dead or frozen background loop means games stop being restarted or traded, so
-            # the container health check sees it.
+            # With a dead or frozen background loop, games stop being restarted or traded.
             return JSONResponse({**body, 'ok': False, 'problems': problems}, status_code=503)
         return body
 
@@ -708,8 +674,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         return {'setup_recommended': manager.open_notice()}
 
     def api_reference(request):
-        """The API reference is for admins. Without accounts it stays off unless API_DOCS turns it on.
-        Everyone else gets the same 404 as for a path that does not exist."""
+        """Admins only. Without accounts it stays off unless API_DOCS turns it on."""
         from .providers import env_flag
         allowed = request.state.actor.admin if manager.auth_mode == 'accounts' else env_flag('API_DOCS')
         if not allowed:
@@ -788,16 +753,15 @@ def main(argv=None):
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         else:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        # Accepted sockets inherit this. Without it every response on a reused
-        # connection waits out a 40 ms delayed acknowledgement before its body is sent.
+        # Accepted sockets inherit this. Without it every response on a reused connection waits out a 40 ms
+        # delayed acknowledgement.
         listener.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         listener.bind((host, port))
         listener.listen(128)
         actual_port = listener.getsockname()[1]
         browser_host = '127.0.0.1' if host in {'0.0.0.0', '::'} else host
         public_url = args.public_url or os.environ.get('PUBLIC_URL') or f'http://{browser_host}:{actual_port}'
-        # The desktop app serves one person on their own machine, so it opens without a login
-        # unless AUTH asks for one. A server decides from its library (see resolve_auth).
+        # The desktop app serves one person on their own machine.
         auth = 'none' if args.desktop and not os.environ.get('AUTH') else 'auto'
         try:
             manager = Manager(root, public_url, game_data_dir=args.game_data_dir,
@@ -808,8 +772,8 @@ def main(argv=None):
                 webbrowser.open(identity['url'])
             return
         manager.listen_host = host
-        # Commands on this machine connect to local_url. PUBLIC_URL can name a published container
-        # port or a proxy, which this process does not listen on.
+        # Commands on this machine connect to local_url: PUBLIC_URL can name a port or proxy this process does
+        # not listen on.
         identity = {'url': public_url, 'local_url': f'http://{browser_host}:{actual_port}',
                     'application_id': manager.registry.application_id}
         CheckpointStore.atomic_write(manager.root / 'manager.json', json.dumps(identity).encode())
@@ -818,8 +782,7 @@ def main(argv=None):
         server = None
         app = create_app(manager, shutdown=lambda: setattr(server, 'should_exit', True),
                          stopping=lambda: server.should_exit)
-        # Forwarded addresses are read only from proxies that AUTH_TRUSTED_PROXIES names
-        # (see client_address), never from whoever connects.
+        # proxy_headers stays off: client_address reads forwarded addresses only from trusted proxies.
         server = uvicorn.Server(uvicorn.Config(app, host=host, port=actual_port, proxy_headers=False,
                                              loop=SERVER_LOOP, log_level='warning', timeout_graceful_shutdown=60))
         if args.desktop and not args.no_browser:

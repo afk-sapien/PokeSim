@@ -18,7 +18,6 @@ from test_events import snap
 from test_yellow_start import run_yellow
 
 TOWER = MAPS['POKEMON_TOWER_6F']
-# The 6F Rare Candy ball sits in a one-tile corridor, the only way from the stairs up to the stairs on.
 BALL = (TOWER, 6, 8)
 ABOVE, BELOW = (TOWER, 6, 7), (TOWER, 6, 9)
 # The 5F stairs arrive here.
@@ -76,7 +75,7 @@ def test_the_people_who_stand_on_doors_are_the_same_in_yellow():
 
 def test_a_person_standing_on_a_door_does_not_wall_it():
     # The S.S. Anne rival stays on the captain's door after he wins the fight there, and walks down for another
-    # one when the player comes back. Counting him as a wall left no way to the captain, and Cut was never had.
+    # one when the player comes back. Counted as a wall, he leaves no way to the captain and Cut.
     ship, captain = MAPS['SS_ANNE_2F'], MAPS['SS_ANNE_CAPTAINS_ROOM']
     nav = story(ship, bytes(32))
     inside = next(nav._warp(ship, w) for w in WORLD[ship]['warps'] if w[2] == captain)
@@ -126,14 +125,13 @@ def test_the_only_way_on_is_through_the_ball_until_it_is_picked_up():
 
 
 def full_bag(*extra):
-    """A bag with all 20 entries taken: ``extra`` and then other items, none a Rare Candy."""
+    """All 20 entries taken, and no Rare Candy among the fillers."""
     others = [i for name, i in sorted(ITEMS.items()) if name not in ('RARE_CANDY', 'NO_ITEM') and 0 < i < 0x53]
     taken = {item for item, _ in extra}
     return tuple(extra) + tuple((i, 1) for i in others if i not in taken)[:20 - len(extra)]
 
 
 def walk(at=ABOVE, items=((ITEMS['POKE_BALL'], 10),), facing='down', policy=None):
-    """The walk's move toward BELOW, from ``at`` with ``items`` in the bag, and its policy."""
     policy = policy or StrategicPolicy(42)
     s = state(map=TOWER, x=at[1], y=at[2], frame=1000, items=items, hidden_objects=bytes(32))
     policy.nav.update_story(s)
@@ -169,7 +167,6 @@ def test_a_full_bag_presses_nothing_and_the_ball_opens_once_the_bag_has_room():
 
 
 def test_a_ball_a_press_left_in_place_stays_shut_until_the_bag_changes():
-    """The bag reads as having room, yet the press left the ball shown: no second press with that bag."""
     bag = ((ITEMS['POKE_BALL'], 10),)
     action, policy = walk(items=bag, policy=None)
     assert action == tap('a')
@@ -202,7 +199,6 @@ def reach(nav, m, starts, shut=()):
 
 
 def things(world, tiles, stay):
-    """Each warp, object and sign the player can use from these tiles."""
     near = {(x + dx, y + dy) for x, y in tiles for dx, dy in DIRS.values()}
     return ({('warp', w[0], w[1]) for w in world['warps'] if (w[0], w[1]) in tiles | near}
             | {('object', x, y) for x, y in stay if (x, y) in near}
@@ -212,8 +208,7 @@ def things(world, tiles, stay):
 @pytest.mark.parametrize('can_cut, can_surf', [(False, False), (True, True)])
 def test_the_tower_ball_is_the_only_ball_oak_or_blue_that_joins_two_regions(can_cut, can_surf):
     """A region is what one entry reaches, a warp or a side with a connection. An object joins two when
-    picking it up lets an entry reach a warp, object or sign it could not before. Only the 6F Rare Candy does,
-    so it is the one place the walk has to pick up a ball (Navigator.ball_route)."""
+    picking it up lets an entry reach a warp, object or sign it could not before."""
     joining = []
     for m, world in WORLD.items():
         stay = {(o[0], o[1]) for o in world['objects'] if o[3] == 'STAY'}

@@ -17,7 +17,7 @@ SYMBOLS = {**symbols('crystal'), 'wPartyMon1': (1, 0xDCDF), 'wBattleMonStatus': 
 
 
 class Memory:
-    """Banked memory: WRAM, VRAM and cartridge RAM by bank, the rest flat, as PyBoy RS addresses it."""
+    """WRAM, VRAM and cartridge RAM by bank, the rest flat, as PyBoy RS addresses it."""
 
     def __init__(self):
         self.banks, self.flat = {}, bytearray(0x10000)
@@ -169,7 +169,7 @@ def test_the_tower_edit_forgets_rested_caps_and_the_finished_challenge():
 
 
 def test_the_tower_room_stand_down_is_not_a_level_cap():
-    # Once the room stand-down ended, the next team choice read "room" as a level and raised.
+    # 'tower:room' is a stand-down key with no level in it.
     from pokesim.gen2 import tower
     policy = SimpleNamespace(monitor_tables={'stood_down': {'tower:room': 0, 'tower:50': 10 ** 6}}, clock=10 ** 6 + 1)
     assert tower.resting_caps(policy) == {50}
@@ -226,8 +226,7 @@ def test_the_watch_marks_flash_lighting_a_dark_cave():
 
 
 def test_the_watch_marks_a_battle_turn_passing():
-    # A battle held on one screen changes none of the foe's HP, the party's HP, PP and status or the bag, so its
-    # guard waits for this mark. The first look in a battle, and the first after a reload, only sets it.
+    # The first look in a battle, and the first after a reload, only sets what the next look compares with.
     run = crystal_run()
     run.data.events = {}
     mon = SimpleNamespace(species=25, hp=40, pp=(15, 0, 2, 20), status=0)
@@ -292,7 +291,6 @@ def test_until_and_then_name_a_kind_or_a_kind_with_its_detail():
 
 
 class Run:
-    """A Gen II run whose planner picks the Tower, stands it down, then hunts, a few frames apart."""
     generation = 2
 
     def __init__(self, script):

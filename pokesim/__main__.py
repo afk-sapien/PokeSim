@@ -1,4 +1,3 @@
-"""Application entry point with explicit private and legacy launch modes."""
 from __future__ import annotations
 
 import logging

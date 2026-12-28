@@ -1,9 +1,4 @@
-"""Readable place and item names built from disassembly constants.
-
-The constants drop apostrophes (DIGLETTS_CAVE, KINGS_ROCK), so names derived from
-them read "Digletts Cave". These helpers only change what players read; map and
-item constants and IDs stay the keys everywhere else.
-"""
+"""Readable names from disassembly constants, which drop apostrophes (DIGLETTS_CAVE). Display only, never keys."""
 import re
 
 # Words that are possessive when another word follows them in a place name.

@@ -5,11 +5,8 @@ from ..menus import Remedy, UseOn
 
 
 class ItemPart:
-    """League treatments, field cures and remedies."""
-
     def league_items(self, snapshot):
-        """Use the next item between League rooms (planning/boss.py treatment): a Revive for a fainted
-        fighter, a restore up to the boss check's bar, or an Ether or Elixir for spent strong moves."""
+        """Use the next item between League rooms (planning/boss.py treatment)."""
         from ..ledger import league_treatment
         found = league_treatment(self.data, snapshot)
         if found is None:
@@ -23,8 +20,6 @@ class ItemPart:
         return True
 
     def field_cure(self, snapshot):
-        """Cure a status outside battle and outside the League with the cheapest cure in the bag
-        (ledger.field_cure). The heal check leaves such a status out (ledger.cured)."""
         from ..ledger import field_cure
         items = dict(snapshot.items)
         for slot, mon in enumerate(snapshot.party):
@@ -38,8 +33,7 @@ class ItemPart:
         return False
 
     def remedy(self, snapshot, *, active=None, cures=False):
-        """Use a remedy on a party member, or on the one in battle when ``active`` is set. With ``cures``
-        only status cures, which league_items leaves to it."""
+        """Use a remedy on a party member, or only on slot ``active``. ``cures`` limits it to status cures."""
         items = dict(snapshot.items)
         for slot, mon in enumerate(snapshot.party):
             if mon.egg or active is not None and slot != active or cures and (mon.hp == 0 or not mon.status):
@@ -47,8 +41,7 @@ class ItemPart:
             names = ()
             from ..champion_shop import elixir
             restore = None if cures else elixir(self.data, snapshot, mon)
-            # A remedy the game refused recently is skipped like any other refused shortcut, or the
-            # battle would rebuild it every decision and never press a button.
+            # Without the refusal check a battle would rebuild a refused remedy forever and press nothing.
             if restore and self.allowed(task := Remedy(restore, slot, items[restore]), snapshot):
                 self.menu = task
                 return True

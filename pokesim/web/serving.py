@@ -28,12 +28,7 @@ def pick(mon, fields):
 
 
 def fast_json(payload):
-    """The same JSON FastAPI would send, without its per-value encoder walk.
-
-    The PC and Pokédex payloads hold hundreds of Pokémon, and FastAPI's generic
-    encoder takes about ten times as long as the standard library on them. Anything
-    the standard library cannot write still goes through FastAPI's encoder.
-    """
+    """The same JSON FastAPI would send, without its slow per-value encoder walk."""
     try:
         body = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
     except (TypeError, ValueError):
@@ -42,7 +37,7 @@ def fast_json(payload):
 
 
 class Game:
-    """The adventure a server shows: its emulator, its store and the addresses its pages use."""
+    """The adventure a server shows."""
 
     def __init__(self, emu, store, base_path, adventure_id, adventure_name):
         self.emu, self.store = emu, store

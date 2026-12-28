@@ -43,8 +43,8 @@ def store(folder, version='red', events=(), receipts=(), progress=()):
 
 
 def shadow(folder, rows):
-    """Add the writers' progress_events rows, (ts, frame, kind, species, net, rewound), to a store. Rows
-    that also give (goal, identity, score) get a table with those columns, as today's writers keep."""
+    """Add progress_events rows, (ts, frame, kind, species, net, rewound). Rows that also give (goal, identity, score) get a
+    table with those columns, which older stores lack."""
     noted = bool(rows) and len(rows[0]) == 9
     db = sqlite3.connect(folder / 'pokesim.sqlite')
     db.execute('CREATE TABLE progress_events (id INTEGER PRIMARY KEY, frame INTEGER, ts REAL, kind TEXT, '
@@ -57,7 +57,7 @@ def shadow(folder, rows):
 
 
 def truth(folder, rows):
-    """Add stall_truth rows, (frame, ts, kind, source, detail), as stall_truth.record writes them."""
+    """Add stall_truth rows, (frame, ts, kind, source, detail)."""
     db = sqlite3.connect(folder / 'pokesim.sqlite')
     db.execute("CREATE TABLE stall_truth (id INTEGER PRIMARY KEY AUTOINCREMENT, frame INTEGER, ts REAL NOT NULL, "
                "kind TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', detail_json TEXT NOT NULL DEFAULT '{}')")
@@ -149,7 +149,6 @@ def test_the_ledger_climbs_a_quiet_stretch_at_its_limit_then_each_interval(tmp_p
     assert [c['frame'] for c in climbs] == [since + LIMIT + k * INTERVAL for k in range(LAST_RUNG)]
     assert {c['since'] for c in climbs} == {since} and {c['tier'] for c in climbs} == {'frozen'}
     assert {c['trigger'] for c in climbs} == {'quiet'}
-    # The rungs of one stretch are one alarm from its start, and the last rung holds it.
     raised = alarms(ledger['ledger']['flags'])
     assert len(raised) == 1 and raised[0].start == since
     assert ledger['ledger']['held'][0][0] == since + LIMIT + (LAST_RUNG - 1) * INTERVAL
@@ -168,7 +167,6 @@ def test_a_new_best_level_ends_the_ledger_stretch_and_a_repeat_does_not(tmp_path
     # The first sight only sets a best, and a reload's repeat of it ends nothing.
     assert ledger['ledger']['climbs'][0]['frame'] == axis(T0 + 110 * 60) + LIMIT
     assert ledger['ledger']['stretches'][0]['ended_by'] == 'level'
-    # Without the best-level count, as section 5.4 measures both ways, the level-ups end nothing.
     assert ledger['ledger_no_levels']['climbs'][0]['frame'] == axis(T0) + LIMIT
 
 
@@ -230,7 +228,6 @@ def test_a_loop_climbs_the_ledger_to_its_last_rung_at_once():
     flags = checks.tick(T0 + 60, clock[0], [Flag(T0 + 60, clock[0], 'loopguard')])
     assert [(f.check, f.since) for f in flags] == [('ledger', 216000)]
     assert [(c['rung'], c['trigger']) for c in checks.climbs] == [(LAST_RUNG, 'loop')]
-    # A worker restart reads the kept stretch back, so it climbs nothing again.
     checks.restart()
     clock[0] += 3600
     assert checks.tick(T0 + 120, clock[0], []) == [] and checks.ledger.since == 216000
@@ -270,7 +267,7 @@ def test_cli_reports_the_ledger_beside_the_old_checks(tmp_path):
     assert main(['run', str(tmp_path / 'stores'), '--days', '7', '--out', str(out)]) == 0
     report = json.loads(out.read_text(encoding='utf-8'))
     result = report['inputs'][0]['adventures'][0]
-    # Each catch is a new most held, so the ledger misses the churn as the old checks do, and catches it without.
+    # Each catch is a new most held, so the ledger misses the churn, and catches it without that count.
     assert (result['ledger']['caught'], result['ledger']['missed'], result['ledger']['missed_by_limit']) == (0, 1, 1)
     assert result['ledger']['missed_by_source'] == {'help row': 1, 'stall alert': 1}
     variants = result['ledger_variants']
@@ -295,8 +292,8 @@ def test_the_old_watchdog_reads_the_worker_quiet_stretch_as_main_does(tmp_path):
 
 
 def test_the_old_watchdog_restarts_on_a_gold_silver_or_crystal_catch_improve_row_as_the_worker_does(tmp_path):
-    # A Gen II worker restarts its stall clock on a copy that wrote an improve row (GoalWatch.take_kept),
-    # rewound or not. A level gain's improve row and any Gen I improve row restart nothing.
+    # A Gen II worker restarts its stall clock on a copy that wrote an improve row, rewound or not. A level gain's
+    # improve row and any Gen I improve row restart nothing.
     events = [(T0, 'map', 'Found Route 29', '')] + [(T0 + i * 600, 'playtime', 'Played on', '') for i in range(1, 25)]
 
     def quiet(name, version, key):
@@ -331,7 +328,6 @@ def test_one_quiet_stretch_is_one_alarm():
     assert (result['caught'], result['false_alarms'], result['alarms']) == (1, 0, 1)
     # Without the stretch they share, the repeat six hours on is a second alarm, and a false one.
     assert score([episode], [Flag(f.ts, f.frame, f.check) for f in stretch], 0, 100000)['false_alarms'] == 1
-    # A stretch far from every stall is one false alarm.
     far = [Flag(90000, 200 * HOUR, 'stallwatch', 197 * HOUR), Flag(91000, 206 * HOUR, 'stallwatch', 197 * HOUR)]
     assert score([episode], far, 0, 100000)['false_alarms'] == 1
 
@@ -393,9 +389,7 @@ def test_segments_split_on_long_gaps(tmp_path):
 
 
 def test_a_worker_stopped_for_a_long_gap_goes_on_with_its_quiet_stretch_unless_the_owner_starts_a_new_game(tmp_path):
-    """The live worker keeps its quiet stretch through a restart (STALL_KEY), so the replay's next run does
-    too. 40 game minutes of quiet, two stopped hours, then 50 more reach the watchdog's 60 after 20. An owner's
-    new game empties the kept stretch, as the restart command does."""
+    """40 game minutes of quiet, two stopped hours, then 50 more reach the watchdog's 60 after 20."""
     gap = 7200
     before = [(T0 + i * 600, 'playtime', 'Played on', '') for i in range(1, 5)]
     after = [(T0 + 2400 + gap + i * 600, 'playtime', 'Played on', '') for i in range(6)]

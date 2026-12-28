@@ -11,7 +11,7 @@ import pytest
 from pokesim.checkpoints import (GZIP_MAGIC, CheckpointStore, compress_event_states, compress_state, open_state,
                                  read_manifest)
 
-# A save state is mostly zeroed RAM, so a short pattern in a long run of zeros stands in for one.
+# A save state is mostly zeroed RAM.
 RAW = b'\x01\x02\x03' + bytes(200_000)
 MEMORY = {'policy_state': {}, 'run_memory': {}, 'generation': 2}
 
@@ -73,8 +73,7 @@ def failing_rename(monkeypatch, at):
 @pytest.mark.parametrize('name', ['kept.state', None], ids=['named', 'autosave'])
 @pytest.mark.parametrize('at', [1, 2], ids=['state', 'manifest'])
 def test_a_failed_rename_keeps_the_save_that_was_there(checkpoints, monkeypatch, at, name):
-    """The state was renamed in, the manifest rename failed, and the cleanup removed both, so the save
-    that was under the name was gone and its undo with it."""
+    """When only the manifest rename fails, the new state is already under the old save's name."""
     previous = checkpoints.write_checkpoint(b'previous', {'policy_state': {'kept': 1}, 'run_memory': {}}, name=name)
     failing_rename(monkeypatch, at)
     with pytest.raises(OSError, match='Input/output'):
@@ -85,7 +84,6 @@ def test_a_failed_rename_keeps_the_save_that_was_there(checkpoints, monkeypatch,
 
 
 def failing_renames_from(monkeypatch, first):
-    """Every rename from the ``first``-th on fails, as on a disk that went bad part way."""
     real, renames = os.replace, []
 
     def replace(source, destination):
@@ -98,8 +96,7 @@ def failing_renames_from(monkeypatch, first):
 
 
 def test_a_failed_put_back_keeps_the_only_copy_of_the_save_that_was_there(checkpoints, monkeypatch, caplog):
-    """The manifest rename failed and so did putting the old state back, and the cleanup then removed the
-    second link, the only copy of the save that was under the name."""
+    """When putting the old state back fails too, the second link is its only copy, so cleanup must leave it."""
     checkpoints.write_checkpoint(b'previous', {'policy_state': {'kept': 1}, 'run_memory': {}}, name='kept.state')
     failing_renames_from(monkeypatch, 2)
     with caplog.at_level(logging.ERROR), pytest.raises(OSError, match='Input/output'):
@@ -233,8 +230,7 @@ def test_plain_sidecars_of_compressed_saves_are_compressed_in_place(tmp_path):
 
 
 def test_a_compressed_save_with_a_packed_or_no_sidecar_costs_two_small_reads(tmp_path, monkeypatch):
-    """Every start read each compressed journal save whole and unpacked it to compare a checksum, though a packed
-    sidecar is only ever written with the checksum of the bytes on disk."""
+    """A packed sidecar is only ever written with the checksum of the bytes on disk, so none is compared."""
     import builtins
     from pokesim import checkpoints as module
     store = CheckpointStore(tmp_path / 'a' / 'states')

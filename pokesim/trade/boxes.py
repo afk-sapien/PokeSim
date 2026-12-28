@@ -1,8 +1,6 @@
 """Reading and writing one stored Pokémon inside a Generation I storage box.
 
-Box layout (pret/pokered `sBox` / `box_struct`, the revision game_data pins). Every offset
-below was re-derived from the disassembly and then confirmed byte for byte against a real
-240-Pokémon save state — see tests/test_trade_save.py:
+Box layout (pret/pokered `sBox`):
 
     +0      count                  0-20, how many slots are in use
     +1      species list           21 bytes: `count` species then a 0xFF terminator
@@ -10,9 +8,6 @@ below was re-derived from the disassembly and then confirmed byte for byte again
     +682    20 x 11-byte OT name   0x50-terminated, the trainer who caught it
     +902    20 x 11-byte nickname  0x50-terminated
     = 1122 bytes (ram.BOX_DATA_SIZE)
-
-The last two agree with ram.read_stored_pokemon, which already reads species at
-`base + 22 + i*33`, level at `base + 25 + i*33` and the nickname at `base + 902 + i*11`.
 
 box_struct, 33 bytes:
 
@@ -23,19 +18,13 @@ box_struct, 33 bytes:
     +5  type 1 / type 2  +21 defense EV (2)
     +7  catch rate
 
-Not one field is a computed stat, which is what makes a hand-made trade tractable: the party
-struct is this same 33 bytes followed by level and max HP/attack/defense/speed/special
-(ram.PARTY_STRUCT == 44 == 33 + 11, and ram.read_snapshot reads party level at +0x21 and the
-stats at +0x22..+0x2B), so the game rebuilds every stat from level, DVs and EVs when a
-Pokémon is withdrawn. Changing a boxed Pokémon's species — a trade evolution — therefore
-needs no stat arithmetic at all.
+No field is a computed stat. The party struct is these 33 bytes plus level and the five stats (11 bytes),
+which the game rebuilds from level, DVs and EVs when a Pokémon is withdrawn.
 
-Where a box lives depends on whether it is open. The active box is the WRAM working copy at
-ram.W_BOX_COUNT; the other eleven sit in cartridge RAM bank 2 (boxes 1-6) and bank 3
-(boxes 7-12) at 0xA000 + n * 1122, which is exactly how ram.read_box_counts reaches them.
+The active box is the WRAM working copy at ram.W_BOX_COUNT. The other eleven sit in cartridge RAM bank 2
+(boxes 1-6) and bank 3 (boxes 7-12) at 0xA000 + n * 1122.
 
-Box and position numbers in this module's public functions are 1-based, matching the
-`box` field the web API already publishes (`Snapshot.to_dict` emits `box + 1`).
+Box and position numbers in this module's public functions are 1-based.
 """
 from __future__ import annotations
 
@@ -70,7 +59,7 @@ TYPE1 = 5
 TYPE2 = 6
 CATCH_RATE = 7
 
-# Gen I text for the punctuation species names and nicknames actually use.
+# Gen I character codes.
 _ENCODE = {" ": 0x7F, "'": 0xE0, "-": 0xE3, "?": 0xE6, "!": 0xE7, ".": 0xE8,
            "♂": 0xEF, ",": 0xF4, "♀": 0xF5, "é": 0xBA}
 
@@ -92,7 +81,7 @@ def encode_text(text: str, length: int = NAME_LENGTH) -> bytes:
 
 
 class BoxView:
-    """Byte access to one of the twelve boxes, wherever the game happens to be keeping it."""
+    """Byte access to one of the twelve boxes, in WRAM or cartridge RAM."""
 
     def __init__(self, mem, box: int):
         if not 1 <= box <= BOX_COUNT:
@@ -124,9 +113,8 @@ class BoxView:
     def flush(self):
         """Push the open box back to cartridge RAM and re-sum the bank.
 
-        The game itself copies the open box to SRAM whenever it changes box or saves, so the
-        SRAM copy of the active box is stale between those moments; mirroring it keeps the two
-        copies honest and makes the bank checksum mean something.
+        The game copies the open box to SRAM only when it changes box or saves, so its SRAM copy is stale
+        in between.
         """
         if self.active:
             self.mem[self.bank, self.sram:self.sram + BOX_DATA_SIZE] = \
@@ -137,8 +125,7 @@ class BoxView:
 def refresh_checksums(mem, bank: int):
     """Recompute a box bank's checksums: sum the bytes, then complement (pokered `SAVCheckSum`).
 
-    A running game never reads these, but `Continue` from the title screen does, and a bad
-    all-boxes checksum makes the game wipe every box — so a hand-edited bank must be re-summed.
+    `Continue` from the title screen reads these, and a bad all-boxes checksum makes the game wipe every box.
     """
     data = bytes(mem[bank, SRAM_BOXES:SRAM_BOXES + BOXES_PER_BANK * BOX_DATA_SIZE])
     mem[bank, SRAM_ALL_BOXES_CHECKSUM] = (~sum(data)) & 0xFF
@@ -148,7 +135,7 @@ def refresh_checksums(mem, bank: int):
 
 @dataclass(frozen=True)
 class Slot:
-    """One stored Pokémon: everything a box keeps about it, and nothing else."""
+    """Everything a box keeps about one stored Pokémon."""
     box: int
     position: int
     struct: bytes           # 33 bytes of box_struct
@@ -189,11 +176,10 @@ def read_slot(mem, box: int, position: int) -> Slot:
 
 
 def write_slot(mem, box: int, position: int, slot: Slot):
-    """Put a Pokémon in (box, position), leaving the box internally consistent.
+    """Put a Pokémon in (box, position). One past the end appends.
 
-    The species list and the count are what the game reads to draw the box and to decide how
-    many entries exist, so both have to follow the struct in. Writing one past the end appends;
-    the list stays contiguous because Gen I has no concept of a gap in a box.
+    The game reads the species list and the count to draw the box, so both must follow the struct. A Gen I
+    box has no gaps.
     """
     if len(slot.struct) != BOX_STRUCT:
         raise ValueError("A box entry is 33 bytes")
@@ -217,9 +203,8 @@ def write_slot(mem, box: int, position: int, slot: Slot):
 def with_species(struct: bytes, species: int, types=None, catch_rate: int | None = None) -> bytes:
     """Change a box entry's species, as an evolution does.
 
-    Level, experience, DVs and EVs are deliberately untouched: the game recomputes the new
-    form's stats from them on withdrawal. Types and catch rate are per-species header data that
-    pokered's EvolveMon copies out of the new base stats, so they are updated here too.
+    The game recomputes the stats on withdrawal. Types and catch rate are per-species data that pokered's
+    EvolveMon copies from the new base stats.
     """
     out = bytearray(struct)
     out[SPECIES] = species

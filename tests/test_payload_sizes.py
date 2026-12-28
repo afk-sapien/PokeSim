@@ -1,4 +1,3 @@
-"""Polled routes send each page only what it draws; full records stay with Python callers."""
 import json
 import re
 from pathlib import Path
@@ -16,7 +15,7 @@ BOXED = 280
 
 
 def mon(position, **extra):
-    """A Pokémon record the size of a real one: moves, stats and experience included."""
+    """A Pokémon record the size of a real one."""
     return {'species': 245, 'dex': 245, 'name': 'Suicune', 'nick': 'SOCKPILOT', 'level': 40, 'box': 1 + position // 20,
             'position': 1 + position % 20, 'trade_key': f'key-{position}', 'shiny': False, 'perfect_dvs': False,
             'egg': False, 'dv_stars': 1, 'dv_total': 19, 'dvs': [4, 0, 3, 8, 4], 'stat_exp': [0] * 5,
@@ -67,7 +66,6 @@ def test_live_state_leaves_out_boxed_pokemon_unless_asked(tmp_path, monkeypatch)
     assert storage['box_counts'] == [20] * 14 and storage['active_box'] == 3
     assert len(light.json()['game']['party']) == 6
     assert size(light) < 20_000 < 300_000 < size(full)
-    # The emulator's own status is never trimmed in place.
     assert len(status()['game']['storage']['pokemon']) == BOXED
 
 
@@ -76,14 +74,13 @@ def test_live_page_never_reads_boxed_pokemon_from_state():
 
 
 def planned_status():
-    """A Red, Blue or Yellow plan the size of a real one: the collection list is most of it."""
+    """A Gen I plan the size of a real one."""
     entries = [{'dex': dex, 'name': f'Species {dex}', 'owned': dex % 3 == 0,
                 'sources': [{'kind': 'wild', 'detail': 'Route 1 grass, morning and day' * 3}]} for dex in range(1, 152)]
     plan = {'objective': {'id': 'gym', 'title': 'Beat Brock'}, 'next': {'title': 'Cross Mt. Moon'}, 'reason': 'Badge',
             'goal': {'key': 'gym', 'kind': 'story', 'title': 'Beat Brock', 'tier': 'progress', 'done': False,
                      'stop': None, 'parked': None},
             'action': 'walk', 'visited_tiles': 900,
-            # Why the pin waits rides inside the pin, so the live view needs no field of its own for it.
             'pin': {'kind': 'catch', 'label': 'Catch Pikachu', 'parked': {'kind': 'no_route', 'detail': 'no route found lately'}},
             # The party slot in training, which the Stats page marks, and the level it trains to.
             'trainee': 0, 'trainee_goal': 30,
@@ -104,7 +101,6 @@ def test_live_view_trims_the_plan_to_what_the_live_page_draws(tmp_path, monkeypa
     assert live.json()['game'] == full.json()['game']
     assert size(live) < size(full) - 20_000
     assert api.get('/api/state', params={'view': 'other'}).status_code == 422
-    # A plan with no collection, or no plan at all, comes through without one.
     assert web.live_view({'strategy': {'action': 'walk'}}) == {'strategy': {'action': 'walk'}}
     assert web.live_view({'game': {}}) == {'game': {}}
 
@@ -185,14 +181,12 @@ def test_pokedex_status_views_trim_for_their_page_and_default_stays_full(tmp_pat
     # Broker and tools read the default view and need every record in full.
     assert full.json()['storage']['pokemon'][0]['move_details'] and full.json()['plan']
     assert 'plan' not in pc.json()
-    # Without PC values or release requests the PC view keeps every record in full and adds nothing.
     assert pc.json()['storage'] == full.json()['storage'] and pc.json()['party'] == full.json()['party']
     assert dex.json()['plan'] == full.json()['plan']
     assert set(dex.json()['storage']['pokemon'][0]) <= set(HOLDER_FIELDS)
     assert set(dex.json()['party'][0]) <= set(HOLDER_FIELDS)
     assert dex.json()['storage']['active_box'] == 3
     assert size(pc) < size(full) - 90_000 and size(dex) < size(full) - 250_000
-    # The Live popup draws one party member in full and never the boxes.
     party = api.get('/api/pokedex/status', params={'view': 'party'})
     assert party.json()['party'] == full.json()['party'] and party.json()['viewer_only'] is False
     assert 'storage' not in party.json() and 'plan' not in party.json()

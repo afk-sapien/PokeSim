@@ -15,14 +15,12 @@ from test_strategy import flags, mon
 
 
 class Kv(dict):
-    """An adventure store with only the get and set the supervisor's tables use."""
-
     def set(self, key, value):
         self[key] = json.loads(json.dumps(value))
 
 
 def stand_downs(director):
-    """The director's stand-downs in a row per project key, as the monitor keeps them."""
+    """Stand-downs in a row per project key."""
     return director.monitor.rows(STAND_DOWNS)
 
 
@@ -37,7 +35,7 @@ def test_restarts_preserve_repeated_failure_backoff_and_ignore_the_old_recent_pi
     director.attach(Tables(store))
     catch = {'method': 'grass', 'species': sid(16), 'key': 'pidgey', 'repeat': True}
     first_retry = director.finish(catch, 0, False, 'No encounter')
-    # The autosave writes the tables to the store, and the restarted worker reads them back.
+    # The autosave writes the tables to the store.
     director.progress.flush()
     restored = AdventureDirector()
     restored.attach(Tables(store))
@@ -58,7 +56,7 @@ def test_a_rematch_waits_behind_every_other_project_unless_money_is_short():
              'mastery_needed': True}
     rows = [(candidate(project, 0, {}, False, set()), project) for project in (rematch, explore, train)]
     assert pick(AdventureDirector(), *rows) == train
-    # A filler explore goes before a rematch, which takes the longest.
+    # A rematch takes the longest.
     assert pick(AdventureDirector(), *rows[:2]) == explore
     assert pick(AdventureDirector(), rows[0]) == rematch
     short = [(candidate(project, 0, {}, True, set()), project) for project in (rematch, train)]
@@ -197,7 +195,6 @@ def test_an_older_save_keeps_its_retry_times_counts_and_idle_frames():
     assert not c.director.waiting('pidgey', 1000 + 240000)
     assert not c.director.waiting('spent', 1000)
     assert c.idle_frames == 3000
-    # The next failure doubles from the saved count, up to the cap.
     assert c.director.finish({'method': 'grass', 'key': 'pidgey'}, 2000, False, 'No encounter') == 2000 + 480000
 
 
@@ -226,8 +223,7 @@ def test_a_project_budget_survives_a_restart_and_a_catch_makes_it_whole_again():
 
 
 def test_a_project_that_spared_its_cap_ends_as_at_its_budget():
-    """Each charge carries the project's record, and a project invariants.spare marked capped ends at the
-    next read as one out of budget does, with its budget left (docs/design/trained-out-adventure.md 7)."""
+    """invariants.spare marks the project capped with budget left (docs/design/trained-out-adventure.md 7)."""
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(16), 'key': 'pidgey', 'repeat': True, 'initial_count': 0,
                  'catch_goal': 3}
@@ -265,7 +261,7 @@ def test_a_reload_keeps_a_stand_down_and_the_frames_a_project_spent():
     for frame in range(0, 360, 120):
         c.observe(replace(start, frame=frame, in_battle=1))
     saved = json.loads(json.dumps(c.state_dict()))
-    # The save carries the tables as they were, but a reload keeps the newer ones the run already has.
+    # The save carries the tables as they were then.
     assert 'ditto' not in saved['director']['progress'].get('stood_down', {})
     c.director.finish({'method': 'grass', 'key': 'ditto'}, 5000, False, 'No encounter')
     c.observe(replace(start, frame=360, in_battle=1))
@@ -289,7 +285,6 @@ def test_an_older_save_waits_out_what_was_left_of_its_stand_downs_on_the_play_cl
     assert c.director.waiting('ditto', 90000 + 59399)
     assert not c.director.waiting('ditto', 90000 + 59400)
     assert stand_downs(c.director) == {'ditto': 1}
-    # A second load of the same save keeps the tables the first one took.
     c.load(json.loads(json.dumps(older)))
     assert c.director.monitor.until('ditto') == 90000 + 59400
     c.director.progress.flush()

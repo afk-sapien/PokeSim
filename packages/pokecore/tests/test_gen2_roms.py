@@ -1,8 +1,8 @@
-"""Gen II reads on real cartridges. Collected only when POKESIM_CORE_GEN2_ROMS is set.
+"""Collected only when POKESIM_CORE_GEN2_ROMS is set.
 
 The directory holds gold.gbc, silver.gbc and crystal.gbc, each optionally with a battery save
 next to it (gold.gbc.ram). Set POKESIM_CORE_GEN2_DATA to a directory of <version>/data.json
-game tables to also compare full snapshots. Missing files are reported as skips.
+game tables to also compare full snapshots.
 """
 import io
 import json
@@ -75,7 +75,7 @@ def put(memory, symbols, name, value):
         memory[bank, address + index] = byte
 
 
-# Addresses from the pinned pokecrystal 87b0d743 symbol file that Core's memory map does not carry.
+# From the pokecrystal 87b0d743 symbol file.
 SET_CAUGHT_DATA, SET_GIFT_PARTY_MON_CAUGHT_DATA, W_CUR_PARTY_LEVEL, H_ROM_BANK = 0x5B49, 0x5BA3, (1, 0xD143), 0xFF9D
 CAUGHT_DATA_BANK, ROUTE_30, LANDMARK_ROUTE_30 = 0x13, (26, 1), 4
 
@@ -125,7 +125,7 @@ def test_crystal_caught_data_written_by_the_cartridge_decodes():
         machine.stop()
 
 
-# BattleCommand_Transform in the pinned symbol files. A wild enemy that transforms stores its own DVs there.
+# BattleCommand_Transform, where a wild enemy that transforms stores its own DVs.
 TRANSFORM = {'gold': (0x0D, 0x72D0), 'silver': (0x0D, 0x72D0), 'crystal': (0x0D, 0x71CD)}
 
 

@@ -53,7 +53,6 @@ def test_load_backup_file_and_open_copy(page, tmp_path, monkeypatch, width):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
-# The test answers the first delete with a busy refusal.
 @pytest.mark.expected_errors(*refused('/api/v1/backups/', 409))
 @pytest.mark.parametrize('width', [320, 1280])
 def test_delete_backups_confirmation_and_pagination(page, tmp_path, monkeypatch, width):

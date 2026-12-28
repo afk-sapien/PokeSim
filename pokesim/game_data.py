@@ -8,8 +8,7 @@ SCHEMA = 1
 SOURCE_URL = 'https://github.com/pret/pokered'
 SOURCE_REVISION = 'a1a22aaf84d1675bcdbaeb194592379d586d838e'
 FILES = ('tables.json', 'strategy.json', 'collection.json')
-# Yellow keeps its own maps, events, trainers and Pokédex data in a subfolder of the
-# shared Gen I data folder. A Yellow adventure's process selects it through VARIANT_ENV.
+# Yellow's data is a subfolder of the shared Gen I folder, selected per process through VARIANT_ENV.
 YELLOW_SOURCE_URL = 'https://github.com/pret/pokeyellow'
 YELLOW_REVISION = 'e89ead154b9968aa50eed9328ff2b38b6c194382'
 VARIANTS = {'red': (SOURCE_URL, SOURCE_REVISION), 'yellow': (YELLOW_SOURCE_URL, YELLOW_REVISION)}
@@ -28,7 +27,6 @@ def current_variant():
 
 
 def variant_root(root, variant):
-    """The folder holding ``variant`` data inside a shared Gen I data folder."""
     return Path(root) if variant == 'red' else Path(root) / variant
 
 

@@ -1,9 +1,7 @@
 """Checks from outside the app that refuse a request's values, each answered as a Conflict.
 
-The game, its settings and the command line share these checks, so they raise a plain
-ValueError. A plain ValueError that reaches the manager's handlers is answered as an unexpected
-error, so every app module imports these checks from here instead. Each wrapped check takes the
-same arguments, returns the same value and refuses with the same message as the one it wraps.
+The originals raise a plain ValueError, which the manager's handlers answer as an unexpected error, so
+every app module must import these checks from here.
 """
 from functools import wraps
 
@@ -16,7 +14,6 @@ __all__ = ['unpack', 'validate_generation_settings', 'validate_palette', 'valida
 
 
 def refused_as_conflict(check):
-    """The same check, with a ValueError it raises turned into a Conflict that keeps its message."""
     @wraps(check)
     def checked(*args, **kwargs):
         try:
@@ -28,7 +25,6 @@ def refused_as_conflict(check):
     return checked
 
 
-# A ZIP without exactly one cartridge, or a file that is not a supported game, is the uploader's mistake.
 unpack = refused_as_conflict(cartridges.unpack)
 validate_generation_settings = refused_as_conflict(cartridges.validate_generation_settings)
 validate_starter = refused_as_conflict(cartridges.validate_starter)

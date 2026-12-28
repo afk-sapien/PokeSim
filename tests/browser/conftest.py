@@ -45,9 +45,7 @@ def pytest_configure(config):
 class BrowserErrors:
     """Every script error, failed request and error response one page sees.
 
-    Each error is one line, "kind url text", so a test can declare the ones it causes on purpose
-    with a regular expression. Requests cut off by a navigation are not errors: the browser cancels
-    the old page's polls and streams whenever the test moves to another page.
+    Each error is one line, "kind url text", which a test can declare with a regular expression.
     """
 
     def __init__(self, page):
@@ -83,7 +81,7 @@ class BrowserErrors:
     def failed(self, request):
         text = request.failure or ''
         # A navigation cancels what the old page was loading, and the live screen drops a frame
-        # it has already replaced or cancels its frame fetch or stream when the page hides. None is a failure.
+        # it has already replaced or cancels its frame fetch or stream when the page hides.
         cancelled = text == 'net::ERR_ABORTED' and (
             self.started.get(request, self.navigations) != self.navigations or request.resource_type == 'image'
             or urlsplit(request.url).path.endswith(('/frame.jpg', '/stream')))
@@ -157,7 +155,6 @@ def watch_loading(page):
     page.on('request', started)
     page.on('requestfinished', ended)
     page.on('requestfailed', ended)
-    # A navigation drops whatever the old page was loading.
     page.on('framenavigated', lambda frame: loading.clear() if frame.parent_frame is None else None)
 
 
@@ -205,7 +202,7 @@ def page(browser, tmp_path, request):
     try:
         yield page
     finally:
-        # Closing the page cancels its live polls and streams, which are not errors.
+        # Closing the page cancels its live polls and streams.
         errors.closing = True
         context.tracing.stop(path=str(tmp_path / 'browser-trace.zip'))
         context.close()

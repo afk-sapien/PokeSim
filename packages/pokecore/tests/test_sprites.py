@@ -1,4 +1,4 @@
-"""Portrait decoding for both generations, on hand-built data. Cartridge checks are in test_sprites_roms.py."""
+"""Cartridge checks are in test_sprites_roms.py."""
 import zlib
 
 import pytest
@@ -28,7 +28,7 @@ def _idat(data):
 
 
 def test_the_lightest_shade_is_written_transparent():
-    """One portrait has to sit on a light panel and a dark one, so it supplies no ground."""
+    """One portrait has to sit on a light panel and a dark one."""
     data = png([[0, 1], [2, 3]])
     assert data[:8] == b'\x89PNG\r\n\x1a\n'
     assert (int.from_bytes(data[16:20], 'big'), int.from_bytes(data[20:24], 'big')) == (2, 2)

@@ -5,14 +5,9 @@
 #   bash tools/nightly_tests.sh run       update the nightly clone and run the suite in it
 #   bash tools/nightly_tests.sh notify    hand today's verdict line to POKESIM_NIGHTLY_NOTIFY_COMMAND
 #   bash tools/nightly_tests.sh soak      update the nightly clone and play the nightly soak in it
-# The run uses its own clone, apart from any working checkout, and takes the heavy lock of
-# tools/load_gate.sh, so it never runs beside a replay batch or an agent's tests.
-# The soak (tools/nightly_soak.py, docs/design/nightly-soak.md) plays the deep postgame fixtures from the
-# same clone at 04:00, after the overnight watch, and adds its verdict to the first line of <date>.txt,
-# " | SOAK <what it found>", or nothing for a clean soak. It starts that line when the suite wrote none.
-# It writes <date>-soak.json and the <date>-soak folder, which holds its log and the autosaves it kept,
-# and keeps the newest 30 of each.
-# Each run writes <date>.txt and <date>.log to the results folder and keeps the newest 30 of each.
+# The soak (docs/design/nightly-soak.md) adds " | SOAK <what it found>" to the first line of <date>.txt, or
+# nothing when clean, and writes <date>-soak.json and the <date>-soak folder with its log and autosaves.
+# Each run writes <date>.txt and <date>.log to the results folder. The newest 30 of each kind stay.
 # The first line of the .txt file is the verdict, one of:
 #   nightly <date> <sha7>: <N> passed, only the known <K> failed
 #   nightly <date> <sha7>: <N> passed, none failed
@@ -21,11 +16,8 @@
 #   nightly <date> <sha7>: <N> of <M> tests did not run, since <worker> went down, <one of the first three>
 #   nightly <date> <sha7>: no network, tests not run (<the step that needed it>)
 #   nightly <date> <sha7>: too little memory, tests not run (<why>), see tools/test_workers.sh
-# A known failure is a scenario replay in the baseline tools/preflight.py reads, named in
-# known-failures.txt in the scenarios folder or in a scenarios/index.toml row that expects stuck.
-# Before the tests, tools/main_checks.py reads main's required checks on GitHub. A gate that is red on
-# its newest main run, or a job that passed only on a rerun in the day before, adds
-# " | RED MAIN <what it found>" to the verdict.
+# A known failure is a replay that known_replays() in tools/preflight.py names.
+# What tools/main_checks.py finds on GitHub adds " | RED MAIN <what it found>" to the verdict.
 # Private settings come from the file POKESIM_NIGHTLY_ENV names, by default operations/nightly.env in
 # the data folder of the checkout that runs install:
 #   POKESIM_NIGHTLY_ROMS        red.gb, blue.gb, yellow.gb and the Gen II cartridges
@@ -33,9 +25,8 @@
 #   POKESIM_NIGHTLY_SCENARIOS   the stuck scenarios, by default the scenarios folder in the data folder
 #   POKESIM_NIGHTLY_NOTIFY_COMMAND  optional, a shell command that reads one verdict line on stdin
 #   POKESIM_NIGHTLY_SOAK        optional, the soak's fixtures, by default speed-fixtures in the data folder
-# The service exits nonzero on a new failure, a red main, a broken run or no network, and its OnFailure unit runs
-# notify. So a night with only the known failures, or none, and a green main sends nothing. Without a notify command the line stays in
-# the journal. The soak's service does the same on a failed or broken soak.
+# Both services exit nonzero on anything but known failures, and their OnFailure unit runs notify. Without a
+# notify command the line stays in the journal.
 # Turn the nightly off with systemctl --user disable --now pokesim-nightly.timer, and the soak with
 # systemctl --user disable --now pokesim-soak.timer.
 # The whole script is one function, so bash has read all of it before the clone changes under it.
@@ -63,14 +54,13 @@ soaklog=$soakdir/soak.log
 # How long the soak waits for a suite that still runs.
 SOAK_WAIT=${POKESIM_NIGHTLY_SOAK_WAIT:-3600}
 red=''
-# Why the night ran no tests, for a cause that is not a failure of the code.
+# Why the night ran no tests, for a cause outside the code.
 not_run=''
 no_network=''
 # What git and uv print when the machine has no network.
 NO_NETWORK='Could not resolve host|Failed to connect to|Could not connect to server|Network is unreachable|Temporary failure in name resolution|dns error|tcp connect error|failed to lookup address'
 
-# Runs a step that needs the network and prints its output. A failure that names a missing network
-# sets no_network, so the night reports that it ran no tests rather than a new failure.
+# Runs a step that needs the network. A failure that names a missing network sets no_network.
 online() {
   local out rc
   out=$("$@" 2>&1)
@@ -96,8 +86,7 @@ broke() {
   exit 1
 }
 
-# The soak's verdict joins the first line the suite wrote tonight, or starts that line when the suite
-# wrote none, so the notify command sends both. A second soak on the same day replaces the first's.
+# The notify command sends only the first line. A second soak on the same day replaces the first's verdict.
 soak_verdict() {
   local sha part first
   sha=$(git -C "$ROOT" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
@@ -122,11 +111,9 @@ soak_broke() {
   exit 1
 }
 
-# Moves the clone to origin/$BRANCH, so tonight's run follows tonight's main, and syncs its environment.
-# That sync is the night's one uv call on the network: uv run --locked asks GitHub again for every
-# platform's pyboy-rs wheel once its cached copy goes stale, so the later calls run offline from what
-# the sync cached, with the lock still checked. The arguments are the command that fails the night,
-# which gets the reason last.
+# Moves the clone to origin/$BRANCH and syncs its environment. uv run --locked asks GitHub again for every
+# platform's pyboy-rs wheel once its cached copy goes stale, so the later calls run offline.
+# The arguments are the command that fails the night, which gets the reason last.
 move_clone() {
   [ -d "$CLONE/.git" ] || online git clone -q "$REPO" "$CLONE" || "$@" "could not clone $REPO"
   online git -C "$CLONE" fetch -q origin && git -C "$CLONE" reset -q --hard "origin/$BRANCH" \
@@ -251,14 +238,13 @@ EOF
     ;;
   run)
     mkdir -p "$RESULTS"
-    # One nightly run at a time. The suite step inherits the lock.
+    # The suite step inherits the lock.
     exec 8>"$RESULTS/.lock"
     flock -n 8 || { echo "nightly: another run is under way" >&2; exit 1; }
     exec >"$log" 2>&1
     echo "== $(date -Is) nightly tests on origin/$BRANCH"
     move_clone broke "$CLONE"
     [ -f "$CLONE/tools/nightly_tests.sh" ] || broke "$CLONE" "origin/$BRANCH has no tools/nightly_tests.sh"
-    # The suite step runs from the updated clone, so tonight's run follows tonight's main.
     export POKESIM_NIGHTLY_ENV=$ENV_FILE POKESIM_NIGHTLY_RESULTS=$RESULTS POKESIM_NIGHTLY_DAY=$DAY
     exec bash "$CLONE/tools/nightly_tests.sh" suite
     ;;
@@ -282,8 +268,6 @@ EOF
     [ -n "$ROMS" ] && [ -f "$ROMS/red.gb" ] || broke "$ROOT" "no ROM folder: set POKESIM_NIGHTLY_ROMS in $ENV_FILE"
     [ -n "$DATA" ] && [ -d "$DATA" ] || broke "$ROOT" "no data folder: set POKESIM_NIGHTLY_DATA in $ENV_FILE"
     [ -n "$SCENARIOS" ] && [ -d "$SCENARIOS" ] || broke "$ROOT" "no scenarios folder at ${SCENARIOS:-(unset)}"
-    # The clone keeps its Gen II data between nights, and the helper checks it and prepares it again
-    # when it is stale or broken.
     uv run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data \
       || broke "$ROOT" "could not prepare the Gen II data"
     export DATA_DIR=$DATA GEN2_DATA_DIR=$ROOT/.release-local/gen2-data GEN2_CARTRIDGE_DIR=$ROMS \
@@ -348,7 +332,7 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     else
       verdict="$passed passed, none failed"
     fi
-    # A run ended early or without all its tests did not play every replay, so it cannot say which known failures passed.
+    # A run that ended early cannot say which known failures passed.
     [ -z "$ended" ] || { verdict="$ended, $verdict" && quiet=(); }
     [ -z "$red" ] || verdict="$verdict | RED MAIN $red"
     {
@@ -386,12 +370,11 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     FIXTURES=${POKESIM_NIGHTLY_SOAK:-${DATA:+$DATA/speed-fixtures}}
     [ -n "$FIXTURES" ] && [ -d "$FIXTURES" ] \
       || soak_broke "no fixtures folder at ${FIXTURES:-(unset)}: set POKESIM_NIGHTLY_SOAK or POKESIM_NIGHTLY_DATA in $ENV_FILE"
-    # A Gen II fixture plays with the suite's Gen II data (docs/design/nightly-soak.md, fact 13).
     uv run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data \
       || soak_broke "could not prepare the Gen II data"
     export GEN2_DATA_DIR=$ROOT/.release-local/gen2-data
-    # A stop from outside reaches every process of the service. The soak then stops its children and
-    # still prints its verdict, and this step waits for it before it writes the verdict line.
+    # A stop from outside reaches every process of the service. The soak still prints its verdict then, so
+    # this step must outlive it.
     trap 'echo "-- stopped from outside"' TERM INT
     out=$(mktemp "$RESULTS/.soak.XXXXXX")
     uv run -q --locked python tools/nightly_soak.py run --fixtures "$FIXTURES" --results "$RESULTS" --day "$DAY" >"$out"

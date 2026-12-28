@@ -1,9 +1,7 @@
 """Gold, Silver and Crystal show what Red, Blue and Yellow show.
 
-One adventure of each generation is built from its own emulator status and trackers. The live
-state, statistics and activity ledger routes are then walked key by key. A field that one
-generation fills and the other leaves out, None or empty fails the test unless the allowlist
-below names it with a reason.
+A field that one generation fills and the other leaves out, None or empty fails the test unless the
+allowlist below names it with a reason.
 """
 from dataclasses import replace
 import time
@@ -110,8 +108,7 @@ def gaps(gen1, gen2, path):
         yield path, 'Gen 2' if blank(gen2) else 'Gen 1'
 
 
-# Features both generations have, which the allowlist may never excuse. Each course runs on one
-# marathon engine, so neither generation may hide the race again.
+# Features both generations have, which the allowlist may never excuse.
 REQUIRED = ('statistics.marathon', 'statistics.marathon.name', 'statistics.marathon.total_checkpoints',
             'statistics.current.marathons', 'statistics.history[].marathons',
             # The goal that runs now has one shape in both (docs/design/typed-goals.md section 4).
@@ -145,7 +142,6 @@ def gen2_data(request):
 
 
 def common(emu, store):
-    """The run state both emulators keep, as a running adventure has it."""
     from pokesim.play_clock import PlayClock
     now = time.time()
     emu.store, emu.paused, emu.manual_mode, emu.frozen, emu.stopping, emu.speed = store, False, False, False, False, 1
@@ -290,8 +286,6 @@ def test_both_generations_send_the_figures_the_library_compares(tmp_path, gen2_d
 
 
 def test_gen2_sales_contest_catches_and_session_trades_reach_the_pages(tmp_path, gen2_data):
-    """A vending machine sale, a kept contest Pokémon and a two-trade cable session, each through its
-    own hook, fill Purchased, Caught and both trade counts, and Caught agrees with Total caught."""
     from test_gen2_activity import release_session
     from test_gen2_shiny import Ram
     from pokesim.gen2 import activity
@@ -327,7 +321,7 @@ def sixty_days_of_hours(store):
 
 
 def test_both_generations_compact_old_history(tmp_path, gen2_data):
-    """Each keeps hourly rows for 30 days and one a day before that, so history stops growing by the hour."""
+    """Each keeps hourly rows for 30 days and one a day before that."""
     from pokesim.gen2.statistics import Statistics
     from pokesim.statistics import DAY, StatisticsTracker
     red, red_store = gen1_adventure(tmp_path)
@@ -347,7 +341,7 @@ def test_both_generations_compact_old_history(tmp_path, gen2_data):
 
 
 def test_gen2_collection_waits_for_two_matching_reads_as_gen1_does(tmp_path, gen2_data):
-    """A box read in the middle of a PC transfer is not charted until the next read agrees."""
+    """A box can be read in the middle of a PC transfer."""
     from pokesim.gen2.statistics import Statistics
     gold, store = gen2_adventure(tmp_path, gen2_data)
     try:
@@ -360,7 +354,6 @@ def test_gen2_collection_waits_for_two_matching_reads_as_gen1_does(tmp_path, gen
         history = store.db.execute('SELECT data FROM statistics_history').fetchall()
     finally:
         store.close()
-    # Gold, Silver and Crystal count finished Johto Marathons, as Red, Blue and Yellow count Kanto ones.
     assert all('"marathons": 0' in row[0] for row in history)
 
 
@@ -376,21 +369,20 @@ def test_gen2_planner_releases_reach_the_journal_as_gen1_releases_do():
     task = Release(0, 0, [16, 100, [1, 2, 3, 4]])
     releases = Releases()
     assert releases.observe(task, held, data, Event) == []
-    # One read without the spare could be a box half written, so it waits for a second.
+    # One read without the spare could be a box half written.
     assert releases.observe(task, gone, data, Event) == []
     [event] = releases.observe(None, gone, data, Event)
     assert (event.type, event.title, event.notable) == ('release', 'Said goodbye to a spare Pidgey', False)
     assert releases.observe(None, gone, data, Event) == []
-    # A refused release ends the task with the spare still in its box, and nothing is logged.
+    # A refused release ends the task with the spare still in its box.
     refused = Releases()
     refused.observe(task, held, data, Event)
     assert refused.observe(None, held, data, Event) == [] and refused.member is None
 
 
 def test_a_full_box_frees_a_slot_from_an_own_spare_in_both_generations(monkeypatch):
-    """Red, Blue and Yellow let the weaker own Snorlax go when every box is full. Gold, Silver and
-    Crystal do the same with a full party, even though each Snorlax holds Leftovers a plan wants,
-    since the stronger copy keeps one. A stranger's copy is worth more, so it goes after the own spare."""
+    """In Gen II each Snorlax holds Leftovers a plan wants, and the stronger copy keeps one. A stranger's copy is
+    worth more, so it goes after the own spare."""
     from test_gen2_storage_ledger import BOX_CAPACITY, Owned, mon
     from test_release_origins import ONE_NEEDED, STRANGER, snapshot as gen1_snapshot, stored
 
@@ -418,8 +410,6 @@ def test_a_full_box_frees_a_slot_from_an_own_spare_in_both_generations(monkeypat
 
 
 def test_both_generations_keep_the_same_battle_and_moment_tallies(tmp_path, gen2_data):
-    """Each generation writes its own journal entries. The Stats page counts them the same way
-    and keeps them after the journal is pruned."""
     from pokesim.events import Event as Gen1Event
     from pokesim.gen2.emulator import Event as Gen2Event
     moments = [('faint', 'BULBASAUR fainted', ''), ('blackout', 'Blacked out!', 'fainted fighting a RATTATA.'),
@@ -443,8 +433,7 @@ def test_both_generations_keep_the_same_battle_and_moment_tallies(tmp_path, gen2
 
 
 def test_both_generations_report_catch_pace_and_a_dated_shiny_log(tmp_path, gen2_data):
-    """Three catches in an hour of play, 30 wild Pidgey for them and one shiny seen give the same
-    rates, per species ratio and shiny log in both generations."""
+    """Three catches in an hour of play, 30 wild Pidgey for them and one shiny seen."""
     from pokesim import shiny
     from pokesim.activity_ledger import increment
     from pokesim.catches import KEY as GEN1_CATCHES
@@ -497,7 +486,6 @@ def test_both_generations_count_money_earned_and_spent_by_source(tmp_path, gen2_
 
 
 def test_both_generations_show_goal_shares_and_stand_downs(tmp_path, gen2_data):
-    """Two goals take 60 frames each, and the second stands down a hunt while it runs."""
     from pokesim import goal_time
     from pokesim.gen2 import standdown
     from pokesim.gen2.policy import Goal as Gen2Goal

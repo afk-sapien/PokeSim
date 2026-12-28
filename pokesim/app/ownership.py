@@ -16,8 +16,7 @@ class NoLongerOwner(PermissionError):
 
 
 def require_owner(manager, actor, adventure):
-    """Refuse unless `actor`, read again from the accounts, may own `adventure`. Call it holding
-    `offers.guard`, which a transfer holds while the owner changes."""
+    """Call it holding `offers.guard`, which a transfer holds while the owner changes."""
     from .policy import can
     fresh = manager.fresh_actor(actor)
     if fresh is None or not can(fresh, 'adventure.own', adventure):
@@ -26,9 +25,8 @@ def require_owner(manager, actor, adventure):
 
 @contextmanager
 def owned_by(manager, actor, aids):
-    """Hold `offers.guard` and refuse unless `actor` still owns each of `aids`. A trade queued or
-    recorded inside it cannot outlast a transfer, which ends trades under the same guard. Without
-    an actor nothing is checked."""
+    """Hold `offers.guard` and refuse unless `actor` still owns each of `aids`. A transfer ends trades under
+    the same guard, so none queued inside it outlasts one. Without an actor nothing is checked."""
     if actor is None:
         yield
         return
@@ -39,7 +37,6 @@ def owned_by(manager, actor, aids):
 
 
 def end_offer(manager, offer, status, reason, why, actor=None):
-    """End one pending offer and tell both sides, unless it moved on first."""
     ended = manager.registry.update_trade_offer(offer['id'], expect=(PENDING,), status=status, reason=reason)
     if ended is not None:
         inbox.offer_ended(manager, ended, why, actor)
@@ -55,12 +52,8 @@ def unshare(manager, aid, uid, actor=None):
 
 
 def change_user(manager, uid, actor=None, *, wait=True, **changes):
-    """Save a change to a user's role or account, then end what the old one allowed.
-
-    Every role change goes through here. Call it without holding `auth.lock`, since the
-    recheck takes adventure turns. With `wait=False` the recheck runs in the background, for
-    a caller on the event loop.
-    """
+    """Every role change must go through here, so what the old role allowed ends. Call it without holding
+    `auth.lock`, since the recheck takes adventure turns. A caller on the event loop passes `wait=False`."""
     result = manager.auth.update_user(uid, **changes, successor=actor.id if actor else None)
     if wait:
         recheck(manager, uid, actor)
@@ -70,8 +63,7 @@ def change_user(manager, uid, actor=None, *, wait=True, **changes):
 
 
 def recheck(manager, uid, actor=None):
-    """`uid` changed role or was disabled. Offers they sent from an adventure they no longer manage
-    end, and they leave control of, and the line for, each adventure they can no longer play."""
+    """`uid` changed role or was disabled: end the offers and leases they may no longer have."""
     from .policy import can
     user = manager.auth.user(uid)
     if user is None:
@@ -109,7 +101,7 @@ def end_trades(manager, aid, actor=None):
         if aid not in (entry.get('left_id'), entry.get('right_id')):
             continue
         if entry['state'] == 'starting':
-            # Its owners are checked again before it is recorded, and this stops it if it got past.
+            # Its owners are checked again before it is recorded. This stops it if it got past.
             coordinator._manual_update(entry['id'], cancel_requested=True)
         elif entry['state'] == 'queued':
             try:
@@ -119,7 +111,7 @@ def end_trades(manager, aid, actor=None):
 
 
 def transfer(manager, aid, to_uid, actor):
-    """Give an adventure to another person. The old owner keeps nothing on it."""
+    """The old owner keeps nothing on it."""
     adventure = manager.registry.adventure(aid)
     user = manager.auth.user(to_uid)
     if user is None or user['placeholder'] or user['disabled']:
@@ -132,11 +124,9 @@ def transfer(manager, aid, to_uid, actor):
 
 def hand_on(manager, aid, old, to_uid, actor):
     """Move `aid` from `old` to `to_uid`, who was already checked."""
-    # The owner changes under `offers.guard` too, so an offer the old owner makes meanwhile is
-    # either ended here or finds, under the guard, that they no longer manage the adventure.
+    # Under `offers.guard`, so an offer the old owner makes meanwhile is either ended here or refused.
     with manager.offers.guard:
-        # Another transfer may have moved the adventure since `actor` was read, so the right to give
-        # it and its owner are read again here.
+        # Another transfer may have moved the adventure since `actor` was read.
         adventure = manager.registry.adventure(aid)
         require_owner(manager, actor, adventure)
         old = adventure['owner_id']
@@ -151,9 +141,8 @@ def hand_on(manager, aid, old, to_uid, actor):
 def give(manager, aid, old, to_uid, actor):
     """Record `to_uid` as the owner of `aid`, once `old` was released from it."""
     result = manager.registry.set_owner(aid, to_uid)
-    # The new owner needs no grant on what they own, and the old owner's links go with them.
-    # Shares live in auth.sqlite, so this follows the owner change, which a link made before it
-    # cannot outlast.
+    # Shares live in auth.sqlite. This must follow the owner change, so no link the old owner makes meanwhile
+    # outlasts it.
     if manager.auth.hand_over(aid, to_uid):
         inbox.links_ended(manager, aid, to_uid, actor)
     manager.auth.audit('adventure.transfer', user_id=actor.id, adventure_id=aid, target=f'{old} {to_uid}')
@@ -161,12 +150,8 @@ def give(manager, aid, old, to_uid, actor):
 
 
 def delete_user(manager, uid, plan, actor):
-    """Delete a user. `plan` maps each adventure they own to a new owner's id or 'archive'.
-
-    Nothing is deleted silently. An archived adventure stays on disk, stopped, owned by the admin
-    who deleted the user, so it can be given to someone later. One deletion runs at a time, so
-    two plans never hand the same adventure on at once.
-    """
+    """`plan` maps each adventure they own to a new owner's id or 'archive', which leaves it stopped under
+    the admin. One deletion runs at a time, so two plans never hand the same adventure on at once."""
     with deleting:
         return _delete_user(manager, uid, plan, actor)
 
@@ -207,20 +192,17 @@ def _delete_owner(manager, uid, user, plan, actor):
             raise NotFound('User not found')
     if user['role'] == 'admin' and not user['disabled'] and manager.auth._admins() <= 1:
         raise Conflict('Keep at least one admin')
-    # The account goes first, with the last-admin and new-owner checks in its own transaction.
-    # A refusal there leaves everything as it was. After it, nothing below refuses.
+    # The account goes first: its last-admin and new-owner checks can refuse, and nothing below may.
     manager.auth.delete_user(uid, heirs=[target for target in plan.values() if target != 'archive'],
                              successor=actor.id)
-    # The account is gone and a retry cannot find it, so each step below runs whatever the one
-    # before it did.
+    # A retry cannot find the account, so each step below runs even when the one before it failed.
     leaving = set()
     for aid, target in plan.items():
-        # As in hand_on, the trades end and the owner changes in one hold of the guard, which a deletion
-        # of the adventure holds too.
+        # One hold of the guard for both, as in hand_on. A deletion of the adventure holds it too.
         with manager.offers.guard:
             attempt(end_trades, manager, aid, actor)
             if attempt(manager.registry.deleting, aid):
-                # Nobody receives it. Another Delete by an admin, or the next start, finishes its deletion.
+                # Another Delete by an admin, or the next start, finishes its deletion.
                 leaving.add(aid)
                 log.info('Adventure %s is already being deleted, so it keeps its removed owner', aid)
             elif target == 'archive':
@@ -228,8 +210,7 @@ def _delete_owner(manager, uid, user, plan, actor):
             else:
                 attempt(give, manager, aid, uid, target, actor)
         attempt(manager.leases.forget, aid, uid)
-    # Offers this user sent from adventures shared with them, and their place in any lease queue.
-    # Under the guard, as in recheck.
+    # Offers this user sent from adventures shared with them. Under the guard, as in recheck.
     with manager.offers.guard:
         for offer in attempt(manager.registry.trade_offers, statuses=[PENDING]) or ():
             if offer.get('sender_id') == uid:
@@ -248,7 +229,6 @@ def _delete_owner(manager, uid, user, plan, actor):
 
 
 def archive(manager, aid, uid, actor):
-    """Keep a deleted user's adventure, stopped, under the admin who deleted them."""
     manager.registry.set_owner(aid, actor.id)
     manager.registry.update(aid, archived=True, desired_state='stopped')
     manager.auth.audit('adventure.archive', user_id=actor.id, adventure_id=aid, target=uid)

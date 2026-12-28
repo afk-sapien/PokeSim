@@ -1,10 +1,3 @@
-"""Synthetic full-sequence tests for every shortcut. No ROM needed.
-
-``Game`` is a scripted stand-in for the cartridge. It names the screen through the
-port's panel, prints text into the tilemap, and changes WRAM the way the game
-would after each input. Every test checks the whole input sequence ends at a
-resting screen with the effect observed, or that a refusal sends nothing.
-"""
 import pytest
 
 from pokecore.controls import ControllerPort
@@ -69,7 +62,10 @@ LISTS = ('bag', 'party', 'item_target', 'move_list', 'move_menu', 'mart_list', '
 
 
 class Game:
-    """Scripted cartridge. ``a``, ``choose`` and ``after`` hold the scenario's reactions."""
+    """A scripted stand-in for the cartridge. It names the screen through the port's panel.
+
+    ``a``, ``choose`` and ``after`` hold the scenario's reactions.
+    """
 
     def __init__(self, kind='overworld', *, battle=0, party=None, bag=None, version=None):
         self.memory = bytearray(0x10000)
@@ -84,7 +80,6 @@ class Game:
         self.version = version
         self.go(kind)
 
-    # Screen and text --------------------------------------------------------
     def go(self, kind):
         if kind in LISTS and kind != self.kind:
             self.memory[0xCC26] = self.memory[0xCC36] = 0
@@ -110,7 +105,6 @@ class Game:
     def sync(self):
         self.memory[0xD163] = len(self.party)
 
-    # Port callbacks ---------------------------------------------------------
     def send(self, button, hold, gap):
         self.frame += hold + gap
         if button is None:
@@ -156,7 +150,6 @@ class Game:
                               read_party=lambda m: self.party, read_bag=lambda m: list(self.bag),
                               panel=lambda memory, ui, labels: self.kind, version=self.version)
 
-    # Helpers ------------------------------------------------------------------
     def add(self, item, amount):
         for index, (entry, qty) in enumerate(self.bag):
             if entry == item:
@@ -191,8 +184,6 @@ def field_bag(game, *, on_use=None, on_target=None):
         game.a['item_target'] = on_target
 
 
-# Items ----------------------------------------------------------------------
-
 def party_menu(names, drawn=None):
     """Memory with the party menu open, its cursor on the first row, showing ``drawn`` (the nicknames by default)."""
     memory = bytearray(0x10000)
@@ -210,7 +201,6 @@ def party_menu(names, drawn=None):
 
 def test_a_party_nickname_with_a_contraction_tile_still_shows_the_party_screen():
     # The screen text shows the 'l tile as a blank while the decoded nickname has '?' there.
-    # When the names were compared as text, the party screen was never seen and every field move gave up.
     memory = party_menu(['ONE', "NACHOPO'lT"])
     assert current_screen(memory) == 'party'
     assert [option['text'] for option in menu_options(memory, read_screen(memory))] == ['1: ONE', '2: NACHOPO?T']
@@ -234,7 +224,6 @@ def test_field_heal_finishes_at_the_overworld():
 
 
 def test_battle_heal_presses_through_recovered_text_to_the_battle_menu():
-    """Regression: the finish phase used to stop on the "recovered by" screen."""
     game = Game('battle_menu', battle=1, bag=[(0x10, 1)])
     game.choices[('battle_menu', 'ITEM')] = 'bag'
     game.a['bag'] = lambda: game.go('item_target')
@@ -366,8 +355,7 @@ def test_item_prechecks_send_nothing():
 
 
 def test_full_box_takes_a_ball_while_the_party_has_room():
-    # pokered's ItemUseBall refuses a ball only when the party holds 6 and the box holds 20. A catch with
-    # room in the party joins the party, so a full box alone does not stop the throw.
+    # The game refuses a ball only when the party holds 6 and the box holds 20.
     game = Game('battle_menu', battle=1, bag=[(0x04, 3)])
     game.memory[0xDA80] = 20
     game.choices[('battle_menu', 'ITEM')] = 'bag'
@@ -380,8 +368,6 @@ def test_full_box_takes_a_ball_while_the_party_has_room():
     assert done(result) and 'box is full' not in result['outcome']
     assert dict(game.bag)[0x04] == 2
 
-
-# Battle -----------------------------------------------------------------------
 
 def battle_game():
     game = Game('battle_menu', battle=1)
@@ -512,13 +498,11 @@ def test_reorder_party_swaps_two_slots():
 
 
 def test_reorder_party_swaps_twins_that_differ_only_in_level():
-    # Two catches can share species, trainer ID, DVs and nickname. The swap is done only once they trade places.
+    # Two catches can share species, trainer ID, DVs and nickname.
     game = reorder_game(mon('TWIN', level=10), mon('TWIN', level=40))
     assert done(reorder_party(game.port(), 1, 0))
     assert [m['level'] for m in game.party] == [40, 10]
 
-
-# Field moves --------------------------------------------------------------------
 
 def field_move_game(move):
     game = Game(party=[mon('ONE', moves=(move, 33, 0, 0)), mon('TWO')])
@@ -570,8 +554,6 @@ def test_field_move_prechecks():
     with pytest.raises(ValueError):
         use_field_move(game.port(), 'DIG', 0)
 
-
-# Bag quantity menus ----------------------------------------------------------------
 
 def test_toss_sets_the_quantity_and_confirms():
     game = Game(bag=[(0x14, 5)])
@@ -632,8 +614,6 @@ def test_mart_refuses_money_shortfall_and_wrong_start():
     full = Game('mart', bag=[(i, 1) for i in range(0x10, 0x24)])
     assert 'bag is full' in buy_item(full.port(), 0x04)['outcome']
 
-
-# PC ---------------------------------------------------------------------------------
 
 def pc_game(party, box):
     game = Game('pc', party=party)
@@ -741,8 +721,6 @@ def test_item_pc_deposit_and_withdraw():
     assert 'Only 1' in deposit_item(game.port(), 0x10, 2)['outcome']
 
 
-# Day Care --------------------------------------------------------------------------------
-
 def kept(nick, **fields):
     """A party Pokémon whose DVs survive the trip through the Day Care's bytes.
 
@@ -821,8 +799,7 @@ def test_day_care_takes_the_requested_pokemon_and_gives_it_back_for_the_fee():
 
 
 def test_day_care_never_counts_a_look_alike():
-    # ONE and TWO share species, trainer and DVs. Only the nickname tells them apart, and the
-    # man taking ONE where TWO was asked for is no deposit of TWO.
+    # ONE and TWO share species, trainer and DVs. Only the nickname tells them apart.
     game = Game('dialogue', party=[kept('ONE'), kept('TWO'), kept('SIX')])
     day_care_man(game, takes=0)
     result = day_care(game.port(), 0, 1)
@@ -860,8 +837,6 @@ def test_day_care_reports_a_short_purse_as_the_game_refusing():
     assert game.inputs.count('YES') == 1
 
 
-# Gen 2 and queries ---------------------------------------------------------------------
-
 def test_queries_read_the_bag_party_and_moves():
     memory = bytearray(0x10000)
     memory[0xD31D:0xD322] = bytes([2, 0x14, 3, 0x04, 1])
@@ -889,7 +864,7 @@ def test_screen_helpers_read_contractions_glyph_pairs_and_quantity_boxes():
     memory = bytearray(0x10000)
     put(memory, 1, 14, "It won't work.")
     assert text_lines(memory) == "It won't work."
-    # Yellow's Vermilion PC: PK and MN print two letters each, which ran past the last row.
+    # PK and MN print two letters each, so a row can hold more than 20 letters.
     memory[W_TILEMAP + 240:W_TILEMAP + 360] = bytes(120)
     put(memory, 1, 14, "PKMN won't go.")
     put(memory, 1, 17, 'PKMN PKMN PKMN PKMN')

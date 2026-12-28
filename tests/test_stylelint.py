@@ -1,8 +1,4 @@
-"""Stylelint checks for the web stylesheets.
-
-They run when the development packages are installed with `npm ci`. Without them the
-lint tests skip, so a plain Python checkout still passes. CI installs them.
-"""
+"""The lint tests skip unless the development packages are installed with `npm ci`, as in CI."""
 
 import json
 import re

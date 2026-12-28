@@ -7,14 +7,12 @@ from .state import STUCK_WAITS, Goal
 
 
 class PinPart:
-    """Pinned goals, the goal catalogue and the policy's details."""
-
     def describe(self):
         return f'strategic ({self.mode})'
 
     def goals(self, snapshot, query=None, every=False):
-        """The goals a manager can set as the next activity, and why the list is empty. ``query`` is as
-        in pin.grouped. The list keeps the picker's limit unless ``every`` asks for all of it."""
+        """The goals a manager can set as the next activity, and why the list is empty. ``every`` lifts the
+        picker's limit."""
         from ...planning.pin import LIMIT
         from ..collection import goal_list
         if snapshot is None or self.memory is None:
@@ -22,8 +20,8 @@ class PinPart:
         return goal_list(self, snapshot, Memory(self.memory, self.data), Goal, query, None if every else LIMIT)
 
     def pin_goal(self, snapshot, key):
-        """Set ``key``, a catalogue goal's key, as the next activity. A goal that cannot run now waits with
-        why in ``Pin.parked``. A ValueError says why ``key`` cannot be set."""
+        """Set catalogue goal ``key`` as the next activity. One that cannot run now waits in ``Pin.parked``. A
+        ValueError says why ``key`` cannot be set."""
         from ...planning.decide import Failure
         from ...planning.pin import CHOOSE, Pin
         from ..collection import catalogue
@@ -46,13 +44,11 @@ class PinPart:
         self.pin = pin
 
     def drop_pin(self):
-        """Drop the pin. Returns the label dropped, or None with no pin."""
         label = self.pin.label if self.pin else None
         self.pin = None
         return label
 
     def catalogue(self, snapshot, query=None, limit=listing.LIMIT):
-        """The goal catalogue (planning/catalogue.py). The survey behind it undoes every write."""
         from ..collection import GOAL_PARAM, RUNGS, catalogue
         kinds = [listing.kind(name, about, [GOAL_PARAM]) for name, about in RUNGS.items()]
         if snapshot is None or self.memory is None:
@@ -62,8 +58,7 @@ class PinPart:
         return listing.body(2, kinds, rows, self.pin, reason, query, limit)
 
     def goal_record(self):
-        """The goal that runs now in the shape both generations share (docs/design/typed-goals.md
-        section 4). The offer's kind and tier count only while the goal is still the one its ballot chose."""
+        """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4)."""
         goal = self.goal
         if goal is None:
             return None

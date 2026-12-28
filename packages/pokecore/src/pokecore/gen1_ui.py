@@ -1,8 +1,6 @@
-"""Read-only English Red/Blue/Yellow UI, sprite, battler and owned storage primitives.
+"""Read-only Red, Blue and Yellow screen, sprite, battler and storage readers.
 
-Addresses follow pret/pokered a1a22aaf84d1675bcdbaeb194592379d586d838e.
-These are raw facts, not an agent observation policy. Consumers must filter them.
-The tilemap, menu, and sprite addresses sit below 0xCF1B and are the same in
+The tilemap, menu and sprite addresses sit below 0xCF1B and are the same in
 Yellow, where sprite slot 15 is the following Pikachu. Readers of shifted
 fields take ``version`` like the ``gen1`` readers.
 """
@@ -19,7 +17,6 @@ _VISIBLE_GLYPHS = tuple(
 
 
 def screen_rows(raw, *, raw_text=False):
-    """Decode exactly one tilemap, using cached immutable glyph tables."""
     if len(raw) != 360:
         raise ValueError("A screen tilemap must contain 360 bytes")
     glyphs = _RAW_GLYPHS if raw_text else _VISIBLE_GLYPHS
@@ -38,11 +35,9 @@ def read_screen(memory, *, raw_text=False):
 
 
 def names_drawn(tiles, names, first_row):
-    """True when each 11-byte name in ``names`` is drawn from column 3 of every other row
-    from ``first_row``, with blanks after it up to column 13, as a party menu draws nicknames.
+    """Whether each 11-byte name is drawn from column 3 of every other row, as a party menu does.
 
-    Tiles are compared, not decoded text. A decoded nickname and the screen text show
-    some tiles differently, the 'l contraction tile among them.
+    Compares tiles, because decoded names and screen text show some tiles differently, such as 'l.
     """
     for slot in range(len(names) // 11):
         name = bytes(names[11 * slot:11 * slot + 11]).split(b"\x50", 1)[0][:10]
@@ -53,7 +48,6 @@ def names_drawn(tiles, names, first_row):
 
 
 def party_names_drawn(memory, count, *, version=None):
-    """True when the party menu rows show the first ``count`` party nicknames."""
     nicks = red_layout(memory, version)
     return names_drawn(memory[W_TILEMAP:W_TILEMAP + 360], nicks[W_PARTY_NICKS:W_PARTY_NICKS + 11 * count], 0)
 
@@ -80,11 +74,7 @@ def read_battler(memory, base=0xD014, *, version=None):
 
 
 def read_storage(memory, *, version=None):
-    """Read all initialized boxes. Inactive boxes require banked memory support.
-
-    Unavailable bank reads are explicitly marked. Never switch banks or write RAM.
-    Yellow keeps cartridge RAM boxes at the same addresses.
-    """
+    """Read all initialized boxes. Inactive ones need banked reads and are marked when unavailable."""
     memory = red_layout(memory, version)
     current = memory[W_CURRENT_BOX]
     active = current & 0x7F

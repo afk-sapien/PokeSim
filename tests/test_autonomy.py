@@ -46,7 +46,7 @@ def test_stalled_goal_recovers_without_waiting_for_a_person():
     policy.goal = Goal('blocked', 'Cross the obstacle', 'Explore', ((255, 1, 1),))
     policy.progress_goal, policy.progress_targets = 'blocked', frozenset(policy.goal.targets)
     policy.progress_frame = 0
-    # A route exists but the walk makes no progress. A walk with no route records the attempt instead (test_no_route.py).
+    # A route exists but the walk makes no progress. test_no_route.py has the walk with no route.
     policy.nav.guided = lambda *args, **kwargs: 'up'
     s = snap(frame=3000, party=(mon(),))
     action = policy._overworld(s, bytearray(65536))[0]
@@ -60,7 +60,7 @@ def test_new_targets_under_the_same_goal_key_restart_the_stall_timer():
     policy = StrategicPolicy(7)
     first = Goal('collect_hunt', 'Hunt', 'Find grass', ((255, 1, 1), (255, 2, 1)))
     moved = Goal('collect_hunt', 'Hunt', 'Find grass', ((255, 9, 9), (255, 9, 8)))
-    # The collection pick runs after the Champion falls, so the goal it is handed is the plan placeholder.
+    # The placeholder the collection pick is handed once the Champion has fallen.
     policy.goal = Goal('collect_plan', 'Plan', 'Plan')
     policy.collection.pick = lambda *_: (goals.pop(0), None, None)
     goals = [first, first, moved]
@@ -76,9 +76,8 @@ def test_new_targets_under_the_same_goal_key_restart_the_stall_timer():
 
 
 def test_the_plan_walk_does_not_keep_taking_the_stairs_it_came_up():
-    # Deep postgame Red: the plan placeholder walks to the tile it has visited least. A staircase lands on the
-    # far floor's stairs tile, and the game walks the player off it before the next sample, so that tile kept
-    # 0 visits and the walk took the Celadon Mart stairs between 4F and 5F back and forth.
+    # The plan placeholder walks to the tile it has visited least. A staircase lands on the far floor's stairs
+    # tile, and the game walks the player off it before the next sample.
     policy = StrategicPolicy(7)
     policy.goal = Goal('collect_plan', 'Plan', 'Plan')
     policy.collection.pick = lambda *_: (Goal('collect_plan', 'Plan', 'Plan'), None, None)
@@ -94,14 +93,13 @@ def test_the_plan_walk_does_not_keep_taking_the_stairs_it_came_up():
         if action.button != 'up':
             break
         floor, crossings = 1 - floor, crossings + 1
-    # Each arrival counts its stairs tile, so the stairs wear out like the tiles beside them.
     assert crossings <= 8
 
 
 def test_a_project_the_pick_starts_is_in_the_traces_decide_record():
     policy = StrategicPolicy(7)
     hunt = Goal('collect_hunt', 'Hunt', 'Find grass', ((255, 1, 1), (255, 2, 1)))
-    # The collection pick runs after the Champion falls, so the goal it is handed is the plan placeholder.
+    # The placeholder the collection pick is handed once the Champion has fallen.
     policy.goal = Goal('collect_plan', 'Plan', 'Plan')
     policy.collection.completed_champion = True
     started = []
@@ -114,7 +112,6 @@ def test_a_project_the_pick_starts_is_in_the_traces_decide_record():
     policy.collection.goal = lambda *_, **__: hunt
     policy.nav.guided = lambda *args, **kwargs: 'up'
     policy._overworld(snap(frame=0, party=(mon(),)), bytearray(65536))
-    # The project starts in the step's commit, once, and the trace's record names the hunt.
     assert policy.collection.project_key == 'grass:1'
     assert started == ['grass:1']
     assert policy.pipeline_pick['goal'] == 'collect_hunt'

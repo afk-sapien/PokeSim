@@ -201,7 +201,7 @@ test('cached sound holds frames by its delay and realtime shows them at once', a
   wait = 0
   await view.advance(100)
   assert.notEqual(view.screen.src, first)
-  // The first frame was replaced and the second was still waiting, so both are released.
+  // The first frame was replaced and the second was still waiting.
   assert.equal(view.revoked.length, 2)
   assert.ok(view.revoked.includes(first))
 })
@@ -233,7 +233,6 @@ test('one stream request shows every frame and skips to the newest of a burst', 
   await flush()
   assert.equal(view.shown(), 'third')
   assert.deepEqual(view.decoded, ['first', 'third'])
-  // A frame split across reads is joined before it shows.
   const bytes = part('fourth')
   stream.sendBytes(bytes.subarray(0, 20))
   await flush()

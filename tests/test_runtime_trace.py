@@ -1,4 +1,3 @@
-"""An adventure's trace folder: segments per autosave, pruning, and failures that never stop a game."""
 import gzip
 import json
 import os
@@ -121,7 +120,7 @@ def test_a_step_that_changes_the_pin_logs_what_play_did_to_it_once(tracer, game)
     tracer.decide(policy, where)
     policy.pin = None
     tracer.decide(policy, where)
-    # A policy with no pin of its own, as a battle's, leaves it as it was.
+    # A battle's policy has no pin of its own.
     tracer.decide(SimpleNamespace(goal=None), where)
     found = [(record['source'], record['payload']) for record in records(tracer, tracer.name).records
              if record['kind'] == 'input']
@@ -148,7 +147,6 @@ def test_a_segment_carries_its_pin_and_its_script_holds_each_set_and_clear(trace
     tracer.input('pin', {'key': None})
     read = records(tracer, tracer.name)
     assert read.header['pin'] == held
-    # The pin the segment began with is not logged again as an outcome.
     assert not [record for record in read.records if record.get('source') == 'pin_outcome']
     assert trace.pin_script(read) == [(0, held), (1, 'b'), (3, None)]
 
@@ -240,7 +238,6 @@ def test_a_segment_that_cannot_begin_stops_recording_and_waits_to_try_again(tmp_
     blocked.write_text('', encoding='utf-8')
     tracer.folder = blocked
     assert not tracer.begin('auto-v1-2', game.save(), {})
-    # Nothing more goes to the segment before the failure.
     assert not tracer.recording
     asked = []
     assert not tracer.ensure(lambda: asked.append(1) or {})

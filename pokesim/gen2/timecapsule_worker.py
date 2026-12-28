@@ -67,12 +67,11 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
             if side.spec.selected_key is None:
                 checked(sum(key(row) == selected for row in before[i]) == 1, 'The selected individual is ambiguous')
             else:
-                # The rows the collection lists, so twins are told apart and matched as it does.
                 checked(sendable(listed(side, i == second), side.spec.party_slot, side.spec.selected_key),
                         'The selected individual is ambiguous')
         driver = CableDriver([classic], plan, cancelled=cancelled)
         if progress:
-            # The Gen I game walks to the attendant and back alone, which takes minutes at a slow speed.
+            # The Gen I game walks to the attendant alone, which takes minutes at a slow speed.
             driver.preview = lambda phase, steps: progress({'phase': phase, 'steps': steps, 'sides': {}})
         driver.enter()
         classic.attach(1)

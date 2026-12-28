@@ -1,9 +1,4 @@
-"""A gift with the party and every box full, and the watchdog giving up on a stuck rung.
-
-A live Silver run had boxes filled with League reward Pokémon from other trainers, which a release
-may not take. Its Eevee gift sent it to a PC for room, the PC had none, and the run turned the PC off
-and walked back for days, through every reload.
-"""
+"""A gift with the party and every box full, and the watchdog giving up on a stuck rung."""
 from types import SimpleNamespace
 
 from pokesim.gen2.policy import Goal

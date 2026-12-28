@@ -36,13 +36,10 @@ from ..trade.worth import Receiver, arrives_as_gift, gain
 log = logging.getLogger(__name__)
 TERMINAL = {'completed', 'aborted'}
 COOLDOWN_SECONDS = 300
-# A scheduler pass that goes well logs nothing, so every SUMMARY_SECONDS it logs how many passes ran,
-# how many failed and how many rated offers for a game of each generation. Counts only, no names.
 SUMMARY_SECONDS = 300
 SUMMARY = ('Automatic trading over %d minutes: %d passes, %d failed, %d rated Red, Blue or Yellow offers, '
            '%d rated Gold, Silver or Crystal offers')
-# Each attempt keeps two save states, two cartridge saves and two screenshots, so the tree
-# grows by about half a megabyte per exchange and every backup copies all of it.
+# Each attempt keeps about half a megabyte, and every backup copies all of it.
 KEEP_INTERACTIONS = 20
 RECOVERY_BACKOFF_SECONDS = 30
 RECOVERY_BACKOFF_MAX = 600
@@ -52,13 +49,11 @@ MANUAL_KEY = 'manual_trades'
 MANUAL_WAITING = {'queued', 'starting'}
 KEEP_MANUAL = 50
 SET_ASIDE = 'Set aside for a trade you chose'
-# A game busy with another trade can still be picked. The chosen trade waits for it.
 BUSY_NOTE = 'Busy with a trade. Your trade will wait in line.'
 # A preparation error carries the adventure that raised it, so the Trading page can name that game.
 FAILED_TAG = re.compile(r'\(adventure ([0-9a-f]{32})\)')
 PC_FULL = 'Every PC box is full'
-# Gen II preparation stops here when a Pokémon in the exchange holds an item the save keeps and the bag has
-# no entry left for it (preparation.kept_take).
+# Gen II: a Pokémon in the exchange holds an item the save keeps (preparation.kept_take).
 NO_BAG_ROOM = 'the bag has no room to take it off'
 # Gen I and Gen II preparation word the same refusal differently.
 NO_PARTY_ROOM = ('No safe unprotected reserve can leave the party', 'The party has no safe reserve to deposit')
@@ -66,26 +61,22 @@ NO_PARTY_ROOM = ('No safe unprotected reserve can leave the party', 'The party h
 TRAVEL_TIMEOUTS = ('Cable Club preparation exceeded its travel deadline',
                    'did not reach the Cable Club before the preparation deadline',
                    'did not reach a safe Cable Club rendezvous in time')
-# A Pokémon whose automatic trades keep failing the same way waits before it is offered
-# again: 30 minutes after the second identical failure, doubling up to a day.
+# From the second identical failure of a Pokémon's automatic trades on, doubling up to the maximum.
 FAILURE_BACKOFF_AFTER = 2
 FAILURE_BACKOFF_SECONDS = 1800
 FAILURE_BACKOFF_MAX = 86400
-# How long a stalled game waits after one of its trades ran out its travel deadline, unless it makes
-# progress first.
+# A stalled game's wait after one of its trades ran out its travel deadline, unless it makes progress first.
 STALLED_TRAVEL_SECONDS = 7200
-# How long automatic trading leaves out a Pokémon whose offer vanished before its exchange began.
+# The wait of a Pokémon whose offer vanished before its exchange began.
 INELIGIBLE_SECONDS = 1800
 # The key failure_backoff gives a game whose every offer waits.
 WHOLE_GAME = '*'
-# How long two games leave a species pair alone after trading it, or after a receiver's PC would have
-# released the incoming Pokémon. Live, the same two species went back and forth between two games.
+# How long two games leave a species pair alone after trading it, or after the receiver's PC would release
+# the incoming Pokémon. Without it the same two species go back and forth.
 PAIR_COOLDOWN_SECONDS = 6 * 3600
 # How many of the best automatic candidates are checked against the receivers' PCs on one pass.
 KEEP_CHECKS = 3
-# Manual Cable Club sessions are gone since 0.5.0. A session row an earlier build stored still
-# recovers like any exchange, and its failure reads as one of these. The session code is in the
-# history of pokesim/app/cable_sessions.py and pokesim/gen2/manual_session.py.
+# Stored rows of the manual Cable Club sessions older builds had still recover, and fail with one of these.
 SESSION_REASONS = {
     'The Cable Club was still finishing another exchange':
         'The Cable Club was still finishing another exchange. Both adventures kept their saves, so try again.',
@@ -148,17 +139,14 @@ def _nickname(raw):
 
 
 def together(function, items):
-    """``function`` of every item at the same time, in the items' order.
-
-    A worker answers between two steps of its game, so each request first waits for the step under way.
-    Measured with 8 adventures, asking them one after another spent 5.6 s of a 7.4 s pass on those waits.
-    """
+    """``function`` of every item at the same time, in the items' order. A worker answers only between two
+    steps of its game, so asking one after another adds up those waits."""
     with ThreadPoolExecutor(max_workers=max(1, len(items))) as pool:
         return list(pool.map(function, items))
 
 
 def pair_key(left_id, right_id, give, take):
-    """Two games and the two species they would swap, the same either way round."""
+    """The same either way round."""
     return frozenset((left_id, right_id)), frozenset((give.get('dex'), take.get('dex')))
 
 
@@ -168,7 +156,6 @@ def arrived(mon):
 
 
 def recent_pairs(history, now):
-    """The pair_key of every exchange completed within PAIR_COOLDOWN_SECONDS."""
     pairs = set()
     for row in history:
         if row['phase'] != 'completed' or row['decision'] != 'COMMIT' or now - row['updated_at'] >= PAIR_COOLDOWN_SECONDS:
@@ -184,8 +171,7 @@ def recent_pairs(history, now):
 
 
 def visited(visits, aid, campaign, key):
-    """Whether this Pokémon already came through a finished trade, under its key or the trainer
-    and stats signature that older releases recorded as its key."""
+    """Older releases recorded a trainer and stats signature as the key, so that form counts too."""
     return bool(key) and ((aid, campaign, key) in visits or (aid, campaign, legacy(key)) in visits)
 
 
@@ -197,9 +183,8 @@ def _failure_kind(error):
 def failure_backoff(history, now=None):
     """Pokémon automatic trading leaves out for now, as {(adventure, legacy key): until}.
 
-    Only the latest run of identical failures since the Pokémon last traded counts. A
-    different error or a completed trade ends the run, and a failure the owner caused
-    (cancelling, or setting the trade aside for a chosen one) is not counted at all.
+    Only the latest run of identical failures since the Pokémon last traded counts. A failure the
+    owner caused is not counted.
     """
     now = time.time() if now is None else now
     runs, closed = {}, set()
@@ -215,8 +200,7 @@ def failure_backoff(history, now=None):
         kind = _failure_kind(error)
         tagged = FAILED_TAG.search(error)
         if (PC_FULL in error or any(text in error for text in NO_PARTY_ROOM + TRAVEL_TIMEOUTS)) and tagged:
-            # A full PC, a party where every member must stay, or a game that cannot travel to
-            # the Cable Club refuses every Pokémon the game offers, so the whole game waits.
+            # These failures refuse every Pokémon the game offers, so the whole game waits.
             sides = sides + [(tagged.group(1), WHOLE_GAME)]
         for side in sides:
             if side in closed or not all(side):
@@ -243,10 +227,9 @@ SESSION_FAILURES = ('Cable Club session failed', 'Cable Club session exceeded it
 def pair_backoff(history, now=None):
     """Pairs of adventures automatic trading keeps apart for now, as {frozenset((left, right)): until}.
 
-    Counts the link cable sessions between the two that failed since they last completed a trade,
-    whatever each failure was. Live on Windows (#960), every session between two adventures failed
-    the same way while each try picked different Pokémon, so the per-Pokémon backoff above never
-    started and the pair kept walking to the Cable Club and back. A trade the owner chooses still runs.
+    Counts the failed link cable sessions between the two since they last traded, whatever each failure
+    was. Each try can pick different Pokémon, so the per-Pokémon backoff alone never starts. A trade the
+    owner chooses still runs.
     """
     now = time.time() if now is None else now
     runs, closed = {}, set()
@@ -274,21 +257,15 @@ def pair_backoff(history, now=None):
 
 
 def stalled(game):
-    """Whether the Library shows the adventure as stalled.
-
-    The supervisor copies the worker's progress state into the summary on every health check, so
-    the flag clears on the first check after the run makes progress again or a restart clears it.
-    """
     return bool((game.get('summary') or {}).get('stalled'))
 
 
 def travel_failures(history, now=None):
-    """Adventures whose trade ran out its travel deadline in the last two hours, with no completed
-    trade since.
+    """Adventures whose trade ran out its travel deadline within STALLED_TRAVEL_SECONDS, with none completed
+    since.
 
-    A stalled game is left out of automatic trades only after one of these. Red, Blue and Yellow
-    have no waiting state, so a game whose next Pokédex entry needs a trade can show as stalled
-    while it can still travel, and leaving it out on the flag alone would never trade it.
+    A stalled game is left out only after one of these. Red, Blue and Yellow have no waiting state, so a
+    game whose next Pokédex entry needs a trade can show as stalled while it can still travel.
     """
     now = time.time() if now is None else now
     out, traded = set(), set()
@@ -307,8 +284,8 @@ def travel_failures(history, now=None):
 
 
 def end_cable_worker(process):
-    """Stop a cable worker that still runs. One blocked in the kernel outlives even a kill, and that
-    must not replace the session's own result or keep a shutdown from waiting for the scheduler."""
+    """A worker blocked in the kernel outlives even a kill. That must not replace the session's own result
+    or keep a shutdown from waiting for the scheduler."""
     if process.poll() is not None:
         return
     process.terminate()
@@ -342,7 +319,7 @@ class TradePass:
         self.settings, self.apart = {}, set()
 
     def _recent_species(self):
-        """How often each adventure traded each species in its last eight trades, by adventure and dex number."""
+        """{(adventure, dex number): count} over each adventure's last eight trades."""
         species, trades = Counter(), Counter()
         for row in sorted(self.history, key=lambda item: item['updated_at'], reverse=True):
             if row['phase'] != 'completed' or row['decision'] != 'COMMIT':
@@ -362,14 +339,12 @@ class TradePass:
         return species
 
     def linked(self):
-        """The adventures that can take part in a trade now."""
         return [game['id'] for game in self.games
                 if game['state'] == 'running' and game['desired_state'] == 'running' and not game['archived']
                 and game['version'] in LINKABLE and not (game.get('provenance') or {}).get('trading_blocked')]
 
     def paired(self, left_id, right_id):
-        """Adventures of two different people trade automatically only when both owners opted in, and two whose
-        sessions keep failing wait, so neither counts the other's offers as supply."""
+        """Adventures of two different people trade automatically only when both owners opted in."""
         left, right = self.settings[left_id], self.settings[right_id]
         return (frozenset((left_id, right_id)) not in self.apart and left['enabled'] and right['enabled']
                 and (self.owners[left_id] == self.owners[right_id]
@@ -378,14 +353,11 @@ class TradePass:
     def repeats(self, left_id, right_id, give, take, theirs, mine, refused):
         """Whether the exchange only does again what a recent one did or a partner refused. A newly available
         Pokédex entry, worth 100, always justifies it. ``refused`` holds each species a game would release."""
-        # Do not circulate the same individual for repeat quality gains.
         if (visited(self.visits, left_id, self.campaigns[left_id], take.get('trade_key')) and mine < 100
                 or visited(self.visits, right_id, self.campaigns[right_id], give.get('trade_key')) and theirs < 100):
             return True
-        # Nor trade the same two species again soon, unless one completes a Pokédex entry.
         if mine < 100 and theirs < 100 and pair_key(left_id, right_id, give, take) in self.pairs:
             return True
-        # Nor offer a game a species it said it would release, whatever its partner gains.
         return (mine < 100 and (left_id, arrived(take)) in refused
                 or theirs < 100 and (right_id, arrived(give)) in refused)
 
@@ -394,7 +366,6 @@ class TradePass:
         repetition = sum(self.recent_species[aid, dex] for aid, dex in {
             (left_id, give.get('dex')), (left_id, take.get('arrived_dex', take.get('dex'))),
             (right_id, take.get('dex')), (right_id, give.get('arrived_dex', give.get('dex')))})
-        # Pokémon the owners set to Prefer to trade come first.
         first = sum(mon.get('trade_preference') == FIRST for mon in (give, take))
         return (first, mine + theirs, bool(mine and theirs), -repetition,
                 -max(self.last.get(left_id, 0), self.last.get(right_id, 0)),
@@ -406,8 +377,8 @@ class Coordinator:
     def __init__(self, manager):
         self.manager = manager
         self.registry = manager.registry
-        # guard orders changes to exchanges and may be held across worker calls. view_guard only
-        # covers the in-memory display caches, so the trading page never waits on a worker.
+        # guard may be held across worker calls. view_guard only covers the in-memory display caches, so
+        # the trading page never waits on a worker.
         self.guard = threading.RLock()
         self.view_guard = threading.Lock()
         self.execution = threading.Lock()
@@ -423,16 +394,15 @@ class Coordinator:
         self.ineligible = {}
         # (adventure, species) the adventure said it would release if traded in, until when it is not asked again.
         self.refused_species = {}
-        # For the SUMMARY line: counts since summary_started. pass_rated counts the offers the last pass
-        # rated by the receiver's generation, which the smoke's trade pass reads too.
+        # pass_counts are since summary_started. pass_rated is the last pass's rated offers by the receiver's
+        # generation, which the smoke's trade pass reads too.
         self.pass_counts = Counter()
         self.pass_rated = Counter()
         self.summary_started = time.monotonic()
         self.prepare_timeout = PREPARE_SECONDS
         self.prepare_poll = 1
         self.session_timeout = 960
-        # The longest a session may go without a progress report. Below normal speed the reports, and so
-        # this limit, stretch with it.
+        # The most seconds a session may go without a progress report. Below normal speed it stretches.
         self.session_silence = 120
         self.display_species = None
         self.gen2_species = None
@@ -458,8 +428,7 @@ class Coordinator:
         return self.display_species.get(str(species), {})
 
     def _gen2_species(self):
-        """Gen II species rows, read once. Loading a bundle parses and checksums about 3 MB, and
-        every Gen II Pokémon on the trading pages is displayed through here."""
+        """Read once: loading a bundle parses and checksums about 3 MB."""
         if self.gen2_species is None:
             from ..gen2.data import GameData
             root = self.manager.assets.game_data_dir
@@ -590,7 +559,7 @@ class Coordinator:
         if tagged and tagged.group(1) in participants:
             return tagged.group(1)
         if PC_FULL in error:
-            # Records from before the tag: the game that still reports a full PC is the one.
+            # Older records have no tag. The game that still reports a full PC is the one.
             blocked = [aid for aid in participants if self.trade_blocked.get(aid)]
             if len(blocked) == 1:
                 return blocked[0]
@@ -680,7 +649,6 @@ class Coordinator:
         paused = [backed_off.get((plan.get(side + '_id'), legacy(plan.get(side + '_key'))))
                   for side in ('left', 'right')]
         if aid and self.trade_blocked.get(aid):
-            # The game is left out of automatic trades until it has room, so it is not retried.
             after = ('It is left out of automatic trades until its PC has room.' if PC_FULL in (latest.get('error') or '')
                      else 'It is left out of automatic trades until its party has room.')
         elif aid and self._stalled(aid) and aid in travel_failures(rows):
@@ -702,7 +670,7 @@ class Coordinator:
                     'failure_reason': self._failure_reason(row) if row['phase'] == 'aborted' else None,
                     'cancellable': row['decision'] is None and row['phase'] not in TERMINAL}
         attention = self._attention(rows)
-        # Slice before building each display: a long history has up to a thousand rows.
+        # Slice before building each display: the history has up to a thousand rows.
         return {'enabled': True, 'participants': [game['id'] for game in games],
                 'active': [public(row) for row in rows if row['phase'] not in TERMINAL],
                 'history': [public(row) for row in [row for row in rows if row['phase'] in TERMINAL][:100]],
@@ -712,7 +680,7 @@ class Coordinator:
                 'message': attention['message'] if attention else self.last_message}
 
     def adventure_status(self, aid, watcher=False):
-        """One adventure's trades. A watcher never learns which other adventures it traded with."""
+        """A watcher never learns which other adventures it traded with."""
         status = self._adventure_status(aid)
         if not watcher:
             return status
@@ -751,7 +719,6 @@ class Coordinator:
                             if r['phase'] == 'completed' and r['decision'] == 'COMMIT'][:20]]}
 
     def _queued_for(self, aid, names):
-        """Trades the owner chose for this adventure that wait for the Cable Club, oldest first."""
         waiting = [entry for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING]
         busy = self.busy_adventures() if waiting else set()
         rows = []
@@ -766,7 +733,6 @@ class Coordinator:
         return rows
 
     def _queued_all(self):
-        """Every trade the owner chose that waits for the Cable Club, oldest first, for the library."""
         waiting = [entry for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING]
         if not waiting:
             return []
@@ -778,7 +744,6 @@ class Coordinator:
                 for position, entry in enumerate(waiting, 1)]
 
     def busy_adventures(self):
-        """Adventures taking part in an exchange that has not finished."""
         return {aid for row in self.registry.transactions(unresolved=True) for aid in row['plan'].get('participants') or []}
 
     def _request(self, aid, operation, data=None, recovery=False):
@@ -791,8 +756,7 @@ class Coordinator:
             return child.request('GET' if data is None else 'POST', '/internal/participant/' + operation,
                                  data, timeout=55)
         except httpx.HTTPError as error:
-            # A worker that hangs or drops the connection cannot answer, like one that refuses, so the
-            # callers' refusal handling (reject a hand-picked trade, skip an adventure) applies to it too.
+            # A worker that hangs or drops the connection gets the callers' refusal handling too.
             raise Refused(f'Adventure worker did not answer: {error}') from error
 
     def inventory(self, aid):
@@ -821,9 +785,8 @@ class Coordinator:
     def propose(self, data, actor=None, owners=None, across=None):
         """Record an exchange. With `actor`, only while they still own both adventures.
 
-        `owners` maps each adventure to the owner it had when the trade was chosen, and `across`
-        is whether both had automatic trading with other people on then. Either one changing
-        before the exchange is recorded refuses it.
+        `owners` maps each adventure to its owner when the trade was chosen, and `across` is whether both
+        had automatic trading with other people on then. A change since refuses the exchange.
         """
         from .ownership import owned_by
         required = {'left_id', 'right_id', 'left_key', 'right_key'}
@@ -839,9 +802,9 @@ class Coordinator:
                 raise Conflict('Select an eligible individual Pokémon')
         if selection['left_id'] == selection['right_id']:
             raise Conflict('Choose two different adventures')
-        # Asking a worker for its inventory can take up to 55 seconds, and the maintenance lock also
-        # admits adventure starts, so the inventories are read with no lock held. Everything they
-        # were checked against is checked again, under the locks, before the exchange is recorded.
+        # A worker can take up to 55 seconds to answer, and adventure starts need the maintenance lock, so
+        # inventories are read with no lock held. Everything is checked again under the locks before the
+        # exchange is recorded.
         with self.manager.maintenance, self.guard:
             existing = self._admit(tid, selection)
         if existing:
@@ -855,8 +818,7 @@ class Coordinator:
             if inventory.get('holding'):
                 raise Waiting('An adventure is already held for an exchange')
             if manual:
-                # The owner's choice skips every protection and eligibility rule. Only limits
-                # the cable itself cannot get past still stop the trade.
+                # The owner's choice skips every rule except the limits of the cable itself.
                 try:
                     selected_offer = self._manual_offer(inventory, selection[side + '_key'])
                 except Missing as error:
@@ -895,13 +857,12 @@ class Coordinator:
             leases = getattr(self.manager, 'leases', None)
             with ExitStack() as turns:
                 if leases is not None:
-                    # Each adventure's turn waits out a grant under way, and keeps a new one off
-                    # until the trade is recorded and holds the adventure.
+                    # The turn waits out a lease grant under way and keeps a new one off until the trade
+                    # is recorded.
                     for aid in sorted(participants):
                         turns.enter_context(leases.turn(aid))
                     held = [aid for aid in participants if leases.holder(aid)]
                     if held and not manual:
-                        # Someone is playing by hand. Automatic trades wait for them.
                         raise Waiting('Someone is playing this adventure by hand')
                     for aid in held:
                         # The worker hears in the background, so no send waits under these locks.
@@ -914,7 +875,6 @@ class Coordinator:
         return offers.guard if offers is not None else nullcontext()
 
     def _still_chosen(self, owners, across, manual):
-        """Refuse a trade whose adventures changed hands, or lost trading with other people, since it was chosen."""
         for aid, owner in owners.items():
             if self.registry.adventure(aid).get('owner_id') != owner:
                 if manual:
@@ -961,9 +921,8 @@ class Coordinator:
             return self.closed.is_set() or self.registry.transaction(row['id'])['decision'] == 'ABORT'
         if plan.get('manual') and leases is not None:
             for aid in plan['participants']:
-                # The lease this trade ended may not have reached the worker yet, and a game
-                # still under manual control cannot prepare. No lock is held here, and a Cancel
-                # or shutdown ends the wait.
+                # The end of the lease may not have reached the worker yet, and a game under manual control
+                # cannot prepare. No lock is held here.
                 if not leases.settle(aid, deadline, cancelled):
                     if cancelled():
                         raise Refused('Cable Club preparation was cancelled')
@@ -1001,7 +960,6 @@ class Coordinator:
                 return prepared
             if time.monotonic() >= deadline:
                 waiting = [aid for aid in plan['participants'] if aid not in prepared]
-                # Name the game that never got ready, so the failure says which one to look at.
                 tag = f' (adventure {waiting[0]})' if len(waiting) == 1 else ''
                 raise TimeoutError('The adventures did not reach a safe Cable Club rendezvous in time' + tag)
             self.closed.wait(self.prepare_poll)
@@ -1118,7 +1076,6 @@ class Coordinator:
             raise Conflict('Cable output does not match this exact paired attempt')
 
     def execute(self, tid):
-        """Run one exchange."""
         if not self.execution.acquire(blocking=False):
             return self.registry.transaction(tid)
         try:
@@ -1205,8 +1162,8 @@ class Coordinator:
         for aid in plan['participants']:
             self.previews.pop(aid, None)
             if self.registry.adventure(aid)['desired_state'] == 'stopped':
-                # The owner stopped it during the trade, so the stop drops what its run was told.
-                # The stop reads that again under the lock a Start takes, so a Start since wins.
+                # The owner stopped it during the trade. The stop reads that again under the lock a Start
+                # takes, so a Start since wins.
                 leases = getattr(self.manager, 'leases', None)
                 try:
                     if leases is not None:
@@ -1214,21 +1171,16 @@ class Coordinator:
                     else:
                         self.manager.supervisor.stop(aid, only_if_stopped=True)
                 except Exception:
-                    # The exchange is already final. A failed stop marked it recovering again, and
-                    # that pass replayed it and started this worker again. The supervisor already
-                    # recorded the failure on the adventure, as for an owner's own Stop.
+                    # The exchange is final. Raising would mark it recovering and replay it. The supervisor
+                    # already recorded the failure on the adventure.
                     log.exception('Could not stop adventure %s after exchange %s', aid, tid)
             else:
                 self.registry.transition(aid, 'running', f'exchange {tid} is done', error=None)
         return row
 
     def _prune_interactions(self, keep=KEEP_INTERACTIONS):
-        """Keep the newest resolved attempt directories and drop the rest.
-
-        Nothing reads a resolved interaction's files: `preview` refuses a terminal phase and
-        the manager only serves a frame for a row that has no decision yet. An unresolved
-        interaction is never touched, whatever its age, because recovery still needs it.
-        """
+        """Nothing reads a resolved interaction's files. An unresolved one is never touched, whatever its age,
+        because recovery still needs it."""
         root = self.manager.root / 'interactions'
         if not root.is_dir():
             return 0
@@ -1236,7 +1188,7 @@ class Coordinator:
         resolved = [path for path in root.iterdir() if path.is_dir() and path.name not in unresolved]
         resolved.sort(key=lambda path: path.stat().st_mtime)
         removed = 0
-        # keep=0 retains everything, matching prune_autosaves and the stall bundles.
+        # keep=0 retains everything.
         for path in resolved[:-keep] if keep > 0 else []:
             try:
                 shutil.rmtree(path)
@@ -1259,11 +1211,8 @@ class Coordinator:
             return result
 
     def _recovering(self, tid, error):
-        """Leave the exchange for another recovery pass, keeping the reason it first stopped for.
-
-        A game that cannot take the abort says nothing about why the exchange failed, and the history
-        and both failure backoffs read that first reason, so a later error is only logged.
-        """
+        """Leave the exchange for another recovery pass. The history and both failure backoffs read the first
+        reason it stopped for, so a later error is only logged."""
         with self.guard:
             first = self.registry.transaction(tid).get('error')
             if first:
@@ -1271,13 +1220,8 @@ class Coordinator:
             return self.registry.update_transaction(tid, phase='recovering', error=first or str(error))
 
     def recovery_delay(self, tid):
-        """Back off a repeatedly failing recovery instead of retrying twice a minute forever.
-
-        A recovery that cannot succeed — a participant record lost to a restore, say — used
-        to be re-driven every 30 seconds indefinitely, and each pass starts the worker again.
-        Retries still never stop, because a committed exchange has to be finished on both
-        sides, but they stop consuming the machine while they wait for an operator.
-        """
+        """Seconds. Each pass starts the worker again, so a failing recovery backs off. Retries never stop,
+        because a committed exchange has to be finished on both sides."""
         failures = self.recovery_failures.get(tid, 0)
         return min(RECOVERY_BACKOFF_SECONDS * 2 ** max(0, failures - 1), RECOVERY_BACKOFF_MAX)
 
@@ -1292,7 +1236,7 @@ class Coordinator:
                 raise Conflict('This exchange is committed and must finish recovery')
             if row['phase'] in TERMINAL:
                 return row
-            # An exchange already stopped keeps its first reason, which both failure backoffs read.
+            # Both failure backoffs read the first reason.
             first = row['error'] if row['decision'] == 'ABORT' else None
             self.registry.update_transaction(tid, decision='ABORT', phase='aborting',
                                              error=first or 'Cancelled by the owner')
@@ -1317,11 +1261,9 @@ class Coordinator:
     def _refresh_collection_demand(self, inventories, left_out=frozenset(), paired=None):
         """Tell each linked game which species the others miss and which missing species they offer.
 
-        A game in ``left_out`` is one automatic trading leaves out entirely for now, so it can neither
-        take a Pokémon collected for it nor send one. It is still asked to collect for the others.
-        ``paired(aid, peer)`` says whether automatic trading may pair two games now. Only such a peer's
-        offers count as supply, and only while the game has one of its own to give back for them, since
-        a store purchase waiting on any other offer waits in vain.
+        A game in ``left_out`` can neither take nor send a Pokémon for now, but is still asked to collect for
+        the others. Only the offers of a peer ``paired(aid, peer)`` allows count as supply, and only while
+        the game has one of its own to give back: a store purchase waits for supply.
         """
         missing = {aid: set(range(1, inv.get('dex_total', 151) + 1)) - set(inv.get('owned', [])) for aid, inv in inventories}
         payloads = []
@@ -1329,14 +1271,13 @@ class Coordinator:
             requests = {str(dex): count for dex, count in Counter(
                 dex for peer, inv in inventories if peer != aid and peer not in left_out
                 for dex in missing[peer] if dex <= inventory.get('dex_total', 151)).items()}
-            # Missing species another linked game offers, so a store purchase can wait for the trade.
             supply = sorted({dex for peer, inv in inventories if peer != aid and peer not in left_out
                              and (paired is None or paired(aid, peer))
                              for offer in inv.get('offers', [])
                              if any(self._compatible_pair(inventory, inv, give, offer) for give in inventory.get('offers', []))
                              and (dex := self._offer_for(offer, inventory).get('arrived_dex', offer.get('dex')))
                              in missing[aid]})
-            # Every other linked adventure's trainer, so this one may release the copies they traded it.
+            # The game may release the copies these trainers traded it.
             partners = sorted({inv['player_id'] for peer, inv in inventories
                                if peer != aid and type(inv.get('player_id')) is int})
             payloads.append((aid, {'requests': requests, 'supply': supply,
@@ -1351,8 +1292,7 @@ class Coordinator:
         together(push, payloads)
 
     def pairs_apart(self, ids):
-        """The pairs of the adventures `ids` that pair_backoff keeps apart now, each read from its own
-        exchanges since it last traded, however many the others made since. No wait outlasts
+        """The pairs of the adventures `ids` that pair_backoff keeps apart now. No wait outlasts
         FAILURE_BACKOFF_MAX, so only a pair whose session failed within it is read."""
         now, ids = time.time(), set(ids)
         failed = {frozenset((row['plan'].get('left_id'), row['plan'].get('right_id')))
@@ -1377,16 +1317,12 @@ class Coordinator:
         chosen = self._manual_waiting_ids()
         this = TradePass(self.registry, self.registry.transactions())
         inventories = self._read_inventories(this.linked())
-        # Auto trading switched off stops only automatic trades. The game still counts towards
-        # what the others are asked to collect, and hand-picked trades still reach it.
+        # A game with auto trading off still counts towards what the others are asked to collect.
         this.settings = trade_settings.many(self.registry, [aid for aid, _ in inventories])
         this.apart = self.pairs_apart(aid for aid, _ in inventories)
         now = time.monotonic()
         reserved = self._held_back(this, now)
-        # A game whose every offer waits, as after its trades kept running out their travel deadline,
-        # cannot take what the others collect for it. Live, a postgame Gold run spent two game hours
-        # catching the same species for a stuck Red that never traded, and each copy left in a trade
-        # with another game instead.
+        # A game whose every offer waits cannot take what the others would collect for it.
         inventories = [self._auto_offers(aid, inv, reserved) for aid, inv in inventories]
         self._refresh_collection_demand(inventories, {aid for aid, key in reserved if key == WHOLE_GAME}, this.paired)
         self.refused_species = {side: until for side, until in self.refused_species.items() if until > now}
@@ -1406,7 +1342,6 @@ class Coordinator:
         return None
 
     def _retry_recovery(self, row):
-        """Try an interrupted trade again once its wait is over."""
         if row['phase'] != 'recovering' or time.monotonic() < self.next_recovery_at:
             return None
         tid = row['id']
@@ -1430,12 +1365,8 @@ class Coordinator:
 
     def _held_back(self, this, now):
         """(adventure, trade key) of each Pokémon automatic trading leaves alone, WHOLE_GAME for all of a game's."""
-        # A stalled game whose trade just ran out its travel deadline waits until the flag clears or
-        # two hours pass. Live, a game stuck in a battle that never ended was picked for three trades
-        # in under an hour, and each one ran out its travel deadline. A trade the owner chooses still runs.
         late = travel_failures(this.history)
-        # A Pokémon whose offer vanished before its exchange began waits too. No exchange is recorded for it,
-        # so the history never shows it, and the same pick used to fail every time it scored best.
+        # No exchange is recorded when an offer vanishes before it begins, so the history never shows it.
         self.ineligible = {side: until for side, until in self.ineligible.items() if until > now}
         return (self.hand_picked_keys() | set(failure_backoff(this.history)) | set(self.ineligible)
                 | {(game['id'], WHOLE_GAME) for game in this.games if stalled(game) and game['id'] in late})
@@ -1443,8 +1374,7 @@ class Coordinator:
     def _score_exchanges(self, this, inventories):
         """Every exchange worth making between two of the adventures, with its rank first."""
         candidates = []
-        # Each gain rates an offer's line of a PC (trade/worth.py), so read each PC once per pass and
-        # score every offer once per pair rather than once per combination.
+        # Rating is slow: read each PC once per pass and score every offer once per pair, not per combination.
         receivers = {aid: Receiver(inv) for aid, inv in inventories}
         for index, (left_id, left) in enumerate(inventories):
             for right_id, right in inventories[index + 1:]:
@@ -1475,15 +1405,13 @@ class Coordinator:
                                owners={aid: this.owners[aid] for aid in pair},
                                across=all(this.settings[aid]['across_owners'] for aid in pair))
         except Ineligible as error:
-            # Offers change while inventories are read (a release, a League visit), so this
-            # is expected now and then. The next pass picks something else.
+            # Expected now and then: offers change while inventories are read.
             self.ineligible[(error.aid, error.key)] = time.monotonic() + INELIGIBLE_SECONDS
             log.info('Automatic trade skipped: Pokémon %s of adventure %s left its offers before the exchange',
                      error.key, error.aid)
             return None
         except (Waiting, NoLongerUseful) as error:
-            # An owner or a trading switch changed during the scan, or a catch or a trade since then changed a
-            # Pokédex or a last copy. The next pass scores the fresh inventories.
+            # An owner, a trading switch, a Pokédex or a last copy changed during the scan.
             log.info('Automatic trade skipped: %s', error)
             return None
         self.last_message = 'A useful exchange is preparing at the Cable Club.'
@@ -1492,11 +1420,9 @@ class Coordinator:
     def _kept_candidates(self, candidates, now):
         """The candidates from the best down, after the best ones whose receiver would release what it gets.
 
-        Up to KEEP_CHECKS are asked, all at the same time, and the best one nobody refuses comes first.
-        When all of them are refused the pass trades nothing, so the next pass asks about the next ones. A
-        Pokémon that completes a Pokédex entry is always kept. A game that would release a species is not
-        offered that species again for PAIR_COOLDOWN_SECONDS, by any partner, even when the refusal came
-        for a candidate behind the one chosen. A worker that cannot answer does not block its trade.
+        Up to KEEP_CHECKS are asked at the same time. When all are refused the pass trades nothing. A Pokémon
+        that completes a Pokédex entry is always kept. A refused species is not offered to that game again for
+        PAIR_COOLDOWN_SECONDS, by any partner. A worker that cannot answer does not block its trade.
         """
         checked = candidates[:KEEP_CHECKS]
         asks = [(index, aid, mon) for index, (_, left_id, right_id, _, _, (give, theirs), (take, mine)) in enumerate(checked)
@@ -1520,13 +1446,8 @@ class Coordinator:
             return True
 
     def hand_picked_keys(self):
-        """Pokémon in a hand-picked trade that has not finished, as (adventure, trade key) pairs.
-
-        Automatic trading never selects them, so a queued trade the owner chose does not lose
-        its Pokémon to an automatic exchange first. On a Library with accounts, an open trade
-        offer holds its Pokémon the same way, and so does the Pokémon it asks for. An open
-        Library has no offers, so offers stored before 0.5.0 hold nothing there.
-        """
+        """(adventure, trade key) of each Pokémon in an unfinished hand-picked trade, or on either side of an
+        open offer. Automatic trading never selects them. Without accounts, stored offers hold nothing."""
         keys = set()
         for entry in self._manual_entries():
             if entry['state'] in MANUAL_WAITING:
@@ -1547,15 +1468,9 @@ class Coordinator:
                   and (aid, legacy(offer.get('trade_key'))) not in reserved]
         return aid, {**inventory, 'offers': offers}
 
-    # Manual trades: the owner picks both Pokémon and only hard cable limits can refuse them.
-
     def manual_inventory(self, aid):
-        """The whole party and PC for a hand-built trade.
-
-        A game held for another exchange is not a limit: its trade waits in line. It reports
-        busy instead of a reason, with the Pokémon it showed last while free when it cannot
-        list them now.
-        """
+        """The whole party and PC for a hand-built trade. A game held for another exchange reports busy, not a
+        reason, with the Pokémon it showed last when it cannot list them now."""
         try:
             inventory = self._request(aid, 'manual-inventory')
         except (RuntimeError, OSError):
@@ -1574,7 +1489,6 @@ class Coordinator:
                 'reason': '', 'busy': BUSY_NOTE, 'busy_with': self._hold_partner(aid, inventory.get('hold_id'))}
 
     def _hold_partner(self, aid, tid):
-        """The name of the other adventure in the trade that holds this one, when it is known."""
         try:
             plan = self.registry.transaction(validate_id(tid))['plan']
         except (KeyError, ValueError, TypeError):
@@ -1644,7 +1558,6 @@ class Coordinator:
         return found
 
     def _manual_claim(self, mid):
-        """Move a queued trade to starting, unless it left the queue since it was read."""
         with self.manual_guard:
             entries = self._manual_entries()
             entry = next((item for item in entries if item['id'] == mid), None)
@@ -1682,11 +1595,10 @@ class Coordinator:
             threading.Thread(target=self.drain_manual, daemon=True, name='manual-trade').start()
 
     def enqueue_manual(self, data):
-        """Queue a trade the owner chose. It starts as soon as the Cable Club is free."""
         names = ('left_id', 'right_id', 'left_key', 'right_key')
         if not isinstance(data, dict) or not set(names) <= set(data) or set(data) - set(names) - {'request_id', 'names'}:
             raise Conflict('Choose two adventures and a Pokémon from each')
-        # The names of both Pokémon when they were chosen, to say which one left if it does.
+        # Kept to say which Pokémon left, if one does.
         chosen = data.get('names') or {}
         names_shown = {side: chosen[side][:64] for side in ('left', 'right')
                        if isinstance(chosen, dict) and isinstance(chosen.get(side), str) and chosen[side]}
@@ -1735,7 +1647,6 @@ class Coordinator:
                     self.registry.update_transaction(row['id'], decision='ABORT', phase='aborting', error=SET_ASIDE)
 
     def drain_manual(self):
-        """Run queued manual trades in order until the queue is empty or the Cable Club is busy."""
         if not self.manual_drain.acquire(blocking=False):
             return None
         last = None
@@ -1761,12 +1672,10 @@ class Coordinator:
                     row = self.propose({name: head[name] for name in ('left_id', 'right_id', 'left_key', 'right_key')}
                                        | {'request_id': head['id'], 'manual': True}, owners=head.get('owners'))
                 except Waiting:
-                    # An adventure is still busy with another trade. This one keeps its place,
-                    # unless its owner cancelled it meanwhile.
                     self._manual_requeue(head['id'])
                     break
                 except Missing as error:
-                    # Checked again now it is this trade's turn. Neither save was touched.
+                    # Neither save was touched.
                     side = error.side or 'left'
                     name = (head.get('names') or {}).get(side) or 'The Pokémon you chose'
                     try:
@@ -1830,7 +1739,7 @@ class Coordinator:
         return result
 
     def cancel_queued(self, mid):
-        """Take a chosen trade out of line. One that has started is left to finish or stop safely."""
+        """A trade that has started is left to finish or stop safely."""
         with self.manual_guard:
             entries = self._manual_entries()
             entry = next((item for item in entries if item['id'] == mid), None)

@@ -25,9 +25,7 @@ def refusal(request, viewing, role, frozen):
 def install_boundary(app, game):
     @app.middleware('http')
     async def viewer_boundary(request, call_next):
-        # The one gate for watchers, through a view link or a Can watch share: they only watch,
-        # and never read saves. The library refuses a view link's changes first, so this
-        # message reaches a signed-in watcher.
+        # The one gate for watchers, through a view link or a Can watch share. They never read saves.
         viewing = request.headers.get(VIEWER_HEADER) == '1'
         role = request.headers.get(ROLE_HEADER)
         role = 'viewer' if viewing else role if role in ROLES_BELOW_OWNER else 'owner'

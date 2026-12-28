@@ -72,8 +72,7 @@ def test_the_goal_rides_along_without_changing_the_pick():
 
 
 def test_the_yellow_dojo_gift_outranks_a_long_hunt():
-    # The Dojo gift is a new dex entry a short walk away. A hunt for a rare Pokémon is worth more but
-    # costs many encounters, so the gift goes first even though the hunt is already running.
+    # The Dojo gift is a short walk away. The hunt for a rare Pokémon is worth more but costs many encounters.
     gift = candidate('43:gift:177:HITMONLEE', value=1.0, frames=6000, interrupt_frames=3000)
     hunt = candidate('hunt:CHANSEY', value=1.5, frames=36000 + 40 / 0.04 * 600)
     assert choose([hunt, gift]) is gift

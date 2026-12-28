@@ -10,15 +10,11 @@ NETWORK_ERRORS = (URLError, TimeoutError, ConnectionError, IncompleteRead)
 
 
 class DataDownloadError(RuntimeError):
-    """The pinned reference data could not be downloaded, worded for the Library."""
     transient = True
 
 
 def retry(read, report=lambda message: None, sleep=None):
-    """Call read(), calling it again with backoff after a brief network failure. The last error is raised as it is.
-
-    An HTTPError is a URLError too, but one below 500 is the server's answer and stays the same. Only 429,
-    too many requests, passes with time."""
+    """An HTTPError is a URLError too, but below 500 it is the server's answer. Of those only 429 passes with time."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
             return read()
@@ -30,16 +26,13 @@ def retry(read, report=lambda message: None, sleep=None):
 
 
 def check_whole(response):
-    """Raise IncompleteRead if a body read to its end is shorter than its Content-Length.
-
-    read(size) returns a transfer cut short as if it ended there. Only read() with no size raises."""
+    """read(size) returns a transfer cut short as if it ended there. Only read() with no size raises."""
     missing = getattr(response, 'length', None)
     if missing:
         raise IncompleteRead(b'', missing)
 
 
 def retrying(read, label, report=lambda message: None, sleep=None):
-    """retry() for game data, ending in a DataDownloadError."""
     try:
         return retry(read, report, sleep)
     except NETWORK_ERRORS as error:

@@ -1,8 +1,4 @@
-"""Input-only gameplay driver for a negotiated Cable Club exchange.
-
-Core's driver presses the buttons. PokeSim supplies its own snapshots and walks each side to
-the attendant with its own navigator.
-"""
+"""Core's Cable Club driver with PokeSim's snapshots and navigation."""
 from __future__ import annotations
 
 from pokecore.gen1_cable import CableDriver as CoreCableDriver
@@ -23,7 +19,6 @@ class CableDriver(CoreCableDriver):
         return super().enter()
 
     def walk_to(self, side, snapshot, target):
-        """The next button toward ``target``, from a navigator that belongs to ``side``."""
         from pokesim.policies.navigation import Navigator
         nav = self.navigators.setdefault(id(side), Navigator())
         nav.update_live(snapshot, side.pb.memory)

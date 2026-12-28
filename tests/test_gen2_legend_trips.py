@@ -100,7 +100,7 @@ def test_a_roaming_search_is_one_trip_across_its_shift_and_hunt_steps(caplog):
 
 def test_a_static_fought_without_a_catch_is_missed_and_a_refused_return_says_refused(caplog):
     """A legend knocked out or fled from is met again after a wait (legendary.Recovery), and a refused return
-    closes until the next milestone, so the lines give the share of trips that are made again."""
+    closes until the next milestone."""
     caplog.set_level(logging.INFO, logger='pokesim.gen2.trips')
     owner = policy()
     lugia, ho_oh = goal('legend_lugia', 'WHIRL'), goal('legend_ho_oh', 'WHIRL')

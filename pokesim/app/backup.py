@@ -35,10 +35,7 @@ def file_checksum(path):
 
 
 def expanded_size(sizes):
-    """The room files of these sizes take once restored, each rounded up to whole disk blocks.
-
-    Many small or empty files then meet the same bound as a few large ones.
-    """
+    """Rounded up to whole disk blocks per file, so many small or empty files meet the bound too."""
     return sum(-(-max(size, 1) // ENTRY_BLOCK) * ENTRY_BLOCK for size in sizes)
 
 
@@ -51,7 +48,6 @@ def size_text(size):
 
 @contextmanager
 def readable_zip():
-    """Everything zipfile and its unpackers raise for a wrong, damaged or encrypted ZIP, as one refusal."""
     message = 'This file is not a complete, valid ZIP. Choose an undamaged copy.'
     try:
         yield
@@ -71,7 +67,6 @@ def extract_archive(archive, destination, max_expanded=MAX_EXPANDED, copies=lamb
     destination = Path(destination).resolve()
     destination.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as bundle:
-        # Nothing is written when the archive is over the bound.
         if expanded_size(info.file_size for info in bundle.infolist()) > max_expanded:
             raise Conflict('Archive exceeds the expanded size limit')
         needed = sum(expanded_size([info.file_size]) * copies(info.filename) for info in bundle.infolist())
@@ -108,8 +103,8 @@ def extract_archive(archive, destination, max_expanded=MAX_EXPANDED, copies=lamb
 
 
 def waiting_to_finish(row):
-    """A committed trade whose recovery failed. It may wait for an owner for days, and the archive keeps
-    its row and its files, so a restored library finishes it as this one would."""
+    """A committed trade whose recovery failed. It may wait for days, and the archive keeps its row and
+    files, so a restored library can finish it."""
     return row['decision'] == 'COMMIT' and row['phase'] == 'recovering'
 
 
@@ -117,17 +112,15 @@ def create_backup(manager):
     with manager.maintenance:
         with manager.registry.lock:
             pending = manager.registry.transactions(unresolved=True)
-            # A recovery runs under the coordinator's execution, so holding it keeps one out of the copy.
+            # A recovery runs under `execution`, so holding it keeps one out of the copy.
             held = manager.coordinator.execution if pending else None
             if not all(map(waiting_to_finish, pending)) or (held and not held.acquire(blocking=False)):
-                # Every pending interaction is a Cable Club trade (automatic or manual) or a manual session.
                 raise Conflict('A Cable Club trade or session is still under way. Try the backup again when it '
                                "finishes. Each adventure's trading page shows how it is going.")
             manager.suspended = True
         try:
-            # With accounts a backup ends every control lease, and nobody plays by hand across
-            # one. A lease change takes its adventure's turn before the registry's lock, so end
-            # them first.
+            # A lease change takes its adventure's turn before the registry's lock, so end them before
+            # taking that lock.
             leases = getattr(manager, 'leases', None)
             if leases is not None and accounts(manager):
                 leases.end_all('backup')
@@ -146,10 +139,8 @@ def accounts(manager):
 def intended_playback(manager, aid):
     """The control that puts the adventure back as it was: 'pause', 'take_control' or None.
 
-    An open Library comes back from a backup in Take Control when it was in it. With accounts
-    the backup ended playing by hand, so only 'pause' comes back. A worker that has not run its
-    last control yet would say otherwise, so the control lease's desired state decides, and
-    the worker's summary only when the library never sent it a control.
+    With accounts the backup ended playing by hand, so only 'pause' comes back. The lease's desired
+    state decides before the worker's summary, since a worker may not have run its last control yet.
     """
     if not accounts(manager):
         status = worker_summary(manager, aid)
@@ -163,8 +154,8 @@ def intended_playback(manager, aid):
 
 
 def worker_summary(manager, aid):
-    """The worker's summary, or an empty one for a worker that has not booted. A start downloads
-    data and boots outside the maintenance lock, so a backup can find one still starting."""
+    """Empty for a worker that has not booted: a start boots outside the maintenance lock, so a backup
+    can find one still starting."""
     try:
         child = manager.supervisor.child(aid)
     except Refused:
@@ -173,7 +164,7 @@ def worker_summary(manager, aid):
 
 
 def _create_backup(manager):
-    """Stop the running adventures, write the archive and start them again. Holds the registry's lock."""
+    """The caller holds the registry's lock."""
     running = list(manager.supervisor.children)
     playback = {}
     try:
@@ -185,8 +176,7 @@ def _create_backup(manager):
         backups = manager.root / 'backups'
         backups.mkdir(exist_ok=True)
         destination = backups / (bid + '.zip')
-        # Stage beside the archive, never in /tmp: the container mounts /tmp as a 256 MB
-        # tmpfs, so staging a library of any real size there fails in RAM.
+        # Never stage in /tmp: the container mounts it as a 256 MB tmpfs.
         with tempfile.TemporaryDirectory(prefix='.pokesim-backup-', dir=backups) as temporary:
             staging = Path(temporary)
             with closing(sqlite3.connect(staging / 'app.sqlite')) as target:
@@ -195,9 +185,8 @@ def _create_backup(manager):
             for name in ('assets', 'adventures', 'interactions', 'legacy_imports'):
                 source = manager.root / name
                 if source.exists():
-                    # A sprite or game data download can publish its staged files while a backup
-                    # runs. Only completed files belong in the snapshot. An adventure's trace folder
-                    # is a bug report that is still being written, not part of the game to restore.
+                    # Downloads can publish staged files while a backup runs. A trace folder is a bug
+                    # report still being written, not part of the game.
                     shutil.copytree(source, staging / name, ignore=shutil.ignore_patterns(
                         '*.lock', '*.log', '.install-*', '.pending-*', '.reference-*', 'trace'))
             files = {}
@@ -206,7 +195,7 @@ def _create_backup(manager):
                     files[path.relative_to(staging).as_posix()] = file_checksum(path)
             manifest = {'format': 1, 'id': bid, 'created_at': time.time(), 'files': files}
             (staging / 'backup.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
-            # Restore refuses an archive past this bound, so a larger backup could never come back.
+            # Restore refuses an archive past this bound.
             expanded = expanded_size(path.stat().st_size for path in staging.rglob('*') if path.is_file())
             if expanded > MAX_EXPANDED:
                 raise Conflict(f'The backup would expand to {size_text(expanded)}, over the '
@@ -238,8 +227,7 @@ def restore_backup(archive, destination, copies=lambda name: 1):
     destination = Path(destination).resolve()
     if destination.exists() and any(destination.iterdir()):
         raise Conflict('Restore requires an empty destination directory')
-    # It stages inside the folder, so a Docker volume's root, whose parent the app cannot write and which
-    # cannot be renamed over, restores too, and a stopped restore leaves nothing outside the folder.
+    # Stages inside the folder: a Docker volume's root cannot be renamed over and its parent is not writable.
     made = not destination.exists()
     destination.mkdir(parents=True, exist_ok=True)
     try:
@@ -260,18 +248,18 @@ def restore_backup(archive, destination, copies=lambda name: 1):
                 if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                     raise Conflict('Backup database is damaged')
             for database in sorted((staging / 'adventures').glob('*/pokesim.sqlite')):
-                # A newer PokeSim's adventure is refused here, before anything restores it.
+                # This also refuses an adventure from a newer PokeSim.
                 if not schema.intact(database):
                     raise Conflict(f'The backup copy of adventure {database.parent.name} is damaged')
-            # A folder that was already there keeps no permission a new one would not have. One the app may
-            # write but does not own, such as a bind mount root opened to all, keeps the mode its owner set.
+            # An existing folder keeps no permission a new one would not have. A bind mount root the app does
+            # not own keeps its mode.
             if wider := destination.stat().st_mode & 0o7777 & ~staging.stat().st_mode:
                 with suppress(PermissionError):
                     destination.chmod(destination.stat().st_mode & 0o7777 & ~wider)
             for entry in staging.iterdir():
                 entry.rename(destination / entry.name)
     except BaseException:
-        # A refused restore leaves no folder it made; one it began to fill stays for the user to empty.
+        # A folder it began to fill stays for the user to empty.
         if made and not any(destination.iterdir()):
             destination.rmdir()
         raise
@@ -279,7 +267,6 @@ def restore_backup(archive, destination, copies=lambda name: 1):
 
 
 def _backup_adventures(root):
-    """Read only the metadata needed to choose a saved adventure."""
     from .registry import validate_id
     files = json.loads((root / 'backup.json').read_text(encoding='utf-8'))['files']
     with closing(sqlite3.connect(f'file:{root / "app.sqlite"}?mode=ro', uri=True)) as db:
@@ -302,8 +289,7 @@ def _backup_adventures(root):
 
 
 def refusal(error):
-    """Why a copy failed, in words a person can read and with no path. copytree gathers each file's
-    error into one shutil.Error, which names every path and has no reason of its own."""
+    """Why a copy failed, with no path in it. copytree's shutil.Error names every path and has no strerror."""
     return getattr(error, 'strerror', None) or 'the disk refused a file'
 
 
@@ -339,9 +325,8 @@ def load_backup_adventure(manager, archive, adventure_id, name, request_id, owne
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
         raise Conflict('Choose an adventure name of 1 to 120 characters')
     fingerprint = digest({'backup': Path(archive).stem, 'adventure': adventure_id, 'name': name.strip()})
-    # Only this adventure, the library database and the ROMs are read and checked, before the locks,
-    # so play goes on meanwhile; `pokesim restore` still checks every file. import_directory then
-    # stages a copy of the adventure and copies that into place, so it needs room three times.
+    # Read and checked before the locks, so play goes on meanwhile. import_directory stages a copy and copies
+    # that into place, so the adventure needs room three times.
     with _verified_backup(manager, archive, lambda member: 3 if member.startswith(f'adventures/{adventure_id}/') else
                           member in ('backup.json', 'app.sqlite') or member.startswith('assets/roms/')) as root:
         row = next((item for item in _backup_adventures(root) if item['id'] == adventure_id), None)

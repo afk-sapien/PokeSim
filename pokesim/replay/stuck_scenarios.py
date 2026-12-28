@@ -6,12 +6,11 @@
 python -m pokesim.replay capture keeps a stall bundle or a checkpoint as a scenario, with edits, and
 lists it in scenarios/index.toml.
 
-Red, Blue, Yellow, Gold, Silver and Crystal checkpoints all replay, each on the cartridge its manifest
-names. The party and money edits work in all six games, and so does taking a species out of the Pokédex
-(unowned). Red, Blue and Yellow scenarios can also edit the bag (items), hold the first badges (badges),
-set story events by name (events) and name the legendaries that have come back (returned). Gold, Silver and Crystal scenarios can also run the clock forward
-(clock), fill every box (boxes) and offer the Battle Tower again (tower), which scenario.json names, as
-pokesim/scenarios.py describes.
+Each checkpoint replays on the cartridge its manifest names. The party and money edits work in all six
+games, and so does taking a species out of the Pokédex (unowned). Red, Blue and Yellow scenarios can also
+edit the bag (items), hold the first badges (badges), set story events by name (events) and name the
+legendaries that have come back (returned). Gold, Silver and Crystal scenarios can also run the clock
+forward (clock), fill every box (boxes) and offer the Battle Tower again (tower). See pokesim/scenarios.py.
 
 Scenario folders hold private game data and must stay outside the checkout or under data/.
 """
@@ -25,8 +24,7 @@ import time
 DEFAULT_ROOT = Path(__file__).resolve().parents[2] / 'data' / 'scenarios'
 
 
-# pokesim.ram and pokesim.scenarios read the game data as they load, so each command imports them
-# when it runs and --help works on a machine without game data.
+# pokesim.ram and pokesim.scenarios read the game data as they load, so --help must not import them.
 
 def show(args):
     from pokesim.ram import ITEM_NAMES, read_snapshot

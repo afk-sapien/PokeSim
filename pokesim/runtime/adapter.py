@@ -1,10 +1,6 @@
 """What one generation gives the shared runtime: its settings and the few things only its cartridge knows.
 
-The loop, the load, the reload and the save are the same for Red, Blue, Yellow, Gold, Silver and Crystal.
-Each generation gives a ``GameAdapter`` (``pokesim/adapter.py`` for Gen I, ``pokesim/gen2/adapter.py`` for
-Gen II) with the settings below and the cartridge's own steps: how it boots, how it reads a snapshot, what a
-load restores and what a manifest carries. This module loads no game code, so a Gen II process never
-reads Gen I game data, and the reverse.
+This module loads no game code, so a Gen II process never reads Gen I game data, and the reverse.
 """
 from __future__ import annotations
 
@@ -17,16 +13,12 @@ from .game_loop import GEN1_WAIT, GEN2_WAIT
 
 @dataclass(frozen=True)
 class Settings:
-    """The differences between the generations that have a reason on record (docs/design/one-bot.md)."""
     generation: int
-    # The frames after a policy press whose action names no gap. Every Gen II trace and gate plays 16.
+    # The frames after a policy press whose action names no gap.
     wait: int
-    # Gen I writes the options byte before every decision. Gen II writes it once after a load, since a
-    # write before every decision would set every step of a trace apart from every trace before it.
     options_each_decision: bool
     # Only the Gen II cartridge has a real-time clock, which follows game time.
     clock: bool
-    # A second stall before new progress reloads after a park in Gen II (#547).
     reload_after_park: bool
 
 
@@ -35,7 +27,7 @@ GEN2 = Settings(generation=2, wait=GEN2_WAIT, options_each_decision=False, clock
 
 
 class GameAdapter(Protocol):
-    """One generation's part of a run. ``run`` is the host, today only ``HeadlessRun``. The emulators do not use it yet."""
+    """One generation's part of a run. ``run`` is a ``HeadlessRun``. The emulators do not use it."""
 
     generation: int
     settings: Settings
@@ -50,12 +42,11 @@ class GameAdapter(Protocol):
         """Start a new game with no checkpoint."""
 
     def read(self, run):
-        """The snapshot of the game as it is now. A Red, Blue or Yellow read also leaves the journal entries
-        it confirms in ``run.events``, each written to the run's store as the application writes them."""
+        """The snapshot of the game as it is now. A Gen I read also leaves the journal entries it confirms in
+        ``run.events`` and writes them to the run's store."""
 
     def decided(self, run, snapshot):
-        """Count the decision the policy just made from ``snapshot`` in ``run.invariants``, as the
-        application's worker of this generation counts it."""
+        """Count the decision the policy just made from ``snapshot`` in ``run.invariants``."""
 
     def options(self, pb):
         """Write the text speed and battle animation byte."""
@@ -67,8 +58,7 @@ class GameAdapter(Protocol):
         """What the run keeps from before a load."""
 
     def after_load(self, run, metadata, first):
-        """What a load restores beyond the save state and the policy. ``first`` is the load a run starts
-        from, and a reload after it is not."""
+        """What a load restores beyond the save state and the policy. ``first`` is the load a run starts from."""
 
     def manifest_fields(self, run):
         """The fields this generation's checkpoint manifest adds."""
@@ -84,15 +74,13 @@ class GameAdapter(Protocol):
 
 
 def generation(raw):
-    """The generation of a cartridge from its bytes. A file no shelf slot names plays as Gen I, as the Gen I
-    runner always took any cartridge."""
+    """An unknown cartridge plays as Gen I."""
     from ..cartridges import identify
     cartridge = identify(raw)
     return cartridge.generation if cartridge is not None else 1
 
 
 def adapter_for(raw, data_root=None):
-    """The adapter for the cartridge ``raw``, importing only that generation's code."""
     sha1 = hashlib.sha1(raw).hexdigest()
     if generation(raw) == 2:
         from ..gen2.adapter import Gen2Adapter

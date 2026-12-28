@@ -25,7 +25,6 @@ def config(arch='amd64', layers=('sha256:a', 'sha256:b'), created='2026-10-31T02
 
 
 def docker(local_output, registry_output):
-    """Answer `docker image inspect` and `docker buildx imagetools inspect` and record the calls."""
     calls = []
 
     def run(command, **kwargs):

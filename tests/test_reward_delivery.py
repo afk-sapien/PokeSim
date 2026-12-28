@@ -196,8 +196,7 @@ def test_delivery_counts_gift_atomically_with_ownership(tmp_path, monkeypatch, f
 
 
 def gift_rows(slot, status='spare'):
-    """The PC rated with a Pidgey gift at ``slot`` that the rating calls ``status``: a spare beside a
-    rarer copy, a copy a plan keeps, or the only copy, a floor."""
+    """The PC rated with a Pidgey gift at ``slot`` that the rating calls ``status``: spare, kept or floor."""
     from pokesim.pcvalue import Entry, Inputs, rate
     copy = lambda at, level, dvs: Entry(at, (16, 0), '#16', level, dvs=dvs, stat_exp=(0,) * 5)  # noqa: E731
     gift = copy(slot, 5, (8,) * 5)
@@ -250,7 +249,6 @@ def test_a_league_gift_the_pc_would_release_is_settled_without_sending_it(tmp_pa
         assert (found['declined'], found['pending']) == (1, 0)
         assert claims.rows(store.db, rewards.SOURCE)[0]['reasons']
         assert store.events() == [] and store.get(PENDING) is None and saves == []
-        # The claim is settled, so the next call has nothing to send.
         assert deliver(emu, league_rewards=True) is None
     finally:
         store.close()
@@ -399,7 +397,6 @@ def test_a_gen2_gift_takes_the_same_staged_and_committed_steps_as_gen1(tmp_path,
         assert store.get(gen2_rewards.MYTHICAL) == (result['id'] if kind == 'mew_event' else None)
         assert [event['title'] for event in store.events()] == [gen2_rewards.gift_title('GIFT')]
         assert recover_storage(store) is None
-        # The settled claim, or the recorded Mew, sends nothing more.
         assert gen2_rewards.deliver(emu) is None
         assert len(loads) == 1
     finally:

@@ -1,38 +1,8 @@
 """One answer to "did the run achieve something" for every watch (docs/design/achievement-credit.md).
 
-Live supervision, the scenario and gate watches, quiet_unclimbed and the progress ledger each kept a
-copy of this rule, and the copies disagreed. Each now asks ``Achievements.observe``, which names what
-a reading achieved, in this order:
-
-- ``badges``, ``owned``, ``areas`` and ``wins``: a new high in badges, Pokédex entries owned, areas
-  visited or League wins.
-- ``flags``: a story flag set that the run never saw set before, so one flag set as another clears
-  counts. The count of flags set does not.
-- ``experience``: a new high in the party's total experience.
-- ``trained``: a Pokémon past its own most experience, as when a trainee replaced a trained one.
-- ``egg``: an egg one cycle nearer hatching than its fewest seen, and ``hatch``: an egg hatched.
-- ``level``: a Pokémon past its own best level.
-- ``held``: more Pokémon held than ever, and ``rise``: more than at the last valid reading, at most
-  ``GAP`` frames back across invalid ones. Only Red, Blue and Yellow pass the count, while
-  stalls.GEN1_HELD_RISE lives.
-
-Copies of one Pokémon share a key, and Red, Blue and Yellow's correlated wild DVs make them common. Each key
-keeps a best for every copy held, so each copy past its own place counts (``Achievements.ranked``).
-
-An invalid reading, or one from before the game starts, achieves nothing (``scored``), so every caller
-passes each reading.
-
-``ACTIVITY`` restarts a stall clock but is no durable progress, so it ends no quiet stretch. A held
-count leaves the reload ladder alone (``KEEPS_LADDER``). ``credit`` keeps the Gold, Silver and Crystal
-copies stalls.collected credited, so a load that makes one again counts nothing.
-
-The first reading only sets each best, so a start or a restart counts nothing. A reload that replays a
-best counts nothing either. With a store, the bests are kept under ``BEST_KEY`` and the flags under
-progress_events.FLAGS_KEY, so a worker restart keeps them, and each new flag writes its ``event`` net
-row under the running goal in the same transaction.
-
-Every reason comes from memory, on the reading that earned it. A busy database leaves the writes for the
-next reading (``flush``), so no reason waits on a write (docs/design/achievement-credit.md section 10).
+A reason is a new high the run never reached before. The first reading only sets each best, so a start,
+a restart or a reload that replays a best counts nothing. Copies of one Pokémon share a key, which the
+correlated wild DVs of Red, Blue and Yellow make common, so each key keeps a best for every copy held.
 """
 from __future__ import annotations
 
@@ -46,55 +16,48 @@ from .ledger import KEY as LEDGER_KEY, pokemon_key, trim
 log = logging.getLogger(__name__)
 
 BEST_KEY = 'supervisor-best-v1'
-# The new highs a reading is scored on, and every reason, in the order observe names them.
 SCORE = ('badges', 'owned', 'areas', 'experience', 'wins')
-# The order the Supervisor kept its bests in before this function, one list under 'score'.
+# The order of the one 'score' list in an old store.
 OLD_SCORE = ('badges', 'flags', 'owned', 'areas', 'experience', 'wins')
+# ``trained`` and ``level`` are a Pokémon past its own best, and ``egg`` one cycle nearer hatching.
+# ``held`` is more Pokémon held than ever, and ``rise`` more than at the last valid reading.
 REASONS = ('badges', 'flags', 'owned', 'areas', 'experience', 'wins', 'trained', 'egg', 'hatch', 'level', 'held',
            'rise')
 # Reasons that restart a stall clock but end no quiet stretch, and reasons that leave the reload ladder alone.
 ACTIVITY = frozenset({'experience', 'trained', 'egg', 'rise'})
 KEEPS_LADDER = frozenset({'held', 'rise'})
 # A Gen I party fails validation while a PC transfer writes it. A rise compares two valid readings at most
-# this many frames apart, so a longer invalid stretch starts the count again, as the worker's previous snapshot.
+# this many frames apart.
 GAP = 120
-# Where a held copy sorts among copies of one Pokémon at one value: a boxed copy, then a party copy, then the Day
-# Care's. A boxed copy never changes, so a party copy that reaches it is the one that trained, and only a party copy
-# earns credit. A Day Care copy only walks, so one that reaches a party copy earns nothing.
+# How copies of one Pokémon at one value sort. A boxed copy never changes, so a party copy that reaches it is
+# the one that trained. A Day Care copy only walks, so one that reaches a party copy earns nothing.
 BOX, PARTY, DAY_CARE = 0, 1, 2
 
 
 def scored(snapshot):
-    """Whether ``snapshot`` is a valid reading of a started game, the only kind ``observe`` scores. Gen II
-    workers read nothing else, and their readings carry neither field."""
+    """Gen II workers read only valid snapshots of a started game, and theirs carry neither field."""
     return getattr(snapshot, 'valid', True) and getattr(snapshot, 'started', True)
 
 
 def restarts_ladder(reasons):
-    """Whether ``reasons`` start the reload ladder again: any but more Pokémon held (``KEEPS_LADDER``). Live's
-    ladder and the stage ladder's count of battle reloads both ask this."""
     return any(reason not in KEEPS_LADDER for reason in reasons)
 
 
 def mon_key(mon):
-    """One key per Pokémon that a reload or a swap does not change: its trainer, DVs and species. A level or
-    experience would tell apart two catches of one species whose four DVs match, but not a copy evolved again after
-    a reload to before its last level. Red, Blue and Yellow make such catches often, and the tables keep a best for
-    each copy held (``Achievements.ranked``). A second catch still counts nothing as a copy (``credit``,
-    docs/design/achievement-credit.md section 9)."""
+    """A key that a reload or a swap does not change. A level or experience in it would make a copy evolved
+    again after a reload look new."""
     dvs = ','.join(str(dv) for dv in (getattr(mon, 'dvs', ()) or ()))
     return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{getattr(mon, 'species', None)}"
 
 
 def row(key, place):
-    """The table row of ``key``'s best at ``place``, 0 the highest. The highest keeps the key alone."""
+    """The table row of ``key``'s best at ``place``, 0 the highest."""
     return f'{key}#{place}' if place else key
 
 
 def refit(bests, values):
     """The bests kept when the number of copies held on a key changes. Each value, highest first, takes the lowest
-    best not taken that is at least its value, or starts one at its value. The bests no copy takes go, so the copy
-    that stays keeps its own best and a departed copy's best frees its place."""
+    best not taken that is at least its value, or starts one at its value. The bests no copy takes go."""
     free, kept = sorted(bests), []
     for value in values:
         place = bisect_left(free, value)
@@ -103,14 +66,12 @@ def refit(bests, values):
 
 
 def durable(reasons):
-    """The reasons that are durable progress."""
     return [reason for reason in reasons if reason not in ACTIVITY]
 
 
 def upgraded(saved, store):
-    """``saved`` as kept before this function, in its shape. The Supervisor kept the bests as one list in
-    OLD_SCORE's order, with the count of flags set, and the progress ledger kept the levels and the most held
-    under its own key. A list of another length is no bests, so the first reading only sets them."""
+    """An old store's bests in the current shape. It holds one list in OLD_SCORE's order, and the levels and
+    the most held under the progress ledger's key."""
     score = saved.get('score') or ()
     bests = {name: int(value) for name, value in zip(OLD_SCORE, score) if name in SCORE}
     ledger = store.get(LEDGER_KEY)
@@ -120,8 +81,7 @@ def upgraded(saved, store):
 
 
 class Achievements:
-    """The bests of one run. ``store`` is the adventure store. Without one, as in a scenario, a gate or a
-    unit test, the bests live in memory."""
+    """The bests of one run. Without a ``store`` they live in memory."""
 
     def __init__(self, store=None):
         self.store = store
@@ -136,33 +96,27 @@ class Achievements:
         self.eggs = {str(key): int(value) for key, value in (saved.get('eggs') or {}).items()}
         self.levels = {str(key): int(value) for key, value in (saved.get('levels') or {}).items()}
         self.held = saved.get('held')
-        # The Gold, Silver and Crystal copies stalls.collected credited (``credit``), oldest first.
+        # The Gen II copies ``credit`` counted, oldest first.
         self.copies = dict.fromkeys(str(key) for key in saved.get('copies') or ())
-        # The story flags ever set, read from the store at the first reading, and the last scored reading's count
-        # held and frame.
+        # The story flags ever set, read from the store at the first reading.
         self.flags, self.last_held, self.last_frame = b'', None, None
-        # Each key whose number of copies held changed, by table, with that number and the frame first read with it
-        # (``ranked``), the last boxes read with their copies by key and each boxed Pokémon's keys by id, and the last
-        # Day Care copy with its keys (``held_copies``).
+        # ``pending``: {(table, key): (new number of copies, frame first read with it)}. ``boxes``: the last boxes
+        # read, their copies by key and each boxed Pokémon's keys by id.
         self.pending, self.boxes, self.day_care = {}, (None, {}, {}, {}), (None, None, None)
         # The parts of the last scored reading and the count held after it, while scoring them again can do nothing.
         self.settled = None
-        # Whether the tables and flags wait to be kept, and the event rows of new flags that wait with them. The
-        # tables of an old shape are kept at once, and the progress ledger keeps the levels and the most held under
-        # its own key until they are (ledger.ProgressLedger._save).
+        # Whether the tables and flags wait to be kept, and the event rows of new flags that wait with them.
         self.dirty, self.events = old, []
         self.flush()
 
     def restored(self):
-        """A load or a power cycle brought back the party and boxes of an older game, so the rise in Pokémon
-        held counts from the next reading, as main's previous snapshot did, and so does a change in copies held."""
+        """After a load or a power cycle, a rise or a change in copies held counts from the next reading."""
         self.last_held = None
         self.pending.clear()
 
     def credit(self, mons):
-        """The Pokémon of ``mons`` never credited before, as stalls.collected names them, which it keeps.
-        Emulation is deterministic, so a load from before a catch or an evolution can make the very same
-        Pokémon again, with its trainer, DVs and species, and it counts once."""
+        """The Pokémon of ``mons`` never credited before. Emulation is deterministic, so a load from before a
+        catch or an evolution can make the very same Pokémon again, and it counts once."""
         mons = list(mons)
         keys = [mon_key(mon) for mon in mons]
         new = [mon for mon, key in zip(mons, keys) if key not in self.copies]
@@ -174,10 +128,8 @@ class Achievements:
         return new
 
     def observe(self, snapshot, areas, wins, held=None):
-        """What ``snapshot`` achieved, as a list of reasons. ``areas`` and ``wins`` are the run's areas
-        visited and League wins, and ``held`` the Pokémon held, or None where they do not count. A reading that
-        is not ``scored`` achieves nothing, and one more than ``GAP`` frames after the last scored reading starts
-        the rise in Pokémon held again."""
+        """The REASONS ``snapshot`` earned. ``areas`` and ``wins`` are counts of areas visited and League wins.
+        ``held`` is the number of Pokémon held, or None where they do not count."""
         frame = getattr(snapshot, 'frame', None)
         if not scored(snapshot):
             if self.last_frame is None or frame is None or not 0 <= frame - self.last_frame <= GAP:
@@ -198,8 +150,6 @@ class Achievements:
         return reasons
 
     def _score(self, snapshot, areas, wins, held):
-        """Score a reading against the bests and move them on. The same reading scored again achieves nothing and
-        moves nothing."""
         frame, party = getattr(snapshot, 'frame', None), snapshot.party
         score = {'badges': (getattr(snapshot, 'badges', 0) or 0).bit_count(),
                  'owned': len(getattr(snapshot, 'owned', None) or ()), 'areas': areas,
@@ -211,7 +161,7 @@ class Achievements:
             bests = {name: max(score[name], bests.get(name, score[name])) for name in SCORE}
             changed = True
         trained, eggs, levels, most_held = dict(self.trained), dict(self.eggs), dict(self.levels), self.held
-        # The copies held on each key a party copy carries, as (value, place in a tie).
+        # {key of a party copy: [(value, BOX, PARTY or DAY_CARE)]}.
         experience, level = {}, {}
         for mon in party:
             key = mon_key(mon)
@@ -238,7 +188,7 @@ class Achievements:
                     changed |= moved
                     rows.extend(places)
                     continue
-                # One copy held, a party copy, and one best at most, as nearly always: one compare.
+                # The nearly universal case, kept to one compare.
                 (value, _), best = copies[0], table.get(key)
                 if best is not None and self.pending:
                     self.pending.pop((reason, key), None)
@@ -267,8 +217,8 @@ class Achievements:
         return [] if first else [reason for reason in REASONS if reason in found]
 
     def held_copies(self, snapshot, experience, level):
-        """Add to ``experience`` and ``level`` each boxed and Day Care copy on a key a party copy carries. Only Red,
-        Blue and Yellow readings carry boxes, read back as the same Pokémon until one changes (ram._read_storage)."""
+        """Add to ``experience`` and ``level`` each boxed and Day Care copy on a key a party copy carries. Only
+        Gen I readings carry boxes, the same objects until one changes (ram._read_storage)."""
         if (stored := getattr(snapshot, 'stored_details', None)) is None:
             return
         if stored != self.boxes[0]:
@@ -288,14 +238,11 @@ class Achievements:
                     held[key].append((value, DAY_CARE))
 
     def ranked(self, table, reason, key, copies, frame):
-        """Score the ``copies`` held on ``key`` against its bests in ``table``, kept highest first as ``key``,
-        ``key#1`` and so on. Returns whether a party copy passed the best at its place, whether the bests changed,
-        and their rows. Each copy's value is compared with the best at its place, so a copy below its twin counts
-        its own levels, and a boxed or Day Care copy holds its place but earns nothing.
+        """Score the ``copies`` held on ``key`` against its bests, kept highest first as ``key``, ``key#1`` and so on.
+        Returns (whether a party copy passed the best at its place, whether the bests changed, their rows).
 
-        A change in the number held takes effect only once it has lasted ``GAP`` frames of scored readings, or a
-        second reading without frames, as a Gen I PC move can show a copy twice or not at all for a moment. It earns
-        nothing (``refit``): a departure frees its place and a copy that comes back starts at its value."""
+        A change in the number held takes effect only once it has lasted ``GAP`` frames, as a Gen I PC move can
+        show a copy twice or not at all for a moment. It earns nothing."""
         bests, credit = [], False
         while (name := row(key, len(bests))) in table:
             bests.append(table[name])
@@ -323,17 +270,13 @@ class Achievements:
         return credit, new != bests, [row(key, place) for place in range(len(new))]
 
     def flagged(self, flags):
-        """Whether ``flags`` sets a story flag the run never saw set. The first reading only takes the
-        flags already set, with those the store kept, so a start or a worker restart counts none of them.
-        A Gold League run restarted from its entry save beat Will, Koga and Bruno again after each worker
-        start, and each win was counted though the reload had taken it back. A new flag counts on its reading,
-        and its ``event`` net row keeps that reading's frame until the store keeps it (``flush``)."""
+        """Whether ``flags`` sets a story flag the run never saw set. The first reading only takes the flags
+        already set, with those the store kept, so a start or a worker restart counts none of them."""
         flags, new = bytes(flags or b''), False
         if flags and not self.flags:
             try:
                 kept = progress_events.stored_flags(self.store) if self.store is not None else b''
             except Exception as error:
-                # A read waits only for another connection's commit. The next reading reads again.
                 if not busy(error):
                     raise
                 log.warning('The story flags wait for the next reading, the database was busy: %s', error)

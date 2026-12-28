@@ -1,4 +1,3 @@
-"""The last partner standing fights on instead of trying to switch to itself."""
 from pokesim.policies.battle import W_ENEMY_MON, Decision
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.screen import Screen, W_PLAYER_MON_NUMBER
@@ -14,7 +13,7 @@ def party_menu(active):
 
 
 def test_party_menu_closes_when_nobody_else_can_battle():
-    # The game answers "YELLMAN is already out!" and reopens the menu, which repeated for six game hours.
+    # The game answers "YELLMAN is already out!" and reopens the menu, without end.
     policy = StrategicPolicy(7)
     state = snap(party=(mon(hp=0), mon(hp=0), mon(hp=11, nick='YELLMAN')), in_battle=2)
     memory = party_menu(2)
@@ -33,7 +32,7 @@ def test_a_switch_aimed_at_a_fainted_or_active_partner_is_dropped():
 
 
 def test_a_fainted_battler_is_replaced_by_a_partner_that_can_hurt_the_foe():
-    # Against Agatha's Gengar the replacement went by HP alone, so Kangaskhan's Normal moves came in.
+    # Kangaskhan has the most HP, but its Normal moves do nothing to Gengar.
     policy = StrategicPolicy(7)
     recorder = Recorder.on(policy)
     tackle, night_shade = 33, 101

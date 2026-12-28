@@ -1,13 +1,5 @@
-"""A step the game held still did not meet a wall, so it teaches the route none.
-
-pokecore's movement_ignored names each state in which the game ignores the D-pad. Before it, only a trainer
-engaging and wJoyIgnore counted, and the Pokémon Tower fight setup, with wCurOpponent set, taught walls.
-
-The same hold keeps the walk from failing at all. On every Yellow run the scene before the hideout's boss
-door walked a guard onto the tile the walk was heading for, with every button ignored. The walk found no
-route there and recorded one, and the left press made as the scene began ran out the action watch's 480
-frames, which blocked the step and started a recovery walk while the game was still talking.
-"""
+"""pokecore's movement_ignored names each state in which the game ignores the D-pad. A step held still by one
+did not meet a wall, and a walk held by one has not failed."""
 import pytest
 
 from pokesim.planning.unreachable import FRAMES, NoRoute
@@ -57,7 +49,6 @@ def test_a_step_the_game_held_counts_nothing(hold):
 
 
 def held(hold):
-    """Memory with ``hold`` (a HOLDS entry, or None) set."""
     mem = bytearray(65536)
     if hold:
         address, value = HOLDS[hold]
@@ -66,8 +57,8 @@ def held(hold):
 
 
 def guard_walk(hold):
-    """The action, mode and recorded no-route attempts of one overworld step from (25, 14) toward the guard's
-    tile at (24, 14), which a guard holds, so that no route reaches it."""
+    """(action, mode, no-route attempts) of one overworld step from (25, 14) toward (24, 14), which a guard
+    holds, so that no route reaches it."""
     policy = StrategicPolicy(42)
     policy.goal = at('boss_guard', 'Defeat the guards', 'Open the door', 'ROCKET_HIDEOUT_B4F', 24, 14)
     policy.nav.guided = lambda *args, **kwargs: None
@@ -88,8 +79,8 @@ def test_a_walk_the_game_holds_records_and_presses_nothing(hold):
 
 
 def pressed_into(hold):
-    """The recoveries, blocked steps and failure notes after a left press from (25, 14) made at frame 1000
-    that left the player in place until frame 1500."""
+    """(recoveries, blocked steps, failure notes) after a left press at frame 1000 that left the player in place
+    until frame 1500."""
     policy = StrategicPolicy(42)
     policy.observed_map = HIDEOUT
     pos = (HIDEOUT, 25, 14)
@@ -114,7 +105,7 @@ DPAD_ONLY = (0xCD6B, 0xF0)
 
 
 def text_press(hold):
-    """The first button of one step while a text box waits, with ``hold`` (an (address, value) pair, or None)."""
+    """The first press of one step while a text box waits. ``hold`` is an (address, value) pair or None."""
     policy = StrategicPolicy(42)
     policy.observed_map = HIDEOUT
     mem = bytearray(65536)
@@ -127,8 +118,6 @@ def text_press(hold):
 
 @pytest.mark.parametrize('hold', [DPAD_ONLY, *HOLDS.values()], ids=['the whole D-pad only', *HOLDS])
 def test_a_text_box_that_waits_under_a_hold_still_gets_its_press(hold):
-    """Several holds drop only the D-pad while a text box waits for a button. A text box reads as dialogue,
-    and the dialogue step presses before the overworld step, the only one that waits under a hold, so the
-    press is the one the text gets with no hold."""
+    """Several holds drop only the D-pad while a text box waits for a button."""
     unheld = text_press(None)
     assert unheld == ('b', 'dialogue') and text_press(hold) == unheld

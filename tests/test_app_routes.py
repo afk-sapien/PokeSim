@@ -1,6 +1,6 @@
 """Every route of the Library app in the order it is served, with the right it asks for.
 
-The first route that matches a request answers it, so the order counts as much as the right does."""
+The first route that matches a request answers it, so the order counts."""
 import pytest
 from pokesim.app import policy
 from pokesim.app.manager import Manager, create_app

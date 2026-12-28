@@ -1,4 +1,4 @@
-"""A Library that 0.6.x left on schema 1 opens here open as before, with every row kept."""
+"""A Library that 0.6.x left on schema 1 opens with every row kept."""
 import json
 import sqlite3
 
@@ -8,8 +8,7 @@ import pytest
 from pokesim.app.manager import Manager, create_app
 from pokesim.app.registry import LIBRARY_OWNER, SCHEMA, TRADE_SETTINGS
 
-# The tables as schema 1 made them, copied from the Registry of 0.6.x. They stay as written here
-# when the Registry changes, so this test always opens a real Library from before accounts.
+# Copied from the Registry of 0.6.x. Do not update these when the Registry changes.
 SCHEMA_1 = [
     'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
     'CREATE TABLE roms (id TEXT PRIMARY KEY, sha1 TEXT NOT NULL, version TEXT NOT NULL)',
@@ -45,13 +44,13 @@ ROWS = {
     'operations': [('f' * 32, 'create', 'digest', json.dumps({'id': RED}))],
     'interactions': [('1' * 32, json.dumps({'participants': [RED, GOLD]}), 'COMMIT', 'completed',
                       json.dumps({'status': 'verified'}), None, 3000.0, 3100.0)],
-    # An offer stored before 0.5.0. Nothing can answer it any more.
+    # An offer from before 0.5.0, which nothing can answer.
     'trade_offers': [('2' * 32, RED, '0', GOLD, 'party-1', 'pending', None, None, '{}', 4000.0, 4000.0)],
 }
 
 
 def rows(db, table):
-    """The table's rows in its schema 1 columns, so columns added since leave them as they were."""
+    """The table's rows in its schema 1 columns."""
     blank = sqlite3.connect(':memory:')
     blank.executescript(';'.join(SCHEMA_1))
     columns = [row[1] for row in blank.execute(f'PRAGMA table_info({table})')]
@@ -79,12 +78,10 @@ def test_a_schema_1_library_opens_open_with_every_row_kept(older, monkeypatch):
     try:
         assert manager.auth_mode == 'none' and not manager.needs_setup
         with TestClient(create_app(manager)) as client:
-            # No login: the adventures list as before.
             listed = client.get('/api/v1/adventures').json()['adventures']
             assert {(row['id'], row['name']) for row in listed} >= {(RED, 'Kanto run')}
             assert client.get(f'/api/v1/adventures/{GOLD}').json()['name'] == 'Old Gold'
             assert client.get(f'/api/v1/interactions/trade-offers?adventure_id={RED}').status_code == 404
-            # The stored offer holds no Pokémon back.
             assert (RED, '0') not in manager.coordinator.hand_picked_keys()
     finally:
         manager.close()
@@ -93,17 +90,15 @@ def test_a_schema_1_library_opens_open_with_every_row_kept(older, monkeypatch):
         for table, values in ROWS.items():
             kept = rows(db, table)
             if table == 'settings':
-                # Opening a Library may add settings, and never changes one it had.
                 assert set(values) <= set(kept)
             else:
                 assert kept == sorted(values), table
-        # Every adventure belongs to the Library until setup names an admin, and the offer has no sender.
+        # Every adventure belongs to the Library until setup names an admin.
         assert db.execute('SELECT DISTINCT owner_id FROM adventures').fetchall() == [(LIBRARY_OWNER,)]
         assert db.execute('SELECT sender_id FROM trade_offers').fetchall() == [(None,)]
-        # Opening it open writes nothing that would turn accounts on at the next start.
+        # This row would turn accounts on at the next start.
         assert db.execute("SELECT 1 FROM settings WHERE key='accounts'").fetchall() == []
     db.close()
-    # The copy from before the upgrade is schema 1 with the same rows, so 0.6.x can open it again.
     [copy] = older.glob(f'app.sqlite.pre-schema-{SCHEMA}-*')
     with sqlite3.connect(copy) as db:
         assert db.execute('PRAGMA user_version').fetchone()[0] == 1
@@ -111,7 +106,6 @@ def test_a_schema_1_library_opens_open_with_every_row_kept(older, monkeypatch):
             assert rows(db, table) == sorted(values), table
         assert 'owner_id' not in {row[1] for row in db.execute('PRAGMA table_info(adventures)')}
     db.close()
-    # A second start keeps it open and makes no second copy.
     again = Manager(older, auth='auto')
     assert again.auth_mode == 'none'
     again.close()

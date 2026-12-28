@@ -8,9 +8,7 @@ INTERVAL = 30
 
 
 def collection(snapshot):
-    """The collection gauges, from the party and every box. An Egg is not a Pokémon held yet.
-
-    Battle Power is rated from the cartridge data the snapshot was read with."""
+    """The collection gauges, from the party and every box, Eggs left out."""
     from pokecore.gen2.battle_power import battle_power, reference_types, type_powers
     from ..statistics import battle_gauges
     rows = [mon for mon in snapshot.party + snapshot.stored if not mon.egg]
@@ -35,7 +33,6 @@ class Statistics:
         from ..adventure_records import RecordTracker
         from ..statistics import GAUGES
         self.store = store
-        # First achievements, timed on the app play clock like Gen I.
         self.records = RecordTracker(store, generation=2)
         self.clock = clock
         self.value = store.get(KEY) or {'started_at': None, 'counters': dict.fromkeys(
@@ -71,7 +68,7 @@ class Statistics:
                         counters['damage_taken'] += max(0, old.hp - mon.hp)
         self.previous = snapshot
         if now - self.last_collection >= INTERVAL or self.gauges is None:
-            # Two matching observations avoid reporting a half-written PC transfer, as in Gen I.
+            # Two matching observations avoid reporting a half-written PC transfer.
             candidate = collection(snapshot)
             if candidate == self.candidate:
                 self.gauges = candidate
@@ -92,7 +89,6 @@ class Statistics:
                    'recorded_hours': round(self.value['counters']['active_frames'] / 216000, 3),
                    'captures': captures.get('total', 0)}
         with self.store.transaction() as db:
-            # Johto Marathons finished, from the journal as in Gen I.
             current['marathons'] = marathons(db, 'Johto Marathon')
             self.value.setdefault('baseline', {'ts': now, **current})
             self.value.update(current=current, updated_at=now)

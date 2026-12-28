@@ -13,8 +13,7 @@ from test_travel import prepare_navigation, trainer
 
 
 def head_out(s, goal=None, boulder=None, strength=False):
-    """The policy and its first action from ``s`` once the collection picks ``goal``, a Zapdos hunt by
-    default. ``boulder`` moves one live object, (index, square), and ``strength`` has Strength on."""
+    """Returns (policy, first action). ``boulder`` moves one live object, (index, square)."""
     policy = StrategicPolicy(0)
     prepare_navigation(policy, s)
     if boulder:
@@ -99,8 +98,7 @@ def test_open_upper_switch_continues_to_western_ladder_for_southern_expedition()
 
 @pytest.mark.parametrize('key', ['collect_static', 'buy_tm'])
 def test_a_trip_south_from_the_plateau_takes_the_western_ladder_whatever_its_goal(key):
-    # A Blue run with every switch set came back down from the Plateau to buy a TM in Celadon.
-    # The purchase trip dropped through the hole instead and found no way on from the second floor.
+    # The hole on this floor drops to a part of the second floor with no way on.
     from pokesim.tm_shop import COUNTER
     s = trainer(map=MAPS['VICTORY_ROAD_3F'], x=27, y=7,
                 event_flags=flags('EVENT_VICTORY_ROAD_2_BOULDER_ON_SWITCH1', 'EVENT_VICTORY_ROAD_2_BOULDER_ON_SWITCH2',
@@ -150,7 +148,6 @@ def test_open_switches_and_loose_boulders_follow_the_flags_and_the_floor():
     prepare_navigation(policy, solved)
     policy.nav.live_positions[-1] = (1, 16)
     assert open_switches(solved) == ((9, 16),)
-    # A boulder resting on a switch stays there, whichever boulder it is.
     assert loose_boulders(solved, policy.nav) == ('BOULDER1', 'BOULDER2')
 
 

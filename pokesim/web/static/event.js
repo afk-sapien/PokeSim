@@ -3,7 +3,7 @@ const rewindError = document.querySelector('#rewind-error')
 const rewindDialog = document.querySelector('#rewind-dialog')
 const rewindNow = document.querySelector('#rewind-dialog-now')
 
-// Hours and minutes from an "H:MM:SS" play time, for the loss it would cause.
+// From an "H:MM:SS" play time.
 function clockMinutes(text) {
   const parts = String(text || '').split(':').map(Number)
   if (parts.length < 2 || parts.some(Number.isNaN)) return null
@@ -72,7 +72,7 @@ if (rewind && rewindDialog) {
   })
 }
 
-// The server writes the moment in UTC; show it in the reader's own time.
+// The server writes the moment in UTC.
 const logged = document.querySelector('#logged')
 const when = new Date(logged?.dateTime || '')
 if (logged && !Number.isNaN(when.getTime())) {

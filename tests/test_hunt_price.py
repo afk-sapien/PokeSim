@@ -1,10 +1,8 @@
-"""A hunt's price carries the full chance its pass turns up inside its bound (rule two).
+"""A hunt's price carries the chance its pass turns up inside its bound.
 
 A met copy passes with chance p, and the hunt meets ``tries`` targets before its bound ends, so a pass turns
 up with F = 1 - (1 - p) ** tries. The catch is worth values.passing_catch times F, and the hunt is expected
-to take the targets met until a pass or the bound, per_target x F / p, plus the catch. The floors stay as
-counted backstops: a hunt a floor refuses is still priced, and one the price would have ranked first is
-logged and counted.
+to take per_target x F / p frames plus the catch.
 """
 from dataclasses import replace
 import logging
@@ -25,9 +23,9 @@ from test_strategy import flags, mon
 
 HUNT = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
         'dv_hunt': True, 'catch_goal': 1}
-# The hosted median frames per target met. With no walk the bound's room holds 3 + 60,000 / 4,365 = 16.75 targets.
+# Frames per target met. With no walk the bound's room holds 3 + 60,000 / 4,365 = 16.75 targets.
 EACH = 4365
-# A training step in the hunt's own tier, so the value per frame decides: 0.01 per 73,557 frames.
+# In the hunt's own tier, so the value per frame decides.
 TRAINING = Candidate('train', HUNT_TIER, 0.01, 73_557)
 
 
@@ -57,7 +55,7 @@ def test_a_seven_and_a_half_percent_hunt_beats_the_same_training_step(monkeypatc
 
 @pytest.mark.parametrize('tail, value, frames', [(2.0, 0.00116, 97_600), (15.0, 0.0410, 72_400)])
 def test_a_hunt_is_priced_for_a_pass_inside_its_bound(monkeypatch, tail, value, frames):
-    # F is 0.155 at 1% and 0.729 at 7.5%. The frames are the targets met until a pass or the bound.
+    # F is 0.155 at 1% and 0.729 at 7.5%.
     per_target(monkeypatch)
     option = candidate(HUNT, 0, {sid(16): tail}, False, set())
     assert option.value == pytest.approx(value, rel=0.01)
@@ -65,9 +63,7 @@ def test_a_hunt_is_priced_for_a_pass_inside_its_bound(monkeypatch, tail, value, 
 
 
 def test_a_dv_hunt_with_no_tail_is_refused_while_the_pc_would_keep_no_copy_it_meets(monkeypatch):
-    # No Pidgey is held, so the hunt has no tail. With every box full the keep rule refuses even a perfect
-    # copy, and the hunt is refused for that. With room it keeps one, so a met copy passes and the hunt
-    # is worth hunt_catch(1, 1, tries), a quarter, in the hunt tier.
+    # No Pidgey is held, so the hunt has no tail. With every box full even a perfect copy is not kept.
     from pokesim.policies.collection import KEEPS_NONE
     import test_comeback_hunts
     party = tuple(mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
@@ -124,7 +120,6 @@ def test_a_floor_refusal_of_a_hunt_the_price_ranks_first_is_logged_and_counted(m
              if record.getMessage().startswith('A floor refused a hunt the price ranked first: ')]
     assert len(lines) == 1 and 'PASS_FLOOR' in lines[0] and 'chance 0.005, F 0.0805' in lines[0]
     assert counted == ['PASS_FLOOR']
-    # A pick the refused hunt does not outrank writes nothing.
     c, counted = Collection(), []
     c.floor_refused = counted.append
     drawn(c, [replace(TRAINING, key='other')], {'other': other}, {'hunt': (hunt, UNLIKELY, option)})

@@ -1,10 +1,4 @@
-"""Explicit Gen1 virtual-cable transport over verified ROM hook locations.
-
-Applications own participant selection, scheduling, files, and transaction commit.
-The caller supplies a Core emulator and verified build symbols. ``CableDriver`` presses
-the controller buttons of one Cable Club trade on two endpoints. Route finding stays
-with the caller, who passes a ``walk`` callable.
-"""
+"""Gen 1 virtual cable over ROM hooks. The caller owns files and commits the traded saves."""
 from collections import Counter, deque
 import time
 
@@ -12,7 +6,7 @@ from .centers import CENTERS, location, safe_center, screen
 
 
 class CableError(RuntimeError):
-    """A speculative link session cannot be adopted."""
+    """The link session's result must not be used."""
 
 
 def checked(condition, message):
@@ -148,7 +142,7 @@ FACING_UP = 4
 
 
 class CableDriver:
-    """Input-only gameplay driver for a negotiated Cable Club exchange between two endpoints.
+    """Plays one Cable Club trade between two endpoints with controller input only.
 
     ``plan`` needs ``max_steps``, ``timeout_seconds`` and ``speed`` (0 runs unpaced).
     ``walk(side, snapshot, target)`` returns the next button that moves ``side`` toward
@@ -222,7 +216,6 @@ class CableDriver:
         return location(side.pb.memory)
 
     def enter(self):
-        """Walk both trainers from their prepared Centers to the attendant and face up."""
         self.report('preparing')
         for side in self.sides:
             source = self.snapshot(side)
@@ -257,7 +250,6 @@ class CableDriver:
         raise CableError('Cannot reach Cable Club attendant within preparation budget')
 
     def exchange(self):
-        """Talk to the attendant, enter the Trade Center and trade ``party_slot`` on each side."""
         self.report('connecting')
         for step in range(900):
             if all(side.counts['TradeCenter_SelectMon'] >= 2 for side in self.sides):
@@ -294,7 +286,7 @@ class CableDriver:
         raise CableError('No completed trade within exchange budget')
 
     def leave(self):
-        """Choose CANCEL in the trade menu until both games are back in the Club room, then detach."""
+        """Return both games to the Club room, then detach."""
         self.report('leaving')
         for _ in range(160):
             if all(side.counts['ReturnToCableClubRoom'] for side in self.sides):
@@ -317,10 +309,8 @@ class CableDriver:
         raise CableError('Unable to leave trade menu through Cancel')
 
     def return_to_center(self):
-        """Soft reset both detached games and Continue until each stands in its original Center."""
         self.report('resuming')
-        # The original Club room has no exits. The game's supported return is
-        # reset and Continue, using the cartridge save written by the trade.
+        # The Club room has no exits. The way back is a reset and Continue, on the save the trade wrote.
         for side in self.sides:
             checked(not side.attached, 'Reset attempted while cable hooks remain')
             for button in ('a', 'b', 'start', 'select'):

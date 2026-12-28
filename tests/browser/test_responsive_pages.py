@@ -67,10 +67,9 @@ def test_phone_tab_strip_sits_in_the_page_gutter_and_starts_on_a_whole_tab(page,
                         main.getBoundingClientRect().right - parseFloat(gutter.paddingRight)],
               first: shown[0].left, current: nav.querySelector('[aria-current]').getBoundingClientRect().toJSON()}
     }''')
-    # The strip lines up with the page content under it, inside the 16px gutter on both sides.
+    # The page's gutter is 16px.
     assert strip['left'] == pytest.approx(16, abs=0.5)
     assert [strip['left'], strip['right']] == pytest.approx(strip['content'], abs=0.5)
-    # It starts flush on a whole tab, with no padding before it, and the current tab is in view.
     assert strip['pad'] == 0
     assert strip['first'] == pytest.approx(strip['left'], abs=0.5)
     assert strip['left'] - 1 <= strip['current']['left'] and strip['current']['right'] <= strip['right'] + 1
@@ -135,7 +134,6 @@ def test_live_controls_are_an_even_grid_that_never_clips(page, game):
             rows = {}
             for k in keys:
                 rows.setdefault(round(k['top']), []).append(k)
-            # Every row fills the same span: no ragged or offset rows.
             left, right = min(k['left'] for k in keys), max(k['right'] for k in keys)
             assert all(abs(min(k['left'] for k in row) - left) <= 1 and abs(max(k['right'] for k in row) - right) <= 1
                        for row in rows.values()), state
@@ -158,12 +156,12 @@ def test_game_screen_scales_by_whole_pixels(page, game):
         size = (width, height, box)
         assert box['height'] == pytest.approx(box['width'] * 144 / 160, abs=1), size
         if box['well'] >= 320:
-            # From 2x up the picture is a whole multiple of 160x144, never a blurry 3.5x.
+            # The game screen is 160x144, and a scale such as 3.5x is blurry.
             assert box['width'] % 160 == pytest.approx(0, abs=0.5), size
         else:
             assert box['width'] == pytest.approx(box['well'], abs=1), size
         if height < 500:
-            # A phone on its side pins only the tab strip and the whole picture fits under it.
+            # A phone on its side.
             assert box['rail'] <= 60, size
             assert box['height'] + box['rail'] <= height, size
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), size

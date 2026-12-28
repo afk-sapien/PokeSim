@@ -1,15 +1,13 @@
-"""Known format-15 audio migration on caller-owned checkpoint bytes."""
 import math
 import struct
 
 
 def enable_checkpoint_sound(raw):
-    """Repair only disabled APU clocks in a supported in-memory checkpoint.
+    """Return checkpoint bytes with disabled APU clocks repaired.
 
     PyBoy saves disabled sound clocks as MAX_CYCLES and restores them even when
-    sound_emulated=True. Old files are never rewritten. The offsets below follow
-    the pinned PyBoy 2.7.0 DMG v15 CPU, LCD, and Sound serializers. Unknown formats
-    pass through untouched. A real-ROM round-trip test guards this adapter.
+    sound_emulated=True. The offsets follow the PyBoy 2.7.0 DMG v15 CPU, LCD and
+    Sound serializers. Unknown formats pass through untouched.
     """
     # Motherboard header, CPU registers, then monochrome LCD state.
     apu = 5 + 26 + 8192 + 160 + 11 + 144 * 5 + 5 + 24 + 1
@@ -25,8 +23,8 @@ def enable_checkpoint_sound(raw):
     data = bytearray(raw)
     cycles = struct.unpack_from('<Q', raw, clocks + 24)[0]
     struct.pack_into('<ddQ', data, clocks, cycles + period, cycles + 8192, math.ceil(cycles + period))
-    # Disabled emulation ignored all register writes. Power on and route future
-    # game music to both channels. Notes resume when the game next writes them.
+    # Disabled emulation ignored all register writes, so power on and route music to
+    # both channels. Notes resume when the game next writes them.
     data[clocks + 56] = 0x80
     data[clocks + 58:clocks + 66] = bytes((128, 64, 32, 16, 8, 4, 2, 1))
     data[clocks + 66] = 0x77

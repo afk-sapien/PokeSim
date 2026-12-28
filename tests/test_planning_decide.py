@@ -1,4 +1,3 @@
-"""The decide pipeline (docs/design/decide-pipeline.md): its rules and its needs table."""
 import logging
 import re
 from pathlib import Path
@@ -47,13 +46,11 @@ def test_the_best_goal_runs_its_enablers_in_need_order():
     room = offer('party_box', Tier.UPKEEP, serves='room')
     decision = decide.decide([story, heal, room])
     assert (decision.key, decision.rule, decision.serving) == ('heal', decide.NEED, story)
-    # The enabler's own need goes first, and a need met once is not walked again: the lock needs a heal,
-    # and the heal's need of the lock is met.
+    # The lock needs a heal and the heal needs the lock, so a need already walked must not be walked again.
     lock = offer('trash', serves='lock', needs=('healthy',))
     decision = decide.decide([story, heal, room, lock])
     assert (decision.key, decision.serving) == ('heal', story)
     assert decide.decide([story, offer('trash', serves='lock'), room]).key == 'trash'
-    # With no goal at all, the latest enabler still runs.
     assert decide.decide([heal, room]).key == 'party_box'
 
 
@@ -88,7 +85,6 @@ def test_every_chain_site_is_in_the_table():
 
 
 def test_every_ballot_site_offers_under_its_own_name():
-    # Every Gen I overworld site offers on a Ballot with its site name, so none falls back to the legacy row.
     source = (ROOT / 'pokesim' / 'policies' / 'strategic.py').read_text(encoding='utf-8')
     assert 'legacy' not in source and 'Choice' not in source
 
@@ -97,7 +93,6 @@ def test_a_ballot_records_each_offer_with_its_site():
     story = Goal('misty', 'Beat Misty', 'Badge')
     choice = Ballot(story, Candidate('misty', Tier.STORY, 1.0, 1000, goal='story'), source='story')
     choice.offer(Goal('heal', 'Heal', 'Heal'), choice.errand_candidate('heal', 'heal'), site='heal')
-    # An errand under way refuses another kind of offer, and the refused offer is not recorded.
     choice.offer(Goal('collect_pickup', 'Pick up', 'Pick up'), choice.errand_candidate('collect_pickup', 'pickup'),
                  site='pickup_new')
     assert [(found.source, found.key, found.serves) for found in choice.offers] == [
@@ -116,13 +111,11 @@ def test_a_ballot_runs_the_latest_enabler_its_goal_needs_and_only_that_one_write
     choice.offer(Goal('heal', 'Heal', 'Heal'), choice.errand_candidate('heal', 'heal'), site='heal',
                  commit=lambda: wrote.append('heal'))
     assert choice.goal.key == 'heal'
-    # A forced move puts its goal over every enabler before it, and none of them writes.
     choice.offer(Goal('collect_passage', 'Leave', 'Leave'), choice.errand_candidate('collect_passage', 'passage'),
                  site='passage', commit=lambda: wrote.append('passage'))
     assert choice.goal.key == 'collect_passage' and choice.decision.rule == decide.FORCED
     choice.commit()
     assert wrote == ['passage']
-    # An enabler runs for the project that ranks over the story.
     hunt = Ballot(story, Candidate('misty', Tier.STORY, 1.0, 1000, goal='story'), source='story')
     hunt.offer(Goal('collect_catch', 'Catch', 'Catch'), Candidate('grass:1', Tier.STORY, 2.0, 10, goal='collection'),
                site='collection', commit=lambda: wrote.append('catch'))
@@ -151,7 +144,7 @@ def test_a_goal_whose_step_is_won_by_another_writes_nothing():
 
 
 def test_a_pinned_offer_ranks_over_every_other_source_but_not_upkeep():
-    # Slice 5 of docs/design/typed-goals.md: the goal a manager pinned ranks after upkeep and before the rest.
+    # The goal a manager pinned ranks after upkeep and before the rest.
     story, hunt = Goal('misty', 'Beat Misty', 'Badge'), Goal('collect_catch', 'Catch', 'Catch')
     filler = Candidate('grass:1', Tier.FILLER, 0.1, 10 ** 6, goal='collection')
     plain = Ballot(story, Candidate('misty', Tier.STORY, 1.0, 1000, goal='story'), source='story')
@@ -162,10 +155,8 @@ def test_a_pinned_offer_ranks_over_every_other_source_but_not_upkeep():
     surf = Goal('party_surf', 'Surf partner', 'Fetch the Surf partner')
     upkeep = Ballot(surf, Candidate('party_surf', Tier.UPKEEP, 0.05, 3000, goal='party'), source='story')
     assert upkeep.offer(hunt, filler, site='collection', pinned=True) is surf
-    # The source under way says its own goal is the pin.
     under_way = Ballot(hunt, filler, site='project', source='collection', pinned=True)
     assert under_way.offer(story, Candidate('misty', Tier.STORY, 1.0, 1000, goal='story'), site='story') is hunt
-    # A Gen II ballot ranks the same way.
     ballot = gen2_pipeline.Ballot()
     gen2_story(ballot, story)
     assert ballot.offer(hunt, 'rung', filler) is story
@@ -175,7 +166,6 @@ def test_a_pinned_offer_ranks_over_every_other_source_but_not_upkeep():
 
 
 def gen2_story(ballot, goal, site='story'):
-    """Offer ``goal`` from ``site`` on a Gen II ballot as the step offers a story goal."""
     return ballot.offer(goal, site, gen2_pipeline.story_candidate(goal, site))
 
 
@@ -216,7 +206,6 @@ def test_the_gen2_needs_table_reads_the_chain_order():
     assert gen2_pipeline.offer('sudowoodo', tree, candidate).forced and gen2_pipeline.offer('holds', tree, candidate).hold
     assert gen2_pipeline.offer('well_boulder', tree, candidate).forced
     assert gen2_pipeline.offer('nowhere', tree, candidate).source == 'legacy'
-    # A rung offers under its own name, with its own tier.
     hunt = Candidate('hunt:tree', Tier.PROGRESS, 1.0, 3000, goal='hunt')
     rung = gen2_pipeline.offer('rung', tree, hunt, source='hunt')
     assert (rung.source, rung.kind, rung.candidate.tier) == ('hunt', 'hunt', Tier.PROGRESS)
@@ -258,20 +247,15 @@ def test_a_gen2_ballot_picks_what_the_chain_picked():
     assert ballot.errand(heal, 'heal') is heal
     errand = ballot.running
     assert ballot.decision.key == 'heal'
-    # A heal with no route gives way to the release, which is the journey goal then.
     assert ballot.park(heal) is release
     assert ballot.decision.key == 'collection_release' and ballot.decision.parked[-1].parked == decide.NO_ROUTE
-    # A goal the ballot was never offered leaves it as it was.
     assert ballot.park(Goal('elsewhere', 'Elsewhere', 'Elsewhere')) is release
-    # The returned Sudowoodo is forced over every other offer.
     ballot.errand(Goal('sudowoodo', 'Tree', 'Tree'), 'sudowoodo')
     assert (ballot.decision.key, ballot.decision.rule) == ('sudowoodo', decide.FORCED)
-    # A menu step of the heal offers it again as it was picked.
     menu = gen2_pipeline.Ballot()
     gen2_story(menu, story)
     menu.resume(errand)
     assert (menu.decision.key, menu.decision.rule) == ('heal', decide.NEED)
-    # An activity under way still gives way to a heal it needs.
     contest = gen2_pipeline.Ballot()
     gen2_story(contest, Goal('contest_enter', 'Contest', 'Contest'), 'holds')
     contest.errand(heal, 'talk_heal')
@@ -279,8 +263,6 @@ def test_a_gen2_ballot_picks_what_the_chain_picked():
 
 
 def test_a_gen2_errand_with_no_route_now_runs_the_partner_trip_it_was_beside():
-    # A behaviour change of slice 4b. The chain went back to the journey goal, past the partner trip it
-    # set. The pipeline runs the trip the journey goal needs.
     story, partner, heal = Goal('zephyr', 'Beat Falkner', 'Badge'), Goal('surf', 'Surf', 'Surf'), Goal('heal', 'Heal', 'Heal')
     ballot = gen2_pipeline.Ballot()
     gen2_story(ballot, story)
@@ -291,7 +273,6 @@ def test_a_gen2_errand_with_no_route_now_runs_the_partner_trip_it_was_beside():
 
 
 def test_a_gen2_site_writes_only_when_its_goal_is_picked_and_once():
-    # Rule A: a restock that a heal overrides, or that gives way, leaves no purchase behind.
     story, shop, heal = Goal('zephyr', 'Beat Falkner', 'Badge'), Goal('buy_balls', 'Shop', 'Shop'), Goal('heal', 'Heal', 'Heal')
     writes = []
     ballot = gen2_pipeline.Ballot()
@@ -306,14 +287,13 @@ def test_a_gen2_site_writes_only_when_its_goal_is_picked_and_once():
     parked.park(shop)
     parked.commit()
     assert parked.goal is story and writes == []
-    # The picked restock writes once, though the step commits before the arrival and again at its end.
+    # The step commits before the arrival and again at its end.
     picked = gen2_pipeline.Ballot()
     gen2_story(picked, story)
     picked.errand(shop, 'shop', commit=lambda: writes.append('shop'))
     picked.commit()
     picked.commit()
     assert writes == ['shop']
-    # A menu step on the trip offers it again without its writes, which ran when it was picked.
     menu = gen2_pipeline.Ballot()
     gen2_story(menu, story)
     assert menu.resume(picked.running) is shop

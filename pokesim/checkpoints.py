@@ -21,20 +21,12 @@ GZIP_MAGIC = b'\x1f\x8b'
 
 
 def compress_state(raw: bytes) -> bytes:
-    """A PyBoy save state is mostly zeroed RAM and compresses about thirteen to one.
-
-    167 KB becomes roughly 13 KB, which matters because one is kept for every notable
-    journal entry and they are never rewritten, only accumulated.
-    """
+    """A PyBoy save state is mostly zeroed RAM and compresses about thirteen to one, from 167 KB."""
     return gzip.compress(raw, compresslevel=6, mtime=0)
 
 
 def open_state(path: Path):
-    """Open a save state for PyBoy, transparently handling a compressed one.
-
-    States written before compression stay readable, so an existing library keeps
-    resuming and every old journal entry keeps its rewind.
-    """
+    """Open a plain or compressed save state. Old adventures still hold plain ones."""
     handle = open(path, 'rb')
     try:
         if handle.read(2) != GZIP_MAGIC:
@@ -53,15 +45,10 @@ def _unpack_manifest(stored: bytes):
 
 
 def read_manifest(path: Path):
-    """A checkpoint's parsed ``.json`` sidecar, whether it was written plain or compressed."""
     return _unpack_manifest(Path(path).read_bytes())
 
 
 def pack_manifest(manifest: dict) -> bytes:
-    """A journal save's sidecar is about 28 KB of JSON, mostly the policy state, and gzip keeps a third.
-
-    Milestone entries keep theirs forever, so a long Gold, Silver or Crystal adventure holds thousands.
-    """
     return compress_state(json.dumps(manifest).encode())
 
 
@@ -76,12 +63,9 @@ def _packed_or_missing(path: Path) -> bool:
 def compress_event_state(path: Path) -> int:
     """Compress one journal entry's save and its sidecar in place and return the bytes saved.
 
-    Gold, Silver and Crystal used to write these uncompressed, at about 200 KB each. The
-    compressed copy replaces the original only after it decompresses to the same bytes, and its
-    manifest checksum is moved to the new bytes. A compressed save whose manifest still names the
-    raw bytes, left by an interrupted run, has its manifest repaired. A plain sidecar is compressed.
-    A packed sidecar is only ever written with the checksum of the bytes on disk, so a compressed save
-    whose sidecar is packed or missing is left after reading two bytes of each.
+    The compressed copy replaces the original only after it decompresses to the same bytes. An interrupted
+    run can leave a compressed save whose manifest names the raw bytes' checksum, which is repaired here.
+    A packed sidecar always holds the checksum of the bytes on disk, so it marks a finished pair.
     """
     manifest_path = path.with_suffix('.json')
     if _packed_or_missing(path) and _packed_or_missing(manifest_path):
@@ -123,11 +107,7 @@ def compress_event_state(path: Path) -> int:
 
 
 def compress_event_states(adventures: Path, guard, stop=lambda: False) -> int:
-    """Compress every adventure's uncompressed journal saves and sidecars and return the bytes saved.
-
-    Each file is handled under ``guard`` so a backup, restore or deletion never sees it half done.
-    Compressed files are skipped after reading two bytes, so later starts finish at once.
-    """
+    """Returns the bytes saved. ``guard`` keeps a backup, restore or deletion from seeing a file half done."""
     saved = 0
     for states in sorted(Path(adventures).glob('*/states')):
         before = saved
@@ -147,8 +127,7 @@ def compress_event_states(adventures: Path, guard, stop=lambda: False) -> int:
 
 
 def fresh_folder(folder: Path) -> Path:
-    """``folder``, or the first of ``folder-2``, ``folder-3`` and on that does not exist yet, so two
-    bundles kept in the same second or game minute each get their own."""
+    """``folder``, or the first of ``folder-2``, ``folder-3`` and on that does not exist yet."""
     folder, found, repeat = Path(folder), Path(folder), 1
     while found.exists():
         repeat += 1
@@ -165,13 +144,8 @@ def _link_or_copy(source: Path, target: Path):
 
 def write_bundle(folder: Path, state: bytes, metadata: dict, report: dict, png: bytes | None, before: Path | None,
                  segments=(), compress=False) -> Path:
-    """Write a stall bundle into the new folder ``folder``.
-
-    It holds ``noticed.state`` with its manifest, ``before.state`` copied from ``before``, ``noticed.png``,
-    each closed trace segment of ``segments`` linked under ``trace/``, and ``report.json``. The running
-    adventures, the ladder tools and ``python -m pokesim.replay find-stalls`` all write it, and
-    ``python -m pokesim.replay capture`` turns one into a scenario.
-    """
+    """Write a stall bundle: ``noticed.state`` with its manifest, ``before.state``, ``noticed.png``,
+    ``trace/`` and ``report.json``. ``python -m pokesim.replay capture`` turns one into a scenario."""
     folder.mkdir(parents=True)
     CheckpointStore(folder).write_checkpoint(state, metadata, name='noticed.state', compress=compress)
     if before is not None:
@@ -180,10 +154,9 @@ def write_bundle(folder: Path, state: bytes, metadata: dict, report: dict, png: 
     if png:
         CheckpointStore.atomic_write(folder / 'noticed.png', png)
     extra = {'has_before': before is not None}
-    # The clean cartridge and the bytes the run booted, so a reader of the report knows which game it is.
     extra.update({key: metadata[key] for key in ('rom_sha1', 'rom_sha256') if metadata.get(key)})
     if segments:
-        # A closed segment is never written again, so a link to its files costs no space until it is pruned.
+        # A closed segment is never written again, so linking its files is safe.
         for segment in segments:
             target = folder / 'trace' / segment.name
             target.mkdir(parents=True)
@@ -205,8 +178,7 @@ class CheckpointStore:
 
     def autosaves(self) -> list[Path]:
         def order(path):
-            # Filesystems can give consecutive saves the same modification time.
-            # The generated filename retains their higher-resolution creation order.
+            # Consecutive saves can share a modification time. The filename has a finer stamp.
             stamp = path.stem.removeprefix('auto-v1-')
             return path.stat().st_mtime_ns, int(stamp) if stamp.isdecimal() else 0, path.name
 
@@ -218,7 +190,6 @@ class CheckpointStore:
 
     @staticmethod
     def _remove_autosaves(paths):
-        """Remove each autosave and its manifest."""
         for p in paths:
             p.unlink(missing_ok=True)
             p.with_suffix(".json").unlink(missing_ok=True)
@@ -227,7 +198,7 @@ class CheckpointStore:
         self._remove_autosaves(self.autosaves()[:-keep] if keep > 0 else [])
 
     def drop_autosaves(self):
-        """Remove every autosave. A restart's new game must never resume the old one."""
+        """A restart's new game must never resume the old one."""
         self._remove_autosaves(self.autosaves())
 
     def state_path(self, name: str) -> Path | None:
@@ -241,8 +212,7 @@ class CheckpointStore:
 
     @staticmethod
     def staged(path: Path, data: bytes) -> Path:
-        """A hidden file beside ``path`` whose ``data`` has reached disk. The caller replaces ``path`` with it
-        or removes it."""
+        """A hidden file beside ``path`` whose ``data`` has reached disk. The caller must rename or remove it."""
         fd, name = tempfile.mkstemp(prefix=".pending-", dir=path.parent)
         temporary = Path(name)
         try:
@@ -266,16 +236,15 @@ class CheckpointStore:
             temporary.unlink(missing_ok=True)
 
     def write_checkpoint(self, state: bytes, metadata: dict, name: str | None = None, compress=False) -> Path:
-        # A named checkpoint sits outside the rotating autosaves, so it is never pruned or resumed by accident.
+        # A named checkpoint is never pruned or resumed as an autosave.
         path = self.states / name if name else self.autosave_path()
-        # The checksum covers the bytes on disk, so releases that predate compression still verify it.
+        # The checksum covers the bytes on disk, so compress first.
         if compress:
             state = compress_state(state)
         manifest = dict(metadata, format=1, sha256=hashlib.sha256(state).hexdigest())
         manifest_bytes = pack_manifest(manifest) if compress else json.dumps(manifest).encode()
         manifest_path = path.with_suffix(".json")
-        # Both files reach disk before either replaces a save under this name, so a full disk leaves that
-        # save whole.
+        # Both files must reach disk before either replaces a save, so a full disk leaves that save whole.
         pending = []
         try:
             pending.append(self.staged(path, state))
@@ -289,9 +258,8 @@ class CheckpointStore:
     def _publish(self, path: Path, state: Path, manifest: Path):
         """Rename ``state`` and then ``manifest`` in as the save at ``path``. The caller removes both.
 
-        When the second rename fails, the state the first one replaced is put back from a second link, so the
-        save that was there stays whole. Under a new name the new state is removed. When putting it back fails
-        too, the second link is the only copy of that state, so it stays and the log names it.
+        When the second rename fails, the old state is put back from a second link. When that fails too, the
+        link is the only copy of the old state, so it must stay and the log names it.
         """
         old = None
         if path.exists():
@@ -319,7 +287,7 @@ class CheckpointStore:
         sync_directory(path.parent)
 
     def keep_as(self, path: Path, name: str):
-        """Keep an autosave under a name that pruning leaves alone. A link costs no second write."""
+        """Keep an autosave under a name that pruning leaves alone."""
         pending = [self.states / f'.pending-{secrets.token_hex(4)}{suffix}' for suffix in ('.state', '.json')]
         try:
             for link in pending:
@@ -331,8 +299,7 @@ class CheckpointStore:
 
     @contextmanager
     def held(self, path: Path, replaced: str):
-        """Yield `path` to load. When it is `replaced`, which is about to be written over, yield a second
-        link to the game it holds now, and remove that link afterwards."""
+        """Yield `path` to load, or a second link to its bytes when `replaced` is about to be written over it."""
         if path.name != replaced:
             yield path
             return
@@ -355,8 +322,7 @@ class CheckpointStore:
 
     def write_stall_bundle(self, state: bytes, metadata: dict, report: dict, png: bytes | None,
                            before: Path | None, keep: int, segments=()) -> Path:
-        """Keep the moment a stall was noticed beside the save from before it began, and drop all but
-        the newest ``keep`` bundles. The layout is write_bundle's."""
+        """write_bundle, then drop all but the newest ``keep`` bundles."""
         folder = fresh_folder(self.stalls / f'stall-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}')
         write_bundle(folder, state, metadata, report, png, before, segments)
         for old in sorted(self.stalls.glob('stall-*'))[:-keep] if keep > 0 else []:

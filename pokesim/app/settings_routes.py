@@ -27,7 +27,7 @@ def install_nicknames(app, manager, access):
     def settings(request: Request):
         from ..nicknames import nickname_defaults, nickname_catalog, saved_parts
         parts = {**nickname_defaults(), **saved_parts(manager.registry)}
-        # Where the library lives on disk, and which commits run it, are for the person who runs the server.
+        # The disk location and the running commits are for admins only.
         place = {'data_dir': str(manager.root), 'app_revision': build_info()['revision'],
                  'pages_revision': pages.pages_revision()} if request.state.actor.admin else {}
         return {**place, **parts, 'nickname_catalog': nickname_catalog(parts)}

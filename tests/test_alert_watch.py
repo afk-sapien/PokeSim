@@ -56,7 +56,7 @@ def hanging_command(out, word='trade'):
 
 
 def test_a_hung_hand_off_keeps_the_others_and_is_tried_again(tmp_path, monkeypatch):
-    # The timed out command may have delivered its alert already, so that one can arrive twice.
+    # A timed out command may have delivered its alert already.
     monkeypatch.setattr(alert_watch, 'HANDOVER_SECONDS', 2)
     state, out = tmp_path / 'alerts.json', tmp_path / 'tasks.txt'
     problems = [problem('help:a', message='first'), problem('trade:x', 'trade'), problem('help:b', message='last')]
@@ -109,7 +109,7 @@ def test_hand_offs_that_all_hang_end_before_the_timer_stops_the_run(tmp_path, mo
     monkeypatch.setattr(alert_watch.subprocess, 'run', hang)
     state = tmp_path / 'alerts.json'
     assert run(monkeypatch, state, [problem(f'help:{n}') for n in range(50)], ['hand-over']) == 1
-    # Several are tried, and a minute is left for the SSH read before them.
+    # Leaves a minute for the SSH read before them.
     assert 3 * alert_watch.HANDOVER_SECONDS <= clock[0] <= 240
     assert json.loads(state.read_text(encoding='utf-8')) == []
 
@@ -128,14 +128,13 @@ def test_alerts_that_keep_failing_wait_behind_the_ones_not_tried_yet(tmp_path, m
     problems = [*bad, problem('good', message='good')]
     assert run(monkeypatch, state, problems, ['hand-over']) == 1
     assert tried == ['bad0', 'bad1', 'bad2', 'bad3', 'bad4']
-    # The app going down hides the alerts for a while and forgets nothing about them.
+    # The app going down hides the alerts for a while.
     assert run(monkeypatch, state, [problem('app-down', 'app_down', 'down')], ['hand-over']) == 1
     tried.clear()
     assert run(monkeypatch, state, problems, ['hand-over']) == 1
     assert tried == ['bad5', 'bad6', 'good', 'bad0', 'bad1']
     assert json.loads(state.read_text(encoding='utf-8')) == ['good']
     tried.clear()
-    # One that cleared and came back is new again.
     run(monkeypatch, state, problems[:6], ['hand-over'])
     tried.clear()
     run(monkeypatch, state, problems, ['hand-over'])

@@ -26,7 +26,7 @@ def manifest_emulator(pb):
 
 
 def test_a_gen2_manifest_carries_the_clock_lock_and_no_legacy_tag(monkeypatch):
-    """Gen II always saves with the clock locked to game time, which PyBoy 2.7.0 cannot reproduce."""
+    """PyBoy 2.7.0 cannot reproduce a clock locked to game time."""
     monkeypatch.setattr(core, 'clock_elapsed', lambda pb: 42.0)
     pb = Mock()
     pb.clock_lock_state.return_value = LOCK

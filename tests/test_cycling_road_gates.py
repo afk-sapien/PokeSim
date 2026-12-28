@@ -9,8 +9,7 @@ GATE = MAPS['ROUTE_18_GATE_1F']
 
 
 def test_without_a_bicycle_the_guards_close_the_cycling_road_gates():
-    """A Red run with no Bicycle paced Route 18 Gate 1F on its way to Route 16 Gate 2F until the
-    explore project gave up, as the guard walked it back from each of these tiles."""
+    """The guard walks a player without a Bicycle back from each of these tiles."""
     nav = Navigator()
     nav.update_story(snap(map=GATE, badges=255))
     for name, coords in CYCLING_ROAD:

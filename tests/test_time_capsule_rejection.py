@@ -1,7 +1,5 @@
 """Gold, Silver and Crystal reject a Red, Blue or Yellow Pokémon whose stored types do not match
-its species ("appears to be abnormal"), then cancel the trade. PokeSim refuses such a Pokémon
-before the Cable Club, stops a session as soon as the game shows the message, and stops picking
-a Pokémon whose automatic trades keep failing the same way.
+its species ("appears to be abnormal"), then cancel the trade.
 """
 import time
 from types import SimpleNamespace
@@ -35,11 +33,10 @@ def test_box_records_keep_their_stored_types():
 
 
 def test_mismatched_stored_types_are_named_as_the_reason():
-    # The live RUSTAUDIT: a Nidoqueen whose record says Ground/Bug.
+    # (4, 7) is Ground/Bug.
     reason = capsule_types_reason({'species': NIDOQUEEN, 'types': (4, 7)})
     assert 'Nidoqueen' in reason and 'abnormal' in reason
     assert capsule_types_reason({'species': NIDOQUEEN, 'types': (3, 4)}) == ''
-    # Nothing to compare is not a reason to refuse.
     assert capsule_types_reason({'species': NIDOQUEEN}) == ''
     assert capsule_types_reason({'species': 0, 'types': (1, 1)}) == ''
 
@@ -65,7 +62,7 @@ def test_planner_refuses_a_rejected_classic_pokemon_up_front():
     assert not Coordinator._compatible_pair(old, modern, give, take)
     assert not Coordinator._compatible_pair(modern, old, take, give)
     assert Coordinator._compatible_pair(old, modern, {**give, 'time_capsule_compatible': True}, take)
-    # Older workers send no flag for classic offers. They still trade.
+    # Older workers send no flag for classic offers.
     assert Coordinator._compatible_pair(old, modern, {}, take)
     # Between two classic games the types are never checked.
     assert Coordinator._compatible_pair(old, old, give, give)
@@ -100,11 +97,10 @@ def test_backoff_starts_after_the_second_identical_failure_and_doubles():
     now = 10_000
     key = ('y' * 32, '467ee8db')
     assert failure_backoff([row(now - 10)], now) == {}
-    # The partner changes every time, as it did live. Only the repeated Pokémon waits.
+    # The partner changes every time. Only the repeated Pokémon waits.
     backed = failure_backoff([row(now - 400), row(now - 10)], now)
     assert backed == {key: now - 10 + FAILURE_BACKOFF_SECONDS}
     assert failure_backoff([row(now - 800), row(now - 400), row(now - 10)], now)[key] == now - 10 + 2 * FAILURE_BACKOFF_SECONDS
-    # Sixteen failures wait a day at most, and the wait ends.
     many = [row(now - 360 * index) for index in range(16)]
     assert failure_backoff(many, now)[key] == now + 86400
     assert failure_backoff(many, now + 86401) == {}
@@ -129,20 +125,18 @@ def test_scheduler_leaves_out_a_pokemon_whose_trades_keep_failing(setup, monkeyp
         tx = c.propose({**setup.data, 'request_id': identifier()})
         setup.registry.update_transaction(tx['id'], phase='aborted', decision='ABORT', error=error)
     real = time.time
-    # Past the five minute cooldown that used to be the only limit.
+    # Past the five minute cooldown.
     monkeypatch.setattr(time, 'time', lambda: real() + 400)
     assert c.schedule_once() is None
     assert setup.cable_calls == []
     attention = c.status()['attention']
     assert 'automatic trading leaves this Pokémon out until' in attention['message']
     assert 'will try again' not in attention['message']
-    # Once the wait is over the Pokémon is offered again.
     monkeypatch.setattr(time, 'time', lambda: real() + 400 + FAILURE_BACKOFF_SECONDS)
     assert c.schedule_once()['phase'] == 'completed'
 
 
 def test_a_full_pc_backs_off_the_whole_game_across_different_pokemon():
-    # Live, Blue offered Caterpie, Marowak and Goldeen in turn and each trade found its PC full.
     now = 10_000
     blue = 'b' * 32
     error = f'{PC_FULL} and no unprotected spare duplicate can make room for this trade (adventure {blue})'
@@ -153,15 +147,12 @@ def test_a_full_pc_backs_off_the_whole_game_across_different_pokemon():
     offers = {'offers': [{'trade_key': identifier() + '-1'}]}
     assert Coordinator._auto_offers(blue, offers, set(backed))[1]['offers'] == []
     assert Coordinator._auto_offers('s' * 32, offers, set(backed))[1]['offers'] == offers['offers']
-    # A completed trade by that game ends the wait.
     done = row(now - 5, left=blue, phase='completed', decision='COMMIT')
     assert (blue, WHOLE_GAME) not in failure_backoff([*rows, done], now)
 
 
 @pytest.mark.parametrize('refusal', NO_PARTY_ROOM)
 def test_a_party_that_cannot_make_room_backs_off_the_whole_game(refusal):
-    # Live, Yellow's party was the starter, four lone HM holders and one Pokémon kept for training,
-    # and each trade into it failed with a different boxed Pokémon.
     now = 10_000
     yellow = '7' * 32
     error = f'{refusal} for this trade (adventure {yellow})'
@@ -173,8 +164,7 @@ def test_a_party_that_cannot_make_room_backs_off_the_whole_game(refusal):
 
 @pytest.mark.parametrize('timeout', TRAVEL_TIMEOUTS)
 def test_a_game_that_cannot_reach_the_cable_club_backs_off_whatever_it_offers(timeout):
-    # Live, a stuck Yellow offered a different Pokémon to nearly every trade, and each one ran out its
-    # travel deadline, so per-Pokémon backoff never kept the game out.
+    # A stuck game offers a different Pokémon to nearly every trade, so per-Pokémon backoff never keeps it out.
     now = 10_000
     yellow = '7' * 32
     error = f'{timeout} (adventure {yellow})'

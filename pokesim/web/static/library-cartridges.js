@@ -1,9 +1,8 @@
 // The cartridge shelf: one slot per game, filled from GET /api/v1/cartridges.
 (() => {
   const {$, esc, page, state, capital, inMiB, plural, permissions, api, act} = Library
-  // The shelf changes only with an upload or a removal, or when an adventure that uses a
-  // cartridge is added, renamed, archived or deleted. It is read again then, when the tab comes
-  // back into view, and once a minute for changes made in another tab.
+  // The shelf changes only with an upload or a removal, or when an adventure that uses a cartridge is
+  // added, renamed, archived or deleted. The minute covers changes made in another tab.
   let readAt = 0
   let readFor = null
   let loaded = false
@@ -21,7 +20,7 @@
     return rom ? `<dl class="cartridge-facts"><div><dt>Hash</dt><dd><code title="SHA-1 ${esc(rom.sha1)}">${esc(rom.short_hash)}</code></dd></div><div><dt>Size</dt><dd>${esc(sizeLabel(rom.size))}</dd></div><div><dt>Added</dt><dd>${rom.added_at ? esc(new Date(rom.added_at * 1000).toLocaleDateString()) : 'Unknown'}</dd></div></dl>` : ''
   }
   const missingFile = slot => Boolean(slot.rom?.file_missing)
-  // What each state of a slot says: its status, its hint and its keys.
+  // Returns the slot's status, its hint and its keys.
   const SLOT = {
     coming: slot => ['Coming in this release', `PokeSim cannot play ${esc(slot.title)} yet.`, '', ''],
     empty: slot => ['Empty slot', 'Drop a ROM file here or choose Upload.', uploadKey(slot, 'Upload', true), ''],
@@ -37,7 +36,6 @@
     const id = esc(slot.version)
     const kind = !slot.supported ? 'coming' : slot.installed ? 'installed' : 'empty'
     const [status, hint, upload, remove] = SLOT[kind](slot)
-    // Every slot reserves the same two button places so the keys line up across a row.
     const spacer = '<span class="cartridge-action-spacer" aria-hidden="true"></span>'
     const feedback = feedbackBySlot[slot.version]
     return `<article class="cartridge-slot" id="cartridge-${id}" data-slot="${id}" data-state="${kind}" aria-labelledby="cartridge-${id}-name"><div class="cartridge-face" aria-hidden="true"><span></span></div><div class="cartridge-info"><h3 class="cartridge-name" id="cartridge-${id}-name">${esc(slot.title)}</h3><p class="cartridge-state micro">${missingFile(slot) && kind !== 'coming' ? '! File missing. Upload it again' : status}</p>${slotFacts(slot.rom)}<p class="note">${hint}</p></div><p class="cartridge-feedback${feedback?.error ? ' is-error' : ''}" role="status">${esc(feedback?.text || '')}</p><div class="cartridge-actions">${upload || spacer}${remove || spacer}</div></article>`
@@ -76,7 +74,6 @@
     state.animationsDefault = data.battle_animations !== false
     renderCartridges(data.slots || [])
   }
-  // Read the shelf again when its adventures changed or its reading is old. ``fresh`` says it was just read.
   async function followShelf(adventures, fresh) {
     const users = usersOf(adventures)
     if (!fresh && (users !== readFor || Date.now() - readAt > Library.SLOW_POLL)) await refreshCartridges()
@@ -92,7 +89,6 @@
         result = await api(`/api/v1/cartridges${target ? `?slot=${encodeURIComponent(target)}` : ''}`,
           {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file})
       } catch (error) {
-        // The slot shows the error, so the page banner stays quiet.
         if (!target) throw error
         feedbackBySlot[target] = {text: error.message, error: true}
         renderCartridges()
@@ -144,7 +140,7 @@
     const remove = event.target.closest?.('[data-cartridge-remove]')
     if (remove && !remove.disabled) openCartridgeRemoval(remove.dataset.cartridgeRemove)
   }
-  // Dropping a file anywhere on the shelf uploads it. The slot only says where the owner aimed.
+  // The server places a cartridge by its hash. The slot only says where the owner aimed.
   const dropSlot = event => event.target.closest?.('[data-slot]')
   const stopDragging = kept => document.querySelectorAll('.cartridge-slot.is-dragging').forEach(item => { if (item !== kept) item.classList.remove('is-dragging') })
   $('#cartridge-grid').ondragover = event => {

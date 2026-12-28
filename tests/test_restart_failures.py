@@ -31,7 +31,6 @@ def emu(request, tmp_path, monkeypatch):
 
 
 def old_game(tmp_path, generation):
-    """A run with a goal and two autosaves, all of which a restart replaces."""
     emu = restartable(tmp_path, generation)
     emu.fatal_error = None
     emu.store.set('policy_state', OLD_GOAL)
@@ -42,7 +41,7 @@ def old_game(tmp_path, generation):
 
 
 def stops_the_run(emu):
-    """What the run loop does with the error: stop, so the final autosave never writes over the new game."""
+    """The run loop must stop on the error, or the final autosave writes over the new game."""
     emu.consecutive_errors = 0
     try:
         raise RuntimeError('the restart command raised')
@@ -80,8 +79,8 @@ def test_a_failure_after_the_commit_stops_the_run_and_the_store_opens_on_the_new
 
 
 def test_a_failure_after_the_commit_from_the_page_stops_the_run(emu, monkeypatch):
-    """The page runs a restart inside a runtime call, which handed the error back to the page and told the
-    loop to go on, so the old game kept playing over a store that held the new one."""
+    """The page runs a restart inside a runtime call, which hands errors back to the page. If the loop went on, the
+    old game would play over a store that holds the new one."""
     def crash():
         raise OSError('power lost')
     monkeypatch.setattr(emu.store.checkpoints, 'drop_autosaves', crash)
@@ -112,8 +111,7 @@ def keeping_fails(emu, monkeypatch):
 
 
 def test_a_restart_that_cannot_keep_the_old_game_first_does_not_start(emu, monkeypatch):
-    """The failed save was only logged, and the restart then dropped every autosave, so the player was left
-    with an older undo save or none."""
+    """A restart drops every autosave, so without this save the old game is lost."""
     keeping_fails(emu, monkeypatch)
     emu._handle_command('restart', None)
     assert emu.fatal_error is None and emu.pb is emu.old_pb
@@ -142,7 +140,6 @@ def page_game(tmp_path, monkeypatch):
 
 
 def test_a_rewind_the_game_refuses_is_not_reported_as_applied(tmp_path, monkeypatch):
-    """The load was refused and only logged, and the page was told the rewind had run."""
     emu = page_game(tmp_path, monkeypatch)
     try:
         emu._load_state_file = Mock(side_effect=ValueError('Checkpoint was made by another cartridge'))
@@ -157,8 +154,7 @@ def test_a_rewind_the_game_refuses_is_not_reported_as_applied(tmp_path, monkeypa
 
 @pytest.mark.parametrize('barrier', [True, False], ids=['after a trade', 'no trade'])
 def test_a_damaged_save_is_refused_before_the_rewind_starts(tmp_path, monkeypatch, barrier):
-    """With a barrier set, reading the damaged manifest raised out of the route as a server error. Without
-    one, the game kept the present, wrote the owner's give-up and then refused the load."""
+    """With a barrier set the route itself reads the damaged manifest. Without one the load is the first to read it."""
     emu = page_game(tmp_path, monkeypatch)
     try:
         if barrier:
@@ -175,8 +171,8 @@ def test_a_damaged_save_is_refused_before_the_rewind_starts(tmp_path, monkeypatc
 
 
 def test_a_restart_retried_after_the_page_timed_out_runs_once(tmp_path, monkeypatch):
-    """The page gives up after 20 s and the restart stays queued. A retry queued a second one, which kept the
-    brand-new game as the undo save, over the game the owner gave up."""
+    """The page gives up after 20 s and the restart stays queued. A second restart would keep the brand-new game as the
+    undo save, over the game the owner gave up."""
     emu = page_game(tmp_path, monkeypatch)
     try:
         queued = []
@@ -208,7 +204,6 @@ def test_the_page_hears_why_a_restart_or_rewind_did_not_run(tmp_path, monkeypatc
             reply = client.post('/api/control', json={'action': action, 'value': 'chosen.state'})
         assert reply.status_code == 200
         assert reply.json()['applied'] is False and 'could not be saved' in reply.json()['reason']
-        # The owner gave nothing up, so the progress replay has no restart to read.
         assert stall_truth.rows(emu.store.db, 'restart') == []
         emu._load_state_file.assert_not_called()
         assert emu.store.get('policy_state') == OLD_GOAL and len(emu.store.autosaves()) == 2

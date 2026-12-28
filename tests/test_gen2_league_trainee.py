@@ -1,10 +1,5 @@
 """A League run that fails with a trainee the team cannot carry stands the trainee down, and no run goes
-back to the League until the team can carry it.
-
-A Gold run took a level 100 Typhlosion and a level 22 trainee to the Elite Four for prize money. It lost,
-restarted from the League entry save and went in again and again: the reload took back the loss with the
-run's other records, and a run for prize money never asked the readiness oracle.
-"""
+back to the League until the team can carry it."""
 from types import SimpleNamespace
 
 import pytest
@@ -54,7 +49,6 @@ def test_a_league_run_restarted_from_its_entry_save_stands_the_trainee_down_and_
     policy.in_league = lambda snapshot: False
     assert funding_run(policy, snapshot, None) is None
     assert 'funding' not in policy.collection and policy.collection['league_lost'] == 100
-    # The oracle now asks for a deeper team, so no run for prize money or for its own sake starts.
     assert league_verdict(policy, snapshot) == Train(DEPTH, 110)
     assert funding_closed(policy, snapshot) and not postgame_league(policy, snapshot, None, None)
 
@@ -70,7 +64,7 @@ def test_the_stand_down_outlasts_a_reload_that_takes_the_loss_back():
 
 
 def test_a_boxed_trainee_stands_down_too():
-    # The Gold save's trainee waited in a box while a level 100 fighter and weak partners went in.
+    # The trainee waits in a box while a level 100 fighter and weak partners go in.
     policy, snapshot = gold(trainee=25, boxed=True, funding=2)
     assert league_restarted(policy, snapshot) and call_off_league(policy)
     assert standing_down(policy, league_key(TRAINEE)) and funding_closed(policy, snapshot)

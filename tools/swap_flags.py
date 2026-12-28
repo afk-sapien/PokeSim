@@ -1,7 +1,6 @@
 """The one event flag that decides a swapped map block, for both generations' map facts.
 
-tools/gen1_map_facts.py and tools/gen2_map_facts.py each read their scripts into the cases of a
-site, a list of (block, conditions), and this evaluates them over every flag state the same way.
+The cases of a site are a list of (block, conditions), and a condition is (flag, set).
 """
 import itertools
 

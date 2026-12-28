@@ -1,4 +1,4 @@
-"""Gen II battle and Battle Tower move scores follow the cartridge's rules for moves without plain power.
+"""Moves without plain power, by the cartridge's rules.
 
 Dream Eater lands only on a sleeping foe and Snore only from a sleeping user, Return and Frustration
 take their power from friendship, Hidden Power its type and power from the DVs, and a one-hit

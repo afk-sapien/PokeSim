@@ -33,8 +33,7 @@ def digest(value):
 
 
 def policy_types():
-    """Action and PolicyContext of the source root. A root from before the one Policy protocol keeps
-    them in policies/base.py."""
+    """Action and PolicyContext of the source root. An older root keeps them in policies/base.py."""
     try:
         from pokesim.runtime.policy import Action, PolicyContext
     except ImportError:
@@ -43,8 +42,7 @@ def policy_types():
 
 
 def played(action):
-    """An action as Gen I plays it, with the 2 frame wait of an action that names no gap filled in, so
-    a trace reads the same from every source root."""
+    """An action as Gen I plays it. One that names no gap waits 2 frames."""
     row = asdict(action)
     if row['gap'] is None:
         row['gap'] = 2
@@ -104,8 +102,7 @@ def cache_size(policy):
         total = sys.getsizeof(value)
         if numpy is not None and isinstance(value, numpy.ndarray):
             numpy_arrays += 1
-            # Owned buffers are already included in ndarray.__sizeof__.
-            # Views account only for their header, then follow the shared owner.
+            # ndarray.__sizeof__ includes an owned buffer. A view counts only its header.
             owned = value.nbytes if value.flags.owndata else 0
             numpy_bytes += owned
             numpy_headers += total - owned
@@ -117,7 +114,7 @@ def cache_size(policy):
         if isinstance(value, (tuple, list, set, frozenset)):
             return total + sum(size(item) for item in value)
         if type(value).__module__ == 'pokesim.policies.navigation_numba' and hasattr(value, '__dict__'):
-            # Dispatcher machine code and compiler internals belong to process RSS.
+            # Dispatcher machine code and compiler internals count in process RSS.
             return total + size({key: item for key, item in vars(value).items() if key != 'run'})
         return total
 
@@ -275,8 +272,7 @@ def simulate(fixture_path, frames, capture):
     with tempfile.TemporaryDirectory(prefix='pokesim-decisions-') as temporary:
         settings = configure(fixture, Path(temporary))
         from pokecore.emulator_state import validate_runtime
-        # The source root's own headless run plays the decisions, so a root from before the shared
-        # game loop still plays the loop it shipped with.
+        # An older source root has no shared headless run and plays its own loop.
         try:
             from pokesim.runtime.headless import HeadlessRun
         except ImportError:
@@ -319,7 +315,7 @@ def simulate(fixture_path, frames, capture):
                 pb.load_state(stream)
             run.frame = start_frame
             with timings.routes():
-                # Each decision plays out in full, so the run can end past the budget by one decision.
+                # Each decision plays out in full, so the run can end one decision past the budget.
                 while run.frame < stop_frame:
                     run.step(read_snapshot(pb.memory, run.frame))
             frame = run.frame
@@ -360,9 +356,8 @@ def replay(path, repeats, warmups, decisions):
             timings = Timings()
             with timings.routes():
                 for number, record in enumerate(workload):
-                    # Restore each original input. Policy and RNG evolve sequentially.
                     memory = bytearray(record['memory'])
-                    # A corpus from before the clock kept real_time as frame / 60.
+                    # An older corpus has no clock. Its real_time is frame / 60.
                     clock = record['clock'] if 'clock' in record else round(record['real_time'] * 60)
                     ctx = PolicyContext(record['snapshot'], clock, memory)
                     before = len(timings.route_wall)
@@ -442,7 +437,7 @@ def main():
     if args.mode == 'replay':
         if args.repeats < 1 or args.warmups < 0 or args.decisions < 0:
             parser.error('Use positive repeats and nonnegative warmups')
-        # These files contain Python objects. Never load workloads from another party.
+        # Workloads are pickles. Never load one from another party.
         report = replay(args.workload, args.repeats, args.warmups, args.decisions)
     elif args.mode == 'startup':
         report = startup(args.fixture.resolve())

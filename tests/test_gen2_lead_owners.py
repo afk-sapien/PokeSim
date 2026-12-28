@@ -1,13 +1,10 @@
 """Every goal a lead-owning journey returns names who owns the party's lead (policy/state.py Goal.lead).
 
-The level reorder (Policy.level_lead) should learn who holds the lead from the goal it runs, not from key
-lists kept beside each journey. Each owning journey stamps its goals at its exit: 'roam' for the roaming
-beasts, 'static' for the static legendary quest, 'tower' for a prepared Battle Tower challenge and 'train'
-for a training step. A goal no journey owns keeps None, the default rule.
+The owners are 'roam' for the roaming beasts, 'static' for the static legendary quest, 'tower' for a prepared
+Battle Tower challenge and 'train' for a training step. A goal no journey owns keeps None.
 
-Each walk drives one journey through every return that hands back a goal. A guard per journey checks that
-the walk ran each of those returns, so a return added later fails its guard until a walk step or a skip
-with its reason covers it.
+Each walk drives one journey through every return that hands back a goal. A return added later fails its
+journey's guard until a walk step or a skip with its reason covers it.
 """
 import ast
 from collections import Counter
@@ -76,7 +73,6 @@ class Training:
 
 
 def step(steps, name, goal, key, owner, trip=None):
-    """Record that the walk step ``name`` reached the goal ``key``, carrying ``trip``, and that ``owner`` owns its lead."""
     assert goal is not None and goal.key == key, f'walk step {name} reached {goal and goal.key}, not {key}'
     assert (goal.trip and goal.trip.key) == trip, f'walk step {name} carries {goal.trip and goal.trip.key}, not {trip}'
     steps.append((name, goal, owner))
@@ -188,8 +184,6 @@ def quest(data, drop=(), **fields):
 
 
 def roam_walk(data, monkeypatch):
-    """roamers() through the withdraw and lead swap setups, the search on the beast's map and toward it, and the
-    lead's training."""
     from pokesim.gen2.policy import Goal
     steps, choice = [], {}
     monkeypatch.setattr(quests, 'roam_lead', lambda policy, snapshot, wanted: choice.get('lead'))
@@ -222,8 +216,7 @@ def roam_walk(data, monkeypatch):
 
 
 def legends_walk(data, monkeypatch):
-    """legends() through each return past the quest mark (quests.py, policy.legend_decision), each static setup
-    and trip, the roamers and their training, and Celebi's trip before the mark."""
+    """legends() through each return past the quest mark (policy.legend_decision), and Celebi's trip before it."""
     from pokesim.gen2.policy import Goal
     crystal = data.game == 'crystal'
     steps, chance, choice = [], {}, {}
@@ -293,8 +286,6 @@ TOWER_EVENTS = frozenset({'EVENT_GOT_TM29_PSYCHIC', 'EVENT_VICTORY_ROAD_TM_EARTH
 
 
 def tower_walk(data, monkeypatch):
-    """tower.journey through the collection steps before a challenge, the battle rooms, the return, the
-    partner's training, the travel, and each step of a prepared challenge."""
     from pokesim.gen2.policy import Goal, Policy
     from pokesim.gen2.teams import key
     steps, fakes = [], {'prize': None, 'room': None}
@@ -395,21 +386,18 @@ def tower_walk(data, monkeypatch):
 
 
 def test_every_roam_search_goal_owns_the_lead(real_data, monkeypatch):
-    """The withdraw and lead swap setups, their trips and both searches name 'roam'. The lead's training names 'train'."""
     wrong = wrong_owners(roam_walk(real_data, monkeypatch))
     assert not wrong, f'goals without their lead owner, as (step, key, owner, lead): {wrong}'
 
 
 def test_every_static_quest_goal_owns_the_lead(real_data, monkeypatch):
-    """Each goal legends() returns past the quest mark names 'static', its setups' trips too. The roamers keep
-    'roam', their training keeps 'train', and Celebi's trip before the mark keeps None."""
+    """The roamers keep 'roam', their training 'train', and Celebi's trip before the quest mark None."""
     wrong = wrong_owners(legends_walk(real_data, monkeypatch))
     assert not wrong, f'goals without their lead owner, as (step, key, owner, lead): {wrong}'
 
 
 def test_every_prepared_tower_goal_owns_the_lead(crystal, monkeypatch):
-    """Each goal of a prepared challenge names 'tower', and the partner's training 'train'. The steps before the
-    preparation center and the return keep None."""
+    """The partner's training keeps 'train'. The steps before the preparation center and the return keep None."""
     wrong = wrong_owners(tower_walk(crystal, monkeypatch))
     assert not wrong, f'goals without their lead owner, as (step, key, owner, lead): {wrong}'
 

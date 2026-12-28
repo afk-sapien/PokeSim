@@ -28,7 +28,7 @@ source = package.get('sdist')
 
 
 def check_archive_matches_lock(raw):
-    """The archive's own PKG-INFO must name the locked pyboy-rs version, whatever the file is called."""
+    """The archive's own PKG-INFO decides its version, not the file name."""
     with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
         member = next((item for item in archive.getmembers() if item.name.count('/') == 1 and item.name.endswith('/PKG-INFO')), None)
         if member is None:

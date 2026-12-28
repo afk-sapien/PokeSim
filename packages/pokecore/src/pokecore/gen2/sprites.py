@@ -1,13 +1,7 @@
 """Decode Gold, Silver and Crystal front portraits from the owner's cartridge.
 
 Pictures come back as rows of colour indices 0 (lightest) to 3 (darkest) with the species'
-own RGBA palette, in which index 0 is transparent. :func:`pokecore.sprites.png` writes
-either as a PNG with the standard library alone.
-
-The ROM tables are found through :data:`LABELS`, from the pinned pret symbol files. Each
-game keeps a front and back picture pointer per species, with a bank that the game remaps
-before reading: Crystal adds 0x36 and Gold and Silver move three banks (``FixPicBank``).
-Unown's portrait is its letter A unless ``unown`` names another letter, 0 to 25.
+own RGBA palette, in which index 0 is transparent. ``unown`` is Unown's letter, 0 to 25.
 """
 from __future__ import annotations
 
@@ -21,7 +15,7 @@ LABELS = {
     'crystal': {'BaseData': (0x14, 0x5424), 'PokemonPalettes': (0x02, 0x68CE),
                 'PokemonPicPointers': (0x48, 0x4000), 'UnownPicPointers': (0x49, 0x4000)},
 }
-# Gold and Silver ``FixPicBank``: the stored bank to the bank that holds the picture.
+# ``FixPicBank``: the stored bank to the bank that holds the picture.
 _GS_PIC_BANKS = {0x13: 0x1F, 0x14: 0x20, 0x1F: 0x2E}
 UNOWN = 201
 SIZE = 56
@@ -76,7 +70,7 @@ def decompress(raw, start, limit=65536):
 
 
 def pic_bank(version, stored):
-    """The bank a picture pointer's stored bank names once the game remaps it."""
+    """The game remaps a picture pointer's stored bank before reading."""
     if version == 'crystal':
         return stored + 0x36
     return _GS_PIC_BANKS.get(stored, stored)
@@ -87,7 +81,7 @@ def _label(version, name):
 
 
 def dimensions(rom, version, dex):
-    """The front picture's width and height in tiles, from the base data."""
+    """The front picture's width and height in tiles."""
     entry = _label(version, 'BaseData') + (dex - 1) * 32
     if rom[entry] != dex:
         raise ValueError('The cartridge base data does not match the Pokédex')
@@ -117,7 +111,7 @@ def palette(rom, version, dex, *, shiny=False):
 
 
 def picture(rom, version, dex, *, unown=0):
-    """Decode a front picture: colour index rows, then width and height in tiles."""
+    """(colour index rows, width in tiles, height in tiles) of a front picture."""
     width, height = dimensions(rom, version, dex)
     data = decompress(rom, front_pointer(rom, version, dex, unown))
     if len(data) < width * height * 16:
@@ -136,10 +130,7 @@ def picture(rom, version, dex, *, unown=0):
 
 
 def portrait(rom, version, dex, *, shiny=False, unown=0):
-    """A 56 by 56 portrait as the game frames it, centred and on the bottom edge.
-
-    Returns colour index rows and the species' :func:`palette`. The margin is index 0.
-    """
+    """(colour index rows, palette) of a 56 by 56 portrait, centred and on the bottom edge."""
     rows, width, height = picture(rom, version, dex, unown=unown)
     left, top = (SIZE - width * 8) // 2, SIZE - height * 8
     canvas = [[0] * SIZE for _ in range(SIZE)]

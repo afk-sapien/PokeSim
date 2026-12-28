@@ -1,10 +1,4 @@
-"""Slice R1 of docs/design/adventure-state-store.md: the trade and reward ledgers keep no SQL of their own.
-
-The managed exchange, the League and walking gifts, the Champion counter and the trade counts decide what
-to write. They pass the handle ``Store.transaction()``, ``Store.reading()`` or ``Store.durable()`` yields
-to pokesim/state/kv.py, pokesim/state/ledgers.py and pokesim/state/journal.py, which hold every statement.
-test_state_remaining.py checks that.
-"""
+"""The trade and reward ledgers keep no SQL of their own (docs/design/adventure-state-store.md)."""
 from contextlib import closing
 
 import pytest

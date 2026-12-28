@@ -96,7 +96,6 @@ def test_events_from_two_snapshots():
     kinds = {event.kind: event.detail for event in events(before, after)}
     assert kinds == {'dex': 1, 'catch': None, 'item': (5,), 'level': 2, 'badge': None, 'league': None, 'event': 1}
     assert events(None, after) == [] and events(before, Snap(valid=False)) == []
-    # Letting two Pokémon go frees two slots, which is what a release visit is for.
     released = Snap(party=before.party, items=before.items, box_counts=(1, 0))
     assert [(event.kind, event.detail) for event in events(before, released)] == [('room', 2)]
 
@@ -104,7 +103,6 @@ def test_events_from_two_snapshots():
 def test_a_search_for_any_wild_pokemon_progresses_with_each_battle_met():
     assert encounters(3, 3) == [] and encounters(3, 2) == []
     assert encounters(3, 5) == [ProgressEvent('encounter', 2)]
-    # The event clears what the search spent toward its budget.
     monitor = Monitor({})
     monitor.start('shiny:5', budget=10)
     monitor.observe('shiny:5', 9)

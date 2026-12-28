@@ -96,8 +96,8 @@ def test_pikachu_never_evolves_and_gifts_follow_happiness_and_badges():
 
 
 def test_traded_pikachu_can_leave_the_party():
-    # The live Yellow party that failed every incoming trade: four sole HM holders, the starter
-    # and a Pikachu traded in from Red. Only the traded Pikachu is free to go to the PC.
+    # Four sole HM holders, the starter and a Pikachu traded in from Red. Only the traded Pikachu is free
+    # to go to the PC.
     out = run_yellow(PARTY, '''
         from pokesim.policies.team import development_candidate, reserve_to_deposit, stays_in_party
         from pokesim.policies.league_rotation import deposit_target
@@ -157,7 +157,6 @@ def test_fixed_object_indices_and_story_events_hold_in_yellow():
         assert all(FIXED_OBJECTS[key] in label for key, label in data['labels'].items()), game
         # Yellow numbers Mt. Moon's events differently, so the Dome Fossil flag moves.
         assert data['numbers'] == ([1406, 1407, 37, 2305] if game == 'red' else [1400, 1407, 37, 2305])
-    # Every Gen I story event the code names also exists in Yellow.
     assert len(known['red']) > 40 and known['red'] <= known['yellow']
 
 

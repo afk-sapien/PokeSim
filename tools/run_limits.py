@@ -1,16 +1,9 @@
-"""Ends a test run that stops making progress or runs too long, so a hang cannot sit for hours unseen.
+"""Ends a test run in which no test finishes for --stall-minutes after collection, or that runs --wall-minutes.
 
-No test or private replay finishing for --stall-minutes (default 15) after collection ends, or the whole run
-passing --wall-minutes (default 60), ends the run. It prints each test still running with its worker and how long it
-has run, and the Python stacks of every thread in the main process and in each xdist worker, then interrupts
-the run as Ctrl-C would. 0 turns a limit off.
-
-When an xdist worker crashes, it also prints the last tests that worker finished, since the crash text shows
-only the test it was running, and at the end how many tests never ran.
-
-A crashed worker is not replaced (--max-worker-restart=0 in pyproject), so a segfault ends the run with its
-crash text. One test has no time limit of its own: the private replays play in one fixture setup of about 11
-minutes, which calls progress() for each replay that ends.
+It prints each test still running and every thread's Python stack, then interrupts the run as Ctrl-C would.
+After a worker crash it also prints the last tests that worker finished, since the crash text shows only the
+one it was running. A crashed worker is not replaced (--max-worker-restart=0 in pyproject). One test has no
+limit of its own, since the private replays all play in one fixture setup, which calls progress().
 """
 from collections import deque
 import contextlib
@@ -20,16 +13,16 @@ import signal
 import sys
 import tempfile
 import threading
-# Taken once here, since a test may replace the time module's clock and sleep with fakes for the whole process.
+# Bound here, since a test may replace the time module's clock and sleep with fakes for the whole process.
 from time import monotonic, sleep
 
 import psutil
 import pytest
 
 RECENT = 20
-# A worker writes its stacks when the main process sends it this signal. Windows has no such signal.
+# Makes a worker write its stacks. Windows has no such signal.
 DUMP = getattr(signal, 'SIGUSR1', None)
-# Names the file progress() adds a byte to, which the xdist workers get from the main process.
+# The environment variable with the file progress() adds a byte to. The xdist workers inherit it.
 PROGRESS = 'POKESIM_RUN_PROGRESS'
 
 
@@ -49,13 +42,13 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
-    # Output capture points stderr at a file while a test runs, so the stacks go to a copy of the real one.
+    # Output capture points stderr at a file while a test runs, so this keeps the real one.
     err = os.dup(sys.stderr.fileno())
     if hasattr(config, 'workerinput'):
         if DUMP is not None:
             faulthandler.register(DUMP, file=err, all_threads=True)
     else:
-        # The workers report every test to the main process, which keeps the clock for the whole run.
+        # The workers report every test to the main process, so it alone keeps the clock.
         config.pluginmanager.register(
             Limits(config.option.stall_minutes, config.option.wall_minutes,
                    open(err, 'w', buffering=1, encoding='utf-8')), 'run limits')
@@ -65,7 +58,7 @@ class Limits:
     def __init__(self, stall, wall, err):
         self.stall, self.wall, self.err = stall * 60, wall * 60, err
         self.start = monotonic()
-        # The stall clock starts when collection ends, so a slow collection cannot end the run before any test.
+        # None until collection ends, so a slow collection is no stall.
         self.progress = None
         self.folder = tempfile.TemporaryDirectory(prefix='run-limits-')
         self.replays = os.environ[PROGRESS] = os.path.join(self.folder.name, 'progress')
@@ -82,7 +75,7 @@ class Limits:
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_xdist_node_collection_finished(self, node, ids):
-        # Under xdist the main process collects nothing, and each worker collects for itself.
+        # Under xdist only the workers collect.
         self.progress = monotonic()
         self.collected = len(ids)
 
@@ -155,7 +148,7 @@ class Limits:
                 with contextlib.suppress(psutil.Error):
                     worker.send_signal(DUMP)
                 sleep(1)
-        # The main thread may be asleep in a test, so the interrupt goes to that thread where the platform can.
+        # The main thread may be asleep in a test, which only a signal to that thread interrupts.
         if hasattr(signal, 'pthread_kill'):
             signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
         else:

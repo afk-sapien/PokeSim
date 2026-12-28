@@ -33,13 +33,11 @@ class Goal:
     approaches: tuple[tuple[int, int, int, str], ...] = ()
     # The goal kind the battle stance follows (planning/stance.py): story, travel, train or hunt.
     kind: str = STORY
-    # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
-    # two goals that differ only here are equal.
+    # A progress_events.Choice for the Stats page alone. Play never reads it.
     choice: object = field(default=None, compare=False, repr=False)
-    # Whether the training waits on the best fighter's level alone, the loss bar, so that fighter leads
-    # (planning/losses.lead_slot).
+    # Whether the training waits on the best fighter's level alone, so that fighter leads.
     best_leads: bool = False
-    # The steps left to the return a walk between expeditions waits for, for the page. None for any other goal.
+    # The steps left to the return a walk between expeditions waits for, for the page.
     steps: int | None = None
 
     def facing_at(self, pos):
@@ -62,9 +60,8 @@ def object_goal(key, title, reason, map_name, text_fragment):
         obj = next((o for o in world["objects"] if text_fragment in o[4]), None)
         if obj:
             x, y = obj[:2]
-            # A tile under another standing object cannot be reached. The Fighting Dojo's two balls sit
-            # side by side, so walking toward the far side of one ended below the other, and the A press
-            # there took the gift that was not wanted.
+            # A tile under another standing object cannot be reached. The Fighting Dojo's two balls sit side by
+            # side, and an A press below the wrong one takes the wrong gift for good.
             occupied = {(o[0], o[1]) for o in world["objects"] if o is not obj and o[3] == "STAY"}
             approaches, blocked = [], []
             for dx, dy, facing in ((0, 1, "up"), (1, 0, "left"), (0, -1, "down"), (-1, 0, "right")):
@@ -93,10 +90,9 @@ def milestones(snapshot):
 
 
 STARTERS = ("bulbasaur", "charmander", "squirtle")
-# Yellow hands every player Pikachu. The adventure never chooses a starter there.
 YELLOW = current_variant() == "yellow"
 GAME_STARTERS = ("pikachu",) if YELLOW else STARTERS
-# The story rows of pokesim/story/gen1.json. Red and Blue share theirs.
+# The game name in pokesim/story/gen1.json. Red and Blue share theirs.
 GAME = "yellow" if YELLOW else "red"
 
 
@@ -117,23 +113,16 @@ def open_row(s, key):
 
 
 def story_goal(snapshot, starter="bulbasaur", fossil="HELIX_FOSSIL", room=True):
-    """The next story step. ``room`` off leaves out the PC visit that makes bag room (gift_room)."""
+    """The next story step. ``room`` off leaves out the PC visit that makes bag room."""
     return gift_room(snapshot, _story_step(snapshot, starter, fossil, room), room, fossil)
 
 
 def gift_room(s, goal, room=True, fossil="HELIX_FOSSIL"):
-    """``goal``, or first the PC visit that stores spent key items (bag_room) when ``goal`` is a story
-    step that adds an item to a bag with no entry for it.
+    """``goal``, or first what makes room when it is a story step that adds an item to a full bag.
 
-    The step's row names what it adds in done_when "items", with ``fossil`` the fossil chosen. A giver, an
-    item ball or the vending machine refuses an item into a full bag without setting the step's event, so
-    the walk to it repeated. An item
-    the step takes back ("drop") frees its entry first, as the warden takes the Gold Teeth before he gives
-    HM04. The bike shop gives the Bicycle before it takes the voucher, so bicycle_goal makes that entry
-    itself, as flash_goal and fly_goal do for theirs. With nothing spent to store, or ``room`` off, the
-    shop's sale of a surplus entry from a crowded bag (Supplies.plan) makes room while the step waits.
-    With nothing to sell either, the step stands down for a full bag and the team trains in its place
-    (bag_full_training) until an entry frees.
+    A giver, an item ball or the vending machine refuses an item into a full bag without setting the step's
+    event, so the walk to it would repeat. An item the step takes back ("drop") frees its entry first, as the
+    warden takes the Gold Teeth before he gives HM04. With nothing to store or sell the team trains instead.
     """
     try:
         done = story.row(1, GAME, goal.key).get("done_when", {})
@@ -147,20 +136,18 @@ def gift_room(s, goal, room=True, fossil="HELIX_FOSSIL"):
     visit = bag_room(s, needed) if room else None
     if visit is not None:
         return visit
-    # The ledger reads the shop's prices, which read the collection, so it is imported here.
+    # An import at the top would be circular.
     from .ledger import first_sale
     if first_sale(s, 'items', 'sale') is not None:
         return goal
     return bag_full_training(s, goal)
 
 
-# The key of the training that stands in for a story step waiting on bag room starts with this.
 BAG_FULL_TRAINING = 'bag_full_'
 
 
 def bag_full_training(s, goal):
-    """Training on the ground of the last boss won, or the first boss's before any, in place of the story
-    step ``goal`` while a full bag holds nothing to store or sell."""
+    """Training in place of the story step ``goal`` while a full bag holds nothing to store or sell."""
     last = next((row for row in reversed(BOSS_TABLE.rows) if league.won(row, s)), None)
     ground = (last or BOSS_TABLE.rows[0]).training
     return training_goal(BAG_FULL_TRAINING + goal.key, 'Train while the bag is full',
@@ -168,14 +155,13 @@ def bag_full_training(s, goal):
 
 
 def bag_full_step(goal):
-    """The key of the story step that ``goal``, training from bag_full_training, stands in for, or None."""
+    """The key of the story step that bag_full_training's ``goal`` stands in for, or None."""
     prefix = 'train_' + BAG_FULL_TRAINING
     key = getattr(goal, 'key', None) or ''
     return key[len(prefix):] if key.startswith(prefix) else None
 
 
 def _story_step(snapshot, starter, fossil, room):
-    """The next story step before gift_room reads the bag."""
     flags = snapshot.event_flags
     has = lambda name: any(item == ITEMS[name] and qty for item, qty in snapshot.items)
     if not event_set(flags, "EVENT_FOLLOWED_OAK_INTO_LAB") and not snapshot.party:
@@ -223,15 +209,12 @@ GRASS_TILES = {'OVERWORLD': 0x52, 'FOREST': 0x20, 'PLATEAU': 0x45}
 
 
 def training_goal(key, title, reason, map_name, choice=None, best_leads=False):
-    """Training on the grass of ``map_name``, one map name or a tuple of them. ``choice`` names the Pokémon it
-    raises (progress_events.Choice) when it picks one. ``best_leads`` puts the best fighter in front."""
+    """``map_name`` is one map name or a tuple of them."""
     targets = []
     for name in (map_name,) if isinstance(map_name, str) else map_name:
         m = MAPS[name]
         w = WORLD[m]
-        # Outdoor grass and indoor encounter floors are navigated using the same graph. Each tileset
-        # draws grass with its own tile: Route 23 had no targets at all under the overworld's, and a run
-        # told to prepare for the League there drifted along Route 21 for seventeen hours of game time.
+        # Each tileset draws grass with its own tile.
         grass = GRASS_TILES.get(w["tileset"])
         targets.extend((m, x, y) for y, row in enumerate(w["tiles"]) for x, tile in enumerate(row)
                        if tile == grass or (name == "POKEMON_MANSION_1F" and tile in w["passable"]))
@@ -241,12 +224,9 @@ def training_goal(key, title, reason, map_name, choice=None, best_leads=False):
 LEAGUE_TRAINERS = (("league_lorelei", "Lorelei"), ("league_bruno", "Bruno"), ("league_agatha", "Agatha"),
                    ("league_lance", "Lance"), ("league_rival", "the Champion"))
 LEAGUE_ROOMS = frozenset(MAPS[story.row(1, GAME, key)["map"]] for key, _ in LEAGUE_TRAINERS)
-# Red, Blue and Yellow's bosses for planning/league.py: the gyms in badge order, then the League. The
-# matchup scorer (team.readiness) reads a gym by its badge bit and each League room by a bit from 256.
-# The League rooms share one loss bar, measured against the Champion's ace, and train on Route 23. The
-# boss check guards a boss goal whose title starts with "Challenge", and 'league_entrance' leads into
-# the League's rooms. Before the League a sturdy partner, chosen by its base HP, trains beside the
-# strongest (league.partner).
+# The gyms in badge order, then the League. The matchup scorer (team.readiness) reads a gym by its badge bit
+# and each League room by a bit from 256. The boss check guards only goals whose title starts with
+# "Challenge".
 BOSS_TABLE = league.Table(
     generation=1,
     rows=(*(league.Row(key, name, ace, route, frozenset({MAPS[room]}), bit, scores=(bit,))
@@ -259,12 +239,8 @@ BOSS_TABLE = league.Table(
 
 
 def gain_band(snapshot, key, species, losses=None):
-    """The levels a gain by ``species``, a Pokédex number, counts toward as progress while the goal
-    ``key`` runs (readiness.band), or None.
-
-    Before the Champion it is the next boss's band. After it no boss is left, so the band comes from
-    the goal: a League rematch counts gains toward the League's target, raised once after a loss
-    there, and a goal that evolves a Pokémon counts that Pokémon's gains toward the evolution."""
+    """The levels (readiness.band) a gain by ``species``, a Pokédex number, counts toward as progress while
+    the goal ``key`` runs, or None. After the Champion no boss is left, so the band comes from the goal."""
     parts = (key or '').split(':')
     method = parts[1] if len(parts) > 1 else ''
     if method == 'evolve':
@@ -277,10 +253,9 @@ def gain_band(snapshot, key, species, losses=None):
 
 
 def evolve_level(target, species):
-    """The level a Pokémon of Pokédex number ``species`` trains to while a goal evolves it into
-    ``target``, the internal species id an evolve goal's key starts with, or None when it does not
-    evolve into ``target``. A level evolution trains to its level. A stone evolution may wait for a
-    move first (move_development.evolution_wait), so it trains up to the last level its learnset teaches."""
+    """The level a Pokémon of Pokédex number ``species`` trains to while a goal evolves it into the internal
+    species id ``target``, or None when it does not. A stone evolution may wait for a move first, so it
+    trains up to the last level its learnset teaches."""
     from .collection import EVOS
     for sid, rows in EVOS.items():
         if SPECIES.get(sid, {}).get('dex') != species:
@@ -297,11 +272,7 @@ def evolve_level(target, species):
 
 def story_loss(s, key, losses):
     """The goal key whose loss bar the story goal ``key`` trains to: its own, or else that of the first story
-    step not yet done that a loss was noted on.
-
-    The way back to a boss is made of story steps of its own. A Red run that lost to Giovanni rode the
-    Rocket Hideout lift down to him, the step for the ride had no loss, and on B4F the loss turned the run
-    back into the lift for training. The two took turns for 51,206 frames of a gate rung."""
+    step not yet done that a loss was noted on, since the way back to a boss is made of story steps."""
     levels = losses.levels()
     if key is None or not levels or key in levels or key in BOSS_TABLE.goals:
         return key
@@ -310,17 +281,12 @@ def story_loss(s, key, losses):
 
 
 def boss_plan(s, key, losses):
-    """The training the goal ``key`` asks of the party as it stands (planning/league.training), or None."""
     return league.training(BOSS_TABLE, s, key, s.map, power, losses, lambda bit: readiness(s, bit)['score'])
 
 
 def rest_first(s, key, losses):
-    """Whether only its wounds keep the party from the gym goal ``key``: its matchup score is too low now and
-    would be enough once a nurse restored it.
-
-    The score reads HP, status and PP as they are. A Yellow run that was ready for Blaine lost HP to his gym's
-    trainers, dropped under the bar and went off to train for hours. A loss bar reads levels alone, so no
-    heal ends it. A status the bag cures is cured where the party stands, so it asks for no nurse."""
+    """Whether only its wounds keep the party from the gym goal ``key``. The matchup score reads HP, status and
+    PP as they are. A loss bar reads levels alone, so no heal ends it."""
     if any(mon.status for mon in s.party):
         s = replace(s, party=cured(s.party, s.items))
     plan = boss_plan(s, key, losses)
@@ -330,22 +296,16 @@ def rest_first(s, key, losses):
 
 
 def boss_training(s, goal, losses, nurse=None):
-    """Training before the boss or story goal ``goal`` (planning/league.training), or None once the team is ready.
+    """Training before the boss or story goal ``goal``, or None once the team is ready.
 
-    A story goal trains to the loss of the story step it leads up to (story_loss). It also trains on the
-    ground of the last boss won, and the walk takes the nearer ground it reaches. The next boss's ground can
-    lie past the story goal: Koga's Route 15 is behind the Snorlax the Poké Flute wakes, which needs the
-    Silph Scope from Giovanni. A Red run that lost to him in the Rocket Hideout found no route to Route 15
-    and stood down until the stall watch fired.
+    A story goal also trains on the ground of the last boss won, since the next boss's ground can lie past
+    the goal: Koga's Route 15 is behind the Snorlax, which needs the Silph Scope from Giovanni.
 
-    The best fighter leads. Training to a loss bar waits on its level alone, and training for a matchup or the
-    League ends on that level too when no member's score is enough before. The lead takes the battles, and a
-    member an errand had put in front, five levels and more under the best, held a Yellow run for 18 hours
-    before Sabrina and Koga. Only the League partner's training puts another member in front.
+    The best fighter leads, since most training ends on its level. Only the League partner's training puts
+    another member in front.
 
-    A party that only needs a rest (rest_first) does not train while ``nurse`` finds a Pokémon Center in
-    reach. The boss check sends it there. Once its heal trips are spent (boss.Gate) it trains after all, so
-    a team hurt again on every walk gains levels and never meets the leader under the score."""
+    A party that only needs a rest does not train while ``nurse`` finds a Pokémon Center in reach. Once its
+    heal trips are spent it trains after all."""
     key = story_loss(s, getattr(goal, 'key', None), losses)
     plan = boss_plan(s, key, losses)
     if plan is None or nurse is not None and rest_first(s, key, losses) and nurse():
@@ -376,9 +336,7 @@ def boss_training(s, goal, losses, nurse=None):
 
 def gym_goal(s, bit):
     _, key, trainer, gym, obj, *_ = next(g for g in GYMS if g[0] == bit)
-    # Each locked door opens after beating the quiz trainer whose text follows the one before, and
-    # gen1.json names the trainer for each door, so the first locked door names the trainer to face.
-    # Yellow's trainers fight only after a wrong answer, so its rows name the quiz machine (test_cinnabar_gym_gates).
+    # Yellow's trainers fight only after a wrong answer, so its rows name the quiz machine.
     door = open_row(s, key) if key == "volcano" else None
     if door is not None:
         return step(key, "Open Blaine's gym doors", "Get past the quiz guarding the next locked door", GYM_HELP[key], row=door)
@@ -387,14 +345,12 @@ def gym_goal(s, bit):
 
 
 def pc_visit(key, title, reason):
-    """Goal ``key`` at the PC of any Pokémon Center."""
     pc = story.place(1, GAME, "party_pc")
     targets = tuple((m, pc["x"], pc["y"]) for m, w in WORLD.items() if pc["named"] in w["name"] and w["width"] == pc["width"])
     return Goal(key, title, reason, targets, pc["face"], True)
 
 
 def partner_withdraw(name):
-    """The PC visit that brings a stored partner for field move ``name`` onto the team."""
     return pc_visit("party_" + name, "Bring a field-move partner onto the team",
                     "Use Bill’s PC to store a reserve and withdraw a compatible partner")
 
@@ -403,7 +359,7 @@ def teaching_goal(key, title, reason, s):
     move = {"teach_cut": 15, "teach_surf": 57, "teach_strength": 70}[key]
     if not any(move in SPECIES.get(p.species, {}).get("hms", [])
                and (0 in p.moves or replacement_slot(p, move) is not None) for p in s.party):
-        # Every box counts: the PC can change boxes, and the gift Lapras is rarely in the open one.
+        # Every box counts, since the PC can change boxes.
         held = [species for _, species, _, _ in s.stored_pokemon] or [species for species, _ in s.boxed_pokemon]
         if any(move in SPECIES.get(species, {}).get("hms", []) for species in held):
             return partner_withdraw(key.removeprefix("teach_"))
@@ -415,8 +371,6 @@ def teaching_goal(key, title, reason, s):
             return object_goal("lapras", "Meet the rescued Silph worker", "Accept an accessible Lapras for the missing field move",
                                worker["map"], worker["object"])
         name = key.removeprefix('teach_')
-        # A carrier hunt, as in Gold, Silver and Crystal: it catches a partner for the move and runs
-        # from every other wild battle (planner design S5).
         return Goal('catch_' + name, f'Find a {name.title()} partner',
                     f'Search reachable habitats for a Pokémon that can learn {name.title()}',
                     partner_habitats(move, max((p.level for p in s.party), default=5)), kind=HUNT)
@@ -442,16 +396,14 @@ def partner_habitats(move, level):
 FLASH = 148
 # Oak's aide in the Route 2 gate gives HM05 to a player who owns this many species (hOaksAideRequirement).
 AIDE_REQUIREMENT = 10
-# The road into Rock Tunnel from the north. A run standing here never walks back for the HM.
+# The road into Rock Tunnel from the north.
 ROCK_TUNNEL_ROAD = frozenset(MAPS[name] for name in ('ROUTE_10', 'ROCK_TUNNEL_POKECENTER', 'ROCK_TUNNEL_1F', 'ROCK_TUNNEL_B1F'))
 # The bag's distinct entries.
 BAG_SLOTS = 20
 LAPRAS_DEX = 131
-# The key items whose use is over once these facts hold: event flags set, and Pokédex numbers owned.
-# Nothing else in the game reads them after that. Every other key item keeps a use: an HM teaches
-# again, the Bicycle, the rods, the Coin Case, the Itemfinder and the Exp. All have no last use, the
-# Silph Scope still unmasks the Pokémon Tower ghosts for a catch, the lab revives a fossil at any time,
-# and the Poké Flute wakes the Route 12 Snorlax each walking return puts back (step_events).
+# {key item: (event flags set, Pokédex numbers owned)} once its use is over. Every other key item keeps a use:
+# the Silph Scope unmasks the Pokémon Tower ghosts for a catch, the lab revives a fossil at any time, and the
+# Poké Flute wakes the Route 12 Snorlax each walking return puts back.
 SPENT_KEY_ITEMS = {
     # Once the S.S. Anne has sailed, the sailor at the dock turns everyone back, ticket or not.
     'S_S_TICKET': (('EVENT_SS_ANNE_LEFT',), ()),
@@ -465,7 +417,6 @@ SPENT_KEY_ITEMS = {
 
 
 def spent_items(s):
-    """The bag's key items whose use is over (SPENT_KEY_ITEMS), in that table's order."""
     bag = {item for item, qty in s.items if qty}
     return tuple(ITEMS[name] for name, (flags, owned) in SPENT_KEY_ITEMS.items() if ITEMS[name] in bag
                  and all(event_set(s.event_flags, flag) for flag in flags) and all(dex in s.owned for dex in owned))
@@ -473,19 +424,15 @@ def spent_items(s):
 
 def bag_room(s, needed):
     """The PC visit that stores spent key items until the bag has ``needed`` free entries, or None when
-    storing every one of them would still leave too few and the item waits. Nothing is tossed, and the
-    item PC gives each one back."""
+    storing every one of them would still leave too few."""
     if len(s.items) + needed - BAG_SLOTS > len(spent_items(s)):
         return None
     return pc_visit('bag_room', 'Make room in the bag', 'Store key items whose use is over in the PC to make room')
 
 
 def flash_learner(party):
-    """The party slot to teach Flash, or None when only the ace can learn it.
-
-    An HM move cannot be forgotten in Gen I, so Flash on the ace would hold one of its four battle
-    slots for the rest of the game. Of the others, the highest level learns it.
-    """
+    """The party slot to teach Flash, or None when only the ace can learn it. An HM move cannot be forgotten
+    in Gen I, so it would hold one of the ace's battle slots for good."""
     ace = ace_slot(party, power)
     return max((i for i, mon in enumerate(party) if i != ace and FLASH in SPECIES.get(mon.species, {}).get('hms', [])
                 and (0 in mon.moves or replacement_slot(mon, FLASH) is not None)),
@@ -500,12 +447,8 @@ def past_rock_tunnel(s):
 def flash_goal(s, room=True):
     """HM05 from Oak's aide and its teaching, on the way to Rock Tunnel, or None to walk the cave dark.
 
-    Rock Tunnel is Kanto's only dark cave, and before the Rainbow Badge it is the only road to Lavender.
-    So a run that has entered Lavender never walks back for the HM, and neither does one already on the
-    road into the tunnel. Below the aide's ten species, or with no partner but the ace able to learn
-    Flash, the run walks the cave dark as before rather than make the trip for nothing. The aide refuses
-    HM05 into a full bag, so a full bag makes an entry first (bag_room), and ``room`` is as in
-    bicycle_goal.
+    Rock Tunnel is Kanto's only dark cave, so a run already past it or on the road into it never walks back
+    for the HM. The aide refuses HM05 into a full bag. ``room`` is as in bicycle_goal.
     """
     if (past_rock_tunnel(s) or any(FLASH in mon.moves for mon in s.party) or flash_learner(s.party) is None):
         return None
@@ -525,14 +468,8 @@ FLY = 19
 
 @lru_cache(maxsize=1024)
 def fly_free(mon):
-    """True when ``mon``, a party member or a stored record, learns Fly at no cost to its battle moves.
-
-    That is into an empty slot, or over the move the teach replaces (battle.replacement_slot) when the
-    moveset scores no lower with Fly in its place (battle_power.moveset_score). Gen I Fly is a 70 power
-    move that spends two turns, so it seldom scores higher than what it replaces. Agility, Leer or
-    Whirlwind score nothing, and Fly over one of them costs nothing. A stored record's stats come from
-    its DVs and stat experience, as the PC computes them on the way out.
-    """
+    """True when ``mon``, a party member or a stored record, learns Fly at no cost to its battle moves: into an
+    empty slot, or where the moveset scores no lower with it."""
     if FLY not in SPECIES.get(mon.species, {}).get('hms', []):
         return False
     fighter = mon if isinstance(mon, PartyMon) else battler(asdict(mon))
@@ -546,25 +483,16 @@ def fly_free(mon):
 
 
 def fly_learner(party):
-    """The party slot to teach Fly, or None.
-
-    An HM move cannot be forgotten in Gen I, so Fly holds a battle slot for the rest of the game. It
-    goes only to a member it costs no battle move (fly_free), and never to the ace. Of those the
-    lowest level learns it, the member the League leans on least.
-    """
+    """The party slot to teach Fly, or None. An HM move cannot be forgotten in Gen I, so it never goes to the
+    ace, and to the lowest level first."""
     ace = ace_slot(party, power)
     return min((i for i, mon in enumerate(party) if i != ace and fly_free(mon)),
                key=lambda i: (party[i].level, i), default=None)
 
 
 def fly_goal(s, room=True):
-    """HM02 from the girl in the Route 16 house and its teaching, for a run past the League, or None.
-
-    The learner is fly_learner's. With none in the party, the strongest stored Pokémon that Fly costs
-    no battle move is withdrawn (storage.field_partners) and takes the slot of the reserve the PC
-    deposits. With neither, the run goes without Fly rather than spend a League battler's move on it.
-    A full bag makes an entry for HM02 first (bag_room), and ``room`` is as in bicycle_goal.
-    """
+    """HM02 from the girl in the Route 16 house and its teaching, for a run past the League, or None. Without a
+    learner in the party or the PC, the run goes without Fly. ``room`` is as in bicycle_goal."""
     if any(FLY in mon.moves for mon in s.party):
         return None
     held = any(item == ITEMS['HM02'] and qty for item, qty in s.items)
@@ -588,12 +516,9 @@ def fly_goal(s, room=True):
 def bicycle_goal(s, room=True):
     """The Bike Voucher from the Fan Club chairman, then the Bicycle for it in Cerulean, or None once owned.
 
-    A stored voucher is the only way to lose it, and the bike shop wants it in the bag, so a run with the
-    voucher flag but no voucher goes without the Bicycle rather than wait for one that never comes back.
-    Both gifts are refused into a full bag, and the shop hands over the Bicycle before it takes the voucher,
-    so the voucher wants two free entries and the Bicycle one. A fuller bag stores spent key items to make
-    them (bag_room) unless ``room`` is off, as after a stall set that visit aside. Without the room the run
-    goes on foot.
+    The voucher is given once, so a run with its flag but no voucher goes without the Bicycle. Both gifts are
+    refused into a full bag, and the shop hands over the Bicycle before it takes the voucher, so the voucher
+    wants two free entries and the Bicycle one. ``room`` off leaves out the PC visit that makes them.
     """
     has = lambda name: any(item == ITEMS[name] and qty for item, qty in s.items)
     if has('BICYCLE') or event_set(s.event_flags, 'EVENT_GOT_BICYCLE'):
@@ -617,9 +542,7 @@ def campaign_goal(s, fossil="HELIX_FOSSIL", room=True):
     has = lambda name: any(item == ITEMS[name] and qty for item, qty in s.items)
     knows = lambda move: any(move in p.moves for p in s.party)
     if not s.badges & 2:
-        # Everywhere that can be reached before Mt. Moon is cleared. A side project that led back to
-        # Viridian Forest used to swap this goal for training on Route 24, which lies beyond the
-        # mountain, and the run wandered between Route 1 and Route 22 for hours of game time.
+        # Everywhere that can be reached before Mt. Moon is cleared.
         west = {m for name, m in MAPS.items() if name in ("ROUTE_1", "ROUTE_2", "ROUTE_3") or name.startswith(
             ("PALLET", "REDS_HOUSE", "BLUES_HOUSE", "OAKS_LAB", "VIRIDIAN_", "PEWTER_", "MUSEUM", "MT_MOON", "ROUTE_2_", "ROUTE_22"))}
         if (s.map in west or (s.map == MAPS["ROUTE_4"] and s.x < 21)) and not (done("EVENT_GOT_DOME_FOSSIL") or done("EVENT_GOT_HELIX_FOSSIL")):
@@ -642,8 +565,8 @@ def campaign_goal(s, fossil="HELIX_FOSSIL", room=True):
             return teaching_goal("teach_cut", "Teach Cut to a partner", "Teach HM01 to a compatible partner to open routes blocked by trees.", s)
         return gym_goal(s, 4)
     if not s.badges & 8:
-        # Vermilion's Fan Club and Cerulean's bike shop both lie on the road from Route 2 to Rock Tunnel.
-        # A run already past the tunnel gets the Bicycle after the League instead of walking back.
+        # The Fan Club and the bike shop both lie on the road to Rock Tunnel. A run already past the tunnel
+        # gets the Bicycle after the League.
         errand = flash_goal(s, room) or (None if past_rock_tunnel(s) else bicycle_goal(s, room))
         if errand is not None:
             return errand
@@ -732,7 +655,6 @@ def journey(snapshot, current):
 
 
 def healing_goal(snapshot):
-    """The heal at any nurse. The walk takes the nearest one it can reach."""
     candidates = [m for m, w in WORLD.items() if any(o[2] == "SPRITE_NURSE" for o in w["objects"])]
     if event_set(snapshot.event_flags, "EVENT_BEAT_SILPH_CO_GIOVANNI"):
         # Once Silph Co is freed its nurse only says thank you. She no longer heals anyone.

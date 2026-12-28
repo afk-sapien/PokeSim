@@ -1,4 +1,3 @@
-"""Managed cable trades share unique boxed partners only for new registrations."""
 from dataclasses import asdict, replace
 from types import SimpleNamespace
 

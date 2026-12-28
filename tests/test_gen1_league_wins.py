@@ -1,9 +1,7 @@
 """Red, Blue and Yellow League wins past the cartridge's cap count as progress (events.league_wins).
 
-pokered's hall_of_fame.asm stops counting Hall of Fame entries at 255. A live Red run went on winning
-the League, and its quiet stretch, which read only the cartridge's count, reported it every few game
-hours. The run's own count of League wins (RunMemory.championships) has no cap. The quiet stretch and
-the League call-off read the higher of the two, which never goes down and is never below the cartridge's.
+pokered's hall_of_fame.asm stops counting Hall of Fame entries at 255. The run's own count of League wins
+(RunMemory.championships) has no cap, and readers take the higher of the two.
 """
 from types import SimpleNamespace
 

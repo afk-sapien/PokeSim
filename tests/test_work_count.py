@@ -122,7 +122,6 @@ def test_a_rating_counts_the_call_and_each_group_it_rates(monkeypatch):
     pcvalue.rate(more, inputs, first)
     assert work.counts['pc_rating_calls'] == {'count': 2, 'same': 0}
     assert work.counts['pc_ratings'] == {'count': 3, 'same': 0}
-    # Rated whole, the first species' group has nothing new.
     pcvalue.rate(more, inputs)
     assert work.counts['pc_ratings'] == {'count': 5, 'same': 2}
 
@@ -160,7 +159,6 @@ def test_timed_writes_follow_the_frames_played_and_not_the_time_passed(monkeypat
     monkeypatch.setattr(tracker.__init__, '__defaults__', tracker.__init__.__defaults__)
     work, writes = counter(), []
     work._time_writes(tracker, goal_time, module)
-    # However long the real run takes, its clock does not show here.
     passed = iter(range(0, 10**9, 1000))
     monkeypatch.setattr(time, 'time', lambda: next(passed))
     monkeypatch.setattr(time, 'monotonic', lambda: next(passed))

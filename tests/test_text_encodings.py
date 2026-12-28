@@ -1,18 +1,9 @@
 """Every text file that PokeSim, its tools and its tests open names its encoding.
 
 Without one, Python reads and writes with the locale's code page, cp1252 on most Windows machines.
-A file with a character outside that code page then fails there, while it passes on Linux and macOS.
-This guard reads every module under pokesim/, tools/ and tests/, and conftest.py, and fails on:
 
-1. open(), io.open() and os.fdopen() in a text mode with no encoding.
-2. read_text() and write_text() with no encoding.
-3. A .open() given a text mode, such as path.open('a'), or a bare .open() on a path built with / or
-   Path(), with no encoding.
-4. gzip.open(), bz2.open() and lzma.open() in a 't' mode, and the tempfile files in a text mode,
-   with no encoding.
-
-It reads the code and not the types, so a bare .open() on a path held in a name goes unseen. Name the
-encoding there too. A mode that is not a literal string is not judged.
+The guard reads the code and not the types, so a bare .open() on a path held in a name goes unseen. Name
+the encoding there too. A mode that is not a literal string is not judged.
 """
 import ast
 from pathlib import Path
@@ -44,7 +35,6 @@ def module_call(func, modules, names):
 
 
 def needs_encoding(call):
-    """True for a call that opens a text file and names no encoding."""
     func = call.func
     if any(item.arg is None for item in call.keywords) or any(isinstance(item, ast.Starred) for item in call.args):
         return False

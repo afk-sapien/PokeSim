@@ -1,4 +1,3 @@
-"""tools/image_trial.py judges a container trial of the deploy image and gates the deploy on its report."""
 import hashlib
 import io
 import json
@@ -12,8 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-# tools/image_trial.py imports tools/live_soak.py, which locks with fcntl. Windows lacks it, and the linux_host
-# mark skips every test here off Linux, but Windows still collects the module, so it skips at the import.
+# Windows lacks fcntl but still collects this module.
 pytest.importorskip('fcntl', reason='the soak tools are Linux host tools')
 from test_store_busy import wal_only_rows  # noqa: E402
 
@@ -33,7 +31,7 @@ def trial_log(*extra, gen1=3, gen2=3, failed=0, summary=True):
 
 
 def trial_probes(wanted=6, running=6, health=0, restarts=0):
-    """A probe a minute for the whole trial. The boot's probes see nothing running yet."""
+    """A probe a minute. The boot's probes see nothing running yet."""
     return [{'seconds': seconds, 'restarts': restarts, 'wanted': wanted, 'health': 1 if booting else health,
              'running': 0 if booting else running}
             for seconds in range(60, image_trial.MIN_SECONDS + 1, 60)
@@ -122,7 +120,6 @@ def test_the_copy_counts_a_running_adventure_only_in_the_registry_wal(tmp_path):
 
 
 def gen2_bundle(root, game, schema=None):
-    """A Gen II data folder the candidate's check accepts, or one an older schema wrote."""
     from pokesim.gen2.data import write_bundle
     raw = {'game': game, **{name: {} for name in ('species', 'moves', 'maps', 'charmap', 'item_attributes', 'items',
                                                   'types', 'events', 'map_ids', 'symbols', 'collisions',
@@ -187,7 +184,7 @@ def test_a_run_missing_game_data_never_starts_the_container(tmp_path, monkeypatc
 
 
 def stopped_trial(tmp_path, monkeypatch, containers=''):
-    """Run a trial up to its game data check, with docker faked. Removing a folder through the image removes it."""
+    """Run a trial up to its game data check, with docker faked."""
     commands = []
     monkeypatch.setenv('LIVE_SOAK_ROOT', str(tmp_path / 'soak'))
     monkeypatch.setattr(image_trial, '_under_heavy_gate', lambda args: None)
@@ -286,7 +283,6 @@ def test_only_a_public_release_needs_the_long_trial(reports, capsys, seconds, pu
 @pytest.mark.parametrize(('fields', 'plays'), [
     ({}, False), ({'seconds': 600}, True), ({'passed': False}, True), ({'finished': time.time() - 2 * 86400}, True)])
 def test_a_commit_with_the_tree_of_one_that_played_takes_over_its_trial(tmp_path, reports, monkeypatch, fields, plays):
-    """The merge of a head that changed nothing played the same 30 minutes again on the day of a release."""
     checked(reports, **{'seconds': 1800, 'work': '/work', **fields})
     merged, tag = 'b' * 40, 'pokesim:0.7.0-local-bbbbbbb'
     monkeypatch.setattr(live_soak, 'git_tree', lambda commit: 'one tree')

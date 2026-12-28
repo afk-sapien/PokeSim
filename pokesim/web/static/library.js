@@ -9,11 +9,9 @@
     refreshing = true
     try {
       const shelf = page === 'library' || page === 'settings'
-      // The first read asks for the adventures and the shelf together, so the page draws after one round trip.
       const both = shelf && !Library.shelfLoaded()
       const [data] = await Promise.all([api('/api/v1/adventures'), both ? Library.refreshCartridges() : null])
       state.adventures = data.adventures || []
-      // The inbox badge reads its unread count from this poll instead of polling on its own.
       if (data.inbox) Library.announce('pokesim:inbox', data.inbox)
       Library.renderAttention(data.attention)
       if (shelf) await Library.followShelf(state.adventures, both)
@@ -47,8 +45,7 @@
     $('#workspace').hidden = true
   })
 
-  // Each page asks for all its panels and the adventures at once, so it draws after one round
-  // trip. Settings used to wait for seven in a row.
+  // Each page asks for all its panels at once, so it draws after one round trip.
   function panels() {
     if (!state.owner) return []
     if (page === 'notifications' && !Library.integrationOpen()) return [api('/api/v1/notifications').then(Library.renderNotifications)]
@@ -79,8 +76,7 @@
     } finally { connecting = false }
   }
 
-  // Running cards on screen show a new frame every few seconds. The next frame loads and decodes
-  // off screen, then takes the old picture's place, so a card never shows a blank picture.
+  // The next frame loads and decodes off screen first, so a card never shows a blank picture.
   const FRAME_MS = 5000
   let framesAt = 0
   const framing = new WeakSet()
@@ -93,7 +89,7 @@
       framing.add(picture)
       const next = picture.cloneNode()
       next.removeAttribute('loading')
-      // A new address each time, so the browser fetches the frame instead of reusing the last one.
+      // The browser reuses the last picture for an unchanged address.
       next.src = `${picture.src.replace(/\?.*$/, '')}?at=${Date.now()}`
       next.decode().then(() => { if (picture.isConnected) picture.replaceWith(next) }, () => {})
         .finally(() => framing.delete(picture))
@@ -108,8 +104,7 @@
   }
   boot()
   setInterval(tick, 3000)
-  // Back in view, the page catches up at once and reads the shelf and artwork again, since
-  // another tab may have changed them.
+  // Another tab may have changed the shelf and the artwork.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return
     Library.staleShelf()

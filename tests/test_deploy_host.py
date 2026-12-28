@@ -19,7 +19,6 @@ def git(repo, *args, env=None):
 
 
 def commit(repo, schema, message, date=None):
-    """Commits on the current branch, at ``date`` (a git date) when given."""
     (repo / 'pokesim' / 'app').mkdir(parents=True, exist_ok=True)
     (repo / 'pyproject.toml').write_text('[project]\nversion = "0.7.0.dev0"\n', encoding='utf-8')
     (repo / 'pokesim' / 'app' / 'registry.py').write_text(f'SCHEMA = {schema}\n', encoding='utf-8')
@@ -31,7 +30,6 @@ def commit(repo, schema, message, date=None):
 
 
 def release_commit(repo, version):
-    """A main commit on top of the main one whose pyproject.toml holds ``version``."""
     git(repo, 'checkout', '-q', 'main')
     (repo / 'pyproject.toml').write_text(f'[project]\nversion = "{version}"\n', encoding='utf-8')
     git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qam', f'release {version}')
@@ -109,7 +107,7 @@ def test_rollback_to_skips_the_ancestry_guard(tmp_path, repo):
 
 @pytest.mark.parametrize('version, release', [(None, ['--ordinary-deploy']), ('0.7.14', ['--release', 'v0.7.14'])])
 def test_the_deploy_runs_the_release_gate_on_the_commits_main_runs_and_its_release(tmp_path, repo, version, release):
-    # The same gate as merge, tag and publish. A dev version has no GitHub release to wait for.
+    # A dev version has no GitHub release to wait for.
     repo, shas = repo
     sha = release_commit(repo, version) if version else shas['main']
     deploy(tmp_path, repo, shas['base'], 1, sha)
@@ -118,8 +116,7 @@ def test_the_deploy_runs_the_release_gate_on_the_commits_main_runs_and_its_relea
 
 
 def test_before_release_drops_only_the_published_release_check_and_says_so(tmp_path, repo):
-    # The owner looks at a release version on the host before its GitHub release is out. The push runs on
-    # main still gate it: the fake gate fails here, and the deploy stops there.
+    # The owner looks at a release version on the host before its GitHub release is out.
     repo, shas = repo
     sha = release_commit(repo, '0.7.14')
     result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', sha)
@@ -140,8 +137,7 @@ def test_before_release_is_refused_for_a_dev_version(tmp_path, repo):
 
 
 def test_a_release_commit_waits_for_its_release_whatever_version_the_environment_names(tmp_path, repo):
-    # The commit's own pyproject.toml says it is a release, so a dev VERSION in the environment must not drop
-    # the published-release check or the UNRELEASED mark that only --before-release may drop it with.
+    # Only --before-release may drop the published-release check, never a dev VERSION in the environment.
     repo, shas = repo
     sha = release_commit(repo, '0.7.14')
     deploy(tmp_path, repo, shas['base'], 1, sha, version='0.7.14.dev0')
@@ -150,7 +146,7 @@ def test_a_release_commit_waits_for_its_release_whatever_version_the_environment
 
 
 def test_before_release_is_refused_for_a_dev_commit_whatever_version_the_environment_names(tmp_path, repo):
-    # The main commit's pyproject.toml holds 0.7.0.dev0, so it has no release to deploy before.
+    # The main commit's pyproject.toml holds 0.7.0.dev0.
     repo, shas = repo
     result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', shas['main'], version='0.7.14')
     assert result.returncode == 2, result.stderr
@@ -185,7 +181,6 @@ def test_the_commit_its_versions_tag_names_is_a_public_release(tmp_path, repo, a
     result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True},
                     trial=passing_trial(sha, seconds=1800))
     assert 'docker reached' in result.stderr
-    # The version is out, so there is no release to deploy before.
     result = soaked(tmp_path, repo, shas['base'], sha, None, '--before-release')
     assert result.returncode == 2
     assert 'deploy: --before-release is refused, v0.7.14 is already public' in result.stderr
@@ -200,7 +195,7 @@ def test_a_commit_after_its_versions_release_is_an_ordinary_deploy(tmp_path, rep
                                     for key, value in (('NAME', 'test'), ('EMAIL', 'test@example.com'))}})
     git(repo, 'branch', '-f', 'after', sha)
     tagged(hosted(tmp_path, repo), 'v0.7.14', released, annotated)
-    # A stale local tag that names this commit does not make it the release.
+    # A stale local tag.
     tagged(repo, 'v0.7.14', sha, annotated)
     result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True},
                     trial=passing_trial(sha, seconds=600))
@@ -219,7 +214,7 @@ def test_a_release_version_without_a_tag_on_the_origin_waits_for_its_release(tmp
     repo, shas = repo
     sha = release_commit(repo, '0.7.14')
     hosted(tmp_path, repo)
-    # A tag that is only in this clone is not a release, whatever commit it names.
+    # A tag that is only in this clone is not a release.
     tagged(repo, 'v0.7.14', shas['base'], annotated=False)
     result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True},
                     trial=passing_trial(sha, seconds=600))
@@ -314,7 +309,6 @@ def test_a_commit_without_a_passing_live_soak_is_refused(tmp_path, repo):
         assert result.returncode == 1
         assert f'{sha[:7]} has no passing live soak' in result.stderr
         assert 'docker reached' not in result.stderr
-    # A rollback needs one too.
     result = soaked(tmp_path, repo, shas['main'], shas['base'], None, '--rollback-to')
     assert 'has no passing live soak' in result.stderr
 
@@ -353,7 +347,7 @@ def test_a_fresh_main_commit_is_listed_but_does_not_block(tmp_path, repo):
     result = deploy(tmp_path, repo, shas['base'], 1, shas['feature'])
     assert 'lacks 1 commits from main' in result.stderr
     assert f'{shas["main"][:7]} main' in result.stderr
-    # It passes the ancestry and schema guards, so the failing gate is what stops it.
+    # Past the ancestry and schema guards, the failing gate stops it.
     assert result.returncode == 1
     assert f"deploy: {shas['feature'][:7]} did not pass the release gate, refusing" in result.stderr
 
@@ -380,22 +374,16 @@ def test_an_unknown_deployed_commit_is_refused(tmp_path, repo):
 
 
 def fake_host(tmp_path, shas, running=None):
-    """Writes a host folder here and the fakes that a deploy of the main commit past every gate runs with,
-    and returns the deploy's environment and the folder. Every commit here is WAL-safe, from the base
-    commit on. The fake ssh, as the real one does, hands the host's shell its arguments joined by spaces, so
-    an empty one vanishes. It answers the checks' read with the base commit on schema 1 and runs the host
-    step in this shell. The fake docker logs each call, gives
-    ``running``, by default the base commit, as the revision of the image the host runs, has no copy helper
-    until a build of it, runs what the copy helper runs here, runs the rm that removes a work folder here,
-    runs the script AT_STOP
-    names at the first compose stop, waits in compose stop until the file HOLD names exists, lists one
-    stale pokesim image, gives the folder IMAGE_PAGES names as the pages the app image holds, and
-    fails what the environment names: FAIL_BACKUP for the archive, FAIL_UP for every start, FAIL_HEALTH
-    for the new image's start, FAIL_SMOKE for the smoke check and FAIL_RMI for removing an image. rsync
-    logs each call, runs RSYNC_BEFORE_<n> in the folder before the n-th call, then runs and exits with
-    RSYNC_EXIT_<n> for the n-th call when that is set. The new
-    image moves app/app.sqlite to schema 2, which the old one refuses to start on, and leaves a rollback
-    journal, a -wal and a -shm, as a stop in the middle of a write does."""
+    """Returns the environment of a deploy of the main commit and the host folder. ``running`` is the revision the
+    host runs, by default the base commit.
+
+    ssh joins its arguments by spaces for the host's shell, as the real one does, so an empty one vanishes.
+    docker logs each call. It runs the script AT_STOP names at the first compose stop, waits there until the
+    file HOLD names exists, and gives the folder IMAGE_PAGES names as the app image's pages. FAIL_BACKUP fails
+    the archive, FAIL_UP every start, FAIL_HEALTH the new image's start, FAIL_SMOKE the smoke check and
+    FAIL_RMI removing an image. rsync logs each call, runs RSYNC_BEFORE_<n> before the n-th one and exits it
+    with RSYNC_EXIT_<n>. The new image moves app/app.sqlite to schema 2, which the old one refuses to start
+    on, and leaves a rollback journal, a -wal and a -shm, as a stop in the middle of a write does."""
     import json
     import shutil
     bin_dir = tmp_path / 'bin'
@@ -463,7 +451,7 @@ def fake_host(tmp_path, shas, running=None):
 
 
 def deploy_to_host(tmp_path, repo, shas, running=None, **faults):
-    """Deploys the main commit to a fake host, failing what ``faults`` names, see fake_host."""
+    """``faults`` are fake_host's environment names."""
     env, host = fake_host(tmp_path, shas, running)
     env.update({name: '1' for name, on in faults.items() if on})
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
@@ -486,7 +474,7 @@ def paged(tmp_path, repo):
 @pytest.mark.parametrize('rollback', [False, True])
 def test_a_deploy_and_a_rollback_serve_the_pages_of_their_own_image(paged, rollback):
     repo, shas, env, host = paged
-    # Pages an earlier run of the same build had pushed onto it go too.
+    # Pages pushed onto an earlier run of the same build.
     (host / 'pages' / shas['main'] / 'static').mkdir(parents=True)
     (host / 'pages' / shas['main'] / 'static' / 'library.html').write_text('pushed', encoding='utf-8')
     result = subprocess.run(['sh', str(SCRIPT), *(['--rollback-to'] if rollback else []), shas['main']], cwd=repo,
@@ -566,8 +554,6 @@ def test_a_deploy_before_release_ships_the_trial_image_of_the_exact_commit_and_m
 
 def test_the_host_needs_no_internet_since_the_copy_helper_is_built_here_and_shipped_with_the_app_image(
         tmp_path, repo):
-    """A host may have no internet. The deploy builds the copy helper here and ships it with the app image,
-    and the host step builds and pulls nothing and runs no image the deploy did not ship."""
     repo, shas = repo
     result, host, calls = deploy_to_host(tmp_path, repo, shas)
     assert result.returncode == 0, result.stderr
@@ -584,8 +570,7 @@ def test_the_host_needs_no_internet_since_the_copy_helper_is_built_here_and_ship
 
 
 def test_the_archive_takes_only_the_app_folder_compose_file_and_env(tmp_path, repo):
-    """The archive held the failed deploys' folders beside the app, 4 GB that nothing restores, and the
-    archive is most of the stop. It names what it takes, and everything else stays on disk, untouched."""
+    """Failed deploys leave folders beside the app that nothing restores."""
     import tarfile
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
@@ -623,9 +608,8 @@ def test_a_good_deploy_exits_0_whatever_the_prune_finds(tmp_path, repo, case):
                                   'another run has the folder now', 'a rollback'])
 def test_a_healthy_deploy_removes_its_smoke_and_trial_work_folders_and_keeps_the_backup_and_inputs(
         tmp_path, repo, case):
-    """Each deploy left its smoke and image trial copies behind, a copy of every adventure apiece, until the
-    disk filled. A folder goes only when the commit file inside it names the report's commit, since a later run
-    can reuse a work path, and a rollback removes none, since the older commit's reports can name such a path."""
+    """A folder goes only when the commit file inside it names the report's commit, since a later run can reuse a
+    work path. A rollback removes none, since the older commit's reports can name such a path."""
     import json
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
@@ -762,7 +746,7 @@ def test_check_space_counts_the_backup_that_fetch_copies_here(tmp_path, repo):
 
 @pytest.mark.parametrize('ends', [True, False])
 def test_a_deploy_waits_for_a_removal_of_older_backups_on_the_host(tmp_path, repo, ends):
-    """host_backups.py keep holds the deploy's lock while it hashes, and a rollback was refused in that moment."""
+    """host_backups.py keep holds the deploy's lock while it hashes."""
     import fcntl
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
@@ -826,7 +810,6 @@ def test_check_space_refuses_when_the_copies_drive_is_not_there(tmp_path, repo):
 
 
 def test_the_space_check_sizes_the_backup_from_the_newest_archive_of_any_kind(tmp_path, repo):
-    """With a cold backup newest and no pre-* archive, the check counted nothing and a full disk passed."""
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
     archives(host, 'rewind-undo-abcdef01-20261001T000000Z.tar.gz')
@@ -845,8 +828,7 @@ def test_the_space_check_sizes_the_backup_from_the_newest_archive_of_any_kind(tm
                                          ('exit 1', 'refused: the size of app/ could not be read')],
                          ids=['counted', 'unread'])
 def test_the_space_check_counts_the_copy_of_the_app_folder(tmp_path, repo, du, refusal):
-    """The copy sits beside the app until its archive passes, so it needs the app folder's size, and a size
-    that cannot be read refuses."""
+    """The copy sits beside the app until its archive passes."""
     import shutil
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
@@ -864,10 +846,8 @@ def test_the_space_check_counts_the_copy_of_the_app_folder(tmp_path, repo, du, r
 
 
 def test_the_folder_is_copied_while_the_app_runs_and_archived_once_the_new_image_plays(tmp_path, repo):
-    """The archive and its test kept the app down about 11 of the deploy's minutes. The copy is made while
-    the games play and the archive after they play again, so the stop holds only what changed. Both run at
-    a low CPU weight and idle disk priority: nice inside a container ranks it only against its own
-    processes, not the app's. The copy goes once its archive passes."""
+    """Both run at a low CPU weight and idle disk priority, since nice inside a container ranks it only against
+    its own processes, not the app's."""
     repo, shas = repo
     result, host, calls = deploy_to_host(tmp_path, repo, shas)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -906,9 +886,8 @@ def test_a_database_written_at_the_stop_reaches_the_archive_with_its_size_and_mt
 
 @pytest.mark.parametrize('code, deployed', [(24, True), (23, False)], ids=['a-file-went', 'error'])
 def test_a_copy_error_while_the_app_runs_refuses_and_a_file_that_went_does_not(tmp_path, repo, code, deployed):
-    """rsync exits 24 when a file goes while it is read, as the app's own files do. The stopped pass copies
-    what is there at the stop. A refusal removes the copy, which is worth nothing then, and a full disk is
-    its likeliest cause."""
+    """rsync exits 24 when a file goes while it is read, as the app's own files do. A full disk is the likeliest
+    cause of any other error, so a refusal removes the copy."""
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, 'RSYNC_EXIT_1': str(code)},
@@ -973,9 +952,8 @@ def test_a_failed_restart_says_the_app_is_down(tmp_path, repo):
 @pytest.mark.parametrize('fault', ['FAIL_HEALTH', 'FAIL_SMOKE'])
 @pytest.mark.parametrize('old_wal', [False, True], ids=['clean-stop', 'backup-has-wal'])
 def test_a_failure_after_the_new_image_started_brings_back_data_the_old_image_opens(tmp_path, repo, fault, old_wal):
-    """SQLite would play the new image's journal or -wal back into the restored database, so neither
-    stays, and a -wal the backup holds comes back with its database. app/backups holds users' own
-    backups, which the copy leaves out, so the restore never deletes them."""
+    """SQLite would play the new image's journal or -wal back into the restored database, so neither may stay.
+    app/backups holds users' own backups, which the copy leaves out, so the restore must not delete them."""
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
     if old_wal:
@@ -1042,8 +1020,8 @@ def wal_store(path):
                          ids=['registry', 'adventure', 'none'])
 def test_a_commit_older_than_the_wal_safe_one_is_refused_under_the_lock_while_any_store_is_in_wal(
         tmp_path, repo, rollback, store):
-    """An image older than WAL_SAFE_FROM may copy a WAL store without its -wal, so it never runs on one. The
-    check read only the registry, before the lock, while each adventure store switches at its own open."""
+    """An image older than WAL_SAFE_FROM may copy a WAL store without its -wal, so it never runs on one. Each
+    adventure store switches at its own open."""
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
     env['WAL_SAFE_FROM'] = shas['feature']
@@ -1062,8 +1040,7 @@ def test_a_commit_older_than_the_wal_safe_one_is_refused_under_the_lock_while_an
 
 
 def test_a_store_whose_header_cannot_be_read_is_refused_under_the_lock(tmp_path, repo):
-    """A header that could not be read said nothing about WAL, so it must not count as a store that is not.
-    The store is unreadable by its mode, so the test runs as a user other than root, as CI does."""
+    """The store is unreadable by its mode, so the test runs as a user other than root."""
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
     env['WAL_SAFE_FROM'] = shas['feature']
@@ -1082,7 +1059,7 @@ def test_a_store_whose_header_cannot_be_read_is_refused_under_the_lock(tmp_path,
 
 @pytest.mark.parametrize('late', ['', '1'], ids=['passed', 'failed'])
 def test_an_ordinary_deploy_looks_once_more_at_the_jobs_it_did_not_wait_for(tmp_path, repo, late):
-    """The app already runs then, so a late failure is told and does not fail the deploy."""
+    """The app already runs then, so a late failure does not fail the deploy."""
     repo, shas = repo
     result, host, _ = deploy_to_host(tmp_path, repo, shas, LATE_GATE=late)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1102,8 +1079,8 @@ def test_a_failed_ordinary_deploy_does_not_wait_for_the_jobs_left(tmp_path, repo
 
 @pytest.mark.parametrize('wal_safe', ['feature', 'base'], ids=['lacks-wal-safe', 'both-empty'])
 def test_a_rollback_hands_the_host_step_each_value_in_its_place_when_some_are_empty(tmp_path, repo, wal_safe):
-    """ssh joins its arguments by spaces for the host's shell, so an empty one vanished and the ones after it
-    moved. A rollback has no compose.yaml to check, and a commit with WAL_SAFE_FROM no missing commit to name."""
+    """ssh joins its arguments by spaces for the host's shell, so an unquoted empty one vanishes and the ones
+    after it move."""
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
     env['WAL_SAFE_FROM'] = shas[wal_safe]

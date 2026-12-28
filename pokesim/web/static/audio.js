@@ -6,12 +6,11 @@
   const RETRY_WINDOW = 6000
   const REQUEST_TIMEOUT = 3000
   let playback = null
-  // Watching uses a deep buffer the screen trails. Take Control needs sound close to the live edge.
-  // With accounts, someone else may hold control. Only the page that holds it trails the live edge.
+  // Only the page that holds control needs sound close to the live edge.
   const bufferMode = manual => manual && window.pokesimHoldsControl !== false ? 'manual' : 'cached'
   window.PokeSimAudioSync = {
-    // Seconds the screen should wait so it matches what is heard: how far the newest sound plays
-    // behind the live edge. Zero while playing by hand on this page, so button presses show at once.
+    // Seconds the screen waits to match the sound. Zero while this page plays by hand, so button
+    // presses show at once.
     delay() {
       const buffer = playback?.buffer
       return buffer && buffer.mode === 'cached' ? buffer.latency : 0
@@ -21,7 +20,7 @@
     status.textContent = text
     status.hidden = !text
   }
-  // Stop everything queued. A short fade avoids a click when audio is cut mid-wave.
+  // A short fade avoids a click when audio is cut mid-wave.
   function stopSources(session, fade = true) {
     const now = session.context.currentTime
     for (const [source, gain] of session.sources) {
@@ -79,7 +78,7 @@
     source.connect(gain)
     gain.connect(session.filter)
     if (plan.fade) {
-      // Skipping forward: close the old tail and open the new head so the join is not a click.
+      // Fade out the old tail and fade in the new head, or the join clicks.
       const last = session.last
       if (last && last.end > context.currentTime) {
         const from = Math.max(context.currentTime, last.end - Buffer.FADE)
@@ -131,7 +130,6 @@
           failingSince = 0
         } catch (error) {
           if (playback !== session) return
-          // A slow or failed request is a hiccup, not the end. Keep the session and retry.
           failingSince = failingSince || performance.now()
           if (performance.now() - failingSince > RETRY_WINDOW) throw error
           await pause(250)
@@ -145,9 +143,8 @@
         if (!Number.isSafeInteger(sequence) || sequence < 0) throw new Error('Invalid audio sequence')
         // A restarted worker has a new sequence. Rejoin at its current live edge.
         if (sequence < after) clearQueue(session)
-        // Frames this page never received (X-Audio-Dropped) are only a hole in the game's audio.
-        // What is queued still plays, and the jitter buffer skips forward if the lead grew too long.
-        // Clearing here would turn every hole into a full second of silence.
+        // Dropped frames (X-Audio-Dropped) do not clear the queue, which would turn every hole into a
+        // full second of silence.
         after = sequence
         const manual = response.headers.get('X-Audio-Mode') === 'manual'
         session.buffer.setMode(bufferMode(manual))

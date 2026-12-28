@@ -22,7 +22,7 @@ from .errors import Conflict, NotFound
 log = logging.getLogger(__name__)
 
 SCHEMA = 2
-# The adventure fields `update` and `transition` change. The state changes only by transition.
+# The state changes only by `transition`.
 UPDATABLE = frozenset({'name', 'settings', 'desired_state', 'generation', 'archived', 'error', 'summary',
                        'campaign_id', 'provenance'})
 # Adventures from before accounts belong to this placeholder user until setup names the first
@@ -36,7 +36,7 @@ TRADE_SETTINGS = 'trade_auto'
 BLOCKED_REASON = ('Trading is off: this adventure had traded before it was imported on its own, so a new '
                   'trade could copy or lose a Pokémon. It still plays. To trade again, import it together with '
                   'the adventure it traded with (pokesim import-pair).')
-# What imports stored before that wording. decode reads it as BLOCKED_REASON.
+# Stored by older imports. decode reads it as BLOCKED_REASON.
 OLD_BLOCKED_REASON = 'Legacy trading peers need coherent migration before new exchanges'
 
 
@@ -55,9 +55,8 @@ def validate_id(value):
 
 
 class _Reader:
-    """One thread's read-only connection to the Library database. Its thread's locals hold it, so it
-    closes when the thread ends, and the registry closes it in ``close``. ``lock`` keeps that close from
-    landing in the middle of a read."""
+    """One thread's read-only connection. The thread's locals hold it, so it closes when the thread ends.
+    ``lock`` keeps the registry's ``close`` from landing in the middle of a read."""
 
     __slots__ = ('db', 'lock', '__weakref__')
 
@@ -74,8 +73,7 @@ class Registry:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
-        # A thread that does not hold `lock` reads through its own read-only connection (`_reading`), so
-        # pages read while a backup holds the lock from start to end.
+        # Per-thread read-only connections (`_reading`), so pages read while a backup holds `lock`.
         self._local = threading.local()
         self._readers = weakref.WeakSet()
         self._readers_guard = threading.Lock()
@@ -84,9 +82,8 @@ class Registry:
         self.leaving = set()
         # New adventures whose import still copies. They hold a deletion's mark in case it is cut off.
         self.importing = set()
-        # Every finished trade's visits, read once and then added to as each trade finishes.
+        # Caches of completed_trade_visits and pair_transactions.
         self._trade_visits = None
-        # Each pair's exchanges as pair_transactions last read them.
         self._pair_history = {}
         self.db = sqlite3.connect(self.root / 'app.sqlite', timeout=schema.BUSY_SECONDS, check_same_thread=False)
         try:
@@ -104,8 +101,8 @@ class Registry:
             self._keep_before_migration()
         schema.wal(self.db, self.root / 'app.sqlite')
         with self.db:
-            # sqlite3 commits a CREATE TABLE on its own, so the whole migration opens its own
-            # transaction, and a start stopped partway leaves the database as it was.
+            # sqlite3 commits a CREATE TABLE on its own. The explicit transaction leaves the database as it
+            # was when a start stops partway.
             self.db.execute('BEGIN')
             self.db.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
             self.db.execute('CREATE TABLE IF NOT EXISTS roms (id TEXT PRIMARY KEY, sha1 TEXT NOT NULL, version TEXT NOT NULL)')
@@ -120,14 +117,13 @@ class Registry:
             self.db.execute('''CREATE TABLE IF NOT EXISTS interactions (
                 id TEXT PRIMARY KEY, plan TEXT NOT NULL, decision TEXT, phase TEXT NOT NULL,
                 result TEXT, error TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL)''')
-            # Every scheduler pass reads the newest interactions and the open ones, and finished
-            # trades are never deleted, so both reads walk an index instead of the whole history.
+            # Finished trades are never deleted, and every scheduler pass does both of these reads.
             self.db.execute('CREATE INDEX IF NOT EXISTS interactions_created ON interactions (created_at)')
             self.db.execute("CREATE INDEX IF NOT EXISTS interactions_open ON interactions (created_at) "
                             "WHERE phase NOT IN ('completed','aborted')")
             self.db.execute("CREATE INDEX IF NOT EXISTS interactions_aborted ON interactions (updated_at) "
                             "WHERE phase='aborted'")
-            # Offers one adventure makes to another. An accepted offer links to the manual trade it queued.
+            # manual_id is the manual trade an accepted offer queued.
             self.db.execute('''CREATE TABLE IF NOT EXISTS trade_offers (
                 id TEXT PRIMARY KEY, from_id TEXT NOT NULL, from_key TEXT NOT NULL,
                 to_id TEXT NOT NULL, to_key TEXT NOT NULL, status TEXT NOT NULL, reason TEXT,
@@ -135,7 +131,7 @@ class Registry:
                 created_at REAL NOT NULL, updated_at REAL NOT NULL)''')
             self.db.execute('CREATE INDEX IF NOT EXISTS trade_offers_from ON trade_offers (from_id)')
             self.db.execute('CREATE INDEX IF NOT EXISTS trade_offers_to ON trade_offers (to_id)')
-            # The account that sent an offer, for its limits and its own history. Older offers have none.
+            # Older offers have no sender_id.
             if 'sender_id' not in {row[1] for row in self.db.execute('PRAGMA table_info(trade_offers)')}:
                 self.db.execute('ALTER TABLE trade_offers ADD COLUMN sender_id TEXT')
             columns = {row[1] for row in self.db.execute('PRAGMA table_info(adventures)')}
@@ -143,30 +139,28 @@ class Registry:
                 self.db.execute("ALTER TABLE adventures ADD COLUMN provenance TEXT NOT NULL DEFAULT '{}'")
             if 'owner_id' not in columns:
                 self.db.execute(f"ALTER TABLE adventures ADD COLUMN owner_id TEXT NOT NULL DEFAULT '{LIBRARY_OWNER}'")
-            # The Library has one shelf that admins manage, so the per-user shelves of earlier
-            # builds go. Only that table is dropped, and every ROM row and file stays.
+            # The per-user shelves of earlier builds. Every ROM row and file stays.
             self.db.execute('DROP TABLE IF EXISTS rom_owners')
             self.db.execute(f'PRAGMA user_version={SCHEMA}')
         if self.setting('application_id') is None:
             self.set_setting('application_id', identifier())
-        # It never changes, so the health checks read it without waiting for the lock a backup holds.
+        # Kept in memory, so the health checks never wait for the lock a backup holds.
         self.application_id = self.setting('application_id')
         self._migrate_adventure_speeds()
 
     def _keep_before_migration(self):
-        """Copy the Library database before a schema change, since the older PokeSim that made
-        it cannot open it after. Restoring the copy is how to go back to that version."""
+        """The older PokeSim cannot open the database after a schema change. Restoring this copy is the only
+        way back to it."""
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
         path = self.root / f'app.sqlite.pre-schema-{SCHEMA}-{stamp}'
-        # The copy is written under a temporary name and renamed once whole, so the name the
-        # rollback docs restore never holds a partial copy. mkstemp makes it private before
-        # anything is written, since settings can hold an ntfy access token.
+        # Renamed once whole, so the name the rollback docs restore never holds a partial copy. mkstemp
+        # makes it private before anything is written, since settings can hold an ntfy access token.
         descriptor, temporary = tempfile.mkstemp(prefix=f'{path.name}.', suffix='.partial', dir=self.root)
         os.close(descriptor)
         try:
             copy = sqlite3.connect(temporary)
             try:
-                # The backup API reads through the write-ahead log, so the copy is one whole file.
+                # The backup API includes the write-ahead log. A plain file copy would not.
                 self.db.backup(copy)
             finally:
                 copy.close()
@@ -190,7 +184,7 @@ class Registry:
         with self.lock, self.db:
             if self.setting('per_adventure_speed_v1'):
                 return
-            # The old supervisor overrode every game, including stale per-game values.
+            # In a library from before this setting, the library-wide speed is the real one.
             speed = self.setting('speed', 1)
             rows = list(self.db.execute('SELECT id, settings FROM adventures'))
             for row in rows:
@@ -204,17 +198,16 @@ class Registry:
 
     @contextlib.contextmanager
     def _reading(self):
-        """The connection a read goes through. A thread that holds `lock` reads through the write
-        connection, so it sees its own writes before they commit, and a read then a write under the lock
-        stay one step. Any other thread reads the last commit through its own read-only connection and
-        never waits for the lock."""
-        # RLock's own test of whether this thread holds it, the one threading.Condition uses.
+        """A thread that holds `lock` reads through the write connection, so it sees its own uncommitted
+        writes, and a read then a write under the lock stay one step. Any other thread reads the last commit
+        through its own read-only connection and never waits for the lock."""
+        # Whether this thread holds it.
         if self.lock._is_owned():
             yield self.db
             return
         reader = getattr(self._local, 'reader', None) or self._reader()
         if reader is None:
-            # The closed write connection refuses the read, as every read did before.
+            # The closed write connection refuses the read.
             yield self.db
             return
         with reader.lock:
@@ -225,7 +218,7 @@ class Registry:
         with self._readers_guard:
             if self._closed:
                 return None
-            # Not tied to its thread, only so that close() may close it from another.
+            # check_same_thread is off only so that close() may close it from another thread.
             db = sqlite3.connect(f'{(self.root / "app.sqlite").as_uri()}?mode=ro', uri=True,
                                  timeout=schema.BUSY_SECONDS, check_same_thread=False)
             db.row_factory = sqlite3.Row
@@ -341,7 +334,6 @@ class Registry:
         return rows
 
     def set_owner(self, aid, owner):
-        """Ownership moves only here, by a transfer or when a user is deleted."""
         validate_id(owner)
         self.adventure(aid)
         with self.lock, self.db:
@@ -357,13 +349,11 @@ class Registry:
         return result
 
     def _reset_trading(self, aid):
-        """Inside a transaction: a new owner has not opted in to trading with other people, so
-        the adventure's trading switches go back to their defaults."""
+        """Runs inside the caller's transaction. A new owner has not opted in to trading with other people."""
         row = self.db.execute('SELECT value FROM settings WHERE key=?', (TRADE_SETTINGS,)).fetchone()
         settings = json.loads(row[0]) if row else {}
         if not isinstance(settings, dict) or not isinstance(settings.get(aid), dict):
             return
-        # Other stored keys, such as an old wish list, stay as they were.
         settings[aid] = {key: value for key, value in settings[aid].items()
                          if key not in {'enabled', 'open_to_offers', 'across_owners'}}
         self.db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (TRADE_SETTINGS, json.dumps(settings)))
@@ -388,18 +378,16 @@ class Registry:
         return True
 
     def deleting(self, aid):
-        """Whether a deletion of the adventure began and did not finish. The next start of PokeSim, or
-        another Delete, finishes it."""
+        """Whether a deletion of the adventure began and did not finish."""
         return self.setting(DELETION + aid, {'complete': True}).get('complete') is not True
 
     def _refuse_deleting(self, aid):
-        """Every write to an adventure passes here, so nothing brings back one whose save the rest of its
-        deletion still removes. The deletion's own steps write the tables directly."""
+        """Every write to an adventure must pass here, so nothing brings back one whose save a deletion still
+        removes. The deletion's own steps write the tables directly."""
         if aid not in self.importing and self.deleting(aid):
             raise Conflict('This adventure is being deleted. Choose Delete again or restart PokeSim to finish.')
 
     def update(self, aid, **values):
-        """Change an adventure's fields other than its state, which only `transition` changes."""
         if 'state' in values:
             raise ValueError('Change an adventure state with transition')
         if not values:
@@ -407,15 +395,14 @@ class Registry:
         return self._write(aid, values)
 
     def transition(self, aid, to, reason, **values):
-        """Move an adventure to state `to` for `reason`, writing any other fields in `values` with
-        it. A move the lifecycle does not allow is logged as an error and still written."""
+        """A move the lifecycle does not allow is logged as an error and still written."""
         if 'state' in values:
             raise ValueError('Unsupported registry update')
         return self._write(aid, values, to, reason)
 
     def _write(self, aid, values, to=None, reason=None):
-        """A summary that leaves out ``collection`` keeps the stored one. A setup line or a stop message
-        replaces the summary, and a stopped adventure still shows the last figures its worker read."""
+        """A summary that leaves out ``collection`` keeps the stored one, so a stopped adventure still shows
+        the last figures its worker read."""
         if not set(values) <= UPDATABLE:
             raise ValueError('Unsupported registry update')
         kept = (self.adventure(aid).get('summary') or {}).get('collection')
@@ -434,9 +421,7 @@ class Registry:
         return result
 
     def move(self, aid, to, reason):
-        """Record a state move and log it. Call it with `lock` held inside a write, so the check and
-        the change are one step. `transition` calls it, and so does a write that must change other
-        tables in the same step."""
+        """Call it with `lock` held inside a write, so the check and the change are one step."""
         if to not in lifecycle.STATES:
             raise ValueError(f'Unknown adventure state {to}')
         row = self.db.execute('SELECT state FROM adventures WHERE id=?', (aid,)).fetchone()
@@ -454,9 +439,8 @@ class Registry:
         return before
 
     def write_manifest(self, adventure):
-        """Write the adventure's manifest into its folder, which only `create` makes. Without the folder there
-        is nothing to describe. A deletion may have moved it since the change, and a second folder in its
-        place would keep that deletion from ever finishing."""
+        """Never make the folder here. A deletion may have moved it, and a second folder in its place would
+        keep that deletion from ever finishing."""
         root = self.root / 'adventures' / adventure['id']
         try:
             CheckpointStore.atomic_write(root / 'adventure.json', json.dumps(adventure, indent=2).encode())
@@ -491,13 +475,11 @@ class Registry:
             parameters.append(adventure_id)
         if conditions:
             query += ' WHERE ' + ' AND '.join(conditions)
-        # One query, decoded after: the trading pages read this on every refresh.
         with self._reading() as db:
             rows = db.execute(query + ' ORDER BY created_at DESC LIMIT 1000', parameters).fetchall()
         return [self._interaction(row) for row in rows]
 
     def aborted_since(self, when):
-        """Every exchange that ended without a trade at ``when`` or later."""
         with self._reading() as db:
             rows = db.execute("SELECT * FROM interactions WHERE phase='aborted' AND updated_at >= ?", (when,)).fetchall()
         return [self._interaction(row) for row in rows]
@@ -505,10 +487,8 @@ class Registry:
     def pair_transactions(self, left_id, right_id):
         """Two adventures' exchanges, either way round, from the newest back to their last completed trade.
 
-        The pair's failed sessions since it last traded decide its backoff. Read from the library's newest
-        1,000 exchanges, an older failure dropped out once other pairs traded that many times in between.
-        The search goes through every exchange and the scheduler asks on every pass, so what it found
-        stays until one of the pair's exchanges changes.
+        `transactions` returns only the newest 1,000, which can miss a pair's older failures. This searches
+        every exchange, so the result is cached until one of the pair's exchanges changes.
         """
         validate_id(left_id)
         validate_id(right_id)
@@ -544,8 +524,7 @@ class Registry:
         return frozenset(tuple(row) for row in self.db.execute(query, () if only is None else (only, only)) if row[2])
 
     def completed_trade_visits(self):
-        """Individuals previously held by each campaign, including both trade sides. The scheduler
-        asks on every pass, so the history is read once and each finished trade adds its own."""
+        """The history is read once and each finished trade adds its own (update_transaction)."""
         with self.lock:
             if self._trade_visits is None:
                 self._trade_visits = self._visits()
@@ -578,7 +557,7 @@ class Registry:
                 encoded['updated_at'] = time.time()
                 self.db.execute('UPDATE interactions SET ' + ','.join(f'{key}=?' for key in encoded) + ' WHERE id=?',
                                 (*encoded.values(), tid))
-            # Only here does a trade finish, so the visits read so far take this one's once it commits.
+            # Only here does a trade finish. The cached visits take it once it commits.
             if self._trade_visits is not None:
                 found = self._visits(tid)
                 if not found <= self._trade_visits:
@@ -602,7 +581,7 @@ class Registry:
         return self._decode_offer(row)
 
     def trade_offers(self, adventure_id=None, statuses=None):
-        """Offers from or to one adventure, or every offer, newest first."""
+        """Newest first."""
         query, parameters, conditions = 'SELECT * FROM trade_offers', [], []
         if adventure_id is not None:
             validate_id(adventure_id)

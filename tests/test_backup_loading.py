@@ -1,4 +1,3 @@
-"""Loading individual adventures must preserve current progress and isolate copies."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import errno
@@ -53,7 +52,7 @@ def two_adventure_backup(manager):
 
 
 def rewritten(backup, path, change):
-    """The backup's ZIP with each member passed through change(name, raw); None leaves the member out."""
+    """A ``change(name, raw)`` that returns None leaves the member out."""
     with zipfile.ZipFile(backup['path']) as source, zipfile.ZipFile(path, 'w') as output:
         for name in source.namelist():
             if (raw := change(name, source.read(name))) is not None:
@@ -89,8 +88,7 @@ def fresh_folder_mode(tmp_path):
 @pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a read-only folder binds only a POSIX user')
 @pytest.mark.parametrize('folder', ['missing', 'empty', 'empty and open to all'])
 def test_restore_writes_nothing_beside_its_folder_and_keeps_no_wider_mode(saved_library, tmp_path, folder):
-    """A Docker volume's root has a parent the app cannot write and cannot itself be removed or renamed
-    over, so restore stages inside its folder and moves each entry up into it."""
+    """A Docker volume's root has a parent the app cannot write and cannot itself be removed or renamed over."""
     backup = saved_library[4]
     parent, destination = tmp_path / 'mount', tmp_path / 'mount' / 'data'
     parent.mkdir()
@@ -106,13 +104,12 @@ def test_restore_writes_nothing_beside_its_folder_and_keeps_no_wider_mode(saved_
     assert list(parent.iterdir()) == [destination]
     assert (destination / 'app.sqlite').is_file() and (destination / 'backup.json').is_file()
     assert not list(destination.glob('.pokesim-restore-*'))
-    # Before, the folder was always a new one, so it never kept a mode wider than a new folder's.
     assert destination.stat().st_mode & 0o7777 == fresh_folder_mode(tmp_path) & mode
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX folder modes')
 def test_restore_into_a_folder_it_may_write_but_not_own_keeps_the_owners_mode(saved_library, tmp_path, monkeypatch):
-    """A bind mount root set to 777 lets the app write but not change the mode, so the restore keeps root's mode."""
+    """A bind mount root set to 777 lets the app write but not change the mode."""
     backup = saved_library[4]
     destination = tmp_path / 'data'
     destination.mkdir()
@@ -134,7 +131,7 @@ def test_restore_into_a_folder_it_may_write_but_not_own_keeps_the_owners_mode(sa
 @pytest.mark.skipif(os.name == 'nt', reason='SIGKILL')
 @pytest.mark.parametrize('stage', ['verify', 'move'])
 def test_a_restore_killed_midway_leaves_only_its_own_folder_to_empty(saved_library, tmp_path, stage):
-    """The operations guide says to empty the folder and run the restore again, so nothing may land beside it."""
+    """The operations guide says to empty the folder and run the restore again."""
     backup = saved_library[4]
     parent, destination = tmp_path / 'mount', tmp_path / 'mount' / 'data'
     destination.mkdir(parents=True)
@@ -183,13 +180,10 @@ load_backup_adventure(Manager(root, 'http://testserver'), sys.argv[2], sys.argv[
 
 @pytest.mark.skipif(os.name == 'nt', reason='SIGKILL')
 def test_a_load_killed_mid_copy_leaves_no_copy_and_its_retry_makes_one(tmp_path, monkeypatch):
-    """A Load of a large backup copies for minutes, so a deploy, a container stop or the OOM killer can cut it
-    off. The restarted app lists no half-copied adventure and keeps no folder of one, and the retry with
-    the same request makes one whole copy."""
+    """A large backup copies for minutes, so a deploy, a container stop or the OOM killer can cut it off."""
     root, raw = tmp_path / 'library', b'backup-test-cartridge'
     monkeypatch.setitem(desktop_setup.ROM_NAMES, hashlib.sha1(raw).hexdigest(), 'Pokémon Red')
-    # A run with no cartridge at ROM_PATH has the reopened Manager point it at this library's fake Red
-    # one. Later tests in the worker must not read that, so both go back at the end.
+    # The reopened Manager can point ROM_PATH at the fake cartridge. Setting both here undoes that at the end.
     monkeypatch.setattr(config, 'ROM_PATH', config.ROM_PATH)
     monkeypatch.setenv('ROM_PATH', str(config.ROM_PATH))
     manager = Manager(root, 'http://testserver')
@@ -206,7 +200,6 @@ def test_a_load_killed_mid_copy_leaves_no_copy_and_its_retry_makes_one(tmp_path,
                              request], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
     assert result.returncode == -9, result.stderr
     manager = Manager(root, 'http://testserver')
-    # The restart runs its own startup work. Only the background loops stay off.
     for owner, name in ((manager.watchdog, 'install'), (manager.watchdog, 'run'),
                         (manager.supervisor, 'run_monitor'), (manager.coordinator, 'start_scheduler')):
         monkeypatch.setattr(owner, name, lambda: None)
@@ -298,9 +291,7 @@ def test_a_disk_that_fills_during_a_load_refuses_and_leaves_the_games_alone(save
     assert not manager.suspended
     after = {row['id']: row['state'] for row in manager.registry.adventures()}
     added = {aid: state for aid, state in after.items() if aid not in before}
-    # Only a copy into the library that fails keeps its row, marked failed, and the files it wrote.
     assert list(added.values()) == (['failed'] if stage == 'import into place' else [])
-    # Its card shows why in words, not the folders the copy named.
     assert [manager.registry.adventure(aid)['error'] for aid in added] == (
         ['Import failed: the disk refused a file'] if added else [])
     assert sorted(path.name for path in Path(adventures).iterdir()) == sorted([*before, *added])
@@ -379,7 +370,7 @@ def test_a_backup_too_large_to_restore_is_refused_with_its_size(saved_library, m
     from pokesim.app.errors import Conflict
     manager = saved_library[0]
     before = sorted((manager.root / 'backups').iterdir())
-    # Restore refuses an archive past MAX_EXPANDED, so a backup over it could never come back.
+    # Restore refuses an archive past MAX_EXPANDED.
     monkeypatch.setattr(backup, 'MAX_EXPANDED', 8 * backup.ENTRY_BLOCK)
     with pytest.raises(Conflict, match=r'would expand to \d+\.\d KiB, over the 32\.0 KiB a restore accepts'):
         create_backup(manager)

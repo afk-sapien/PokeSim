@@ -113,7 +113,6 @@ def test_an_offer_is_no_time_capsule_match_when_its_kept_item_cannot_come_off(re
         return [offer['time_capsule_compatible'] for offer in trading.offers(emu, payload)]
 
     assert capsule(()) == [True]
-    # The Cable Club offer stands, since that trade spends the item.
     assert capsule(full_pocket(real_data, item)) == [False]
 
 
@@ -126,7 +125,6 @@ def test_the_peer_planner_counts_no_holder_the_offers_skip_as_a_copy_that_could_
     policy = SimpleNamespace(data=real_data)
     # The only boxed copy holds the only Lucky Egg, so no copy here travels and a peer needs a new one.
     assert requested(policy, state(real_data, stored=(holder,)), {species: 1}, species, source=source)
-    # With a second Lucky Egg in the bag the holder may be offered, so it is the copy that travels.
     assert not requested(policy, state(real_data, stored=(holder,), bag=((egg, 1),)), {species: 1}, species, source=source)
 
 
@@ -166,7 +164,6 @@ def test_a_manual_trade_takes_the_kept_item_off_and_goes_on(real_data, monkeypat
     snapshot = state(real_data, party=party, map=real_data.map_ids['VIOLET_POKECENTER_1F'])
     controller.advance(snapshot)
     assert isinstance(controller.menu, Take) and controller.menu.slot == 1
-    # Once the share is in the bag, the owner's trade walks on to the Cable Club.
     controller.menu = None
     off = (party[0], mon(species))
     walking = state(real_data, party=off, bag=((share, 1),), map=snapshot.map)
@@ -189,7 +186,6 @@ def test_a_trade_with_no_bag_room_for_the_kept_item_fails_and_says_why(real_data
 
 @pytest.mark.parametrize('kind', ['cable_session', 'cable_trade'])
 def test_a_full_bag_stop_tells_the_owner_to_free_a_bag_slot(real_data, monkeypatch, kind):
-    # The stop read as the generic "could not finish safely", which gave the owner nothing to do.
     from pokesim.app.coordinator import Coordinator
     share = real_data.items['EXP_SHARE']
     species = plain_species(real_data)
@@ -239,7 +235,6 @@ def test_a_session_counts_a_copy_on_another_member_as_leaving(real_data, monkeyp
     snapshot = state(real_data, party=party, map=real_data.map_ids['VIOLET_POKECENTER_1F'])
     controller.advance(snapshot)
     assert isinstance(controller.menu, Take) and controller.menu.slot == 1
-    # Once one copy is in the bag, the other holder may go and the session walks on.
     controller.menu = None
     off = state(real_data, party=(party[0], mon(species), party[2]), bag=((share, 1),), map=snapshot.map)
     assert controller.advance(off).button == 'down' and controller.menu is None
@@ -264,7 +259,6 @@ def test_no_release_takes_a_pokemon_holding_a_kept_item(real_data, monkeypatch):
     policy = SimpleNamespace(data=real_data, pc_rated=lambda snapshot: rows)
     assert not release.may_release(policy, snapshot, 0, 0)
     assert release.may_release(policy, snapshot, 0, 1)
-    # A trade that must free a box slot passes the holder by and lets the next spare go.
     monkeypatch.setattr(release, 'release_rated', lambda *args, **kwargs: rows)
     storage = SimpleNamespace(data=real_data, trade_preferences=lambda: {}, allowed=lambda task, snapshot: True)
     assert StoragePart.trade_spare(storage, snapshot) is spare

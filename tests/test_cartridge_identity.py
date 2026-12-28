@@ -1,8 +1,7 @@
 """Every record a run writes names the cartridge bytes it booted, and every load refuses other bytes.
 
-A patched adventure boots its clean ROM patched in memory, so the clean ROM's SHA-1 names both the clean
-and the patched cartridge. The sha256 of the booted bytes tells them apart. A record from before it
-was kept loads as before, with one line saying its cartridge bytes are unverified.
+A patched adventure boots its clean ROM patched in memory, so the clean ROM's SHA-1 names both cartridges. The
+sha256 of the booted bytes tells them apart. An older record has none and loads with a warning.
 """
 import hashlib
 import json

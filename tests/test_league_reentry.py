@@ -82,13 +82,12 @@ def test_an_empty_postgame_plan_does_not_start_an_accidental_league_attempt():
     p, s = postgame_policy()
     for frame in range(100, 1100, 12):
         p.step(PolicyContext(replace(s, frame=frame), frame, bytearray(65536)))
-        # It wanders the lobby between expeditions and never heads for Lorelei.
         assert p.goal.key == 'collect_plan' and p.mode == 'exploring between expeditions'
     assert p.recoveries == 0
 
 
 def test_the_walk_between_expeditions_names_the_return_and_the_steps_left():
-    """The key stays the plan's, since seeds and goal time follow it, and the count is no part of play."""
+    """The key stays the plan's, since seeds and goal time follow it."""
     p, s = postgame_policy()
     unnamed = [p.step(PolicyContext(replace(s, frame=frame), frame, bytearray(65536))) for frame in (100, 120, 140)]
     assert p.goal.title == 'Plan the next adventure project' and p.goal.steps is None
@@ -146,8 +145,7 @@ def test_empty_planner_leaves_the_isolated_east_patch_of_route_23():
 
 
 def test_a_run_without_the_bicycle_takes_the_passage_south_before_fetching_it():
-    """The Fan Club is south of Victory Road, so north of it the passage leads and the errand waits. The lobby
-    has one door, onto the plateau, so the errand starts there and never heads for Lorelei."""
+    """The Fan Club is south of Victory Road, so north of it the passage leads and the errand waits."""
     for (m, x, y), expected in (((MAPS['INDIGO_PLATEAU'], 9, 7), 'collect_passage'),
                                 ((MAPS['ROUTE_23'], 19, 32), 'collect_passage'),
                                 ((MAPS['INDIGO_PLATEAU_LOBBY'], 8, 10), 'bike_voucher')):

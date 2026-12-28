@@ -1,4 +1,3 @@
-"""Walking offers and native supply planning share durable purchase guarantees."""
 from contextlib import closing
 from dataclasses import replace
 
@@ -35,7 +34,7 @@ def test_offers_start_after_champion_and_cap_without_banking(tmp_path):
             shop.consume(store.db, ITEMS['MASTER_BALL'])
         progress = shop.status(store)['offers'][0]
         assert progress['remaining'] == 1000000 and progress['purchased'] == 1
-        # Reading a restored cartridge state cannot rewind the durable offer.
+        # A restored cartridge state reads an earlier frame.
         shop.observe(store, shopper(frame=1))
         assert shop.status(store)['offers'][0] == progress
         store.set(STEPS, {'total': 20000000, 'available': True})
@@ -145,7 +144,6 @@ def test_a_headless_supply_sale_spends_the_offer_in_the_run_store(purchase_fixtu
     Gen1Adapter.after_step(object.__new__(Gen1Adapter), run, before)
     offset = W_BAG_ITEMS + len(before.items) * 2
     assert emu.pb.memory[offset:offset + 3] == bytes((item, 5, 255)) and resumed
-    # The run's own store spends the offer, so the next one waits its million steps.
     assert item not in shop.ready(emu.store)
     assert shop.status(emu.store)['offers'][1]['remaining'] == 1000000
 
@@ -182,7 +180,7 @@ def test_policy_routes_supply_and_uses_owned_pp_up(shop_data):
 
 
 def test_box_list_with_pp_in_a_nickname_is_not_the_pp_up_menu():
-    """A storage list showing DAMPPILOT must stay a list, or the PC release loops forever."""
+    """The nickname is DAMPPILOT. Read as the PP Up menu, the PC release loops forever."""
     from pokesim.screen import Screen
     from test_strategy import menu
     s = shopper(textbox=True)
@@ -192,7 +190,7 @@ def test_box_list_with_pp_in_a_nickname_is_not_the_pp_up_menu():
 
 
 def test_box_list_of_unnamed_prize_species_is_not_the_prize_menu():
-    """Default-named PORYGON and DRATINI in a storage list must stay a list, not the Game Corner prize window."""
+    """The Game Corner prize window also lists PORYGON and DRATINI."""
     from pokesim.screen import Screen
     from test_strategy import menu
     s = shopper(textbox=True)

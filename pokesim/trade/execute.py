@@ -1,16 +1,12 @@
 """Execute an agreed trade at save level: swap one boxed Pokémon between two checkpoints.
 
-pokesim persists CoreEmulator save states, not cartridge .sav files, so there is no save file to
-edit. Instead each side is booted headless on its own ROM, its checkpoint is loaded, the box
-bytes are moved through `pyboy.memory` (see boxes.py for the layout), and a fresh state is
-written back out. No link cable, no emulation of the trade protocol.
+Each side is booted headless on its own ROM and the box bytes are moved through `pyboy.memory` (layout in
+boxes.py). No link cable.
 
-A trade either happens on both sides or on neither. Both new states are produced in memory
-before either is published, the originals are never overwritten, and a failed second write
-removes the first — so there is no moment at which one run has traded and the other has not.
+A trade must happen on both sides or on neither. Both new states are made in memory before either is
+published, the originals are never overwritten, and a failed second write removes the first.
 
-Proposal shape, as the broker produces it (box and position are 1-based, like the `box` field
-the web API already publishes):
+Proposal shape (box and position are 1-based):
 
     {'give': {'instance': 'red', 'dex': 63, 'species': 148, 'box': 2, 'position': 7,
               'level': 30, 'nick': 'ABRA', 'name': 'Abra'},
@@ -43,7 +39,6 @@ from . import boxes
 
 log = logging.getLogger(__name__)
 
-# The four Gen I species that evolve on being traded, straight out of the collection data.
 TRADE_EVOS = {sid: row["species"] for sid, rows in EVOS.items()
               for row in rows if row["method"] == "trade"}
 
@@ -58,11 +53,9 @@ def in_game_name(species: int) -> str:
 
 
 def evolve_on_arrival(slot: boxes.Slot) -> tuple[boxes.Slot, int | None]:
-    """Apply a trade evolution to a Pokémon arriving in the other game.
+    """Apply a trade evolution. Returns the slot and the species it evolved from, or None.
 
-    Returns the arriving slot and the species it evolved from, or None. Only the species
-    header changes; pokered's RenameEvolvedMon renames a mon that was still carrying its
-    species as a nickname, so do that too and leave a real nickname alone.
+    Like pokered's RenameEvolvedMon, rename only a Pokémon that carries its species name as its nickname.
     """
     target = TRADE_EVOS.get(slot.species)
     if target is None:
@@ -76,7 +69,6 @@ def evolve_on_arrival(slot: boxes.Slot) -> tuple[boxes.Slot, int | None]:
 
 
 def register_arrival(mem, *species):
-    """Register both the incoming species and any evolution in the recipient's Pokédex."""
     for sid in species:
         dex = SPECIES[sid]['dex']
         byte, bit = divmod(dex - 1, 8)
@@ -129,12 +121,10 @@ def _verify(mem, want: dict, instance: str) -> boxes.Slot:
 
 
 def _destination(state: Path, manifest: dict | None) -> Path:
-    """A new checkpoint beside the old one, so a trade is picked up like any other autosave.
+    """A new checkpoint beside the old one, which stays readable if anything goes wrong.
 
-    Emulator.start restores the newest `auto-*.state`, which makes publishing a new file both
-    the safest write (the original stays readable if anything goes wrong) and the one the run
-    already knows how to resume from. A state with no manifest is not an autosave and keeps
-    its own name, since an `auto-v1-` file without a sidecar cannot be restored.
+    Emulator.start restores the newest `auto-*.state`. A state with no manifest keeps its own name, since
+    an `auto-v1-` file without a sidecar cannot be restored.
     """
     stamp = time.time_ns()
     return state.parent / (f"auto-v1-{stamp}.state" if manifest else f"{state.stem}-trade-{stamp}.state")
@@ -143,8 +133,7 @@ def _destination(state: Path, manifest: dict | None) -> Path:
 def perform(proposal: dict, sources: dict, outputs: dict | None = None) -> dict:
     """Carry out an agreed swap and return what moved.
 
-    `outputs` optionally names the destination state file per instance; by default each side
-    gets a fresh checkpoint next to the one it came from.
+    `outputs` may name the destination state file per instance.
     """
     try:
         give, take = proposal["give"], proposal["take"]
@@ -168,7 +157,6 @@ def perform(proposal: dict, sources: dict, outputs: dict | None = None) -> dict:
                                    (manifests[role] or {}).get("rom_sha1"))
             held[role] = _verify(machines[role].memory, want, name)
 
-        # Each side's Pokémon lands in the slot the other one just vacated, evolving on the way.
         moved = []
         for role, other in (("give", "take"), ("take", "give")):
             want, arriving = proposal[role], held[other]
@@ -215,7 +203,6 @@ def _state_bytes(pb: CoreEmulator) -> bytes:
 
 
 def _publish(path: Path, state: bytes, manifest: dict | None):
-    """Write a state, and its manifest if the source had one, the way the store does."""
     CheckpointStore.atomic_write(path, state)
     if manifest is not None:
         updated = dict(retag_checkpoint(manifest), sha256=hashlib.sha256(state).hexdigest())

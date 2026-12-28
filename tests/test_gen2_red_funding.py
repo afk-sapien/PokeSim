@@ -1,9 +1,4 @@
-"""Red on Mt. Silver must not be retried with an empty bag and an empty purse.
-
-Regression for a Crystal post-game stall: every loss to Red halved the money until it reached 0, the shop
-could not buy the healing items it asked for, and the policy kept walking back to Mt. Silver to lose again
-until the level 100 lead stopped gaining experience and the runtime reloaded saves.
-"""
+"""Every loss to Red halves the money, so an empty bag and purse need League prize money before a retry."""
 from types import SimpleNamespace
 
 from pokesim.gen2 import kanto

@@ -1,5 +1,4 @@
-"""A wild Ditto that used Transform shows the copied species and DVs, and a throw still catches a Ditto
-with its own DVs, so every catch rule judges the Ditto."""
+"""A wild Ditto that used Transform shows the copied species and DVs, but a throw catches a Ditto with its own DVs."""
 from types import SimpleNamespace
 
 from battle_fakes import reading
@@ -52,7 +51,6 @@ def test_the_keep_rule_judges_the_ditto_by_its_own_dvs(real_data, monkeypatch):
     seen, rolled = [], []
     monkeypatch.setattr(release, 'keeps_another',
                         lambda policy, snapshot, dex, level=5, dvs=None: seen.append((dex, dvs)) and False)
-    # The refused line's roll is the same Ditto's.
     monkeypatch.setattr(release, 'catch_worth', lambda policy, snapshot, dex, dvs=None: rolled.append(
         (dex, dvs)) or pcvalue.Worth(False, pcvalue.SPARE, 0.5))
     monkeypatch.setattr(postgame, 'quality_species', lambda policy: DITTO)

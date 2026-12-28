@@ -50,11 +50,9 @@ def test_party_edits_reach_the_snapshot_the_policy_reads():
     assert mem[W_PARTY_MONS + PARTY_STRUCT + 29] == 0x40           # the PP Up survives an empty move
     apply_edits(mem, {'party': [{'slot': 'all', 'status': 'asleep', 'hp': 999}]})
     assert [(mon.status, mon.hp) for mon in read_snapshot(mem, 0).party] == [(3, 200), (3, 200)]
-    # A partner can be given moves the save never taught it, each with its full PP.
     apply_edits(mem, {'party': [{'slot': 1, 'moves': [84, 148]}]})
     partner = read_snapshot(mem, 1).party[1]
     assert (partner.moves, partner.pp) == ((84, 148, 0, 0), (30, 20, 0, 0))
-    # A partner can be a species the save never caught, with its types and owned Pokédex entry.
     apply_edits(mem, {'party': [{'slot': 1, 'species': 0x04}]})
     snapshot = read_snapshot(mem, 2)
     assert snapshot.party[1].species == 0x04 and mem[W_PARTY_COUNT + 2] == 0x04 and 35 in snapshot.owned
@@ -102,7 +100,6 @@ def test_a_key_from_a_newer_checkout_is_ignored_with_a_warning(tmp_path):
 
 
 def test_goal_changes_count_per_game_hour_and_in_any_60_game_minutes():
-    # A Gold run boxed a Kakuna and took it out again about 190 times a game hour while its quiet check passed.
     policy, churn = SimpleNamespace(goal=SimpleNamespace(key='train_pc')), GoalChurn(0)
     assert churn.look(policy, 0) == 0                                  # the first goal seen is no change
     for minute in range(1, 91):
@@ -115,15 +112,13 @@ def test_goal_changes_count_per_game_hour_and_in_any_60_game_minutes():
 
 
 def fake_run(policy, snapshot):
-    """A Gold run that reads ``snapshot`` and keeps the counters a headless run keeps."""
     from pokesim.invariants import Invariants
     return SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None,
                            invariants=Invariants(2))
 
 
 def fake_watch(run, earns=True, **kw):
-    """A watch that achieves something at every look, or at none, and starts its stall clock with each. Its
-    reload ladder is told of no achievement."""
+    """A watch that achieves something at every look, or at none. Its reload ladder is told of no achievement."""
     from pokesim.runtime.supervision import Supervisor
     from pokesim.stalls import StallWatch
     clock = StallWatch()
@@ -146,8 +141,7 @@ def test_a_scenario_checks_goal_churn_unless_it_turns_the_check_off(tmp_path):
 
 @pytest.mark.parametrize('seconds, failure', [(15, '121 goal changes in 60 game minutes, more than 120'), (60, None)])
 def test_a_run_that_trades_goals_back_and_forth_fails_its_replay(tmp_path, monkeypatch, seconds, failure):
-    # The Gold Kakuna loop changed goals every 20 game seconds and still achieved something each minute.
-    # A goal change every game minute is busy but healthy.
+    # A goal change every game minute is busy but healthy. One every 20 game seconds is a loop.
     import pokesim.scenarios as scenarios
     checkpoint = tmp_path / 'start.state'
     checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
@@ -168,8 +162,7 @@ def test_a_run_that_trades_goals_back_and_forth_fails_its_replay(tmp_path, monke
 
 @pytest.mark.parametrize('every, failure', [(None, 'restock held for 20 game minutes in one stretch'), (10, None)])
 def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, every, failure):
-    # A Blue restock walked toward marts past the shut Victory Road gates for 50 game minutes, and its
-    # battles kept the quiet check passing. A restock that ends and comes back later starts its clock again.
+    # A restock that ends and comes back later starts its clock again.
     import pokesim.scenarios as scenarios
     checkpoint = tmp_path / 'start.state'
     checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
@@ -191,9 +184,7 @@ def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, ever
 
 @pytest.mark.parametrize('swaps, failure', [(1, None), (2, 'the party order changed 2 times, more than 1')])
 def test_a_scenario_can_cap_how_often_the_party_order_changes(tmp_path, monkeypatch, swaps, failure):
-    # A Silver run swapped its lead back and forth for two legendary trips and started neither. Its scenario
-    # passes when a trip starts with one swap at most. A member who joins or levels up is no swap, and
-    # neither is a look in battle.
+    # A member who joins or levels up is no swap, and neither is a look in battle.
     import pokesim.scenarios as scenarios
     checkpoint = tmp_path / 'start.state'
     checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
@@ -232,8 +223,7 @@ def test_a_scenario_can_cap_how_often_the_party_order_changes(tmp_path, monkeypa
 
 @pytest.mark.parametrize('seconds', [None, 120])
 def test_a_replay_times_a_battle_out_on_the_live_battle_timeout(tmp_path, monkeypatch, seconds):
-    # The hosted app reloads a battle that runs past config.BATTLE_TIMEOUT_SECONDS, so a replay that gave a
-    # battle longer would pass on time the app does not give. It reads the same value, as late as the app.
+    # A replay that gave a battle longer than the app does would pass on time the app does not give.
     import pokesim.scenarios as scenarios
     from pokesim import config
     from pokesim.runtime.reload import FRAMES_PER_SECOND
@@ -250,20 +240,18 @@ def test_a_replay_times_a_battle_out_on_the_live_battle_timeout(tmp_path, monkey
     def step(_):
         run.frame += 60
     run.step = step
-    # The battle began at frame 1000 and never ends.
     watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: begun)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
     result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint, max_reloads=0))
     assert result['failure'] == 'a battle could not end after 0 reloads'
-    # As the app, a battle exactly at the limit runs on, and the first step past it times out.
+    # A battle exactly at the limit runs on, and the first step past it times out.
     assert run.frame == begun + limit + 60
 
 
 @pytest.mark.parametrize('until', [None, 'repeat'])
 def test_a_replay_ends_where_a_reload_brought_the_same_battle_back(tmp_path, monkeypatch, until):
     # The application does not reload again when a battle reload brought the same battle back with no
-    # progress since (Supervisor.climb). It holds with one capture, and a battle nobody can end does not
-    # end on its own, so the replay ends there too. A scenario that expects it names the mark, repeat.
+    # progress since (Supervisor.climb), so the replay ends there too.
     import pokesim.scenarios as scenarios
     from pokesim.runtime.supervision import CANNOT_END
     checkpoint = tmp_path / 'start.state'
@@ -281,7 +269,7 @@ def test_a_replay_ends_where_a_reload_brought_the_same_battle_back(tmp_path, mon
     result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint, until=until))
     assert reloads == [CANNOT_END]
     assert result['failure'] == (None if until else 'battle cannot end after a reload that brought the same battle back')
-    # Another trainer after each reload is another battle, so the replay reloads up to its limit as before.
+    # Another trainer after each reload is another battle.
     reloads.clear()
     run.reload = lambda path, why: reloads.append(why) or setattr(snapshot, 'trainer_class', snapshot.trainer_class + 1)
     watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: frame, hopeless=lambda snapshot: True)
@@ -292,8 +280,6 @@ def test_a_replay_ends_where_a_reload_brought_the_same_battle_back(tmp_path, mon
 @pytest.mark.parametrize('then, failure', [('repeat', None),
                                            ('rung', 'battle cannot end after a reload that brought the same battle back')])
 def test_a_replay_follows_up_with_a_repeat_like_any_other_mark(tmp_path, monkeypatch, then, failure):
-    # A scenario that waits for its until mark and then for the repeat passes when the repeat follows. A
-    # repeat went only through the until match, so it failed there. Another follow-up still fails at it.
     import pokesim.scenarios as scenarios
     from pokesim.runtime.supervision import CANNOT_END
     checkpoint = tmp_path / 'start.state'
@@ -318,8 +304,7 @@ def test_a_replay_follows_up_with_a_repeat_like_any_other_mark(tmp_path, monkeyp
 
 @pytest.mark.parametrize('hopeless', [False, True])
 def test_a_replay_names_a_timed_out_battle_as_the_app_does(tmp_path, monkeypatch, hopeless):
-    # Both live guards ask about the timeout before they ask whether the battle can end, so a battle past
-    # the limit reloads as one that never ended, even when the player has also found it cannot end.
+    # Both live guards ask about the timeout before they ask whether the battle can end.
     import pokesim.scenarios as scenarios
     from pokesim import config
     from pokesim.runtime.reload import FRAMES_PER_SECOND
@@ -336,7 +321,6 @@ def test_a_replay_names_a_timed_out_battle_as_the_app_does(tmp_path, monkeypatch
     run.reload = lambda path, why: reloads.append(why)
     run.step = lambda snapshot: setattr(run, 'frame', run.frame + 60)
     run.waiting = lambda snapshot: False
-    # The battle began at frame 1000, and the player finds it cannot end only once it has run past the limit.
     watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: begun,
                        hopeless=lambda snapshot: hopeless and run.frame - begun > limit)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
@@ -346,8 +330,7 @@ def test_a_replay_names_a_timed_out_battle_as_the_app_does(tmp_path, monkeypatch
 
 
 def test_a_replay_with_a_fallback_tries_each_save_once_before_it_ends_at_the_same_battle(tmp_path, monkeypatch):
-    # The same reload is not repeated: the second reload goes to the fallback, as the application's goes to
-    # the League entry save, and only the next one, to the same fallback, would repeat a reload.
+    # The second reload goes to the fallback, so only a third one would repeat a reload.
     import pokesim.gen2.collection as collection
     import pokesim.scenarios as scenarios
     checkpoint, fallback = tmp_path / 'start.state', tmp_path / 'entry.state'
@@ -370,8 +353,7 @@ def test_a_replay_with_a_fallback_tries_each_save_once_before_it_ends_at_the_sam
 
 
 def test_a_replay_that_trips_an_invariant_counter_fails_and_names_it(tmp_path, monkeypatch):
-    # A run that boxes a Kakuna and takes it out again every 10 game seconds still achieves something each
-    # minute, so only the PC churn counter stops it.
+    # The run still achieves something each minute, so only the PC churn counter stops it.
     import pokesim.scenarios as scenarios
     from pokesim.invariants import LIMITS
     checkpoint = tmp_path / 'start.state'
@@ -437,7 +419,6 @@ def _replay(folder):
 
 @pytest.fixture(scope='module')
 def replays():
-    """Every scenario this machine can replay, played in parallel once for the whole module."""
     playable, skipped = [], {}
     for scenario in SCENARIOS:
         generation, sha1 = checkpoint_cartridge(scenario.checkpoint)
@@ -461,8 +442,8 @@ def replays():
 
 
 @pytest.mark.skipif(os.environ.get('POKESIM_SCENARIO_TESTS') != '1', reason='set POKESIM_SCENARIO_TESTS=1 to replay private scenarios')
-# The replays fixture plays every scenario at once in its own process pool, so all of them run on one test worker.
-# That setup takes about 11 minutes, so these tests have no time limit of their own. The pool has its own deadline.
+# The replays fixture plays every scenario in its own process pool, so all of them run on one test worker.
+# The pool has its own deadline, so these tests have no time limit.
 @pytest.mark.xdist_group('scenario-replays')
 @pytest.mark.timeout(0)
 @pytest.mark.parametrize('scenario', SCENARIOS, ids=[scenario.name for scenario in SCENARIOS])
@@ -477,7 +458,6 @@ def test_the_player_gets_going_again(scenario, replays):
 
 
 def test_a_scenario_that_raises_fails_alone(tmp_path):
-    # A Yellow replay that raised in core errored the shared fixture, so all 35 scenarios errored with it.
     (tmp_path / 'scenario.json').write_text(json.dumps({'name': 'broken', 'checkpoint': 'missing.state'}), encoding='utf-8')
     result = _replay(tmp_path)
     assert set(result) == {'error'} and 'FileNotFoundError' in result['error']
@@ -500,7 +480,7 @@ def _raises(folder):
 
 
 def test_a_dead_replay_worker_plays_its_scenarios_once_more(tmp_path):
-    # A worker that died broke the pool, and every replay still in it failed with a bare BrokenProcessPool.
+    # A worker that dies breaks its pool, and every replay still in it raises BrokenProcessPool.
     folders = [tmp_path / 'yellow-fuchsia', tmp_path / 'yellow-vermilion']
     retried = []
     results = dict(replay_all(_dies_once, folders, 1, retried.append))
@@ -518,12 +498,11 @@ def test_a_replay_that_dies_twice_is_named_and_one_that_raises_is_not_retried(tm
 
 
 # A replay in these tests gets twice this, 10 s, from hand-off. The time covers starting a fresh pool process,
-# which spawn does on macOS, and on a runner with 12 test workers a start took over 1.7 s.
+# which takes a few seconds with spawn on a busy macOS runner.
 HANDOFF = 5
 
 
 def test_a_hung_replay_fails_by_name_and_its_pool_is_ended(tmp_path, monkeypatch):
-    # The pool waited for every replay with no deadline, so one hung replay held the whole replay run.
     import pokesim.scenarios as scenarios
     monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', HANDOFF)
     started = time.monotonic()
@@ -534,7 +513,6 @@ def test_a_hung_replay_fails_by_name_and_its_pool_is_ended(tmp_path, monkeypatch
 
 
 def test_a_replay_waiting_behind_a_hung_one_still_plays(tmp_path, monkeypatch):
-    # Every replay was handed to the pool at once, so one still waiting when the pool was ended failed as hung.
     import pokesim.scenarios as scenarios
     monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', HANDOFF)
     results = dict(replay_all(hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 1))
@@ -543,7 +521,6 @@ def test_a_replay_waiting_behind_a_hung_one_still_plays(tmp_path, monkeypatch):
 
 
 def test_a_hung_replay_is_ended_on_its_own_time_while_others_finish(tmp_path, monkeypatch):
-    # The limit counted from the last replay to finish, so others finishing kept a hung one running.
     import pokesim.scenarios as scenarios
     monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', HANDOFF)
     folders = [tmp_path / 'stuck'] + [tmp_path / f'quick-{index}' for index in range(20)]
@@ -554,12 +531,12 @@ def test_a_hung_replay_is_ended_on_its_own_time_while_others_finish(tmp_path, mo
             assert isinstance(outcome, TimeoutError)
         else:
             assert outcome == folder.name
-    # The quick replays take 6 s on the other process, and the old limit ran 10 s past the last of them, to 16 s.
+    # The quick replays take 6 s on the other process, so a limit counted from the last of them ends at 16 s.
     assert ended < 14
 
 
 def test_a_pool_that_breaks_while_replays_are_handed_to_it_plays_the_rest_once_more(tmp_path, monkeypatch):
-    # A worker that died before every replay was handed over broke submit itself, which ended the whole replay run.
+    # A worker that dies before every replay is handed over makes submit itself raise.
     import concurrent.futures
     from concurrent.futures.process import BrokenProcessPool
     broke = []
@@ -593,7 +570,7 @@ def test_a_replay_interpreter_killed_by_a_signal_counts_as_a_dead_worker(tmp_pat
 
 
 def test_a_replay_interpreter_that_never_ends_fails_its_scenario_by_name(tmp_path, monkeypatch):
-    # One stuck replay interpreter held its pool's exit, and so the whole replay run, with no end.
+    # A stuck replay interpreter holds its pool's exit.
     import subprocess
     from pokesim import scenarios
     started = []
@@ -658,8 +635,6 @@ def test_gen2_progress_counts_what_the_runtime_stall_watch_counts():
 
 
 def test_gen2_marks_the_experience_the_training_trainee_gains():
-    """A stuck training walk's scenario ends on its trainee's experience (until: experience). A partner's
-    experience is no mark, and neither is any member's without a training project."""
     from types import SimpleNamespace
     from pokesim.gen2.training import identity
     from pokesim.scenarios import Gen2Watch, matches
@@ -685,7 +660,7 @@ def test_gen2_marks_the_experience_the_training_trainee_gains():
 
 
 def test_gen2_marathon_checkpoints_count_as_progress():
-    # A Silver race runs longer than the scenario's quiet window and earns nothing else on its way.
+    # A race runs longer than the scenario's quiet window and earns nothing else on its way.
     from types import SimpleNamespace
     from pokesim.scenarios import Gen2Watch
     activity = {'kind': 'marathon', 'checkpoint': 0}
@@ -731,8 +706,8 @@ def test_gen2_scenarios_refuse_the_gen1_bag_edit_before_booting(tmp_path):
 
 
 def test_a_seed_varies_a_checkpoint_run_only_when_the_caller_asks(tmp_path, monkeypatch):
-    # A checkpoint carries the policy's own random state, so four postgame hunts with four seeds
-    # were one hunt repeated four times. Replaying a saved stall still wants the original choices.
+    # A checkpoint carries the policy's own random state, so without a reseed every seed plays the same
+    # choices. Replaying a saved stall wants the original ones.
     import random
     from types import SimpleNamespace
 
@@ -764,7 +739,7 @@ def test_a_seed_varies_a_checkpoint_run_only_when_the_caller_asks(tmp_path, monk
 
 
 def test_a_yellow_scenario_replays_with_yellow_game_data(tmp_path, monkeypatch):
-    # The Gen I policy reads its game data at import, and Red data on Yellow made every PC shortcut fail.
+    # The Gen I policy reads its game data at import.
     checkpoint = tmp_path / 'start.state'
     for sha1, variant in [('cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1', 'yellow'), ('d7037c83e1ae5b39bde3c30787637ba1d4c48ce2', 'red')]:
         checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 1, 'rom_sha1': sha1}), encoding='utf-8')
@@ -829,36 +804,28 @@ def _hunt(tmp_path, monkeypatch, battles, flees, under_way=None, policy=None, hu
 
 
 def test_a_hunt_whose_first_wild_battle_is_its_target_owes_no_run(tmp_path, monkeypatch):
-    # A Gold postgame hunt for Mareep met Mareep in its first battle on Route 42 and caught it, so it had
-    # nothing to run from, and min_flees failed it with 0 run attempts.
     assert _hunt(tmp_path, monkeypatch, [179], flees=0)['passed']
     assert _hunt(tmp_path, monkeypatch, [41, 179], flees=1)['passed']
-    # A Zubat fought out on the way still fails the hunt.
     assert _hunt(tmp_path, monkeypatch, [41, 179], flees=0)['failure'] == (
         '0 run attempts, fewer than 1, in 1 other wild battles')
 
 
 def test_a_battle_under_way_at_the_checkpoint_owes_no_run(tmp_path, monkeypatch):
-    # The Gold Mareep hunt starts in a Graveler battle in the Silver Cave. With a field cure the run met
-    # Mareep first on Route 42, and min_flees failed it for the Graveler battle it never chose.
     assert _hunt(tmp_path, monkeypatch, [179], flees=0, under_way=75)['passed']
     assert _hunt(tmp_path, monkeypatch, [41, 179], flees=0, under_way=75)['failure'] == (
         '0 run attempts, fewer than 1, in 1 other wild battles')
 
 
 def test_a_battle_met_under_another_goal_owes_no_run(tmp_path, monkeypatch):
-    # The Gold Mareep hunt's run fought a Silver Cave Ursaring under the box goal, before the hunt began,
-    # then met Mareep first on Route 42, and min_flees failed it for a battle the hunt never met.
     assert _hunt(tmp_path, monkeypatch, [(217, 'box'), 179], flees=0)['passed']
-    # A Zubat the hunt itself met still fails it.
     assert _hunt(tmp_path, monkeypatch, [(217, 'box'), 41, 179], flees=0)['failure'] == (
         '0 run attempts, fewer than 1, in 1 other wild battles')
 
 
 @pytest.mark.parametrize('generation', [1, 2])
 def test_each_generations_policy_counts_a_battle_its_hunt_met(tmp_path, monkeypatch, generation):
-    # The count reads the goal the real policy holds and the kind on that generation's own Goal. A renamed
-    # attribute fails here instead of counting no battle, which would pass every min_flees scenario unchecked.
+    # If the policy's goal or its kind were renamed, the count would be zero and every min_flees scenario
+    # would pass unchecked.
     from pokesim.planning.stance import HUNT, STORY
     if generation == 1:
         from pokesim.policies.progression import Goal
@@ -870,7 +837,6 @@ def test_each_generations_policy_counts_a_battle_its_hunt_met(tmp_path, monkeypa
         from pokesim.gen2.policy.state import Goal
         policy, target = Policy(gen2_game('gold'), seed=1, starter='cyndaquil'), 179
         hunt = Goal('collection_hunt', 'Hunt Mareep', 'Route 42', 0, 0, kind=HUNT)
-    # A fresh policy holds no hunt yet.
     assert getattr(policy.goal, 'kind', STORY) == STORY
     result = _hunt(tmp_path, monkeypatch, [41, target], flees=0, policy=policy, hunt=hunt, generation=generation,
                    target=target)

@@ -14,53 +14,32 @@ from .state import STUCK_WAITS, Goal
 
 
 class NavigationPart:
-    """Walking, waiting and the approach to people and goals."""
-
     STRANDED_LIMIT = 60
-    # Water collision, which Surf crosses and the Bicycle cannot.
     WATER = (0x21, 0x29)
 
     def unloaded(self, snapshot):
-        """Whether the cartridge restarted to its opening while memory still shows the save it read.
-
-        The main menu reads the save's party and place to describe it, so the run looks started.
-        No map is loaded until Continue, though, and every loaded map has a width. A live Crystal run
-        reset in the Battle Tower walked into the blank walls of that unloaded map for hours.
-        """
+        """Whether the cartridge is at its main menu. The menu reads the save's party and place, so the run looks
+        started, but no map is loaded until Continue and every loaded map has a width."""
         return snapshot.started and not snapshot.in_battle and snapshot.map_width == 0
 
     def battle_starting(self, snapshot):
-        """Whether the wild battle script has begun while the battle itself has not.
-
-        The battle transition draws over the map blocks the plan reads, so a plan made then sees no
-        encounter tiles. A postgame hunt took that for an unloaded map and waited, and the goal stayed
-        on that wait through the whole battle, so most of a Gold or Silver postgame hunt was counted
-        as waiting. The goal that walked into the battle carries on through it instead.
-        """
+        """Whether the wild battle script has begun while the battle itself has not. The transition draws over the
+        map blocks the plan reads, so a plan made then sees no encounter tiles."""
         return bool(snapshot.script_running and snapshot.wild_pending)
 
-    # Goals that wait on purpose for game time to pass: the clock-wait patrol, and a Crystal phone wait
-    # by a Pokémon Center PC (item_sources.phones), which ends with the call or its own budget.
+    # Goals that wait on purpose for game time to pass.
     WAIT_GOALS = frozenset(('collection_idle', 'collection_phone_wait'))
 
     def idle(self, snapshot):
-        """Whether the run stands on its wait tile: the clock-wait tile between two patrol steps, or the
-        spot by the PC where a phone wait stands.
-
-        The emulator does not treat this pause as a stuck run, since the wait only ends when enough game
-        time has passed. Reloading cannot hurry a call and rewinds the phone's call timer.
-        """
+        """Whether the run stands on its wait tile. The emulator must not reload such a wait, since a reload
+        rewinds the phone's call timer."""
         goal = self.goal
         return (self.waiting(snapshot) and not snapshot.in_battle
                 and (goal.x, goal.y) == (snapshot.x, snapshot.y))
 
     def waiting(self, snapshot):
-        """Whether the run waits on its goal's map on purpose, walking the grass until the cartridge clock
-        opens new work or walking to the phone wait's spot.
-
-        The wait earns no new progress, so the emulator does not reload it for lack of progress, but a
-        wait that stops moving away from its tile is still caught by the stuck and frozen screen checks.
-        """
+        """Whether the run waits on its goal's map on purpose. The emulator does not reload it for lack of
+        progress, but the stuck and frozen screen checks still apply away from the wait tile."""
         goal = self.goal
         return (goal is not None and goal.key in self.WAIT_GOALS and self.menu is None
                 and self.data.map_ids.get(goal.map_name) == snapshot.map)
@@ -88,8 +67,7 @@ class NavigationPart:
                 if path is not None:
                     choices.append((len(path), point[0], point[1], face))
         if not choices:
-            # Every approach is blocked for now. The walk takes one the map regions join, so it waits on the
-            # people in the way. The tile below is the last resort, and a walk with no route to it is recorded.
+            # Every approach is blocked for now. One the map regions join only waits on the people in the way.
             cut, surf = bool(snapshot.badges & 2), bool(snapshot.badges & 8)
             x, y, face = next(((px, py, face) for px, py, face in approaches
                                if self.nav.regions.route(snapshot, mid, [(px, py)], cut=cut, surf=surf) is not None),
@@ -99,12 +77,8 @@ class NavigationPart:
         return Goal(key, label, map_name, x, y, face)
 
     def reachable_path(self, snapshot, mid, point):
-        """Path to a tile, or None when it cannot be reached right now.
-
-        On the current map, a failed local search means the tile is blocked (for example by a
-        person standing on it). regions.route then answers [] for 'same region, use local nav',
-        which must not be read as 'already there'.
-        """
+        """Path to a tile, or None when it cannot be reached right now. On the current map regions.route answers []
+        for "same region, use local nav", which must not be read as "already there"."""
         same_map = snapshot.map == mid
         path = self.nav.local(snapshot, [point], self.memory) if same_map else None
         if path is not None:
@@ -118,8 +92,7 @@ class NavigationPart:
     def detour(self, snapshot, mem, memory, target, surf):
         """A path for a goal with no walking route, and whether it only leads to a waypoint."""
         from ..flight import outside
-        # Fly only works outside and within one region, so a goal with no walking route is reached by
-        # walking out, or on into the other region, first.
+        # Fly only works outside and within one region.
         exit_point = outside(self, snapshot, mem, target)
         if exit_point is not None:
             path = self.nav.toward(snapshot, exit_point[0], [exit_point[1]], memory, surf=surf)
@@ -135,8 +108,7 @@ class NavigationPart:
                 self.goal = goal if ballot is None else ballot.errand(goal, 'sudowoodo')
                 return tree, False
         if snapshot.map == self.data.map_ids.get('SLOWPOKE_WELL_B1F'):
-            # The Slowpoke Well boulder can shut the player in on the ladder side, so push it out of the way
-            # of the walk's first warp.
+            # The Slowpoke Well boulder can shut the player in on the ladder side.
             from ..quests import well_boulder
             walk = self.nav.walk(snapshot, target)
             push = well_boulder(self, snapshot, Goal, walk[0][2][0]) if walk else None
@@ -152,8 +124,7 @@ class NavigationPart:
         if path is not None:
             self.unreachable_waits = 0
         if path:
-            # Walking toward a waypoint is not progress toward the goal. Stepping back out of a door the
-            # stranded search walked into must not restart the count, or the policy never reports it.
+            # A walk to a waypoint must not restart the count, or a stranded walk is never reported.
             if not waypoint:
                 self.stranded = 0
             return self.walk(snapshot, memory, path)
@@ -163,12 +134,8 @@ class NavigationPart:
         return None
 
     def stranded_action(self, snapshot, memory, surf):
-        """No route to the goal exists from here, so end the turn and record a failed attempt on it.
-
-        When the map's regions still join the goal, only a person or a screen is in the way, so the walk
-        looks around for a while first. Neither case asks for a reload, which replayed the same missing
-        route after a full stall timeout and fed the stall watchdog.
-        """
+        """Record that no route to the goal exists. When the map's regions still join it, only a person or a
+        screen is in the way, so the walk looks around for a while first."""
         self.stranded += 1
         if self.stranded >= self.STRANDED_LIMIT or not self.joined(snapshot, surf):
             self.stranded = 0
@@ -177,8 +144,6 @@ class NavigationPart:
         if path:
             self.mode = 'finding another approach'
             return self.walk(snapshot, memory, path)
-        # Briefly wait for moving people or map transitions before replanning, but do not wait
-        # silently forever: after a long run of waits the objective is reported as stuck.
         self.unreachable_waits += 1
         if self.unreachable_waits >= STUCK_WAITS:
             self.mode = f'Stuck: cannot reach {self.goal.label}'
@@ -187,9 +152,8 @@ class NavigationPart:
     def joined(self, snapshot, surf):
         """Whether the map regions join the player to the goal's tile, people and screens aside.
 
-        A player in no region is between tiles. In a ledge jump the coordinates read the wall tile jumped
-        over until the player lands. The regions say nothing about the route from there, so the walk looks
-        around and counts as stranded rather than record a missing route that is there one step later.
+        A player in no region counts as joined. In a ledge jump the coordinates read the wall tile jumped
+        over until the player lands.
         """
         cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
         regions = self.nav.regions
@@ -199,7 +163,6 @@ class NavigationPart:
                              cut=cut, surf=surf) is not None
 
     def unreachable(self):
-        """The walks that found no route lately (planning/unreachable.py), kept in the monitor's tables."""
         from ...planning.unreachable import FRAMES, NoRoute
         return NoRoute(self.monitor_tables, FRAMES)
 
@@ -208,7 +171,6 @@ class NavigationPart:
         return goal is not None and self.unreachable().waiting(goal.key, goal.map_name, [(goal.x, goal.y)], self.clock)
 
     def no_route(self, snapshot):
-        """End the turn of a walk with no route and record the failed attempt, with its map and target."""
         goal = self.goal
         self.unreachable().record(goal.key, goal.map_name, [(goal.x, goal.y)], self.clock, snapshot.map_name,
                                   len(self.completed))
@@ -218,8 +180,7 @@ class NavigationPart:
 
     def step_off(self, snapshot, memory, surf):
         """Step off the tile the player stands on, or None when every side is blocked."""
-        # Standing on stairs does not take them. A cancelled trade can leave the player on the
-        # Pokémon Center 2F stairs, and pressing A there changes nothing. The next step walks back on.
+        # Standing on stairs does not take them. A cancelled trade can leave the player on the Pokémon Center 2F stairs.
         step = next((direction for direction, (dx, dy) in DIRS.items()
                      if self.nav.local(snapshot, [(snapshot.x + dx, snapshot.y + dy)], memory, surf=surf) == [direction]),
                     None)
@@ -229,7 +190,7 @@ class NavigationPart:
         entry = self.data.maps[snapshot.map]
         grid = self.nav.collision(snapshot, memory)
         # The game holds the d-pad to a slide's direction until the player stops (CheckStandingOnIce), so a
-        # press read mid-slide does nothing but outlast the stop and walk on from there. The walk waits.
+        # press mid-slide would only outlast the stop and walk on from there.
         if grid[snapshot.y * entry['width'] + snapshot.x] in ICE and sliding(memory, self.data.game):
             return Action(None, 0, 8)
         # A Tower preparation walks outside a decision, with memory of its own.
@@ -241,7 +202,7 @@ class NavigationPart:
         nx, ny = snapshot.x + dx, snapshot.y + dy
         cut_tree = (0 <= nx < entry['width'] and 0 <= ny < entry['height']
                     and grid[ny * entry['width'] + nx] in (0x12, 0x1A))
-        # The screen state is read last, only for a step onto water.
+        # The screen state is a costly read, so it comes last.
         water = (surf and 0 <= nx < entry['width'] and 0 <= ny < entry['height']
                  and grid[ny * entry['width'] + nx] in self.WATER
                  and reads.ui.movement_state not in (4, 8))
@@ -254,7 +215,6 @@ class NavigationPart:
             self.interaction = key
             return Action(path[0], 8, 16)
         self.interaction = None
-        # Only an owner of the Bicycle rides or gets on, so no one else's walk reads the screen state.
         owned = self.data.items.get('BICYCLE') in dict(snapshot.items)
         state = reads.ui.movement_state if owned else 0
         ride = self.mount(snapshot, memory, path) if owned and state == 0 else None
@@ -277,13 +237,10 @@ class NavigationPart:
     MOUNT_STEPS = 20
 
     def mount(self, snapshot, memory, path):
-        """The press that gets on an owned Bicycle when the walk ahead on this map keeps to land for
-        MOUNT_STEPS, or None to walk.
+        """The press that gets on an owned Bicycle, or None to walk.
 
-        The game also wants the player on plain floor, not grass. Puzzle maps are walked, as their pushes
-        and slides were planned one walking step at a time. The Bicycle is registered to SELECT once, so
-        each later mount is one press with no message. A press that leaves the player on foot is not
-        repeated on the same tile.
+        The game refuses the Bicycle on grass. Puzzle maps are planned one walking step at a time. Registered
+        to SELECT, each later mount is one press. A press that fails is not repeated on the same tile.
         """
         from ..errands import puzzle_maps
         bike = self.data.items.get('BICYCLE')
@@ -313,18 +270,15 @@ class NavigationPart:
         self.menu = task
         return Action(None, 0, 24)
 
-    # A straight run of at least HELD_MIN tiles is walked with one held press, at most HELD_TILES long.
+    # The shortest and longest straight run, in tiles, walked with one held press.
     HELD_MIN, HELD_TILES = 3, 8
-    # Floor and both grasses, the only tiles a held press walks onto.
+    # Floor and both grasses.
     PLAIN = frozenset((0x00, 0x14, 0x18))
 
     def held_tiles(self, snapshot, memory, path, reads):
         """How many of the path's first tiles one held press walks, or 0 where each tile is its own press.
 
-        Only a walk on foot or on the Bicycle outdoors or in a cave holds, and never on a puzzle or ice map.
-        A held press ends on coordinates, so the Bicycle's 8-frame tiles stop in the same place. Each tile held
-        onto is floor or grass with no warp, person or known wall, and so is the tile past it in bounds
-        with no warp, person or ledge, so a press that comes up a tile late still lands somewhere plain.
+        A press can come up a tile late, so the tile past each one must be free of warps, people and ledges too.
         """
         from ..errands import puzzle_maps
         entry = self.data.maps[snapshot.map]

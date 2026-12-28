@@ -1,8 +1,4 @@
-"""Generation II shiny DVs, protection, and durable verified encounter receipts.
-
-Red, Blue and Yellow keep their receipts under ``KEY``. Gold, Silver and Crystal keep theirs
-apart under ``GEN2_KEY`` with their own table and the 251-species Pokédex.
-"""
+"""Shiny DVs, protection, and durable verified encounter receipts."""
 import hashlib
 import time
 
@@ -15,12 +11,9 @@ KEY = 'shiny-statistics-v1'
 GEN2_KEY = 'gen2-shiny-statistics-v1'
 # generation: (kv key, receipt table, Pokédex size)
 LEDGERS = {1: (KEY, tracking.SHINY_RECEIPTS[1], 151), 2: (GEN2_KEY, tracking.SHINY_RECEIPTS[2], 251)}
-# The statistics page refreshes every 30 seconds with the newest five log entries, few enough that
-# the sections under the log stay close on a phone. Older ones load a page at a time when asked for.
 FIRST_PAGE = 5
 OLDER_PAGE = 50
 # LoadEnemyMonData.storeDVs writes both DV bytes before loading the enemy level.
-# Scan only the verified English Red/Blue bank, then verify the complete instruction sequence.
 BANK = 15
 SIGNATURE = bytes.fromhex('21f1cf227011f3cffa27d112')
 YELLOW_SIGNATURE = bytes.fromhex('21f0cf227011f2cffa26d112')
@@ -47,26 +40,23 @@ def status(store, generation=1):
 
 
 def initialize(db, generation=1):
-    """Open the ledger's counts. The receipt table comes from the schema version (pokesim.state)."""
     kv.add(db, LEDGERS[generation][0], empty())
 
 
 def log(db, generation, names, limit=FIRST_PAGE, before=None):
-    """The newest shinies seen and acquired, newest first, with their dates where known. ``before`` is
-    a receipt id, to page back through older ones. Receipts from before dates were kept stay undated."""
+    """Newest first. ``before`` is a receipt id, to page back. Old receipts have no date."""
     rows = tracking.shiny_receipts(db, generation, limit, before)
     return [{'id': receipt, 'kind': kind, 'dex': dex, 'name': names.get(dex, f'#{dex:03d}'), 'ts': when}
             for receipt, kind, dex, when in rows]
 
 
 def species(db, generation, names):
-    """How many of each species were seen and acquired shiny, the most first."""
     return [{'dex': dex, 'name': names.get(dex, f'#{dex:03d}'), 'seen': seen, 'acquired': acquired}
             for dex, seen, acquired in tracking.shiny_species(db, generation)]
 
 
 def record(db, kind, fingerprint, dex, *, generation=1):
-    """Count one verified shiny once inside the caller transaction. Returns whether it was new."""
+    """Count once inside the caller's transaction. Returns whether it was new."""
     key, _, size = LEDGERS[generation]
     if kind not in {'seen', 'acquired'} or type(dex) is not int or not 1 <= dex <= size:
         raise ValueError('Invalid shiny receipt')
@@ -82,7 +72,6 @@ def record(db, kind, fingerprint, dex, *, generation=1):
 
 
 def start(db, generation, *, available, fresh=False):
-    """Open a ledger for a cartridge that tracks shinies, keeping any receipts already counted."""
     key = LEDGERS[generation][0]
     initialize(db, generation)
     value = {**empty(), **kv.get(db, key)}
@@ -93,12 +82,12 @@ def start(db, generation, *, available, fresh=False):
 
 
 def fresh(available):
-    """The ledger of a new game, which counts every shiny it meets. A restart writes it."""
+    """The ledger a new game or a restart begins with."""
     return {**empty(), 'started_at': time.time(), 'available': available, 'complete_history': True}
 
 
 def store_dvs(pb, signature):
-    """The bank 15 address right after storeDVs writes both wild DV bytes."""
+    """The address right after storeDVs writes both wild DV bytes."""
     bank = bytes(pb.memory[BANK, 0x4000:0x7fff])
     if bank.count(signature) != 1:
         raise ValueError('Shiny encounter tracking does not match the verified cartridge')
@@ -117,7 +106,7 @@ class ShinyTracker:
             value.update(started_at=value['started_at'] or time.time(), available=self.supported)
             kv.update(db, KEY, value)
         from . import fair_dvs
-        # The reroll shares this hook so it lands before CalcStats and before the shiny check.
+        # The reroll must land before CalcStats and before the shiny check, so it shares this hook.
         self.fair_key = fair_dvs.secret(store) if self.supported and fair_dvs.enabled() else None
 
     def attach(self, pb):

@@ -98,15 +98,10 @@ def task(policy, snapshot):
 
 
 def play(policy, snapshot):
-    """Do on the fakes what the cartridge does with the menu task the policy handed over, from the task's own fields
-    and the Core shortcut it builds, so each step a test follows is one the policy asked for. Say whether the game
-    did it, which the task then reads as finished.
+    """Do on the fakes what the cartridge does with the policy's menu task. Returns whether the game did it.
 
-    A Give to a Pokémon that holds an item goes through only when the shortcut swaps. The given item comes out of
-    the bag before the held one goes back in, at the end of the pocket unless it has an entry, as Gold and Crystal
-    did on the cartridge. A Take puts the held item in the bag the same way. ChangeBox makes its box current. A
-    deposit puts the party slot at the end of the current box, and a withdrawal brings the current box's slot to
-    the end of the party.
+    A Give to a Pokémon that holds an item goes through only when the shortcut swaps. The given item leaves the
+    bag before the held one goes back in, at the end of the pocket unless it has an entry.
     """
     task = policy.menu
     kind = type(task).__name__
@@ -157,7 +152,6 @@ def test_a_tall_trainee_swaps_its_share_for_the_egg_in_one_give(data):
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
     policy, snapshot = setup(data, party, 1, bag=[(egg, 1)])
     assert plan(policy, snapshot).key == 'collection_equip'
-    # Giving the egg hands the share back to the bag, so no menu trip takes the share off first.
     assert task(policy, snapshot) == ('wait', ('Give', egg, 1))
     assert play(policy, snapshot) and party[1].held_item == egg and snapshot.items == ((share, 1),)
     assert plan(policy, snapshot).key == 'collection_train'
@@ -194,8 +188,7 @@ def test_a_trainee_that_gave_the_lead_back_keeps_the_share(data):
 
 
 def test_a_trainee_that_gave_the_lead_back_keeps_the_share_after_it_evolves(data):
-    """A terminal project's target follows its Pokémon through evolution, and a stand-down keyed by the target
-    ended there, in the middle of the project."""
+    """A terminal project's target follows its Pokémon through evolution."""
     from pokesim.gen2.standdown import lead_key, stand_down
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     party = [mon(1, 100), mon(3, tall(data), held=egg, position=1)]
@@ -208,8 +201,7 @@ def test_a_trainee_that_gave_the_lead_back_keeps_the_share_after_it_evolves(data
 
 
 def test_each_ten_level_project_keeps_its_own_counts(data):
-    """One copy trains through many ten-level projects toward the same species, and a lead given back on the way
-    to one level held for the next project too while the keys named only the trainee and its target."""
+    """One copy trains through many ten-level projects toward the same species."""
     from pokesim.gen2 import kinds
     from pokesim.gen2.standdown import egg_key, lead_key, stand_down
     from pokesim.gen2.training import begin, identity
@@ -231,9 +223,7 @@ def test_each_ten_level_project_keeps_its_own_counts(data):
 
 
 def test_two_trainees_alike_in_trainer_and_dvs_keep_their_own_keys(data):
-    """Two Pokémon of different families can share trainer and DVs (training.find), and keys naming only the
-    trainee and its level goal set one aside for the other's project. The family root tells them apart, and it
-    stays the same through evolution."""
+    """The family root tells the two apart, and it stays the same through evolution."""
     from pokesim.gen2 import kinds
     from pokesim.gen2.standdown import egg_key, lead_key
     from pokesim.gen2.training import identity
@@ -249,9 +239,7 @@ def test_two_trainees_alike_in_trainer_and_dvs_keep_their_own_keys(data):
 
 
 def test_a_project_for_a_lookalike_of_another_family_starts_without_the_holder(data):
-    """A holder named for an item fetch belongs to the trainee it was named for (training.begin). Two Pokémon of
-    different families can share trainer and DVs, so the next project compares the family root beside them, as
-    the stand-down keys do, and keeps the holder only for the same trainee, evolved or not."""
+    """A holder named for an item fetch belongs to the trainee it was named for (training.begin)."""
     from pokesim.gen2 import kinds
     from pokesim.gen2.training import begin, identity
     trainee = mon(3, tall(data))
@@ -296,12 +284,10 @@ def wanted(data, count):
 
 
 def tidied(policy, snapshot, pc=None):
-    """Arrive at the planned tidy and do on the fakes what Core's shortcut does with the menu task handed over, from
-    the task's own fields and the shortcut it builds. Say whether the game did it.
+    """Arrive at the planned tidy and do its menu task on the fakes. Returns whether the game did it.
 
     The deposit or toss goes through Core's own checks, with ``pc`` as the item PC's (item, count) rows. Core takes
-    the amount from the item's first entry in its pocket (bag_index), and its quantity box tops out at that entry's
-    count, so it cannot take more than that entry holds. A refusal blocks the task for a while, as the policy does.
+    the amount from the item's first entry in its pocket (bag_index), never more than that entry holds.
     """
     from pokecore.shortcuts.machine import Abort
     from pokesim.gen2.ledger import quantity
@@ -334,8 +320,6 @@ def tidied(policy, snapshot, pc=None):
 
 
 def test_a_full_bag_is_tidied_before_a_boxed_egg_comes_out(data):
-    """Gold kept the share on a tall trainee for the rest of the run once its Items pocket filled, though the PC
-    could take a spare entry: the room check gave up on the egg before the tidy had its chance."""
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     holder = mon(7, 40, held=egg, box=2, position=4)
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
@@ -356,8 +340,8 @@ def test_a_full_bag_is_tidied_before_one_of_two_eggs_goes_on(data):
 
 
 def test_a_last_given_item_frees_no_entry_in_another_pocket(data):
-    """The share's last copy leaves the Items pocket, but a held ball goes back to the Balls pocket, where a full
-    pocket leaves it no entry. Nothing puts a ball away, so the give waits."""
+    """The share leaves the Items pocket, but a held ball goes back to the full Balls pocket. Nothing puts a ball
+    away, so the give waits."""
     from pokesim.gen2.training import share_room
     share = data.items['EXP_SHARE']
     balls = [item for item, row in sorted(data.item_attributes.items()) if row['pocket'] == 'BALL']
@@ -375,10 +359,8 @@ def test_a_last_given_item_frees_no_entry_in_another_pocket(data):
 
 @pytest.mark.parametrize('others', [18, 10])
 def test_a_last_given_item_frees_no_entry_for_a_full_stack(data, others):
-    """The shortcut refuses a give that would put a 100th copy of the held item in the bag before it looks for an
-    entry, so a full stack of it goes to the PC first, though the share's last copy leaves its entry. That holds
-    whatever the pocket has free: main put the stack away only from a full pocket, and with entries free it planned
-    the give the shortcut refuses."""
+    """The shortcut refuses a give that would put a 100th copy of the held item in the bag, whatever the pocket has
+    free."""
     share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
     trainee = mon(3, tall(data) - 1, held=pearl, position=1)
     policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1), (pearl, 99)] + wanted(data, others))
@@ -389,8 +371,7 @@ def test_a_last_given_item_frees_no_entry_for_a_full_stack(data, others):
 
 
 def test_a_full_stack_with_one_in_the_pc_stores_one_copy_and_tosses_none(data):
-    """The PC holds 99 at most, so with one copy already there it refuses a deposit of the whole stack. Main then
-    tossed the stack. A full stack makes room by putting one copy away, which the PC takes, and nothing is tossed."""
+    """The PC holds 99 at most, so with one copy already there it refuses a deposit of the whole stack."""
     from pokesim.gen2.ledger import quantity
     share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
     trainee = mon(3, tall(data) - 1, held=pearl, position=1)
@@ -407,7 +388,7 @@ def test_a_full_stack_with_one_in_the_pc_stores_one_copy_and_tosses_none(data):
 
 
 def test_a_full_stack_of_a_medicine_keeps_all_but_one_copy(data):
-    """A full stack of a medicine the League plan spends goes to the PC one copy at a time, so the bag keeps 98."""
+    """The League plan spends this medicine."""
     from pokesim.gen2.ledger import quantity
     share, ether = data.items['EXP_SHARE'], data.items['ETHER']
     trainee = mon(3, tall(data) - 1, held=ether, position=1)
@@ -420,8 +401,7 @@ def test_a_full_stack_of_a_medicine_keeps_all_but_one_copy(data):
 
 
 def test_a_full_stack_over_two_entries_goes_on_after_one_deposit(data):
-    """Core deposits from the item's first entry and its quantity box stops at that entry's count. Main asked for
-    the last entry's count, which the first entry cannot give. One copy comes from any entry."""
+    """Core deposits from the item's first entry, and its quantity box stops at that entry's count."""
     from pokesim.gen2.ledger import quantity
     share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
     trainee = mon(3, tall(data) - 1, held=pearl, position=1)
@@ -435,8 +415,7 @@ def test_a_full_stack_over_two_entries_goes_on_after_one_deposit(data):
 
 
 def test_a_full_spare_entry_picked_to_free_an_entry_goes_whole_in_one_trip(data):
-    """Only a full stack of the item a give hands back makes room by one copy. A spare entry of 99 that the tidy
-    picks to free an entry goes to the PC whole in one trip, as any other spare entry does."""
+    """Only a full stack of the item a give hands back makes room by one copy."""
     from pokesim.gen2.ledger import quantity
     share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
     extra = next(item for item, _ in spare(data, 2) if item != pearl)
@@ -452,8 +431,7 @@ def test_a_full_spare_entry_picked_to_free_an_entry_goes_whole_in_one_trip(data)
 @pytest.mark.parametrize('case', ['last copy', 'two copies', 'split copies', 'other pocket', 'full stack', 'stack',
                                   'full stack with room', 'split full stack', 'full ball stack with room', 'room'])
 def test_a_give_into_a_full_pocket_fits_by_cores_rule(data, case):
-    """ledger.fits finds room for the item a give hands back exactly when Core's check_room lets that give go on,
-    so the planner never plans a give the shortcut refuses. Any case where the two differ fails here."""
+    """ledger.fits must agree with Core's check_room, or the planner plans a give the shortcut refuses."""
     from pokecore.shortcuts.actions import GameShortcut
     from pokecore.shortcuts.machine import Abort
     from pokesim.gen2.ledger import fits, quantity
@@ -485,8 +463,7 @@ def test_a_give_into_a_full_pocket_fits_by_cores_rule(data, case):
 
 
 def test_an_egg_taken_into_a_full_bag_costs_one_tidy(data):
-    """Gold put a spare in the PC to take the egg from a partner into a full bag, then walked back to put
-    another away before the give, though the egg's last copy frees the entry the share goes back to."""
+    """The egg's last copy frees the entry the share goes back to."""
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     holder = mon(7, 40, held=egg, position=2)
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1), holder]
@@ -504,9 +481,7 @@ def test_an_egg_taken_into_a_full_bag_costs_one_tidy(data):
 @pytest.mark.parametrize('where', ['bag', 'box'])
 @pytest.mark.parametrize('key', ['buy_balls', 'collection_train_pc', 'collection_tidy', 'collection_equip'])
 def test_a_share_holder_waiting_on_a_full_bag_keeps_its_slot_under_any_goal(data, key, where):
-    """Gold moved a tall trainee holding the share to the front and back four times before one walk: a bought
-    entry filled the bag before the egg swap, and the full bag read the share holder as a trainee without a
-    share, which leads under every goal (Policy.level_lead)."""
+    """A trainee without a share leads under every goal (Policy.level_lead), and this one has the share."""
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.training import trainee_slot
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
@@ -524,7 +499,6 @@ def test_a_share_holder_waiting_on_a_full_bag_keeps_its_slot_under_any_goal(data
 
 
 def test_a_full_bag_with_nothing_to_put_away_keeps_the_share_on_the_trainee(data):
-    """G3: the egg that cannot go on costs the bonus, never the project, and the walk does not try again."""
     from pokesim.gen2.standdown import train_key, standing_down
     from pokesim.gen2.training import identity
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
@@ -557,7 +531,6 @@ def test_a_tidy_for_the_egg_the_game_keeps_refusing_costs_the_egg_never_the_proj
             policy.menu = None
         results.append(result)
         policy.clock = until
-    # The third refusal in a row sets the egg aside, and the project trains on with the share.
     assert results == ['wait', 'wait', 'b']
     assert policy.collection['training'] is not None and standing_down(policy, egg_key(project))
     assert not standing_down(policy, train_key(identity(party[1])))
@@ -572,12 +545,10 @@ def test_a_boxed_egg_is_fetched_while_the_share_stays_on_the_trainee(data):
     policy, snapshot = setup(data, party, 1, stored=[holder])
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train_pc' and policy.collection['share_holder'] == identity(holder)
-    # The trip withdraws the holder, and nothing takes the share off the trainee before the egg is in hand.
     assert menu(policy, snapshot) == ('a', ('ChangeBox', 2)) and play(policy, snapshot)
     assert plan(policy, snapshot).key == 'collection_train_pc'
     assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 4)) and play(policy, snapshot)
     assert snapshot.party[2] is holder and party[1].held_item == share
-    # Once the holder is in the party its egg comes off, then goes to the trainee.
     assert plan(policy, snapshot).key == 'collection_take' and policy.collection['take_slot'] == 2
     assert task(policy, snapshot) == ('wait', ('Take', 2)) and play(policy, snapshot)
     assert plan(policy, snapshot).key == 'collection_equip'
@@ -587,8 +558,7 @@ def test_a_boxed_egg_is_fetched_while_the_share_stays_on_the_trainee(data):
 
 @pytest.mark.parametrize('fetched', ['egg', 'share'])
 def test_a_fetch_is_not_ended_by_a_party_copy_holding_the_other_item(data, fetched):
-    """Copies alike in trainer and DVs answer to one identity, and a party copy holding the other item ended the
-    fetch before the holder came out."""
+    """Copies alike in trainer and DVs answer to one identity."""
     from pokesim.gen2.training import identity
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     if fetched == 'egg':
@@ -606,8 +576,7 @@ def test_a_fetch_is_not_ended_by_a_party_copy_holding_the_other_item(data, fetch
 
 
 def test_with_the_pc_sealed_the_trainee_is_given_the_share_in_the_bag(data):
-    """A full party with every box full and nothing to release cannot bring a boxed egg out, so the plan gives
-    the share in the bag, and the arrival gives that share rather than an egg the bag does not have."""
+    """A full party with every box full and nothing to release cannot bring a boxed egg out."""
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     holder = mon(7, 40, held=lucky, box=2, position=4)
     party = [mon(1, 100), mon(3, tall(data), position=1), *fielders(2), mon(10, 50, position=5)]
@@ -632,8 +601,7 @@ def test_a_new_tall_trainee_takes_the_egg_from_the_old_one(data):
 
 
 def refuse(policy, snapshot, times):
-    """What arriving answers each time the game refuses the planned item task, ``times`` blocks in a row. Each
-    round the project asks for the task once the last block ended, and the game refuses it."""
+    """What arriving answers each time the game refuses the planned item task, ``times`` blocks in a row."""
     from pokesim.gen2.menus import block_key
     from pokesim.gen2.training import arrive
     results = []
@@ -655,7 +623,6 @@ def test_an_egg_the_game_keeps_refusing_costs_the_bonus_never_the_project(data):
     policy, snapshot = setup(data, party, 1, bag=[(egg, 1)])
     assert plan(policy, snapshot).key == 'collection_equip'
     project = policy.collection['training']
-    # The third refusal in a row sets the egg aside, and the project trains on with the share.
     assert refuse(policy, snapshot, 3) == ['wait', 'wait', 'b']
     assert policy.collection['training'] is not None and standing_down(policy, egg_key(project))
     assert not standing_down(policy, train_key(identity(party[1])))
@@ -687,16 +654,15 @@ def test_a_stalled_egg_fetch_sets_the_egg_aside_not_the_project(data):
     project = policy.collection['training']
     keys = stalled_objectives(policy, snapshot=snapshot)['keys']
     assert egg_key(project) in keys and train_key(identity(party[1])) not in keys
-    # A stalled fetch of the share itself still sets the project aside, as before.
+    # A stalled fetch of the share itself sets the project aside.
     holder.held_item, party[1].held_item = share, 0
     assert plan(policy, snapshot).key == 'collection_train_pc'
     assert train_key(identity(party[1])) in stalled_objectives(policy, snapshot=snapshot)['keys']
 
 
 def test_a_stalled_share_fetch_is_not_charged_to_an_egg_on_a_lookalike(data):
-    """Copies alike in trainer and DVs all answer to the holder's name, and one of another family holding the
-    Lucky Egg made a stalled fetch of the Exp. Share read as a trip for the egg, which set only the egg aside.
-    The trip goes by the item the trainee wants, as arrival picks the holder."""
+    """Copies alike in trainer and DVs all answer to the holder's name, so the trip goes by the item the trainee
+    wants."""
     from pokesim.gen2.standdown import egg_key, stalled_objectives, train_key
     from pokesim.gen2.training import egg_fetch, identity
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
@@ -710,13 +676,10 @@ def test_a_stalled_share_fetch_is_not_charged_to_an_egg_on_a_lookalike(data):
     assert not egg_fetch(policy, snapshot)
     keys = stalled_objectives(policy, snapshot=snapshot)['keys']
     assert train_key(identity(party[1])) in keys and egg_key(policy.collection['training']) not in keys
-    # Arrival fetches the share's holder by the same rule.
     assert menu(policy, snapshot) == ('a', ('ChangeBox', 2))
 
 
 def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_after(data):
-    """All three games walked a carried egg before the egg fetch, and each hatch let the hatching trip fill the
-    freed slot with the next boxed egg, so the fetch never came."""
     from pokesim.gen2.breeding import egg_key
     from pokesim.gen2.training import identity
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
@@ -730,12 +693,10 @@ def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_a
     # The carried egg is a cycle from hatching, so the fetch waits for it.
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
-    # The hatched partner is a spare, and the hatching trip brings the holder out in its slot ahead of the
-    # boxed egg.
+    # The hatched partner is a spare, so its slot is free for the holder.
     snapshot.party = (*party[:5], mon(30, 5, position=5))
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert policy.collection['share_holder'] == identity(holder)
-    # The holder comes out, its egg goes to the trainee and the share to the bag.
     holder.box, holder.position = None, 5
     snapshot.party, snapshot.stored = (*party[:5], holder), snapshot.stored[1:]
     assert plan(policy, snapshot).key == 'collection_take'
@@ -747,13 +708,12 @@ def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_a
     snapshot.items = ((share, 1),)
     snapshot.pockets['items'] = list(snapshot.items)
     assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
-    # With the egg on the trainee the holder is a spare again, and the boxed eggs come out to hatch.
+    # With the egg on the trainee the holder is a spare again.
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
 
 
 def test_a_holder_named_for_a_project_that_ended_on_the_hatch_walk_is_not_fetched_for_the_next(data):
-    """The holder is named before the walk that hatches a carried egg. A project that ends on that walk left the
-    name behind, and the next trainee's trip to the PC fetched the old holder first."""
+    """The holder is named before the walk that hatches a carried egg."""
     from pokesim.gen2 import postgame
     from pokesim.gen2.breeding import egg_key
     from pokesim.gen2.policy import Goal
@@ -770,11 +730,10 @@ def test_a_holder_named_for_a_project_that_ended_on_the_hatch_walk_is_not_fetche
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
     assert policy.collection['share_holder'] == identity(holder)
-    # The trainee reaches its goal on the walk as the egg hatches, and the project ends.
+    # The trainee reaches its goal on the walk as the egg hatches.
     party[1].level = 100
     snapshot.party = (*party[:5], mon(30, 5, position=5))
     assert plan(policy, snapshot) is None and policy.collection['training'] is None
-    # The next project raises a boxed trainee, and its trip to the PC brings that trainee out.
     activity = {'identity': identity(nextone), 'species': nextone.species, 'level_goal': 100}
     policy.goal = postgame.train(policy, snapshot, clock(), Goal, activity)
     assert policy.goal.key == 'collection_train_pc'
@@ -812,15 +771,13 @@ def far_egg_party(data, fetched, cycles):
 
 @pytest.mark.parametrize('fetched', ['egg', 'share'])
 def test_a_carried_egg_far_from_hatching_goes_to_the_pc_for_the_holder(data, fetched):
-    """Crystal walked one carried egg all run while the egg fetch waited for it to hatch: the training walk
-    takes about 35,000 frames a cycle, mostly in battle, and the egg had 20 cycles. Only an egg a cycle from
-    hatching holds a fetch up, for the egg and the share alike."""
+    """The training walk takes about 35,000 frames an egg cycle, so only an egg one cycle from hatching holds a
+    fetch up."""
     from pokesim.gen2.training import identity
     policy, snapshot, holder, eggs = far_egg_party(data, fetched, [2])
     assert plan(policy, snapshot).key == 'collection_train_pc'
     assert policy.collection['share_holder'] == identity(holder)
     assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5))
-    # A cycle from hatching, the egg holds the fetch up.
     eggs[0].friendship = 1
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
@@ -830,13 +787,12 @@ def test_a_party_carrying_two_eggs_sends_only_the_one_furthest_from_hatching(dat
     policy, snapshot, holder, eggs = far_egg_party(data, 'egg', [3, 12])
     assert plan(policy, snapshot).key == 'collection_train_pc'
     assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5))
-    # With the one slot the fetch needs free, the trip goes for the holder and the other egg stays.
+    # One party slot is free, which is all the fetch needs.
     snapshot.party = snapshot.party[:5]
     eggs[1].box, eggs[1].position = 0, 5
     snapshot.stored = (*snapshot.stored, eggs[1])
     assert plan(policy, snapshot).key == 'collection_train_pc'
     assert menu(policy, snapshot) == ('a', ('ChangeBox', 2))
-    # Either egg a cycle from hatching holds the fetch up.
     snapshot.party, snapshot.stored = (*snapshot.party, eggs[1]), snapshot.stored[:1]
     eggs[1].box, eggs[1].position, eggs[0].friendship = None, 5, 1
     goal = plan(policy, snapshot)
@@ -848,10 +804,9 @@ def test_the_egg_sent_to_the_pc_for_the_fetch_comes_back_out_to_hatch(data):
     policy, snapshot, holder, eggs = far_egg_party(data, 'egg', [20])
     trainee = snapshot.party[1]
     assert plan(policy, snapshot).key == 'collection_train_pc'
-    # The egg goes to the current box, and the holder comes out in its slot.
     assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5)) and play(policy, snapshot)
     assert (eggs[0].box, eggs[0].position) == (0, 5)
-    # With an egg in the box, the hatching trip takes the fetch over and brings the holder out first.
+    # With an egg in the box, the hatching trip takes the fetch over.
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert menu(policy, snapshot) == ('a', ('ChangeBox', 2)) and play(policy, snapshot)
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
@@ -863,7 +818,7 @@ def test_the_egg_sent_to_the_pc_for_the_fetch_comes_back_out_to_hatch(data):
     assert task(policy, snapshot) == ('wait', ('Give', lucky, 1)) and play(policy, snapshot)
     assert trainee.held_item == lucky and snapshot.items == ((share, 1),)
     assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
-    # The holder is a spare now, so the hatching trip stores it and brings the egg back.
+    # The holder is a spare now.
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5)) and play(policy, snapshot)
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
@@ -883,10 +838,7 @@ def first_tall(data):
 
 
 def test_the_first_hatch_trip_brings_the_egg_holder_out_so_no_second_visit_follows(data):
-    """Gold's first PC visit of a project brought two eggs out, the egg fetch then sent one back to the PC to
-    make room for the holder, and a second visit after the give brought it out again, 4,812 to 4,836 frames on
-    every seed. The holder now comes out in the first visit's box session, and the egg left in the box waits for
-    the next hatch, whose visit happens anyway."""
+    """The egg left in the box waits for the next hatch, whose PC visit happens anyway."""
     from pokesim.gen2.training import identity
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     holder = mon(7, 40, held=lucky, box=9, position=0)
@@ -902,17 +854,14 @@ def test_the_first_hatch_trip_brings_the_egg_holder_out_so_no_second_visit_follo
         result, step = menu(policy, snapshot)
         assert result == 'a' and play(policy, snapshot) and len(steps) < 10
         steps.append(step)
-    # The holder comes out first, then one egg in the slot the next spare frees.
     assert steps == [('Storage', 'DEPOSIT', 4), ('ChangeBox', 9), ('Storage', 'WITHDRAW', 0),
                      ('Storage', 'DEPOSIT', 4), ('ChangeBox', 0), ('Storage', 'WITHDRAW', 0)]
     assert snapshot.party[4:] == (holder, near) and policy.collection['share_holder'] == identity(holder)
-    # The egg comes off the holder and goes to the trainee, and the share goes to the bag.
     assert goal.key == 'collection_take'
     assert task(policy, snapshot) == ('wait', ('Take', 4)) and play(policy, snapshot)
     assert plan(policy, snapshot).key == 'collection_equip'
     assert task(policy, snapshot) == ('wait', ('Give', lucky, 1)) and play(policy, snapshot)
     assert trainee.held_item == lucky and snapshot.items == ((share, 1),)
-    # No second visit: the carried egg walks, and the boxed one comes out once it hatches.
     assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
     assert plan(policy, snapshot).key == 'collection_train'
     snapshot.party = (*snapshot.party[:5], mon(31, 5, position=5))
@@ -920,9 +869,8 @@ def test_the_first_hatch_trip_brings_the_egg_holder_out_so_no_second_visit_follo
 
 
 def test_a_holder_the_pc_will_not_hand_over_costs_the_egg_and_the_eggs_still_come_out(data):
-    """The hatching trip brings the egg's holder out ahead of the eggs. A pull the game refused named the holder
-    again on every step, so the trip spent its whole budget on it, stood hatching down and brought no egg out.
-    Each refused pull now costs the egg, as a refused give does, and an egg comes out while the block lasts."""
+    """The hatching trip brings the Lucky Egg's holder out ahead of the eggs. A refused pull is charged to the
+    Lucky Egg, as a refused give is."""
     from pokesim.gen2.breeding import HATCH_KEY
     from pokesim.gen2.menus import block_key
     from pokesim.gen2.standdown import egg_key, standing_down, train_key
@@ -941,7 +889,7 @@ def test_a_holder_the_pc_will_not_hand_over_costs_the_egg_and_the_eggs_still_com
         assert result == 'a' and len(steps) < 4 * ITEM_REFUSALS
         steps.append(step)
         if step == ('Storage', 'WITHDRAW', 0):
-            # The game refuses the holder's pull and blocks it for a minute.
+            # The game refuses the holder's pull.
             policy.block(policy.menu, snapshot.active_box)
             policy.menu = None
         else:
@@ -950,7 +898,6 @@ def test_a_holder_the_pc_will_not_hand_over_costs_the_egg_and_the_eggs_still_com
         policy.clock += REFUSED_SHORTCUT.frames // 3
     assert steps == [('ChangeBox', 9), ('Storage', 'WITHDRAW', 0), ('ChangeBox', 0), ('Storage', 'WITHDRAW', 1)] * 3
     assert snapshot.party[2:] == tuple(eggs) and holder in snapshot.stored
-    # The third refusal sets the egg aside. Hatching and the project go on, and the trainee keeps the share.
     assert standing_down(policy, egg_key(project)) and not standing_down(policy, HATCH_KEY)
     assert policy.collection['training']['identity'] == identity(trainee)
     assert not standing_down(policy, train_key(identity(trainee)))
@@ -958,8 +905,6 @@ def test_a_holder_the_pc_will_not_hand_over_costs_the_egg_and_the_eggs_still_com
 
 
 def test_an_egg_whose_pull_the_game_refused_waits_while_the_others_come_out(data):
-    """An egg whose pull the game refused was named again on every step until its block ended. It waits in the
-    box, and the other eggs come out."""
     from pokesim.gen2.menus import Storage, block_key
     eggs = [egg(30, box=0, position=0), egg(31, box=0, position=1)]
     policy, snapshot = setup(data, [mon(1, 100), mon(3, 40, position=1)], 1, stored=eggs)
@@ -981,9 +926,7 @@ def egg_holder_trip(data, eggs):
 
 
 def test_a_refused_pull_at_the_holders_slot_in_another_box_costs_the_project_nothing(data):
-    """A refusal blocked a pull by its slot alone, so an egg the game refused in box 2 slot 0 blocked the holder
-    in box 9 slot 0 too, and was charged to the Lucky Egg (the third such charge stood the egg down). The block
-    names the box now, so the holder still comes out first and nothing is charged."""
+    """The refused egg is in box 2 slot 0 and the holder in box 9 slot 0. The block names the box and the slot."""
     from pokesim.gen2.menus import Storage, block_key
     policy, snapshot = egg_holder_trip(data, [egg(30, box=2, position=0), egg(31, box=0, position=1)])
     policy.blocked[block_key(Storage('WITHDRAW', 0, 2), 2)] = REFUSED_SHORTCUT.until(policy.clock)
@@ -993,9 +936,7 @@ def test_a_refused_pull_at_the_holders_slot_in_another_box_costs_the_project_not
 
 
 def test_a_refusal_counts_only_against_the_project_that_asked(data):
-    """A block names the task and, for a pull, the box and slot, never the Pokémon or the errand that asked. A
-    block left by another project, or by an errand that asked for the same give, was charged to this project's
-    item. Only a refusal of the project's own request counts now, once, and any other block is waited out free."""
+    """A block names the task and, for a pull, the box and slot, never the Pokémon or the errand that asked."""
     from pokesim.gen2.menus import Give, Storage, block_key
     from pokesim.gen2.training import ask, held_back
     policy, snapshot = egg_holder_trip(data, [egg(31, box=0, position=1), egg(32, box=0, position=2)])
@@ -1008,7 +949,6 @@ def test_a_refusal_counts_only_against_the_project_that_asked(data):
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 1)) and not project.get('refused')
     assert play(policy, snapshot)
-    # Once the block ends the trip asks for the holder, and the game refuses that pull.
     policy.clock = until
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert menu(policy, snapshot) == ('a', ('ChangeBox', 9)) and play(policy, snapshot)
@@ -1018,16 +958,14 @@ def test_a_refusal_counts_only_against_the_project_that_asked(data):
     refused = policy.blocked[block_key(Storage('WITHDRAW', 0, 2), 9)]
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert menu(policy, snapshot)[0] == 'a' and project['refused'] == [refused]
-    # The same holds for an item task: a give some other errand asked for, which the game refused.
+    # A give some other errand asked for, which the game refused.
     give = Give(data.items['LUCKY_EGG'], 1)
     policy.block(give, None)
     assert held_back(policy, give, project, egg=True) == 'wait' and project['refused'] == [refused]
 
 
 def test_a_refusal_counts_only_against_the_goal_that_asked_for_the_same_trainee(data):
-    """A request was marked with the trainee alone, while an egg refusal is charged to the trainee's project for
-    one goal. A rewind from one goal to another for the same trainee charged the other goal's egg for a give it
-    never asked for. The mark names the project's trainee and goal now, so only the project that asked pays."""
+    """A rewind can move the same trainee from one goal to another while a block still lasts."""
     from pokesim.gen2.menus import Give, block_key
     from pokesim.gen2.standdown import project_scope
     from pokesim.gen2.training import ask, held_back
@@ -1045,9 +983,7 @@ def test_a_refusal_counts_only_against_the_goal_that_asked_for_the_same_trainee(
 
 
 def test_a_request_resumed_from_a_save_still_names_the_project_that_asked(data):
-    """The request's mark was kept on the task outside its fields, and a menu restored from a save keeps only its
-    fields, so a give the worker resumed from its autosave lost the mark and a real refusal of it was waited out
-    without counting. The mark is a saved field of the task now."""
+    """A menu restored from a save keeps only the task's fields, so the mark must be one of them."""
     import json
     from pokesim.gen2.menus import Give, block_key
     from pokesim.gen2.training import ask, held_back
@@ -1062,9 +998,7 @@ def test_a_request_resumed_from_a_save_still_names_the_project_that_asked(data):
 
 
 def test_eggs_the_game_refused_wait_in_the_box_and_cost_the_trip_nothing(data):
-    """With only eggs whose pull the game refused left, each step named a blocked pull again, which spent the
-    trip's budget and stood hatching down while the blocks lasted. Such eggs wait in the box now: no trip starts
-    for them, a running one ends, and only HATCH_REFUSALS trips ended that way stand hatching down."""
+    """Only HATCH_REFUSALS trips that end with nothing but refused eggs left stand hatching down."""
     from pokesim.gen2.breeding import HATCH_KEY, HATCH_REFUSALS, hatch_arrive
     from pokesim.gen2.menus import Storage, block_key
     from pokesim.gen2.standdown import standing_down
@@ -1086,9 +1020,8 @@ def test_eggs_the_game_refused_wait_in_the_box_and_cost_the_trip_nothing(data):
 
 
 def test_a_hatching_trip_replayed_from_a_restored_save_counts_its_refusal_once(data):
-    """Restoring a save made while a trip was filling replayed the trip's one refusal, and the live count survives
-    a load, so restoring the same save twice could stand all hatching down after one refusal. Each block counts
-    once, by the frame it ends on, however often a restored save replays it."""
+    """The live count survives a load, so a restored save replays a refusal already counted. Each block counts
+    once, by the frame it ends on."""
     import json
     from pokesim.gen2.breeding import HATCH_KEY, hatch_arrive
     from pokesim.gen2.menus import Storage, block_key
@@ -1109,8 +1042,7 @@ def test_a_hatching_trip_replayed_from_a_restored_save_counts_its_refusal_once(d
 
 
 def test_a_give_refusal_replayed_from_a_restored_save_counts_once(data):
-    """The same hole on the training side: a project restored from a save made before a refusal lacks that
-    refusal in its record, so each restore counted the one live block again until the egg stood down."""
+    """A project restored from a save made before a refusal lacks that refusal in its record."""
     import json
     from pokesim.gen2.menus import Give
     from pokesim.gen2.standdown import egg_key, standing_down
@@ -1129,7 +1061,6 @@ def test_a_give_refusal_replayed_from_a_restored_save_counts_once(data):
 
 
 def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
-    """Silver and Crystal lost their share, and the walk for a save without one returned before the egg."""
     lucky = data.items['LUCKY_EGG']
     party = [mon(1, 100), mon(3, tall(data), position=1)]
     policy, snapshot = setup(data, party, 1, bag=[(lucky, 1)])
@@ -1140,7 +1071,6 @@ def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
     snapshot.pockets['items'] = []
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train' and not goal.label.endswith('in the lead')
-    # Below the line the walk is the one a save without a share always had.
     party[1].held_item, party[1].level = 0, tall(data) - 1
     snapshot.items = ((lucky, 1),)
     snapshot.pockets['items'] = list(snapshot.items)
@@ -1149,9 +1079,7 @@ def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
 
 
 def test_a_give_keeps_its_goal_while_the_egg_is_in_neither_place(data):
-    """The game takes a given item out of the bag a moment before the trainee holds it, 84 to 192 frames on
-    Crystal and Silver. The picker read the bag in that window, found the egg nowhere and planned the walk, so
-    the give's last frames went to the walk and the held item it handed over counted for neither goal."""
+    """The game takes a given item out of the bag 84 to 192 frames before the trainee holds it."""
     from pokesim.gen2.training import stored_holder, trainee_slot
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     # A trainee that swaps its share for the egg, and one in a save with no share.
@@ -1165,7 +1093,6 @@ def test_a_give_keeps_its_goal_while_the_egg_is_in_neither_place(data):
         snapshot.items = ()
         snapshot.pockets['items'] = []
         assert plan(policy, snapshot).key == 'collection_equip'
-        # The other readers of the wanted item answer as they did before the give.
         assert (trainee_slot(policy, snapshot), stored_holder(policy, snapshot)) == readers
         party[1].held_item = lucky
         if held:
@@ -1187,7 +1114,7 @@ def test_with_no_share_in_the_save_a_full_bag_is_tidied_before_the_egg_comes_out
 
 
 def test_a_share_fetch_saved_before_the_egg_restores_as_it_was(data):
-    """A save from before the egg named only an Exp. Share holder under share_holder, and it reads the same."""
+    """Such a save names only an Exp. Share holder under share_holder."""
     from pokesim.gen2.training import egg_fetch, identity
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     holder = mon(7, 40, held=share, box=2, position=4)
@@ -1196,10 +1123,8 @@ def test_a_share_fetch_saved_before_the_egg_restores_as_it_was(data):
     policy.collection['share_holder'] = identity(holder)
     assert plan(policy, snapshot).key == 'collection_train_pc'
     assert policy.collection['share_holder'] == identity(holder)
-    # The trip withdraws that holder, and a stall there still sets the project aside, as before.
     assert not egg_fetch(policy, snapshot)
     assert task(policy, snapshot)[1][0] == 'ChangeBox'
-    # A trainee tall enough for an egg in the bag takes it instead, and the old key clears once it holds it.
     policy.menu = None
     party[1].level = tall(data)
     snapshot.items = ((lucky, 1),)
@@ -1213,8 +1138,6 @@ def test_a_share_fetch_saved_before_the_egg_restores_as_it_was(data):
 
 @pytest.mark.parametrize('landed', [True, False])
 def test_a_finished_item_fetch_frees_the_holders_slot_in_the_same_decision(data, monkeypatch, landed):
-    """Crystal's trainee took its egg while other work was next, and only the training walk cleared the holder's
-    name. The holder kept its slot until a decision picked the walk, and the one after that picked hatching."""
     from test_gen2_less_waiting import stub_activities
     from pokesim.gen2 import breeding, collection, training
     from pokesim.gen2.policy import Goal
@@ -1234,17 +1157,13 @@ def test_a_finished_item_fetch_frees_the_holders_slot_in_the_same_decision(data,
     monkeypatch.setattr(collection, 'held', lambda *args: None)
     policy.memory = None
     picks = [collection.journey(policy, snapshot, clock(), Goal).key for _ in range(2)]
-    # Until the item lands the holder stays for the take, and then its slot is free for the boxed egg at once.
     assert picks == (['collection_hatch_pc'] * 2 if landed else ['collection_take'] * 2)
     assert ('share_holder' in policy.collection) is not landed
 
 
 def test_a_boxed_trainee_comes_out_as_a_setup_of_its_walk_and_costs_what_the_walk_does(data):
-    """Gold, a 0.7.16 replay of a deep save: a roaming beast's team builder put its lead in the sixth slot over a
-    Lv 39 trainee, and the training's PC step put the trainee back, 14 party moves in 18 game minutes until the
-    roam's setups stood down. The step was priced at the PC with no walk on to the training map, half what the
-    walk cost, so it outranked the roam's lead step while the walk itself lost to the roam. Bringing the trainee
-    out is a setup of the walk (policy/state.py Goal.trip), so the step costs what the walk does."""
+    """A PC step priced without the walk after it would outrank the roam's lead step while the walk loses to it, and
+    the two would swap the party back and forth (policy/state.py Goal.trip)."""
     from pokesim.gen2.collection import Rungs
     party = [mon(1 + i, 100, position=i) for i in range(4)] + [egg(5, position=4), mon(6, 100, position=5)]
     trainee = mon(7, 39, box=2, position=3)
@@ -1254,7 +1173,6 @@ def test_a_boxed_trainee_comes_out_as_a_setup_of_its_walk_and_costs_what_the_wal
     assert step.key == 'collection_train_pc'
     rungs = Rungs(policy, snapshot)
     priced = rungs.travel(step)
-    # The trainee comes out in the lead's slot, and the walk from the PC costs the same.
     trainee.box = None
     snapshot.party, snapshot.stored = (*party[:5], trainee), (party[5],)
     walk = plan(policy, snapshot)

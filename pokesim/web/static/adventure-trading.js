@@ -8,7 +8,6 @@
     verifying: 'Checking both saves', staging: 'Checking both saves',
     committed: 'Saving the exchange', applying: 'Saving the exchange', releasing: 'Returning to the adventure'
   }
-  // Type colours and stamps from the PC page, when the shared scripts are on the page.
   const plateClass = mon => mon?.type_names?.length && globalThis.PokemonTypes ? ` ${PokemonTypes.portraitClass(mon.type_names)}` : ''
   function stamps(mon) {
     const types = globalThis.PokemonTypes
@@ -50,7 +49,6 @@
     const lamp = completed || failed ? '' : '<i class="lamp lamp--blink" data-on="signal" aria-hidden="true"></i>'
     return `<article class="deal trade-deal cable-card${failed ? ' cable-failed' : ''}${completed ? ' cable-completed' : ''}"><header class="deal-head"><h3>With ${peer}</h3><span class="tag ${tone} cable-status">${lamp}${esc(label)}</span></header>${pair}${reason}${foot}</article>`
   }
-  // Only the owner's page can take a trade out of line. A view link only watches.
   const owner = () => String(PokeSim.base || '').startsWith('/games/') && typeof PokeSim.api === 'function'
   // A trade the owner chose that waits for the Cable Club. Its Pokémon show once it starts.
   function queuedCard(entry) {
@@ -62,7 +60,7 @@
       ? `<footer class="deal-foot"><button type="button" class="key queued-cancel" data-cancel="${entry.id}">Cancel trade</button></footer>` : ''
     return `<article class="deal trade-deal cable-card queued-card"><header class="deal-head"><h3>With ${peer}</h3><span class="tag tag--signal cable-status"><i class="lamp lamp--blink" data-on="signal" aria-hidden="true"></i>Waiting for the Cable Club</span></header><p class="queued-place">${esc(place)}${entry.state !== 'starting' && entry.busy ? `. ${esc(wait)}` : ''}</p>${cancel}</article>`
   }
-  // Cancel takes a waiting trade out of line. Once it has started, the server refuses and says why.
+  // Once a trade has started, the server refuses the cancel and says why.
   async function cancelQueued(button) {
     button.disabled = true
     try {
@@ -100,7 +98,7 @@
       const running = data.adventure.state === 'running' && !data.adventure.archived
       const off = data.auto_enabled === false
       setLamp(data.active.length ? 'signal' : !running || off ? 'warn' : data.attention ? 'warn' : 'ok')
-      // The lamp carries the state at a glance. Screen readers skip the lamp, so a problem is also written out below the switch.
+      // Screen readers skip the lamp, so a problem is also written out below the switch.
       const lamp = $('#trade-lamp')
       if (lamp) lamp.title = data.active.length ? 'Trading now' : !running ? 'Waiting for this adventure'
         : off ? 'Off' : data.attention?.message || 'On'
@@ -115,12 +113,10 @@
       $('#trade-active').innerHTML = data.active.length || queued.length
         ? data.active.map(trade => exchange(trade)).join('') + queued.map(queuedCard).join('')
         : '<p class="empty-note">No exchange in progress for this adventure.</p>'
-      // Completed trades and attempts that did not complete, in one list, newest first.
       const completed = data.history.filter(trade => trade.phase === 'completed' && trade.decision === 'COMMIT')
       const failures = data.recent_failures || []
       const rows = [...completed.map(trade => [trade, true]), ...failures.map(trade => [trade, false])]
         .sort((a, b) => (b[0].updated_at || 0) - (a[0].updated_at || 0))
-      // The History tab counts its rows. Its tooltip splits them into completed and not.
       $('#trade-history-count').textContent = rows.length ? `(${rows.length}${completed.length === 20 ? '+' : ''})` : ''
       $('#tab-history')?.setAttribute?.('title', `${completed.length}${completed.length === 20 ? '+' : ''} completed`
         + (failures.length ? `, ${failures.length} did not complete` : ''))
@@ -189,7 +185,7 @@
       || '<p class="empty-note">No offers yet.</p>'
     $('#offers-outgoing').innerHTML = offerData.outgoing.map(offer => offerCard(offer, false, viewerOnly)).join('')
       || '<p class="empty-note">Offers you send from Make a trade show here.</p>'
-    // The tab counts offers still open: waiting for an answer or for the Cable Club.
+    // Open offers wait for an answer or for the Cable Club.
     const open = [...offerData.incoming, ...offerData.outgoing].filter(offer => ['pending', 'accepted'].includes(offer.status)).length
     const count = $('#offers-count')
     if (count) {
@@ -223,7 +219,6 @@
     }
   }
   const findOffer = id => offerData?.incoming.find(offer => offer.id === id)
-  // Accepting asks first. An offer that asks for nothing opens the picker of this adventure's Pokémon.
   function askAccept(id, mon = null) {
     const offer = findOffer(id)
     if (!offer) return
@@ -252,7 +247,7 @@
         ...(body ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {})})
       let data = {}
       try { data = await response.json() } catch (_) {}
-      // A Pokémon that changed since the offer was sent asks once more, with the change shown.
+      // The Pokémon changed since the offer was sent.
       if (response.status === 409 && data.changed && confirming) {
         asking = {...confirming, confirm: true, changed: typeof data.detail === 'string' ? data.detail : 'A Pokémon in this offer changed.'}
         return

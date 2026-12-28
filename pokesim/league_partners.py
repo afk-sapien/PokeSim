@@ -57,18 +57,13 @@ def nickname(mon):
 
 
 def resolve(value, mons, *, allow_rename=True):
-    """Match persistent records, using names to separate identical family/DV data.
-
-    A unique remaining record can acquire a rename alias. Exact twins stay
-    unresolved, since neither box position nor level is an individual identity.
-    """
+    """One record key or None per mon. Exact twins stay unresolved: box position and level identify nobody."""
     groups = defaultdict(list)
     result = [None] * len(mons)
     for i, mon in enumerate(mons):
         sig = signature(mon)
         if sig:
             groups[sig].append(i)
-    # One pass over the records finds every group's, not one pass per group.
     by_sig = defaultdict(list)
     for key, entry in value['partners'].items():
         by_sig[entry['signature']].append(key)
@@ -110,7 +105,7 @@ def resolve(value, mons, *, allow_rename=True):
 
 
 def record(db, snapshot, title, event_id, *, allow_rename=True):
-    """Run in the event transaction. Replayed victory ordinals count once."""
+    """Must run in the event transaction. Replayed victory ordinals count once."""
     if not snapshot.valid or snapshot.map != HALL_OF_FAME_MAP:
         return False
     match = re.fullmatch(r'Champion! League victory #(\d+)', title)
@@ -185,13 +180,12 @@ def validate(incoming, key, mon=None):
 
 
 def merge(db, incoming):
-    """Component maxima preserve wins through retries and return trades."""
+    """Takes the maximum of each count, so retries and return trades keep wins without doubling them."""
     if incoming is None:
         return
     validate(incoming, incoming.get('key'))
     if incoming.get('version') != 2:
-        # A committed pre-upgrade exchange can still finish. Retain its old
-        # evidence without attaching an ambiguous signature to a new individual.
+        # A trade committed before the upgrade can still finish. Its signature is too ambiguous for an individual.
         legacy = _read(db, LEGACY_KEY) or {'origin': uuid.uuid4().hex, 'victories': [], 'partners': {}}
         entry = legacy['partners'].setdefault(incoming['key'], {'counts': {}, 'ambiguous': False})
         _merge_counts(entry, incoming)
@@ -220,7 +214,7 @@ def _merge_counts(entry, incoming):
 
 
 def prefixes(value):
-    """How many records share each legacy key, the DV part of a signature."""
+    """Records per legacy key, the DV part of a signature."""
     return Counter(entry['signature'].split(':')[0] for entry in value['partners'].values())
 
 

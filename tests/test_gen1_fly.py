@@ -19,9 +19,8 @@ AGILITY, WING_ATTACK, QUICK_ATTACK, WHIRLWIND, FLY = 97, 17, 98, 18, 19
 DRILL_PECK, TRI_ATTACK, HYPER_BEAM, SKY_ATTACK = 65, 161, 63, 143
 BODY_SLAM, EARTHQUAKE, ROCK_SLIDE = 34, 89, 157
 HM02 = ((ITEMS['HM02'], 1),)
-# The ace, a strong Bulbasaur no other member comes near.
 ACE = mon(level=100, attack=250, defense=250, speed=250, special=250, hp=300, max_hp=300, moves=(15, 22, 75, 34))
-# The Pidgeot of a deep Red save: two moves that score nothing, so Fly over one of them costs nothing.
+# Two moves that score nothing, so Fly over one of them costs nothing.
 CARRIER = mon(species=PIDGEOT, types=(0, 2), level=44, moves=(AGILITY, WING_ATTACK, QUICK_ATTACK, WHIRLWIND),
               pp=(30, 35, 30, 20), attack=96, defense=90, speed=110, special=80, hp=149, max_hp=149)
 # Four attacks of four types, each the best into some opponent, so Fly in place of any of them scores lower.
@@ -60,19 +59,17 @@ def test_hm02_is_fetched_then_taught_and_never_again():
     assert fly_goal(snap(party=party)).key == 'fly'
     assert fly_goal(snap(party=party, items=HM02)).key == 'teach_fly'
     assert fly_goal(snap(party=(ACE, replace(CARRIER, moves=(FLY, WING_ATTACK, QUICK_ATTACK, WHIRLWIND))))) is None
-    # HM02 left in the PC never comes back to the bag, so the run goes on without Fly.
+    # HM02 left in the PC never comes back to the bag.
     assert fly_goal(snap(party=party, event_flags=flags('EVENT_GOT_HM02'))) is None
 
 
 def test_hm02_waits_for_room_in_the_bag():
-    """Deep Red saves carry twenty kinds, story key items among them, which the ledger never sells."""
     fill = tuple((ITEMS['POTION'] + k, 1) for k in range(20))
     assert fly_goal(snap(party=(ACE, CARRIER), items=fill[:19])).key == 'fly'
     assert fly_goal(snap(party=(ACE, CARRIER), items=fill)) is None
 
 
 def test_with_no_free_flier_in_the_party_a_stored_one_is_withdrawn():
-    """A League battler's move is never spent on Fly, and with nothing free to teach the run skips HM02."""
     assert fly_goal(snap(party=(ACE, FIGHTER))) is None
     boxed = (stored(DODRIO, 60, (DRILL_PECK, BODY_SLAM, EARTHQUAKE, ROCK_SLIDE), box=0, position=0),
              stored(PIDGEY, 12, (AGILITY, WING_ATTACK, QUICK_ATTACK, WHIRLWIND), box=0, position=1),

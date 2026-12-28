@@ -119,8 +119,8 @@ def test_abort_before_prepare_leaves_a_permanent_tombstone(tmp_path):
 
 @pytest.mark.parametrize('earlier', [None, 'aborted', 'released'])
 def test_a_late_gen2_answer_leaves_the_trade_preparing_now_alone(tmp_path, earlier):
-    """A retried abort or release of an earlier exchange, or an abort of one that never began here,
-    neither stops the preparation that runs now nor borrows its Time Capsule party."""
+    """The late answer is a retried abort or release of an earlier exchange, or an abort of one that never
+    began here."""
     from pokesim.gen2.preparation import Preparation
     from pokesim.gen2.trading import Participant as Gen2Participant
     store = Store(tmp_path)
@@ -162,7 +162,7 @@ def test_an_abort_of_an_unfinished_exchange_leaves_another_preparation_running(t
 
 
 def test_startup_never_reads_finished_exchanges(tmp_path):
-    """A released record holds a whole policy snapshot and recovery acts on none of it."""
+    """A released record holds a whole policy snapshot, which is slow to read."""
     store = Store(tmp_path)
     record = committed(store)
     record['phase'] = 'released'
@@ -201,12 +201,7 @@ def test_compaction_only_strips_released_snapshots(tmp_path):
 
 
 def test_a_busy_emulator_answers_retryable_rather_than_internal_error(tmp_path):
-    """runtime.call raises TimeoutError when the emulator thread is still busy.
-
-    TimeoutError is an OSError, not a RuntimeError, so it escaped the handler's tuple and
-    surfaced as a 500 with a traceback, even though its own message asks the caller to
-    retry the same operation. This drives the real route, not a copy of it.
-    """
+    """runtime.call raises TimeoutError when the emulator thread is busy, an OSError and not a RuntimeError."""
     from types import SimpleNamespace
 
     from fastapi import FastAPI
@@ -230,8 +225,6 @@ def test_a_busy_emulator_answers_retryable_rather_than_internal_error(tmp_path):
 
 @pytest.mark.parametrize('listing', ['inventory', 'manual-inventory'])
 def test_a_busy_game_answers_an_inventory_request_busy_without_a_traceback(tmp_path, caplog, listing):
-    # The manager asks every running game for its inventory. A Gen II game thread busy for 30 s made
-    # the worker log a 500 with a traceback, which the hosted watchdog raised as an unexpected error.
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -340,8 +333,7 @@ def test_startup_gives_back_a_large_amount_of_free_database_space(tmp_path, jour
 
 def test_startup_says_free_space_waits_for_a_later_checkpoint_while_another_connection_reads(
         tmp_path, monkeypatch, caplog):
-    """The log said the space was given back while a reader held off the checkpoint, so the file kept its
-    size and the rebuilt pages sat in the -wal."""
+    """A reader holds off the checkpoint, so the file keeps its size and the rebuilt pages sit in the -wal."""
     from pokesim.runtime.participant import _reclaim
     from pokesim.state import schema
     monkeypatch.setattr(schema, 'BUSY_SECONDS', 0.05)
@@ -370,8 +362,8 @@ def test_startup_says_free_space_waits_for_a_later_checkpoint_while_another_conn
 
 
 def _silent_coordinator(tmp_path, monkeypatch, emulator, participant_type=None, start=0):
-    """Install a participant on a wall clock the test moves, as the worker does when its process starts
-    at ``start``. Returns the note sender, the clock mover and the timers."""
+    """Install a participant on a wall clock the test moves, as a worker that starts at ``start`` does.
+    Returns (note sender, clock mover, timers)."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -406,9 +398,7 @@ def _withdrawals(caplog):
 
 
 def test_a_request_is_withdrawn_only_once_the_coordinator_falls_silent_on_the_wall_clock(tmp_path, monkeypatch, caplog):
-    # A request stands until the coordinator's next note replaces it. Only a coordinator silent for
-    # COORDINATOR_SILENCE_SECONDS of wall time withdraws it, as the coordinator counts on that clock and
-    # adventures play at different speeds.
+    # The silence counts in wall time, since adventures play at different speeds.
     from pokesim.play_clock import PlayClock
     from pokesim.policies.collection import Collection
     from pokesim.runtime.participant import COORDINATOR_SILENCE_SECONDS as silence
@@ -426,13 +416,11 @@ def test_a_request_is_withdrawn_only_once_the_coordinator_falls_silent_on_the_wa
     assert collection.demand() == {69: 2}
     at(silence + 1000)
     assert collection.demand() == {}
-    # The next note stands again, with its own silence to wait for.
     note({'69': 1})
     at(2 * silence + 999)
     assert collection.demand() == {69: 1}
     at(2 * silence + 1000)
     assert collection.demand() == {}
-    # An empty note withdraws at once and leaves the silence nothing to withdraw.
     note({'69': 1})
     note({})
     assert collection.demand() == {}
@@ -441,8 +429,7 @@ def test_a_request_is_withdrawn_only_once_the_coordinator_falls_silent_on_the_wa
 
 
 def test_a_gen2_request_is_withdrawn_only_once_the_coordinator_falls_silent_on_the_wall_clock(tmp_path, monkeypatch, caplog):
-    # The same rule as Gen I: the withdrawal is the coordinator's own empty note, so it also clears the
-    # peer supply and the peer count, as a real empty note does.
+    # The withdrawal acts as an empty note, so it also clears the peer supply and the peer count.
     from pokesim.gen2.trading import Participant
     from pokesim.runtime.participant import COORDINATOR_SILENCE_SECONDS as silence
 
@@ -468,8 +455,7 @@ def test_a_gen2_request_is_withdrawn_only_once_the_coordinator_falls_silent_on_t
 
 
 def test_a_saved_gen2_request_goes_a_full_silence_after_the_reload(tmp_path, monkeypatch):
-    # A Gen II request is saved with the policy and comes back with the save. The process keeps no
-    # saved wall time, so with no note after the reload the silence counts from the reload itself.
+    # A Gen II request comes back with the save, but no wall time does, so the silence counts from the reload.
     from pokesim.gen2.trading import Participant
     from pokesim.runtime.participant import COORDINATOR_SILENCE_SECONDS as silence
 
@@ -481,8 +467,7 @@ def test_a_saved_gen2_request_goes_a_full_silence_after_the_reload(tmp_path, mon
     assert policy.demand == {69: 2}
     at(reload + silence)
     assert policy.demand == {}
-    # A later reload of an older save brings the request back while the coordinator stays silent, and
-    # the next check withdraws it.
+    # A later reload of an older save brings the request back.
     policy.demand = {69: 2}
     at(reload + 2 * silence)
     assert policy.demand == {}

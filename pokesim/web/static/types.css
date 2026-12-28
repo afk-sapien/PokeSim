@@ -1,4 +1,3 @@
-/* Solid backgrounds keep small type labels legible in every theme. */
 .tag.type-badge { background: var(--type-bg, #deddd5) }
 .tag.type-badge { color: #202820 }
 .tag.type-badge { border-color: color-mix(in srgb, var(--type-bg, #deddd5) 65%, #202820) }
@@ -18,7 +17,6 @@
 .type-psychic { --type-bg: #f0bfd3 }
 .type-ice { --type-bg: #bfe8e5 }
 .type-dragon { --type-bg: #c4c8f5 }
-/* Bright primary type colors surround a soft spotlight behind the portrait. */
 .plate.type-normal { --type-glow: 150, 163, 124 }
 .plate.type-fighting { --type-glow: 229, 113, 80 }
 .plate.type-flying { --type-glow: 155, 150, 238 }

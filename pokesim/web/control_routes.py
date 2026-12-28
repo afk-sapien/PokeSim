@@ -36,7 +36,7 @@ def control_allowed(action):
 
 
 class Controls:
-    """Runs the controls of one game, and drops those of a control lease that has ended."""
+    """Runs the controls of one game."""
 
     def __init__(self, game):
         self.emu, self.store, self.base_path, self.boot = game.emu, game.store, game.base_path, game.boot
@@ -79,8 +79,8 @@ class Controls:
         return {"ok": True, "applied": False, "reason": reason, "boot": self.boot}
 
     def run(self, c, generation=None):
-        # Every answer says whether the game ran the control, so the library never takes a
-        # dropped Take Control, Resume or Pause for one that worked.
+        # Every answer must say whether the game ran the control, so the library never takes a dropped one
+        # for one that worked.
         reason = None
         if c.action == "press":
             reason = self.press(c.value)
@@ -128,10 +128,10 @@ class Controls:
         detail = {"action": "new_game"} if action == "restart" else {"action": "rewind", "state": str(state)}
 
         def gave_up():
-            # Written once the game is kept and before it is replaced, so the frame is where the owner gave up on the run.
+            # Written before the game is replaced, so the frame is where the owner gave up on the run.
             stall_truth.write(store, "restart", source="owner", **detail)
-        # A retry after a timeout queues behind the first. Passing the count seen now stops it from
-        # replacing the game a second time once the first has run.
+        # A retry after a timeout queues behind the first. The count seen now stops it from replacing the
+        # game a second time.
         seen = emu.replacements
         try:
             return emu.call(lambda: emu.replace_game(action, state, before=gave_up, since=seen), timeout=20)
@@ -162,7 +162,7 @@ class Controls:
 
 
 def exporter(game, name):
-    """How this generation captures a game and makes its save file from the capture."""
+    """(capture the game, make its save file from the capture)."""
     emu = game.emu
     if game.gen2:
         from ..gen2.save import capture, clock_archive, export_with_clock

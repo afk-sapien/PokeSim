@@ -1,14 +1,7 @@
 """The half of the application's emulator that Red, Blue, Yellow, Gold, Silver and Crystal share.
 
-``pokesim/emulator.py`` (Gen I) and ``pokesim/gen2/emulator.py`` (Gen II) subclass ``EmulatorBase``. The
-base runs the loop with its command queue, the control lease, manual presses, the step with its pacing and
-frame publishing, the named checkpoints, the trade and reward barriers, the autosave once one is allowed, and
-the choice of save a reload goes back to (runtime/unstick.py goes back to it). It also writes each journal
-entry, reports a stall, a dropped pin and a shiny that cannot be caught, serves the PC values and release
-requests, and gives the status keys both generations report alike. Each generation keeps what reads its own
-cartridge, such as boot, load, observation, the guards and who plays the next action. Where the two differ
-in one step, the base calls a hook below that the generation fills.
-docs/design/one-bot.md, item 2.
+``pokesim/emulator.py`` (Gen I) and ``pokesim/gen2/emulator.py`` (Gen II) subclass ``EmulatorBase``. Each keeps
+what reads its own cartridge, such as boot, load, observation and the guards.
 """
 from __future__ import annotations
 
@@ -40,12 +33,8 @@ DAMAGED = object()
 
 
 def readable_metadata(emu, path):
-    """A save's metadata, or DAMAGED when its manifest is missing, unreadable or does not match it.
-
-    A kill between a save's two renames can leave the state without its manifest. That raised out of
-    every stuck reload, and 10 errors in a row stopped the adventure. A reload passes over such a save
-    and logs it the first time.
-    """
+    """A save's metadata, or DAMAGED. A kill between a save's two renames can leave the state without its
+    manifest, and a reload must pass over such a save."""
     try:
         return emu.store.checkpoint_metadata(path)
     except (ValueError, OSError, EOFError, zlib.error) as error:
@@ -59,11 +48,10 @@ BEFORE_LOAD_CHECKPOINT = 'before-load.state'
 BEFORE_RESTART_CHECKPOINT = 'before-restart.state'
 NOT_KEPT = {BEFORE_LOAD_CHECKPOINT: 'The game could not be saved before the rewind, so it did not rewind.',
             BEFORE_RESTART_CHECKPOINT: 'The game could not be saved before the restart, so it did not restart.'}
-# The page's answer when the game refuses the save it was asked to load. The server log says why.
 LOAD_REFUSED = 'The game could not load this save, so it did not rewind.'
-# A manual press holds its button for 6 frames and then waits 2. Two presses can wait their turn,
-# so a held key on the page cannot queue up seconds of input.
+# Frames a manual press holds its button and then waits.
 MANUAL_PRESS = (6, 2)
+# Small, so a held key on the page cannot queue up seconds of input.
 MANUAL_QUEUE = 2
 SNAPSHOT_EVERY = 30       # frames between observations
 CHUNK = 4                 # frames per render and pacing step while nobody listens
@@ -74,34 +62,28 @@ BARRIERS = (('trade_barrier', 'trade_id'), ('custom-reward-barrier-v1', 'reward_
 
 
 class EmulatorBase:
-    """The shared half of the application's emulator. See the module docstring."""
-
     generation = 0
     stopping = False
     # How many restarts and rewinds have replaced the game. The page passes the count it saw, so a
     # retry queued behind one that ran never replaces the game a second time.
     replacements = 0
     _audio_enabled = False
-    # Encoding a frame costs far more than emulating one, so only encode while something is
-    # actually asking for frames, and no faster than the stream can show them. Class defaults so
-    # a partially built emulator still ticks.
+    # Encoding a frame costs far more than emulating one, so only encode while something asks for frames.
+    # Class defaults, so a partially built emulator still ticks.
     _watch_until = 0.0
     _last_publish = 0.0
-    # The emulator frame and the guard clocks that count it, also class defaults for a partially
-    # built emulator. No reload has happened yet, so its quiet spell is long past.
     frame = 0
     stuck_frame = 0
     last_reload_frame = -10 ** 9
     invalid_frame = None
     battle_frame = None
-    # The latest ball thrown in this wild battle, which restarts the battle timeout (battle_clock).
+    # The battle_clock.ThrowClock of this wild battle.
     throws = None
-    # Red, Blue and Yellow push an entry with its emoji tags. Gold, Silver and Crystal never have.
+    # Whether a push carries the entry's emoji tags. Gen II sends none.
     PUSH_TAGS = True
     # The sentence a stall entry ends with.
     STALL_NOTE = ''
 
-    # ---------------- lifecycle ----------------
     def stop(self):
         self.stopping = True
         self.commands.put(('stop', None))
@@ -117,7 +99,6 @@ class EmulatorBase:
                 'error': self.fatal_error}
 
     def _shared_status(self) -> dict:
-        """The status keys both generations report alike. Each generation's ``status`` adds its own."""
         from .. import rewards
         from ..randomized import status as randomizer_status
         return {'version': __version__, 'build': build_info(), 'viewer_only': config.VIEWER_ONLY,
@@ -130,12 +111,12 @@ class EmulatorBase:
                 'reloads': self.reloads, 'league_rewards': rewards.status(self.store),
                 'legendary_recovery': self.legendary_recovery.state_dict(), 'randomizer': randomizer_status()}
 
-    # ---------------- public controls (thread-safe) ----------------
+    # The controls from here to ``watch`` may be called from any thread.
     def command(self, name: str, arg=None):
         self.commands.put((name, arg))
 
     def call(self, function, timeout=30):
-        """Run a participant operation in the same queue as ticks and controls."""
+        """Run ``function`` on the game thread and return its answer."""
         if threading.current_thread() is self.thread:
             return function()
         if not self.thread.is_alive():
@@ -149,20 +130,18 @@ class EmulatorBase:
         return response.get('result')
 
     def goals(self, query=None):
-        """The goals a manager can set as the next activity, named like ``query`` if given. Runs on the
-        game thread."""
+        """The goals a manager can set as the next activity. Runs on the game thread."""
         goals, reason = self.policy.goals(self.snapshot, query)
         return pin.listing(goals, self.policy.pin, reason)
 
     def catalogue(self, query=None, limit=None):
-        """The goal catalogue (planning/catalogue.py), named like ``query`` if given. Runs on the game
-        thread and changes nothing the run does."""
+        """The goal catalogue (planning/catalogue.py). Runs on the game thread and changes nothing the run does."""
         if limit is None:
             return self.policy.catalogue(self.snapshot, query)
         return self.policy.catalogue(self.snapshot, query, limit)
 
     def pin_goal(self, key):
-        """Set the next activity. A ValueError says why the planner cannot take it now."""
+        """A ValueError says why the planner cannot take the goal now."""
         trace.note(self, 'pin', {'key': key})
         return self.policy.pin_goal(self.snapshot, key).to_dict()
 
@@ -172,7 +151,7 @@ class EmulatorBase:
 
     def _drop_pin(self, reason):
         """Drop the manager's pin before a recovery, and journal it here since a reload loses any note.
-        Returns the pin that was in force as plain data, or None, for the reload row (capture.reload_row)."""
+        Returns the pin that was in force as plain data, or None."""
         policy = getattr(self, 'policy', None)
         pinned = trace.pin_state(policy)
         drop = getattr(policy, 'drop_pin', None)
@@ -188,7 +167,7 @@ class EmulatorBase:
         """The key a release request names a boxed Pokémon by."""
 
     def pc_values(self):
-        """Each boxed Pokémon's PC value by (box, position), and whether nothing may go (pcvalue.annotate)."""
+        """({(box, position): PC value}, whether nothing may go)."""
         from ..pcvalue import annotate, deadlocked
 
         def view():
@@ -203,11 +182,8 @@ class EmulatorBase:
         """The (box, position) of each held Pokémon a release request's key names, None for a party copy."""
 
     def request_release(self, box, position, key, confirm=''):
-        """Store the owner's Release for the boxed Pokémon at (box, position), or raise ValueError.
-
-        The request is saved under the full trade key the PC row carries, which names that one copy, so
-        a release never takes its twin.
-        """
+        """Store the owner's Release for the boxed Pokémon at (box, position), or raise ValueError. It is
+        saved under the full trade key, which names that one copy, so a release never takes its twin."""
         from ..pcvalue import pc_request
         from ..trade.preferences import base
 
@@ -244,41 +220,35 @@ class EmulatorBase:
     def audio_packet(self, after):
         state = 'paused' if self.paused and not self.manual_mode else 'playing'
         sequence, pcm, measured, dropped = self.audio.read(after, state)
-        # The worker catches up in bursts after a stall, so the measured pace jumps around the
-        # setting. Report the setting and let the page's buffer absorb the bursts. Unlimited has
-        # no setting to report, so it keeps the measurement.
+        # The worker catches up in bursts after a stall, so the measured pace jumps around the setting.
+        # Unlimited speed has no setting to report, so it keeps the measurement.
         speed = 1 if self.manual_mode else self.speed
         return state, sequence, pcm, speed if speed > 0 else measured, dropped
 
-    # ---------------- the step ----------------
     def _sync_audio(self, enabled):
         if enabled == self._audio_enabled:
             return
-        # Keep hardware registers and clocks running while muted. Only PCM sampling
-        # follows listeners, so a browser reconnect cannot restore stale channels.
+        # The sound hardware keeps running while muted. Only PCM sampling follows listeners, so a browser
+        # reconnect cannot restore stale channels.
         self._audio_enabled = enabled
         self.audio.clear()
 
     def _tick(self, n: int):
-        """Advance frames, rendering only for an observation or a waiting viewer."""
         while n > 0 and not self.stopping:
             listening = self.audio.active()
-            # Above the audio limit the page mutes and the server sends no sound, so sampling it
-            # would only slow the game. Unlimited speed counts as above the limit.
+            # Above the audio limit the page mutes. A speed of 0 is unlimited, which counts as above it.
             speed = 1 if self.manual_mode else self.speed
             audible = listening and 0 < speed <= audio.MAX_SPEED
             self._sync_audio(audible)
             k = min(1 if audible else CHUNK, n)
             observing = (self.frame + k) // SNAPSHOT_EVERY != self.frame // SNAPSHOT_EVERY
             publishing = self._due_to_publish(time.monotonic())
-            # Policy reads the cartridge tilemap, not the rendered image. Keep
-            # observation frames fresh for journal screenshots and fade retakes.
+            # The policy reads the tilemap, not the picture. Observation frames are rendered for the journal.
             self.pb.tick(k, render=observing or publishing, sound=audible)
             if audible:
                 self.audio.publish(self.pb.sound.raw_buffer[:self.pb.sound.raw_buffer_head])
             elif listening:
-                # Count the frames with no sound, so the page still sees the pace and says why
-                # the sound is off.
+                # Count the silent frames, so the page still sees the pace and says why the sound is off.
                 self.audio.publish(b'', k)
             self.frame += k
             self.executed_frames += k
@@ -297,8 +267,7 @@ class EmulatorBase:
     def _due_to_publish(self, now: float) -> bool:
         if now >= self._watch_until:
             return False
-        # A tick step is already about one stream interval at 1x speed, so allow a little slack
-        # rather than dropping every other frame to rounding.
+        # A tick step is about one stream interval at 1x speed. Without slack, rounding drops every other frame.
         return now - self._last_publish >= 0.8 / max(1, config.STREAM_FPS)
 
     def _pace(self, k: int):
@@ -313,7 +282,6 @@ class EmulatorBase:
             time.sleep(self._target - now)
 
     def _frame_png(self) -> bytes:
-        """The picture the stream shows now, as a PNG."""
         raise NotImplementedError
 
     def _publish_frame(self):
@@ -323,7 +291,6 @@ class EmulatorBase:
             self.frame_seq += 1
             self.frame_cond.notify_all()
 
-    # ---------------- checkpoints ----------------
     def _before_save(self):
         """Get the emulator ready for its save state to be taken."""
 
@@ -344,15 +311,13 @@ class EmulatorBase:
                                    **self._manifest_fields())
 
     def _write_autosave(self):
-        """Write the autosave of this moment, start its trace segment and prune what the store keeps.
-        Each generation's ``_autosave`` decides first whether this moment may be saved."""
+        """Each generation's ``_autosave`` decides first whether this moment may be saved."""
         # The state comes before the manifest, since Gen II's _before_save rebases the clock its manifest reads.
         state, manifest = self._state_bytes(), self._manifest()
         path = self.store.write_checkpoint(state, manifest)
         tracer = getattr(self, 'tracer', None)
         if tracer is not None:
             tracer.begin(path.stem, state, manifest, kept=path, pin=trace.pin_state(self.policy))
-        # The first save after an achievement is the last one known to be from before any stall.
         capture.keep_before(self, path, self.snapshot)
         self.store.prune_autosaves(config.KEEP_AUTOSAVES)
         capture.prune_trace(self)
@@ -364,8 +329,7 @@ class EmulatorBase:
         return path
 
     def _checkpoint_before(self, name: str):
-        """Keep the game as it is now under `name` before a rewind or restart replaces it. Returns why it
-        could not, or None."""
+        """Keep the game as it is now under `name`. Returns why it could not, or None."""
         try:
             # A named checkpoint, not an autosave: as the newest autosave it would undo the rewind on the next start.
             self.store.write_checkpoint(self._state_bytes(), self._manifest(), name)
@@ -376,10 +340,9 @@ class EmulatorBase:
 
     def replace_game(self, name, arg=None, before=None, since=None):
         """Rewind to the checkpoint `arg` ('load_state') or start a new game ('restart'). Returns why the game
-        did not, or None. The game it replaces is kept first, and nothing is replaced without that copy.
-        `before` runs once it is kept, before the game is replaced. `since` is the count of replacements
-        the asker saw. When another ran after that, this one does not, since keeping the game first would
-        write over the undo save of the one that ran."""
+        did not, or None. Nothing is replaced without a copy of the game kept first. `before` runs between the
+        two. `since` is the count of replacements the asker saw: when another ran after that, this one does
+        not, since its copy would write over the undo save of the one that ran."""
         if reason := self.held_back(name):
             return reason
         if since is not None and since != self.replacements:
@@ -416,10 +379,7 @@ class EmulatorBase:
         return None
 
     def _behind_barrier(self, metadata):
-        """Whether a checkpoint predates the latest completed trade or custom reward.
-
-        Loading one would undo that trade or reward, so it is never a place to go back to.
-        """
+        """Whether loading a checkpoint would undo the latest completed trade or custom reward."""
         for key, field in BARRIERS:
             barrier = self.store.get(key)
             if barrier and (metadata or {}).get(field) != barrier:
@@ -427,28 +387,20 @@ class EmulatorBase:
         return False
 
     def _reload_saves(self, since_frame, league, why):
-        """The saves a reload may go back to, and the one it tries first.
-
-        Returns ``(all_saves, saves, target, entry)``: every autosave, the ones after the latest
-        trade and reward barriers, the save picked by the frame the trouble started on
-        (reload.reload_target), and the League entry save when the attempt restarts from it, else None.
-        A save from before a barrier is refused on load. Choosing it anyway spent a reload on an
-        error and fell back to whatever came next.
-        """
+        """``(all_saves, saves, target, entry)``: every autosave, the ones after the latest trade and reward
+        barriers, the save to try first, and the League entry save when the attempt restarts from it, else None."""
         paths = self.store.autosaves()
         readable = [(path, metadata) for path in paths
                     if (metadata := readable_metadata(self, path)) is not DAMAGED]
-        # With no save to go back to, a power-cycle would start a new game on blank battery RAM. A
-        # damaged save still counts after a completed trade or reward, so the run keeps playing and says
-        # why. With every save readable there is nothing damaged to keep.
+        # With no save to go back to, a power cycle would start a new game on blank battery RAM. So after a
+        # completed trade or reward a damaged save still counts, and the run keeps playing.
         all_saves = [path for path, _ in readable]
         if len(all_saves) < len(paths) and any(self.store.get(key) for key, _ in BARRIERS):
             all_saves = list(paths)
         kept = [(path, metadata) for path, metadata in readable if not self._behind_barrier(metadata)]
         saves = [path for path, _ in kept]
         target = reload_target(kept, since_frame)
-        # A save part way through the League keeps the PP already spent and can already be lost, so
-        # going back a little replays the same battle. Restart the attempt instead.
+        # A save part way through the League keeps the PP already spent and can already be lost.
         entry = EmulatorBase._league_entry(self) if league else None
         if entry is not None:
             log.warning('%s inside the League, restarting the attempt', why)
@@ -456,13 +408,11 @@ class EmulatorBase:
         return all_saves, saves, target, entry
 
     def _league_entry(self):
-        """The League entry save when a restart can go to it, else None: it was written, its manifest
-        reads, and it is not from before a trade or reward barrier."""
+        """The League entry save when a restart can go to it, else None."""
         entry = self.store.state_path(LEAGUE_CHECKPOINT)
         read = readable_metadata(self, entry) if entry else DAMAGED
         return entry if read is not DAMAGED and not self._behind_barrier(read) else None
 
-    # ---------------- the journal ----------------
     def _event(self, event, snapshot):
         """Journal one event: the generation takes its screenshot and passes it to ``_journal``."""
 
@@ -470,8 +420,7 @@ class EmulatorBase:
         """Keep the entry as the latest achievement when this generation counts its kind as one."""
 
     def _journal(self, event, snapshot, shot, state=None, push=True) -> int:
-        """Write one journal entry with its screenshot, and its save state when given, then push it
-        unless ``push`` is False. Returns the entry's id."""
+        """Write one journal entry and push it. Returns the entry's id."""
         # Rewinding needs the cartridge identity and the Gen II clock lock in the save's manifest.
         eid = self.store.add_event(event, snapshot, shot, state, self._manifest() if state else None)
         self._note_achievement(event, eid)
@@ -488,7 +437,7 @@ class EmulatorBase:
         """Why the wild shiny in this battle cannot be caught, or None when it can."""
 
     def _species_name(self, species):
-        """The species' name, or None when the game data has none."""
+        """None when the game data has no name."""
 
     def _catches(self):
         """How many catches the capture hook has seen, or None when this run has no capture hook."""
@@ -507,7 +456,6 @@ class EmulatorBase:
         return False
 
     def _foe_hp(self, snapshot):
-        """The wild foe's HP, or None when it cannot be read."""
         return getattr(snapshot, 'enemy_hp', None)
 
     def _shiny_watched(self, snapshot):
@@ -515,16 +463,10 @@ class EmulatorBase:
         return getattr(snapshot, 'battle_type', None) == 0
 
     def _report_missed_shiny(self, snapshot):
-        """Say once per battle why a wild shiny was not caught. The policy runs from it as usual.
+        """Say once per battle why a wild shiny was not caught. The battle id is the frame it was first seen.
 
-        Balls cannot be bought and storage cannot be freed in battle, so pausing would only look like a
-        stall. A battle that saw a catch says nothing. A shiny that leaves the battle with no catch, no
-        knockout of the foe, no blackout and no run chosen is reported once the battle is over and a blackout
-        is ruled out (_settle_left_shiny). The battle id is the frame the shiny was first seen.
-
-        A watch that did not see its battle begin, with no decision out of battle since the run started or
-        rewound, writes no row. A worker restart inside a caught shiny's closing text starts the watch after
-        the catch, so its catch count already holds the catch and the bag may already be empty.
+        A watch that did not see its battle begin writes no row: a worker restart inside a caught shiny's
+        closing text starts the watch after the catch, when the bag may already be empty.
         """
         since = getattr(self, '_battle_from', None)
         if not snapshot.in_battle:
@@ -570,18 +512,12 @@ class EmulatorBase:
         self._shiny_left = {'watch': watch, 'place': self._place(snapshot), 'out': False}
 
     def _settle_left_shiny(self, snapshot):
-        """Write or drop the held row for a shiny that left, once a blackout is ruled out.
+        """Write or drop the held row for a shiny that left, once a blackout and a late catch are ruled out.
 
-        Gold, Silver and Crystal clear the battle mode before the party's hit points show a blackout
-        (planning.losses.LastBattle), so the battle's end alone cannot rule one out. A blackout keeps the
-        player in place under the whited-out text, which waits for a button, and then heals and warps the
-        party. So the row is dropped once the whole party shows fainted or a reload goes back past the
-        battle, and written once the player stands somewhere else out of battle or a new battle begins after
-        a decision out of battle.
-
-        A catch counted after the row was held also drops it. A Gen I ball sets wCapturedMonSpecies, which
-        ends the wild shiny read, before the caught text, and the capture hook counts the catch only after
-        that text, so a decision during the text holds a row for a shiny that was caught."""
+        Gen II clears the battle mode before the party's HP show a blackout. A blackout keeps the player in
+        place under text that waits for a button, so the player standing somewhere else rules one out.
+        A Gen I ball sets wCapturedMonSpecies, which ends the wild shiny read, before the caught text, and the
+        capture hook counts the catch only after that text."""
         held = getattr(self, '_shiny_left', None)
         if held is None:
             return
@@ -619,12 +555,10 @@ class EmulatorBase:
                           f'A shiny {species} appeared. {sentence} Bag when met: {bag}. Battle id {watch["battle"]}.',
                           priority=LOW, tags='star'), snapshot)
 
-    # ---------------- guards ----------------
     def _check_stall(self, now=None):
         """Report a run that is healthy and moving but has achieved nothing for hours of game time."""
         snapshot, supervisor = self.snapshot, getattr(self, 'supervisor', None)
-        # One actor per pass: a pass whose hold just had its one more try (Supervisor.climb) leaves the
-        # capture and the in-place reload due for the next pass.
+        # One actor per pass: after the supervisor's try, the capture and the in-place reload wait for the next.
         retried = supervisor is not None and supervisor.retried
         if retried:
             supervisor.retried = False
@@ -633,8 +567,7 @@ class EmulatorBase:
         now = time.time() if now is None else now
         stall, frames = getattr(self, 'stall', None), self.play_clock.frames
         quiet = stall.check(frames, now) if stall else None
-        # True once for each quiet stretch, since a reload is never progress. Each later try is due one stall
-        # limit after the last, while the stretch outlives the tries before it.
+        # ``due`` is true once for each quiet stretch. Each later try is due one stall limit after the last.
         due = stall and not retried and stall.capture_due(frames)
         later = stall and not retried and not due and stall.try_due(frames)
         if due:
@@ -642,7 +575,6 @@ class EmulatorBase:
             capture.keep(self, 'quiet', f'no progress for {stall.game_minutes(frames)} game minutes', now)
         if quiet is not None:
             details = self.policy.details() if hasattr(self.policy, 'details') else {}
-            # Red, Blue and Yellow name the objective by its title, Gold, Silver and Crystal by its label.
             objective = details.get('objective') or {}
             objective = objective.get('title') or objective.get('label') or 'no objective'
             hours = quiet[0] / 60
@@ -659,10 +591,9 @@ class EmulatorBase:
             self._hold_stall(stall.game_minutes(frames), snapshot)
 
     def _load_before_stall(self):
-        """Load the save kept from before the stall (capture.before), when a reload in place left the run as quiet
-        as before. It is the first autosave of the stretch, which holds no progress, so the load takes none back,
-        however old the save. A save from before the stretch began, behind a trade or a reward, or taken inside a
-        menu is never loaded, nor anything while a trade holds the game, and the stretch goes on to its hold."""
+        """Load the save kept from before the stall. It is the first autosave of the quiet stretch, so the load
+        takes no progress back. A save from before the stretch, behind a trade or a reward, or taken inside a
+        menu is never loaded, nor anything while a trade holds the game."""
         path = None if self.store.get('trade_hold') else capture.before(self.store)
         metadata = readable_metadata(self, path) if path is not None else None
         played = (metadata.get('play_clock') or {}).get('frames') if isinstance(metadata, dict) else None
@@ -680,8 +611,7 @@ class EmulatorBase:
         log.warning('the reload in place left the game stalled, so it loaded the save from before the stall')
 
     def _hold_stall(self, minutes, snapshot):
-        """Stop trying for a quiet stretch that outlived its reload in place and the save from before the stall,
-        and ask the owner for help once. The run plays on, and the status shows it stalled until progress."""
+        """Stop trying and ask the owner for help once. The run plays on, shown as stalled until progress."""
         invariants.note_climb(self, invariants.HOLD)
         log.error('no progress for %.1f game hours after two reloads, asking for help', minutes / 60)
         self._event(Event('stall', 'Stuck: reloads did not help',
@@ -704,12 +634,10 @@ class EmulatorBase:
         except (ValueError, OSError, EOFError) as error:
             log.warning('cannot reload the stalled game in place: %s', error)
             return
-        # Only a reload that loaded climbs. One that found the game unsaveable is never tried again in the
-        # stretch, which quiet_unclimbed then counts.
+        # Only a reload that loaded climbs. An unsaveable game is never tried again in the stretch.
         invariants.note_climb(self, invariants.RELOAD_IN_PLACE)
         log.warning('reloaded the stalled game in place from %s', path.name)
 
-    # ---------------- commands ----------------
     def held_back(self, name):
         """Why the game drops this command now, or None when it runs it."""
         return None
@@ -728,11 +656,8 @@ class EmulatorBase:
         """Write what the trackers hold before a restart empties them."""
 
     def _handle_command(self, name, arg) -> bool:
-        """Run one queued command. False stops the run loop.
-
-        A command can leave a fatal error without raising out of here: a restart run for the page hands
-        its error back to the page. Only a restart is safe then, so the loop stops as for any fatal error.
-        """
+        """Run one queued command. False stops the run loop. A command can leave a fatal error without raising,
+        since a restart run for the page hands its error back to the page."""
         return self._run_command(name, arg) and not getattr(self, 'fatal_error', None)
 
     def _run_command(self, name, arg) -> bool:
@@ -778,9 +703,7 @@ class EmulatorBase:
                 log.warning('%s did not run: %s', name, reason)
         return True
 
-    # ---------------- the run loop ----------------
     def _game_loop(self) -> GameLoop:
-        """The loop with this generation's decider, guards and autosave."""
         raise NotImplementedError
 
     def _next_action(self, loop) -> bool:
@@ -788,12 +711,10 @@ class EmulatorBase:
         raise NotImplementedError
 
     def _play(self, loop):
-        """Play the next queued action."""
         loop.act()
 
     def _run(self):
-        # The autosave counts game time, so a replay saves on the same frames at any pace. A reload
-        # rewinds the frame and the cadence counts again from there.
+        # The autosave counts game time, so a replay saves on the same frames at any pace.
         loop = self._game_loop()
         self.consecutive_errors = 0
         tracer = getattr(self, 'tracer', None)
@@ -820,7 +741,7 @@ class EmulatorBase:
             self.stopping = True
 
     def _run_commands(self) -> bool:
-        """Run every queued command. False stops the run loop."""
+        """False stops the run loop."""
         while not self.commands.empty():
             name, arg = self.commands.get_nowait()
             trace.note(self, 'command', trace.command(name, arg))
@@ -840,7 +761,7 @@ class EmulatorBase:
         return True
 
     def _rest(self, seconds):
-        """Wait a moment while the game is paused, which is healthy."""
+        """Wait while the game is paused, which counts as healthy."""
         self.last_activity = time.monotonic()
         self.consecutive_errors = 0
         time.sleep(seconds)

@@ -35,8 +35,6 @@ import time
 from types import SimpleNamespace
 
 
-# managed-app: the real manager coordinator, three workers, and committed recovery.
-
 def exercise_app(root, fixtures, roms, game_data, progress=print):
     from pokesim import state
     from pokesim.app.manager import Manager
@@ -152,8 +150,6 @@ def exercise_app(root, fixtures, roms, game_data, progress=print):
 def managed_app(args):
     print(json.dumps(exercise_app(args.out, args.fixtures, args.roms, args.game_data), indent=2))
 
-
-# managed-cable: private worker processes and real cartridge trading on disposable copies.
 
 A = 'a' * 32
 B = 'b' * 32
@@ -309,8 +305,6 @@ def managed_cable(args):
     print(json.dumps(exercise_cable(args.out, args.fixtures, args.roms, args.game_data, args.abort), indent=2))
 
 
-# cable-session: the real cartridge cable matrix against private, disposable test fixtures.
-
 def cable_session(args):
     from pokesim.interactions.cable import CableError, CableSide, checked
     from pokesim.interactions.cable_driver import CableDriver
@@ -362,8 +356,6 @@ def cable_session(args):
     (args.out / 'qualification.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({'status': 'passed', 'cases': len(cases), 'negative_control': 'passed'}))
 
-
-# cable-fixtures: disposable, explicitly synthetic party fixtures for Cable Club testing.
 
 def symbols(path):
     result = {}
@@ -462,8 +454,8 @@ def cold_boot(rom, save, output):
             assert 'CONTINUE' not in Screen(pb.memory).text
             s = read_snapshot(pb.memory, 0)
             assert s.valid and s.started and s.map == 89
-            # Save data contains ROM map pointers. Reenter through a real warp
-            # so the recipient version rebuilds its map header from its own ROM.
+            # Save data contains ROM map pointers. A real warp makes the recipient version rebuild
+            # its map header from its own ROM.
             for _ in range(8):
                 press(pb, 'down', after=120)
                 if read_snapshot(pb.memory, 0).map != 89:
@@ -492,14 +484,11 @@ def cable_fixtures(args):
                   args.out / f'{name.lower()}.sav', args.out / f'{name.lower()}.state')
 
 
-# gen2-probe: boot owner-supplied Gen II ROMs and check input, observation and checkpoints.
-# This experiment never starts the Red/Blue adventure runtime.
-
 def ram_digest(pb):
-    """Hash fixed WRAM and bank 1, independent of the bank selected by the CPU."""
+    """Hash WRAM banks 0 and 1, whichever bank the CPU has selected."""
     raw = bytearray()
     for bank in (0, 1):
-        # Upstream PyBoy 2.7.0 rejected a banked slice ending exactly at the bank boundary.
+        # PyBoy 2.7.0 rejects a banked slice ending exactly at the bank boundary.
         start = 0xC000 + bank * 0x1000
         raw.extend(pb.memory[bank, start:start + 0xFFF])
         raw.append(pb.memory[bank, start + 0xFFF])
@@ -518,13 +507,12 @@ def probe(source: Path, output: Path) -> dict:
 
         def start():
             pb = boot(str(rom), sound=True)
-            # Set before the first tick so a test's clock cannot move backwards. The clock reads zero
-            # elapsed time at the fixed instant and stays there, as the PyBoy exploration's lock did.
+            # Locked before the first tick, so the clock cannot move backwards. It reads zero elapsed
+            # time at the fixed instant and stays there.
             lock_clock(pb, True, at=FIXED_CLOCK_EPOCH, rebase=True)
             return pb
 
         def tap(pb, button, frames):
-            # Core exposes press/release only; hold for the requested frames.
             pb.press(button)
             pb.tick(frames, True)
             pb.release(button)
@@ -540,7 +528,7 @@ def probe(source: Path, output: Path) -> dict:
             pb.screen.image.save(output / 'opening.png')
             tap(pb, 'start', 8)
             pb.tick(120, True)
-            # Bounded input replay for the English opening, not a general policy.
+            # Enough presses for the English opening.
             for _ in range(110):
                 tap(pb, 'a', 8)
                 pb.tick(60, True)
@@ -593,7 +581,6 @@ def probe(source: Path, output: Path) -> dict:
 
 def gen2_probe(args):
     from pokesim.experimental.gen2 import load_rom
-    # Validate all inputs before starting any emulator or creating output.
     profiles = [load_rom(path)[0] for path in args.roms]
     if len({profile.game for profile in profiles}) != len(profiles):
         args.error('Supply each game only once')
@@ -606,8 +593,6 @@ def gen2_probe(args):
     (args.output / 'report.json').write_text(json.dumps(reports, indent=2) + '\n', encoding='utf-8')
 
 
-# gen2-clock: simulate elapsed cartridge clock time in an isolated format 15 checkpoint.
-
 def advance(raw, hours, rom):
     """``raw`` with the cartridge clock's base timestamp moved ``hours`` back. ``rom`` is the cartridge it plays."""
     if raw[0] != 15 or len(raw) < 100000:
@@ -616,7 +601,6 @@ def advance(raw, hours, rom):
         raise ValueError('Advance the clock by at most seven days per simulation step')
     # On an MBC3 clock cartridge the format 15 body ends with the base timestamp (the .rtc file's
     # first eight bytes), the halt and carry bytes, two joypad bytes, then 36 serial-port bytes.
-    # Verified against PyBoy RS state writer and Core's export_rtc on Gold, Silver and Crystal.
     # pyboy-rs 0.2 and later save a section of their own after the body, and only an emulator of the
     # same cartridge knows where the body ends.
     from pokecore.gen2.clock import boot
@@ -648,8 +632,6 @@ def gen2_clock(args):
         'changed': 'Only the emulator RTC epoch. No cartridge RAM or Pokémon data was changed.'}, indent=2), encoding='utf-8')
 
 
-# gen2-save: verify a late-campaign portable save after dismissing the ending credits.
-
 def gen2_save(args):
     from pokecore.gen2.clock import boot
     from pokecore.gen2.ram import read_snapshot
@@ -678,8 +660,6 @@ def gen2_save(args):
     finally:
         pb.stop(save=False)
 
-
-# gen2-trading: exercise managed Gen II PC preparation on a disposable adventure copy.
 
 def gen2_trading(args):
     if args.evolve and args.time_capsule:
@@ -716,10 +696,10 @@ def gen2_trading(args):
         if metadata.exists():
             emu.policy.load_state_dict(json.loads(metadata.read_text(encoding='utf-8')))
         for _ in range(12):
-            # Close any open text before the policy starts. These presses are not game time.
+            # Closes any open text. These presses are not game time.
             play(emu.pb, Action('b', 8, 32), lambda count: emu.pb.tick(count, True))
         emu.snapshot = read_snapshot(emu.pb.memory, emu.data, emu.frame)
-        # The policy and the preparation count their waits on the PlayClock, as the managed worker does.
+        # The policy and the preparation count their waits on the PlayClock.
         emu.play_clock.seed(emu.snapshot.playtime_seconds)
         loop = GameLoop(emu, Decider(lambda: emu.play_clock.frames, wait=GEN2_WAIT), tick)
         for _ in range(6000):

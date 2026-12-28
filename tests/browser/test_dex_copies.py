@@ -43,10 +43,8 @@ def test_copy_shows_the_pc_record_in_the_same_popup_and_goes_back_to_the_entry(p
     expect(popup.locator('#pc-detail-name')).to_have_text('FERN')
     expect(popup.locator('.pc-detail-line')).to_contain_text('Level 20')
     expect(popup.locator('.pc-detail-id .micro')).to_contain_text('Box 1, slot 2')
-    # The full record, drawn by the shared popup: moves and individual stats.
     expect(popup.locator('.pc-move')).to_have_count(2)
     expect(popup.locator('.individual-stats')).to_be_visible()
-    # The popup is already on the Pokédex, so it offers no Pokédex key, only the PC.
     expect(popup.locator('.pc-trade-action a[href*="/pokedex"]')).to_have_count(0)
     show = popup.locator('.pc-show-link')
     expect(show).to_have_attribute('href', re.compile(r'/pc\?box=1&slot=2$'))
@@ -62,7 +60,6 @@ def test_copy_shows_the_pc_record_in_the_same_popup_and_goes_back_to_the_entry(p
     expect(fern).to_be_focused()
     assert page.locator('#detail').evaluate('node => node.scrollTop') == scrolled
 
-    # Back does the same, Close ends the whole popup, and Escape on the entry closes it.
     fern.click()
     page.locator('#copy-back').click()
     expect(popup).to_be_hidden()
@@ -77,7 +74,6 @@ def test_copy_shows_the_pc_record_in_the_same_popup_and_goes_back_to_the_entry(p
     page.keyboard.press('Escape')
     expect(page.locator('#detail')).to_be_hidden()
 
-    # Show in PC lands on that box with the card marked and open.
     page.locator('.dex-card[data-dex="1"]').click()
     fern.click()
     show.click()
@@ -100,7 +96,6 @@ def test_keyboard_enter_opens_a_party_copy_and_its_link_opens_the_party(page, ga
     expect(popup.locator('#pc-detail-name')).to_have_text('LEAF')
     expect(popup.locator('.pc-detail-id .micro')).to_contain_text('Party, slot 1')
     expect(popup.locator('.pc-show-link')).to_have_attribute('href', re.compile(r'/pc\?box=party&slot=1$'))
-    # Arrow keys do not step the Pokédex entry while one of its copies shows.
     page.keyboard.press('ArrowRight')
     expect(page.locator('#detail-name')).to_have_text('Bulbasaur')
     popup.locator('.pc-show-link').focus()

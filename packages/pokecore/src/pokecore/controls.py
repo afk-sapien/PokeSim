@@ -1,11 +1,7 @@
-"""Bounded controller macros for English Red, Blue and Yellow. No memory writes.
+"""Blocking wrappers over the resumable machines in :mod:`pokecore.shortcuts`.
 
-Callers supply observation and controller adapters. Every input passes through
-send or choose, preserving the consumer's frame budget, recording and locking.
-Party slots are zero based. These helpers never decide which Pokemon to train.
-
-``use_item`` and ``switch_pokemon`` are blocking wrappers over the resumable
-machines in :mod:`pokecore.shortcuts`, which hold every other shortcut.
+Every input passes through the caller's send or choose, which own the frame
+budget, recording and locking. Party slots are zero based.
 """
 from dataclasses import dataclass, field
 from collections.abc import Callable, Mapping
@@ -27,7 +23,6 @@ def identity(mon):
 
 
 def panel(memory, ui, item_labels):
-    """Identify only observed menus needed for these mechanical commands."""
     if ui['kind'] in ('overworld', 'battle_menu', 'move_menu', 'dialogue', 'transition'):
         return ui['kind']
     if ui['kind'] != 'menu':
@@ -58,19 +53,18 @@ def panel(memory, ui, item_labels):
 
 
 def _never_ready():
-    """Default ``continue_ready``: the port cannot tell, so shortcuts wait for text to stop changing."""
+    """The port cannot tell, so shortcuts wait for text to stop changing."""
     return False
 
 
 @dataclass
 class ControllerPort:
-    """Adapter to a serialized, budgeted consumer controller.
+    """Adapter to the consumer's controller.
 
     send(button, held_frames, released_frames) and choose(visible_label) return
     False on budget exhaustion. Both must account for every emulated frame.
     observe returns the visible UI kind, text, cursor_tile, selected_text and
     visible_choices. continue_ready must only approve continue-only text waits.
-    version is the cartridge version ('red', 'blue', 'yellow', 'gold', ...).
     """
     memory: object
     send: Callable
@@ -89,9 +83,8 @@ class ControllerPort:
 
 def machine_options(port, **options):
     """Keyword arguments that build a shortcut machine reading through ``port``."""
-    # The port defaults are the Red and Blue readers applied to raw memory. They misread
-    # Yellow, whose WRAM is shifted by one byte, and Gen 2. Dropping them lets the
-    # machine read through the layout of the cartridge it observes.
+    # The default readers misread Gen 2 and Yellow, whose WRAM is shifted by one byte.
+    # Without them the machine reads through the layout of the cartridge it observes.
     read_party_ = None if port.read_party is read_party else port.read_party
     read_bag_ = None if port.read_bag is read_bag else port.read_bag
     return {'version': port.version, 'read_party': read_party_, 'read_bag': read_bag_,
@@ -102,8 +95,8 @@ def use_item(port, item=None, target=None, move=None, *, item_id=None, party_slo
     """Use one bag item and finish at a resting screen. See ``shortcuts.UseItem``.
 
     ``item`` is an item ID or a name. ``target`` is the party slot for items that
-    ask for one, ``move`` the move slot for PP items. The 0.3 keyword names
-    ``item_id`` and ``party_slot`` still work.
+    ask for one, ``move`` the move slot for PP items. ``item_id`` and ``party_slot``
+    are older names for ``item`` and ``target``.
     """
     from .shortcuts.actions import UseItem
     from .shortcuts.machine import run

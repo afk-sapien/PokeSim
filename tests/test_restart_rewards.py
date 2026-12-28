@@ -1,4 +1,3 @@
-"""Undoing a restart never pays the League gifts of the old run out again."""
 from types import SimpleNamespace
 from unittest.mock import Mock
 

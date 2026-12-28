@@ -1,4 +1,3 @@
-"""Place, item and evolution text reads as the games spell it, not as raw constants."""
 import json
 
 from pokesim.display_names import place_name, title_name

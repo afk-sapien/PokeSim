@@ -1,5 +1,4 @@
-// Layout audit: walks the visible DOM and reports geometry that looks broken.
-// The browser tests evaluate this file as one function. It takes
+// Reports geometry that looks broken. The browser tests evaluate this file as one function. It takes
 // {allow: [{types, selector}], tapMin, checkTaps} and returns a list of violations,
 // each {type, selector, detail, ...measurements}. It never changes the page.
 (options) => {
@@ -89,7 +88,7 @@
     return {left, top, right: left + el.clientWidth, bottom: top + el.clientHeight}
   }
 
-  // Inside a deliberate scroller, children may run past its edge. That is scrolling, not spilling.
+  // Inside a deliberate scroller, children may run past its edge.
   function insideScroller(el, axis) {
     for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
       const css = style(node)
@@ -174,12 +173,10 @@
       }
     }
 
-    // Sibling checks run once per container.
     const kids = layoutChildren(el).filter((child) => shown.has(child))
     if (kids.length < 2) continue
 
-    // 4. Siblings in normal flow, grid or flex that sit on top of each other. A sticky header
-    // or footer is meant to ride over the content scrolling beneath it, so it is left out.
+    // 4. Siblings that overlap. A sticky header or footer is meant to ride over the content beneath it.
     const flow = kids.filter((child) => {
       const c = style(child)
       return !out(c) && c.float === 'none' && c.display !== 'inline'
@@ -199,8 +196,7 @@
       }
     }
 
-    // 5. Cards in one grid or flex row that should match but do not. Conservative: only rows of
-    // two or more siblings with the same classes in a container that stretches its items.
+    // 5. Uneven cards in one row: siblings with the same classes in a container that stretches its items.
     const grid = css.display.includes('grid')
     const flexRow = css.display.includes('flex') && css.flexDirection.startsWith('row')
     if ((grid || flexRow) && ['normal', 'stretch'].includes(css.alignItems)) {

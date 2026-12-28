@@ -1,4 +1,4 @@
-"""Named writes that repair damaged Gen I memory, kept apart from the read-only decoders.
+"""Writes that repair damaged Gen I memory.
 
 Call only while the emulator is paused or under its exclusive simulation lock.
 """
@@ -16,10 +16,9 @@ PARTY_LENGTH = 6
 def repair_party_nicknames(memory, *, version=None) -> list[int]:
     """End each party nickname at its first text command byte, and return the party slots changed.
 
-    Bytes below 0x60 other than the 0x50 terminator are text commands, which the naming screen can
-    never type. A nickname that holds one draws differently from how its bytes decode, so a party
-    menu never matches the party. A traded nickname can carry one, since the game copies a received
-    name byte for byte. ``version`` is needed only for raw Yellow memory.
+    Bytes below 0x60 other than the 0x50 terminator are text commands, which a traded nickname can
+    carry. They draw differently from how they decode, so a party menu never matches the party.
+    ``version`` is needed only for raw Yellow memory.
     """
     memory = red_layout(memory, version)
     repaired = []
@@ -39,13 +38,11 @@ def repair_party_nicknames(memory, *, version=None) -> list[int]:
 def reset_wild_enemy_party_pos(memory, *, version=None) -> int | None:
     """In a wild battle, set wEnemyMonPartyPos to 0 when it names no party slot, and return what it held.
 
-    The byte is also wEnemyMonBoxLevel. SendNewMonToBox stores the level of a Pokémon it sends to a
-    box there, after a catch with a full party or a gift, and only a trainer battle sets it again.
-    A wild battle still indexes the enemy party with it: IncrementMovePP, after the enemy's
-    Metronome or Mirror Move, adds 1 to a PP byte, and CheckDefrost, after a Fire move thaws the
-    enemy, clears a status byte. A level past the sixth slot puts those writes in the current box
-    or past it, as on a real cartridge. 0 is the value a new game holds. Returns None when it writes
-    nothing. ``version`` is needed only for raw Yellow memory.
+    The byte is also wEnemyMonBoxLevel: a Pokémon sent to a box leaves its level there, and only a
+    trainer battle sets it again. A wild battle still indexes the enemy party with it, after
+    Metronome, Mirror Move or a thaw, so a level past the sixth slot corrupts the current box, as
+    on a real cartridge. Returns None when it writes nothing. ``version`` is needed only for raw
+    Yellow memory.
     """
     memory = red_layout(memory, version)
     if memory[W_IS_IN_BATTLE] != WILD_BATTLE:

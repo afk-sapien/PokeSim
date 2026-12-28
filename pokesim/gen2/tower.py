@@ -24,13 +24,8 @@ log = logging.getLogger(__name__)
 
 
 def attack_value(data, mon, mid):
-    """How hard move ``mid`` hits for ``mon`` against an opponent of its own level, or 0 for a move
-    that deals no direct damage on its own.
-
-    The opponent has Battle Power's reference 3L + 10 HP, so a move that ignores the stats scores its
-    damage on the same scale as Seismic Toss, which deals the level and scores 250. Counter, Mirror
-    Coat, Bide, Dream Eater and Snore hit only after the foe acts or while someone sleeps, which a
-    team pick cannot know.
+    """How hard move ``mid`` hits for ``mon`` against an opponent of its own level with 3L + 10 HP, or 0 for a
+    move that deals no direct damage on its own. The scale is set by Seismic Toss, which scores 250.
     """
     move = data.moves.get(mid)
     if not move:
@@ -72,9 +67,7 @@ def forecast(mon, cap):
         stats=calculated_stats(data.species[species]['stats'], cap, mon.dvs, mon.stat_exp))
 
 
-# A challenge that fell short backs its level cap off for 2 million frames (100000 decisions), doubling
-# with each shortfall in a row up to 32 million. When the next challenge comes is the collection arbiter's
-# call, which weighs a repeat challenge as filler (see collection.journey).
+# A challenge that fell short backs its level cap off for 2 million frames, doubling up to 32 million.
 CAP_BACKOFF = Backoff(100000 * DECISION_FRAMES, doublings=4)
 # The stand-down of a team that cannot be put together because storage is full, or of a won prize the bag
 # cannot take.
@@ -89,10 +82,8 @@ def prize_fits(snapshot, prize):
 
 
 def prize_room(policy, snapshot):
-    """None when no won prize is owed or the bag takes it, else the walk that frees an Items entry first, or
-    False when nothing can go. While a prize is owed the receptionist offers only the prize, never a new
-    challenge, so a talk with no room for it gets the full-bag refusal every time. A prize byte that names no
-    known item is no prize owed, said once in the log."""
+    """None when no won prize is owed or the bag takes it, else the walk that frees an Items entry, or False when
+    nothing can go. While a prize is owed the receptionist offers only the prize, never a new challenge."""
     prize = battle_tower_prize(policy.memory, 'crystal')
     if prize is None:
         return None
@@ -112,8 +103,7 @@ def cap_key(cap):
 
 
 def migrate(policy):
-    """Move a save's older per-cap records onto the monitor."""
-    # Older saves kept a timer between challenges, which the collection arbiter replaces.
+    """Move an older save's per-cap records onto the monitor."""
     policy.collection.pop('tower_after', None)
     failed = policy.collection.pop('tower_failed', None) or {}
     stood = policy.collection.setdefault(STOOD_DOWN, {})
@@ -126,7 +116,6 @@ def migrate(policy):
 
 
 def resting_caps(policy):
-    """Level caps whose last challenge fell short of seven wins and are still backing off."""
     # The room stand-down shares the prefix, so only a key naming a level is a cap.
     caps = {int(key.split(':', 1)[1]) for key in policy.monitor_tables.get(STOOD_DOWN) or {}
             if key.startswith('tower:') and key.split(':', 1)[1].isdigit()}
@@ -134,11 +123,8 @@ def resting_caps(policy):
 
 
 def record_result(policy, cap, wins):
-    """Back a level cap off for longer after each challenge there that fell short of seven wins.
-
-    Only a full set of seven earns the Tower prize, so a team that keeps losing at one cap would
-    otherwise repeat the same challenge forever while other work waits.
-    """
+    """Back a level cap off for longer after each challenge there that fell short. Only seven wins earn the
+    prize."""
     if wins >= 7:
         monitor(policy, CAP_BACKOFF).clear(cap_key(cap))
         return
@@ -148,19 +134,14 @@ def record_result(policy, cap, wins):
 def over_cap(snapshot, state):
     """Whether a chosen partner has grown past the challenge level since the team was chosen.
 
-    Silver Cave training toward the level can overshoot it in one battle. The receptionist then
-    answers "A party POKéMON tops this level." and returns to the same level question forever.
+    The receptionist then refuses the level and asks the same question forever.
     """
     return any(mon.level > state['cap'] for mon, value in zip(snapshot.party, keys(snapshot.party, state['team']))
                if value in state['team'])
 
 
 def holds_lead(policy):
-    """Whether the prepared Tower team's lead is chosen by the Tower, not by level.
-
-    The Tower leads with its strongest partner, which can sit more than five levels below another
-    partner. A general reorder by level would swap it out after every Tower reorder, forever.
-    """
+    """Whether the Tower chooses the lead. A general reorder by level would undo every Tower reorder, forever."""
     state = policy.collection.get('tower')
     return bool(state and state.get('preparation_center') and not state.get('returning'))
 
@@ -213,8 +194,6 @@ def select_team(snapshot, skip=()):
 
 
 def journey(policy, snapshot, Goal):
-    """The next step of the Battle Tower challenge. Once the team is prepared, each step owns the lead
-    (Goal.lead), and a training walk for a partner names its own owner."""
     from .quests import own
     goal = challenge(policy, snapshot, Goal)
     return own(goal, 'tower') if holds_lead(policy) else goal
@@ -254,8 +233,7 @@ def challenge(policy, snapshot, Goal):
             return None
         cap, team = selected
         if no_room(policy, snapshot, [key(mon) for mon in team]):
-            # The team cannot be put together until a box slot frees up, so travelling to Olivine
-            # would only end in standing down again. The other activities keep the time instead.
+            # The team cannot be put together until a box slot frees up.
             stand_down(policy, ROOM_KEY)
             return None
         state = policy.collection['tower'] = {'team': [key(mon) for mon in team],
@@ -277,8 +255,7 @@ def challenge(policy, snapshot, Goal):
         state['returning'] = True
     if not state['entered'] and not state['returning'] and not state.get('preparation_center') and no_room(
             policy, snapshot, state['team']):
-        # Storage filled up before the team was assembled, so the challenge stands down now, and a new
-        # one waits for the stand-down to end.
+        # Storage filled up before the team was assembled.
         state['abandoned'] = state['returning'] = True
         stand_down(policy, ROOM_KEY)
     if state['returning']:
@@ -308,7 +285,6 @@ def challenge(policy, snapshot, Goal):
             if goal:
                 return goal
             if policy.menu:
-                # The menu belongs to the partner's training walk, so it owns the lead as the walk does.
                 return Goal('tower_training_menu', 'Finish preparing the Tower training partner', name, snapshot.x,
                             snapshot.y, lead='train')
         state['trained'] = True
@@ -320,25 +296,23 @@ def challenge(policy, snapshot, Goal):
             goal = assemble(policy, snapshot, state['original'], Goal, 'Prepare the adventure team for travel to Olivine')
             if goal:
                 return goal
-            # The walk is travel, so it runs from plain wild battles. Its lead is the adventure team's,
-            # often a slow staller, and long fights there sent it back to heal.
+            # TRAVEL runs from plain wild battles. The lead is often a slow staller, and long fights would send
+            # it back to heal.
             return Goal('tower_travel', 'Travel to Olivine before preparing the Tower team', 'OLIVINE_POKECENTER_1F', 5, 6,
                         kind=TRAVEL)
     goal = assemble(policy, snapshot, state['team'], Goal, 'Prepare three partners for the Battle Tower')
     if goal:
         return goal
     if not assembled(snapshot, state['team']):
-        # A partner is gone or storage has no room left, so this challenge stands down.
+        # A partner is gone or storage has no room left.
         state['abandoned'] = state['returning'] = True
         return journey(policy, snapshot, Goal)
     if over_cap(snapshot, state):
-        # The Tower refuses this level now, so the challenge stands down and the level backs off
-        # like a lost challenge. The next one is chosen from the partners' current levels.
+        # The Tower refuses this level now, so it backs off like a lost challenge.
         state['abandoned'] = state['returning'] = True
         record_result(policy, state['cap'], 0)
         return journey(policy, snapshot, Goal)
     options = []
-    # Recover and Toxic stay too, since they are what this swap is for.
     toxic, machine = TOXIC
     protected = FIELD_MOVES | {105, toxic}
     for slot, mon in enumerate(snapshot.party):
@@ -401,7 +375,7 @@ def challenge(policy, snapshot, Goal):
         items.add(mon.held_item)
     goal = prize_room(policy, snapshot)
     if goal is False:
-        # The receptionist would only offer the prize again, so the challenge stands down (make_room).
+        # The receptionist would only offer the prize again.
         state['abandoned'] = state['returning'] = True
         return journey(policy, snapshot, Goal)
     if goal:
@@ -410,8 +384,7 @@ def challenge(policy, snapshot, Goal):
 
 
 def prepare(policy, snapshot, task, Goal, name, key, label):
-    """The preparation goal that runs ``task``, or None while the game refuses it (MenuPart.allowed), so
-    the next preparation goes first instead of the refused task being set again every decision."""
+    """The preparation goal that runs ``task``, or None while the game refuses it."""
     if not policy.allowed(task, snapshot):
         return None
     if policy.menu is None:
@@ -425,7 +398,6 @@ def control(policy, snapshot, mem):
         return None
     text = snapshot.text.upper()
     if state.get('abandoned') or not state['entered'] and over_cap(snapshot, state):
-        # A challenge that stood down at the level question cancels it instead of choosing a level.
         if 'CANCEL YOUR' in text and 'YES' in text:
             return choose(snapshot.tiles, 'YES', exact=True) or 'a'
         if 'LEVEL' in text and mem.byte('wBattleTowerRoomMenuJumptableIndex') == 2:

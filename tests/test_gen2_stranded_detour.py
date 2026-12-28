@@ -28,8 +28,6 @@ def where(**events):
 
 
 def test_a_door_bounce_does_not_restart_the_stranded_count_and_the_policy_reports_it():
-    """A Crystal run spent 11 hours on Route 23. The stranded search walked into the Indigo Plateau door,
-    walking back out counted as progress, and the count never reached its limit."""
     policy = policy_with(lambda *args, **kwargs: None, Goal('olivine', 'Travel to Olivine', 'OLIVINE_CITY', 5, 6))
     for _ in range(Policy.STRANDED_LIMIT - 1):
         # Outside: no route and no waypoint, so the search explores into the door.
@@ -38,7 +36,6 @@ def test_a_door_bounce_does_not_restart_the_stranded_count_and_the_policy_report
         assert policy.follow(where(), None, ['down'], True, False).button == 'down'
     assert not policy.no_route_waiting(policy.goal)
     policy.follow(where(), None, None, False, False)
-    # The walk records a failed attempt on its goal and asks for no reload.
     assert policy.no_route_waiting(policy.goal) and policy.take_failure() is None
 
 
@@ -47,7 +44,7 @@ def test_a_real_route_still_restarts_the_count():
     policy.stranded = 10
     assert policy.follow(where(), None, ['left'], False, False).button == 'left'
     assert policy.stranded == 0
-    # Standing on a waypoint that Fly did not leave from counts as stranded.
+    # An empty path means the player stands on a waypoint that Fly did not leave from.
     policy.follow(where(), None, [], True, False)
     assert policy.stranded == 1
 
@@ -60,7 +57,7 @@ def test_a_returned_sudowoodo_is_battled_when_nothing_else_reaches_the_goal(monk
     returned = where(EVENT_FOUGHT_SUDOWOODO=True)
     assert policy.detour(returned, None, None, OLIVINE, False) == (['right'], False)
     assert policy.goal.key == 'sudowoodo' and (policy.goal.map_name, policy.goal.x, policy.goal.y) == ('ROUTE_36', 35, 10)
-    # Before the story battle, or once it is gone again, the tree is left alone.
+    # Before the story battle, or once the tree is gone.
     for snapshot in (where(), where(EVENT_FOUGHT_SUDOWOODO=True, EVENT_ROUTE_36_SUDOWOODO=True)):
         policy.goal = goal
         assert policy.detour(snapshot, None, None, OLIVINE, False) == (None, False)
@@ -76,8 +73,7 @@ def test_a_waypoint_comes_before_the_tree(monkeypatch):
 
 
 def test_the_well_boulder_is_pushed_off_the_way_the_walk_leaves(monkeypatch):
-    """A Gold run bounced on Slowpoke Well B1F for two hours. The boulder had gone back to its place and
-    shut the exit, and the map regions do not know it is there."""
+    """The boulder goes back to its place and shuts the exit of Slowpoke Well B1F. The map regions do not know it."""
     monkeypatch.setattr(flight, 'outside', lambda *args: None)
     well, azalea = 7, 8
     goal = Goal('box', 'Make room for new catches', 'AZALEA_POKECENTER_1F', 5, 3)
@@ -91,7 +87,6 @@ def test_the_well_boulder_is_pushed_off_the_way_the_walk_leaves(monkeypatch):
                              event=lambda name: False)
     assert policy.detour(inside, None, None, azalea, False) == (['up'], False)
     assert (policy.goal.key, policy.goal.x, policy.goal.y, policy.goal.face) == ('push_well_exit', 2, 2, 'right')
-    # Once the boulder is pushed clear, the goal walks on.
     policy.goal, inside.objects = goal, [(2, 6, 2)]
     assert policy.detour(inside, None, None, azalea, False) == (None, False)
     assert policy.goal is goal

@@ -1,9 +1,9 @@
-// Correctness checks for the web scripts. Only ESLint's own recommended rules, none about style.
+// Only ESLint's own recommended rules, none about style.
 import js from '@eslint/js'
 
 const readable = names => Object.fromEntries(names.trim().split(/\s+/).map(name => [name, 'readonly']))
 
-// What the pages use of the browser. A name missing here fails no-undef, so a typo does too.
+// What the pages use of the browser. A name missing here fails no-undef.
 const browser = readable(`
   AbortController Blob CustomEvent HTMLImageElement Image Option ResizeObserver URL URLSearchParams addEventListener
   clearTimeout confirm crypto document fetch getComputedStyle history innerHeight localStorage location matchMedia

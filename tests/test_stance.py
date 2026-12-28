@@ -1,4 +1,3 @@
-"""The battle stance: fight, flee or catch, decided by the goal under way."""
 import pytest
 
 from pokesim.planning.ledger import HP, PP, Ledger, Resources
@@ -42,19 +41,16 @@ def test_a_battle_that_forbids_running_or_already_refused_it_twice_is_fought(kin
 @pytest.mark.parametrize('hp,pp,spent', [(50, 20, False), (1, 1, False), (0, 20, True), (50, 0, True)])
 def test_the_walk_budget_is_spent_when_hp_or_pp_runs_out(hp, pp, spent):
     assert budget_spent(books(hp, pp), 'walk') is spent
-    # A story goal with its budget spent runs early, and training keeps fighting.
     assert stance(STORY, PLAIN, books(hp, pp)) is (FLEE if spent else FIGHT)
     assert stance(TRAIN, PLAIN, books(hp, pp)) is FIGHT
 
 
 @pytest.mark.parametrize('kind', [STORY, TRAVEL, TRAIN, HUNT])
 def test_a_battle_a_map_script_started_is_fought_whatever_the_budget(kind):
-    """A Gold run fled each transmitter room Electrode with its budget spent and talked to it again
-    for 300 game minutes. The game keeps the player in that room, so no heal could come first."""
+    """The game keeps the player in the transmitter room with the Electrode, so no heal can come first."""
     scripted = Encounter(wild=True, scripted=True)
     assert stance(kind, scripted, books(0, 0)) is FIGHT
     assert stance(kind, Encounter(wild=True, scripted=True, shiny=True), books(0, 0)) is FIGHT
-    # One the run wants is still caught.
     assert stance(kind, Encounter(wild=True, scripted=True, wanted=True), books(0, 0)) is CATCH
 
 

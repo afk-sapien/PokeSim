@@ -13,36 +13,32 @@ from .world import update as update_world
 
 KEY = 'interaction_preparation'
 FULL = 'Every PC box is full and no spare duplicate can be safely released to make room for this trade'
-# Field moves the game withdraws a partner for from the PC, cheapest to lose first: Whirlpool, Surf, Waterfall.
+# Field moves the policy withdraws a partner for, cheapest to lose first: Whirlpool, Surf, Waterfall.
 RECOVERABLE = (250, 57, 127)
-# Field moves a party member is kept for. Flash only lights a dark cave, which is walkable without it, so
-# its only holder may go to the PC like any reserve.
+# Field moves a party member is kept for. A dark cave is walkable without Flash.
 KEPT = FIELD_MOVES - {148}
-# Game frames on one spot, with the same party and boxes, after which a preparation has stopped making
-# progress. The longest such pause in 60 traced preparations that reached the Cable Club was 2,056
-# frames, at a PC. Gen I gives up after the same minute.
+# Game frames on one spot, with the same party and boxes, after which a preparation gives up. An ordinary
+# PC pause takes up to about 2,000.
 STILL_FRAMES = 3600
 
 
 def only(party, index):
-    """The kept field moves no other party member knows."""
+    """The kept field moves only this party member knows."""
     others = {move for other, mate in enumerate(party) if other != index for move in getattr(mate, 'moves', ())}
     return KEPT.intersection(getattr(party[index], 'moves', ())) - others
 
 
 def reserves(party):
-    """Party slots an automatic trade may deposit, never the lead or the party's only user of a kept field move.
+    """Party slots an automatic trade may deposit, never the lead or the only user of a kept field move.
 
-    A party of sole field-move users had no one to deposit, so every boxed offer into it failed. When no
-    one else may go, a holder of only Whirlpool, Surf or Waterfall may wait in the PC, because the game
-    withdraws a partner for those moves. Cut, Strength and Fly holders always stay.
+    When no one else may go, a holder of only RECOVERABLE moves may wait in the PC.
     """
     found = [index for index in range(1, len(party)) if not only(party, index)]
     return found or [index for index in range(1, len(party)) if only(party, index) <= set(RECOVERABLE)]
 
 
 def cost(party, index):
-    """How late a reserve goes to the PC. A reserve with no sole field move goes first."""
+    """How late a reserve goes to the PC, lowest first."""
     return max((RECOVERABLE.index(move) + 1 for move in only(party, index)), default=0)
 
 
@@ -58,12 +54,11 @@ def answering(snapshot, preferences, key):
 
 
 def selected(snapshot, preferences, key, copies=None, slot=None):
-    """The slot of the Pokémon a trade key names, a party copy first, as (location, slot, mon).
+    """The Pokémon a trade key names, a party copy first, as (location, slot, mon).
 
-    Interchangeable twins share a twin key, so any of them may go. ``copies`` is how many answered when
-    the preparation began, so a copy that left or arrived on the way fails it. ``slot`` is the party slot
-    a copy picked by a stamped key was held in. Its friendship and held item change on the way, so that
-    slot must still hold a copy with its family key and nickname.
+    Interchangeable twins share a twin key, so any of them may go. ``copies`` is how many answered when the
+    preparation began. ``slot`` is the party slot of a copy picked by a stamped key, whose friendship and
+    held item change on the way.
     """
     if slot is not None:
         matches = [match for match in answering(snapshot, preferences, tagged(key)) if match[:2] == ('party', slot)]
@@ -120,7 +115,7 @@ def begin(emu, key, tid, *, time_capsule=False, manual=False, session=False, pro
         state['slot'] = picked[1]
     if session:
         state['session'] = True
-    # Hand-picked Pokémon and wished species the PC must keep if it has to release one to make room.
+    # What the PC must keep if it has to release one to make room.
     state['protect'] = sorted({key, *protect} - {None})
     state['wished'] = sorted(set(wished))
     if key is not None:
@@ -145,18 +140,17 @@ class Preparation:
         self.center = None
         self.claimed = False
         self.released = None
-        # The spares the plan kept while their release was open (ledger.member). Named by who they are, since a
-        # release moves every later row of its box.
+        # The spares the plan kept while their release was open (ledger.member). A release moves every later row
+        # of its box, so no slot is kept.
         self.refused = []
         self.reviving = False
-        # Where the preparation last made progress, and the frame it got there.
+        # (state of the last progress, its frame).
         self.still = None
 
     def step(self, snapshot):
         if not self.claimed:
-            # Preparation owns the screen and the party until it hands the adventure back. A
-            # policy menu left half finished here would resume later with stale party slots.
-            # A release or an in-game trade backs out here first, since the talk presses below could answer YES.
+            # A policy menu left half finished would resume later with stale party slots. A release or an
+            # in-game trade backs out here first, since the talk presses below could answer YES.
             policy = self.emu.policy
             drop_menu(policy)
             self.menu, policy.menu = policy.menu, None
@@ -164,8 +158,7 @@ class Preparation:
         try:
             return self.advance(snapshot)
         except (ValueError, StopIteration) as error:
-            # Give the adventure back to the policy, as Gen 1 does, so a failed
-            # preparation never leaves the run paused with nothing to resume it.
+            # Without this a failed preparation leaves the run paused with nothing to resume it.
             self.state.update(phase='failed', error=str(error) or 'No safe PC storage operation is available')
             self.emu.store.set(KEY, self.state)
             self.hand_back()
@@ -173,7 +166,7 @@ class Preparation:
             return Action(None, 0, 1)
 
     def hand_back(self):
-        """End the preparation. The policy takes over a release that is still open and backs it out."""
+        """End the preparation. The policy backs out a release that is still open."""
         menu, self.menu = self.menu, None
         if gives_up(menu):
             self.emu.policy.menu = menu
@@ -215,12 +208,11 @@ class Preparation:
             log(Event('release', title, body, priority=3, species=spare.species), snapshot)
 
     def kept_take(self, snapshot, leaving):
-        """A menu that takes off an item the save must keep (ledger.kept_item) from the first party slot in
-        ``leaving`` that holds one, or None.
+        """A menu that takes an item the save must keep (ledger.kept_item) off a Pokémon in ``leaving``, the
+        party slots that go into the exchange, or None.
 
-        ``leaving`` lists the party slots that go into the exchange: the selected one, or the whole party for
-        a session. Every trade, automatic or the owner's own, takes the item off and goes on. A Cable Club
-        trade spends the item its species evolves by, so that one stays on. The Time Capsule spends nothing.
+        A Cable Club trade spends the item its species evolves by, so that one stays on. The Time Capsule
+        spends nothing.
         """
         from ..runtime.ledger import pokemon_key
         from .ledger import fits, kept_item
@@ -231,7 +223,7 @@ class Preparation:
             item = kept_item(data, snapshot, mon, trade=not self.state.get('time_capsule'), group=group)
             if item is None:
                 continue
-            # trading.offers reads the same room before it calls a boxed offer Time Capsule compatible.
+            # trading.offers must check the same room before it calls a boxed offer Time Capsule compatible.
             if not fits(data, snapshot, item):
                 raise ValueError('A Pokémon in this exchange holds an item the adventure keeps, and the bag has no room '
                                  'to take it off')
@@ -241,9 +233,8 @@ class Preparation:
     def walk(self, snapshot, path):
         """The next press along ``path``.
 
-        A walk long enough to ride first registers the Bicycle to SELECT with a menu task of the policy's.
-        Preparation clears the policy's menu on every step, so it runs that task as its own. A Silver trade
-        with the Bicycle not yet registered otherwise waited in place until the deadline.
+        A long walk first registers the Bicycle with a policy menu task. Preparation clears the policy's menu
+        on every step, so it runs that task as its own.
         """
         policy = self.emu.policy
         action = policy.walk(snapshot, self.emu.pb.memory, path)
@@ -267,7 +258,6 @@ class Preparation:
         return Action('up' if mem.byte('wPlayerDirection') & 12 != 4 else 'a', 8, 32)
 
     def revive(self, snapshot, mem):
-        """The walk to the nurse for a party the next deposit would leave with nobody able to battle."""
         self.reviving = True
         action = self.heal(snapshot, mem)
         if action is None:
@@ -276,7 +266,7 @@ class Preparation:
 
     def advance(self, snapshot):
         emu, state = self.emu, self.state
-        # The budget is game frames only, so a slow pace or a replay never changes when it runs out.
+        # Game frames, so a slow pace or a replay never changes when the budget runs out.
         if emu.frame - state['started_frame'] > PREPARATION_FRAMES:
             raise ValueError('The trainer did not reach the Cable Club before the preparation deadline')
         policy, data = emu.policy, emu.data
@@ -287,20 +277,16 @@ class Preparation:
             return policy.step(PolicyContext(snapshot, emu.play_clock.frames, emu.pb.memory, sp))[0]
 
         if snapshot.in_battle or policy.in_league(snapshot):
-            # The policy plays these, so the minute on one spot starts again after them.
             self.still = None
             return decide()
-        # A battle shortcut the policy started during that battle is never stepped again here.
-        # Left in place, it would resume after an abort, wait on the open PC and freeze the screen.
+        # A battle shortcut left in place would resume after an abort, wait on the open PC and freeze the screen.
         policy.menu = None
         update_world(policy.nav.regions, snapshot)
-        # A reset back to the opening reads map 0, which has no layout. Looking up its collision
-        # crashed a live Crystal run during a Cable Club walk. The policy presses through the opening.
+        # A reset back to the opening reads map 0, which has no layout. The policy presses through it.
         if snapshot.map not in data.maps:
             self.still = None
             return decide()
-        # A preparation pressing A in the Pack stood on one spot until the deadline. The screen is left out
-        # because a loop through menus changes it on every press.
+        # The screen is left out because a loop through menus changes it on every press.
         here = (snapshot.map, snapshot.x, snapshot.y, tuple(snapshot.box_counts), snapshot.active_box,
                 tuple((member.species, member.hp, member.status) for member in snapshot.party))
         if self.still is None or self.still[0] != here:
@@ -313,8 +299,8 @@ class Preparation:
             return Action('b', 8, 32)
         if self.menu:
             if isinstance(self.menu, Release) and self.menu.giving_up(snapshot):
-                # The policy does not plan during a preparation, so the plan is asked here before every press
-                # that could let the spare go. No decision follows from it, so nothing it writes stays.
+                # The policy does not plan during a preparation, so its plan is asked before every press that
+                # could let the spare go, and its writes are undone.
                 from .collection import undone
                 from .release import may_release
                 with undone(policy):
@@ -330,7 +316,6 @@ class Preparation:
             menu, self.menu = self.menu, None
             self.announce(snapshot)
             if isinstance(menu, Remedy) and not menu.finished(snapshot):
-                # The game refused the cure, so the walk goes on instead of asking again.
                 policy.block(menu, snapshot.active_box)
             # A deposit ahead of a copy followed by its party slot moves that copy up one slot.
             if (isinstance(menu, Storage) and menu.operation == 'DEPOSIT' and len(snapshot.party) < menu.initial_count
@@ -341,15 +326,13 @@ class Preparation:
             return Action('b', 8, 32)
         if 'CHANGE BOX' in snapshot.text or 'Choose a' in snapshot.text or 'CANCEL' in snapshot.text:
             return Action('b', 8, 32)
-        # A menu left open when the trade began is closed before the walk. A live Silver trade began on the
-        # start menu the policy opened to Fly, and a Crystal one in the Pack on a key item. Both run as
-        # scripts, so the A below only cycled them until the deadline.
+        # The start menu and the Pack run as scripts, so the A below would only cycle them.
         if current_screen(emu.pb.memory, data.game) in BACKABLE:
             return Action('b', 8, 32)
         if '┌' in snapshot.tiles[12] or mem.byte('wScriptRunning'):
             return Action('a', 8, 32)
         if any(member.status for member in snapshot.party if not member.egg):
-            # The heal check leaves out a status the bag cures (ledger.cured), so the cure comes first.
+            # The heal check skips a status the bag cures (ledger.cured), so the cure comes first.
             if policy.field_cure(snapshot):
                 self.menu, policy.menu = policy.menu, None
                 return Action(None, 0, 24)
@@ -358,8 +341,6 @@ class Preparation:
             if action is not None:
                 return action
         if self.reviving:
-            # Once a deposit was found to strand the party, the walk to the nurse continues away
-            # from the PC until every fainted Pokémon is revived.
             if any(not member.hp for member in snapshot.party if not member.egg):
                 return self.revive(snapshot, mem)
             # The nurse can be in another town, past ledges that never lead back to the old PC.
@@ -370,7 +351,7 @@ class Preparation:
             location, slot, mon = selected(snapshot, {} if state.get('manual') else emu.store.trade_preferences(),
                                            state['trade_key'], state.get('copies'), state.get('slot'))
             if location == 'party' and stamped(state['trade_key']) and state.get('slot') is None:
-                # Its friendship and held item change on the way, so the trade follows its slot from here.
+                # The stamped fields change on the way, so the trade follows its slot from here.
                 state['slot'] = slot
                 emu.store.set(KEY, state)
             from .timecapsule import compatible
@@ -434,8 +415,7 @@ class Preparation:
             return Action('up', 8, 16)
         if state.get('time_capsule') and incompatible is not None and len(snapshot.party) > 1:
             if stranded(snapshot.party, incompatible):
-                # The game refuses to deposit the last Pokémon that can battle, and the PC would
-                # open and close forever. A nurse revives the fainted ones first.
+                # The game would refuse the deposit, and the PC would open and close forever.
                 return self.revive(snapshot, mem)
             if snapshot.box_counts[snapshot.active_box] >= 20:
                 self.menu = self.make_room(snapshot)
@@ -447,15 +427,13 @@ class Preparation:
             else:
                 candidates = reserves(snapshot.party)
                 if not candidates and state.get('manual'):
-                    # A manual trade may send any reserve except the lead to the PC.
                     candidates = list(range(1, len(snapshot.party)))
                 if not candidates:
                     raise ValueError('The party has no safe reserve to deposit for this exchange')
                 if all(stranded(snapshot.party, i) for i in candidates):
                     return self.revive(snapshot, mem)
                 candidates = [i for i in candidates if not stranded(snapshot.party, i)]
-                # An egg only hatches in the party, so it goes to the PC last, after any other egg if it was
-                # brought out to hatch. A sole Whirlpool holder goes before Surf, and Surf before Waterfall.
+                # An egg only hatches in the party, so it goes to the PC last.
                 from .breeding import carried
                 self.menu = Storage('DEPOSIT', min(candidates, key=lambda i: (
                     cost(snapshot.party, i), carried(self.emu.policy, snapshot, snapshot.party[i]),

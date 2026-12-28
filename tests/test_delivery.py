@@ -1,4 +1,3 @@
-"""Pages load from cache where they safely can, and the plumbing never stalls a request."""
 import os
 import re
 import shutil
@@ -112,8 +111,7 @@ def test_pushed_files_show_on_the_next_load_with_no_restart(tmp_path, pushed, mo
 
 
 def test_every_page_preloads_the_panel_font():
-    # The preload only helps if it names the exact address tokens.css asks for,
-    # version included; bump both together when the font changes.
+    # The preload only helps if it names the exact address tokens.css asks for, version included.
     font = re.search(r'url\("(fonts/pokesim-panel\.woff2[^"]*)"\)', (pages.STATIC / 'tokens.css').read_text(encoding='utf-8'))[1]
     for name in ('index.html', 'pc.html', 'pokedex.html', 'journal.html', 'event.html',
                  'adventure-trading.html', 'library.html'):

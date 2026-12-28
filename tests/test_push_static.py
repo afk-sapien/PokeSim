@@ -1,4 +1,3 @@
-"""tools/push_static.sh puts a pushed commit's pages on a running app, and tools/web_only.py says when it may."""
 import os
 import subprocess
 from pathlib import Path
@@ -70,8 +69,6 @@ def commit(repo, **files):
 
 
 class Server:
-    """A host folder whose container runs the repository's first commit, and the commands that reach it."""
-
     def __init__(self, tmp_path):
         self.repo, self.host, self.tools = tmp_path / 'repo', tmp_path / 'host', tmp_path / 'bin'
         git(tmp_path, 'init', '-q', '--bare', '-b', 'main', 'origin.git')

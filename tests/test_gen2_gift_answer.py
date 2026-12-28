@@ -1,8 +1,6 @@
 """A Gen II gift whose giver is not at the spot the run talks from, or always turns the run away.
 
-A Crystal run bred at the Day Care and wanted the Odd Egg. While a bred egg waits, the Day Care man
-stands outside on Route 34 and his spot inside is empty, so the run pressed A there for hours and
-reloaded three times without a hatch.
+While a bred egg waits, the Day Care man stands outside on Route 34 and his spot inside is empty.
 """
 from collections import defaultdict
 from types import SimpleNamespace
@@ -81,7 +79,6 @@ def test_a_gift_whose_giver_never_answers_stands_down_and_the_next_gift_goes_on(
     assert gifts(run, view, Goal).key == then
     assert monitor(run).failure(gift_key(key, map_name), run.clock) == decide.NO_GIFT.kind
     assert decide.FAILURES[decide.NO_GIFT.kind] is decide.NO_GIFT
-    # The gift comes back once its stand-down runs out.
     run.clock = STAND_DOWN + 1
     assert gifts(run, view, Goal).key == key
 

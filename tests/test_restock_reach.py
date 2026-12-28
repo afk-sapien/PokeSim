@@ -1,5 +1,3 @@
-"""A restock plans only a shop a walk reaches, keeps it for the trip, and judges each shop as its counter
-does."""
 from dataclasses import replace
 from functools import partial
 
@@ -39,9 +37,7 @@ def counter(map_id):
 
 
 def test_a_restock_plans_no_shop_beyond_the_shut_victory_road_gates():
-    # A Blue run bought the League kit down to 894 and left the lobby with 7 Poké Balls. The restock
-    # chose the southern marts, which only a boulder puzzle on each floor opens, and wandered the road
-    # for 50 minutes.
+    # From the plateau, only a boulder puzzle on each Victory Road floor opens the way to the southern marts.
     s = plateau(money=894, items=((ITEMS['POKE_BALL'], 7),))
     assert ShoppingController().plan(s, GOAL, None, **OPTIONS).goal.key == 'restock'
     shop = ShoppingController()
@@ -53,8 +49,8 @@ def test_a_restock_plans_no_shop_beyond_the_shut_victory_road_gates():
 
 
 def test_a_walk_from_the_south_opens_the_victory_road_gates_on_the_way():
-    # A Red run at Mt. Moon with every switch off could buy only at the lobby. The puzzle policies push
-    # each boulder onto its switch on the way north, so with Strength the walk reaches the lobby.
+    # The puzzle policies push each boulder onto its switch on the way north, so with Strength the walk reaches the
+    # lobby with every switch off.
     lobby = (counter(LOBBY),)
     s = plateau(map=MAPS['VICTORY_ROAD_1F'], x=9, y=16)
     assert reach(s)(lobby) == counter(LOBBY)
@@ -73,8 +69,8 @@ def test_a_restock_trip_keeps_the_shop_it_picked():
 
 
 def test_the_plateau_judges_the_lobby_as_its_counter_does():
-    # The League kit keeps half the spare money for a second run, so the counter sells no Full Restore
-    # that an ordinary mart would. Judged as an ordinary mart, the lobby drew a trip that bought nothing.
+    # The League kit keeps half the spare money for a second run, so the lobby counter sells no Full Restore that
+    # an ordinary mart would.
     kit = ((ITEMS['ULTRA_BALL'], 15), (ITEMS['REVIVE'], 2), (ITEMS['FULL_HEAL'], 3))
     s = plateau(money=3300, items=kit)
     stock = DATA['marts']['IndigoPlateauLobby']
@@ -82,15 +78,14 @@ def test_the_plateau_judges_the_lobby_as_its_counter_does():
     assert ShoppingController.item_for(inside, stock, GOAL.key, None) is None
     assert ShoppingController.item_for(s, stock, GOAL.key, None) == ITEMS['FULL_RESTORE']
     assert ShoppingController.item_for(s, stock, GOAL.key, None, LOBBY) is None
-    # A trip under way left the lobby with no medicine. The southern marts are past the shut gates.
+    # The southern marts are past the shut gates.
     shop = ShoppingController(restocking=True)
     assert shop.plan(s, GOAL, None, **OPTIONS, reach=reach(s)).goal is GOAL
     assert not shop.restocking
 
 
 def test_the_lobby_stocks_the_league_kit_only_for_a_walk_into_the_league():
-    # A Red run after the League stopped at the lobby PC to deposit, bought the kit there first and gave
-    # it the bag's last free entry, and the Fishing Gurus then had no room for their rods.
+    # A deposit visit leaves the bag entries free, since the Fishing Gurus need one for each rod.
     s = plateau(map=LOBBY, x=7, y=11, money=30000, items=((ITEMS['POKE_BALL'], 20), (ITEMS['HYPER_POTION'], 4)))
     for deposit in (Goal('party_collection_space', 'Make room', 'Deposit'), Goal('heal', 'Heal', 'Heal')):
         shop = ShoppingController()
@@ -100,7 +95,6 @@ def test_the_lobby_stocks_the_league_kit_only_for_a_walk_into_the_league():
         trip = Goal(key, 'Challenge Lorelei', 'Start the League')
         plan = ShoppingController().plan(s, trip, None, **{**OPTIONS, 'requested_goal': key}).goal
         assert plan.key == 'restock' and plan.targets == (counter(LOBBY),)
-    # A ball short of the reserve still restocks there, whatever the visit is for.
     short = replace(s, items=((ITEMS['POKE_BALL'], 3), (ITEMS['HYPER_POTION'], 4)))
     deposit = Goal('party_collection_space', 'Make room', 'Deposit')
     assert ShoppingController().plan(short, deposit, None, **{**OPTIONS, 'requested_goal': deposit.key}).goal.key == 'restock'
@@ -110,7 +104,7 @@ BALL_NAMES = {'ULTRA_BALL', 'GREAT_BALL', 'POKE_BALL'}
 
 
 def counter_walk(s, goal_key='league_lorelei'):
-    """What the lobby counter sells one at a time for a visit toward ``goal_key``, and the state it leaves."""
+    """(item names the lobby counter sells one at a time, the state it leaves)."""
     stock, bought = DATA['marts']['IndigoPlateauLobby'], []
     while (item := ShoppingController.item_for(s, stock, goal_key, None)) is not None:
         bought.append(next(name for name, value in ITEMS.items() if value == item))
@@ -121,7 +115,6 @@ def counter_walk(s, goal_key='league_lorelei'):
 
 
 def test_the_lobby_counter_sells_the_league_kit_before_any_ball():
-    # With 9,587 the counter sold one Max Potion, one Revive and four Ultra Balls, and no Full Heal.
     s = plateau(map=LOBBY, x=7, y=11, money=9587, items=((ITEMS['POKE_BALL'], 3),))
     bought, left = counter_walk(s)
     assert bought == ['MAX_POTION', 'REVIVE', 'FULL_HEAL', 'FULL_HEAL', 'FULL_HEAL'] and left.money == 3787
@@ -139,8 +132,8 @@ def test_the_lobby_counter_sells_the_league_kit_before_any_ball():
 
 
 def test_the_counter_keeps_the_kit_money_from_balls_only_on_a_walk_into_the_league():
-    # The counter's goal is the restock, so it reads the walk the plan served. North of Victory Road the
-    # lobby is the only counter a walk reaches, and a deposit there still needs its balls.
+    # The counter's own goal is the restock, so it reads the walk the plan served. North of Victory Road the lobby
+    # is the only counter a walk reaches.
     _, kitted = counter_walk(plateau(map=LOBBY, x=7, y=11, money=9587, items=((ITEMS['POKE_BALL'], 3),)))
     for key, buys_ball in (('league_lorelei', False), ('party_collection_space', True)):
         shop = ShoppingController()
@@ -151,8 +144,7 @@ def test_the_counter_keeps_the_kit_money_from_balls_only_on_a_walk_into_the_leag
 
 
 def test_a_walk_into_the_league_stocks_only_what_the_counter_sells():
-    # A walk in restocks when the counter sells it something, the kit boss.kit sizes for the purse, and
-    # not by a fixed 10 restores and 5 Revives the kit never reaches.
+    # The kit is sized for the purse.
     trip = Goal('league_lorelei', 'Challenge Lorelei', 'Start the League')
     kit = ((ITEMS['POKE_BALL'], 15), (ITEMS['MAX_POTION'], 2), (ITEMS['REVIVE'], 1), (ITEMS['FULL_HEAL'], 3))
     s = plateau(map=LOBBY, x=7, y=11, money=4000, items=kit)

@@ -5,17 +5,16 @@ from pokecore.gen2 import maps as ice
 from pokecore.gen2.mapfacts import CARPETS
 from pokecore.gen2.maps import DIRS as DIRECTIONS, OPPOSITE, WALLS, side_blocked as side_wall
 
-# CARPETS holds the warp carpets and the direction that warps from them. The game warps only when the player
-# already stands on one and walks that way, so walking onto a carpet or along a row of them is ordinary ground.
+# The game warps from a carpet only when the player already stands on one and walks its way (CARPETS), so
+# walking onto a carpet or along a row of them is ordinary ground.
 EDGE_BUTTONS = {'north': 'up', 'south': 'down', 'west': 'left', 'east': 'right'}
 
 
 class Search:
     """A breadth-first search that keeps its progress, so later questions from the same start reuse it.
 
-    The policy asks for routes to many destinations from one place on every step. Each answer is the
-    one a fresh search would give: the goal discovered first, in the same order, with the same path.
-    The owner must drop a search whenever anything its edges depend on changes.
+    Each answer is the one a fresh search would give. The owner must drop a search whenever anything its edges
+    depend on changes.
     """
     def __init__(self, starts, expand):
         self.expand = expand
@@ -55,7 +54,7 @@ class Regions:
         self.solids = {}
         self.slides = {}
         self.searches = {}
-        # Edges out of a region, kept per map until that map or a neighbour it leads into changes.
+        # Per map, valid until that map or a neighbour it leads into changes.
         self.edge_cache = {}
         self._dependents = None
         self.ice_maps = frozenset(mid for mid, entry in data.maps.items() if ice.has_ice(entry['collision']))
@@ -75,7 +74,7 @@ class Regions:
             self.edge_cache.pop(source, None)
 
     def observe_solids(self, mid, points):
-        """Remember which tiles of an ice map hold objects, since those end or block slides."""
+        """Note which tiles of an ice map hold objects, since those end or block slides."""
         points = frozenset(points)
         if self.solids.get(mid, frozenset()) != points:
             self.cache = {key: value for key, value in self.cache.items() if key[0] != mid}
@@ -121,8 +120,8 @@ class Regions:
             labels = self.ice_regions(mid, key, grid, entry, terminals, cut, surf)
             self.cache[key] = labels
             return labels
-        # A carpet joins the ground on either side of it. In a gate the officer's corner behind the
-        # counter opens only onto the carpet row, so leaving it out cut that corner off from the exits.
+        # A carpet joins the ground on either side of it. In a gate the officer's corner opens only onto the
+        # carpet row.
         terminals = {point for point in terminals if grid[point[1] * width + point[0]] not in CARPETS}
         # A carpet tile with no warp on it, such as Olivine Port's gangway, is plain ground.
         doors = {(warp['x'], warp['y']) for warp in entry['warps']}
@@ -151,10 +150,8 @@ class Regions:
         return labels
 
     def ice_regions(self, mid, key, grid, entry, terminals, cut, surf):
-        """Label the places a player can slide between and return from, as one region each.
-
-        A slide cannot be undone, so two tiles share a region only when each can be reached
-        from the other. The one way slides between regions are kept as edges of their own.
+        """Label an ice map's regions. A slide cannot be undone, so two tiles share a region only when each can be
+        reached from the other. One way slides between regions become edges.
         """
         width, height = entry['width'], entry['height']
         enter = lambda tile: self.walkable(tile, cut, surf)
@@ -253,10 +250,8 @@ class Regions:
                 if (neighbor := (x + dx, y + dy)) in labels}
 
     def between(self, snapshot, cut, surf):
-        """Whether the player stands in no region, so no route can be judged from where they are.
-
-        In a ledge jump the coordinates read the wall tile jumped over until the player lands.
-        """
+        """Whether the player stands in no region. In a ledge jump the coordinates read the wall tile jumped over
+        until the player lands."""
         return not self.memberships(snapshot.map, (snapshot.x, snapshot.y), cut, surf, arrive=True)
 
     def edges(self, node, cut, surf):
@@ -265,7 +260,7 @@ class Regions:
         key = (region, cut, surf)
         if key not in cached:
             cached[key] = tuple(self._edges(node, cut, surf))
-        # Callers own their point lists, as they did when every call built new ones.
+        # A copy, since callers own their point lists.
         for destination, points, kind in cached[key]:
             yield destination, list(points), kind
 
@@ -345,19 +340,18 @@ class Regions:
         return search.find(goals)
 
 
-# The map links a walk crosses and the field moves its crossings need, kept per game data as
-# {id: (data, links, crossings)}.
+# {id(data): (data, links, crossings)}. Holding the data keeps its id from being reused.
 _WALK_FACTS = {}
 WALKED = ('ground', 'room')
-# The field moves the regions model, as each set a player can have.
+# Every set of the field moves the regions model.
 FIELD_MOVES = tuple(frozenset(moves) for moves in ((), ('cut',), ('surf',), ('cut', 'surf')))
 
 
 def reachable(data, regions):
     """Every region a player can reach from a warp, with Cut and Surf.
 
-    Most maps have a walkable ring of tree tops around the edge that no warp opens onto, and the
-    rings of two maps often meet across a link. Those rings are left out.
+    Most maps have a walkable ring of tree tops around the edge that no warp opens onto, and the rings of two
+    maps often meet across a link. This leaves them out.
     """
     seeds = {(mid, region) for mid, entry in data.maps.items() for warp in entry['warps']
              for region in regions.memberships(mid, (warp['x'], warp['y']), True, True, arrive=True)}
@@ -404,10 +398,9 @@ def link_walks(data, regions):
 def sides(data, regions, cut, surf, rooms=()):
     """Where each step between two maps lands and leaves, as (landing, leaving) {(map, other map): roots}.
 
-    A root names the ground of one map that its regions join into across ledges, slides and the
-    like. A step from map to other map leaves from ground with a root in leaving, and lands on
-    ground with a root in landing. A walk takes a room link, one of rooms, through the room
-    between its two maps, so that step leaves and lands at the room's doors.
+    A root names the ground of one map that its regions join into across ledges and slides. A walk takes a room
+    link, one of rooms, through the room between its two maps, so that step leaves and lands at the room's
+    doors.
     """
     parent = {}
 
@@ -444,12 +437,9 @@ def sides(data, regions, cut, surf, rooms=()):
 def crossings(data, regions, rooms=()):
     """The field moves a walk needs to cross a map, as {(previous map, map, next map): alternatives}.
 
-    A walk that comes into a map from the previous map lands on some ground, and it goes on to the
-    next map only from ground joined to that. Each alternative is a smallest set of FIELD_MOVES
-    that joins them, so crossing Ilex Forest between its two gates needs Cut. A crossing joined
-    with no field move is left out. So is one joined by none of the sets, since it needs a move
-    the regions do not model, such as Strength. A room link in rooms lands at its room's doors, so
-    the walk from Ecruteak City over Route 42 to Mahogany Town needs Surf.
+    Each alternative is a smallest set of FIELD_MOVES that joins the ground a walk lands on to the ground it
+    leaves from. A crossing that needs no field move is left out, and so is one that needs a move the regions do
+    not model, such as Strength.
     """
     tables = {moves: sides(data, regions, 'cut' in moves, 'surf' in moves, rooms) for moves in FIELD_MOVES}
     landing, leaving = tables[FIELD_MOVES[-1]]
@@ -468,7 +458,7 @@ def crossings(data, regions, rooms=()):
 
 
 def walk_facts(data):
-    """The map links a walk crosses and the field moves its crossings need, for one game data."""
+    """(data, walk_links, walk_crossings), worked out once per game data."""
     entry = _WALK_FACTS.get(id(data))
     if entry is None or entry[0] is not data:
         # One Regions serves both, since the regions with Cut and Surf take most of the time.
@@ -481,18 +471,14 @@ def walk_facts(data):
 
 
 def walk_links(data):
-    """The map links a walk crosses, as a frozenset of (map, direction, other map), read from the map files.
+    """The map links a walk crosses, as a frozenset of (map, direction, other map).
 
-    Some links join only a ring of tree tops no warp reaches, or no ground at all. Route 44 and
-    Blackthorn City meet that way, and the walk between them is Ice Path. tools/map_audit.py checks
-    that the walk router counts no such link.
+    Some links join only a ring of tree tops no warp reaches, or no ground at all, as between Route 44 and
+    Blackthorn City. tools/map_audit.py checks that the walk router counts no such link.
     """
     return walk_facts(data)[1]
 
 
 def walk_crossings(data):
-    """The crossings a walk takes only with a field move, as crossings lists them, read from the map files.
-
-    tools/map_audit.py checks that a walk takes none of them without the move.
-    """
+    """The crossings a walk takes only with a field move, in the shape of ``crossings``."""
     return walk_facts(data)[2]

@@ -100,7 +100,6 @@ sys.path.insert(0, str(ROOT))
 
 from pokesim.replay import work_count
 # Policy modules load after ``prepare``, once the cartridge has set the Gen I variant and the randomizer.
-# The gate's rung runner and its comparison live in pokesim.replay.rung, which the replay bisect shares.
 from pokesim.replay.rung import (GATE_FRAMES, GATE_PAIRED_POINTS, GATE_PAIRED_RUNGS, GATE_PAIRED_SEEDS, GATE_QUIET,
                                  GATE_RUNG_FRAMES, GATE_SEEDS, GATE_TIMEOUT, GATE_WASTE_POINTS, _bundle, _cartridges,
                                  compare, gate_rung, level, mean_result, pairable, paired,
@@ -122,22 +121,19 @@ GEN2_STAGES = {'new_game': 'new game', 'league_first': 'league entered', 'champi
                'kanto_entry': 'kanto entered', 'red': 'kanto entered', 'post_game': 'red beaten'}
 # The end of Gen I wMainData, where the active box starts in WRAM.
 GEN1_MAIN_END = 0xDA80
-# Saves the run keeps while it plays, for a stall's before.state and the reload after it.
 ROLLING_GAME_MINUTES = 10
 REPLAY_GAME_MINUTES = 120
 REPLAY_QUIET_MINUTES = 90
-# The gate plays six rungs at once, the most worker processes one heavy run may hold on the test
-# machine. The environment variable marks a gate that already holds the load gate's heavy lock.
+# The most worker processes one heavy run may hold on the test machine.
 GATE_JOBS = 6
+# Set for a gate that already holds the load gate's heavy lock.
 GATE_HELD = 'POKESIM_LADDER_GATE_HELD'
-# The baseline is tracked, so it moves only in a pull request, and a branch compares with its own base.
 GATE_BASELINE = ROOT / 'tools' / 'ladder' / 'gate-baseline.json'
-# Each merged bundle rewrites the baseline as its last commit. A baseline more than this many commits touching
-# the play code behind main stops the gate, so a rung that drifted on main is never read against an old number.
+# A baseline more than this many commits touching the play code behind main stops the gate, so a rung that
+# drifted on main is never read against an old number.
 GATE_BASELINE_AGE = 10
 PLAY_CODE = ('pokesim', 'packages')
-# How much work a fixed stretch of play may do and repeat on each deep fixture. A pull request that saves work
-# lowers its limits. Raising one needs a named reason and a reviewer's yes in the pull request.
+# A pull request that saves work lowers its limits. Raising one needs a named reason and a reviewer's yes.
 WORK_LIMITS = ROOT / 'tools' / 'ladder' / 'work-limits.json'
 
 
@@ -153,7 +149,6 @@ def rungs_for(generation, randomized):
 
 
 def reached(generation, snapshot, completed):
-    """The rungs this moment counts for, ignoring whether they were kept already."""
     found = {'new_game'}
     if generation == 2:
         badges = (snapshot.badges & 0xFF).bit_count()
@@ -222,7 +217,6 @@ def open_fresh(rom, generation, seed, data_root):
 
 
 def where(run, snapshot, badge_frame):
-    """One line on where the game is, so a run that does not finish names what held it."""
     from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
     goal = getattr(run.policy.goal, 'key', None)
     level = max((mon.level for mon in snapshot.party), default=0)
@@ -265,7 +259,6 @@ def snapshot(args):
     began = time.monotonic()
     end = args.game_hours * 60 * MINUTE
     progress_frame, last_rolling = run.frame, None
-    # The watch's stall clock holds the last progress.
     watch.clock.progress(run.frame, 0)
     battle_frame = None
     stall_count = reloads = 0
@@ -294,7 +287,7 @@ def snapshot(args):
                     last_rolling = run.frame
                     _prune(rolling, progress_frame)
             watch.observe(snap)
-            # As live's ladder, which more Pokémon held, a better copy or a race checkpoint leaves alone.
+            # As the live unstick ladder does. More Pokémon held, a better copy or a race checkpoint do not count.
             if restarts_ladder(watch.reasons):
                 reloads = 0
             if cartridge.generation == 2 and snap.started and run.waiting(snap):
@@ -374,7 +367,6 @@ def _before(rolling, progress_frame):
 
 
 def _prune(rolling, progress_frame):
-    """Keep the newest save at or before the last progress and everything after it."""
     keep = _before(rolling, progress_frame)
     while rolling and rolling[0] is not keep and rolling[0][0] < (keep or rolling[-1])[0]:
         path = rolling.pop(0)[1]
@@ -470,7 +462,6 @@ def _gen2_image(version, memory):
 
 
 def rung_save(rom, info, state):
-    """The cartridge save a rung's state stands for, built from its WRAM. The emulator is stopped after."""
     import io
     if info['generation'] == 1:
         from pokecore.yellow import open_emulator
@@ -541,8 +532,7 @@ def _gate_line(result, base):
 
 
 def _unjudged(result):
-    """Each run's wasted share under the design note's bounded join and its unresolved share, the frames in
-    the open and paused spans. The gate reports both and judges neither."""
+    """Each run's bounded wasted share and its unresolved share, the frames in the open and paused spans."""
     runs = [run for run in result.get('runs', ()) if run.get('bounded') is not None]
     if not runs:
         return ''
@@ -552,8 +542,8 @@ def _unjudged(result):
 
 
 def attempt(folder, commit):
-    """Which try at the gate this is for ``commit``: one more than the reports already under ``folder``.
-    A pass on the third try reads differently from a pass on the first."""
+    """Which try at the gate this is for ``commit``, since a pass on the third reads differently from one on the
+    first."""
     earlier = 0
     for path in Path(folder).glob('*/gate-report.json'):
         try:
@@ -564,7 +554,6 @@ def attempt(folder, commit):
 
 
 def _play(args, env, folder, ladder, rung, seed, python=sys.executable, script=Path(__file__).resolve()):
-    """Play one rung on one seed with ``gate-rung`` in its own process, and return its summary or its failure."""
     folder.mkdir(parents=True, exist_ok=True)
     # A rung's own count stands in for the gate's frames only, so a run with --frames plays that on every rung.
     frames = GATE_RUNG_FRAMES.get(f'{ladder.name}/{rung}', args.frames) if args.frames == GATE_FRAMES else args.frames
@@ -586,7 +575,6 @@ def _play(args, env, folder, ladder, rung, seed, python=sys.executable, script=P
 
 
 def _count_work(args, env, folder, game, frames):
-    """The work counts of ``frames`` frames on ``game``'s deep fixture, or None when the run failed."""
     folder.mkdir(parents=True, exist_ok=True)
     command = ['nice', '-n', str(args.nice), sys.executable, '-m', 'pokesim.replay', 'profile-simulation', 'run',
                '--fixture', str(args.root.parent / 'speed-fixtures' / f'{game}-deep'), '--output', str(folder / 'run'),
@@ -603,7 +591,7 @@ def _count_work(args, env, folder, game, frames):
 
 
 def _judge_work(limits, counts, out):
-    """The work counts' problems. A limit the counts are now below prints, so the pull request lowers it."""
+    """Prints each limit the counts are now below, so the pull request lowers it."""
     problems = []
     for game, limit in limits['games'].items():
         if counts[game] is None:
@@ -617,8 +605,7 @@ def _judge_work(limits, counts, out):
 
 
 def _merge_base():
-    """The merge base of HEAD with a fresh origin/main, or None outside a checkout or when HEAD is that
-    commit, as on main, since a tree paired with itself always passes."""
+    """None outside a checkout or when HEAD is the merge base, since a tree paired with itself always passes."""
     if not (ROOT / '.git').exists():
         return None
     subprocess.run(['git', '-C', str(ROOT), 'fetch', '--quiet', 'origin', 'main'], check=False)
@@ -629,11 +616,9 @@ def _merge_base():
 
 
 def baseline_age(path, root=ROOT):
-    """How many commits touching pokesim/ or packages/ the baseline at ``path`` is behind main: from the last
-    commit that wrote it to the merge base of HEAD with origin/main, or to HEAD with no origin/main. A squash
-    merge drops the branch commit the file names, so the count starts at the file's own last commit, and a
-    branch's own commits are what its gate judges, so they never count. None for a file outside the checkout
-    or never committed."""
+    """How many play code commits the baseline at ``path`` is behind main, or None for a file git does not have.
+    A squash merge drops the branch commit the file names, so the count starts at the file's own last commit. A
+    branch's own commits are what its gate judges, so they never count."""
     def git(*command):
         done = subprocess.run(['git', '-C', str(root), *command], check=False, capture_output=True, text=True)
         return done.stdout.strip() if done.returncode == 0 else ''
@@ -651,9 +636,7 @@ def baseline_age(path, root=ROOT):
 
 @contextmanager
 def merge_base(commit):
-    """``commit`` checked out in a temporary worktree with an environment of its own, as (python, script).
-    The environment takes the acceleration extra when this one has it, as the image does. The worktree
-    goes when the paired stage ends."""
+    """``commit`` checked out in a temporary worktree with an environment of its own, as (python, script)."""
     folder = Path(tempfile.mkdtemp(prefix='gate-base-'))
     tree = folder / 'tree'
     subprocess.run(['git', '-C', str(ROOT), 'worktree', 'add', '--quiet', '--detach', str(tree), commit], check=True)
@@ -669,7 +652,6 @@ def merge_base(commit):
 
 
 def _same_play_code(a, b):
-    """Whether two commits play with the same code and the same locked packages."""
     return subprocess.run(['git', '-C', str(ROOT), 'diff', '--quiet', a, b, '--', *PLAY_CODE, 'uv.lock'], check=False,
                           stderr=subprocess.DEVNULL).returncode == 0
 
@@ -689,7 +671,7 @@ def parent_report(reports, commit):
 
 
 def play_parent(args, env, commit):
-    """Play the whole gate at ``commit`` and return its report. Its own verdict does not matter here."""
+    """The gate's own verdict on ``commit`` does not matter here."""
     print(f'no gate report plays with the code of {commit[:8]}, so it plays first', flush=True)
     with merge_base(commit) as (python, script):
         command = [str(python), str(script), 'gate', str(args.roms.resolve()), str(args.root.resolve())]
@@ -700,7 +682,6 @@ def play_parent(args, env, commit):
 
 
 def report_to_equal(args, env):
-    """The gate report ``--same-as`` compares with, played now when no kept one fits, or None without that option."""
     if not args.same_as:
         return None
     if args.ladder or args.write_baseline or args.frames != GATE_FRAMES or args.seeds != GATE_SEEDS:
@@ -713,8 +694,7 @@ def report_to_equal(args, env):
 
 
 def refactor_problems(results, work, parent):
-    """Every number that differs from the parent's report, none without one. Better counts too, since a refactor changes
-    no play. Only the work it takes may go down."""
+    """A better number is a problem too, since a refactor changes no play. Only the work it takes may go down."""
     return _play_differences(results, parent) + _work_rises(work, parent) if parent else []
 
 
@@ -749,7 +729,6 @@ def _work_rises(work, parent):
 
 
 def goal_frames(folders):
-    """The frames under each goal key over the runs in ``folders``, from each run's run.json."""
     total = Counter()
     for folder in folders:
         for line, frames in json.loads((folder / 'run.json').read_text(encoding='utf-8'))['frames_by_goal'].items():
@@ -758,9 +737,8 @@ def goal_frames(folders):
 
 
 def pair(rungs, args, out, env, commit):
-    """Play each rung that failed on its wasted share or story milestones alone on the paired seeds, on the
-    merge base ``commit`` and on the head, and return each rung's judgment by name. The head's screen runs
-    stand for their own seeds, and the merge base's runs go under OUT/merge-base."""
+    """Play ``rungs`` on the paired seeds, on the merge base ``commit`` and on the head, and return {name:
+    verdict}. The head's screen runs stand for their own seeds."""
     def folder(tree, result, seed):
         return (out / 'merge-base' if tree == 'base' else out) / result['ladder'] / result['rung'] / f'seed-{seed}'
 
@@ -789,8 +767,8 @@ def pair(rungs, args, out, env, commit):
         if failed:
             verdicts[name] = {'base': commit, 'passed': False, 'failed': ', '.join(failed)}
             continue
-        # Beside the waste and the milestones, the head may stall or err on the paired seeds where the merge
-        # base does not, which the gate judges as on the screen with the merge base as the baseline.
+        # The head may also stall or err on the paired seeds where the merge base does not. The waste limits are
+        # infinite here, since ``paired`` judges the waste.
         means = {tree: mean_result([runs[tree][seed] for seed in GATE_PAIRED_SEEDS]) for tree in runs}
         worse = compare([level(means['head'], means['base'])], {name: means['base']}, float('inf'), float('inf'))
         verdict = dict(paired([(seed, runs['base'][seed]['waste'], runs['head'][seed]['waste'])
@@ -807,8 +785,6 @@ def pair(rungs, args, out, env, commit):
 
 
 def _milestone_line(name, verdict):
-    """The line a paired rung prints for its story milestones. A pass with a negative mean passed inside the
-    error."""
     judged = verdict['milestones']
     if not judged['passed']:
         outcome = 'below zero by more than its error'
@@ -820,7 +796,6 @@ def _milestone_line(name, verdict):
 
 
 def _paired_problems(name, verdict):
-    """The lines that fail the gate for a rung judged on paired seeds."""
     if 'pairs' not in verdict:
         return _paired_lines(name, verdict)
     problems = [] if verdict['passed'] else _paired_lines(name, verdict)[:1]
@@ -830,9 +805,7 @@ def _paired_problems(name, verdict):
 
 
 def _paired_lines(name, verdict, points=GATE_PAIRED_POINTS):
-    """What the gate prints for a rung judged on paired seeds: a line for the waste and one for the story
-    milestones, and on a waste failure the pairs and the frames under each goal on both trees, the goal the
-    head spent most more on first."""
+    """On a waste failure the goals follow, the one the head spent most more frames on first."""
     if 'pairs' not in verdict:
         return [f'{name}: no paired judgment against the merge base {verdict["base"][:8]}, {verdict["failed"]}']
     seeds = len(verdict['pairs'])
@@ -852,7 +825,7 @@ def _paired_lines(name, verdict, points=GATE_PAIRED_POINTS):
 
 def gate(args):
     if os.environ.get(GATE_HELD) != '1':
-        # Take the heavy lock of the shared load gate, so no test or other batch runs beside the gate.
+        # The heavy lock of the shared load gate, so no test or other batch runs beside the gate.
         command = ['sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, str(Path(__file__).resolve()),
                    *args.argv]
         return subprocess.run(command, env=dict(os.environ, **{GATE_HELD: '1'}), check=False).returncode
@@ -860,7 +833,7 @@ def gate(args):
     stored = json.loads(baseline_path.read_text(encoding='utf-8')) if baseline_path.exists() else None
     if stored is not None and stored['frames'] != args.frames and not args.write_baseline:
         raise SystemExit(f'{baseline_path} was taken at {stored["frames"]} frames a rung, not {args.frames}')
-    # A baseline from before the gate played several seeds was taken on seed 7 alone.
+    # A baseline that names no seeds was taken on seed 7 alone.
     if stored is not None and stored.get('seeds', [7]) != list(args.seeds) and not args.write_baseline:
         raise SystemExit(f'{baseline_path} was taken on seeds {", ".join(map(str, stored.get("seeds", [7])))}, '
                          f'not {", ".join(map(str, args.seeds))}')

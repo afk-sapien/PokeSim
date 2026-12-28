@@ -139,7 +139,7 @@ def test_seafoam_current_cannot_be_used_as_a_route_to_the_pc():
 def collection_with_full_box(party_size=5):
     from pokesim.policies.collection import EVOS
     p = StrategicPolicy(7)
-    # Projects start once the Champion is beaten, so the project under way outranks the plan placeholder.
+    # Projects start once the Champion is beaten.
     p.collection.completed_champion = True
     p.collection.project = {'method': 'evolve', 'parent': 124, 'species': 125,
                             'box': 0, 'evolution': EVOS[124][0], 'key': 'butterfree'}
@@ -165,7 +165,7 @@ def test_full_source_box_allows_withdrawal_instead_of_switching_away():
     s = replace(s, frame=s.frame + 100, party=s.party + (mon(species=124, level=8),),
                 boxed_pokemon=s.boxed_pokemon[1:], box_counts=(19,) + (0,) * 11)
     p.step(PolicyContext(s, 0, memory))
-    # The withdrawal fills the party and leaves the box one slot, so the run switches boxes before it leaves.
+    # The withdrawal fills the party and leaves the box one slot.
     assert p.goal.key == 'party_box' and p.goal.reason.endswith('switch to Box 2')
 
     s = replace(s, frame=s.frame + 100, active_box=1, boxed_pokemon=())
@@ -209,7 +209,6 @@ def test_full_box_can_reach_the_indigo_plateau_pc_from_route_23():
     assert p.nav.path[-1][2] == target
 
 def test_completely_full_storage_abandons_a_withdrawal_instead_of_reopening_the_pc():
-    # Every box full and a full party: the exchange cannot happen, so no PC goal is offered.
     p, s = collection_with_full_box(party_size=6)
     s = replace(s, box_counts=(20,) * 12)
     assert s.next_free_box is None and not s.can_catch
@@ -239,7 +238,6 @@ def test_full_storage_stops_offering_projects_that_need_the_pc():
         assert (p.collection.project or {}).get('box') is None, 'chose a project needing a withdrawal'
         assert goal is None or not goal.key.startswith('party_')
 
-    # One box with room makes the exchange possible again, so the partner is worth fetching.
     p.collection.project = {'method': 'evolve', 'parent': 124, 'species': 125,
                             'box': 0, 'evolution': EVOS[124][0], 'key': 'butterfree'}
     assert p.collection.goal(replace(boxed, box_counts=(20,) * 11 + (19,))).key == 'party_collection'
@@ -262,7 +260,7 @@ def test_one_copy_of_every_species_always_survives_a_release():
     spare = spare_copies(s)
     assert storage_headroom(s) == 0
     assert (11, 19) not in [entry[:2] for entry in spare], 'the only Aerodactyl must never be offered'
-    # 239 copies of one species, minus the single keeper the rule protects.
+    # 239 copies of one species, minus one keeper.
     assert len(spare) == 238
     box, position = release_target(s)
     assert (box, position) == (11, 0), 'among equal copies the open box goes first'
@@ -304,7 +302,6 @@ def test_storage_buffer_sends_the_run_to_a_pc_to_free_slots():
     # Trading reads the spare it is about to let go, so it never offers that one.
     assert p.release_spare == release_target(s) is not None
 
-    # With room to spare the run leaves storage alone.
     roomy = stuffed(box_counts=(20,) * 11 + (10,))
     assert storage_headroom(roomy) >= 5
     p2 = StrategicPolicy(7)
@@ -315,7 +312,7 @@ def test_storage_buffer_sends_the_run_to_a_pc_to_free_slots():
 
 
 def test_a_release_visit_frees_slots_to_the_refill_mark_in_one_go():
-    # Yellow released one spare per visit at exactly five free slots, so every catch sent it back.
+    # Releasing one spare per visit would send every later catch back to the PC.
     from pokesim.planning.ledger import BOX_REFILL, BOX_RESERVE, box_wanted
     assert box_wanted(BOX_RESERVE, False) == 0 and box_wanted(BOX_RESERVE - 1, False) == 1
     assert box_wanted(BOX_RESERVE, True) == BOX_REFILL - BOX_RESERVE and box_wanted(BOX_REFILL, True) == 0
@@ -332,8 +329,7 @@ def test_a_release_visit_frees_slots_to_the_refill_mark_in_one_go():
 
 
 def test_a_release_the_heal_overrides_leaves_no_spare_and_keeps_the_swap():
-    # A source writes only when its goal is picked (decide pipeline rule A), so the release that loses
-    # to the heal neither marks its spare nor ends the swap.
+    # A source writes only when its goal is picked (decide pipeline rule A).
     p = StrategicPolicy(7)
     p.pc.species = 17
     p.pc.destination = MAPS['LAVENDER_POKECENTER']
@@ -360,7 +356,6 @@ def test_an_upgrade_the_restock_overrides_starts_no_swap(monkeypatch):
     p = StrategicPolicy(7)
     p._overworld(s, fake_mem({}))
     assert p.goal.key == 'party_upgrade' and p.pc.species == 17
-    # The swap is written only when the step ends with the upgrade running.
     restock = Goal('restock', 'Restock', 'Buy what the goal needs')
     q = StrategicPolicy(7)
     q.shop.plan = lambda *args, **kwargs: SupplyPlan(restock)
@@ -374,7 +369,7 @@ def test_release_menu_is_only_opened_for_the_release_goal():
     s = stuffed(textbox=True, boxed_pokemon=((171, 40),), box_counts=(20,) * 11 + (1,),
                 stored_pokemon=tuple((box, 165, 3 + box, '') for box in range(11) for _ in range(20)) + ((11, 171, 40, ''),))
     p.goal = Goal('party_release', 'Make room in storage', 'Free a slot')
-    # The open box holds no spare and the duplicate to give up lives in box 0, so the box selector comes first.
+    # The open box holds no spare. The duplicate to give up is in box 0.
     assert p._dispatch(s, Screen(memory), 'pc', memory)[0].button == 'down'
     here = stuffed(stored_pokemon=tuple((11, 165, 3 + i, '') for i in range(19)) + ((11, 171, 40, ''),),
                    box_counts=(0,) * 11 + (20,), textbox=True)
@@ -408,7 +403,7 @@ def test_the_box_change_confirmation_is_answered_yes():
 
 
 def test_a_release_confirmation_is_still_refused_outside_a_release():
-    # The real prompt says the Pokémon is gone forever; the PC menu's RELEASE entry must not count.
+    # The real prompt says the Pokémon is gone forever. The PC menu's RELEASE entry must not count.
     confirm = {5: '  RELEASE PKMN', 13: 'Once released, RATTATA', 14: 'is gone forever. OK?'}
     memory = menu({**confirm, 11: '  YES', 12: '  NO'}, (1, 11), index=0, top=(1, 11))
     p = StrategicPolicy(7)
@@ -420,9 +415,8 @@ def test_a_release_confirmation_is_still_refused_outside_a_release():
 
 
 def test_a_party_with_nothing_to_deposit_does_not_fetch_a_stored_partner(monkeypatch):
-    # A strong lead, four sole holders of a field move and Yellow's starter Pikachu: no reserve may
-    # leave, so the PC trip would only open and close the menu. Storage has room, which used to make
-    # the trip look possible.
+    # A strong lead, four sole holders of a field move and Yellow's starter Pikachu: no reserve may leave, though
+    # storage has room.
     from pokesim.policies import team
     from pokesim.policies.team import reserve_to_deposit
     monkeypatch.setattr(team, 'STAYS_IN_PARTY', {0x54})
@@ -441,7 +435,6 @@ def test_a_party_with_nothing_to_deposit_does_not_fetch_a_stored_partner(monkeyp
         assert (p.collection.project or {}).get('box') is None, 'chose a project needing a withdrawal'
         assert goal is None or not goal.key.startswith('party_')
 
-    # Once one member is free to leave, the partner is worth fetching again.
     from pokesim.policies.collection import EVOS
     p.collection.project = {'method': 'evolve', 'parent': 124, 'species': 125,
                             'box': 0, 'evolution': EVOS[124][0], 'key': 'butterfree'}
@@ -449,8 +442,7 @@ def test_a_party_with_nothing_to_deposit_does_not_fetch_a_stored_partner(monkeyp
 
 
 def test_a_party_member_trains_when_its_stronger_copy_cannot_leave_the_box(monkeypatch):
-    # Yellow's Slowbro stalled at 48: a better-DV Slowbro sat in a box, and the full party had no one
-    # to deposit for it, so neither copy was ever offered training and the planner went idle.
+    # A better-DV Slowbro sits in a box, and the full party has no one to deposit for it.
     from pokesim.policies import team
     from pokesim.ram import StoredMon
     monkeypatch.setattr(team, 'STAYS_IN_PARTY', {0x54})   # The Pikachu below is Yellow's starter.

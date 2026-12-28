@@ -8,7 +8,6 @@
   const words = field => [...new Set($('#nickname-' + field).value.split(/[,\n]/).map(word => word.trim().toUpperCase()).filter(Boolean))]
   let settings = {}
 
-  // Every name the built-in and added words make, less the excluded ones.
   function availableNames() {
     const catalog = settings.nickname_catalog || {}
     const kept = kind => {

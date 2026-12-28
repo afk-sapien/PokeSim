@@ -1,4 +1,3 @@
-"""Regression coverage for browser, worker proxy, and archive trust boundaries."""
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace
@@ -159,8 +158,7 @@ def test_archive_cannot_write_through_an_existing_symlink(tmp_path):
 
 
 def test_archive_with_many_files_restores(tmp_path):
-    # A long adventure keeps hundreds of thousands of screenshots and saves (#756), and the
-    # count alone is no reason to refuse its backup.
+    # A long adventure keeps hundreds of thousands of screenshots and saves.
     archive = tmp_path / 'many.zip'
     with zipfile.ZipFile(archive, 'w') as bundle:
         for index in range(100001):

@@ -42,9 +42,9 @@ OLDER_HERE = 3
 RECORD = 'collected.json'
 # A line of HOST_STEP: the time and size of an archive, whether a json is beside it, and its name.
 ROW = re.compile(r'(\d+) (\d+) ([01]) ([A-Za-z0-9][\w.-]*\.tar\.gz)', re.ASCII)
-# Removes the archives named with their sha256, then lists what is left, the newest first. For room it only lists,
-# since the deploy itself says best why it cannot start. The ls in look stands alone, so set -e ends the step when
-# it fails and a folder that cannot be read never counts as one without backups.
+# Removes the archives named with their sha256, then lists what is left, the newest first. For room it only lists.
+# The ls in look stands alone, so set -e ends the step when it fails and a folder that cannot be read never counts
+# as one without backups.
 HOST_STEP = r'''
 set -eu
 cd "$1"
@@ -85,7 +85,7 @@ done
 
 @contextmanager
 def copies_folder():
-    """The folder of the copies, locked for one run. The open folder also keeps its drive mounted meanwhile."""
+    """The folder of the copies, locked for one run. Holding it open also keeps its drive mounted."""
     folder = Path(os.environ.get('BACKUP_COPIES') or sys.exit('host backups: set BACKUP_COPIES to the folder of the copies'))
     try:
         held = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
@@ -105,8 +105,7 @@ def copies_folder():
 
 
 def read_record(folder, args):
-    """The record of this app's copies. One of another app is refused, since its copies would look gone from the
-    host and be removed."""
+    """Refuses the record of another app, since its copies would look gone from the host and be removed."""
     app = {'host': args.host, 'folder': args.folder}
     text = (folder / RECORD).read_text(encoding='utf-8')
     record = json.loads(text) if text.strip() else {**app, 'copies': {}}
@@ -156,8 +155,7 @@ def on_host(args, *doomed):
 
 
 def equal(folder, copies, name):
-    """Whether this tool collected the copy and its bytes, read now from the drive, still have the sha256 the
-    host's had."""
+    """Whether this tool collected the copy and its bytes, read from the drive, still have the host's sha256."""
     path = folder / name
     if name not in copies or not path.is_file() or path.is_symlink():
         return False
@@ -191,8 +189,8 @@ def room(args):
 
 
 def collect(args, folder, record, row):
-    """Copy one host backup here, checked against the host's sha256. The record names it before it gets its name,
-    so a run cut off between the two leaves no file here that the record does not know."""
+    """Copy one host backup here. The record names it before the file gets its name, so a run cut off between the
+    two leaves no file that the record does not know."""
     copy = folder / row['name']
     if row['name'] not in record['copies'] and (copy.exists() or sidecar(copy).exists()):
         print(f'host backups: {copy} was placed by hand, so the host keeps its own', file=sys.stderr)
@@ -226,8 +224,8 @@ def keep(args):
                 doomed.append((row['name'], copies[row['name']]['sha256']))
             else:
                 print(f'host backups: {row["name"]} has no equal copy here, the host keeps it', file=sys.stderr)
-        # The archives are on the drive since equal() read them. What names and describes them follows, before
-        # the host removes anything.
+        # equal() already wrote the archives out. Their sidecars, the record and the folder must reach the drive
+        # too before the host removes anything.
         for name in (newest.name, *(name for name, _ in doomed)):
             if sidecar(folder / name).exists():
                 settle(sidecar(folder / name))

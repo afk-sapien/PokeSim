@@ -1,12 +1,4 @@
-"""Screen text helpers that keep nicknames from posing as menu words.
-
-The Gen 2 policy classifies screens by searching the 20x18 tilemap text. A
-nickname such as CANCEL, PROTOTYPE or MOSQUITO shows up in the battle HUD and
-the party roster, so plain substring search would read it as a menu label.
-Two defences apply. HUD name fields are blanked here, and keyword search uses
-letter boundaries (from :mod:`pokecore.textmatch`) so a keyword only
-matches as a whole word.
-"""
+"""Blank nicknames, such as CANCEL, that a text search would read as menu labels."""
 from ..textmatch import ScreenText as ScreenText, has_word as has_word
 
 KEEP = set('│┌┐└┘─▶▷▼×')
@@ -29,7 +21,6 @@ def is_roster(rows):
 
 
 def mask_hud(rows):
-    """Blank the enemy and player name fields of the battle HUD."""
     if is_roster(rows):
         return tuple(rows)
     out = list(rows)
@@ -39,7 +30,6 @@ def mask_hud(rows):
 
 
 def mask_roster(rows):
-    """Blank roster nicknames, used only for in-battle menu classification."""
     if not is_roster(rows):
         return tuple(rows)
     out = list(rows)

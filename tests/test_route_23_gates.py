@@ -1,4 +1,3 @@
-"""Route 23 checks a badge at each gate, and the Indigo Plateau shop is only a plan with all eight."""
 from pokesim.policies.gates import ROUTE_23_GUARDS
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
@@ -25,8 +24,7 @@ def test_a_missing_badge_closes_its_row_and_earning_it_opens_the_road():
 
 
 def test_the_indigo_plateau_shop_is_not_a_restock_plan_without_every_badge():
-    # A full bag with no Poké Balls and no cure or Revive a first ball could take the entry of could only
-    # buy more Max Potions, which only Indigo Plateau sells.
+    # This full bag has room only for more Max Potions, which only Indigo Plateau sells.
     junk = tuple((ITEMS[name], 1) for name in ('MOON_STONE', 'DOME_FOSSIL', 'S_S_TICKET', 'HM01', 'MAX_ETHER', 'LIFT_KEY',
                                                'SILPH_SCOPE', 'ELIXER', 'ESCAPE_ROPE', 'POKE_FLUTE', 'CARD_KEY', 'ETHER',
                                                'MAX_POTION', 'PROTEIN', 'HM03', 'HM04', 'HP_UP', 'CARBOS', 'RARE_CANDY'))
@@ -35,8 +33,7 @@ def test_the_indigo_plateau_shop_is_not_a_restock_plan_without_every_badge():
     state = snap(map=ROUTE_23, x=13, y=57, money=3890, badges=63, party=(mon(level=60),), items=junk,
                  event_flags=flags('EVENT_GOT_POKEDEX'))
     assert ShoppingController().plan(state, goal, None, **options).goal is goal
-    # With every badge the shop is a plan from north of Victory Road's southern entrance, and from south
-    # of it no restock crosses the road to shop.
+    # South of Victory Road's southern entrance no restock crosses the road to shop.
     champion = snap(map=ROUTE_23, x=13, y=57, money=3890, badges=255, party=(mon(level=60),), items=junk,
                     event_flags=flags('EVENT_GOT_POKEDEX'))
     assert ShoppingController().plan(champion, goal, None, **options).goal is goal
@@ -47,8 +44,7 @@ def test_the_indigo_plateau_shop_is_not_a_restock_plan_without_every_badge():
 
 
 def test_a_full_bag_restock_planned_outside_the_lobby_still_holds_inside_it():
-    # A Red postgame save with a full bag and stocked supplies walked in and out of the Indigo Plateau
-    # Lobby door for 90 minutes: outside the full bag planned a trip, inside only the league stock counted.
+    # The plan must be the same outside and inside the lobby, or the run walks in and out of its door forever.
     stocked = tuple((ITEMS[name], qty) for name, qty in (
         ('ULTRA_BALL', 15), ('FULL_RESTORE', 10), ('REVIVE', 5), ('FULL_HEAL', 3)))
     junk = tuple((ITEMS[name], 1) for name in ('S_S_TICKET', 'HM01', 'LIFT_KEY', 'SILPH_SCOPE', 'POKE_FLUTE', 'CARD_KEY',

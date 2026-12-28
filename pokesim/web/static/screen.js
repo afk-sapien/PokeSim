@@ -9,12 +9,10 @@
   screen.parentElement.append(status)
 
   const frameInterval = 100
-  // A stream that shows no frame this soon is being held back on the way, usually by a proxy
-  // that buffers it. The page then polls for frames instead.
+  // A stream that shows no frame this soon is usually buffered by a proxy, so the page polls instead.
   const streamGrace = 2000
   const parts = window.PokeSimFrameStream
   const canStream = Boolean(parts && typeof ReadableStream === 'function' && typeof Blob === 'function')
-  // One open stream sends every frame the game draws. Polling is the fallback.
   let streaming = canStream
   let pollFailed = false
   let timer
@@ -49,8 +47,7 @@
     for (const url of queue.clear()) URL.revokeObjectURL(url)
   }
 
-  // Decode a frame before it replaces the picture, then show it now or when cached sound reaches
-  // it. Returns whether the frame was kept. A frame that cannot be decoded throws.
+  // Returns whether the frame was kept. A frame that cannot be decoded throws.
   async function present(blob, signal) {
     const url = URL.createObjectURL(blob)
     try {
@@ -152,7 +149,7 @@
     // A hidden tab or a page left behind stops here. Showing it again reconnects.
     if (!pageActive || document.hidden || (request.signal.aborted && !held)) return
     if (!shown) {
-      // Nothing came through. Poll as before. A held stream will not do better on a retry.
+      // A stream that a proxy holds back will not do better on a retry.
       streaming = false
       connect()
     } else {

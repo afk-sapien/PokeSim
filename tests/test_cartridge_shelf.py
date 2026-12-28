@@ -13,7 +13,6 @@ from pokesim.app.registry import identifier
 
 
 def synthetic(version):
-    """A made-up cartridge image that only stands in for a real one inside these tests."""
     return f'synthetic {version} cartridge for tests'.encode() * 64
 
 
@@ -86,8 +85,7 @@ def test_zip_upload_is_identified(client):
 
 
 def test_a_zip_that_understates_its_cartridge_never_inflates_past_the_limit(monkeypatch):
-    """The header said 1 MB, so the size check passed, then the whole 64 MB entry was inflated at once.
-    Under the 4 MB upload cap that let one upload take about 4 GB."""
+    """The header says 1 MB and the entry inflates to 64 MB. A 4 MB upload can inflate to about 4 GB."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         with archive.open('game.gb', 'w') as entry:

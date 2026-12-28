@@ -90,8 +90,7 @@ SUMMARY = re.compile(r'Automatic trading over (\d+) minutes: (\d+) passes, (\d+)
 SECRETS = ('auth.sqlite', 'auth.sqlite-wal', 'auth.sqlite-shm', 'auth.sqlite-journal', 'cli.token',
            'admin-initial-password.txt')
 # Runs in the candidate image as root, so the copy keeps the owner the container runs as. Arguments are
-# the backup, the folder to fill and the names never extracted. It prints the public URL and how many
-# adventures the copy wants running.
+# the backup, the folder to fill and the names never extracted.
 EXTRACT = '''
 import json, sqlite3, sys, tarfile
 backup, folder, secrets = sys.argv[1], sys.argv[2], set(sys.argv[3:])
@@ -109,10 +108,8 @@ with open(folder + '/app/manager.json', encoding='utf-8') as stream:
 print(json.dumps({'url': url, 'wanted': wanted_running}))
 '''
 # Runs in the candidate image as root after the copy, with no network. Arguments are the copied app folder
-# and, when given, the game data folder to install from, which holds gen2/<game> as GEN2_DATA_DIR does.
-# Each Gen II game an adventure the copy wants running plays must pass the candidate's own check in the
-# copy, or pass it in the given folder and be copied in with the owner the container runs as. It prints
-# the candidate's Gen II schema, the games it copied and the games still missing.
+# and optionally a folder holding gen2/<game> to install from. Game data the candidate's own check refuses
+# in the copy is copied in from that folder, with the owner the container runs as.
 GAME_DATA = '''
 import json, os, shutil, sqlite3, sys
 from pathlib import Path
@@ -148,8 +145,7 @@ for game in games:
     copied.append(game)
 print(json.dumps({'schema': SCHEMA, 'copied': copied, 'missing': missing}))
 '''
-# Runs in the trial container. It prints how many adventures it wants running, how many run, and the
-# exit code of the image's own health check.
+# Runs in the trial container.
 PROBE = '''
 import json, sqlite3, subprocess, sys
 db = sqlite3.connect('file:/data/app.sqlite?mode=ro', uri=True)
@@ -170,7 +166,7 @@ def git(*args, **kwargs):
 
 
 def image_tag(sha):
-    """The tag tools/deploy_host.sh gives the commit's image, and the version and schema it builds with."""
+    """(tag, version, schema) of the commit's image. The tag must match the one tools/deploy_host.sh uses."""
     version = os.environ.get('VERSION') or re.search(r'(?m)^version = "(.*)"', git('show', f'{sha}:pyproject.toml'))[1]
     schema = re.search(r'(?m)^SCHEMA = (\d+)$', git('show', f'{sha}:pokesim/app/registry.py'))[1]
     return f'pokesim:{version}-local-{sha[:7]}', version, schema
@@ -182,7 +178,6 @@ def image_id(tag):
 
 
 def build(sha, tag, version, schema):
-    """Build the commit as tools/deploy_host.sh did before the trial took the build over, and return the image id."""
     with tempfile.TemporaryDirectory(prefix='image-trial-') as source:
         archive = subprocess.Popen(['git', '-C', str(ROOT), 'archive', sha], stdout=subprocess.PIPE)
         subprocess.run(['tar', 'x', '-C', source], stdin=archive.stdout, check=True)
@@ -201,7 +196,6 @@ def extract(tag, backup, work):
 
 
 def install_game_data(tag, work, game_data):
-    """Check the copy holds the Gen II data the candidate wants, copying it in from `game_data` when given."""
     mounts = ['-v', f'{game_data}:/g:ro'] if game_data else []
     done = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', '0:0', '--entrypoint', 'python',
                            '-v', f'{work}:/w', *mounts, tag, '-c', GAME_DATA, '/w/app', *(['/g'] if game_data else [])],
@@ -216,7 +210,6 @@ def free_port():
 
 
 def summaries(log):
-    """The cable coordinator's summary lines, summed."""
     totals = {'lines': 0, 'passes': 0, 'failed': 0, 'gen1': 0, 'gen2': 0}
     for match in SUMMARY.finditer(log):
         totals['lines'] += 1
@@ -226,7 +219,7 @@ def summaries(log):
 
 
 def judge(probes, log, wanted, seconds):
-    """The problems a finished trial shows, none when it passed. Each probe has its seconds since the start."""
+    """Returns (problems, what the report quotes), with no problems when the trial passed."""
     problems = []
     if seconds < MIN_SECONDS:
         problems.append(f'ran {seconds // 60} minutes, under {MIN_SECONDS // 60}')
@@ -272,7 +265,6 @@ def compose_command(trial):
 
 
 def probe(container):
-    """One look at the container: its restart count and status, and the PROBE result or the error that stopped it."""
     look = {}
     inspect = subprocess.run(['docker', 'inspect', '--format', '{{.RestartCount}} {{.State.Status}}', container],
                              capture_output=True, text=True)
@@ -299,8 +291,8 @@ def _under_heavy_gate(args):
 
 
 def took_over(args):
-    """Build the commit and give it the passing report of one with its git tree that played this long under a day
-    ago. False when there is none, so the commit plays its own trial."""
+    """Build the commit and give it the fresh passing report of a commit with the same git tree. False when there
+    is none, so the commit plays its own trial."""
     sha = git('rev-parse', '--verify', f'{args.candidate}^{{commit}}').strip()
     twin = same_tree_report(reports_dir(), sha)
     report = _read(reports_dir() / f'{twin}.json') if twin else None
@@ -476,10 +468,8 @@ def remove_as_root(tag, path):
 
 
 def clean(args):
-    """Remove the smoke and image trial work folders the commit's reports name. Each holds a copy of every
-    adventure. A folder stays unless its commit file names the commit of the report that points at it, since
-    a later run can reuse the path. A folder from before the commit file stays too. The trial's copy belongs
-    to the container's user, so the image removes each folder as root."""
+    """Remove the smoke and image trial work folders the commit's reports name. A folder stays unless its commit
+    file names the commit of the report that points at it, since a later run can reuse the path."""
     trial = _read(reports_dir() / f'{args.sha}.json')
     kept = 0
     for name, article, report in (

@@ -1,10 +1,7 @@
 """Play one ladder rung or checkpoint headless and audit where its frames go.
 
-``run_one`` is the runner behind ``python -m pokesim.replay audit run``, and ``gate_rung`` the one behind
-``tools/stage_ladder.py gate-rung``, which the ladder gate and ``python -m pokesim.replay`` start in a
-process of their own. The policy modules load inside ``run_one``, after ``randomize`` or ``prepare`` has
-set the worker's environment, since Gen I modules read their tables at import time. Only the standard
-library and pokecore's Gen I names load with this module.
+The policy modules load inside ``run_one``, after ``randomize`` or ``prepare`` has set the environment,
+since Gen I modules read their tables at import time.
 """
 from __future__ import annotations
 
@@ -32,45 +29,32 @@ TRAINING = frozenset({'collection_train', 'collect_train'})
 GEN1_PURPOSES = {'a partner another adventure needs': 'partner', 'a partner an in-game trade needs': 'partner',
                  'more chances to find high DV partners': 'quality',
                  'another partner for the collection': 'repeat', 'a missing Pokédex entry': 'completion'}
-# The gate plays 30 game minutes from every rung on each of three goal seeds and judges the rung on the
-# three runs together: how many stalled, and the mean errors, story milestones and wasted share. One seed
-# alone moved the wasted share by several points on a change that did not touch that rung. It fails on
-# more stalls, more errors, or fewer story milestones than the baseline earned. At the baseline's count
-# of milestones, a wasted share up by more than two points fails. A rung that earns more passes up to ten
-# points, since a run that gets further also meets more of the game, and the gate names it for a
-# reviewed baseline rewrite. Its stall watch is shorter than the snapshot's to fit the batch.
+# A rung is judged on its seeds together, since one seed alone moves the wasted share by several points.
 GATE_SEEDS = (7, 8, 9)
-GATE_FRAMES = 108000
-# A rung that plays its own frames in place of GATE_FRAMES. The early postgame Red rung's coin visits need
-# longer than 30 game minutes to reach the rematch floor and stop, so a visit that stands down on every stop
-# shows there as a retry loop.
+GATE_FRAMES = 108000  # 30 game minutes.
+# The early postgame Red rung's coin visits need longer than GATE_FRAMES to reach the rematch floor and stop.
 GATE_RUNG_FRAMES = {'red/post_game': 895680}
+# How far the wasted share may rise at the baseline's milestones, and with more milestones than it, since a
+# run that gets further meets more of the game.
 GATE_WASTE_POINTS = 2.0
 GATE_FURTHER_POINTS = 10.0
 GATE_TIMEOUT = 1800
-# Three seeds move a rung's wasted share by about three points when a change only adds or renames a goal
-# start, since the goals reseed from there, and can turn a won fight into a lost one. So a rung that fails
-# on its wasted share, its story milestones or both, and on nothing else, plays seeds 7 to 29 on the merge
-# base and the head. It passes when the head wastes at most a point more on the mean of the 23 pairs and
-# its mean milestone difference is not below zero by more than its standard error
-# (docs/design/gate-paired-seeds.md). More than five such rungs fail without the pairs.
+# A change that only adds or renames a goal start reseeds the goals and can fail a rung by luck. A rung that
+# fails only on wasted share or milestones plays these seeds on the merge base and the head
+# (docs/design/gate-paired-seeds.md). More than GATE_PAIRED_RUNGS such rungs fail without the pairs.
 GATE_PAIRED_SEEDS = tuple(range(7, 30))
 GATE_PAIRED_POINTS = 1.0
 GATE_PAIRED_RUNGS = 5
-# A restock that walks a long way and buys one ball counts as progress, so the wasted share never sees its
-# time. The gate keeps the share of frames under restock, heal and PC goals for each rung and judges none:
-# their spread from seed to seed on main is above the paired limit (docs/design/gate-paired-seeds.md).
+# The shares of frames under restock, heal and PC goals are reported and never judged: they vary too much
+# from seed to seed.
 RESTOCK_GOALS = frozenset({'restock', 'buy_balls', 'sell_supplies'})
 PC_GOALS = frozenset({'party_box', 'party_upgrade', 'collection_box', 'collection_release'})
 SUPPORT = ('restock', 'heal', 'pc')
-# Gold, Silver and Crystal also note their last Bug-Catching Contest and Battle Tower visit and the Bicycle
-# loan among the milestones. None of them is story: the first two repeat, and the story borrows the Bicycle
-# at any depth, so a rung that fetched it earned no more story than one that had it.
+# Gen II milestones that are not story: contest and tower repeat, and the Bicycle is borrowed at any depth.
 ERRANDS = frozenset({'contest', 'tower', 'bicycle'})
 
 
 def describe(goal):
-    """A goal's description: the Gold, Silver or Crystal label, or the Red, Blue or Yellow title and reason."""
     if goal is None:
         return ''
     label = getattr(goal, 'label', None)
@@ -81,7 +65,7 @@ def describe(goal):
 
 
 def _hunt(description):
-    """The hunt kind, its target and a title without the place, or None for a description it cannot read."""
+    """(kind, target, title without the place), or None for a description it cannot read."""
     if re.fullmatch(r'Search for a shiny in .+', description):
         return 'shiny', None, 'Search for a shiny'
     if match := re.fullmatch(r'Search for a stronger (.+?) in .+', description):
@@ -95,15 +79,13 @@ def _hunt(description):
 
 
 def story_milestones(policy):
-    """The story milestones ``policy`` holds, in story order. Red, Blue and Yellow check each one every
-    decision, from the starter through the eight badges to the Champion. Gold, Silver and Crystal note
-    each one the save holds with its frame before their story picks a goal, from the starter to Red."""
+    """The story milestones ``policy`` holds, in story order."""
     return [key for key, held in getattr(policy, 'completed', {}).items()
             if held is not False and key not in ERRANDS]
 
 
 def row(key, description):
-    """The report row of a goal and its title. Hunts split by kind and target, training by trainee."""
+    """(report row, title) of a goal. Hunts split by kind and target, training by trainee."""
     if key in HUNTS and (hunt := _hunt(description)):
         kind, target, title = hunt
         return ' '.join(part for part in (key, kind, target) if part), title
@@ -131,7 +113,6 @@ def _open(rom, state, data_root, seed, fair_wild_dvs=None):
 
 
 def random_bytes(run):
-    """The addresses of hRandomAdd and hRandomSub for the run's cartridge."""
     if run.generation == 2:
         return tuple(run.data.symbols[name][1] for name in ('hRandomAdd', 'hRandomSub'))
     return GEN1_RANDOM
@@ -140,16 +121,14 @@ def random_bytes(run):
 class GoalSeeds:
     """Give every goal start on one save the same random numbers in every code version.
 
-    A goal start picks a stream of seeds, and every VBlank interrupt after it writes the one for that
-    frame into the game's random bytes before the game's own update adds the divider to them. A single write at
-    the goal start is not enough. The divider read inside each update lands a few cycles apart when
-    the music or the people on screen differ, so the two games would drift one apart now and then and
-    stay apart for the rest of the goal. Writing each frame keeps any such difference inside one frame.
+    Every VBlank interrupt after a goal start writes that frame's number into the game's random bytes before
+    the game's own update adds the divider to them. One write at the goal start is not enough: the divider
+    read lands a few cycles apart when the music or the people on screen differ, and the two games would
+    then stay apart for the rest of the goal.
     """
 
     def __init__(self, save, seed=7):
-        # Seed 7, the default, keeps the save name alone, so runs made before the seed joined the key
-        # still compare with new ones.
+        # Seed 7 keeps the save name alone, so older run files still compare.
         self.save = save if seed == 7 else f'{save}\nseed {seed}'
         self.starts = Counter()
         self.stream = None
@@ -170,8 +149,7 @@ class GoalSeeds:
         run.pb.memory[DIVIDER] = 0
 
     def _write(self, run):
-        # The number follows the frames since the goal start, so a frame with the screen off and no
-        # interrupt does not shift every number after it.
+        # Keyed by frame, since a frame with the screen off has no interrupt and would shift a plain counter.
         digest, started = self.stream
         frame = (run.pb.frame_count - started).to_bytes(8, 'big', signed=True)
         memory = run.pb.memory
@@ -190,9 +168,8 @@ def idle(run, frames):
 
 
 def _least(rows, now, gain):
-    """The least total ``gain`` over the ways to pair a group's rows before (``rows``) with its rows after
-    (``now``). A group's members are identical copies (progress._kept), so which copy is which is unknown, and a
-    gain counts only when every pairing shows it. A group is a few party rows at most."""
+    """The least total ``gain`` over every pairing of ``rows`` before with ``now`` after. The rows are identical
+    copies (progress._kept), so which is which is unknown and a gain counts only when every pairing shows it."""
     return min(sum(gain(before, after) for before, after in zip(rows, order)) for order in permutations(now))
 
 
@@ -210,77 +187,57 @@ def _healed(before, after):
 
 
 def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
-    """The progress events of ``current`` for goal ``key``. Any goal also progresses on experience. A level
-    can take many battles, and a training detour fights its battles while the policy reports the goal it
-    detoured from, so a span that gained experience was not wasted. ``cards`` is the run's Pokégear cards
-    before and after, or None where the run has no Pokégear. ``opened`` is the read the goal's span opened
-    on, or None where the caller keeps none."""
+    """The progress events of ``current`` for goal ``key``. Most reads below cover a gain that keeps the held
+    count, so no other event shows it. ``cards`` is (before, after) of wPokegearFlags or None, ``demand`` the
+    run's peer demand, and ``opened`` the read the goal's span opened on or None."""
     from pokesim.planning.monitor import ProgressEvent
     from pokesim.planning.progress import _held, _kept, events
     from pokesim.policies.storage import FIELD_MOVE_GOALS
     from pokesim.stalls import evolved_for_peer
     found = events(previous, current)
-    # A Pokémon let go frees a slot. The tree under test may predate that event, so the audit reads it
-    # here too and every tree it compares is measured the same way.
+    # The tree under test may lack the room event, so it is read here too.
     if found == [] and previous is not None and current is not None and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True) and _held(current) < _held(previous):
         found.append(ProgressEvent('room', _held(previous) - _held(current)))
-    # The experience, move and heal reads below compare each party Pokémon with itself (_kept), as the level
-    # event does, so a lead swap or a deposit that closes the party's gap neither hides a gain nor reads one
-    # Pokémon's gain off another of its species. Identical copies pair up (_least), so one copy's gain is
-    # never hidden by another copy's moves or loss.
+    # Any goal progresses on experience, since a training detour fights under the goal it left. Each party
+    # Pokémon is compared with itself (_kept), so a lead swap or a deposit neither hides nor fakes a gain.
     if previous is not None and current is not None and not found and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True):
         gained = sum(_least(rows, now, _experience) for rows, now in _kept(previous, current))
         if gained:
             found.append(ProgressEvent('experience', gained))
-    # A taught move changes only the party member's moves. An HM stays in the bag, so no other event
-    # shows it, yet the move is the whole of the goal. A Yellow run taught Surf at the Fuchsia Pokémon
-    # Center, and all 2502 frames of it read as wasted.
+    # An HM stays in the bag when it is taught, so only the moves show it.
     if previous is not None and current is not None and not found and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True):
         learned = sum(_least(rows, now, _learned) for rows, now in _kept(previous, current))
         if learned:
             found.append(ProgressEvent('move', learned))
-    # A heal that restores HP, status or PP was needed, so its trip is support for the goal behind it.
-    # A heal that loops or repeats with nothing to restore gains nothing and stays wasted.
+    # A heal with nothing to restore stays wasted.
     if key == 'heal' and previous is not None and current is not None and not found \
             and getattr(current, 'valid', True) and getattr(previous, 'valid', True):
         restored = sum(_least(rows, now, _healed) for rows, now in _kept(previous, current))
         if restored:
             found.append(ProgressEvent('healed', restored))
-    # A PC visit that makes another box the current one keeps the held count, so no other event shows it,
-    # yet a full current box stops every catch until that visit.
+    # A full current box stops every catch, so a change of box is progress.
     box_before, box_after = getattr(previous, 'active_box', None), getattr(current, 'active_box', None)
     if not found and box_before is not None and box_after is not None and box_after != box_before \
             and getattr(current, 'valid', True) and getattr(previous, 'valid', True):
         found.append(ProgressEvent('box', box_after))
-    # A restock sells only to free an entry in a crowded bag or to raise cash it lacks. A full bag picks up
-    # no item ball and a short purse buys nothing, so a sale is support for the goal behind it, though it
-    # gains no item. A Yellow restock after the Silph Scope sold one item at the Lavender Mart on the way
-    # to the tower. The entry and the cash can change on different reads, so either one counts. In Gold,
-    # Silver and Crystal a run with no ball and less cash than one costs sells its least valuable item under
-    # its own goal, and the ball it buys next waits on that sale. A Red, Blue or Yellow PC visit that stores
-    # spent key items (bag_room) frees entries the same way, for the Bicycle or HM02 it waits on.
+    # These goals only sell or store to free a bag entry or to raise cash another goal waits on. The entry and
+    # the cash can change on different reads, so either one counts.
     if key in ('restock', 'sell_supplies', 'bag_room') and previous is not None and current is not None and not found \
             and getattr(current, 'valid', True) and getattr(previous, 'valid', True):
         freed = len(previous.items) - len(current.items)
         if freed > 0 or getattr(current, 'money', 0) > getattr(previous, 'money', 0):
             found.append(ProgressEvent('sold', max(freed, 0)))
-    # A gift for a full party waits on a deposit, which keeps the held count, so no other event shows it,
-    # yet it is the whole of the goal. In Red's postgame a better Dugtrio copy filled the party, and the
-    # Eevee gift then waited on a deposit at the Vermilion Pokémon Center. Gold, Silver and Crystal offer
-    # a peer only boxed Pokémon, so storing a party copy for one is the whole of its goal the same way.
+    # A gift for a full party waits on a deposit, and Gen II offers a peer only boxed Pokémon.
     if key in ('party_collection_space', 'collection_peer_store') and previous is not None and current is not None \
             and not found \
             and getattr(current, 'valid', True) and getattr(previous, 'valid', True) \
             and len(current.party) < len(previous.party):
         found.append(ProgressEvent('deposit', len(previous.party) - len(current.party)))
-    # A PC visit that swaps the trainee into the party keeps the held count, so no other event shows it,
-    # yet it is the whole of the preparation goal. A goal cut short between the deposit and the withdrawal
-    # leaves two spans, so each half of the swap counts. A Red, Blue or Yellow visit that brings a stored
-    # field-move partner into the party is the same swap, and the teach waits on it. A Yellow run past the
-    # League withdrew a stored flier to teach it Fly, and all 5,112 frames of that visit read as wasted.
+    # A PC visit swaps a trainee or a field-move partner into the party. A goal cut short between the deposit
+    # and the withdrawal leaves two spans, so each half of the swap counts.
     if (key == 'collection_train_pc' or key in FIELD_MOVE_GOALS) and previous is not None and current is not None \
             and not found \
             and getattr(current, 'valid', True) and getattr(previous, 'valid', True) and previous.party and current.party:
@@ -288,12 +245,9 @@ def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
         moved = sum((after - before).values()) or sum((before - after).values())
         if moved:
             found.append(ProgressEvent('trainee', moved))
-    # A hatch trip with a full party sends a Pokémon to the box, after a hatch the one that hatched, and
-    # brings a stored egg into the slot it freed. The trip keeps the held count, so no other event shows it,
-    # yet the egg is the whole of its goal. Neither half alone gains anything: the egg counts on the read
-    # that brings it, once the party is back to its size on the read the span opened on and a Pokémon of
-    # that party is in the box. A Gold run past the League hatched an egg with a full party, and all 8,298
-    # frames of the trip that swapped it for the next egg read as wasted.
+    # A hatch trip with a full party boxes a Pokémon and brings a stored egg into its slot. Neither half alone
+    # gains anything, so the egg counts once the party is back to its size when the span opened and a Pokémon
+    # of that party is in the box.
     if key == 'collection_hatch_pc' and opened is not None and previous is not None and current is not None \
             and not found and all(getattr(read, 'valid', True) for read in (opened, previous, current)) \
             and len(current.party) == len(opened.party):
@@ -303,16 +257,10 @@ def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
         left = sum(1 for mon in opened.party if not getattr(mon, 'egg', False) and _identity(mon) in boxed - now)
         if eggs and left:
             found.append(ProgressEvent('egg', min(eggs, left)))
-    # An evolution keeps the held count, so no other event shows one that makes a copy a linked adventure
-    # wants (stalls.evolved_for_peer), yet it is the whole of a stone's goal. ``demand`` is the run's peer
-    # demand. A Crystal run past the League whose stones went only to spare copies made nine of them, and
-    # 19,920 frames of its stone goals on one seed read as wasted.
     if demand and previous is not None and current is not None and not found and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True) and evolved_for_peer(previous, current, demand):
         found.append(ProgressEvent('evolution', 1))
-    # The Pokégear and each of its cards are story steps of their own, yet only wPokegearFlags holds them,
-    # so no other event shows them. ``cards`` holds that byte before and after. The story fetches the Radio
-    # Card before it boards the S.S. Aqua, and all 5,544 frames of a Gold run's Radio Card span read as wasted.
+    # The Pokégear and its cards are story steps that only wPokegearFlags holds.
     if cards is not None and None not in cards and previous is not None and current is not None and not found \
             and getattr(current, 'valid', True) and getattr(previous, 'valid', True) and cards[1] & ~cards[0]:
         found.append(ProgressEvent('card', cards[1] & ~cards[0]))
@@ -320,8 +268,7 @@ def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
 
 
 def _cards(run):
-    """The Pokégear cards a Gold, Silver or Crystal run holds (gen2.kanto.pokegear_cards). Red, Blue and
-    Yellow have no Pokégear, and a read that fails gives None."""
+    """The Pokégear card bits a Gen II run holds, or None in Gen I and on a read that fails."""
     if getattr(run, 'generation', 1) != 2:
         return None
     from pokecore.gen2.ram import Memory
@@ -329,7 +276,7 @@ def _cards(run):
     from ..gen2.kanto import pokegear_cards
     try:
         return pokegear_cards(Memory(run.pb.memory, run.adapter.data))
-    except Exception:  # A read can fail mid transition, as a snapshot read can. The next one counts.
+    except Exception:  # A read can fail mid transition.
         return None
 
 
@@ -338,15 +285,13 @@ def _identity(mon):
 
 
 def _levels(snapshot):
-    """Species and level of each party member, so a report can tell training that gains from training that idles."""
     return [[mon.species, mon.level] for mon in getattr(snapshot, 'party', ()) if not getattr(mon, 'egg', False)]
 
 
 def _released(previous, current, frame):
     """Pokémon a Gen II release visit let go between two reads.
 
-    A withdrawal shows the copy in the party one read before it leaves the box, so this compares sets of
-    Pokémon by species, trainer and DVs, and reads the held item from the copy that left.
+    A withdrawal shows the copy in the party one read before it leaves the box, so this compares sets.
     """
     if len(current.stored) >= len(previous.stored):
         return []
@@ -358,8 +303,8 @@ def _released(previous, current, frame):
 
 
 def randomize(code, rom):
-    """Set the environment a randomized adventure's worker runs in and return the canonical share code,
-    or '' for a clean cartridge. Call it before any policy module loads."""
+    """Set a randomized worker's environment and return the canonical share code, or '' for a clean cartridge.
+    Call it before any policy module loads."""
     if not code:
         return ''
     from pokesim.cartridges import identify
@@ -374,8 +319,7 @@ def randomize(code, rom):
 
 
 def run_one(args, watch=None):
-    """Play one checkpoint and write its run file. ``watch``, called with the run and each snapshot, ends
-    the run early when it returns true, as the ladder gate does on a stall."""
+    """Play one checkpoint and write its run file. ``watch(run, snapshot)`` ends the run early when true."""
     randomizer = randomize(args.randomizer, args.rom)
     from pokesim.planning.monitor import Monitor
     from .waste import SpanTrace, bounded, unresolved
@@ -389,20 +333,13 @@ def run_one(args, watch=None):
     errors = 0
     recoveries = getattr(run.policy, 'recoveries', 0)
     snapshot = read()
-    # The invariant counters, which also name the stand-downs. The run counts each decision as the
-    # application's worker does (HeadlessRun.step), and the first counts nothing.
     invariants = run.invariants
     cards = _cards(run)
     party = [_levels(snapshot)]
-    span = None  # [row, frames, progressed, its record in the span trace]
-    # Every span in order with its frames, events and story objective, for the design note's bounded join.
-    # It is reported and never judged.
+    span = None  # [row, frames, progressed, its record in the span trace, the snapshot it opened on]
     trace = SpanTrace(run.generation, game, start)
-    # A Red, Blue or Yellow errand keeps its label only outside battle, so a wild battle on the way runs
-    # under the pick behind the errand, and the row turns back to the errand after it. The errand's span
-    # waits through the battle and goes on after it. A Yellow restock after Surf met three Safari Zone
-    # battles on the walk to the Fuchsia Mart, and only the last of its four spans, the one at the
-    # counter, counted.
+    # A Gen I errand keeps its label only outside battle, so its span waits here through a wild battle on
+    # the way and goes on after it.
     paused = None
 
     def close(done, how):
@@ -411,21 +348,18 @@ def run_one(args, watch=None):
             wasted[done[0]] += done[1]
         trace.close(done[3], how)
     seeded = None  # The goal key the last reseed was for. Seeds follow goal keys, not rows.
-    # The story milestones held when the policy first read them, so the run counts what it earned after.
-    # Gold, Silver and Crystal note every milestone a checkpoint state holds before their story picks
-    # the first goal. Red, Blue and Yellow start on a boot goal and read every milestone at once on
-    # their first decision after it.
+    # The story milestones held when the policy first read them. Gen I starts on a boot goal and reads them
+    # on its first decision after it.
     held = None
     first = {}  # The frame into the run each milestone earned after ``held`` was first held.
     released = []
-    # Run attempts the battle stance made and the ones that failed, per row (planner design S5).
+    # Run attempts the battle stance made and the ones that failed, per row.
     flees = defaultdict(Counter)
     counted = Counter(getattr(run.policy, 'flees', None) or {})
     while run.frame - start < args.frames:
         before = run.frame
         try:
             run.step(snapshot)
-            # The stand-downs the step's count found.
             standing = invariants.stood
         except Exception as error:  # Count it and go on, as the managed loop does.
             standing = []
@@ -436,7 +370,7 @@ def run_one(args, watch=None):
             idle(run, 60)
         try:
             current = read()
-        except Exception:  # A snapshot read can fail mid transition. The next one counts.
+        except Exception:  # A snapshot read can fail mid transition.
             current = None
         cards_now = _cards(run)
         goal = run.policy.goal
@@ -446,9 +380,7 @@ def run_one(args, watch=None):
             for milestone in story_milestones(run.policy):
                 if milestone not in held:
                     first.setdefault(milestone, run.frame - start)
-        # Identical play scores identical. A label the policy holds over the steps between its decisions changes
-        # no play, so the gate files those steps, their goal events and their random numbers under the goal the
-        # label stands over (held_pick), as a tree without the hold shows them. The app shows the label.
+        # A label held between decisions changes no play, so its steps go under the goal it stands over.
         goal = getattr(run.policy, 'held_pick', None) or goal
         key = goal.key if goal is not None else 'none'
         line, title = row(key, describe(goal))
@@ -466,7 +398,6 @@ def run_one(args, watch=None):
                 if paused is not None and not fighting:
                     close(paused, 'dropped')
                     paused = None
-                # The read the span opens on stays with it, so a goal event can see a step before this one.
                 span = [line, 0, False, trace.open(line, key, before, snapshot, cards), snapshot]
             monitor.start(line)
         found = _goal_events(key, snapshot, current, (cards, cards_now), getattr(run.policy, 'demand', None), span[4])
@@ -477,9 +408,7 @@ def run_one(args, watch=None):
         monitor.observe(line, spent, found)
         span[1] += spent
         trace.step(span[3], run.frame, spent, found, current, cards_now)
-        # A span is found by a goal event, or when its own story objective, not done when it opened,
-        # shows done inside it (docs/design/waste-measure.md, ruling A). The record keeps its events alone
-        # as "progressed", so the rule before this one can be read back from the run file.
+        # A span also counts when its own story objective, not done when it opened, shows done inside it.
         span[2] = span[2] or bool(found) or span[3]['done'] is not None
         now = Counter(getattr(run.policy, 'flees', None) or {})
         if now != counted:
@@ -542,9 +471,6 @@ def prepare(rom, code):
 
 
 def _bundle(run, snap, folder, before, reason, missing, game_minute, marks, kind='ladder'):
-    """Keep a stall the way the application does, with the shared capture that ``python -m pokesim.replay
-    capture`` turns into a scenario. A stall noticed again in the same game minute after a reload gets its
-    own folder."""
     from pokesim.runtime.capture import keep_run
     goal = getattr(run.policy, 'goal', None)
     details = run.policy.details()
@@ -558,15 +484,14 @@ def _bundle(run, snap, folder, before, reason, missing, game_minute, marks, kind
 
 
 def _cartridges(folder):
-    """Every file in a folder by its SHA-1, so a ladder finds its clean cartridge whatever it is named."""
     return {hashlib.sha1(path.read_bytes()).hexdigest(): path for path in sorted(folder.iterdir())
             if path.is_file() and path.stat().st_size <= 0x800000}
 
 
 class GateWatch:
-    """Ends a gate run at its first stall: nothing achieved for ``quiet`` game minutes on a worker's quiet
-    clock (scenarios.run_watch), one battle running ``battle`` game minutes, or a retry loop. The stall keeps a
-    bundle under ``folder`` whose save from before is the rung itself, so the bundle replays the whole run."""
+    """Ends a gate run at its first stall: nothing achieved for ``quiet`` game minutes, one battle running
+    ``battle`` game minutes, or a retry loop. The stall's bundle starts from the rung, so it replays the
+    whole run."""
 
     def __init__(self, folder, rung_state, quiet, battle):
         from pokesim.scenarios import Gen1Watch, Gen2Watch
@@ -597,8 +522,8 @@ class GateWatch:
 
 
 def gate_rung(args):
-    """Play one rung for the gate. Each rung runs in its own process, since the cartridge and the share
-    code pick the policy modules' tables at import."""
+    """Play one rung for the gate. Each rung needs its own process, since the cartridge and the share code
+    pick the policy modules' tables at import."""
     info = json.loads((args.ladder / 'ladder.json').read_text(encoding='utf-8'))
     rom = _cartridges(args.roms).get(info['rom_sha1'])
     if rom is None:
@@ -620,9 +545,7 @@ def gate_rung(args):
 
 
 def mean_result(runs):
-    """One rung's gate result from its runs on several seeds: the mean errors, story milestones, wasted share
-    and restock, heal and PC shares, how many runs stalled and the first stall, and every milestone a run
-    earned, in the order the runs earned them. A failed run fails the rung."""
+    """One rung's gate result from its runs on several seeds. A failed run fails the rung."""
     first = runs[0]
     failed = [run for run in runs if run.get('failed')]
     if failed:
@@ -641,9 +564,9 @@ def mean_result(runs):
               'runs': [{key: run.get(key) for key in ('seed', 'frames', 'errors', 'stall', 'waste', *SUPPORT, 'story',
                                                       'bounded', 'unresolved')}
                        for run in runs]}
-    counted = [run for run in runs if 'invariants' in run]   # A tree from before the counters has none.
+    counted = [run for run in runs if 'invariants' in run]   # An older tree has none.
     if counted:
-        # Each counter's worst value over the seeds, as [value, key, seed], and every class a seed tripped.
+        # Each counter's worst value over the seeds, as [value, key, seed].
         result['invariants'] = {metric: max(([*run['invariants'][metric], run['seed']] for run in counted
                                              if metric in run['invariants']), key=lambda worst: worst[0])
                                 for metric in counted[0]['invariants'] if metric != 'tripped'}
@@ -658,21 +581,18 @@ def _mean(values):
 
 
 def stalls(result):
-    """How many of a result's runs stalled. A single run, or a baseline taken on one seed, counts its own stall."""
     return result.get('stalls', 1 if result.get('stall') else 0)
 
 
 def milestones(result):
-    """A result's story milestones a run, or None when it has no count."""
     if 'milestones' in result:
         return result['milestones']
     return None if result.get('story') is None else len(result['story'])
 
 
 def reach(result, base):
-    """1 when ``result`` earned more story milestones than the baseline, -1 fewer, 0 as many. A baseline
-    or result without the count is level. The count ranks them, not the names, so two runs that earn
-    the same number of Kanto badges in a different order are level."""
+    """1 when ``result`` earned more story milestones than the baseline, -1 fewer, 0 as many or unknown. The
+    count ranks them, not the names, since Kanto badges come in any order."""
     earned, before = milestones(result), milestones(base)
     if earned is None or before is None:
         return 0
@@ -680,11 +600,8 @@ def reach(result, base):
 
 
 def compare(results, baseline, points=GATE_WASTE_POINTS, further=GATE_FURTHER_POINTS):
-    """What a gate run did worse than the baseline: a run that failed, more stalls than the baseline had, more
-    errors, fewer story milestones, or a wasted share up by more than ``points``. A rung that earned more
-    milestones may rise by ``further``. A rung played on several seeds is judged on its runs together
-    (``mean_result``). A tripped invariant counter fails a rung whatever its baseline. Other changes on a
-    rung the baseline lacks are only reported."""
+    """What a gate run did worse than the baseline, one line each. A failed run or a tripped invariant counter
+    fails a rung whatever its baseline. A rung with more milestones may waste ``further`` points more."""
     problems = []
     for result in results:
         name = f'{result["ladder"]}/{result["rung"]}'
@@ -718,10 +635,8 @@ def level(result, base):
 
 
 def pairable(results, baseline, points=GATE_WASTE_POINTS):
-    """The results whose only problems are a wasted share up by more than ``points``, fewer story milestones
-    than the baseline, or both, which the paired stage judges again. A stall, an error, a failed run or a
-    tripped invariant counter never goes there. A rung past the baseline's story milestones keeps its own
-    limit and is not among them."""
+    """The results whose only problems are wasted share, fewer story milestones or both, which the paired
+    stage judges again."""
     found = []
     for result in results:
         base = baseline.get(f'{result["ladder"]}/{result["rung"]}')
@@ -734,8 +649,7 @@ def pairable(results, baseline, points=GATE_WASTE_POINTS):
 
 
 def shares(result):
-    """A run's wasted share and its restock, heal and PC shares, in percent of its frames, from its audit
-    result. A PC visit is a box or party swap, a release from storage, or a Gen II collection step at the PC."""
+    """A run's wasted, restock, heal and PC shares, in percent of its frames."""
     under = Counter()
     for line, frames in result['frames_by_goal'].items():
         key = line.split(' ', 1)[0]
@@ -748,8 +662,7 @@ def shares(result):
     whole = max(result['frames'], 1)
     found = {'waste': round(100 * sum(result['wasted'].values()) / whole, 2),
              **{kind: round(100 * under[kind] / whole, 2) for kind in SUPPORT}}
-    # Reported and never judged: the wasted share under the design note's bounded join, and the share of
-    # frames in the open and paused spans, which neither rule judges. A run file from before has neither.
+    # Reported and never judged. An older run file has neither.
     if 'bounded' in result:
         found['bounded'] = round(100 * result['bounded']['wasted'] / whole, 2)
         found['unresolved'] = round(100 * result['unresolved'] / whole, 2)
@@ -757,9 +670,8 @@ def shares(result):
 
 
 def paired(pairs, points=GATE_PAIRED_POINTS):
-    """The judgment on one rung's paired seeds, given as (seed, base waste, head waste): the mean, standard
-    error and median of the head's difference in points, and whether the mean rose by at most ``points``.
-    The mean is judged as it prints, to two places."""
+    """The judgment on one rung's (seed, base waste, head waste) pairs. It passes when the mean difference,
+    rounded as it prints, is at most ``points``."""
     differences = [head - base for _, base, head in pairs]
     mean = round(statistics.fmean(differences), 2)
     error = statistics.stdev(differences) / len(differences) ** 0.5 if len(differences) > 1 else 0.0
@@ -768,9 +680,8 @@ def paired(pairs, points=GATE_PAIRED_POINTS):
 
 
 def paired_milestones(pairs):
-    """The judgment on one rung's story milestones on paired seeds, given as (seed, base count, head count):
-    the mean, standard error and median of the head's difference, how many seeds gained and lost, and whether
-    the mean is not below zero by more than its error. Judged as it prints, to two places."""
+    """The judgment on one rung's (seed, base count, head count) story milestone pairs. It passes when the mean
+    difference is not below zero by more than its standard error."""
     verdict = paired(pairs)
     differences = [head - base for _, base, head in pairs]
     return dict(verdict, gained=sum(difference > 0 for difference in differences),
@@ -778,8 +689,7 @@ def paired_milestones(pairs):
 
 
 def past_baseline(results, baseline, further=GATE_FURTHER_POINTS):
-    """The rungs that passed with more story milestones than the baseline. Each asks for a reviewed
-    rewrite of its baseline, which the gate never writes on its own."""
+    """A line for each rung that passed with more story milestones than the baseline."""
     found = []
     for result in results:
         name = f'{result["ladder"]}/{result["rung"]}'

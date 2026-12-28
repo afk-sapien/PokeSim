@@ -1,10 +1,6 @@
-"""Pre-game screens on real cartridges.
-
-Collected only when POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) or POKESIM_CORE_GEN2_ROMS
-(gold.gbc, silver.gbc, crystal.gbc) names a folder of ROMs. Each cartridge boots with an empty
-save, shows the intro and title, opens the NEW GAME menu on START and reaches the overworld.
-POKESIM_CORE_SHORTCUT_STATES adds in-game states, such as Bill's PC on Gold and Silver,
-that must never read as the title or the main menu.
+"""Collected only when POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) or POKESIM_CORE_GEN2_ROMS
+(gold.gbc, silver.gbc, crystal.gbc) names a folder of ROMs. POKESIM_CORE_SHORTCUT_STATES adds
+in-game states that must never read as the title or the main menu.
 """
 import io
 import os
@@ -76,7 +72,6 @@ def test_a_new_game_reads_as_the_overworld(version):
 
 
 STATES = os.environ.get('POKESIM_CORE_SHORTCUT_STATES')
-# Bill's PC Change Box, a wild battle and the overworld, where 0.9.2 read Gold and Silver as the title.
 IN_GAME = ['gold-billspc-changebox.state', 'silver-billspc-changebox.state', 'gold-route34-wild-battle.state',
            'gold-goldenrod-overworld.state', 'silver-np-gate-overworld.state', 'crystal-league-overworld.state',
            'red-navigation-wild-battle.state', 'yellow-fuchsia-overworld.state']

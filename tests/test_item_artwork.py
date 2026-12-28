@@ -1,4 +1,3 @@
-"""Item artwork uses the bounded optional downloader without changing portraits."""
 import json
 import threading
 
@@ -75,7 +74,7 @@ def test_install_deduplicates_discs_and_keeps_portraits_independent(manager, mon
 
 
 def test_single_set_install_keeps_red_icons_and_adds_johto_icons(manager, monkeypatch):
-    # Before Gold, Silver and Crystal icons, the pack held Red item images at its root.
+    # The old pack layout: Red item images at its root.
     directory = manager.assets.item_artwork.directory
     directory.mkdir(parents=True)
     for item in IMAGES:
@@ -88,7 +87,6 @@ def test_single_set_install_keeps_red_icons_and_adds_johto_icons(manager, monkey
     status = pack.status()
     assert status['active'] == 'community' and not status['installed']
     assert status['sets'] == {'generation-i': True, 'generation-ii': False}
-    # Settings keeps the download button for this partial pack, even while it is active.
     script = (STATIC / 'library-artwork.js').read_text(encoding='utf-8')
     assert 'install.hidden = active && data.installed && !data.busy' in script
     assert "'Download icons for all games'" in script

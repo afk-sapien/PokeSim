@@ -1,4 +1,4 @@
-"""The span trace and the bounded join of docs/design/waste-measure.md, which the gate reports and never judges."""
+"""The gate reports the span trace and the bounded join of docs/design/waste-measure.md, and never judges by them."""
 from types import SimpleNamespace
 
 from pokesim.replay import waste
@@ -31,7 +31,6 @@ def test_a_return_that_does_not_show_the_objective_done_credits_nothing():
     # An item picked up while fishing is a goal event on the row, but the fish is not caught.
     spans = [_span('rod', 0, 500), _span('rod', 600, 300, events=[(700, 'item')])]
     assert bounded(spans) == (500, [], 0)
-    # A return to another objective of the same key credits nothing either.
     assert bounded([_span('rod', 0, 500), _back('rod', 600, 300, 800, objective=1)]) == (500, [], 0)
 
 
@@ -83,7 +82,6 @@ def test_the_objective_is_the_first_story_row_not_yet_done(monkeypatch):
     assert objective(2, 'gold', 'gym', _read(1)) == 1
     assert objective(2, 'gold', 'gym', _read(7)) is None
     assert objective(2, 'gold', 'hunt', _read(1)) is None
-    # A read that failed, or a row the read cannot judge, leaves the span with no objective.
     assert objective(2, 'gold', 'gym', _read(1, valid=False)) is None
     assert met(2, {'pokegear': 2}, _read(0)) is None
     assert met(1, {'flags': ['{fossil}']}, _read(0)) is None
@@ -91,28 +89,24 @@ def test_the_objective_is_the_first_story_row_not_yet_done(monkeypatch):
 
 
 def _on(name, x, y):
-    """A Gold, Silver or Crystal read on map ``name`` at (x, y)."""
     ids = {'ICE_PATH_B1F': 1, 'ICE_PATH_1F': 2, 'GOLDENROD_UNDERGROUND_WAREHOUSE': 3}
     return SimpleNamespace(map=ids[name], x=x, y=y, badges=0, party=(), valid=True, data=SimpleNamespace(map_ids=ids),
                            event=lambda flag: False)
 
 
 def test_a_done_test_by_place_reads_the_map_and_its_bounds():
-    # The Ice Path climb is done on B1F below row 20, as the Gold, Silver and Crystal story reads it.
+    # The Ice Path climb is done on B1F below row 20.
     climb = {'at': [{'map': 'ICE_PATH_B1F', 'y_min': 21}]}
     assert met(2, climb, _on('ICE_PATH_B1F', 11, 26)) is True
     assert met(2, climb, _on('ICE_PATH_B1F', 3, 14)) is False
     assert met(2, climb, _on('ICE_PATH_1F', 11, 26)) is False
-    # The warehouse exit is done on any map but the warehouse.
     leave = {'off': ['GOLDENROD_UNDERGROUND_WAREHOUSE']}
     assert met(2, leave, _on('ICE_PATH_1F', 0, 0)) is True
     assert met(2, leave, _on('GOLDENROD_UNDERGROUND_WAREHOUSE', 0, 0)) is False
 
 
 def test_every_story_step_has_a_done_test_and_ends_where_its_test_by_place_holds():
-    # The five Ice Path legs, the warehouse exit, Blackthorn City, the ship and two Red, Blue and Yellow rows
-    # had none, so the trace named no objective for them. Each test is the one the policy already reads to
-    # move past the step. The step ends on its own tile, or where "then" puts the player.
+    # A step ends on its own tile, or where "then" puts the player.
     for generation, games in ((1, ('red', 'yellow')), (2, ('gold', 'silver', 'crystal'))):
         for game in games:
             for row in waste.story.steps(generation, game):

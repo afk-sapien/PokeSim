@@ -17,7 +17,7 @@ class Spot:
 
 def test_a_returned_sudowoodo_on_route_36_leaves_fly_as_the_way_to_olivine(data):
     """A reopened Sudowoodo encounter blocks Route 36 again, which cuts every walking route from Route 29 to
-    Ecruteak and Olivine. The Battle Tower trip then flew nowhere and gave up on "no route" once a second."""
+    Ecruteak and Olivine."""
     from pokesim.gen2.flight import shortcut
     from pokesim.gen2.menus import Fly
     from pokesim.gen2.navigation import Navigator
@@ -78,8 +78,7 @@ def walled(data):
     ('ROUTE_29_ROUTE_46_GATE', 4, 4, 'ROUTE_46'),
 ])
 def test_inside_with_no_walking_route_walks_out_before_flying(data, inside, x, y, outdoors):
-    """Fly only works on town and route maps. Inside a Pokémon Center, a cave or a gate, the Tower trip
-    used to see no route at all and gave up about 45 times a minute."""
+    """Fly only works on town and route maps."""
     from pokesim.gen2.flight import outside, shortcut
 
     ids = data.map_ids
@@ -101,8 +100,7 @@ def test_inside_with_no_walking_route_walks_out_before_flying(data, inside, x, y
 
 
 def test_from_kanto_a_walled_route_walks_into_johto_before_flying(data):
-    """The cartridge's Fly map only lists the current region's towns. A Crystal run on Route 23 heading to
-    Olivine past a returned Sudowoodo saw no route and no Fly point for 11 hours."""
+    """The cartridge's Fly map only lists the current region's towns."""
     from pokesim.gen2.flight import outside, shortcut
 
     ids = data.map_ids
@@ -124,9 +122,7 @@ def test_from_kanto_a_walled_route_walks_into_johto_before_flying(data):
 
 def test_route_26_shows_johto_until_indigo_plateau_is_visited(data):
     """Route 26 and 27 are Kanto's on the town map, but the cartridge keeps Kanto's Fly map shut until the
-    Indigo Plateau Fly point on Route 23 is visited and shows Johto's map in its place. A party that
-    needed a Pokémon Center there before the first League visit flew nowhere and walked back through
-    Tohjo Falls."""
+    Indigo Plateau Fly point on Route 23 is visited and shows Johto's map in its place."""
     from pokesim.gen2.flight import destinations, shortcut
     from pokesim.gen2.menus import Fly
     from pokesim.gen2.navigation import Navigator
@@ -169,9 +165,7 @@ def test_walking_out_is_left_alone_when_walking_works_or_fly_cannot(data):
     ('ROUTE_26', (7, 10), (7, 11), (7, 12)),
 ])
 def test_hopping_down_a_ledge_does_not_fly_back(data, route, before, during, after):
-    """Halfway over a ledge the player is reported on the blocked tile it hops across, which no region
-    holds. A Crystal Tower trip from Kanto read that as "no walking route", flew back to Viridian City,
-    walked to the same ledge and flew again, reloading every few minutes on Route 22."""
+    """Halfway over a ledge the player is reported on the blocked tile it hops across, which no region holds."""
     from pokesim.gen2.flight import shortcut
     from pokesim.gen2.navigation import Navigator
 

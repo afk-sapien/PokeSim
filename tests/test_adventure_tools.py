@@ -1,12 +1,10 @@
 """Every replay tool that takes --adventure installs the adventure's settings before anything reads the tables.
 
-A Gen I table takes a patched cartridge's settings as it loads, and modules load their tables at import
-(game_data.load), so a tool that imports one before use_adventure would play the patched cartridge with the
-clean tables. use_adventure refuses that order. These tests run each tool's real main in a fresh interpreter
-up to its first boot, so an import that reads the tables too early fails here, whichever tool it is in.
+Modules load their Gen I tables at import (game_data.load), so a tool that imports one before use_adventure would
+play the patched cartridge with the clean tables. Each tool's real main runs in a fresh interpreter up to its
+first boot.
 
-Without a Red cartridge, as in CI, a stand-in file plays Red and stands in for the patched build, which needs
-the real cartridge. With one, the first boot must be handed the patched bytes.
+Without a Red cartridge, as in CI, a stand-in file plays Red and stands in for the patched build.
 """
 import hashlib
 import json
@@ -27,8 +25,7 @@ RED = 'ea9bcae617fdf159b045185467ae58b2e4a48b9a'
 CODE = 'PSR1-RED-W-4242'
 HAS_RED = ROM.is_file() and hashlib.sha1(ROM.read_bytes()).hexdigest() == RED
 
-# Runs tools/<tool>'s main with the rest of argv, and stops it where the first replay boots: every boot asks
-# randomized.rom_stream for its bytes, and that module reads no tables. Forked pool workers keep the stop.
+# Stops at the first boot: every boot asks randomized.rom_stream for its bytes, and that module reads no tables.
 DRIVER = """
 import importlib, io, json, multiprocessing, os, sys
 from pathlib import Path
@@ -63,8 +60,7 @@ except RuntimeError as error:
         raise
 """
 
-# stuck_scenarios boots in a pool worker. A spawned worker starts a fresh interpreter without the stop, so its
-# case needs fork. The tool itself runs on the platform's default start method.
+# stuck_scenarios boots in a pool worker. A forked one keeps the stop, a spawned one starts without it.
 TOOLS = (pytest.param('stuck_scenarios', marks=pytest.mark.skipif(
     'fork' not in multiprocessing.get_all_start_methods(), reason='no fork on this platform')),
          'find_stalls', 'validate_progress')
@@ -97,7 +93,6 @@ def test_a_tool_installs_the_adventures_settings_before_it_reads_a_table(tool, m
     adventure = tmp_path / 'adventure.json'
     adventure.write_text(json.dumps({'settings': {'version': 'red', 'randomizer': CODE}}), encoding='utf-8')
     if tool == 'stuck_scenarios':
-        # No --rom, so the tool looks for its cartridges as a plain run does.
         checkpoint(tmp_path / 'scenarios' / 'probe', rom)
         (tmp_path / 'scenarios' / 'probe' / 'scenario.json').write_text('{}', encoding='utf-8')
         argv = ['--adventure', adventure, '--root', tmp_path / 'scenarios', 'run', '--jobs', '1']

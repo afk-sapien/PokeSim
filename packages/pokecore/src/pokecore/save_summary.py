@@ -1,8 +1,7 @@
-"""Summarize a Red, Blue, Yellow, Gold, Silver or Crystal cartridge save without an emulator.
+"""Summarize a cartridge save without an emulator.
 
-The save's SRAM holds copies of the WRAM the game's other readers use, so each field is the
-matching WRAM address minus one fixed distance. A checksum that does not match refuses the file.
-The ROM is optional. It names the version and the species and is never needed for anything else.
+The save's SRAM holds copies of WRAM, so each field is its WRAM address minus one fixed distance.
+The optional ROM only names the version and the species.
 """
 from __future__ import annotations
 
@@ -21,7 +20,7 @@ from .yellow import RIVAL_STARTERS, STARTER_PIKACHU
 SAVE_SIZE = 0x8000
 BOX_CAPACITY = 20
 
-# wMainData in Red-layout WRAM, as stored in SRAM bank 1. Yellow's file offsets are identical.
+# Yellow's file offsets are identical.
 GEN1_MAIN = W_DEX_OWNED - 0x25A3
 GEN1_PLAYER_NAME = 0x2598
 GEN1_PARTY = 0x2F2C
@@ -34,7 +33,7 @@ GEN1_BANK_CHECKSUM = 0x1A4C
 GEN1_BOXES = 12
 GEN1_HAS_CHANGED_BOXES = 0x80
 GEN1_PARTY_STRUCT, GEN1_LEVEL = 44, 33
-# pret map constants: the Elite Four's rooms, then the rest of the way out of the League.
+# Map IDs: the Elite Four's rooms, then the rest of the way out of the League.
 GEN1_LEAGUE_ROOMS = frozenset({0xF5, 0xF6, 0xF7, 0x71, 0x78, 0x76})
 GEN1_LEAGUE = GEN1_LEAGUE_ROOMS | {0x6C, 0xC2, 0xC6, 0xAE}
 
@@ -47,7 +46,6 @@ GEN2_BOXES = 14
 GEN2_PARTY_STRUCT, GEN2_LEVEL = 48, 31
 GEN2_EGG = 0xFD
 GEN2_LEAGUE_ROOMS = frozenset(range(16 * 256 + 3, 16 * 256 + 9))
-# Event indices, shared by Gold, Silver and Crystal.
 EVENT_FAST_SHIP_HAS_ARRIVED = 49
 EVENT_RESTORED_POWER_TO_KANTO = 205
 EVENTS_ELITE_FOUR = (1464, 1465, 1466, 1467)
@@ -242,11 +240,11 @@ def _rom_facts(rom):
 
 
 def summarize_save(save, *, rom=None) -> SaveSummary:
-    """Read a 32 KiB cartridge save, given as bytes or a path, into a :class:`SaveSummary`.
+    """Read a 32 KiB cartridge save, given as bytes or a path.
 
     Raises :class:`SaveError` for the wrong size, a bad checksum, or a ROM from the other
-    generation. A save that fails its main checksum is refused even when a Gen II backup copy
-    would still load on a console.
+    generation. A bad main checksum is refused even when a Gen II backup copy would still
+    load on a console.
     """
     raw = _bytes(save)
     if len(raw) != SAVE_SIZE:

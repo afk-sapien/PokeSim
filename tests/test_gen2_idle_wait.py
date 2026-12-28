@@ -28,7 +28,6 @@ def test_a_moving_clock_patrol_is_not_reloaded_for_lack_of_progress():
     emu, reloads, recoveries = guard(waiting=True, spared=5)
     assert not reloads and not recoveries and emu.waiting
     assert emu.progress_frame == emu.frame and emu.stall.frame is None
-    # The progress clock restarts with the exempt count as it stands, so frames spared before count for nothing.
     assert emu.progress_exempt == 5
 
 
@@ -43,30 +42,27 @@ def test_without_a_patrol_lack_of_progress_still_reloads():
 
 
 def test_frames_a_healthy_hunt_spared_are_no_quiet_for_the_no_progress_guard():
-    """The frames a healthy hunt spared since progress last came (invariants.spare) count as no quiet, so
-    the guard reloads only once the rest pass its limit. The reload still goes back from where progress last
-    came, so it picks the save it always did (docs/design/trained-out-adventure.md section 1)."""
+    """The reload still goes back from where progress last came (docs/design/trained-out-adventure.md section 1)."""
     from pokesim import config
     limit = 3 * config.STUCK_RELOAD_SECONDS * 60
     _, reloads, _ = guard(waiting=False, spared=10 ** 6 - limit)
     assert not reloads
     _, reloads, _ = guard(waiting=False, spared=10 ** 6 - limit - 1)
     assert reloads == [(0, 'no progress')]
-    # Only the frames spared since progress last came count. Those spared before it are in the count it kept.
+    # Every frame was spared before progress last came.
     _, reloads, _ = guard(waiting=False, spared=10 ** 6, kept=10 ** 6)
     assert reloads == [(0, 'no progress')]
 
 
 def test_a_rewinding_reload_keeps_the_guards_watching_the_clock_wait():
-    # A reload rewinds the frame counter. The guards must run again from the restored frame, or a
-    # clock patrol after the reload is never seen as waiting and its progress clock never restarts.
+    # A reload rewinds the frame counter, which leaves guard_frame ahead of it.
     from pokesim.gen2.emulator import Emulator
     emu = SimpleNamespace(frame=369_120_000, guard_frame=369_120_060, stall=SimpleNamespace(frame=5), waiting=True,
                           play_clock=SimpleNamespace(exempt=7))
     emu.frame = 368_994_723
     Emulator._reset_watch(emu)
     assert emu.frame >= emu.guard_frame and not emu.waiting and emu.progress_exempt == 7
-    # The patrol then counts as waiting at the first check, 60 frames after the reload grace ends.
+    # Past the grace after a reload.
     emu.frame += 3600
     policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: False,
                              waiting=lambda snapshot: True, recover=lambda level: None, goal=None, screen=lambda: None)

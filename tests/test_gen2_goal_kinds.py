@@ -1,6 +1,5 @@
 """One record per Gen II goal: the hunt target, training and each postgame activity have their kind's
-rules, keep their params once they start, and give the same keys, counters and saves as before
-(docs/design/typed-goals.md, slice 2)."""
+rules and keep their params once they start (docs/design/typed-goals.md)."""
 import copy
 import json
 import pickle
@@ -203,8 +202,7 @@ def test_a_clock_wait_in_the_label_keeps_a_training_goal_fighting():
 
 
 def test_a_give_held_over_from_the_last_decision_names_its_wait_once():
-    """The give keeps the goal it started with for its last frames (training.journey), and that goal already
-    names the clock wait. The ladder named the wait again on each decision, so the label grew a 'while'."""
+    """The give keeps the goal it started with for its last frames (training.journey), which already names the wait."""
     from pokesim.gen2 import training
     from pokesim.gen2.collection import labelled
     from pokesim.gen2.menus import Give
@@ -220,9 +218,6 @@ def test_a_give_held_over_from_the_last_decision_names_its_wait_once():
 
 
 def test_a_give_held_over_from_the_last_decision_names_the_wait_of_this_decision():
-    """The held give kept any label that named a wait, so once the wait changed it still named the old one,
-    as in a give that went on waiting for Friday after the day turned. The wait part is replaced each decision,
-    and goes once nothing is named."""
     from pokesim.gen2 import training
     from pokesim.gen2.collection import labelled
     from pokesim.gen2.menus import Give
@@ -236,5 +231,4 @@ def test_a_give_held_over_from_the_last_decision_names_the_wait_of_this_decision
                         (None, 'Give Lucky Egg to Pidgey')):
         policy.goal = labelled(training.journey(policy, snapshot, None, Goal), wait)
         assert policy.goal.label == label
-    # A goal that names nothing and gets nothing is the goal itself.
     assert labelled(give, None) is give

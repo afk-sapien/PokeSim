@@ -1,10 +1,9 @@
-"""Save summaries of every PokeSim ladder rung on real cartridges.
+"""Save summaries of every PokeSim ladder rung.
 
 Collected only when POKESIM_CORE_ROMS or POKESIM_CORE_GEN2_ROMS names a folder of ROMs. The ladder's
-states are read in place from POKESIM_LADDER, default ~/Repos/pokesim/data/ladder, and no save is
-committed. The ladder holds emulator states, and the game's Save menu is out of reach in many of them,
-so each rung's SRAM image is built from its WRAM by the same mapping. Real Save-menu exports on a
-few rungs then check that a built image reads the same as the file the game writes.
+states come from POKESIM_LADDER, default ~/Repos/pokesim/data/ladder. The game's Save menu is out of
+reach in many of them, so each rung's SRAM image is built from its WRAM. Real Save-menu exports on a
+few rungs check that a built image reads the same as the file the game writes.
 """
 import gzip
 import io

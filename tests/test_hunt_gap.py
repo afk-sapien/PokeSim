@@ -1,13 +1,5 @@
-"""A hunt is healthy while its map keeps giving wild battles (progress_events.GoalWatch.healthy).
-
-On Dec 12 a Crystal Pokédex hunt for a rare species fled from the other foes on its map and met its target
-in none of them. Health read the targets met, so it stayed unhealthy, the hunt spared nothing
-(invariants.spare) and the no-progress guard reloaded it each time its limit ran out. Health is now a gap
-test: the hunt is healthy while its last wild battle of any species on its map, or its start, lies within
-SHARE times its pace, the frames a wild battle takes there. A map that gives no battles still trips the
-guard, and the hunt's own budget, at most HUNT_CAP, still ends it, so a hunt that never meets its target
-stands down and the next pick takes other work.
-"""
+"""A hunt is healthy while its last wild battle of any species on its map, or its start, lies within SHARE
+times its pace, the frames a wild battle takes there (progress_events.GoalWatch.healthy)."""
 import random
 from dataclasses import replace
 from types import SimpleNamespace
@@ -21,17 +13,16 @@ from pokesim.planning.cost import FRAMES_PER_BATTLE
 from pokesim.runtime.supervision import Tables
 from test_gen2_running_goal import decide, search, worker
 
-# The Gen II no-progress guard's limit: three times the stuck limit, 108,000 frames.
+# The Gen II no-progress guard's limit in frames.
 LIMIT = 3 * config.STUCK_RELOAD_SECONDS * 60
 # A rare species the hunt's map gives in one battle in a hundred.
 RARE = {'species': 113, 'map': 50, 'method': 'grass', 'chance': 1, 'time': 'any', 'expected': search_expected(1)}
-# A wild battle at about the pace hosted Gen II shiny sessions keep, 1,075 to 1,267 frames.
+# Frames per wild battle, about what real Gen II shiny sessions take.
 MET_EVERY = 1200
 
 
 @pytest.fixture(autouse=True)
 def rows(monkeypatch):
-    """The progress rows the goal watch writes, kept in a list in place of the database."""
     written = []
     monkeypatch.setattr(progress_events, 'write', lambda store, kind, **fields: written.append((kind, fields)))
     monkeypatch.setattr(progress_events.GoalWatch, 'flush', lambda self, store: self.pending.clear())
@@ -39,8 +30,7 @@ def rows(monkeypatch):
 
 
 def hunter(row=RARE, activity=None):
-    """A Gold, Silver or Crystal policy hunting ``row`` as its Pokédex target, or running the postgame
-    ``activity``."""
+    """A Gen II policy hunting ``row`` as its Pokédex target, or running the postgame ``activity``."""
     owner = SimpleNamespace(collection={'target': dict(row)}, decisions=1000, clock=1000, menu=None, completed={},
                             goal=SimpleNamespace(key='collection_hunt'), data=SimpleNamespace(map_ids={}))
     if activity is not None:
@@ -50,9 +40,8 @@ def hunter(row=RARE, activity=None):
 
 
 def hunt(owner, frames, met=None, species=19, place=RARE['map']):
-    """Decide each 60 frames on ``place`` for ``frames`` frames, meeting a wild ``species`` once each ``met``
-    frames and fleeing it. A postgame activity counts each battle as its encounter, as kinds.Shiny.observe
-    does. Returns the worker's host."""
+    """Decide each 60 frames, meeting a wild ``species`` once each ``met`` frames and fleeing it. A postgame
+    activity counts each battle as its encounter, as kinds.Shiny.observe does. Returns the worker's host."""
     host, store = worker()
     here = SimpleNamespace(map=place, in_battle=0)
     decide(owner, host, store, here, frames=0)
@@ -86,7 +75,6 @@ def reloads(host, progress):
 
 
 def test_a_rare_hunt_that_flees_every_other_foe_on_its_map_is_not_reloaded():
-    """The Dec 12 shape: a battle each 1,200 frames, none of them the target, for longer than the limit."""
     owner = hunter()
     host = hunt(owner, LIMIT + 42_000, met=MET_EVERY)
     assert host.play_clock.exempt == LIMIT + 42_000
@@ -94,7 +82,6 @@ def test_a_rare_hunt_that_flees_every_other_foe_on_its_map_is_not_reloaded():
 
 
 def test_a_hunt_whose_map_gives_no_battles_is_still_reloaded():
-    """With no battle at all the hunt spares only the frames within SHARE paces of its start."""
     owner = hunter()
     host = hunt(owner, LIMIT + 42_000)
     assert host.play_clock.exempt == progress_events.GoalWatch.SHARE * FRAMES_PER_BATTLE
@@ -102,7 +89,6 @@ def test_a_hunt_whose_map_gives_no_battles_is_still_reloaded():
 
 
 def test_a_hunt_that_stops_meeting_foes_spares_up_to_share_paces_after_the_last():
-    """The gap runs from the hunt's start until its first battle, then from each battle."""
     window = progress_events.GoalWatch.SHARE * FRAMES_PER_BATTLE
     owner = hunter()
     host, store = worker()
@@ -120,9 +106,8 @@ def test_a_hunt_that_stops_meeting_foes_spares_up_to_share_paces_after_the_last(
 
 @pytest.mark.parametrize('method, exempt', [('headbutt', 21 * 7_200), ('grass', 21 * 6_000)])
 def test_a_headbutt_hunt_at_a_bad_tree_is_judged_at_its_own_pace(method, exempt):
-    """A bad tree gives a battle on one Headbutt in ten, 7,500 frames a battle (gen2.collection.pace), past the
-    6,000 frames SHARE paces of 1,500 give a walk. A battle each 7,200 frames keeps a Headbutt hunt healthy
-    throughout, and a grass hunt only for the first 6,000 frames of each gap."""
+    """A bad tree gives a battle on one Headbutt in ten, about 7,500 frames a battle. A walk's window is
+    6,000 frames."""
     owner = hunter({**RARE, 'method': method})
     host = hunt(owner, 21 * 7_200, met=7_200)
     assert host.play_clock.exempt == exempt
@@ -131,16 +116,14 @@ def test_a_headbutt_hunt_at_a_bad_tree_is_judged_at_its_own_pace(method, exempt)
 @pytest.mark.parametrize('method, exempt', [('old rod', 21 * 9_000), ('good rod', 21 * 9_000),
                                             ('super rod', 21 * 9_000), ('grass', 21 * 6_000)])
 def test_a_rod_hunt_at_its_normal_rate_reads_healthy(method, exempt):
-    """A rod hunt meets a battle about each 3,100 frames (gen2.collection.pace), the casts until a bite
-    included, and a run of casts with no bite can last three times that. A battle each 9,000 frames keeps a
-    rod hunt healthy throughout, and a grass hunt only for the first 6,000 frames of each gap."""
+    """A rod hunt meets a battle about each 3,100 frames, and a run of casts with no bite can last three
+    times that. A walk's window is 6,000 frames."""
     owner = hunter({**RARE, 'method': method})
     host = hunt(owner, 21 * 9_000, met=9_000)
     assert host.play_clock.exempt == exempt
 
 
 def test_a_battle_off_the_hunts_map_keeps_nothing_healthy():
-    """A battle on the way to the hunt's map is no battle of the hunt: only the window after its start spares."""
     owner = hunter()
     host = hunt(owner, LIMIT + 42_000, met=MET_EVERY, place=RARE['map'] + 1)
     assert host.play_clock.exempt == progress_events.GoalWatch.SHARE * FRAMES_PER_BATTLE
@@ -148,7 +131,6 @@ def test_a_battle_off_the_hunts_map_keeps_nothing_healthy():
 
 
 def test_a_shiny_session_that_flees_every_battle_is_not_reloaded():
-    """Pinned: a shiny session's every battle on its map was its target already."""
     owner = hunter(activity=search('shiny'))
     host = hunt(owner, LIMIT + 42_000, met=MET_EVERY, place=5)
     assert reloads(host, 1000) == []
@@ -158,8 +140,6 @@ def test_a_shiny_session_that_flees_every_battle_is_not_reloaded():
 
 @pytest.mark.parametrize('end', ['bound', 'cap'])
 def test_a_gen2_hunt_that_stands_down_at_its_bound_or_cap_takes_other_work_next(monkeypatch, end):
-    """A Pokédex hunt that spent three times its expected decisions, or spared HUNT_CAP frames, stands down,
-    and the next decisions hunt another species instead of picking it straight back up."""
     from pokesim.gen2 import collection
     from test_gen2_release import prerequisite_hunt
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
@@ -178,10 +158,10 @@ def test_a_gen2_hunt_that_stands_down_at_its_bound_or_cap_takes_other_work_next(
     assert collection.pokedex_hunt(policy, view, None, 'day') == 16
     target = policy.collection['target']
     if end == 'cap':
-        # invariants.allowance marked it: the hunt spared HUNT_CAP frames.
+        # The mark invariants.allowance sets once the hunt spared HUNT_CAP frames.
         target['capped'] = True
     else:
-        # Three decisions are its budget.
+        # A budget is three times the expected decisions.
         target['expected'] = 1
     for _ in range(1 if end == 'cap' else 3):
         policy.clock, policy.decisions = policy.clock + 60, policy.decisions + 1
@@ -203,8 +183,6 @@ def gen1_draw(c, snapshot, skipped=None):
 
 @pytest.mark.parametrize('end', ['bound', 'cap'])
 def test_a_gen1_hunt_that_ends_at_its_bound_or_cap_is_left_out_of_the_next_draws(end):
-    """A Red, Blue or Yellow hunt out of budget, or capped by invariants.allowance, stands down, and the next
-    draws offer other work without it."""
     from pokesim.policies.collection import Collection
     from test_collection import sid
     from test_comeback_hunts import postgame

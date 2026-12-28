@@ -3,21 +3,18 @@
     DATA_DIR=DATA_FOLDER APP_PYTHON - collect < tools/quality_hunt_watch.py \\
         | python3 tools/quality_hunt_watch.py judge STATE_JSON
 
-``collect`` runs with the app's own Python on its data folder and only reads. The overnight watch
-runs it on the local dev instance. For each running Gen II adventure it prints
-the trainees left, the play clock, the policy's decision count, its better-DV hunt counts and the
-current hunt from the saved policy, and the capture receipts. It reads the data folder alone, never
-the app's pages, so it works under every AUTH mode without a login. ``judge`` runs on the watch host.
-Empty input from a failed collect is a plain failure, not a traceback. Once an
-adventure has no trainee left, a better-DV hunt must start within its next 6 game hours. The state
-file keeps the game hour, wall time, decision count and hunt counts at which each adventure was first
-seen without a trainee, so the check carries across nights.
+``collect`` runs with the app's own Python and only reads its data folder, so it needs no login under
+any AUTH mode. For each running Gen II adventure it prints the trainees left, the play clock, the
+policy's decision count, its better-DV hunts and the capture receipts. ``judge`` runs on the watch
+host. Once an adventure has no trainee left, a better-DV hunt must start within its next 6 game hours.
+The state file keeps when each adventure was first seen without a trainee, so the check carries across
+nights.
 
-A trainee is the copy ``pick_trainee()`` in pokesim/gen2/postgame.py picks for each held species,
-the rule the policy's ``trainee()`` trains by. The wait for better-DV hunts below level 80 is left
-out, so a run whose last trainees wait on their hunts is not counted yet. The watch runs once a night, so a hunt
-start is placed from the policy's decisions, or from its first catch for a hunt that already ended,
-both spread evenly between the first sighting and now.
+A trainee is the copy ``pick_trainee()`` in pokesim/gen2/postgame.py picks for each held species. The
+wait for better-DV hunts below level 80 is left out, so a run whose last trainees wait on their hunts
+is not counted yet. The watch runs once a night, so a hunt start is placed from the policy's
+decisions, or from its first catch for a hunt that already ended, both spread evenly between the first
+sighting and now.
 """
 import json
 import sys
@@ -31,11 +28,10 @@ SHOWN = 3
 
 
 def trainees(mons, standing_down, sealed):
-    """Names and levels of the copies the postgame would still train, by the policy's own rule."""
+    """Names and levels of the copies the postgame would still train."""
     from types import SimpleNamespace
 
-    # The policy loads Gen I game data on import, so this waits until saved_game has pointed
-    # GAME_DATA_DIR at the app's copy of it.
+    # This import loads Gen I game data, so saved_game must have set GAME_DATA_DIR first.
     from pokesim.gen2.postgame import pick_trainee
     groups = {}
     for mon in mons:
@@ -52,10 +48,10 @@ def trainees(mons, standing_down, sealed):
 
 
 def saved_game(root, meta):
-    """The party and boxes of an adventure's newest autosave, read in a headless emulator of its own.
+    """The party and boxes of an adventure's newest autosave, read in a headless emulator.
 
-    The save and its manifest are copied first, so the live adventure pruning its autosaves cannot
-    pull them away mid-read. An older save stands in when the newest one goes before it is copied.
+    The live adventure prunes its autosaves, so a save is copied before it is read, and an older one
+    stands in when the newest goes before the copy.
     """
     import os
     import shutil
@@ -63,8 +59,7 @@ def saved_game(root, meta):
 
     from pokesim.game_data import SOURCE_REVISION, directory
 
-    # The app keeps its game data among its assets and hands that folder to each adventure's
-    # emulator, so the watch does the same before the emulator module loads it.
+    # The emulator module reads GAME_DATA_DIR on import.
     reference = root / 'assets' / 'reference' / SOURCE_REVISION
     if reference.is_dir():
         os.environ['GAME_DATA_DIR'] = str(reference)
@@ -72,12 +67,12 @@ def saved_game(root, meta):
     try:
         from pokesim.runtime.headless import HeadlessRun
     except ImportError:
-        # The app this reads may ship a release from before the shared headless run.
+        # The app this reads may be an older release without the shared headless run.
         from pokesim.gen2.headless import HeadlessRun
 
     folder = root / 'adventures' / meta['id'] / 'states'
     rom = root / 'assets' / 'roms' / meta['rom_id'] / 'rom.gb'
-    # Newest first by the creation time in the name, as CheckpointStore.autosaves breaks its ties.
+    # The name holds the creation time.
     saves = sorted((path for path in folder.glob('auto-v1-*.state') if path.stem[8:].isdecimal()),
                    key=lambda path: int(path.stem[8:]), reverse=True)
     for state in saves[:3]:
@@ -96,10 +91,7 @@ def saved_game(root, meta):
 
 
 def collect():
-    """One row per Gen II adventure, read from its saved policy, its newest autosave and its database.
-
-    Nothing goes through the app's web pages, so the check needs no login whatever AUTH is set to.
-    """
+    """One row per Gen II adventure, read from its saved policy, its newest autosave and its database."""
     import os
 
     from pokesim import state
@@ -134,7 +126,7 @@ def collect():
                   and all(count >= 20 for count in storage.get('box_counts') or [20]))
         postgame = collection.get('postgame') or {}
         activity = postgame.get('activity') or {}
-        # The app clock as PlayClock keeps it, in frames at 60 a second.
+        # PlayClock counts frames at 60 a second.
         frames = json.loads(clock).get('frames', 0) if clock else 0
         row.update(hours=frames // 60 / 3600, wall=time.time(),
                    decisions=decisions, can_catch=bool(storage.get('can_catch')),
@@ -157,7 +149,7 @@ def spread(since, now, key, value):
 
 
 def first_hunt(since, row):
-    """The game hour the first better-DV hunt since ``since`` started, True when one ran at an unknown hour, or None."""
+    """The game hour the first better-DV hunt since ``since`` started, True for an unknown hour, or None."""
     starts = []
     if row.get('hunt'):
         starts.append(spread(since, row, 'decisions', row['hunt']['started']))
@@ -173,7 +165,7 @@ def first_hunt(since, row):
 
 
 def judge(rows, saved):
-    """Lines to print, whether the check failed, and the state to keep."""
+    """(lines to print, whether the check failed, state to keep)"""
     lines, failed, kept, qualified = [], False, {}, 0
     for row in rows:
         title = f'{row.get("name")} ({row["version"].title()})'
@@ -194,7 +186,7 @@ def judge(rows, saved):
         if start is None:
             start = first_hunt(since, row)
             if start is True:
-                # A hunt that ended without a catch. Its start is only known to be before now.
+                # The hunt ended without a catch, so its start is only known to be before now.
                 start = row['hours']
         when = f'training ran out by game hour {since["hours"]:.1f}'
         if start is None and elapsed < LIMIT_HOURS:
@@ -226,7 +218,6 @@ def main(argv):
     saved = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     text = sys.stdin.read()
     if not text.strip():
-        # collect failed or the host could not be reached. Its own error is printed above this line.
         print('FAILED: no input, the collect step printed nothing')
         return 1
     try:

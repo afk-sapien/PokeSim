@@ -13,7 +13,7 @@ pytestmark = pytest.mark.linux_host
 
 @pytest.fixture
 def passing(tmp_path, monkeypatch):
-    """Runs the pass with each game replaced by the report ``changes`` gives it, and returns the commands."""
+    """Each game is replaced by the report ``changes`` gives it."""
     roms = tmp_path / 'roms'
     roms.mkdir()
     files = {cartridge.sha1: roms / f'{cartridge.version}.gb' for cartridge in CARTRIDGES}

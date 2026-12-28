@@ -1,4 +1,3 @@
-"""A finished Gen II run keeps playing the way Red, Blue and Yellow do, with a shiny search as filler."""
 from types import SimpleNamespace
 
 import pytest
@@ -60,10 +59,8 @@ def test_a_party_copy_trains_before_a_boxed_one_only_a_little_stronger(data, mon
     party = mon(156, box=None, level=20, dvs=near, experience=8000)
     stored = [mon(156, level=22, dvs=boxed, experience=10000), mon(155, position=1, level=5, experience=150)]
     assert postgame.potential(data, party) * (1 + postgame.MIN_UPGRADE) >= postgame.potential(data, stored[0])
-    # The party copy trains instead of a boxed Cyndaquil coming out, so no PC trip is made.
     assert postgame.trainee(policy, snapshot([lead(), party], stored), 'day') == {
         'kind': 'train', 'identity': [4321, list(near)], 'species': 156, 'level_goal': 30}
-    # A boxed copy clearly stronger is still the one trained.
     weak = mon(156, box=None, level=20, dvs=ORDINARY, experience=8000, trainer_id=7)
     assert postgame.potential(data, weak) * (1 + postgame.MIN_UPGRADE) < postgame.potential(data, stored[0])
     assert postgame.trainee(policy, snapshot([lead(), weak], stored), 'day')['identity'] != [7, list(ORDINARY)]
@@ -76,13 +73,11 @@ def test_ordinary_copies_wait_for_their_better_dv_hunts(data, monkeypatch):
     policy = expedition(data)
     state = snapshot([lead()], [mon(16, level=50)])
     assert postgame.trainee(policy, state, 'day') is None
-    # Once the hunts for it are spent, the best copy found is trained.
     postgame.state(policy)['searches']['16'] = postgame.SEARCH_BUDGET
     assert postgame.trainee(policy, state, 'day')['level_goal'] == 60
 
 
 def night_only(monkeypatch, postgame):
-    """Species 16 listed only at night, as huntable reads the encounter rows."""
     from pokesim.gen2.collection import matching_time
     night = dict(row(5), time='night')
     monkeypatch.setattr(postgame, 'huntable', lambda policy, snapshot, current_time=None: {
@@ -90,8 +85,7 @@ def night_only(monkeypatch, postgame):
 
 
 def test_a_copy_waits_only_for_a_hunt_that_can_start_at_this_time_of_day(data, monkeypatch):
-    # A copy below HUNT_FIRST_BELOW waited for a hunt listed only at another time of day, which quality()
-    # never offered (docs/design/trained-out-adventure.md, section 4).
+    # A copy below HUNT_FIRST_BELOW waits for a hunt. See docs/design/trained-out-adventure.md, section 4.
     from pokesim.gen2 import postgame
     night_only(monkeypatch, postgame)
     monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
@@ -99,15 +93,13 @@ def test_a_copy_waits_only_for_a_hunt_that_can_start_at_this_time_of_day(data, m
     state = snapshot([lead()], [mon(16, level=50)])
     offered = postgame.offers(policy, state, 'day', shiny_search=False)
     assert 'quality' not in offered and offered['train']['species'] == 16
-    # At night the hunt can start, so the copy waits for it.
     offered = postgame.offers(policy, state, 'night', shiny_search=False)
     assert offered['quality']['species'] == 16 and 'train' not in offered
 
 
 @pytest.mark.parametrize('blocked', ['out of reach', 'standing down', 'wanted', 'kind standing down'])
 def test_a_copy_never_waits_for_a_hunt_that_cannot_be_offered(data, monkeypatch, blocked):
-    # A stood-down quality kind (docs/design/trained-out-adventure.md item 2) offers no hunt for a million
-    # frames, so a copy that waited on one then waited on nothing.
+    # A stood-down quality kind offers no hunt for a million frames.
     from pokesim.gen2 import collection, postgame
     from pokesim.gen2.standdown import hunt_key, kind_key
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
@@ -125,9 +117,7 @@ def test_a_copy_never_waits_for_a_hunt_that_cannot_be_offered(data, monkeypatch,
 
 
 def test_a_copy_waiting_for_its_hunt_never_leaves_the_postgame_with_nothing_when_balls_are_short(data, monkeypatch):
-    # A Silver Champion with a Master Ball and four other balls had every copy waiting for a better DV
-    # hunt. The hunt needs five balls without the Master Ball, and the shop restocks only below four
-    # with it, so nothing started and the run patrolled Route 29, healing PP at Cherrygrove for hours.
+    # The hunt needs five balls without the Master Ball, and the shop restocks only below four with it.
     from pokesim.gen2 import ledger, postgame
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
     monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
@@ -141,8 +131,7 @@ def test_a_copy_waiting_for_its_hunt_never_leaves_the_postgame_with_nothing_when
 
 
 def test_for_any_ball_pocket_and_purse_a_hunt_starts_or_its_balls_are_offered_or_training_goes_on(data, monkeypatch):
-    # The postgame waits only on what can start: the hunt starts now, or the shop's ball errand that lets
-    # it start is offered with money to pay for a ball, or the copy that waited for the hunt trains.
+    # The hunt starts now, or a ball errand the money covers is offered, or the waiting copy trains.
     from pokesim.gen2 import ledger, postgame
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
     monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
@@ -156,7 +145,6 @@ def test_for_any_ball_pocket_and_purse_a_hunt_starts_or_its_balls_are_offered_or
                     state.money = money
                     state.pockets = {'balls': [(item, count) for item, count in ((master, masters), (poke, pokes), (great, greats))
                                                if count]}
-                    # The shop errand buys the first ball it can pay for past the money held back.
                     purse = money - ledger.held_money(data, state, 'balls')
                     offered = any(goal == 'balls' and any(ledger.price(data, name) <= purse for name in names)
                                   for goal, names, _ in ledger.supplies(policy, state))
@@ -190,7 +178,6 @@ def test_a_rare_species_is_hunted_only_while_its_next_catch_pays(data, monkeypat
     assert postgame.quality(policy, state, 'day')['species'] == 19
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [rare]})
     assert postgame.quality(policy, state, 'day') is None
-    # With an ordinary best copy the rare species is still worth it, and the hunt ends at a good catch.
     first = mon(16)
     hunt = postgame.quality(policy, snapshot([lead()], [first]), 'day')
     assert hunt['species'] == 16
@@ -203,7 +190,6 @@ def test_a_rare_species_is_hunted_only_while_its_next_catch_pays(data, monkeypat
     policy.decisions += each
     assert postgame.done(policy, snapshot([lead()], [first, worse, mon(16, position=2, dvs=good)]), hunt, 'day')
     assert hunt['caught'] == 2
-    # Training no longer waits for a hunt that would not pay.
     assert postgame.trainee(policy, snapshot([lead()], [mon(16, level=50, dvs=good)]), 'day')['species'] == 16
 
 
@@ -233,8 +219,7 @@ def test_a_hunt_running_dry_ends_before_its_stand_down_budget_and_is_not_picked_
 
 
 def test_a_search_that_spared_its_cap_is_done(data, monkeypatch):
-    """A postgame search whose record invariants.spare marked capped is done, so it finishes as at any
-    other end and the arbiter picks again (docs/design/trained-out-adventure.md item 1 part 4)."""
+    """invariants.spare marks the search's record capped."""
     from pokesim.gen2 import postgame
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [dict(row(5, 16), chance=30)]})
     monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
@@ -252,7 +237,7 @@ def test_a_better_dv_hunt_ends_at_its_first_better_copy(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)
     first = mon(16)
-    # An older save's hunt kept no starting tail, so it beats the best copy held when it is next checked.
+    # An older save's hunt has no starting tail.
     hunt = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': 1000, 'seen': [postgame.ident(first)], 'caught': 0}
     postgame.state(policy)['activity'] = hunt
     caught = [mon(16, position=1, trainer_id=99)]
@@ -280,7 +265,6 @@ def test_a_shiny_search_counts_encounters_without_a_cap_and_keeps_its_count_on_r
             postgame.observe(policy, view)
         assert session['encounters'] == encounter
         assert not postgame.done(policy, view, session, 'day')
-    # A checkpoint in the final battle cannot count it twice.
     policy.collection = json.loads(json.dumps(policy.collection))
     postgame.observe(policy, view)
     assert postgame.state(policy)['activity']['encounters'] == 150
@@ -370,17 +354,14 @@ def test_the_arbiter_ranks_the_postgame_by_tier_then_value_per_decision(data, mo
     offer(monkeypatch, hunt, train, search)
     by_kind = {kind: postgame.candidate(policy, state, activity) for kind, activity in
                (('quality', hunt), ('train', train), ('shiny', search))}
-    # Training outranks better copies, which sit in Gen I's hunt tier with the shiny search.
     from pokesim.policies.collection import HUNT_TIER
     assert by_kind['train'].tier == Tier.UPGRADE < by_kind['quality'].tier == HUNT_TIER == by_kind['shiny'].tier
     assert by_kind['quality'].score > by_kind['shiny'].score
     assert postgame.choose(policy, state, clock(), 'day') is train
     offer(monkeypatch, hunt, shiny=search)
     assert postgame.choose(policy, state, clock(), 'day') is hunt
-    # A due race outranks both, and its own cooldown keeps it rare.
     offer(monkeypatch, hunt, train, search, race=True)
     assert postgame.choose(policy, state, clock(), 'day') == {'kind': 'marathon'}
-    # With nothing else on offer the shiny search runs, ahead of the League, and its map counts as searched.
     offer(monkeypatch, shiny=search)
     assert postgame.choose(policy, state, clock(), 'day') is search and postgame.state(policy)['shiny_maps'] == [7]
     offer(monkeypatch)
@@ -388,8 +369,7 @@ def test_the_arbiter_ranks_the_postgame_by_tier_then_value_per_decision(data, mo
 
 
 def test_the_postgame_rung_prices_the_walk_to_its_map_once(data):
-    """The rungs add the walk to a goal's map, MAP_FRAMES a map (Rungs.travel). The postgame price added it again
-    from the activity's own map count, 150 decisions a map, for a better-DV hunt and a shiny search alike."""
+    """The rungs add the walk to a goal's map (Rungs.travel), so the postgame price must not."""
     from pokesim.gen2 import collection, postgame
     from pokesim.planning.arbiter import Tier
     policy = expedition(data)
@@ -405,7 +385,6 @@ def test_the_postgame_rung_prices_the_walk_to_its_map_once(data):
         for maps in (0, 3):
             postgame.state(policy)['activity'] = dict(activity, expected=walks[activity['kind']](maps))
             prices.append(collection.postgame_price(policy, state)[2])
-        # Three maps away the price is the same work on site, and the rung's candidate adds the walk once.
         assert prices[0] == prices[1], activity['kind']
         rungs = collection.Rungs(policy, state)
         goal = SimpleNamespace(key='postgame', label='postgame', map_name=away, x=1, y=1, face=None)
@@ -432,8 +411,8 @@ def test_a_better_copy_hunt_is_worth_its_catch_times_the_chance_a_kept_one_turns
 
 
 def test_a_better_copy_hunt_opens_only_when_the_battle_keeps_a_perfect_copy(data, monkeypatch):
-    # Six in the party and one free box slot, so only an upgrade may take the slot (pcvalue.reserve_allows).
-    # The one Pidgey held is in the party and may not go, so no catch is an upgrade.
+    # Only an upgrade may take the last box slot (pcvalue.reserve_allows). The one Pidgey held is in the
+    # party and may not go, so no catch is an upgrade.
     from pokesim.gen2 import postgame
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
     monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
@@ -472,15 +451,12 @@ def test_a_shiny_search_asks_the_arbiter_again_after_each_battle(data, monkeypat
     asked = []
     offer(monkeypatch)
     monkeypatch.setattr(postgame, 'offers', lambda *args, **kwargs: asked.append(1) or {})
-    # Nothing is asked before the first battle, or while one is on.
     assert not postgame.outranked(policy, view, session, 'day') and not asked
     session['encounters'], view.in_battle = 1, 1
     assert not postgame.outranked(policy, view, session, 'day') and not asked
     view.in_battle = 0
     assert not postgame.outranked(policy, view, session, 'day') and len(asked) == 1
-    # Each battle is asked about once.
     assert not postgame.outranked(policy, view, session, 'day') and len(asked) == 1
-    # A race that came due takes over once the next battle is over.
     session['encounters'] = 2
     monkeypatch.setattr(postgame, 'offers', lambda *args, **kwargs: {'marathon': {'kind': 'marathon'}})
     assert postgame.outranked(policy, view, session, 'day')
@@ -499,7 +475,6 @@ def test_a_league_run_is_the_fallback_once_nothing_else_is_left(data, monkeypatc
     policy = expedition(data)
     assert postgame.choose(policy, snapshot([lead()]), clock(), 'day') == {'kind': 'league'}
     assert sorted(offered) == ['quality', 'shiny', 'trainee']
-    # A team not ready for the League has nothing to do here, as before.
     monkeypatch.setattr(collection, 'postgame_league', lambda *args: False)
     assert postgame.choose(policy, snapshot([lead()]), clock(), 'day') is None
 
@@ -507,8 +482,7 @@ def test_a_league_run_is_the_fallback_once_nothing_else_is_left(data, monkeypatc
 @pytest.mark.parametrize('lost', [None, 200, 600])
 @pytest.mark.parametrize('hunts', ['no balls', 'no room', 'standing down'])
 def test_a_finished_adventure_always_has_a_league_run_left(data, monkeypatch, hunts, lost):
-    # Red's draw was empty for hours with every entry owned and every copy at level 100. Here the real League
-    # check runs, and a team at level 100 passes it even after a lost run.
+    # The real League check runs here. A team at level 100 passes it even after a lost run.
     from pokesim.gen2 import collection, marathon, postgame
     monkeypatch.setattr(marathon, 'eligible', lambda *args: False)
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {})
@@ -538,7 +512,6 @@ def test_postgame_work_steps_aside_for_a_pokedex_hunt(data, monkeypatch):
     # The hunt's goal holds the plan, so policy.story suspends the search.
     postgame.state(policy)['activity']['suspended'] = True
     assert not postgame.shiny_session(policy, state) and postgame.quality_species(policy) is None
-    # A postgame trainee waits behind collection work instead of pulling the run to Mt. Silver.
     monkeypatch.setattr(breeding, 'hatching', lambda *args: None)
     project = {'identity': postgame.ident(state.stored[0]), 'target': 16, 'item': None, 'species': 16,
                'terminal': True, 'level_goal': 40, 'postgame': True}
@@ -588,7 +561,7 @@ def test_unloaded_encounter_tiles_get_a_bounded_retry(data, monkeypatch):
     monkeypatch.setattr(collection, 'encounter_points', lambda *args, **kwargs: [])
     for _ in range(20):
         wait = collection.hunt(policy, view, Goal, target=activity['row'])
-        # The wait says so, so the Bicycle loan may start while the map loads (policy/story.py).
+        # A goal marked as a wait lets the Bicycle loan start while the map loads (policy/story.py).
         assert wait.key == 'collection_wait' and wait.waits
         assert postgame.state(policy)['activity'] is activity
     assert collection.hunt(policy, view, Goal, target=activity['row']) is None

@@ -21,42 +21,35 @@ log = logging.getLogger(__name__)
 
 # The wPlayerSubStatus5 bit the battle engine sets while the player's Pokémon is Transformed.
 SUBSTATUS_TRANSFORMED = 8
-# Moves with no power of their own that use another move, which may be an attack.
+# Moves with no power that use another move, which may be an attack.
 BORROWED_MOVES = frozenset({'EFFECT_TRANSFORM', 'EFFECT_MIMIC', 'EFFECT_METRONOME', 'EFFECT_MIRROR_MOVE', 'EFFECT_SLEEP_TALK'})
 # Rest heals with EFFECT_HEAL like Recover, then sleeps two turns. Leech Seed fails on a Grass foe.
 REST, GRASS = 156, 22
-# Moves that win back HP, so a foe's attacks may never knock out the Pokémon that knows one.
 HEALING_MOVES = frozenset({'EFFECT_HEAL', 'EFFECT_MORNING_SUN', 'EFFECT_SYNTHESIS', 'EFFECT_MOONLIGHT',
                            'EFFECT_LEECH_SEED'})
-# What long_odds answers when a catch should run and wait for a new move, member or ball.
+# The answer of a switch choice that means run.
 LEAVE = 'leave'
 # Scripted trap, red Gyarados, Celebi and Suicune battles: no escape, and a move that ends the battle fails.
 NO_ESCAPE = frozenset({7, 9, 11, 12})
 # The move effects that end a wild battle on the user's turn.
 LEAVING = frozenset({'EFFECT_FORCE_SWITCH', 'EFFECT_TELEPORT'})
-# Self-Destruct and Explosion knock out their user, which ends a wild battle with nothing to catch. A battle
-# that forbids escape still lets them work.
+# Self-Destruct and Explosion work even in a battle that forbids escape.
 KNOCKS_OUT_USER = 'EFFECT_SELFDESTRUCT'
 # The balls an ordinary wild catch throws, best first. The Master Ball is kept for legends and shinies.
 REGULAR_BALLS = ('ULTRA BALL', 'GREAT BALL', 'POKé BALL', 'LURE BALL', 'FAST BALL',
                  'HEAVY BALL', 'LEVEL BALL', 'LOVE BALL', 'FRIEND BALL', 'MOON BALL')
-# The status byte of a paralyzed Pokémon.
+# Status byte bits. The three sleep bits count the turns left.
 PARALYZED = 64
-# The status bits that count a sleeping Pokémon's turns.
 ASLEEP = 7
-# The friendship every opponent's Pokémon battles with, as the cartridge's LoadEnemyMon sets it.
+# LoadEnemyMon gives every opponent's Pokémon this friendship.
 ENEMY_FRIENDSHIP = 70
-# The plain hits a catch weakens its target with: one hit, no recoil and no status. Quick Attack and the
-# other priority hits differ from a plain hit only in moving first.
+# The plain hits a catch weakens its target with: one hit, no recoil and no status.
 PLAIN_HITS = frozenset({'EFFECT_NORMAL_HIT', 'EFFECT_PRIORITY_HIT', 'EFFECT_FALSE_SWIPE'})
 
 
 def transformed(player, mon):
-    """The active Pokémon as it fights. After Transform it has the foe's species, stats and moves.
-
-    ``player`` is the player's battler. The party record keeps a Transformed Ditto's own Transform,
-    so judging it by the party alone saw a level 100 Ditto with no attack at all.
-    """
+    """The active Pokémon as it fights. After Transform the battler has the foe's species, stats and moves, but the
+    party record does not."""
     if player is None or mon is None or not player.transformed:
         return mon
     return replace(mon, species=player.species, moves=tuple(player.moves), pp=tuple(player.pp),
@@ -64,20 +57,19 @@ def transformed(player, mon):
 
 
 def foe_attacker(snapshot, foe):
-    """The foe's battler ``foe`` as the user of its moves in move_score."""
+    """The foe as the user of its moves in move_score."""
     return SimpleNamespace(species=snapshot.enemy_species, level=snapshot.enemy_level, stats=foe.stats,
                            status=foe.status, dvs=foe.dvs)
 
 
 def party_target(mon):
-    """Party Pokémon ``mon`` as the target of the foe's moves in move_score, as it stands now."""
+    """Party Pokémon ``mon`` as the target of the foe's moves in move_score."""
     return SimpleNamespace(enemy_species=mon.species, enemy_level=mon.level, enemy_hp=mon.hp,
                            enemy_defense=mon.stats[2], enemy_special_defense=mon.stats[5], enemy_status=mon.status)
 
 
 class Wanted(NamedTuple):
-    """What a wild foe a catch rule wants gets this turn (BattlePart.wanted): the move slot of the gentle hit that
-    weakens it, or the ball to throw at it. One of the two is set."""
+    """What a wanted wild foe gets this turn: a weakening move slot or a ball. One of the two is set."""
     move: int | None
     ball: int | None
 
@@ -85,9 +77,8 @@ class Wanted(NamedTuple):
 @dataclass
 class Turn:
     """What a battle turn is for (BattlePart._judge_turn)."""
-    # What the party's moves are scored against.
+    # A move_score target.
     opponent: object
-    # The species a throw catches.
     species: int
     # Whether the foe learns the field move the story needs.
     partner: bool
@@ -103,14 +94,12 @@ class Turn:
 
 
 class BattlePart:
-    """Battle choices, catches, switches and move scores."""
-
     def move_power(self, move):
         entry = self.data.moves.get(move) or {}
         return entry.get('power') or entry.get('effect') in BORROWED_MOVES
 
     def matchup(self, snapshot):
-        """The scorer of the party's matchup with a boss's ace (readiness.readiness), by boss key."""
+        """The party's readiness as a function of the boss key."""
         from ..readiness import readiness
         return lambda key: readiness(self, snapshot.party, key)
 
@@ -131,10 +120,8 @@ class BattlePart:
         if action:
             return action
         if 'no PP left' in text or 'DISABLED!' in text:
-            # The game refuses a move with no PP ("There's no PP left for this move!") or the disabled one ("The
-            # move is DISABLED!") in a text box over the move list, with the move's info box still drawn above it.
-            # The box waits for A or B and the arrows do nothing there, so the move list's answer below pressed
-            # Down at it for good. B closes it and the game draws the move list again.
+            # The game refuses the move in a text box over the move list, with the info box still drawn. The box
+            # waits for A or B and ignores the arrows, so the move list's answer below would never close it.
             return Action('b', 8, 24)
         forgets = self.learning and '▶' in text and 'Which move' in text
         if forgets or 'Disabled!' in text or 'No PP' in text or 'TYPE' in text and '/' in text:
@@ -142,7 +129,6 @@ class BattlePart:
         return Action('a', 8, 24)
 
     def _learn_move(self, snapshot, mem, text):
-        """The Core shortcut that answers a new move, or None."""
         if not any(phrase in text for phrase in ('trying to learn', 'Which move', 'HM moves', 'Forget an')):
             return None
         self.learning = True
@@ -152,31 +138,25 @@ class BattlePart:
         return self.battle_task(Learn(self.learn_slot(learner)), snapshot, mem)
 
     def _judge_turn(self, snapshot):
-        """What this turn is for: whether the foe is caught, and how."""
         from ...pcvalue import LEGENDARY_DEX
         battle, enemy, species = self.reads.battle, self.reads.enemy, self.wild_species(snapshot)
         partner, shiny = self._brings_needed_move(snapshot, species), self.wild_shiny(snapshot)
         catch = self._judge_catch(snapshot, species, partner, shiny, species in LEGENDARY_DEX)
-        # A catch target other than a legendary that can end the battle on its own turn, by fleeing, by a
-        # move or by knocking itself out, gets a ball first, since a weakening hit, a switch or a status
-        # move each gives it that turn. The roaming beasts have their own rule in capture_move.
+        # A target that can end the battle on its own turn gets a ball first, since a hit or a switch gives it
+        # that turn. The roaming beasts have their own rule in capture_move.
         leaves = (catch and species not in LEGENDARY_DEX
                   and (self.foe_can_leave(battle, enemy) or self._knocks_itself_out(enemy)))
         return Turn(opponent=self.battle_target(snapshot, measured=bool(self.collection.get('tower'))),
                     species=species, partner=partner, shiny=shiny, catch=catch, leaves=leaves,
                     weaken=self.capture_move(snapshot) if catch and not leaves else None,
                     roaming=self.roamer(snapshot), trapped=battle.trapped,
-                    # Scripted trap, red Gyarados, Celebi and Suicune battles forbid escape even without Mean Look.
                     can_escape=not battle.trapped and battle.battle_type not in NO_ESCAPE)
 
     def _judge_catch(self, snapshot, species, partner, shiny, legendary):
-        """Whether the foe is caught, with what the choice leaves behind: the catch lines, a refused return and why
-        a shiny is missed. A wild shiny is always caught, an owned species too. Trainers' Pokémon never count."""
+        """Whether the foe is caught. Also notes the catch lines and why a shiny is missed."""
         wild = snapshot.in_battle == 1
         own_rule = partner or shiny or self._missing_carrier(snapshot, species)
-        # A peer's request, a postgame better-DV hunt and a returned Pokémon catch an owned species only
-        # when the PC would keep the copy (release.keeps_another, the one catch rule). A missing entry,
-        # a field-move partner, a shiny, a missing Unown letter and an item carrier keep their own rules.
+        # Any other owned species is caught only when the PC would keep the copy (release.keeps_another).
         asked = wild and species in snapshot.owned and not own_rule and self._asked_for(snapshot, species)
         kept, upgrade = self._judge_copy(snapshot, species, legendary) if asked else (False, False)
         catch = (wild and (species not in snapshot.owned or own_rule or upgrade) and snapshot.can_catch
@@ -186,7 +166,6 @@ class BattlePart:
         allowed = catch and not floor and self._room_for(snapshot, species, upgrade, legendary)
         if wild:
             self.watch_catch(snapshot, species, allowed and not snapshot.bug_contest, asked and not kept, floor)
-        # A shiny that cannot be caught is run from, as Red, Blue and Yellow do, never knocked out.
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
         self.shiny_missed = (self.shiny_miss_reason(snapshot, catch)
                              if shiny and not allowed and not snapshot.bug_contest else None)
@@ -197,12 +176,10 @@ class BattlePart:
         from ..quests import LEGEND_TRIPS
         from ..release import keeps_another
         kept = keeps_another(self, snapshot, species, dvs=self.reads.enemy.dvs)
-        # On a trip to a static legendary, a better copy of an owned species is left for later. It could
-        # fill the party or the box, and the storage goal that follows walked back to a PC through more
-        # wild battles before the legendary was met.
+        # On a trip to a static legendary a better copy could fill the storage and send the run back to a PC.
         upgrade = kept and (legendary or getattr(self.goal, 'key', None) not in LEGEND_TRIPS)
         if not upgrade and species in self.returned and species in {243, 244, 245, 249, 250, 251}:
-            # Close the return so neither the plan nor the retry timers bring back a refused legendary.
+            # Close the return, or the retry timers bring the refused legendary back.
             self.declined = getattr(self, 'declined', set()) | {species}
             self.returned = self.returned - {species}
         return kept, upgrade
@@ -220,16 +197,13 @@ class BattlePart:
         """Whether the foe is caught for what it alone brings: a trade item it holds, or a missing Unown letter."""
         from ..collection import item_hunts, unown_letter, unown_missing
         if snapshot.in_battle == 1:
-            # A wild carrier is caught only for the trade item it holds, never as one more copy.
             carried = item_hunts(self, snapshot).get(species)
             if carried and self.reads.enemy.held_item == carried:
                 return True
-        # Each Unown letter counts separately in the Unown Pokédex, so catch every missing letter.
         return species == 201 and unown_letter(self.reads.enemy.shown_dvs) in unown_missing(self, snapshot)
 
     def _asked_for(self, snapshot, species):
-        """Whether something wants one more copy of an owned ``species``. A linked adventure's request asks
-        keeps_another too, which counts held copies per letter and DVs."""
+        """Whether something wants one more copy of an owned ``species``."""
         from ..postgame import quality_species
         return bool(self.demand.get(species) or species == quality_species(self) or species in self.returned
                     or species in self.collection.get('prerequisites', ())
@@ -241,26 +215,22 @@ class BattlePart:
                    for item, count in snapshot.pockets['balls'] if count)
 
     def _room_for(self, snapshot, species, upgrade, legendary):
-        """Whether a slot may go to the catch."""
         from ..collection import box_switch
         from ..release import reserve_allows
         if upgrade:
-            # The active box's last slot is kept for a shiny or a missing entry until the PC visit that
-            # switches boxes (collection.holds). A better copy waits for the next box, a legendary does not.
+            # The active box's last slot is kept for a shiny, a missing entry or a legendary.
             if not legendary and box_switch(self, snapshot) is not None:
                 return False
             self.boxes_full = False
             return True
-        # The last free slot is kept for an upgrade. Any other catch takes it only when a release can
-        # follow, and a missing entry refused asks the owner for help (boxes_full).
+        # The last free slot is kept for an upgrade unless a release can follow.
         # A transformed Ditto shows its copy's DVs, and a catch keeps its own (enemy.dvs).
         room = reserve_allows(self, snapshot, species, lambda: self.reads.enemy.dvs)
         self.boxes_full = not room and species not in snapshot.owned
         return room
 
     def _close_submenu(self, snapshot, text):
-        """The B that closes a screen no answer below reads. Core shortcuts pick moves, balls and switches, so any
-        pack or party submenu still open here belongs to no running shortcut."""
+        """The B that closes a pack or party submenu, which here belongs to no running shortcut."""
         if 'SWITCH' in text and 'STATS' in text:
             return Action('b', 8, 32)
         if ('QUIT' in text or '×' in text or 'CANCEL' in text and '/' not in text and 'ABLE' not in text
@@ -300,7 +270,6 @@ class BattlePart:
         return Action('a' if target + 1 == cursor else 'down' if cursor < target + 1 else 'up')
 
     def _fight_menu(self, snapshot, mem, turn):
-        """The turn's choice: run, switch, use an item, throw or attack."""
         active = self.reads.battle.player_slot
         action = (self.stance_flee(snapshot, mem, catch=turn.catch, shiny=turn.shiny, escape=turn.can_escape)
                   or self._switch(snapshot, mem, turn, active))
@@ -316,8 +285,7 @@ class BattlePart:
         """Send the member the turn needs, or run from a foe nobody can deal with. None to stay in."""
         switch = self._catch_switch(snapshot, turn, active)
         if switch == LEAVE:
-            # Nobody can weaken it, so the balls are kept and the species waits for a new
-            # move, member or ball (planning.throws). A refused run fights the battle out.
+            # Nobody can weaken it, so the species waits for a new move, member or ball.
             from ..collection import defer
             defer(self, snapshot, turn.species)
             turn.catch, switch = False, None
@@ -344,8 +312,7 @@ class BattlePart:
 
     def _weakener(self, snapshot, turn, active):
         """The first healthy member with a move that weakens a catch worth a switch, or None."""
-        # A static legendary only ever calls for the sleeper, and only while it is awake and
-        # unguarded: a switch costs a sleep turn that a ball would use better.
+        # A static legendary calls only for the sleeper, and only while it is awake and has no Safeguard.
         static = self.static_legend(snapshot)
         due = (not self.reads.enemy.status and 'safeguard' not in self.reads.battle.enemy_screens if static
                else snapshot.enemy_hp > snapshot.enemy_max_hp // 2)
@@ -360,8 +327,7 @@ class BattlePart:
         return None
 
     def _puts_to_sleep(self, snapshot, mon, slot):
-        """Whether ``mon`` can land the sleep move in ``slot``. A sleeper that faints before it can only spends a
-        turn and a Pokémon."""
+        """Whether ``mon`` can land the sleep move in ``slot`` before it faints."""
         from ..quests import sleep_chance
         return (self.data.moves.get(mon.moves[slot], {}).get('effect') == 'EFFECT_SLEEP'
                 and sleep_chance(self, mon, snapshot.enemy_species, snapshot.enemy_level) > 0)
@@ -376,16 +342,14 @@ class BattlePart:
             return switch
         if max(scores) > 0:
             return self.walk_send(snapshot, scores, range(len(scores)))
-        # On the training walk a foe no member can damage pays no experience, so the party runs rather than
-        # spend PP and HP on it. A trainee that cannot damage it gives way to a member that can (above).
+        # On the training walk a foe no member can damage pays no experience.
         from ..training import walk_top
         runs = (turn.can_escape and snapshot.in_battle == 1 and not self.reads.battle.from_script
                 and self.flee_tries < FLEE_TRIES and walk_top(self) is not None)
         return LEAVE if runs else None
 
     def _leave_roamer(self, snapshot, mem, turn):
-        """Run from a roaming beast that is not caught now. One that faints never returns, so it is left for a
-        visit with room and balls."""
+        """Run from a roaming beast that is not caught now, since one that faints never returns."""
         if (turn.roaming and not turn.catch and turn.can_escape and snapshot.in_battle == 1
                 and (turn.species not in snapshot.owned or turn.species in self.returned)):
             return self.battle_task(Flee(), snapshot, mem)
@@ -394,7 +358,7 @@ class BattlePart:
     def _attack(self, snapshot, mem, turn, active):
         answer = self.wanted(snapshot, turn.catch, turn.weaken)
         if answer is not None and answer.ball is not None:
-            # A refused Throw never falls through to an attack on the foe it was for.
+            # A refused Throw must never fall through to an attack on the wanted foe.
             return (self.battle_task(Throw(answer.ball), snapshot, mem)
                     or self.throw_refused(snapshot, mem, answer.ball, turn.species, turn.shiny, turn.can_escape))
         move = None if answer is None else answer.move
@@ -406,17 +370,14 @@ class BattlePart:
         action = move is not None and self.battle_task(Attack(move), snapshot, mem)
         if action:
             return action
-        # No move has PP (Struggle) or the game refused the shortcut, so FIGHT is pressed and
-        # _move_list picks the move. The cartridge remembers this cursor between turns.
+        # The shortcut was refused, so press FIGHT. The cartridge remembers this cursor between turns.
         column, row = self.reads.ui.menu_cursor
         return Action('left' if column > 1 else 'up' if row > 1 else 'a')
 
     def _move_list(self, snapshot, text, turn):
         """Answer an open list of moves, the battle's own or the forget list.
 
-        The forget list says "Which move should be forgotten?" and draws no info box. The learn flag alone
-        does not make a list the forget list: it is saved with the policy, so after a battle fled from the
-        FIGHT menu it outlived the learn. The battle's own list ends the flag.
+        Only the text tells them apart. The learn flag can outlive the learn, so the battle's own list ends it.
         """
         ui = self.reads.ui
         self.learning = self.learning and 'Which move' in text
@@ -426,15 +387,13 @@ class BattlePart:
                                  len(snapshot.party) - 1)]
         answer = None if self.learning else self.wanted(snapshot, turn.catch, turn.weaken)
         if self.learning:
-            # The Core shortcut was refused, so the move list is answered directly.
             move = self.learn_slot(mon)
         elif answer is None:
             move = self.move_choice(snapshot, transformed(self.reads.player, mon), turn.opponent, None)
         elif answer.ball is None:
             move = answer.move
         else:
-            # The list opened under a foe that gets a ball, as a blind A on a blank box lands on FIGHT
-            # unseen. B goes back to the menu, which throws it.
+            # A blind A on a blank box can land on FIGHT. B goes back to the menu, which throws the ball.
             return Action('b', 8, 24)
         if move == 'keep':
             return Action('b')
@@ -442,16 +401,13 @@ class BattlePart:
         return Action('a' if cursor == target else 'down' if cursor < target else 'up', 8, 40)
 
     def running_hunt(self):
-        """The running hunt as the counted refusal line names it (policies.catch_watch.hunt_name), or None."""
         from ...policies.catch_watch import hunt_name
         from ..postgame import hunt_project
         return hunt_name(hunt_project(self), self.catch_watch.name)
 
     def watch_catch(self, snapshot, species, catch, refused, floor):
-        """A wild battle step's catch for the catch lines (policies.catch_watch): whether a catch rule throws
-        at the foe, whether the keep rule refused it and whether the ball floor alone gave the catch up. The
-        refusal's reason and the copy's DV rarity, its roll, are read for any refused target, a hunt's or not,
-        once a battle."""
+        """Note a wild battle step for the catch lines: whether a catch rule throws (``catch``), the keep rule
+        refused (``refused``) or the ball floor alone gave the catch up (``floor``)."""
         from ...policies.catch_watch import hunt_label
         from ..postgame import hunt_project
         hunt = hunt_label(hunt_project(self, species if self.wild_shiny(snapshot) else None), species)
@@ -464,19 +420,16 @@ class BattlePart:
                                  roll=roll, species=species)
 
     def wild_species(self, snapshot):
-        """The species a throw catches. The native capture routine restores a transformed wild
-        opponent as Ditto, whatever it copied, so a Ditto that copied a legendary lead is no legendary.
-        Outside a decision there are no reads, and the shown species stands."""
+        """The species a throw catches. The game's capture routine turns any transformed wild foe back into Ditto."""
         return 132 if self.reads and self.reads.enemy.transformed else snapshot.enemy_species
 
     def roamer(self, snapshot):
-        """The wild opponent is a roaming beast (quests.roams)."""
         from ..quests import roams
         return roams(self.data, self.wild_species(snapshot))
 
     @staticmethod
     def wild_shiny(snapshot):
-        """The wild opponent is shiny. Trainers' Pokémon and a Ditto's borrowed look never count."""
+        """Whether the wild opponent is shiny. A Ditto's borrowed look never counts."""
         return getattr(snapshot, 'in_battle', 0) == 1 and bool(getattr(snapshot, 'enemy_shiny', False))
 
     def foe_can_leave(self, battle, enemy):
@@ -492,8 +445,8 @@ class BattlePart:
             self.data.moves.get(move, {}).get('effect') in LEAVING for move in enemy.moves if move)
 
     def shiny_miss_reason(self, snapshot, refused=False):
-        """Why a wild shiny cannot be caught, in the words of the Red, Blue and Yellow notice. ``refused``
-        says the upgrade reserve refused the catch."""
+        """Why a wild shiny cannot be caught, in the words of the Generation I notice. ``refused`` says the
+        upgrade reserve refused the catch."""
         if not snapshot.can_catch:
             return 'no storage space'
         if refused:
@@ -510,11 +463,10 @@ class BattlePart:
     def static_capture_move(self, snapshot, mon, pp):
         """Sleep first, then chip a sleeping legendary to half HP without the risk of a KO.
 
-        In Gen II only sleep and freeze raise the catch chance (+10 on a catch rate of 3, against at
-        most +3 for low HP), and paralysis would block sleep, so it is never used. Lugia and Ho-Oh
-        open with Safeguard and cast it again as it ends, and an awake one Recovers any chip, so while
-        Safeguard is up the balls wait: Disable the Safeguard, else chip or stall until it drops.
-        ``pp`` is the PP of ``mon``'s moves with a disabled move counted as spent.
+        In Gen II only sleep and freeze raise the catch chance (+10 on a catch rate of 3, against at most +3 for
+        low HP), and paralysis would block sleep. Lugia and Ho-Oh open with Safeguard, cast it again as it ends
+        and Recover any chip while awake. While Safeguard is up the balls wait: Disable it, else chip or stall.
+        ``pp`` counts a disabled move as spent.
         """
         usable = [(index, self.data.moves.get(move, {})) for index, move in enumerate(mon.moves) if pp[index]]
         battle = self.reads.battle
@@ -562,7 +514,7 @@ class BattlePart:
             for kind in set(types):
                 factor *= self.data.matchups.get((entry['type'], kind), 1)
             damage = (((2 * mon.level // 5 + 2) * entry['power'] * attack / max(1, defense)) / 50 + 2) * factor * hits
-            # A critical hit doubles damage in Gen II; 2.5x leaves room for that and the top damage roll.
+            # A critical hit doubles damage in Gen II. 2.5x leaves room for that and the top damage roll.
             if effect == 'EFFECT_FALSE_SWIPE':
                 options.append((2, 0, index))
             elif 0 < damage * 2.5 < snapshot.enemy_hp:
@@ -570,7 +522,6 @@ class BattlePart:
         return max(options)[2] if options else None
 
     def party_sleeper(self, snapshot):
-        """Some healthy party Pokémon can still put the static legendary to sleep."""
         types = self.data.species[snapshot.enemy_species]['types']
         return any(mon.hp and not mon.egg and any(pp and self.data.moves.get(move, {}).get('effect') == 'EFFECT_SLEEP'
                                                   and all(self.data.matchups.get((self.data.moves[move]['type'], kind), 1)
@@ -588,19 +539,13 @@ class BattlePart:
                    else self.data.moves.get(mon.moves[i], {}).get('power', 0))
 
     def stance_flee(self, snapshot, mem, *, catch, shiny, escape):
-        """Start running from this battle when the goal's stance says to flee, else None.
-
-        The stance (planning/stance.py) decides from the goal's kind and the party's HP and PP, and
-        fights a battle a map script started (``loadwildmon``). A failed run brings the FIGHT menu back, which counts one failed try. After ``FLEE_TRIES`` of
-        them the battle is fought out.
-        """
+        """Start running from this battle when the goal's stance (planning/stance.py) says to flee, else None."""
         if self.fleeing:
             # The FIGHT menu came back after a run attempt, so the escape failed.
             self.fleeing = False
             self.flee_tries += 1
             self.flees['failures'] += 1
-        # A shiny the Bug-Catching Contest cannot catch is not a plain battle, and contest.control
-        # owns it, so the stance sees no wild battle there.
+        # contest.control owns a shiny the Bug-Catching Contest cannot catch, so the stance sees no wild battle.
         wild = snapshot.in_battle == 1 and (not shiny or catch or bool(self.shiny_missed))
         encounter = Encounter(wild=wild, wanted=catch, shiny=bool(self.shiny_missed), escape=escape,
                               tries=self.flee_tries, scripted=bool(self.reads and self.reads.battle.from_script))
@@ -613,8 +558,7 @@ class BattlePart:
         return self.run_away(snapshot, mem)
 
     def run_away(self, snapshot, mem):
-        """Start a run from this battle, which stance_flee counts as a failed try if the FIGHT menu comes back,
-        or None when the game refused it recently."""
+        """Start a run from this battle, or None when the game refused it recently."""
         action = self.battle_task(Flee(), snapshot, mem)
         if action:
             self.fleeing = True
@@ -622,14 +566,8 @@ class BattlePart:
         return action
 
     def wanted(self, snapshot, catch, weaken):
-        """What the wild foe gets this turn when a catch rule wants it (``catch``), or None when none does: the gentle
-        hit ``weaken`` (capture_move) while there is one, else the first ball of ball_labels the bag holds.
-
-        The FIGHT menu and the move list both ask this, so a wanted foe gets one answer whichever is on the screen.
-        They once answered apart. In a Gold Headbutt hunt the blank box after "Go!" took the default A press, which
-        landed on FIGHT unseen and opened the move list. The list answered as for any foe, with the strongest
-        attack, and a level 100 lead's Mega Punch knocked out the level 10 target it held 20 Great Balls for.
-        """
+        """What a wild foe a catch rule wants gets this turn: the ``weaken`` move, else a ball. None when no rule
+        wants it. The FIGHT menu and the move list must both ask this, or the list knocks out a wanted foe."""
         if not catch:
             return None
         if weaken is not None:
@@ -640,15 +578,10 @@ class BattlePart:
         return None if ball is None else Wanted(None, ball)
 
     def throw_refused(self, snapshot, mem, ball, species, shiny, escape):
-        """What a wanted wild foe gets while the game refuses the Throw shortcut, which blocks it for a minute
-        (policy.menus.block). Never an attack.
+        """What a wanted wild foe gets while the Throw shortcut is blocked. Never an attack.
 
-        The foe does nothing while the menu is open, so a refusal waits out its block on the menu and the Throw is
-        asked again, as a run would cost the foe. A second refusal in the same battle runs from an ordinary foe when
-        the battle lets the player leave and the stance has tries left. A shiny or a one-time foe (ledger.ONE_CHANCE,
-        a battle a map script started) is never run from: each refusal logs a line and the wait goes on. The battle
-        timeout bounds that wait (config.BATTLE_TIMEOUT_SECONDS, 15 minutes or about 14 refusals), reloading a save
-        from before the battle, and REFUSAL_LIMIT refusals in a row fail the plan first if they come sooner.
+        The foe does nothing while the menu is open, so the block is waited out there. A second refusal runs from an
+        ordinary foe, but never from a shiny or a one-time foe. The battle timeout bounds that wait.
         """
         from ...runtime.supervision import REFUSED_SHORTCUT
         from ..ledger import ONE_CHANCE
@@ -686,28 +619,13 @@ class BattlePart:
         return None
 
     def hopeless_battle(self, snapshot):
-        """Whether a trainer battle under way can never be won.
+        """Whether a trainer battle under way can neither be won nor lost, so only a reload ends it.
 
-        Nobody standing has an attack with PP that touches the foe, and each still has PP for some
-        other move, so not even Struggle is left. A Vaporeon with only Rest and Growl left faced
-        Lance's Gyarados this way, and Growl kept the foe from ever knocking it out. An Elixir in
-        the bag would restore an attack, so the battle is not lost while one is there. A move that
-        borrows another, like Transform or Metronome, may still bring an attack. A level 100 Ditto
-        last in line at Koga was reloaded away before it could Transform, and once Transformed it
-        was reloaded again for spending the copied attack, though Struggle was a few turns away.
-        With no move that wins back HP the foe knocks everyone out in the end, so the battle ends in
-        a loss. A Metapod with only Harden left at Falkner was reloaded back into the same battle.
-        A healer the foe hits harder each turn than it heals is knocked out in the end too. A level 5
-        Hoppip with Splash, Synthesis and Tail Whip, last in line at Chuck, was reloaded back into his
-        Poliwrath's battle instead of blacking out and going to train.
+        Nobody standing has an attack with PP that touches the foe, no one is out of PP (Struggle still hits), no
+        Elixir is left, and some healer outlasts the foe. Without such a healer the foe wins in the end, and the
+        blackout is better than a reload into the same battle.
 
-        While the trainer sends out the next Pokémon the enemy slot reads species 0, so there is no
-        foe to judge yet. A Silver run asked between two of Koga's Pokémon and the check crashed.
-
-        Dream Eater lands only on a sleeping foe, so it counts while the foe sleeps, knows Rest or
-        faces a sleep move. Snore lands only from a sleeping user, so it counts while the user
-        sleeps, knows Rest or faces a foe with a sleep move. Counter, Mirror Coat and Bide return a
-        foe's hit, so they count while the foe knows an attack of the kind they return.
+        While the trainer sends out the next Pokémon the enemy slot reads species 0.
         """
         if snapshot.in_battle != 2 or snapshot.enemy_species not in self.data.species:
             return False
@@ -715,14 +633,13 @@ class BattlePart:
         standing = [mon for mon in snapshot.party if mon.hp and not mon.egg]
         if not standing or any(not any(mon.pp) or elixir(self.data, snapshot, mon) for mon in standing):
             return False
-        # The emulator asks between presses, so the battlers come from live memory, not one decision's reads.
+        # The emulator asks between presses, so the battlers come from live memory.
         memory = getattr(self, 'memory', None)
         battlers = Battlers(memory, self.data.game) if memory is not None else None
         if not any(self.outlasts(snapshot, battlers, mon) for mon in standing):
             return False
         if battlers.player.transformed:
             # A Transformed battler has five PP for each borrowed move, so Struggle is never far off.
-            # Only a healer that outlasts the foe gets this far, so the battlers were read for it.
             return False
         foe = battlers.enemy
         known = [move for mon in standing for move in mon.moves] + list(foe.moves)
@@ -748,11 +665,9 @@ class BattlePart:
     def outlasts(self, snapshot, battlers, mon):
         """Whether ``mon`` wins back more HP each turn than the foe's best hit takes from it.
 
-        Rest heals fully and then sleeps two turns, so it wins back a third of the maximum each turn.
-        Recover and the other full heals win back half, Morning Sun, Synthesis and Moonlight a quarter
-        at least, and Leech Seed an eighth of the foe's maximum, unless the foe is Grass. Without the
-        battle memory the foe's moves are unknown, so no healer counts and the battle timeout decides.
-        A scenario asks before the policy's first step, when it holds no memory yet.
+        Rest heals fully and then sleeps two turns, so it wins back a third of the maximum each turn. Recover and its
+        like win back half, Morning Sun, Synthesis and Moonlight at least a quarter, and Leech Seed an eighth of the
+        foe's maximum. ``battlers`` is None before the policy's first step, as in a scenario.
         """
         heals = [(move, self.data.moves[move]['effect']) for move, pp in zip(mon.moves, mon.pp)
                  if pp and self.data.moves.get(move, {}).get('effect') in HEALING_MOVES]
@@ -805,12 +720,10 @@ class BattlePart:
         if self.wild_species(snapshot) in {243, 244, 245, 249, 250, 251}:
             master = ('MASTER BALL',) if master_target(self, snapshot, self.wild_species(snapshot)) else ()
         elif self.wild_shiny(snapshot) and not beasts_roaming(self, snapshot) and not static_wanted(self, snapshot):
-            # A shiny may have the Master Ball once every other ball is spent, as it may never be seen
-            # again, but not while a legend still to catch needs it.
+            # Last for a shiny, once every other ball is spent and no legend still to catch needs it.
             master = ('MASTER BALL',)
         labels = master + REGULAR_BALLS if self.roamer(snapshot) else REGULAR_BALLS + master
-        # An ordinary catch leaves the Ultra Balls a due Lugia or Ho-Oh trip waits for (quests.reserved_ultras),
-        # so with only those left it has no ball to throw. The ball floor asks the same predicate (ledger.spare_throw).
+        # An ordinary catch leaves the Ultra Balls a due Lugia or Ho-Oh trip waits for. ledger.spare_throw must agree.
         from ..ledger import keeps_every_ball
         if keeps_every_ball(self, snapshot, self.wild_species(snapshot)):
             return labels
@@ -821,14 +734,10 @@ class BattlePart:
         return labels
 
     def long_odds(self, snapshot, species, active, *, escape):
-        """What a catch does when its battler cannot weaken the target and the next throw is under
-        1 in 10 (planning.throws): the slot of a party member that can weaken it, LEAVE when nobody can
-        and the target is untouched, or None to throw.
+        """What a catch does when its battler cannot weaken the target and the next throw is under THROW_BAR: the
+        slot of a member that can weaken it, LEAVE when nobody can and the target is untouched, or None to throw.
 
-        A shiny, a legendary, a roamer, a one-time encounter and a contest catch always get throws, and
-        so does a battle with no escape. So does a wild battle a map script started, which a run only
-        meets again by talking to it, as the story does with the transmitter's Electrodes. Paralysis
-        adds nothing to a Gen II throw, so a member that can only paralyze is not switched in for it.
+        Paralysis adds nothing to a Gen II throw, so a member that can only paralyze is not switched in.
         """
         from ...planning.throws import GEN2_BALLS, THROW_BAR, gen2_throw
         from ..ledger import ONE_CHANCE
@@ -848,8 +757,7 @@ class BattlePart:
         for slot, mon in enumerate(snapshot.party):
             if slot == active or mon.egg or mon.hp <= mon.max_hp // 2:
                 continue
-            # A member the target knocks out in one hit weakens nothing. A level 40 Ursaring on Route 28
-            # knocked out three members of level 26 or less in turn, and the run then left it anyway.
+            # A member the target knocks out in one hit weakens nothing.
             if max((self.move_score(move, foe, party_target(mon)) for move in attacks), default=0) >= mon.hp:
                 continue
             move = self.capture_move(snapshot, slot=slot)
@@ -867,9 +775,7 @@ class BattlePart:
             return None
         active = self.reads.battle.player_slot
         mon = snapshot.party[min(active if slot is None else slot, len(snapshot.party) - 1)]
-        # A move the foe has disabled is refused with "Disabled!" and the turn never passes, so the battler
-        # in now treats it as out of PP. A Psyduck on Route 35 disabled Stun Spore and a catch picked it
-        # again for good. A member on the bench is not disabled.
+        # A disabled move is refused and the turn never passes, so it counts as out of PP. The bench is not disabled.
         disabled = self.reads.player.disabled_move if slot is None or slot == active else None
         pp = tuple(0 if move == disabled else count for move, count in zip(mon.moves, mon.pp))
         enemy = self.reads.enemy
@@ -879,8 +785,8 @@ class BattlePart:
                 and mon.stats[3] // (4 if mon.status & 64 else 1) <= enemy.stats[3]):
             return None
         if roaming:
-            # Beasts flee after a faster lead moves unless the lead has Mean Looked them or they sleep.
-            # Sleep is also the only status that raises the Gen II catch rate, so never paralyze or hit.
+            # Beasts flee after a faster lead moves unless Mean Look holds them or they sleep. Paralysis does not
+            # raise the Gen II catch rate.
             usable = [(index, self.data.moves.get(move, {})) for index, move in enumerate(mon.moves) if pp[index]]
             if not self.reads.player.holds_foe:
                 trap = next((index for index, entry in usable if entry.get('effect') == 'EFFECT_MEAN_LOOK'), None)
@@ -900,9 +806,8 @@ class BattlePart:
         return self.weakening_move(mon, pp, foe)
 
     def weakening_move(self, mon, pp, foe):
-        """The slot of the move ``mon`` weakens an ordinary wild ``foe`` with, or None: a sleep or paralysis
-        move that can land while the foe has no status, else its strongest plain hit that leaves the foe
-        standing with a margin for a critical hit, while the foe has over half its HP."""
+        """The slot of the move ``mon`` weakens an ordinary wild ``foe`` with, or None: a sleep or paralysis move,
+        else its strongest plain hit that leaves the foe standing even after a critical hit."""
         types = self.data.species[foe.species]['types']
         if not foe.status:
             for index, move in enumerate(mon.moves):
@@ -924,16 +829,13 @@ class BattlePart:
             for kind in set(types):
                 factor *= self.data.matchups.get((entry['type'], kind), 1)
             damage = (((2 * mon.level // 5 + 2) * entry['power'] * attack / max(1, defense)) / 50 + 2) * factor
-            # False Swipe is Normal, so a Ghost takes nothing from it either.
             if damage > 0 and (entry.get('effect') == 'EFFECT_FALSE_SWIPE' or damage * 2.5 < foe.hp):
                 options.append((damage, index))
         return max(options)[1] if options else None
 
     def leaves_wild(self, snapshot, species, level):
-        """Whether a catch of a wild ``species`` met at ``level`` would only run, judged before the trip:
-        long_odds would answer LEAVE as the battle opens, with the balls held now and the party healed
-        (planning.throws). The lead weakens with its own move as the battle does, so its paralysis
-        is followed by its plain hits, and the bench must also outlast the foe's strongest hit."""
+        """Whether long_odds would answer LEAVE to a wild ``species`` met at ``level``, judged before the trip with
+        the balls held now and the party healed."""
         from ...planning.throws import GEN2_BALLS, THROW_BAR, gen2_throw, wild_foe, wild_moves
         from ..ledger import ONE_CHANCE
         known = self.data.species.get(species)
@@ -967,8 +869,7 @@ class BattlePart:
         return True
 
     def battle_target(self, snapshot, measured=True):
-        """The foe in battle as move_score's target. Unless ``measured``, as outside the Battle Tower,
-        move_score estimates its defenses from its species."""
+        """The foe as move_score's target. Unless ``measured``, move_score estimates its defenses."""
         enemy = self.reads.enemy
         target = SimpleNamespace(enemy_species=snapshot.enemy_species, enemy_level=snapshot.enemy_level,
                                  enemy_hp=snapshot.enemy_hp, enemy_status=enemy.status)
@@ -977,15 +878,9 @@ class BattlePart:
         return target
 
     def level_lead(self, snapshot):
-        """The reorder the running goal's lead calls for, or None to keep the party's order.
+        """The reorder the running goal's lead (Goal.lead) calls for, or None to keep the party's order.
 
-        The goal that runs now owns the lead (Goal.lead), and no record another goal left behind decides it.
-        A roaming search, a static legendary trip and a prepared Battle Tower challenge lead with the member
-        they chose, and a PC errand keeps whoever leads, so none of them is reordered here. Chaotic Escape
-        swapped a sleeper and its level 100 lead back and forth for half an hour at a PC. The training walk
-        leads with a trainee that has no Exp. Share, then with the member its map calls for (training_lead).
-        Every other goal falls to one rule: a trainee with no Exp. Share leads so it joins every battle, then
-        the highest-level Pokémon moves to the front once the lead lags well behind it.
+        A trainee with no Exp. Share leads so it joins every battle.
         """
         from ..training import level_lead_slot, trainee_slot, training_lead
         owner = self.goal.lead if self.goal is not None else None
@@ -1004,28 +899,14 @@ class BattlePart:
     def trainee_switch(self, snapshot, active):
         """Swap a leading trainee for the strongest healthy partner when it would lose the battle.
 
-        A switch comes before the opponent's move, and every Pokémon sent out shares the experience, so the
-        trainee still levels without an Exp. Share. It only happens while the trainee is out, so it never repeats.
-        A trainee that leads the training walk with its Exp. Share (training_lead) switches out the same way.
+        A switch comes before the opponent's move, and every Pokémon sent out shares the experience, so the trainee
+        still levels without an Exp. Share.
 
-        On the training walk a leading trainee races every wild foe while a partner that can damage it stands
-        ready. It compares the turns each side needs to knock the other out (move_score), and a tie goes to the
-        foe. A lost race hands the battle to the damaging partner with the most room before the foe's next hit, and
-        a won race leaves the level rule below to decide. Three Crystal trainees 16 or 17 levels above a wild foe
-        stayed in by level, needed four turns to knock it out against its two, and fainted before any experience.
-        A Kingler one or two turns from knocking out each Golbat fought 165 of them and never fell below half,
-        where leaving gave half of each battle's experience to partners at level 100, which gain none, so a won
-        race keeps the trainee in. With no partner that can damage the foe, the level rule decides.
-        A foe that can trap the trainee runs the race in any battle, since a trapped trainee cannot leave once its
-        HP runs low: Mean Look in a trainer's battle too, as a Machoke at full HP fell twice to a Golbat's Mean
-        Look, Confuse Ray and Wing Attack, six and four turns from knocking it out against three and four. A wild
-        foe that knows a move that knocks out its user (EFFECTS.self_ko) takes the trainee from over half its HP to
-        none before it can leave at half, as one did 11 times in 14 meetings in Crystal. A trapped trainee that
-        loses with no damaging partner gives way to the fighter with the most room unless it can damage the foe.
-        Any other member there LEAD_MARGIN above the foe that runs out of HP or
-        strong PP mid battle (walk_fighters) gives way to the fighter with the most room, where a spent
-        Electrode had used Explosion. A low sleeper that leads on purpose is never above the foe, so it stays.
-        Every switch on the walk sends that fighter, so the member sent in is one the walk keeps in.
+        On the training walk the trainee races a wild foe: whoever needs fewer turns to knock the other out wins,
+        and a tie goes to the foe. A lost race hands over to the damaging partner with the most room. A won race or
+        no such partner leaves the level rule at the end to decide. A foe with Mean Look, or a wild one with a move
+        that knocks out its user, can faint the trainee before it can leave on low HP, so those always run the race.
+        A spent member well above the foe also gives way. A low sleeper that leads on purpose is never above it.
         """
         from ..ledger import EFFECTS
         from ..training import LEAD_MARGIN, trainee_index, trainee_slot, walk_fighters
@@ -1043,8 +924,6 @@ class BattlePart:
         fighter = max(others, key=others.get, default=None)
         foe = self.reads.enemy if fighter is not None else None
         effects = {self.data.moves.get(move, {}).get('effect') for move in foe.moves} if foe is not None else set()
-        # Mean Look traps the trainee in any battle. Every other race is for the map's wild foes, and a trainer
-        # that stops the walk is left to the level rule below.
         trap = 'EFFECT_MEAN_LOOK' in effects or (effects & EFFECTS.self_ko and snapshot.in_battle == 1)
         if foe is not None and (trap or snapshot.in_battle == 1):
             opponent = self.battle_target(snapshot)
@@ -1052,9 +931,7 @@ class BattlePart:
             attacker, target = foe_attacker(snapshot, foe), party_target(mon)
             received = max((self.move_score(move, attacker, target) for move in foe.moves), default=0)
             if received and (not dealt or math.ceil(snapshot.enemy_hp / dealt) >= math.ceil(mon.hp / received)):
-                # A partner that cannot damage this foe would be sent straight back for a trainee that can by the
-                # zero-score switch (battle), so only one that can goes in. With none, a trapped trainee that can
-                # damage it stays, and one that cannot is never sent back, so the fighter with the most room goes.
+                # _fight_switch would send a partner that cannot damage this foe straight back for a trainee that can.
                 damaging = {i: room for i, room in others.items()
                             if any(pp and self.move_score(move, snapshot.party[i], opponent)
                                    for move, pp in zip(snapshot.party[i].moves, snapshot.party[i].pp))}
@@ -1071,13 +948,10 @@ class BattlePart:
         return best if best is not None and snapshot.party[best].level > mon.level else None
 
     def walk_send(self, snapshot, scores, slots):
-        """The member of ``slots`` with the best move score (``scores``, by party slot), the one the switch after a
-        faint and the switch away from a member that cannot damage the foe send in, or None with no slot.
+        """The member of ``slots`` with the best move score (``scores``, by party slot), or None with no slot.
 
-        On the training walk it picks among the walk fighters that can damage the foe (walk_fighters), so a
-        trainee too low to lead, which holds its Exp. Share behind them, is never sent into a battle it may not
-        survive. Its faint alone would send the party to heal (training_spent). With no such fighter, the best
-        score decides, as it does off the walk."""
+        The training walk prefers its walk fighters, so a trainee too low to fight is not sent in. Its faint alone
+        would send the party to heal."""
         from ..training import walk_fighters
         able = walk_fighters(self, snapshot) or {}
         damaging = [i for i in slots if i in able and scores[i] > 0]
@@ -1158,12 +1032,10 @@ class BattlePart:
     def move_score(self, mid, mon, snapshot):
         """The damage ``mon`` deals the target with move ``mid``, on average.
 
-        ``mon`` needs its species, level and stats, and its status, DVs and friendship count when it
-        has them. A stand-in for an opponent's Pokémon has the friendship all of them battle with.
+        ``mon`` needs its species, level and stats. Its status, DVs and friendship count when it has them.
         ``snapshot`` is the target: its species and level, and its HP, defenses and status when known.
-        Dream Eater lands only on a sleeping target and Snore only from a sleeping user. Counter,
-        Mirror Coat and Bide deal no damage of their own. A one-hit knockout has no listed power,
-        fails on a higher-level target and gains 2 in 255 accuracy for each level the target is lower.
+        A one-hit knockout has no listed power, fails on a higher-level target and gains 2 in 255 accuracy for each
+        level the target is lower.
         """
         move = self.data.moves.get(mid, {})
         effect = move.get('effect')
@@ -1201,7 +1073,7 @@ class BattlePart:
         if defense is None:
             defense = (enemy[2 if kind < 20 else 5] + 8) * 2 * level / 100 + 5
         if effect == 'EFFECT_SELFDESTRUCT':
-            # Selfdestruct and Explosion halve the target's defense.
+            # The game halves the target's defense.
             defense /= 2
         stab = 1.5 if kind in self.data.species[mon.species]['types'] else 1
         score = ((2 * mon.level / 5 + 2) * power * attack / max(1, defense) / 50 + 2) * factor * stab * accuracy

@@ -27,10 +27,7 @@ def prepare(source, destination, variant='red'):
 
 
 def generate_bundle(source, destination, revision, variant='red'):
-    """Generate from a source tree already verified by the calling installer.
-
-    ``destination`` is the shared Gen I data folder. Yellow data goes in its subfolder.
-    """
+    """The caller has verified ``source``. ``destination`` is the shared Gen I folder, Yellow goes in its subfolder."""
     url, expected = game_data.VARIANTS[variant]
     if revision != expected:
         raise ValueError('Unsupported reference revision')

@@ -1,14 +1,8 @@
 """A deterministic randomizer that turns a seed into a :mod:`romdata` override map.
 
-:func:`randomize` draws one species map per seed, a shuffle of every species the
-cartridge holds, and applies it to the parts :class:`Options` selects: wild encounter
-slots, starters and (opt-in) trainer parties. Levels never change, so
-:func:`pokecore.romdata.patch_rom` can write the result in place.
-
-A draw is kept only when every HM the story requires has a wild learner catchable before
-the point where the game asks for it (:data:`HM_GATES`). Otherwise the same generator
-draws again. The maps behind each gate are a conservative subset of what the player can
-reach, and starters never count, so a kept draw cannot softlock on an HM.
+Each seed draws one shuffle of the cartridge's species. A draw is kept only when every HM
+the story requires has a wild learner catchable before the game asks for it, so it cannot
+softlock on an HM. Starters never count.
 
 Share codes name a game, the options and the seed: ``PSR1-RED-SW-12345``.
 The same code and cartridge always give the same overrides.
@@ -25,14 +19,12 @@ __all__ = ['HM_GATES', 'MAX_DRAWS', 'Options', 'decode_share_code', 'default_mov
 MAX_DRAWS = 1000
 PREFIX = 'PSR1'
 MAX_SEED = 2 ** 64
-# Share code letters, in the order they appear in a code.
 OPTION_CODES = (('wild', 'W'), ('starters', 'S'), ('trainers', 'T'))
 GAMES = ('red', 'blue', 'yellow', 'gold', 'silver', 'crystal')
 
 
 @dataclass(frozen=True)
 class Options:
-    """What a seed randomizes. Trainer parties are opt-in."""
     wild: bool = True
     starters: bool = True
     trainers: bool = False
@@ -73,8 +65,8 @@ _CRYSTAL = {**_GOLD, 'UNION_CAVE_1F': 805, 'SLOWPOKE_WELL_B1F': 808, 'ILEX_FORES
             'ICE_PATH_B2F_MAHOGANY_SIDE': 831, 'ICE_PATH_B2F_BLACKTHORN_SIDE': 832, 'ICE_PATH_B3F': 833,
             'DARK_CAVE_VIOLET_ENTRANCE': 846, 'DARK_CAVE_BLACKTHORN_ENTRANCE': 847, 'DRAGONS_DEN_B1F': 849}
 
-# Each gate: the HM (numbered after the 50 TMs, so HM01 is 51), then the grass and water
-# maps a player reaches before the game asks for it, added to the maps of earlier gates.
+# (HM, grass maps, water maps): HM01 is 51, after the 50 TMs. The maps are those a player reaches
+# before the game asks for the HM, beyond the maps of earlier gates.
 _GEN1_GATES = (
     (51, ('ROUTE_1', 'ROUTE_2', 'ROUTE_22', 'VIRIDIAN_FOREST', 'ROUTE_3', 'MT_MOON_1F', 'MT_MOON_B1F',
           'MT_MOON_B2F', 'ROUTE_4', 'ROUTE_24', 'ROUTE_25', 'ROUTE_5', 'ROUTE_6', 'ROUTE_11', 'DIGLETTS_CAVE'), ()),
@@ -140,7 +132,6 @@ def _slots(table):
 
 
 def missing_hm_learners(data, gates=None):
-    """HMs in ``gates`` with no wild learner catchable before the game requires them."""
     gates = hm_gates(data.version) if gates is None else gates
     missing = []
     for hm, keys in gates:
@@ -177,7 +168,6 @@ def _draw(data, rng, options):
 
 
 def _trainer_mon(data, mon, species):
-    """``mon`` as ``species``. Gen II parties with explicit moves get that species' default moveset."""
     mon = dict(mon, species=species)
     if 'moves' in mon:
         mon['moves'] = default_moves(data.learnsets.get(species, []), mon['level'])
@@ -185,11 +175,7 @@ def _trainer_mon(data, mon, species):
 
 
 def default_moves(learnset, level):
-    """The four moves a wild or trainer Pokemon at ``level`` knows, as the cartridge fills them.
-
-    Each learnset move up to ``level`` goes into the next free slot, or pushes out the oldest
-    move once all four are full. A move already known is skipped. Empty slots are 0.
-    """
+    """The four moves a wild or trainer Pokemon at ``level`` knows, as the cartridge fills them. Empty slots are 0."""
     moves = []
     for learned, move in learnset:
         if learned <= level and move and move not in moves:
@@ -200,8 +186,7 @@ def default_moves(learnset, level):
 def randomize(rom_data, seed, options=None, gates=None):
     """The override map for ``seed``. ``rom_data`` is the :class:`romdata.GameData` to randomize.
 
-    ``gates`` replaces :func:`hm_gates` for this version. Raises ``ValueError`` for a bad
-    seed and ``RuntimeError`` if :data:`MAX_DRAWS` draws all leave an HM without a learner.
+    Raises ``RuntimeError`` if :data:`MAX_DRAWS` draws all leave an HM without a learner.
     """
     options = Options() if options is None else options
     _check_seed(seed)
@@ -232,7 +217,7 @@ def encode_share_code(version, seed, options=None) -> str:
 
 
 def decode_share_code(code):
-    """The (version, seed, options) a share code names. Raises ``ValueError`` if it is malformed."""
+    """Returns (version, seed, options)."""
     parts = code.strip().upper().split('-')
     if len(parts) != 4 or parts[0] != PREFIX:
         raise ValueError(f'Not a {PREFIX} share code: {code!r}')

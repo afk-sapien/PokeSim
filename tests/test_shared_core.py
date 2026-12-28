@@ -1,4 +1,3 @@
-"""Compatibility at the boundary between shared decoding and application state."""
 from pokecore import gen1
 from pokecore.rom import KNOWN_ROM_SHA1
 

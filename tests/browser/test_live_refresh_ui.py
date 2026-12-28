@@ -1,7 +1,7 @@
 """The live page draws its state every 2 seconds and writes nothing to the page that has not changed."""
 from test_flows import expect
 
-# Count every write under the page's main column except the game screen, which shows new frames, and the play clock.
+# The game screen shows new frames and the play clock runs, so neither counts as a write.
 WATCH = '''() => {
   window.writes = []
   const moving = (node) => (node.nodeType === 1 ? node : node.parentElement)?.closest('#screen, #playtime')
@@ -25,12 +25,11 @@ def test_an_unchanged_state_leaves_the_page_alone(page, game):
     page.goto(game[0])
     expect(page.locator('#trainer-name')).not_to_have_text('Getting ready')
     expect(page.locator('#badges .lamp')).to_have_count(8)
-    # The first draws also load the goal list and the journal once. Let them finish.
+    # The first draws also load the goal list and the journal once.
     refreshes(page, 1)
     page.evaluate(WATCH)
     refreshes(page, 2)
     assert page.evaluate('window.writes') == []
-    # The badge lamps are the same nodes, not a new set drawn over the old one.
     first = page.locator('#badges .lamp').first.element_handle()
     refreshes(page, 1)
     assert page.evaluate('(lamp) => lamp.isConnected', first)

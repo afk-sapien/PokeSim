@@ -1,12 +1,11 @@
-"""Observed, resumable name entry through the English Red/Blue and Gold/Silver/Crystal keyboards."""
 from typing import NamedTuple
 
 from .gen1_ui import read_screen
 
 GEN2_VERSIONS = ('gold', 'silver', 'crystal')
-# The Gen 2 upper case keyboard, nine keys to a row. Row 4 holds lower, DEL and END.
+# Nine keys to a row. Row 4 holds lower, DEL and END.
 GEN2_KEYS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ -?!/.,'
-# wNamingScreenType & 7: what is being named. Other values name a box or an unused subject.
+# wNamingScreenType & 7. Other values name a box or an unused subject.
 GEN2_SUBJECTS = {0: 'pokemon', 1: 'player', 2: 'rival'}
 
 
@@ -25,10 +24,9 @@ def validate_name(name, *, limit=10):
 
 
 def name_step(rows, cursor, name, *, limit=10):
-    """Return the next keyboard action. Return None outside the naming screen.
+    """Return the next keyboard action, or None outside the naming screen.
 
-    Read back entered letters on every call, including after restoring a save.
-    The caller owns name selection and whether to accept a nickname prompt.
+    Entered letters are read back on every call, so a restored save resumes.
     """
     validate_name(name, limit=limit)
     if not any(row[2:19:2] in ('ABCDEFGHI', 'abcdefghi') for row in rows):
@@ -66,9 +64,8 @@ def _gen2_reader(memory, version):
 def gen2_naming(memory, version):
     """The open Gen 2 naming keyboard as a dict, or None when it is not on screen.
 
-    ``entered`` is the text typed so far, read back from the name's destination.
-    ``cursor`` is the (column, row) of the key under the cursor, with row 4 holding
-    lower, DEL and END. ``subject`` names what is being named.
+    ``cursor`` is the (column, row) of the key under the cursor. ``subject`` is one of
+    GEN2_SUBJECTS or None.
     """
     from .gen2.ram import tile_rows
     mem = _gen2_reader(memory, version)
@@ -93,10 +90,8 @@ def gen2_naming(memory, version):
 def gen2_name_step(memory, version, name):
     """Return the next Gold, Silver or Crystal keyboard action, or None outside the keyboard.
 
-    ``memory`` is banked emulator memory. Entered letters are read back on every call,
-    so a restored save resumes, and a wrong letter is deleted with B. The name may use
-    capital letters, space and ``-?!/.,``, up to the keyboard's own limit (10 for a
-    Pokémon or a box, 7 for the player and rival).
+    The name may use capital letters, space and ``-?!/.,``, up to 10 for a Pokémon or a
+    box and 7 for the player and rival.
     """
     validate_gen2_name(name)
     view = gen2_naming(memory, version)
@@ -121,11 +116,10 @@ def gen2_name_step(memory, version, name):
 
 
 def enter_name(port, name, *, limit=10, max_actions=256, version=None):
-    """Enter a supplied name through a ControllerPort, with a bounded result.
+    """Enter a name through a ControllerPort, starting on the naming keyboard.
 
-    Start on the naming keyboard. A successful result means the supplied text
-    was observed and submitted and the keyboard subsequently closed. ``version``
-    defaults to ``port.version``. Gold, Silver and Crystal use the Gen 2 keyboard.
+    Success means the text was read back and submitted and the keyboard closed.
+    ``version`` defaults to ``port.version``.
     """
     version = version if version is not None else port.version
     gen2 = version in GEN2_VERSIONS
@@ -143,7 +137,6 @@ def enter_name(port, name, *, limit=10, max_actions=256, version=None):
         if gen2:
             view = gen2_naming(port.memory, version)
             action = gen2_name_step(port.memory, version, name)
-            # A on END submits a Gen 2 name.
             final = action is not None and action.button == 'a' and view['length'] >= len(name)
         else:
             screen = read_screen(port.memory, raw_text=True)
@@ -152,7 +145,7 @@ def enter_name(port, name, *, limit=10, max_actions=256, version=None):
         if action is None:
             return {'completed': submitted, 'outcome': 'Name submitted.' if submitted else 'Naming keyboard is not open.'}
         if submitted:
-            # Never submit twice if the game is still closing its keyboard.
+            # The game may still be closing its keyboard, so never submit twice.
             action = ButtonAction(None, 12, 0)
         if not port.send(*action):
             break
@@ -161,7 +154,6 @@ def enter_name(port, name, *, limit=10, max_actions=256, version=None):
 
 
 def menu_button(current, target):
-    """Choose one direction or confirmation for a zero based linear menu."""
     if any(type(value) is not int or value < 0 for value in (current, target)):
         raise ValueError('Menu positions must be nonnegative integers')
     return 'a' if current == target else 'down' if current < target else 'up'

@@ -1,15 +1,6 @@
 """Free PC storage by letting the lowest-value Pokémon go, with the rules in pcvalue.py.
 
-Catch goals, one-time encounters and field-move errands all need a free box slot. Once every box
-is full the only way to make room is to release a Pokémon. This module turns a Gen II snapshot into
-pcvalue rows: Unown count by letter, Crystal's caught data marks gifts and events, breeding stock is
-capped stock and League rewards are found by their mark.
-
-A release visit takes a held item off first when a party slot and a bag entry are free
-(ledger.box_units). Otherwise a spare holding an item no plan wants goes with it, and the item's price
-counts in what the release costs, as it does for a release straight from the box. A spare holding an
-item a plan wants, the Exp. Share included, goes with it only when a full party cannot take it off and
-the bag or another Pokémon keeps a copy, so the last copy never leaves.
+A release loses the held item for good, so the last copy of an item a plan wants must never leave with one.
 """
 from functools import cache
 from hashlib import blake2b
@@ -20,8 +11,7 @@ from ..trade.preferences import identity, signature
 from .facts import facts
 
 BOX_CAPACITY = 20
-# The Exp. Share item number in all three games (pret constants/item_constants.asm). Mr. Pokémon gives the
-# only one, so it comes off its holder before a release (ledger.py).
+# Item number in all three games (pret constants/item_constants.asm). Mr. Pokémon gives the only one.
 EXP_SHARE = 0x39
 # Crystal's caught landmark for a gift and for an event Pokémon (pokecore gen2/ram.py caught_details).
 GIFT_LANDMARK, EVENT_LANDMARK = 0x7E, 0x7F
@@ -38,8 +28,7 @@ def room(snapshot):
 
 
 def roomiest_box(snapshot):
-    """The box other than the active one with the most free slots, the first of a tie, or None when
-    every other box is full."""
+    """The box other than the active one with the most free slots, or None when all are full."""
     active = getattr(snapshot, 'active_box', None)
     free = [(BOX_CAPACITY - count, -box) for box, count in enumerate(snapshot.box_counts)
             if box != active and count < BOX_CAPACITY]
@@ -49,10 +38,8 @@ def roomiest_box(snapshot):
 def switch_box(snapshot):
     """The box to switch to before the active box runs out, or None.
 
-    With six in the party a catch goes to the active box only, whatever room the other boxes have, so a
-    shiny met once that box is full is run from (can_catch). Once the active box is down to its last slot
-    the run switches to the roomiest other box, and only to one with two free slots or more, so the next
-    catch does not send it straight back to a PC.
+    With six in the party a catch goes to the active box only, whatever room the other boxes have. The new
+    box needs two free slots, or the next catch would send the run straight back to a PC.
     """
     counts, active = getattr(snapshot, 'box_counts', None), getattr(snapshot, 'active_box', None)
     if not counts or active is None or len(getattr(snapshot, 'party', ())) < 6:
@@ -64,8 +51,7 @@ def switch_box(snapshot):
 
 
 def _keys(mon):
-    """Every identity form the plans record: the trade key, the trainer and DV signature that teams
-    and older trade settings use, and the training pair."""
+    """Every identity form the plans record: (trade key, signature of teams and older settings, training pair)."""
     record = {'trainer_id': mon.trainer_id, 'dvs': mon.dvs, 'dex': mon.species}
     return identity(record), signature(record), (mon.trainer_id, tuple(mon.dvs))
 
@@ -78,15 +64,13 @@ def _pair(value):
         return None
 
 
-# Collection keys holding the copy a rung withdrew from the PC for its own work (training.identity), until
-# that work ends or the rung gives up, with its species under the key plus SPECIES (claim). plan_partners
-# lists it, so hatch_spares leaves it, and every other PC deposit takes it last (breeding.carried).
+# Collection keys holding the copy a rung withdrew from the PC for its own work, so no other PC work puts it
+# back. Its species is under the key plus SPECIES.
 NPC_TRADE_CLAIM, STONE_SHOW_CLAIM, BREED_CLAIM = CLAIMS = ('npc_trade_withdraw', 'stone_show_withdraw', 'breed_withdraw')
 SPECIES = '_species'
 
 
 def claim(collection, key, mon):
-    """Record ``mon`` as the copy the rung behind ``key`` (CLAIMS) withdrew for its own work."""
     collection[key], collection[key + SPECIES] = [mon.trainer_id, list(mon.dvs)], mon.species
 
 
@@ -96,15 +80,14 @@ def unclaim(collection, key):
 
 
 def partner(pair, species=None):
-    """A copy a plan relies on, as (trainer, DVs, evolution family). Trainer ID and DVs alone are not unique
-    (breeding.member), so the family tells a lookalike of another species apart, and holds the copy through
-    an evolution as training.find does. A plan that recorded no species keeps None, which holds any copy."""
+    """A copy a plan relies on, as (trainer, DVs, evolution family). Trainer ID and DVs alone are not unique,
+    and the family stays the same through an evolution. None as the family holds any copy."""
     pair = _pair(pair)
     return pair and (*pair, None if species is None else family(species))
 
 
 def holds(partners, mon):
-    """Whether ``mon`` is one of ``partners`` (plan_partners): by a string key, or by trainer, DVs and family."""
+    """Whether ``mon`` is one of ``partners`` (plan_partners)."""
     trainer, dvs = mon.trainer_id, tuple(mon.dvs)
     return ((trainer, dvs, None) in partners or (trainer, dvs, family(mon.species)) in partners
             or any(key in partners for key in _keys(mon)[:2]))
@@ -117,19 +100,17 @@ def _claims(collection):
 
 
 def claims(collection):
-    """The copies rungs withdrew for their own work (CLAIMS), as partners. A Day Care partner's claim holds
-    while the breeding project still names it a parent, so an ended project or an older save claims nothing."""
+    """The copies rungs withdrew (CLAIMS), as partners. A Day Care partner's claim holds only while the breeding
+    project still names it a parent."""
     return [copy for _, copy in _claims(collection)]
 
 
 def claimed(collection, mon):
-    """Whether ``mon`` is a copy a rung withdrew for its own work (CLAIMS)."""
     return holds(claims(collection), mon)
 
 
 def plan_partners(collection):
-    """Identities a running plan relies on: breeding parents, trainees, copies a rung withdrew for its own
-    work (CLAIMS) and assembled teams. Each copy is a partner, with the species where the plan recorded it."""
+    """Identities a running plan relies on, a mix of partner tuples and the string keys of assembled teams."""
     keys = set(claims(collection))
     breeding = collection.get('breeding') or {}
     keys.update(map(partner, breeding.get('parents', ()), breeding.get('species') or (None, None)))
@@ -151,16 +132,12 @@ def gift(mon):
     return (getattr(mon, 'caught', 0) & 0x7F) in (GIFT_LANDMARK, EVENT_LANDMARK)
 
 
-# HM01 Cut, HM02 Fly, HM03 Surf, HM04 Strength, HM06 Whirlpool and HM07 Waterfall, the HMs the
-# policy teaches for the field (policy.py).
+# Move ids of Cut, Fly, Surf, Strength, Whirlpool and Waterfall, the HMs the policy teaches.
 TAUGHT_HMS = frozenset({15, 19, 57, 70, 250, 127})
 
 
 def taught_machines(data):
-    """The move ids of the TMs and HMs the bot teaches, per Pokédex number that can learn them.
-
-    The bot teaches only the one-time TMs the Goldenrod Champion clerks sell (champion_shop.limited_tms),
-    bought or found, and TAUGHT_HMS. Iron Tail, which it teaches a Normal lead, is one of those TMs."""
+    """{Pokédex number: move ids of the TMs and HMs the bot teaches that it can learn}."""
     from .champion_shop import limited_tms
     try:
         taught = set(limited_tms(data).values()) | TAUGHT_HMS
@@ -171,7 +148,7 @@ def taught_machines(data):
 
 def families(data):
     """The game's final forms per Pokédex number, for rarity.py, kept on ``data``. Special is the mean of
-    Special Attack and Special Defense, which share one DV, so a family scores as it does in Gen I."""
+    Special Attack and Special Defense, which share one DV."""
     cached = getattr(data, '_families', None)
     if cached is None:
         from ..rarity import SELF_KO, Families
@@ -191,7 +168,6 @@ def families(data):
 
 
 def evolutions(data):
-    """Each Pokédex number's next stages, for pcvalue.Inputs.evolutions, kept on ``data``."""
     cached = getattr(data, '_evolutions', None)
     if cached is None:
         cached = {dex: tuple(evolution['species'] for evolution in row.get('evolutions', []))
@@ -201,27 +177,23 @@ def evolutions(data):
 
 
 def hunt_focus(collection):
-    """The species an open quality hunt works on, for pcvalue.Inputs.focus. A DV hunt's best copy
-    is locked until the hunt ends."""
+    """The species an open quality hunt works on. Its best copy is locked until the hunt ends."""
     activity = ((collection or {}).get('postgame') or {}).get('activity') if isinstance(collection, dict) else None
     return frozenset({activity['species']}) if activity and activity.get('kind') == 'quality' else frozenset()
 
 
 def rarity(data):
-    """A copy's rarity from its Pokédex number and DVs, the shape pcvalue.Inputs takes. A species
-    without stats rates by the DV total."""
     return families(data).rarity
 
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
           evolutions=None, last=None):
-    """Every Pokémon scored with pcvalue.rate, in party then box order. ``demand`` maps a species to the
-    linked adventures missing it, which keeps that many copies and counts as trade demand. ``favor`` is
-    the Favor shiny or Favor DVs setting, ``extra`` rows are rated after the PC and ``rarity``,
-    ``team``, ``focus`` and ``evolutions`` are as in pcvalue.Inputs, rarity by the DV total when not
-    given. The snapshot's Pokédex is Inputs.owned, so a family keeps copies for its missing stages.
-    ``last`` is an earlier rating, as in pcvalue.rate."""
+    """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
+
+    ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
+    pcvalue.Inputs and pcvalue.rate.
+    """
     from collections import Counter
     from ..pcvalue import Inputs, rate
     from ..rarity import generic
@@ -233,17 +205,15 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
 
 
 def team_keys(party):
-    """The (dex, DVs) of each party member with known DVs, for pcvalue.Inputs.team."""
     return frozenset((mon.species, tuple(mon.dvs)) for mon in party
                      if not getattr(mon, 'egg', False) and len(getattr(mon, 'dvs', ())) == 5)
 
 
 def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset(), extra=(), last=None):
-    """``rated`` with a running policy's own inputs: plan demand and partners, breeding stock, trade
-    preferences, linked adventures, League reward marks and the owner's release requests.
+    """``rated`` with a running policy's own inputs.
 
-    ``keep`` adds stock species, ``preferences`` stands in for the stored ones and ``marks`` adds
-    League reward marks, such as a gift's before it is delivered. ``extra`` rows are rated with the PC.
+    ``keep`` adds stock species, ``preferences`` stands in for the stored ones and ``marks`` adds League reward
+    marks, such as a gift's before it is delivered.
     """
     from pokecore.gen2.breeding import breeding_stock
     stock = set(breeding_stock(policy.data, [mon.species for mon in snapshot.party + snapshot.stored if not mon.egg]))
@@ -263,9 +233,8 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
 
 
 def may_release(policy, snapshot, box, position):
-    """Whether the one release rule (pcvalue.may_go) lets the boxed Pokémon at ``box``, ``position`` go.
-    Every Gen II release asks it before its first press, however its spare was chosen. A Pokémon holding an
-    item the save must keep (ledger.kept_item) stays until the item is off."""
+    """Whether the boxed Pokémon may go. Every Gen II release must ask this before its first press. A Pokémon
+    holding an item the save must keep (ledger.kept_item) stays until the item is off."""
     from ..pcvalue import may_go
     from .ledger import kept_item
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
@@ -274,10 +243,8 @@ def may_release(policy, snapshot, box, position):
 
 
 def refill_takes(policy, snapshot, box, position):
-    """Whether the release visit under way lets the boxed Pokémon at ``box``, ``position`` go now
-    (pcvalue.refill_takes). With every spare gone, a Crystal visit released six copies kept for linked
-    adventures to reach the refill mark, and its Pokédex hunt caught them again with the room it freed.
-    The caught copies filled the boxes back to the reserve, so the next visit did the same."""
+    """Whether the release visit under way lets the boxed Pokémon go now. A visit that released copies kept for
+    linked adventures would only have them caught again and the boxes refilled."""
     from ..pcvalue import refill_takes as takes
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     row = next((row for row in rated if row.entry.slot == (box, position)), None)
@@ -285,18 +252,11 @@ def refill_takes(policy, snapshot, box, position):
 
 
 def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
-    """Whether the PC would keep one more copy of ``dex`` (pcvalue.worth), with ``dvs`` when known.
+    """Whether the PC would keep one more copy of ``dex``, the catch rule for an owned species.
 
-    A walking return or a repeat gift is skipped when its Pokémon would be the next spare, as
-    Sudowoodo, Eevee and Tyrogue were, received and released again every return. Its DVs are rolled
-    in the encounter, so it is rated with none and only beats copies through a plan's demand or by
-    being the first. With ``dvs`` it is kept by the same rule as a Gen I catch (collection.improves).
-    The copy is rated with the origin it will carry (_with_new): ``gift`` for a gift, otherwise a
-    catch. It is rated as the next release rates the PC, and not kept when the PC visit it brings would release it or a
-    rarer copy for it (pcvalue.pushes_out). This is the Gen II catch rule for an owned species, the
-    one every catch of an owned species asks with the wild DVs. A copy kept for an improve reason is
-    noted on the policy's goal watch, so its catch writes an ``improve`` row. Before the Hall of Fame
-    a catch only its family would keep is not taken.
+    Leave ``dvs`` out when they are not rolled yet, as for a walking return. The copy is rated as the next
+    release rates the PC, so nothing is caught to be released again. With ``dvs`` this also tells the goal
+    watch to expect the catch.
     """
     found = catch_worth(policy, snapshot, dex, level, dvs, gift)
     if dvs and (watch := getattr(policy, 'goal_watch', None)) is not None:
@@ -305,46 +265,36 @@ def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
 
 
 def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0, rated=None):
-    """keeps_another's pcvalue.worth, whose reason says why a refused copy is left, with ``boxed`` party
-    Pokémon counted as boxed already. Boxing one from the party takes a box slot and frees a party slot,
-    so the room a catch may fill stays as it was. ``rated`` is this snapshot's rating, when the caller
-    holds it."""
+    """The pcvalue.worth of one more copy, with ``boxed`` party Pokémon counted as boxed already. ``rated`` is
+    this snapshot's rating, when the caller holds it."""
     from .. import pcvalue
     owned = getattr(snapshot, 'owned', None)
     boxes = hasattr(snapshot, 'box_counts')
-    # A catch before the Champion is not taken for its family alone (pcvalue.worth's story).
     return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift, rated), missing=owned is not None and dex not in owned,
                          headroom=headroom(snapshot) - boxed if boxes else None,
                          active_box=getattr(snapshot, 'active_box', None), room=room(snapshot) if boxes else None,
                          story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
 
 
-# Not measured: a set floor until a hunt's price weighs the chance its catch is kept. A hunt whose
-# battle keeps fewer of the copies it meets is not opened (collection.hunt_refused).
+# A hunt whose battle keeps a smaller share of the copies it meets is not opened. A guess, not measured.
 REFUSED_BELOW = 0.01
 
 
 def keeps_share(policy, snapshot, dex, share=REFUSED_BELOW):
-    """Whether the battle's catch rule (keeps_another) keeps at least ``share`` of the wild ``dex`` a hunt
-    may meet. A Crystal hunt for a plan's prerequisite went back each decision to a battle that refused
-    every copy it met, since a catch would push out a rarer copy. With a PC like that one the battle keeps
-    0.2% of the rolls.
+    """Whether the battle's catch rule (keeps_another) keeps at least ``share`` of the wild ``dex`` a hunt may
+    meet.
 
-    The catch rule keeps a copy, a shiny aside, when it is at least as rare as one bar the PC sets. Counted
-    over all 65,536 rolls in five PC states, no other copy was kept. So one copy answers for the share:
-    the commonest among the rarest ``share`` (rarity.roll_within), rated as hunt_keeps rates the
-    worst, and its answers are kept in the facts on the same inputs."""
+    The rule keeps a copy at least as rare as one bar the PC sets, a shiny aside. So the commonest copy among
+    the rarest ``share`` (rarity.roll_within) answers for all of them."""
     return hunt_keeps(policy, snapshot)(dex, share)
 
 
 def hunt_keeps(policy, snapshot):
-    """A test of the species for one hunt scan (collection.hunt_wanted): whether the battle's catch rule
-    (keeps_another) keeps the worst wild copy a hunt may meet (pcvalue.WORST_WILD), or with a ``share``,
-    what keeps_share says. Gen I's Collection.keeps_worst_copy is the same test.
+    """A test ``keeps(dex, share=None)``: whether the battle keeps the worst wild copy a hunt may meet, or with
+    ``share``, what keeps_share says.
 
-    The PC is rated as it stands once the hunt's own trip has boxed what peer_store boxes, its trainee
-    included, since a picked hunt drops the training. Rated before that, training and the hunt take turns.
-    The inputs are worked out at the first ask, and the answers are kept in the facts while they hold."""
+    The PC is rated as it stands once the hunt's own trip has boxed what peer_store boxes, the trainee
+    included. Rated before that, training and the hunt would take turns."""
     from ..pcvalue import WORST_WILD
 
     @cache
@@ -362,16 +312,14 @@ def hunt_keeps(policy, snapshot):
 
 
 def pc_digest(policy, snapshot):
-    """A short digest of the PC inputs keeps_share reads (_hunt_pc), worked out once per change of them.
-    A refused hunt's stand-down keeps it, so the stand-down lifts once they change
-    (collection.lift_refusals). A digest that differs after a worker restart only asks the rule again."""
+    """A short digest of the PC inputs keeps_share reads. A refused hunt's stand-down keeps it and lifts once it
+    changes (collection.lift_refusals). It may differ after a worker restart, which only asks the rule again."""
     _, inputs = _hunt_pc(policy, snapshot)
     return facts(policy).answer('pc digest', inputs, lambda: blake2b(repr(inputs).encode(), digest_size=8).hexdigest())
 
 
 def _hunt_pc(policy, snapshot):
-    """The party Pokémon a hunt's trip boxes (hunt_keeps), and the rating, slots, open box, Pokédex
-    and Hall of Fame mark the hunt's catch tests are kept on."""
+    """(count of party Pokémon a hunt's trip boxes, the inputs its catch tests are kept on, the rating first)."""
     from .collection import peer_store_slots
     boxes = hasattr(snapshot, 'box_counts')
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
@@ -383,13 +331,10 @@ def _hunt_pc(policy, snapshot):
 
 
 def hatch_worth(policy, snapshot):
-    """A test, called with an egg's species and DVs, of whether the PC would keep what the egg hatches
-    into (pcvalue.worth): a missing Pokédex entry, a copy its family or a plan needs, a shiny or a rarer
-    copy, rated with the DVs once the egg is laid. The egg already holds its slot, so a hatch brings no
-    PC visit. Gold once boxed dozens of Sneasel eggs, and fetching them one by one held a trainee in the
-    PC for days. Every training step asks this for each boxed egg, so the answers are kept until
-    rating_key changes, and one test serves every egg of a scan. A Gold save 6,873 hours in boxed 21
-    eggs, and building the key once per egg took a sixth of its time."""
+    """A test ``keeps(dex, dvs=None)`` of whether the PC would keep what an egg hatches into.
+
+    Every training step asks it for each boxed egg and rating_key is slow to build, so make one test per scan
+    and not one per egg."""
     from .. import pcvalue
     owned = getattr(snapshot, 'owned', None)
     if owned is None:
@@ -405,13 +350,11 @@ def hatch_worth(policy, snapshot):
 
 
 def keeps_hatch(policy, snapshot, dex, dvs=None):
-    """Whether the PC would keep what one egg of ``dex`` hatches into (hatch_worth)."""
     return hatch_worth(policy, snapshot)(dex, dvs)
 
 
 def reserve_allows(policy, snapshot, dex, dvs=None):
-    """Whether a catch with its own rule, as a missing entry, a missing Unown letter, a field-move
-    partner, a shiny or an item carrier is, may take a slot from the reserve (pcvalue.reserve_allows).
+    """Whether a catch with its own rule, such as a missing entry or a shiny, may take a slot from the reserve.
     ``dvs`` may be a function, called only once the reserve is reached."""
     from .. import pcvalue
     if not hasattr(snapshot, 'box_counts') or room(snapshot) > pcvalue.UPGRADE_RESERVE:
@@ -421,14 +364,10 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
 
 
 def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):
-    """The PC rated as the next release rates it, with one more copy of ``dex`` last, added to ``rated``
-    when the caller holds this snapshot's rating.
+    """The PC rated as the next release rates it, with one more copy of ``dex`` last.
 
-    The copy carries the group and origin release_rated will read once it is held (pcvalue.incoming). Crystal's caught data marks
-    a gift, while a catch and a hatched egg carry their map. Gold and Silver keep no caught data, so
-    every copy there is a catch. Rated as a gift, a wild Crystal copy scored 80 points over the held
-    ones, ranked first and had to be twice as rare as the best, so the battle ran from copies the PC
-    keeps once caught."""
+    The copy must carry the origin release_rated will read once it is held, or the battle refuses copies the PC
+    would keep. Only Crystal's caught data marks a gift, so in Gold and Silver every copy counts as a catch."""
     from ..pcvalue import incoming
     names = getattr(policy.data, 'species', {})
     phantom = incoming(dex, names.get(dex, {}).get('name', '?'), level, dvs=dvs,
@@ -440,9 +379,8 @@ def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):
 
 
 def pending(policy, snapshot):
-    """Whether an owner's release request waits for the next PC visit. A Keep, party, egg or unconfirmed
-    last copy request waits without starting one, and a request that names no one held Pokémon, because
-    it has gone or its key fits several copies, is dropped."""
+    """Whether an owner's release request should start a PC visit. This also drops requests that do not name
+    exactly one held Pokémon."""
     from ..pcvalue import requested
     asked = policy.release_requests() if hasattr(policy, 'release_requests') else {}
     if not asked:
@@ -457,13 +395,7 @@ def pending(policy, snapshot):
 
 def spares(snapshot, demand=None, keep=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
            requested=None):
-    """Boxed Pokémon that may be released, lowest value first (pcvalue.queue).
-
-    ``demand`` maps species to the copies a plan needs, and species in ``keep`` (breeding stock, a
-    wished species) are capped stock. ``preferences`` are the stored trade preferences, ``partners``
-    the identities a plan relies on (see plan_partners), ``owners`` the player and linked adventures,
-    ``rewards`` the League reward marks and ``requested`` an owner's release requests by trade key.
-    """
+    """Boxed Pokémon that may be released, lowest value first. ``keep`` is the ``stock`` of entries."""
     from ..pcvalue import queue
     return [row.entry.record for row in queue(rated(snapshot, demand, keep, preferences, partners, owners,
                                                     rewards, requested))]
@@ -473,11 +405,10 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
             requested=None):
     """The party and PC as pcvalue rows.
 
-    ``names`` maps a species to its name. ``preferences`` are the stored trade preferences: Keep locks
-    a Pokémon, and an offered one is capped stock. ``partners`` are the identities a plan relies on
-    (plan_partners), ``stock`` the breeding stock species, ``owners`` the player and linked adventures,
-    ``rewards`` the League reward marks (rewards.marks) and ``requested`` maps a trade key to an owner's
-    release request, which goes to the one Pokémon it names (named_requests).
+    ``names`` maps a species to its name. ``preferences`` are the stored trade preferences, ``partners`` the
+    identities a plan relies on (plan_partners), ``stock`` the breeding stock species, ``owners`` the trainer
+    IDs of the player and linked adventures, ``rewards`` the League reward marks and ``requested`` maps a trade
+    key to an owner's release request.
     """
     from ..pcvalue import Entry, group, held_origin
     from ..rewards import mark
@@ -501,14 +432,13 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
 
 
 def _reader(mons):
-    """The family keys of ``mons`` and a reader of one as the PC page lists it (preferences.answering)."""
+    """(family keys of ``mons``, a reader of one by index), the arguments preferences.answering takes."""
     from .views import mon_view
     return [_keys(mon)[0] for mon in mons], lambda index: mon_view(mons[index], egg_view=True)
 
 
 def named_requests(mons, requested):
-    """{index in ``mons``, the party then the PC: the key of the owner's release request that names it}
-    (preferences.picked)."""
+    """{index in ``mons``: the key of the owner's release request that names it}."""
     from ..trade.preferences import picked
     return picked(requested, *_reader(mons)) if requested else {}
 

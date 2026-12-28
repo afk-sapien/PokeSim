@@ -1,7 +1,6 @@
 """One run's achievements, a reload out of a battle that cannot end and the same achievements again, through
 every caller of the one Achievements function, each with its own reload (docs/design/achievement-credit.md
-section 5, test 5). Each caller plays the same game minutes: live Red and Gold, the gate, a Gold and a Red
-scenario replay, the stage ladder and find_stalls. A boss attempt is handled as before the function.
+section 5, test 5).
 """
 import hashlib
 import io
@@ -45,12 +44,10 @@ def legs(*parts):
 
 # The game minutes a wild battle that cannot end runs before every caller reloads out of it.
 HUNG = 4
-# One run's achievements and a release, then a battle that cannot end, which a caller reloads out of as its
-# own code does, to the save from before the release, and plays the release and the level again. The last
-# credit is at minute 45, so the window trips at 65. A caller that misses the badge, the flag, or the
-# experience and level trips at 20, 35 or 50, and one that counts the reload's extra Pokémon held or the
-# replay trips later. The gate never reloads and the stage ladder not before its own 30 minute limit, so
-# each is still in the battle when it trips.
+# The last credit is at minute 45, so the window trips at 65. A caller that misses the badge, the flag, or the
+# experience and level trips at 20, 35 or 50, and one that counts the reload's extra Pokémon held or the replay
+# trips later. The gate never reloads and the stage ladder not before its own 30 minute limit, so each is still
+# in the battle when it trips.
 CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'boxed': 5}),
               (15, {'badges': 0xFF}),                                     # 15 a badge
               (10, {'flags': b'\x02'}),                                   # 30 a flag set while another clears
@@ -74,7 +71,6 @@ class Tape:
         return self.plan[min(index, len(self.plan) - 1)]
 
     def hung(self, minute):
-        """Whether the battle has run long enough that the application reloads out of it."""
         return self.reloaded is None and minute - self.battle >= HUNG
 
     def reload(self, minute):
@@ -108,7 +104,6 @@ def gen2_policy(**fields):
 
 
 def red_worker(stall):
-    """Red's worker, which reads what pokesim.emulator.read_snapshot returns."""
     emu = Emulator.__new__(Emulator)
     emu.stall, emu.loop_guard, emu.supervisor, emu.mem = stall, None, Supervisor(), RunMemory()
     emu.policy = SimpleNamespace(goal=None, on_restore=lambda: None)
@@ -126,7 +121,6 @@ def reload_on_load(emu, tape):
 
 
 def live_red(plan, tmp_path, monkeypatch):
-    """Red's worker: each reading goes through Emulator._observe, and a reload through its _load_state_file."""
     stall, tape = StallWatch(game_minutes=QUIET, real_minutes=0), Tape(plan)
     emu = red_worker(stall)
     emu.store = Store(tmp_path / 'red')
@@ -153,8 +147,7 @@ def live_red(plan, tmp_path, monkeypatch):
 
 
 def live_gold(plan, tmp_path, monkeypatch):
-    """Gold's worker: each reading goes through Gen2Emulator._observe, and a reload through its
-    _load_state_file. What the observation writes to the journal and the PC is left out."""
+    """What the observation writes to the journal and the PC is left out."""
     from pokesim.gen2 import emulator as module
     from pokesim.gen2 import npc_trades, release, steps
     from pokesim import pcvalue
@@ -200,7 +193,6 @@ def live_gold(plan, tmp_path, monkeypatch):
 
 
 def gold_run(plan):
-    """A Gen II replay run that reads ``plan`` one game minute at a time."""
     tape = Tape(plan)
     data = SimpleNamespace(species={134: {'name': 'Vaporeon'}}, events={}, maps=None, map_ids={})
     policy = gen2_policy(monitor_tables={'stood_down': {}}, ladder_rung=None, recoveries=0,
@@ -229,7 +221,6 @@ def gate(plan, tmp_path, monkeypatch):
 
 
 def play(run, watch, tmp_path, monkeypatch, length):
-    """Play a scenario on ``run``. Its battles time out at HUNG game minutes, so it reloads as the live callers do."""
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom=None: (run, watch))
     # The run is a stand-in, so no other game's data has to be loaded in another process.
     monkeypatch.setattr(scenarios, 'gen1_variant', lambda scenario: None)
@@ -285,7 +276,6 @@ class RedRun:
 
 
 def ladder(run, tmp_path, monkeypatch, *options):
-    """The first stall the stage ladder keeps while it plays ``run`` with ``options``."""
     from tools import stage_ladder as module
     found = []
     cartridge = SimpleNamespace(version='red', generation=1, sha1='abc')
@@ -342,8 +332,7 @@ FLAT = legs((QUIET + SPARED + 5, {'experience': 100000, 'badges': 0xFF, 'flags':
 
 
 def hunting():
-    """A Red run of FLAT whose store gives the frames of a healthy hunt that spares its first SPARED game minutes
-    and nothing after (PlayClock.exempt), and no settled frame, as HeadlessRun.open_store wires them."""
+    """A Red run of FLAT whose healthy hunt spares its first SPARED game minutes (PlayClock.exempt)."""
     run = RedRun(FLAT)
     run.store = SimpleNamespace(exempt=lambda: min(run.frame, SPARED * MINUTE), settled=lambda: None)
     return run
@@ -369,10 +358,8 @@ OFFLINE = {'gate': red_gate,
 
 @pytest.mark.parametrize('caller', OFFLINE)
 def test_every_offline_caller_counts_quiet_on_the_workers_clock(caller, tmp_path, monkeypatch):
-    """The gate, a scenario and the stage ladder read a run's quiet as a worker reads its own
-    (stalls.quiet_sources), so the frames a healthy hunt spared are no quiet. A stretch whose first SPARED game
-    minutes a hunt spared trips the QUIET limit SPARED game minutes late, at the frame a worker's StallWatch
-    counts QUIET game minutes of quiet. The limit is the caller's own and unchanged."""
+    """The frames a healthy hunt spared are no quiet (stalls.quiet_sources), so the QUIET limit trips SPARED game
+    minutes late."""
     run = hunting()
     worker = worker_watch(run.store)
     worker.progress(0, 0)
@@ -382,17 +369,14 @@ def test_every_offline_caller_counts_quiet_on_the_workers_clock(caller, tmp_path
 
 
 def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(tmp_path, monkeypatch):
-    """find_stalls reloads only out of a battle a stall it noticed is in, so the credit case's reload comes
-    after its first stall, at 65. The window starts again there, and nothing the save holds earns credit,
-    so the next stall is 20 game minutes later. Counting the save's extra Pokémon held would put it at 86,
-    and the replayed level at 90."""
+    """find_stalls reloads only after its first stall, at 65. Counting the save's extra Pokémon held would put the
+    next at 86, and the replayed level at 90."""
     assert find_stalls(CREDIT, tmp_path, monkeypatch, every=True) == [(65, QUIET_REASON), (85, QUIET_REASON)]
 
 
 def test_live_red_counts_no_rise_across_a_long_invalid_stretch(monkeypatch):
-    """A Gen I party fails validation while a PC transfer writes it. Red holds six, releases one a game minute
-    before the quiet window ends, reads invalid for 150 frames and holds six again. Its last valid reading is
-    more than 120 frames back, so six is no rise and the window ends on time, as the previous snapshot had it."""
+    """A Gen I party fails validation while a PC transfer writes it. A last valid reading more than 120 frames
+    back is no base for a rise."""
     stall = StallWatch(game_minutes=QUIET, real_minutes=0)
     emu = red_worker(stall)
     six = snap(map=MAPS['INDIGO_PLATEAU_LOBBY'], party=(mon(level=56, hp=100, max_hp=100, experience=100000),),
@@ -417,8 +401,7 @@ def test_live_red_counts_no_rise_across_a_long_invalid_stretch(monkeypatch):
 
 
 def test_the_gate_counts_no_trainer_win_that_earns_nothing(tmp_path, monkeypatch):
-    """A trainer won again in the same League epoch writes a journal entry and earns nothing (design section 2), so
-    the gate's quiet window ends on time, as live's does. Main's gate restarted its clock on any journal entry."""
+    """A trainer won again in the same League epoch writes a journal entry and earns nothing (design section 2)."""
     found = []
     monkeypatch.setattr(rung, '_bundle', lambda run, snap, folder, before, reason, *args, **fields: found.append(reason))
     plan = legs((QUIET + 5, {'experience': 100000, 'badges': 0xFF, 'flags': b'\x01', 'boxed': 5}), (1, {'battle': True}))
@@ -450,9 +433,7 @@ class Cycle:
 
 
 def test_the_stage_ladder_keeps_its_battle_reloads_through_a_rise_in_pokemon_held(tmp_path, monkeypatch):
-    """Live's reload ladder climbs through a rise in Pokémon held (KEEPS_LADDER), so a battle that comes back after
-    each catch still cannot end. The stage ladder's count of battle reloads keeps it too, and the second hung battle
-    is a stall. Main's ladder cleared the count on the catch and never stalled."""
+    """Live's reload ladder climbs through a rise in Pokémon held too (KEEPS_LADDER)."""
     found = ladder(RedRun(None, Cycle()), tmp_path, monkeypatch, '--quiet', '60', '--battle-minutes', '2',
                    '--max-battle-reloads', '1', '--game-hours', '1')
     assert found == (14, 'a battle could not end after 1 reloads')

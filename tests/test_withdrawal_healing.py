@@ -1,4 +1,3 @@
-"""Repair excess HP through the nurse instead of replaying the same withdrawal."""
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -58,7 +57,7 @@ def guard(snapshot, *, speed=1):
 
 @pytest.mark.parametrize('speed', [0, 1, 16, 0.5, 0.1])
 def test_nurse_has_sixty_game_seconds_to_repair_hp_at_any_speed(speed):
-    # The grace counts emulator frames, so the pace the run plays at does not change it.
+    # The grace counts emulator frames.
     emu = guard(withdrawn(), speed=speed)
     emu.frame = START + 60 * FRAMES_PER_SECOND - 1
     Emulator._check_guards(emu)

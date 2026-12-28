@@ -1,4 +1,3 @@
-"""The goal panel counts play per goal and notes each stand-down once."""
 from contextlib import closing
 
 from pokesim import goal_time
@@ -45,7 +44,6 @@ def test_the_current_goal_shows_its_latest_title_and_keeps_its_start(tmp_path):
 def test_each_stand_down_is_noted_once_and_a_rewind_is_not_one(tmp_path):
     with closing(Store(tmp_path)) as store:
         tracker = goal_time.GoalTime(store)
-        # Stand-downs already on record when counting starts are not new.
         record = {STOOD_DOWN: {'old': 5}, STAND_DOWNS: {'old': 1}}
         tracker.observe(HUNT, record, 100, now=10)
         record = {STOOD_DOWN: {'old': 5, 'hunt:25': 120}, STAND_DOWNS: {'old': 1, 'hunt:25': 1}}
@@ -56,7 +54,6 @@ def test_each_stand_down_is_noted_once_and_a_rewind_is_not_one(tmp_path):
                         190, now=13)
         tracker.flush(now=14)
         result = goal_time.status(store)
-    # The newest is listed first. Each is named after the goal that was running.
     assert result['stand_downs'] == [{'key': 'hunt:25', 'label': 'Heal', 'at': 13, 'in_a_row': 2},
                                      {'key': 'hunt:25', 'label': 'Catch Pikachu', 'at': 11, 'in_a_row': 1}]
 
@@ -75,7 +72,7 @@ def test_the_stand_downs_are_read_again_only_after_a_table_changed(tmp_path):
         for frame in range(100, 400, 30):
             tracker.observe(HUNT, {STOOD_DOWN: stood, STAND_DOWNS: counts}, frame, now=10)
         assert stood.reads == 1
-        # The monitor edits its tables in place. A new time and a higher count are each noted.
+        # The monitor edits its tables in place.
         stood['hunt:25'] = 400
         tracker.observe(HUNT, {STOOD_DOWN: stood, STAND_DOWNS: counts}, 400, now=11)
         counts['old'] = 2

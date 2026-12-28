@@ -2,24 +2,18 @@
 # Shared load gate for local agents and the nightly watch on one machine.
 # Usage: sh load_gate.sh pytest <command...>   one of five test slots (run pytest at -n 2)
 #        sh load_gate.sh heavy <command...>    replay batch, full suite or docker build, alone
-# Five slots at -n 2 fill 10 processes. A heavy run, itself at most 6 worker processes (pytest -n 5,
-# or the ladder gate's six rungs), takes the heavy lock and then all five slots, so no test runs beside it.
+# A heavy run, at most 6 worker processes, takes the heavy lock and all five slots.
 # The lock files live in POKESIM_LOAD_GATE, by default ~/.local/state/pokesim-load.
 # A heavy run exports POKESIM_LOAD_GATE_HEAVY=1, and a load gate inside it runs its command at once,
 # since waiting on a lock its own parent holds would never end.
-# Every gated command runs at nice 10 or lower priority, so callers need not remember to add it.
 # Where the PokeSim slices are installed (sh tools/local_sims.sh install), every gated command runs as a
-# systemd scope in POKESIM_LOAD_GATE_SLICE, by default pokesim-tests.slice, so test runs and the sims
-# together stay inside the 12 core cap and test runs stay under 8G. An empty value runs without a scope.
-# When the command ends, for any reason, the gate stops its scope, so nothing the command started outlives
-# it, not even a process that left its session. The scope is $POKESIM_LOAD_GATE_SCOPE-<gate pid>.scope,
-# pokesim-gate-<pid>.scope by default. To end a gated run from outside, such as a memory guard, stop its
-# scope (systemctl --user stop 'PREFIX-*.scope'). A signal to a process group misses a command under
-# timeout, which starts a group of its own, and a signal to the gate alone waits for the command to end.
-# Without the slices (CI, or no user manager) there is no scope, and nothing stops what outlives the command.
-# A job started under a memory cap of its own (systemd-run -p MemoryMax=...) starts once that much memory is
-# available. POKESIM_LOAD_GATE_MEMORY names another figure in MB, and an empty value never waits. The job waits
-# while it holds its lock or slot, so the memory of the run before it is free by then. After
+# systemd scope in POKESIM_LOAD_GATE_SLICE, by default pokesim-tests.slice. An empty value runs without one.
+# The gate stops the scope when the command ends, so nothing the command started outlives it. The scope is
+# $POKESIM_LOAD_GATE_SCOPE-<gate pid>.scope, pokesim-gate-<pid>.scope by default. To end a gated run from
+# outside, stop its scope (systemctl --user stop 'PREFIX-*.scope'). A signal to a process group misses a
+# command under timeout, which starts a group of its own, and one to the gate waits for the command to end.
+# A job under a memory cap of its own (systemd-run -p MemoryMax=...) starts once that much memory is
+# available. POKESIM_LOAD_GATE_MEMORY names another figure in MB, and an empty value never waits. After
 # POKESIM_LOAD_GATE_MEMORY_WAIT seconds, by default 1800, the gate exits with 69 and the command never runs.
 available() {
   free -m 2>/dev/null | awk '/^Mem:/ {print $7}'
@@ -52,7 +46,7 @@ shift
 if [ "$POKESIM_LOAD_GATE_HEAVY" = 1 ] && { [ "$mode" = pytest ] || [ "$mode" = heavy ]; }; then
   exec "$@"
 fi
-# /dev/shm is RAM, so scratch left there shows up only as low memory. Name it when memory is low.
+# /dev/shm is RAM, so scratch left there shows up only as low memory.
 avail=$(available)
 if [ -n "$avail" ] && [ "$avail" -lt 4096 ]; then
   shm=$(df -m /dev/shm 2>/dev/null | awk 'NR == 2 {print $3}')
@@ -60,8 +54,7 @@ if [ -n "$avail" ] && [ "$avail" -lt 4096 ]; then
 fi
 SLICE=${POKESIM_LOAD_GATE_SLICE-pokesim-tests.slice}
 if [ -n "$SLICE" ] && { [ "$mode" = pytest ] || [ "$mode" = heavy ]; } && command -v systemd-run >/dev/null 2>&1; then
-  # systemd makes up any slice it is asked about and calls it loaded, so only a unit file proves the
-  # caps exist. No user manager (a CI container) runs the command without a scope or a warning.
+  # systemd calls any slice name loaded, so only a unit file proves the caps exist.
   if unit=$(systemctl --user show -p FragmentPath --value "$SLICE" 2>/dev/null); then
     if [ -n "$unit" ]; then
       scope=${POKESIM_LOAD_GATE_SCOPE:-pokesim-gate}-$$.scope
@@ -70,7 +63,6 @@ if [ -n "$SLICE" ] && { [ "$mode" = pytest ] || [ "$mode" = heavy ]; } && comman
       trap 'exit 129' HUP
       trap 'exit 130' INT
       trap 'exit 143' TERM
-      # A process that ignores SIGTERM gets SIGKILL 10 s into the stop instead of systemd's 90.
       set -- systemd-run --user --scope --quiet --collect --slice="$SLICE" --unit="$scope" \
         --property=TimeoutStopSec=10s "$@"
     else

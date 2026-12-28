@@ -1,4 +1,3 @@
-"""The collection's phase names the rung the ladder picked, whatever a rung that offered nothing wrote."""
 import json
 from types import SimpleNamespace
 
@@ -64,8 +63,7 @@ def snapshot(data, **extra):
 
 
 def test_a_rung_that_offers_nothing_never_names_the_phase(data, monkeypatch):
-    """A rung that offers nothing lands what it wrote at once, so the last one to write the phase named it,
-    whatever the ladder then picked. Every rung is the pick once, with every other rung writing the phase."""
+    """A rung that offers nothing still lands what it wrote. Every rung is the pick once here."""
     asked = ladder(monkeypatch)
     policy = expedition(data)
     journey(policy, snapshot(data), MEM, Goal)
@@ -81,9 +79,7 @@ def test_a_rung_that_offers_nothing_never_names_the_phase(data, monkeypatch):
 
 
 def test_an_empty_legends_rung_leaves_the_trade_phase_and_the_ball_floor(data, monkeypatch):
-    """A Gold replay picked an NPC trade while the legends rung wrote 'legendary' and offered nothing, as the
-    roamer search was resting. Its write landed over the trade's, so the shop stocked balls to 20 from 14, and
-    the trade and a Mart trip took turns until the goal-change limit failed the replay."""
+    """The legends rung offers nothing while the roamer search rests. Its phase would stock 20 balls."""
     ladder(monkeypatch, pick='npc_trades', writes=False, real={'legends'})
     policy = expedition(data)
     policy.returned = set()
@@ -91,17 +87,13 @@ def test_an_empty_legends_rung_leaves_the_trade_phase_and_the_ball_floor(data, m
     state = snapshot(data, items=((data.items['SILVER_WING'], 1),))
     for _ in range(2):
         policy.goal = journey(policy, state, MEM, Goal)
-        # The legends rung offered nothing.
         assert policy.goal.key == 'test_npc_trades' and policy.collection['phase'] == 'npc_trades'
         assert 'balls' not in [row[0] for row in ledger.supplies(policy, state)]
         policy.decisions += 1
 
 
 def test_a_legends_ball_trip_keeps_the_legends_phase_to_the_mart_and_back(data, monkeypatch):
-    """With Lugia to meet and 14 balls, the legends phase stocks the bag to 20, so a Mart trip starts. Each
-    decision of the trip runs the ladder first and the errand after it (gen2/policy/__init__.py, journey,
-    then shop.offer), and no errand writes the phase. From Route 41 to the Olivine Mart clerk and back, the
-    legends rung stays the pick and the phase 'legends', and the ball rows stand until the purchase."""
+    """The legends phase stocks the bag to 20 balls, so 14 start a Mart trip."""
     ladder(monkeypatch, writes=False, real={'legends'})
     policy = expedition(data)
     policy.returned = set()
@@ -120,7 +112,7 @@ def test_a_legends_ball_trip_keeps_the_legends_phase_to_the_mart_and_back(data, 
         assert goal.key == 'legend_lugia' and policy.collection['phase'] == 'legends'
         rows = {row[0] for row in ledger.supplies(policy, state)}
         assert ({'ultras', 'balls'} <= rows) if bag is short else not ({'ultras', 'balls'} & rows)
-        # The errand decision comes after the ladder's: the trip runs while a row stands.
+        # The errand is decided after the ladder, and runs while a supply row stands.
         policy.goal = errand if bag is short else goal
         policy.decisions += 1
 

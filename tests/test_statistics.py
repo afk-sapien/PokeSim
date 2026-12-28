@@ -1,4 +1,3 @@
-"""Long-running stats survive saves without inventing historical activity."""
 from dataclasses import replace
 import json
 
@@ -81,7 +80,7 @@ def test_weakest_types_break_ties_by_best_hit_and_stop_at_a_tie_across_the_cut()
     def rows(*values):
         return [{'type': name, 'power': power, 'best_percent': best} for name, power, best in values]
 
-    # A deep Red collection: five types share the second lowest power, so the lower best hit decides.
+    # Five types share the second lowest power, so the lower best hit decides.
     deep = rows(('Normal', 5720, 92.8), ('Fighting', 6832, 99.6), ('Bug', 5720, 99.6), ('Ghost', 5720, 83.4),
                 ('Electric', 5720, 99.6), ('Psychic', 4683, 79.0), ('Ice', 5720, 99.6))
     assert statistics.weakest_types(deep) == ['Psychic', 'Ghost', 'Normal']
@@ -103,13 +102,10 @@ def test_a_type_rows_best_hit_is_its_holders_own_and_breaks_a_power_tie():
                                 lambda: ['Fire', 'Water'], species)
     assert [(row['holder']['name'], row['power'], row['best_percent']) for row in view['types']] == [
         ('A', 900, 60.0), ('D', 800, 90.0)]
-    # The tooltip still counts every Pokémon held at the cap.
     assert [row['at_cap'] for row in view['types']] == [1, 0]
 
 
 def test_history_rates_the_party_and_pc_without_the_day_care():
-    """The live counts, the type table and the Battle Power chart's stated scope are the party and the PC, so
-    those gauges leave out the Pokémon at the Day Care."""
     from pokecore.formulas import experience_at
     from pokesim.strategy_data import SPECIES
     leaf = replace(individual(), moves=(75, 33, 0, 0))
@@ -269,7 +265,6 @@ def test_comparison_counts_each_generation_against_its_own_pokedex():
     gold = {'game': {'owned': 219, 'dex_total': 251, 'hall_of_fame_count': 2,
                      'party': [{'shiny': True}, {'shiny': True, 'egg': True}], 'storage': {'pokemon': [{'shiny': False}]}}}
     assert statistics.comparison(gold, gen2=True) == {'registered': 219, 'dex_total': 251, 'shinies_held': 1, 'league_wins': 2}
-    # Before the game is read there is nothing to compare.
     assert statistics.comparison({}, gen2=False) is None
     assert statistics.comparison({'game': {'map_name': 'Pallet Town'}}, gen2=True) is None
 
@@ -384,7 +379,7 @@ def test_running_hunt_counts_saved_and_pending_encounters_for_its_goal(tmp_path)
     hunt = statistics.running_hunt(store, names, places)
     assert hunt == {'species': 123, 'name': 'Scyther', 'kind': 'catch', 'place': 'Safari Zone Center',
                     'method': 'safari', 'encounters': 42, 'target': 3, 'seconds': 3600}
-    # The next decision writes the pending two, so the count stays the same.
+    # The next decision writes the pending two.
     watch.observe(store, 'safari:123', '', (123, 220, 'safari'), 220, 'safari')
     assert statistics.running_hunt(store, names, places)['encounters'] == 42
     # A shiny search takes any species on its map, and a Gen II kind names it.
@@ -395,10 +390,8 @@ def test_running_hunt_counts_saved_and_pending_encounters_for_its_goal(tmp_path)
 
 
 def test_running_hunt_leaves_an_earlier_gen2_search_out_of_the_next_ones_counts(tmp_path):
-    """Gold, Silver and Crystal file every better-DV search under one goal key, 'quality' (gen2/kinds.py
-    Quality takes Activity.goal_key), and every shiny search under 'shiny'. A search for one species that
-    starts after a search for another must not show the earlier one's encounters, or its target meetings
-    as meetings of the new species, while its game time starts from zero."""
+    """Gold, Silver and Crystal file every better-DV search under one goal key, 'quality', and every shiny
+    search under 'shiny'."""
     from pokesim.gen2 import standdown
     from pokesim.progress_events import HOUR, GoalWatch, encounter
     store = Store(tmp_path)
@@ -423,7 +416,6 @@ def test_running_hunt_leaves_an_earlier_gen2_search_out_of_the_next_ones_counts(
         encounter(store, species)
     first = statistics.running_hunt(store, names, places)
     assert (first['species'], first['kind'], first['encounters'], first['target']) == (16, 'better', 5, 3)
-    # Training runs between the two searches, and the second search starts a game hour later.
     clock[0] += HOUR
     decide({'training': {'identity': [1, [15, 15, 15, 15, 15]], 'target': 17, 'item': None, 'species': 16,
                          'terminal': False}}, 'ROUTE_29')
@@ -431,14 +423,10 @@ def test_running_hunt_leaves_an_earlier_gen2_search_out_of_the_next_ones_counts(
     search(19, 'ROUTE_30')
     second = statistics.running_hunt(store, names, places)
     assert (second['species'], second['kind'], second['seconds']) == (19, 'better', 0)
-    # No wild battle has been met on the second search yet.
     assert (second['encounters'], second['target']) == (0, 0)
 
 
 def test_running_hunt_keeps_its_own_counts_through_a_worker_restart(tmp_path):
-    """A Red, Blue or Yellow worker restart saves the goal watch (state_dict) and restores it. The hunt it
-    left counts on from its own start, not from every search its key ran before it, and another hunt under
-    that key leaves the earlier counts out as a new one does."""
     from pokesim.progress_events import GoalWatch, encounter
     store = Store(tmp_path)
     store.clock = lambda: 7200
@@ -451,7 +439,7 @@ def test_running_hunt_keeps_its_own_counts_through_a_worker_restart(tmp_path):
     watch.observe(store, 'quality', hunt=second, place='ROUTE_30', method='grass')
     for species in (19, 21):
         encounter(store, species)
-    # The next decision writes them, as one does before the autosave that keeps the watch.
+    # A decision always comes before the autosave that keeps the watch.
     watch.observe(store, 'quality', hunt=second, place='ROUTE_30', method='grass')
     before = statistics.running_hunt(store, lambda _: None, lambda _: None)
     assert (before['species'], before['encounters'], before['target']) == (19, 2, 1)
@@ -467,8 +455,8 @@ def test_running_hunt_keeps_its_own_counts_through_a_worker_restart(tmp_path):
 
 
 def test_running_hunt_shows_a_gen1_dv_hunt_as_a_search_for_a_better_copy(tmp_path):
-    """Red, Blue and Yellow run a better-DV hunt as a wild project with dv_hunt set, which Gold, Silver and
-    Crystal run as postgame.quality. Right now names both a search for a better copy (kind 'better')."""
+    """Red, Blue and Yellow run it as a wild project with dv_hunt set, and Gold, Silver and Crystal as
+    postgame.quality."""
     from pokesim.policies.collection import Collection, dex, hunt_method
     from pokesim.progress_events import GoalWatch
     store = Store(tmp_path)
@@ -540,7 +528,6 @@ def test_recent_windows_compare_with_the_one_before_only_where_the_record_covers
     month = periods['month']
     assert month['shinies'] == 2 and month['registered'] == 21
     assert all(month['previous'][key] is None for key in ('registered', 'league', 'level100', 'shinies', 'catches'))
-    # Catches are not tracked here, so no window counts them.
     assert week['catches'] is None and previous['catches'] is None
 
 
@@ -572,7 +559,6 @@ def test_recent_moments_name_one_entry_of_each_kind_by_priority_then_age(tmp_pat
     assert titles('day') == ['Caught Scyther!', 'Traded Abra for Mr. Mime', 'Pidgeotto evolved into Pidgeot!']
     assert titles('week') == ['Caught Scyther!', 'Traded Abra for Mr. Mime', 'Pidgeotto evolved into Pidgeot!',
                               'Beat Brock! Got the Boulder Badge']
-    # One entry of each kind, newest first, up to MOMENTS of them.
     assert titles('month') == titles('week') + ['Togepi hatched from its Egg']
     assert titles('last') == ['Caught Scyther!']
     assert set(periods['day']['moments'][0]) == {'id', 'ts', 'type', 'title', 'species_dex'}
@@ -597,7 +583,6 @@ def test_recent_moments_leave_out_league_gifts_but_keep_an_older_gift(tmp_path):
     store.db.set_trace_callback(statements.append)
     periods = statistics.recent(store, now=now, since=now - 1000)
     store.db.set_trace_callback(None)
-    # The Journal keeps every gift. The moments name the older gift and no League gift.
     assert len(list(journal.every_entry(store.db))) == 4
     assert [row['title'] for row in periods['day']['moments']] == ['Received Mew from the custom PokeSim event']
     assert periods['last']['moments'] == []

@@ -68,7 +68,6 @@ def test_equal_training_ranks_mewtwo_then_birds_and_dragonite_across_all_species
 
 
 def test_blue_collection_defense_outlier_no_longer_outranks_legendary_birds():
-    # These individuals reproduce the reported ranking at level 100 and full training.
     individuals = {'MEWTWO': [10, 13, 4, 11, 12], 'CLOYSTER': [13, 15, 9, 14, 13],
                    'ZAPDOS': [3, 8, 0, 11, 15], 'MOLTRES': [0, 10, 4, 0, 14],
                    'ARTICUNO': [5, 2, 3, 12, 1]}

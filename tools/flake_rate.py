@@ -28,7 +28,7 @@ def runs_of(repo, workflow, since, token):
 
 
 def tally(runs):
-    """Return (runs, flakes, failures) for completed runs, judged by their latest attempt."""
+    """(runs, flakes, failures) of completed runs. A run's conclusion is that of its latest attempt."""
     flakes = sum(run['run_attempt'] > 1 and run['conclusion'] == 'success' for run in runs)
     failures = sum(run['conclusion'] == 'failure' for run in runs)
     return len(runs), flakes, failures

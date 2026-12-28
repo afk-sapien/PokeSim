@@ -29,9 +29,8 @@ def individual_key(row):
 def available_trade_item(data, species, held_item, inventory, *, replace_held=False, held_species=()):
     """The bag item to give ``species`` so it evolves on arrival, or None.
 
-    Each cartridge has a single King's Rock, Metal Coat, Dragon Scale or Up-Grade. When this
-    cartridge already holds the evolved species, that copy can travel instead, so the item
-    stays in the bag for an evolution nobody holds yet.
+    Each cartridge has a single copy of these items, so a species whose evolution is in ``held_species`` gets
+    none. That copy can travel instead.
     """
     if held_item and not replace_held:
         return None
@@ -73,9 +72,9 @@ def verify_exchange(side, before, incoming, slot, source_snapshot, *, time_capsu
 
 
 def continue_save(rom, save, data, *, rtc=None):
-    """Core's Continue, which must reach the Pokémon Center upstairs with the link closed.
+    """Core's Continue, checked to reach the Pokémon Center upstairs with the link closed.
 
-    The caller owns the returned emulator and stops it.
+    The caller must stop the returned emulator.
     """
     pb = core_continue_save(rom, save, data, rtc=rtc)
     try:

@@ -1,22 +1,10 @@
 """The progress ledger: one quiet stretch per adventure, on the PlayClock (docs/design/progress-and-recovery.md).
 
-Step 2 of the note runs it in shadow, in both workers. It changes nothing the run does. Each rung it
-would climb writes one ``ledger`` row to stall_truth, with what today's guards did in the same stretch,
-so the store copies replay of step 3 can hold the two side by side.
+It runs in shadow and changes nothing the run does. Each rung it would climb writes one ``ledger`` row to
+stall_truth, with what the guards did in the same stretch.
 
-Only durable progress ends a stretch: a durable achievement (runtime/achievement.py), a better copy kept
-in Gold, Silver and Crystal (``collected``), and the net ``checkpoint`` and ``improve`` rows of
-progress_events that no snapshot shows. The stretch is kept under ``KEY``, so a worker restart keeps it
-and its rung. An owner restart empties it with the old game.
-
-Experience, position, a battle and an egg's steps are activity. They end nothing, and they tell a
-stretch that circles (``CIRCLING``) from one that is frozen (``FROZEN``).
-
-The first rung is due ``LIMIT`` after the stretch began and each later one ``INTERVAL`` after the last
-climb, up to ``LAST_RUNG``. A guard trip climbs the next rung at once, and a loop hold climbs to the
-last. Every goal has the default limit, counted in quiet frames: a frame a healthy Red, Blue or Yellow hunt
-spent from its budget is no quiet (PlayClock.exempt, section 4.3.1), so the rungs count the frames played
-less those (``counted``). The rest of the declared quiet waits.
+Only durable progress ends a stretch. Experience, position, a battle and an egg's steps are activity,
+which only tells a stretch that circles from one that is frozen.
 """
 from __future__ import annotations
 
@@ -33,31 +21,25 @@ from ..state import journal
 log = logging.getLogger(__name__)
 
 KEY = 'progress-ledger-v1'
-# A stretch's first rung is due at its limit, StallWatch's 120 game minutes until each goal declares its
-# expected quiet, and each later rung one interval after the last climb. The interval is twice the longest
-# a healthy run went from a rung to durable progress, 41.7 game minutes after a stand-down on the deep
-# Yellow postgame rung, rounded up to a whole game minute. It holds until the store copies replay of
-# section 5 measures it again. A stretch at the last rung is held.
+# A stretch's first rung is due at its limit, and each later one an interval after the last climb. The interval is
+# twice the longest a healthy run went from a rung to durable progress. A stretch at the last rung is held.
 LIMIT = 120 * MINUTE
 INTERVAL = 84 * MINUTE
 LAST_RUNG = 5
-# Pokémon whose own bests are kept (runtime/achievement.py), and net rows whose keys are kept so that a replay of one ends nothing.
+# Pokémon whose own bests are kept, and net rows whose keys are kept so that a replay of one ends nothing.
 KEEP_MONS = 64
 KEEP_ROWS = 256
-# Why the first stretch of a run began, and the two tiers of a stretch.
 START = 'start'
 CIRCLING, FROZEN = 'circling', 'frozen'
-# The stall_truth rows of today's guards that a ledger row counts, each told apart by one of its fields:
-# a bundle by its stall, a help request by what it asks, and a restart by who caused it.
+# The guards' stall_truth rows that a ledger row counts, and the field that tells rows of one kind apart.
 GUARD_ROWS = ('bundle', 'help', 'restart')
 FIELDS = {'bundle': 'stall', 'help': 'request'}
-# The levels and the most held a store from before runtime/achievement.py kept here, which Achievements imports.
+# Fields an old store kept here, which Achievements imports.
 LEGACY = ('levels', 'held')
 
 
 def shadow(method):
-    """A ledger call never costs the run a decision. An error is logged, the first time only, and the call
-    does nothing more."""
+    """A ledger call never costs the run a decision. Only the first error is logged."""
     @functools.wraps(method)
     def call(self, *args, **kwargs):
         try:
@@ -70,9 +52,7 @@ def shadow(method):
 
 
 def trim(table, party):
-    """Forget the Pokémon seen longest ago past ``KEEP_MONS``, never one in the party. ``party`` is what one
-    reading or one look at the copies saw, and goes last, so a trainee held since the run began is not the first to
-    go once it leaves. The store keeps the order of its last save."""
+    """Forget the Pokémon seen longest ago past ``KEEP_MONS``. ``party``, the keys just seen, goes last."""
     for key in party:
         if key in table:
             table[key] = table.pop(key)
@@ -81,25 +61,21 @@ def trim(table, party):
 
 
 def pokemon_key(mon):
-    """One key per Pokémon that a reload, a swap, an evolution or a hatch does not change: its trainer, DVs and
-    evolution family. The family tells apart two Pokémon of one trainer whose DVs match (pokecore.identity)."""
+    """A key that a reload, a swap, an evolution or a hatch does not change. The evolution family tells apart
+    two Pokémon of one trainer whose DVs match."""
     dvs = ','.join(str(dv) for dv in (getattr(mon, 'dvs', ()) or ()))
     return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{family(getattr(mon, 'dex', None))}"
 
 
 class ProgressLedger:
-    """The quiet stretch of one adventure, kept in shadow.
-
-    ``store`` is the adventure store. Without one, or without a PlayClock, as in a unit test or on a page,
-    the ledger keeps nothing.
-    """
+    """The quiet stretch of one adventure. Without a store or a PlayClock it keeps nothing."""
 
     def __init__(self, store=None):
         self.store = store
         # The last read's activity, and when the net rows were last read and the ledger last kept.
         self.motion = self.read_at = self.saved_at = None
         self.dirty = self.failed = False
-        # The ledger rows of climbs the store has not kept yet. Each is written with the stretch (_save).
+        # The ledger rows of climbs the store has not kept yet.
         self.unwritten = []
         saved = store.get(KEY) if store is not None else None
         try:
@@ -128,7 +104,6 @@ class ProgressLedger:
         return self.now() is not None
 
     def now(self):
-        """The adventure's PlayClock frame, or None without one."""
         frame = progress_events.frame(self.store) if self.store is not None else None
         return frame if isinstance(frame, int) else None
 
@@ -146,7 +121,6 @@ class ProgressLedger:
 
     @shadow
     def look(self, snapshot, durable=()):
-        """Read one decision's ``snapshot``, with the ``durable`` achievements it holds."""
         now = self._ready()
         if now is None:
             return
@@ -170,8 +144,8 @@ class ProgressLedger:
         return self.rung < LAST_RUNG and self.counted(now) >= self.due
 
     def counted(self, now):
-        """The settled PlayClock frame at ``now`` (progress_events.settled) less the frames a healthy hunt spent
-        from its budget since the stretch began, the frame its rungs are due by."""
+        """The frame the rungs are due by: the settled PlayClock frame less the frames a healthy hunt spent from
+        its budget since the stretch began."""
         return progress_events.settled(self.store, now) - max(0, progress_events.exempt(self.store) - self.base)
 
     @shadow
@@ -193,9 +167,8 @@ class ProgressLedger:
         self.dirty, self.saved_at = True, None
 
     def _read_rows(self, now):
-        """End the stretch at each net row no snapshot shows: a marathon checkpoint, and an improve row
-        without a level, a better copy kept. A level is the best level's, and an item row names no item in
-        Red, Blue and Yellow, so neither is read. A row already seen, as after a reload, ends nothing."""
+        """End the stretch at each net row no snapshot shows: a marathon checkpoint, or a better copy kept, which
+        is an improve row without a level. A row already seen, as after a reload, ends nothing."""
         self.read_at = now
         with self.store.reading() as db:
             found = journal.durable_progress(db, self.after)
@@ -211,8 +184,8 @@ class ProgressLedger:
 
     @shadow
     def tripped(self, trigger, guard, loop=False):
-        """Note one of today's guards tripping on ``trigger``, with the Supervisor's rung ``guard``. It
-        climbs the next rung at once, and a loop hold climbs to the last."""
+        """A guard tripped on ``trigger`` with the Supervisor's rung ``guard``. It climbs the next rung at once,
+        and a loop hold climbs to the last."""
         now = self._ready()
         if now is None:
             return
@@ -236,7 +209,6 @@ class ProgressLedger:
         self.dirty, self.saved_at = True, None
 
     def _guards(self, now):
-        """The bundles, help requests and restarts of the stretch, counted by what each was about."""
         with self.store.reading() as db:
             found = journal.stall_truth_between(db, self.since, now, GUARD_ROWS)
         guards = {}
@@ -248,15 +220,14 @@ class ProgressLedger:
 
     @shadow
     def acted(self, frame, kind):
-        """Note a recovery action of ``kind`` by today's guards (invariants.Quiet.climbed)."""
         if self._ready() is not None:
             self.actions[kind] = self.actions.get(kind, 0) + 1
             self.dirty = True
 
     @shadow
     def hidden(self, kind):
-        """Note a guard that reset the progress clocks without acting, Gen II's ``idle`` or ``waiting``. Reads
-        a game minute or less apart are one episode."""
+        """A guard reset the progress clocks without acting, Gen II's ``idle`` or ``waiting``. Reads a game
+        minute or less apart are one episode."""
         now = self._ready()
         if now is None:
             return
@@ -280,15 +251,13 @@ class ProgressLedger:
                 'hidden': self.hiding, 'after': self.after, 'base': self.base, 'rows': list(self.rows)}
 
     def _keep(self, now):
-        """Keep the stretch once a game minute, and at once when it began or climbed, or when the last save
-        failed."""
         if self.dirty and (self.saved_at is None or now - self.saved_at >= MINUTE):
             self._save(now)
 
     def _save(self, now):
-        """Keep the stretch with the ledger rows of its climbs, in one transaction. A failed save leaves both for
-        the next call, which tries again. The legacy levels and most held stay in the saved state until the
-        Achievements record that holds them is committed, since a busy database can fail that write."""
+        """The stretch and the ledger rows of its climbs commit together, and a failed save leaves both for the
+        next call. The LEGACY fields stay in the saved state until the Achievements record that holds them is
+        committed, since a busy database can fail that write."""
         from .achievement import BEST_KEY
         try:
             with self.store.transaction() as db:
@@ -298,18 +267,16 @@ class ProgressLedger:
                     self.legacy = {}
                 self.store.set(KEY, {**self.state(), **self.legacy})
         except Exception as error:
-            # The shadow must never cost the run a decision.
             self.saved_at = None
             log.warning('Cannot keep the progress ledger: %s', error)
             return
         self.dirty, self.saved_at, self.unwritten = False, now, []
 
 
-# A ledger that keeps nothing, for a worker without a Supervisor, as a test's stand-in may be.
+# Keeps nothing, for a worker without a Supervisor.
 INERT = ProgressLedger()
 
 
 def of(host):
-    """The progress ledger of ``host``'s Supervisor, or one that keeps nothing."""
     found = getattr(getattr(host, 'supervisor', None), 'ledger', None)
     return found if isinstance(found, ProgressLedger) else INERT

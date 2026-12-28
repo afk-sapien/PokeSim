@@ -57,7 +57,6 @@ def test_invalid_snapshot_still_reaches_health_and_expires_event_baseline(monkey
     invalid = replace(before, frame=130, party=(PartyMon(0x65, 200, 100, 58, 'PIXEL'),))
     observe(before)
     observe(invalid)
-    # The glitch is timed from the emulator frame it was first seen on.
     assert emu.snapshot == invalid and emu.invalid_frame == 130
     assert emu.prev_snapshot == before
     expired = replace(invalid, frame=250)
@@ -83,7 +82,7 @@ def test_party_nicknames_are_checked_whenever_the_party_changes(monkeypatch):
     monkeypatch.setattr('pokesim.ram.repair_party_nicknames', lambda memory: checks.append(memory) or [])
     before = snap(frame=100)
     observe(before)
-    # The decoded party is the same object while its bytes stay the same, so it is not checked again.
+    # The decoded party is the same object while its bytes stay the same.
     observe(replace(before, frame=130))
     assert len(checks) == 1
     # A withdraw brings a stored nickname into the party.
@@ -115,7 +114,7 @@ def test_a_box_level_in_the_enemy_party_slot_is_reset_when_a_wild_battle_starts(
     memory[W_IS_IN_BATTLE] = 1
     observe(snap(frame=130, in_battle=1))
     assert memory[W_ENEMY_MON_PARTY_POS] == 0
-    # Only the first read of the battle writes, so a catch later in it keeps the level it stores.
+    # A catch later in the battle stores its level here.
     memory[W_ENEMY_MON_PARTY_POS] = 0x22
     observe(snap(frame=160, in_battle=1))
     assert memory[W_ENEMY_MON_PARTY_POS] == 0x22

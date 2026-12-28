@@ -1,6 +1,5 @@
-"""A walking return that waits delivered in the cartridge, priced by one rule in both generations
-(values.delivered_return): a new entry with no copy held, otherwise one better-DV catch that gains
-SMALL a week while it waits. Its age comes from the claim's delivered_at (state/claims.py)."""
+"""A walking return that waits delivered in the cartridge is priced as a new entry with no copy held, otherwise as one
+better-DV catch that gains SMALL a week while it waits."""
 from contextlib import closing
 from dataclasses import replace
 import json
@@ -28,18 +27,16 @@ def gold():
 
 @pytest.fixture
 def clock(monkeypatch):
-    """The wall clock the returns' age is read from, fixed at NOW."""
     monkeypatch.setattr(values, 'clock', lambda: NOW, raising=False)
 
 
 def migrated(tmp_path, monkeypatch, *rows, kv=None):
-    """An adventure's store whose database was written at schema version 5, before delivered_at, with
-    ``rows`` as (source, key, state, ts, species) claims, opened as the current PokeSim opens it."""
+    """A store written at schema version 5, which has no delivered_at, and opened by the current PokeSim. ``rows`` are
+    (source, key, state, ts, species) claims."""
     version = schema.VERSION
     monkeypatch.setattr(schema, 'VERSION', 5)
     with closing(schema.connect(tmp_path / 'pokesim.sqlite')) as db:
         if 'delivered_at' in schema._columns(db, 'claims'):
-            # The ledger as version 5 made it.
             db.execute('ALTER TABLE claims DROP COLUMN delivered_at')
         for source, key, state, ts, species in rows:
             db.execute('INSERT INTO claims(source, key, state, frame, ts, species, seed, reasons, reward_id) '
@@ -52,8 +49,6 @@ def migrated(tmp_path, monkeypatch, *rows, kv=None):
 
 
 def test_a_migrated_17_day_old_lugia_return_outranks_a_level_90_training_step(gold, tmp_path, monkeypatch, clock):
-    """Bundle eight: a Gold run left a delivered Lugia waiting for weeks while the postgame trained,
-    since a return whose species the PC holds was priced as filler. Its claim's age now lifts it."""
     from pokesim.gen2 import postgame, quests
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
@@ -85,8 +80,6 @@ def test_a_migrated_17_day_old_lugia_return_outranks_a_level_90_training_step(go
 
 
 def test_a_migrated_17_day_old_snorlax_return_outranks_a_level_90_training_step(tmp_path, monkeypatch, clock):
-    """The Red, Blue and Yellow side: an owned Snorlax whose return waited 17 days, with a copy in the
-    party, against a level 90 trainee short of its level 100 credit."""
     from pokesim import step_events
     from pokesim.policies.collection import candidate
     from pokesim.policies.navigation import Navigator
@@ -134,12 +127,10 @@ def test_both_generations_price_a_waiting_return_with_the_one_rule(gold, monkeyp
                        frozenset(range(1, 152)))
     assert asked[-1] == (True, 0.25, 2)
     assert (option.tier, option.value) == (Tier.UPGRADE, values.quality_catch(0.25) + 2 * values.SMALL / 7)
-    # No copy held, in either generation: the return is a new entry, whatever the Pokédex says.
     assert return_price(policy, snapshot([lead()]), 249) == (Tier.PROGRESS, values.NEW_ENTRY)
     option = candidate({'key': 'snorlax', 'method': 'static', 'species': sid(143), 'event_return': 'snorlax',
                         'repeat': True, 'held': False, 'return_days': 2, 'map': 1}, 0, {}, 0, frozenset(range(1, 152)))
     assert (option.tier, option.value) == (Tier.PROGRESS, values.NEW_ENTRY)
-    # A plan that needs another copy still makes the copy itself the work.
     policy.demand = {249: 1}
     assert return_price(policy, held, 249) == (Tier.PROGRESS, values.NEW_ENTRY)
 
@@ -166,7 +157,7 @@ def test_the_migration_dates_each_delivered_claim_from_its_last_write(tmp_path, 
 
 
 def test_a_delivery_keeps_its_date_across_saves_and_a_reload(tmp_path, monkeypatch):
-    """put rewrites ts on every write, so the delivery's own date is kept apart from it."""
+    """put rewrites ts on every write."""
     now = [NOW]
     monkeypatch.setattr(ledger.time, 'time', lambda: now[0])
     store = Store(tmp_path)

@@ -8,8 +8,6 @@ from .state import Goal
 
 
 class ErrandPart:
-    """Fishing, shops, boss checks, healing and conversation stalls."""
-
     def fishing(self, snapshot, move=None):
         move = self.needed_move(snapshot) if move is None else move
         map_name = 'BLACKTHORN_CITY' if move == 127 else 'OLIVINE_CITY'
@@ -33,15 +31,7 @@ class ErrandPart:
     CLOSED_SHOPS = {'MahoganyMart1FPharmacistScript': 'EVENT_DECIDED_TO_HELP_LANCE'}
 
     def clerk_present(self, snapshot, entry, shop):
-        """Whether a clerk running this shop's script is on the map.
-
-        A set event flag hides its object, so a shop whose every clerk is hidden cannot be used:
-        Mahogany Mart's Team Rocket pharmacist leaves for good once the hideout is cleared, and
-        the grandmother at the other counter takes over the shop.
-
-        A clerk can also stay on the map and stop selling. Once the player agrees to help Lance,
-        the pharmacist only talks about him until he leaves, so his counter is closed too.
-        """
+        """Whether a clerk is on the map and sells. A set event flag hides its object."""
         closed_by = self.CLOSED_SHOPS.get(shop['script'])
         if closed_by and snapshot.event(closed_by):
             return False
@@ -65,13 +55,11 @@ class ErrandPart:
                 and (not self.collection.get('contest') or not snapshot.bug_contest))
 
     def league_boss(self, snapshot):
-        """The League as the oracle judges a postgame run (collection.league_run), its scores read."""
         return league.boss(BOSS_TABLE, BOSS_TABLE.league_row, self.constant(snapshot), self.matchup(snapshot),
                            aces(self.data))
 
     def boss_training(self, snapshot, goal):
-        """A walk that trains before the boss or story goal ``goal`` (planning/league.training), or None
-        once the oracle finds the team ready."""
+        """A walk that trains before ``goal``, or None once the team is ready."""
         from ...planning.readiness import LOSS
         plan = league.training(BOSS_TABLE, snapshot, getattr(goal, 'key', None), self.constant(snapshot),
                                self.move_power, self.losses, self.matchup(snapshot), aces(self.data))
@@ -90,17 +78,13 @@ class ErrandPart:
         return walk_goal(self, snapshot, Goal, lambda: label, map_name=plan.where)
 
     def note_boss_loss(self, snapshot, battle=None):
-        """Remember the best fighter level that lost to the boss the goal names (planning/league.note_loss).
-
-        A boss goal's loss counts on its goal's map or anywhere in the League. ``battle`` is the battle a
-        blackout lost, which the snapshot no longer reads (losses.LastBattle)."""
+        """Note a loss to the goal's boss. ``battle`` is the battle a blackout lost, which the snapshot no
+        longer reads."""
         league.note_loss(BOSS_TABLE, self.losses, getattr(self.goal, 'key', None), self.constant(battle or snapshot),
                          snapshot, self.move_power, rooms=BOSS_TABLE.league | {getattr(self.goal, 'map_name', None)},
                          battle=battle)
 
     def heal_blocked(self, snapshot):
-        """Whether healing stands down here: the League, the transmitter room, Ice Path, the Goldenrod
-        warehouse and shutters, or Burned Tower before the beasts run."""
         if (self.in_transmitter_room(snapshot) or self.in_league(snapshot)
                 or self.constant(snapshot).startswith('ICE_PATH_')
                 or self.constant(snapshot) == 'GOLDENROD_UNDERGROUND_WAREHOUSE'
@@ -112,11 +96,7 @@ class ErrandPart:
                      and not snapshot.event('EVENT_EUSINE_IN_BURNED_TOWER')))
 
     def boss_ready(self, snapshot, blocked):
-        """The boss check before the goal under way (planning/league.check): READY, HEAL or UNREADY.
-
-        HEAL needs a Pokémon Center the heal walk can reach, or, between League rooms, an item in the bag
-        that treats a short fighter (league_items). A collection survey writes nothing to the journal.
-        """
+        """The boss check before the goal under way (planning/league.check): READY, HEAL or UNREADY."""
         from ..ledger import fighters, league_treatment
         goal = self.goal
         verdict, rows = league.check(
@@ -146,10 +126,7 @@ class ErrandPart:
             if route is None:
                 continue
             nurse =next(obj for obj in entry['objects'] if obj['sprite'] == 'SPRITE_NURSE')
-            # The walk from Route 44 to Blackthorn City goes through Ice Path, where healing stands down.
-            # The trip would step into the cave, hand back to the main goal, step out and choose the same
-            # center again. So a known walk must stay out of Ice Path. With no walk known yet, the map
-            # walk decides alone.
+            # Healing stands down in Ice Path, so a walk through it would turn back and choose this center again.
             walk = self.nav.regions.route(snapshot, mid, [(nurse['x'], nurse['y'] + 2)], cut=cut, surf=surf)
             if walk is None or not any(
                     self.data.maps[step[1][0]]['constant'].startswith('ICE_PATH_') for step in walk):
@@ -164,11 +141,7 @@ class ErrandPart:
     TALK_FAIL_FRAMES = 110
 
     def talk_progress(self, snapshot):
-        """Count conversation decisions in which nothing the player owns or stands on has changed.
-
-        A long run means A is repeating a dialogue loop, such as a clerk offering the same purchase
-        again. Drop any shopping errand, back out with B, and in the end report the failure.
-        """
+        """Whether to back out with B: A repeats a dialogue loop that changes nothing the player owns."""
         key = (snapshot.map, snapshot.x, snapshot.y, snapshot.money, tuple(snapshot.items))
         if key != self.talk_key:
             self.talk_key, self.talk_frames = key, 0

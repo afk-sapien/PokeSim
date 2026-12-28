@@ -1,9 +1,4 @@
-/* The Stats pages: the head that Overview, Pokémon and Items share, and the keys it uses.
-
-   All three pages load this sheet and print the same head: the title, one line about the adventure,
-   and the pages as the Journal's filter keys. As on the Journal and the Library, the keys sit at the
-   right end of the row under the title, level with its first line, so a longer line beside them, or
-   a status after it, never moves them. Switching pages moves neither title nor keys. */
+/* The head that the Overview, Pokémon and Items pages share. Its keys (.filters) live in panel.css. */
 
 .stats-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title title" "sub keys";
   align-items: start; gap: var(--s3) var(--s5); padding: var(--s6) 0 var(--s5); }
@@ -11,26 +6,19 @@
   text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stats-head p { grid-area: sub; align-self: center; margin: 0; color: var(--ink-2); font-size: var(--f-body); line-height: 1.5; }
 .stats-head .filters { grid-area: keys; }
-/* Each page's content starts the same distance under the head. */
 .stats-head + section { margin-top: 0; }
-/* The overview's status rides on the line under the title, so its going away moves nothing below it. */
 .stats-status:empty { display: none; }
 .stats-status { margin-left: var(--s3); font-size: 13px; color: var(--ink-3); }
-
-/* The keys themselves (.filters) live in panel.css, shared with the Journal and the Library. */
 
 /* ---- tablet and phone ---- */
 @media (max-width: 860px) {
   .stats-head { gap: var(--s4); padding: var(--s5) 0 var(--s4); }
   .stats-head h1 { font-size: 24px; line-height: 32px; }
 }
-/* As on the Journal, the keys go under the title, full width, and the line about the adventure under
-   them, so however many lines it wraps to, the keys stay put. */
 @media (max-width: 640px) {
   .stats-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "keys" "sub"; }
 }
-/* The longest title, "Adventure stats", fits a 320 px window beside a scrollbar on one line, so it
-   never wraps on one page and not another. */
+/* Fits the longest title, "Adventure stats", on one line of a 320px window. */
 @media (max-width: 400px) {
   .stats-head h1 { letter-spacing: 0; }
 }

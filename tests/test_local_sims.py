@@ -11,9 +11,7 @@ SCRIPT = ROOT / 'tools' / 'local_sims.sh'
 
 
 def fake_systemd(tmp_path, installed=True, unit_active=False):
-    """Put a systemctl and a systemd-run on PATH that log their arguments, one call per line.
-
-    systemd calls any slice loaded, so `show` reports the slice's unit file, or none."""
+    """Put a systemctl and a systemd-run on PATH that log their arguments, one call per line."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
     log = tmp_path / 'calls.log'

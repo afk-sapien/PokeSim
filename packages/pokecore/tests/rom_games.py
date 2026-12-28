@@ -1,6 +1,4 @@
-"""New-game drivers for the cartridge tests. No save files are committed, so each test plays
-from the title screen to the first overworld and then sets up what it needs in WRAM.
-"""
+"""New-game drivers for the cartridge tests, because no save files are committed."""
 import re
 
 from pokecore import gen1_save
@@ -22,7 +20,7 @@ def tables(version):
 
 
 def shown_hour(text):
-    """The 24-hour value of the clock menu's hour, or None while it is not on screen."""
+    """The clock menu's hour as 0 to 23, or None while it is not on screen."""
     match = _HOUR.search(text)
     if not match:
         return None
@@ -35,13 +33,12 @@ def shown_hour(text):
 
 
 def shown_minute(text):
-    """The minute the clock menu shows, or None while it is not on screen."""
     match = _MINUTE.search(text)
     return int(match.group(1)) if match else None
 
 
 def _set(emulator, mem, read, target, modulus):
-    """Move a clock menu value to ``target``. Presses are dropped while text prints, so re-read."""
+    """Presses are dropped while text prints, so re-read the value after each one."""
     for _ in range(200):
         value = read('\n'.join(mem.tiles()[:12]))
         if value == target:
@@ -55,10 +52,7 @@ def _set(emulator, mem, read, target, modulus):
 
 
 def new_gen2_game(rom, version, *, hour=10, minute=0):
-    """Boot a Gen II cartridge and set the clock through the game's own menus to ``hour``:``minute``.
-
-    Returns the emulator standing in the bedroom with its clock locked to emulated frames.
-    """
+    """An emulator standing in the bedroom, with its clock locked to emulated frames."""
     from pokecore.gen2.clock import follow_game_time
     emulator = boot(rom, sound=False)
     follow_game_time(emulator)
@@ -86,7 +80,6 @@ def new_gen2_game(rom, version, *, hour=10, minute=0):
 
 
 def new_gen1_game(rom):
-    """Boot a Red, Blue or Yellow cartridge and play to the first overworld with preset names."""
     from pokecore.yellow import open_emulator
     import io
     emulator = open_emulator(io.BytesIO(rom), ram_file=io.BytesIO(bytes(32768)), window='null',
@@ -115,7 +108,7 @@ def _write(memory, address, values):
 
 
 def give_gen2_mon(emulator, version, species=152, level=5):
-    """Put one Pokémon in an empty Gen II party, as trusted test setup. Its name text is ``A``."""
+    """The party must be empty. The name text is ``A``."""
     from pokecore.gen2 import symbols
     table = symbols(version)
     struct = bytearray(48)
@@ -135,10 +128,7 @@ def give_gen2_mon(emulator, version, species=152, level=5):
 
 
 def give_gen1_mon(emulator, species=0x99, level=5):
-    """Put one Pokémon (Bulbasaur by default) in an empty Gen I party, as trusted test setup.
-
-    Addresses are Red's. A ``YellowEmulator`` translates them on Yellow.
-    """
+    """The party must be empty. The default is Bulbasaur. Addresses are Red's."""
     from pokecore import gen1
     struct = bytearray(gen1.PARTY_STRUCT)
     struct[0], struct[3], struct[8], struct[29] = species, level, 33, 35   # Tackle with full PP

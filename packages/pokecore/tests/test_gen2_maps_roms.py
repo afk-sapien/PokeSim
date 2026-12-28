@@ -1,7 +1,6 @@
-"""Live Gen II collision on real cartridges. Collected only when POKESIM_CORE_GEN2_ROMS is set.
+"""Collected only when POKESIM_CORE_GEN2_ROMS is set.
 
-Each case plays a new game from the title screen to the bedroom, then decodes the loaded map
-blocks. Set POKESIM_CORE_GEN2_DATA to a directory of <version>/data.json game tables to also
+Set POKESIM_CORE_GEN2_DATA to a directory of <version>/data.json game tables to also
 compare against the consumer's recorded collision.
 """
 import io

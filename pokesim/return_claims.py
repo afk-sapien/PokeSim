@@ -1,20 +1,13 @@
 """Legendary and event returns as rows in the claims ledger, for both generations
 (docs/design/goal-system.md section 7).
 
-A walking milestone opens one ``legendary`` claim per returning Pokémon. Writing its encounter into
-the cartridge delivers the claim, the verified capture receipt consumes it, and a battle that
-refuses the catch declines it. A consumed or declined claim stays closed until the next milestone
-opens it again. A reload to a save from before the delivery sends the claim back to open
-(``claims.reopen_after``), so the encounter is written again.
+A walking milestone opens a claim, writing the encounter or clearing the flags in the cartridge delivers
+it, and a capture or visit consumes it. One the PC would not keep is declined. A reload to a save from
+before the delivery reopens it (``claims.reopen_after``).
 
-An ``event`` claim is keyed by its activity, such as ``snorlax``, ``fossil`` or ``trade_6``. Clearing
-its flags in the cartridge delivers it, a completed visit or a capture consumes it, and a gift the
-PC would release declines it. Each activity's walking clock stays in its generation's kv value.
-
-A ``mew`` claim is keyed by its number, from 1. The League win after a finished walk opens it, and
-the gift delivers it. The walking clock waits while a claim is open and starts again once that claim
-is delivered. A reload to a save from before the gift reopens the claim with its seed, so the next
-delivery finds the same Mew in the PC or writes it again.
+``legendary`` claims are keyed by dex number, ``event`` ones by activity, such as ``trade_6``, and ``mew``
+ones by number, from 1. A Mew claim opens at the League win after a finished walk, and its clock waits
+until the gift is delivered.
 """
 from . import config
 from .state import claims as ledger
@@ -24,34 +17,31 @@ SOURCE = 'legendary'
 EVENT = 'event'
 REFUSED = 'Not better than the copy the PC holds'
 SKIPPED = 'The PC would release it as a spare'
-# The kv keys whose tickets schema version 3 moved into rows.
+# Read by the schema version 3 migration.
 KEYS = ('legendary-returns-v1', 'gen2-legendary-returns-v1')
 STATES = {'pending': ledger.OPEN, 'available': ledger.DELIVERED, 'caught': ledger.CONSUMED,
           'declined': ledger.DECLINED}
-# The kv keys whose event tickets schema version 4 moved into rows. Gen II notes a capture on its
-# next safe frame, so its clocks also keep the last cycle the journal reported.
+# Read by the schema version 4 migration. Gen II journals a capture on its next safe frame, so its clocks
+# also keep the last cycle reported.
 EVENT_KEYS = (('step-events-v1', False), ('gen2-event-returns-v1', True))
 MEW = 'mew'
 MEW_SPECIES = 151
-# The Gen I and Gen II Mew clocks in kv, in that order. Schema version 5 moved their counts into rows.
+# Indexed by generation - 1.
 MEW_KEYS = ('mew-returns-v1', 'gen2-mew-returns-v1')
 
 
 def rows(db):
-    """Each return's claim by dex number."""
     return {int(row['key']): row for row in ledger.rows(db, SOURCE)}
 
 
 @kept
 def kept_rows(store):
-    """``rows``, kept until the database changes. Both generations' observe blocks read it first thing in
-    their transaction on every step, and the claims change on few. No caller may change the dicts."""
+    """Kept until the database changes, so no caller may change the dicts."""
     with store.reading() as db:
         return rows(db)
 
 
 def earn(db, dexes, frame):
-    """Open a claim for each of ``dexes`` at a walking milestone. One still open or delivered stays."""
     for dex in dexes:
         row = ledger.get(db, SOURCE, str(dex))
         if row is None or row['state'] not in (ledger.OPEN, ledger.DELIVERED):
@@ -59,19 +49,18 @@ def earn(db, dexes, frame):
 
 
 def deliver(db, dex, frame):
-    """The encounter is in the cartridge from PlayClock ``frame`` on."""
+    """``frame`` is the PlayClock frame the encounter entered the cartridge."""
     ledger.put(db, SOURCE, str(dex), ledger.DELIVERED, frame=frame, species=dex)
 
 
 def consume(db, dex):
-    """Close a delivered return in the same transaction as its verified capture receipt."""
+    """Must run in the transaction of the capture receipt."""
     row = ledger.get(db, SOURCE, str(dex))
     if row and row['state'] == ledger.DELIVERED:
         ledger.put(db, SOURCE, str(dex), ledger.CONSUMED, frame=row['frame'], species=dex)
 
 
 def decline(store, dex):
-    """Close a delivered return the PC would not keep, until the next walking milestone."""
     from .progress_events import frame
     with store.transaction() as db:
         row = ledger.get(db, SOURCE, str(dex))
@@ -81,7 +70,7 @@ def decline(store, dex):
 
 @kept
 def claims(store):
-    """The dex numbers whose return waits in the cartridge, and those closed until the next milestone."""
+    """(dex numbers whose return waits in the cartridge, those closed until the next milestone)."""
     with store.reading() as db:
         found = ledger.rows(db, SOURCE)
     ready = frozenset(int(row['key']) for row in found if row['state'] == ledger.DELIVERED)
@@ -91,7 +80,6 @@ def claims(store):
 
 @kept
 def delivered_at(store):
-    """When each legendary return waiting in the cartridge was delivered, by dex (claims.delivered_at)."""
     with store.reading() as db:
         return {int(row['key']): row['delivered_at'] for row in ledger.rows(db, SOURCE, ledger.DELIVERED)}
 
@@ -110,40 +98,36 @@ def adopt(db):
 
 
 def events(db):
-    """Each event return's claim by activity key."""
     return {row['key']: row for row in ledger.rows(db, EVENT)}
 
 
 @kept
 def kept_events(store):
-    """``events``, kept until the database changes, as ``kept_rows`` is."""
+    """Kept until the database changes, so no caller may change the dicts."""
     with store.reading() as db:
         return events(db)
 
 
 def mark(db, key, state, frame, dex=None, reasons=''):
-    """Write an event claim's state at PlayClock ``frame``."""
     ledger.put(db, EVENT, key, state, frame=frame, species=dex, reasons=reasons)
 
 
 def consume_event(db, key):
-    """Close a delivered event return in the same transaction as its verified capture receipt."""
+    """Must run in the transaction of the capture receipt."""
     row = ledger.get(db, EVENT, key)
     if row and row['state'] == ledger.DELIVERED:
         ledger.put(db, EVENT, key, ledger.CONSUMED, frame=row['frame'], species=row['species'])
 
 
 def delivered(store):
-    """The event claims whose flags wait cleared in the cartridge, by activity key."""
     with store.reading() as db:
         return {row['key']: row for row in ledger.rows(db, EVENT, ledger.DELIVERED)}
 
 
 def adopt_events(db):
-    """Move each event ticket's state into a row once, and keep the rest of it as the activity's clock.
+    """Move each event ticket's state into a row once, and keep the rest as the activity's clock.
 
-    A ticket still walking after a return becomes consumed, and a skipped one declined. A moved row
-    has no frame, so a reload never reopens it.
+    A moved row has no frame, so a reload never reopens it.
     """
     from .state import kv
     for key, notes in EVENT_KEYS:
@@ -168,13 +152,12 @@ def adopt_events(db):
 
 
 def open_mew(db):
-    """The open Mew claim, or None."""
     return next(iter(ledger.rows(db, MEW, ledger.OPEN)), None)
 
 
 def earn_mew(db, generation, frame):
-    """Open the next Mew claim when the generation's clock finished its walk before the League win
-    counted now, and stop that clock until the claim is delivered. Returns whether it opened one."""
+    """Open the next Mew claim if the walk ended before the League win counted now, and stop the clock
+    until it is delivered. Returns whether it opened one."""
     from .rewards import championship_count, ledger as league
     from .state import kv
     key = MEW_KEYS[generation - 1]
@@ -189,8 +172,7 @@ def earn_mew(db, generation, frame):
 
 
 def deliver_mew(db, number, generation, *, frame, seed, reward_id=None, total, every, reasons=''):
-    """Mark the open Mew claim ``number`` delivered, and start the generation's stopped clock again
-    from step ``total``. A claim a reload reopened finds its clock already walking."""
+    """Start the stopped clock again from step ``total``. A claim a reload reopened finds it already walking."""
     from .state import kv
     key = MEW_KEYS[generation - 1]
     row = ledger.get(db, MEW, number)
@@ -204,13 +186,11 @@ def deliver_mew(db, number, generation, *, frame, seed, reward_id=None, total, e
 
 
 def mew_delivered(db):
-    """How many Mew returns this game delivered."""
     return ledger.counts(db, MEW)[ledger.DELIVERED]
 
 
 def adopt_mew(db):
-    """Move each Mew clock's delivered count into delivered rows once. A moved row has no frame, so a
-    reload never reopens it."""
+    """Move each Mew clock's delivered count into rows once. They have no frame, so a reload never reopens them."""
     from .state import kv
     for key in MEW_KEYS:
         value = kv.get(db, key)

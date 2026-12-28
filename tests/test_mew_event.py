@@ -1,4 +1,3 @@
-"""The Mew gift is a level 5 Pokémon with clear provenance."""
 from pokesim.trade import boxes, gifts
 from test_trade_save import Memory, populate
 

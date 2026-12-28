@@ -1,4 +1,3 @@
-"""The typed game state on synthetic memory for all six games."""
 from collections import defaultdict
 from dataclasses import FrozenInstanceError, fields, is_dataclass
 from types import SimpleNamespace
@@ -93,7 +92,7 @@ class Gen1Banked:
 
 
 def gen1_memory(game):
-    """Raw memory of a started ``game`` on the overworld, Red-layout fields written through the Yellow translation."""
+    """Raw memory of a started ``game`` on the overworld."""
     raw = bytearray(65536)
     mem = yellow.red_layout(raw, game)
 
@@ -161,7 +160,6 @@ class BankedMemory:
         self.banks[bank][start:start + len(tiles(data))] = tiles(data)
 
     def box(self, left, top, right, bottom):
-        """A menu frame with a blank inside."""
         inner = right - left - 1
         self.draw(left, top, [BOX_TL] + [BOX_H] * inner + [BOX_TR])
         for y in range(top + 1, bottom):
@@ -353,7 +351,7 @@ def test_gen1_state(game):
     assert player.playtime == (12, 34, 56)
     assert (state.map.map, state.map.number, state.map.x, state.map.y) == (1, 1, 5, 7)
     assert state.bag.items == ((4, 5), (0x14, 1)) and state.bag.pc_items == ((20, 1),)
-    # An owned flag without its seen flag is dropped.
+    # The fixture also sets an owned flag without its seen flag.
     assert state.seen == {1, 2} and state.owned == {1, 2}
     assert read_state(raw, game).party[0].max_pp is None
 
@@ -459,7 +457,6 @@ def walk(value):
 
 @pytest.mark.parametrize('game', ['red', 'blue', 'yellow', 'gold', 'silver', 'crystal'])
 def test_every_field_is_filled_or_absent_by_design(game):
-    """In a battle, so the battle fields count too."""
     state = read_state(memory_for(game, battle=True), game, GEN1_MOVES if GENERATIONS[game] == 1 else GEN2_MOVES)
     names = dict(walk(state))
     absent = ABSENT[state.generation]
@@ -509,7 +506,6 @@ def test_gen1_transform_keeps_each_side_s_own_dvs(game):
     assert battle.player.transformed and battle.enemy.transformed
     # The player's from the party structure, the enemy's from the backup Transform keeps.
     assert battle.player.dvs == (5, 10, 11, 12, 13) and battle.enemy.dvs == (10, 9, 8, 7, 6)
-    # The DVs on show stay the structure's own bytes.
     assert (battle.player.shown_dvs, battle.enemy.shown_dvs) == (b'\x11\x11', b'\xfe\xdc')
 
 
@@ -591,7 +587,6 @@ def test_gen2_mean_look_holds_the_other_side(player_sub5, enemy_sub5, holds):
     battle = read_battle(gen2_battle(gen2_memory('crystal'), player_sub5=player_sub5, enemy_sub5=enemy_sub5),
                          'crystal')
     assert (battle.player.holds_foe, battle.enemy.holds_foe) == holds
-    # The enemy's hold is what traps the player.
     assert battle.trapped == holds[1]
 
 
@@ -618,7 +613,6 @@ def test_battlers_are_read_whatever_the_battle_mode_says(game):
         memory.put('wBattleMode', [1])
     battle = read_battle(memory, game)
     assert read_battlers(memory, game) == (battle.player, battle.enemy) == (player, enemy)
-    # A side whose structure is empty has no battler.
     if GENERATIONS[game] == 1:
         gen1_put(memory, game, gen1.W_ENEMY_MON, [0])
     else:

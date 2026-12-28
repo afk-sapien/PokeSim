@@ -103,11 +103,9 @@ test('adventure cards show the hours played and CPU and memory, and no other rea
     {id: 'a'.repeat(32), name: 'Gold', version: 'gold', state: 'running',
       summary: {activity: 'Route 24', league_rewards: {wins: 3}, recent_activity: [{time: 1790700000, message: 'Route 24'}],
         collection: {...collection, played_hours: 9412, played_at_least: false}}},
-    // A stopped adventure keeps the last hours its worker read, and a lower bound says so.
     {id: 'b'.repeat(32), name: 'Red', version: 'red', state: 'stopped',
       summary: {message: waiting, collection: {...collection, played_hours: 1234, played_at_least: true}}},
     {id: 'c'.repeat(32), name: 'Blue', version: 'blue', state: 'running', summary: {collection: {...collection, played_hours: 1}}},
-    // No reading yet, so the hours are a dash. The one message a running card can carry stays.
     {id: 'd'.repeat(32), name: 'Yellow', version: 'yellow', state: 'running', summary: {message: waiting, collection}},
   ]
   const view = library({respond: path => path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: games})} : null})
@@ -116,11 +114,10 @@ test('adventure cards show the hours played and CPU and memory, and no other rea
   await settle()
   const hours = html => html.match(/<div class="card-played"><dt class="micro"><span title="Hours played">Hours<span class="vh"> played<\/span><\/span><\/dt><dd class="readout">([^<]*)<\/dd>/)?.[1]
   assert.deepEqual(cards.map(hours), ['9,412', '1,234+', '1', '—'])
-  // A message covers part of the picture, so the readings below it stay where they are.
   assert.match(cards[3], new RegExp(`<div class="card-message"><p class="card-note">${waiting}</p></div></div><div class="card-body">`))
   assert.doesNotMatch(cards[1], new RegExp(waiting))
   assert.doesNotMatch(cards.join(''), /Recent activity|Route 24|registered|League win|Adventure in progress|waiting here/)
-  // Speed, CPU and memory follow the hours on a running card and a stopped one alike. Speed has no full mark, so no meter.
+  // Speed has no full mark, so no meter.
   for (const html of cards) {
     assert.deepEqual([...html.matchAll(/data-(usage|meter)="(\w+)"/g)].map(match => `${match[1]} ${match[2]}`),
       ['usage speed', 'usage cpu', 'meter cpu', 'usage memory', 'meter memory'])
@@ -142,14 +139,11 @@ test('a card opens by its name and shows its actions as labelled icon buttons, w
   view.element('#adventure-list').insertAdjacentHTML = (_, html) => { cards.push(html) }
   await settle()
   const all = cards.join('')
-  // One link, on the name, opens the adventure: the live view or the status page of a stopped one.
   for (const [index, game] of games.entries()) {
     assert.match(cards[index], new RegExp(`<h2 id="card-name-${game.id}"><a class="card-link" href="/games/${game.id}/"><span class="card-name" title="${game.name}">${game.name}</span></a></h2>`))
     assert.equal(cards[index].match(/<a /g).length, 1)
   }
   assert.doesNotMatch(all, /card-stats|>Stats<|card-more|role="menu|More actions|Open adventure|View adventure|data-action="delete"/)
-  // The same four icon buttons in the same order in every state, each named and with a tooltip.
-  // Only the first one changes: Stop, Start or Retry, each with its own icon.
   const first = [['stop', 'Stop'], ['start', 'Start'], ['start', 'Retry'], ['stop', 'Stop'], ['stop', 'Stop']]
   const icons = []
   for (const [index, game] of games.entries()) {
@@ -161,7 +155,6 @@ test('a card opens by its name and shows its actions as labelled icon buttons, w
     icons.push(actions[0][4])
     assert.equal(cards[index].match(/<button /g).length, 4)
     assert.doesNotMatch(cards[index], /key--primary/)
-    // While it starts or stops, the four stay in place and none can be used.
     assert.equal((cards[index].match(/<button [^>]*disabled data-blocked/g) || []).length, index > 2 ? 4 : 0)
   }
   assert.equal(new Set(icons.slice(0, 3)).size, 3)
@@ -188,9 +181,7 @@ test('the Archived view, chosen in the address, lists only archived adventures w
   assert.match(cards[1], /data-action="delete"[^>]*aria-label="Retry deletion of Halfway"[^>]*>Retry deletion</)
   assert.equal(archived.element('#empty').hidden, true)
   assert.equal(archived.element('#empty-archived').hidden, true)
-  // The count line counts what the view shows.
   assert.equal(archived.element('#running-summary').textContent, '2 archived')
-  // The main view never shows an archived card or a Delete key.
   const main = library({respond})
   const mainCards = []
   main.element('#adventure-list').insertAdjacentHTML = (_, html) => { mainCards.push(html) }
@@ -212,7 +203,6 @@ test('an empty Archived view says so in one line, and the selector keeps the pic
   assert.match(html, /<p class="section-note" id="empty-archived" hidden>No archived adventures\.<\/p>/)
   assert.match(html, /<nav class="filters" aria-label="Library view"><a href="\/" data-library-view="adventures">Adventures<\/a><a href="\/\?view=archived" data-library-view="archived">Archived<\/a><\/nav>/)
   assert.doesNotMatch(html, /show-archived/)
-  // Picking Adventures puts it in the address without leaving the page, so back returns to Archived.
   let prevented = false
   const pick = {target: {closest: selector => selector === '[data-library-view]' ? {dataset: {libraryView: 'adventures'}, href: 'http://library/'} : null},
     preventDefault() { prevented = true }, button: 0}
@@ -701,7 +691,6 @@ test('the nicknames switch saves through the play route for both generations, ru
     assert.equal(view.element('#notice').textContent, play_pending
       ? 'Settings saved. The nickname setting will apply when this adventure reconnects.' : 'Adventure settings saved.')
   }
-  // An unchanged switch sends nothing to the play route.
   const game = {id: 'f'.repeat(32), name: 'Game', version: 'red', state: 'stopped', settings: {nicknames: false}}
   const view = library({respond(path, options) {
     if (path === '/api/v1/adventures') return {ok: true, json: async () => ({adventures: [game]})}
@@ -739,7 +728,6 @@ test('the battle animations switch saves through the play route, running or stop
     assert.equal(view.element('#notice').textContent, play_pending
       ? 'Settings saved. The battle animations setting will apply when this adventure reconnects.' : 'Adventure settings saved.')
   }
-  // A saved Off shows as off, and both switches go in one request.
   const game = {id: 'f'.repeat(32), name: 'Game', version: 'crystal', state: 'running', settings: {battle_animations: false}}
   const view = library({respond(path, options) {
     if (path === '/api/v1/adventures') return {ok: true, json: async () => ({adventures: [game]})}
@@ -1060,7 +1048,6 @@ test('a playing card reads its measured speed, and a card that is not playing re
   view.poll()
   await settle()
   assert.deepEqual(games.map(game => labels[`${game.id[0]}-speed`]), cases.map(([, speed]) => speed))
-  // A paused or trading worker still has its CPU and memory.
   assert.equal(labels['0-cpu'], '2.1%')
   assert.equal(labels['2-memory'], '160 MiB')
   // A fourth digit would not fit, so memory goes over to GiB.
@@ -1120,12 +1107,11 @@ test('the library reads the cartridge shelf once, and again only when it may hav
   }
   assert.equal(asked(view, '/api/v1/adventures'), 4)
   assert.equal(asked(view, '/api/v1/cartridges'), 1)
-  // A renamed adventure changes who the shelf lists as using the Red cartridge.
   games = [{...games[0], name: 'Renamed'}]
   view.poll()
   await settle()
   assert.equal(asked(view, '/api/v1/cartridges'), 2)
-  // Back in view, the page catches up at once and reads the shelf again, in case another tab changed it.
+  // Another tab may have changed the shelf while this one was hidden.
   view.listeners.visibilitychange()
   await settle()
   assert.equal(asked(view, '/api/v1/adventures'), 6)

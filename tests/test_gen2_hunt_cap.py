@@ -1,6 +1,7 @@
-"""A Gold, Silver or Crystal hunt spares its frames under one number and stops at HUNT_CAP, through the order a
-decision really runs in: the search read charges the record it reads (collection.observe_search), the journey
-then takes its own copy of the postgame record (postgame.own), and only after the decision does
+"""A Gold, Silver or Crystal hunt spares its frames under one number and stops at HUNT_CAP.
+
+The order of a decision matters: the search read charges the record it reads (collection.observe_search), the
+journey then takes its own copy of the postgame record (postgame.own), and only after the decision does
 _report_marathon hand the charge to invariants.spare (docs/design/trained-out-adventure.md item 1)."""
 from types import SimpleNamespace
 
@@ -24,11 +25,9 @@ def searching(data, monkeypatch, tmp_path):
     postgame.state(policy)['activity'] = kinds.start(kinds.activity(record), record)
 
     def journey(snapshot, mem):
-        # postgame.journey takes the build's own copy of the record before it steps the activity.
         postgame.own(policy)
         return hunt
     policy.journey = journey
-    # The walk itself is beside the point, so each decision ends in one wait.
     policy.follow = lambda *args: Action(None, 0, 24)
     policy.goal = hunt
     watch = SimpleNamespace(key='quality', healthy=lambda frames, price: True, doing=lambda *args: {},
@@ -38,13 +37,12 @@ def searching(data, monkeypatch, tmp_path):
 
 
 def worker(emu, snapshot):
-    """The live worker's report after a decision."""
     from pokesim.gen2.emulator import Emulator
     Emulator._report_marathon(emu, snapshot)
 
 
 def headless(emu, snapshot):
-    """A headless run's, which a replay, a stage run and the ladder gate all go through."""
+    """The report a replay, a stage run and the ladder gate all go through."""
     from pokesim.gen2.adapter import Gen2Adapter
     Gen2Adapter.decided(Gen2Adapter.__new__(Gen2Adapter), emu, snapshot)
 
@@ -58,10 +56,6 @@ def decide(data, policy, snapshot, emu, frames, report=worker):
 
 @pytest.mark.parametrize('report', [worker, headless])
 def test_a_postgame_search_spares_under_one_number_and_reaches_its_cap(data, monkeypatch, tmp_path, report):
-    """Every read of one search charges the same hunt, so the frames it spares add up under one number and
-    the cap lands on the activity the state holds after the decision, which then ends the search. A headless
-    run reports its decisions through the worker's own step (invariants.reported), so a replay spares as the
-    hosted app does."""
     from pokesim.gen2 import postgame
     from pokesim.invariants import HUNT_CAP
     from pokesim.progress_events import READ_FRAMES
@@ -85,10 +79,8 @@ def test_a_postgame_search_spares_under_one_number_and_reaches_its_cap(data, mon
 
 
 def test_a_headless_run_judges_a_hunt_by_its_wild_battles_as_the_worker_does(data, monkeypatch, tmp_path):
-    """A headless run builds the worker's goal watch on itself, its store and its policy, and hears each wild
-    battle through the worker's hook, so a replay judges a hunt's health as the hosted app does: its frames
-    are spared while a wild battle on its map came within SHARE paces, not after, and again from the next
-    battle (progress_events.GoalWatch.healthy)."""
+    """A hunt's frames are spared while a wild battle on its map came within SHARE paces, not after, and again
+    from the next battle (progress_events.GoalWatch.healthy)."""
     from pokesim.gen2 import policy as policy_module, tracking
     from pokesim.gen2.adapter import Gen2Adapter
     from pokesim.gen2.collection import pace

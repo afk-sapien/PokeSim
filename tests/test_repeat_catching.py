@@ -30,7 +30,6 @@ def test_repeat_project_counts_its_catch_receipts_and_survives_reload():
     restored.load(c.state_dict())
     restored.observe(replace(s, frame=120))
     assert restored.project is not None
-    # A catch of another species is not this repeat's.
     restored.observe(replace(s, frame=300, in_battle=1), caught=sid(16))
     assert restored.project is not None
     restored.observe(replace(s, frame=360, in_battle=1, stored_pokemon=s.stored_pokemon * 3), caught=target)
@@ -39,8 +38,8 @@ def test_repeat_project_counts_its_catch_receipts_and_survives_reload():
 
 
 def test_a_repeat_counts_its_catch_after_the_pc_releases_the_older_copy():
-    # A DV hunt caught its target while a release visit set the hunt aside, and the PC then released the
-    # older copy. The copies held were back where the hunt began, so the hunt booked no catch and ran on.
+    # The hunt catches its target while a release visit sets it aside, and the PC then releases the older copy,
+    # so the count held is back where the hunt began.
     target = sid(69)
     old, new = (4, target, 30, ''), (2, target, 25, '')
     s = state(owned=frozenset({1, 69}), stored_pokemon=(old,))
@@ -123,9 +122,7 @@ def test_peer_requests_take_priority_over_routine_repeat_hunts(monkeypatch):
     c.choose(state(map=MAPS['ROUTE_1'], owned=frozenset(range(1, 152)), money=50000),
              nav, random.Random(1), Goal('collect_plan', '', ''))
     assert c.project['species'] == sid(69) and c.project['needed_capture']
-    # The routine hunt is still offered, and a requested copy is worth a new entry to it. No Pidgey is held,
-    # so the routine hunt has no tail: any copy the PC keeps passes, and it is rated as one (values.hunt_catch
-    # at chance 1), not SMALL.
+    # No Pidgey is held, so any copy passes the routine hunt and its chance is 1.
     assert sorted(option.value for option in captured) == [values.hunt_catch(1.0, 1.0, 1), values.NEW_ENTRY]
 
 
@@ -168,8 +165,7 @@ def test_a_copy_for_a_peer_is_hunted_only_while_its_battles_would_keep_the_worst
         return [project['needed_capture'] for project in captured if project['species'] == sid(69)]
 
     # With one free slot, the visit a catch brings releases ten of the Pidgeys, each rarer than every wild
-    # Bellsprout, so the battle runs from the worst one and from a perfect one too (pcvalue.pushes_out).
-    # The hunt for the peer's copy waits, and so does the routine repeat hunt, since no met copy can pass.
+    # Bellsprout, so the battle runs from the worst one and from a perfect one too.
     full = view((20,) * 11 + (19,))
     assert not improves(full, sid(69), (0,) * 5, policy.catch_rating(full))
     assert not improves(full, sid(69), (15,) * 5, policy.catch_rating(full))
@@ -180,11 +176,7 @@ def test_a_copy_for_a_peer_is_hunted_only_while_its_battles_would_keep_the_worst
 
 
 def test_a_battle_keeps_every_copy_its_gen1_hunt_opened_for(monkeypatch):
-    # The Gen I twin of test_gen2_release's test_a_battle_keeps_every_copy_its_hunt_opened_for. A linked
-    # adventure lacks Bellsprout, so the PC keeps two whatever their rank: its own and one to give
-    # (pcvalue.rate). The hunt for a copy opened only while the PC held fewer than the one asked for, so
-    # with one held it never opened, though its battle would keep any copy it met. The hunt opens while
-    # the PC holds fewer copies than it keeps whatever their rank, and its battle keeps what it meets.
+    # A linked adventure lacks Bellsprout, so the PC keeps two whatever their rank: its own and one to give.
     from pokesim.policies.collection import improves
     from pokesim.policies.strategic import StrategicPolicy
     from test_duplicates import stored
@@ -195,7 +187,7 @@ def test_a_battle_keeps_every_copy_its_gen1_hunt_opened_for(monkeypatch):
     c.set_demand({69: 1})
     monkeypatch.setattr(c, 'sources', lambda: {target: [{'method': 'grass', 'map': MAPS['ROUTE_1'], 'level': 3}]})
     monkeypatch.setattr(c, 'available', lambda s, source: True)
-    # Rarer than the held copy of 8s, but not twice as rare, and commoner than it (test_collection).
+    # Better is rarer than the held copy of 8s but not twice as rare, and worse is commoner than it.
     held, better, worse = (0, 8, 8, 8, 8), (0, 0, 0, 13, 15), (0, 2, 2, 2, 2)
 
     def view(*dvs):
@@ -230,10 +222,9 @@ def test_a_battle_keeps_every_copy_its_gen1_hunt_opened_for(monkeypatch):
 
 
 def reserve_views():
-    """A policy whose linked adventure asks for two Bellsprout while one is held, with eleven worst spare Pidgeys
-    that may go for any copy, and two views of its game with a full party: one with room in the boxes and one
-    with a single free slot, the last a catch may fill. That slot takes only an upgrade (pcvalue.reserve_allows),
-    so the battle runs from every copy that is not rarer than the held one."""
+    """(policy, view with box room, view with one free slot). A linked adventure asks for two Bellsprout, one is held,
+    and eleven spare Pidgeys may go for any copy. The last free slot takes only an upgrade, so there the battle
+    runs from every copy that is not rarer than the held one."""
     from pokesim.policies.strategic import StrategicPolicy
     from test_duplicates import stored
     policy = StrategicPolicy(1)
@@ -267,9 +258,7 @@ def peer_hunts(monkeypatch, c, s):
 
 
 def test_a_peer_hunt_opens_only_while_its_battle_keeps_the_worst_copy_it_may_meet(monkeypatch):
-    # The room test let one more copy in, since every Pidgey the visit would release may go for any copy. The
-    # battle asks pcvalue.worth, whose reserve rule takes only an upgrade into the last slot, so it ran from every
-    # copy but a rarer one. The hunt asks the battle's own test with the worst copy a wild battle may bring.
+    # The hunt must ask the battle's own test with the worst copy a wild battle may bring, not only for room.
     from pokesim.policies.collection import improves
     policy, roomy, last_slot = reserve_views()
     c = policy.collection
@@ -278,17 +267,13 @@ def test_a_peer_hunt_opens_only_while_its_battle_keeps_the_worst_copy_it_may_mee
     assert True not in peer_hunts(monkeypatch, c, last_slot)
     assert c.keeps_worst_copy(roomy, sid(69))
     assert peer_hunts(monkeypatch, c, roomy) == [True]
-    # Before the Champion the battle takes a copy for trade only when it is rarer than the held one
-    # (pcvalue.STORY_FIRST), so the hunt waits for the Hall of Fame.
+    # Before the Champion the battle takes a copy for trade only when it is rarer than the held one.
     story = replace(roomy, hall_of_fame_count=0)
     assert not improves(story, sid(69), (8,) * 5, policy.catch_rating(story))
     assert not c.keeps_worst_copy(story, sid(69))
 
 
 def test_a_peer_hunt_whose_battle_refuses_its_target_ends_and_does_not_reopen(monkeypatch):
-    # A peer hunt went on to three times its price after its battles began running from every copy, and the
-    # same hunt opened again 642 frames after it ended. Now the battle's refusal asks the shared test, the hunt
-    # ends out of the battle with its frames booked, and the draw does not offer it while the test says no.
     from pokesim import pcvalue
     policy, roomy, last_slot = reserve_views()
     c = policy.collection
@@ -307,7 +292,7 @@ def test_a_peer_hunt_whose_battle_refuses_its_target_ends_and_does_not_reopen(mo
 
 
 def test_a_refused_copy_does_not_end_a_dv_hunt():
-    # A DV hunt runs from most copies it meets by design, so only a peer hunt asks the shared test.
+    # A DV hunt runs from most copies it meets by design.
     policy, _, last_slot = reserve_views()
     c = policy.collection
     c.project = {**needed_hunt(sid(69)), 'needed_capture': False, 'dv_hunt': True, 'key': 'quality'}
@@ -321,8 +306,8 @@ def test_a_refused_copy_does_not_end_a_dv_hunt():
 
 
 def refused_peer_hunt(in_battle):
-    """A peer hunt for Bellsprout whose battle at frame 120, wild (1) or a trainer's (2), refused a copy
-    with one box slot free, and the collection that ran it."""
+    """(collection, view with box room, view with one free slot) after a peer hunt's battle at frame 120, wild (1) or a
+    trainer's (2), refused a copy."""
     policy, roomy, last_slot = reserve_views()
     c = policy.collection
     c.project = needed_hunt(sid(69))
@@ -335,8 +320,7 @@ def refused_peer_hunt(in_battle):
 
 
 def test_a_trainer_battle_does_not_end_a_peer_hunt():
-    # A trainer's copy is never the hunt's target, so its refusal ends nothing, as only a wild battle's
-    # refusal closes a legendary return.
+    # A trainer's copy is never the hunt's target.
     c, _, last_slot = refused_peer_hunt(in_battle=2)
     c.observe(replace(last_slot, frame=240))
     assert c.project is not None and not c.project.get('unkept')
@@ -353,8 +337,7 @@ def test_a_peer_hunt_ended_by_its_battle_books_the_read_it_ends_on():
 
 
 def test_a_peer_hunt_goes_on_when_its_test_says_yes_again_before_it_ends():
-    # A slot freed, or a note raised the demand, between the battle and the read out of it, so the battle
-    # would keep the worst copy again and the hunt is no longer one that runs from its target.
+    # A slot freed between the battle and the read out of it, so the battle would keep the worst copy again.
     c, roomy, _ = refused_peer_hunt(in_battle=1)
     c.observe(replace(roomy, frame=240))
     assert c.project is not None and not c.project.get('unkept')
@@ -409,7 +392,6 @@ def test_a_hunt_does_not_start_a_mart_trip_its_purse_cannot_fund():
     # Below the five a hunt needs to start, it ends so a rematch can refill the purse.
     broke = plan(500, 3)
     assert broke.goal is goal and broke.abandon == 'The purse cannot buy the balls this hunt needs'
-    # Outside a hunt the trip is planned as before.
     assert plan(500, 3, project=None).goal.key == 'restock'
 
 
@@ -428,8 +410,7 @@ def test_a_hunt_with_no_ball_and_no_shop_that_sells_one_ends(repeat, money, reac
                                          reach=lambda targets: targets[0] if reached else None)
     ended = plan()
     assert ended.goal is goal and ended.abandon
-    # A shop in reach that sells a ball the purse can pay for is a trip, and a ball in hand or a heal on the
-    # way leaves the hunt alone. So does the Safari Zone, which gives its own balls.
+    # The Safari Zone gives its own balls.
     assert plan(money=11099, reached=True).goal.key == 'restock'
     assert plan(balls=12).abandon is None
     assert plan(project={**hunt, 'method': 'safari', 'repeat': False}).abandon is None

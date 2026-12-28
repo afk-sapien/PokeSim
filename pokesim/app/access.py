@@ -21,20 +21,15 @@ GAME_ASSET = re.compile(r'/(?:games|view)/[A-Za-z0-9_-]+/(static|sprites|shots)/
 
 
 def cache_policy(path, query, content_type):
-    """How long a browser may reuse a response without asking again.
-
-    Pages reference their stylesheets and scripts with a ?v= stamp that changes with
-    the file, so those never need a round trip. Everything live stays uncached.
-    """
+    """The Cache-Control value for a response."""
     if (re.fullmatch(r'(?:/api/v1/item-artwork/images|/(?:games|view)/[A-Za-z0-9_-]+/item-artwork)/[0-9]+\.png', path)
             and 'v=' in query and content_type.startswith('image/png')):
         return 'private, max-age=86400'
     game = GAME_ASSET.match(path)
     kind = game[1] if game else ('static' if path.startswith('/static/') else None)
     if kind == 'static':
-        # Only the stamp of the bytes served now. A page from before a push asks for the new file by its
-        # old stamp, and keeping that for a year would show it again after the push is undone. The font's
-        # stamp is a number in tokens.css, changed by hand with the font.
+        # Only the stamp of the bytes served now: new bytes kept a year under an old stamp would show again
+        # after a push is undone. The font's stamp is a number in tokens.css, changed by hand.
         mark = parse_qs(query).get('v', [''])[0]
         if mark and (path.endswith('.woff2') or mark == pages.fingerprint(path.partition('/static/')[2])):
             return 'public, max-age=31536000, immutable'
@@ -42,14 +37,13 @@ def cache_policy(path, query, content_type):
             return 'public, max-age=604800'
         return 'no-cache'
     if kind == 'sprites' and content_type.startswith('image/png'):
-        # Pages stamp portraits with Assets.sprite_version, which changes whenever the image
-        # behind an address could. The old fixed stamp says nothing, so it is revalidated.
+        # Assets.sprite_version changes with the image. The fixed SPRITE_VERSION says nothing about it.
         stamp = parse_qs(query).get('v', [''])[0]
         if stamp and stamp != SPRITE_VERSION:
             return 'public, max-age=31536000, immutable'
         return 'private, no-cache'
     if re.fullmatch(r'/(games|view)/[A-Za-z0-9_-]+/api/pokedex', path):
-        # Species reference data: reused only after an ETag check, which costs no rebuild.
+        # Reused only after an ETag check.
         return 'private, no-cache'
     if kind == 'shots':
         # Event numbers can be reused after a rollback, so ask before reusing a shot.
@@ -65,11 +59,8 @@ class Access:
         app.middleware('http')(self.answer)
 
     def route_action(self, request):
-        """The declared action of the route this request reaches, and its path parameters.
-
-        An unmatched path returns (None, {}) and gets FastAPI's own 404 or 405. A matched
-        route with no declared action returns ('deny', {}).
-        """
+        """(action, path parameters). An unmatched path gives (None, {}), a route with no declared
+        action ('deny', {})."""
         for route in self.app.router.routes:
             matched, child = route.matches(request.scope)
             if matched != Match.FULL:
@@ -136,17 +127,15 @@ class Access:
         request.state.actor = actor
 
     def save(self, request, write):
-        """``write()`` in one hold of the registry's lock, so it reads and writes with nothing in between. A
-        backup can hold that lock for minutes, so the adventure's owner is checked again here. Who is asking
-        was read before: reading it can create a proxy's user or change their role. Call it through
-        run_in_threadpool, since starts and trades can fill the pool asyncio.to_thread uses."""
+        """``write()`` in one hold of the registry's lock. A backup can hold that lock for minutes, so the
+        right to write is checked again here. The actor is not read again: that can create a proxy's user or
+        change their role. Use run_in_threadpool, since starts and trades can fill asyncio.to_thread's pool."""
         with self.manager.registry.lock:
             self.manager.check_available()
             self.require_route(request, request.state.actor)
             return write()
 
     async def answer(self, request, call_next):
-        """The middleware around every request."""
         refused = self.refuse_origin(request) or await self.refuse_person(request)
         if refused is not None:
             return refused
@@ -174,8 +163,6 @@ class Access:
     async def refuse_person(self, request):
         """Store who is asking on the request. A refusal when they may not do this, or None."""
         if not changing(request) and (request.url.path.startswith('/static/') or request.url.path in ANONYMOUS_PATHS):
-            # Stylesheets, scripts and health checks are the same for everyone, so they skip the
-            # session, share and grant lookups.
             request.state.actor = Actor()
             return None
         actor = await run_in_threadpool(self.manager.actor, request)

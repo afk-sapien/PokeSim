@@ -7,8 +7,7 @@ const PACKET = 0.1
 const CACHED = MODES.cached
 const MANUAL = MODES.manual
 
-// Drive the buffer like the page does: a packet of game audio every `interval` seconds, held
-// audio is offered again with the next packet.
+// A packet of game audio every `interval` seconds. Held audio is offered again with the next packet.
 function drive(buffer, {until, interval = PACKET, speed = 1, delays = () => 0, start = 0}) {
   let held = 0
   let now = start
@@ -30,8 +29,8 @@ function drive(buffer, {until, interval = PACKET, speed = 1, delays = () => 0, s
   return plans
 }
 
-// The emulator stops for a while at each given tick and then carries on at its normal pace, so
-// every later packet arrives that much later and no burst refills the queue.
+// The emulator stops for a while at each given tick, so every later packet arrives that much later and
+// no burst refills the queue.
 const stalls = list => tick => list.reduce((total, [at, seconds]) => total + (tick >= at ? seconds : 0), 0)
 
 // Silent stretches between scheduled audio, after the first start.
@@ -154,7 +153,6 @@ test('taking control drops to the small lead after one short restart', () => {
   const plans = drive(buffer, {until: 14, start: 10, interval: MANUAL.poll})
   assert.equal(buffer.stats.flushes, 1)
   assert.equal(buffer.stats.underruns, 0)
-  // The deep queue is cut and sound resumes after the manual restart, not a full prime.
   const end = watching.at(-1).plan
   const resumed = plans.find(item => item.plan.type === 'play')
   assert.ok(resumed.plan.start - plans.find(item => item.plan.flush).at < MANUAL.restart + 0.1)
@@ -221,7 +219,6 @@ test('unusable or very fast paces are muted and the queue resets', () => {
   assert.equal(buffer.primed, false)
   assert.equal(buffer.latency, 0)
   assert.equal(buffer.stats.underruns, 0)
-  // Sound returns by priming again, not as an underrun.
   const plans = drive(buffer, {until: 5, start: 3})
   assert.ok(plans.some(item => item.plan.type === 'play'))
   assert.equal(buffer.stats.underruns, 0)
@@ -243,8 +240,7 @@ test('a stall and catch-up burst at a steady reported 4x keeps the 4x rate', () 
   const speed = 4
   const plans = []
   let held = 0
-  // The worker stalls for 0.8 seconds, so those polls come back empty and the page skips them.
-  // The next poll brings everything it missed in one burst.
+  // The worker stalls for 0.8 seconds, so those polls come back empty and the next brings one burst.
   for (let tick = 0; tick < 100; tick++) {
     if (tick >= 30 && tick < 38) continue
     const fresh = (tick === 38 ? 9 : 1) * PACKET * speed

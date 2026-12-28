@@ -1,24 +1,13 @@
-"""Slow tests that run only on request, Linux host tool tests, and optional sharding so CI can run one suite
-as several jobs.
+"""Slow tests on request, Linux host tool tests, and optional sharding for CI.
 
 A test marked `slow` is skipped unless POKESIM_SLOW_TESTS=1. The local nightly run sets it.
 
-A test marked `linux_host` tests a host tool that runs only on Linux, such as the deploy, the nightly run or
-the load gate. It is skipped on macOS and Windows. On Linux it may carry no skip of its own, so a missing
-command like flock fails it there instead of hiding it, and every Linux run counts it. A test that starts
-bash, sh or a .sh tool fails unless it carries the mark or a skip of its own that keeps it off Windows, so a
-pull request's Linux run shows a missing one. The installers' POSIX tests skip on Windows only, since
-install.sh is also the macOS installer.
+A test marked `linux_host` tests a host tool that runs only on Linux. It may carry no skip of its own, so a
+missing command like flock fails it on Linux. A test that starts bash, sh or a .sh tool needs the mark or its
+own skip on Windows. The installers' POSIX tests skip on Windows only, since install.sh also serves macOS.
 
-Set POKESIM_TEST_SHARD to "index/total" (for example "2/4"). Whole test modules are assigned to shards by
-their recorded run time in tests/durations.json, so tests that share module state stay together and the
-shards finish close together. A module with no recorded time counts the recorded median per test for each
-of its tests. Without the variable every test runs. The shards together always cover exactly the full
-suite, and a shard that selects nothing is an error. `python tools/record_durations.py` rewrites the file.
-
-Every run has time limits (tools/run_limits.py): a run where no test finishes for 15 minutes, or that runs
-60, ends and prints what was still running.
-"""
+POKESIM_TEST_SHARD is "index/total", for example "2/4". Whole test modules go to shards by their run time in
+tests/durations.json, which `python tools/record_durations.py` rewrites."""
 import json
 import os
 from pathlib import Path
@@ -35,7 +24,7 @@ LINUX = sys.platform == 'linux'
 
 
 def recorded():
-    """Recorded seconds per test module and per test, or empty maps when the file is missing."""
+    """Seconds per test module and per test."""
     try:
         data = json.loads(DURATIONS.read_text(encoding='utf-8'))
     except (OSError, ValueError):
@@ -87,8 +76,8 @@ started_shells = []
 
 
 def note_shell(event, args):
-    """Keep each shell or .sh tool the running test starts, the host tools Windows lacks. A command given to
-    the platform's own shell (shell=True or os.popen, which is cmd.exe on Windows) counts by the words it runs."""
+    """Keep each shell or .sh tool the running test starts. A command given to the platform's own shell
+    (shell=True or os.popen, which is cmd.exe on Windows) counts by the words it runs."""
     if event == 'subprocess.Popen':
         argv = [os.fsdecode(part) for part in args[1]]
         # sys.audit's caller is subprocess's _execute_child, whose `shell` says how the command was given.
@@ -97,7 +86,7 @@ def note_shell(event, args):
             started_shells.append(' '.join([Path(words[0]).name, *words[1:2]])[:100])
 
 
-# Only Linux gives the hook the program and its argument list. Elsewhere the mark skips these tests anyway.
+# Only Linux gives the hook the program and its argument list.
 if LINUX:
     sys.addaudithook(note_shell)
 

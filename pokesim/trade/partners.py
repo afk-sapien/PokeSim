@@ -1,17 +1,15 @@
 """Trainer ids of the linked PokeSim adventures this one trades with.
 
-A release lets go of the player's own Pokémon and of copies that came down the cable from a linked
-adventure, since the sibling game holds the same line and can trade it again. A Pokémon with any other
-original trainer came from an in-game trade or a game outside PokeSim and is never released.
+A release lets go only of the player's own Pokémon and of copies from a linked adventure, which can trade
+the line again. A Pokémon with any other original trainer is never released.
 
-Two sources fill the list, and it only grows. A completed exchange records the original trainer of the
-Pokémon that arrived. The coordinator also passes every linked adventure's own trainer id with its
-collection requests, which covers copies traded before this list existed.
+The list only grows, from completed exchanges and from the trainer ids the coordinator passes with its
+collection requests.
 """
 from ..state import kv
 
 KEY = 'trade_partners'
-# A trainer id is two bytes in every game. The cap keeps a bad request from growing the row without end.
+# Keeps a bad request from growing the row without end.
 LIMIT = 4096
 
 

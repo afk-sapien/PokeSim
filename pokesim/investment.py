@@ -21,9 +21,7 @@ SEARCH_BUDGET = 3
 
 
 def families():
-    """Gen I final forms per internal species id, for rarity.py. Loaded once, as SPECIES is.
-
-    Raises RatingUnavailable when the configured cartridge's TMs cannot be read (cartridge_machines)."""
+    """Raises RatingUnavailable when the configured cartridge's TMs cannot be read (cartridge_machines)."""
     pool, problem = _pool()
     if pool is None:
         raise RatingUnavailable(problem)
@@ -31,15 +29,13 @@ def families():
 
 
 def rating_problem():
-    """Why this run cannot rate its PC, or None. Only a rating already tried knows, so this never
-    loads the tables itself."""
+    """Why this run cannot rate its PC, or None. Never loads the tables itself."""
     return _pool()[1] if _pool.cache_info().currsize else None
 
 
 @lru_cache(maxsize=1)
 def _pool():
-    """(Families, None), or (None, the reason) when the cartridge's TMs could not be read. The answer
-    holds for the process, so a failed read is logged once and a restart tries again."""
+    """(Families, None), or (None, the reason). A failure holds until the process restarts."""
     try:
         machines = taught_machines()
     except RatingUnavailable as error:
@@ -56,7 +52,7 @@ def _pool():
     return Families(species, moves, machines), None
 
 
-# HM01 Cut, HM03 Surf and HM04 Strength, the HMs the bot teaches (progression.py, move_development.py).
+# Move ids of Cut, Surf and Strength, the HMs the bot teaches (progression.py, move_development.py).
 TAUGHT_HMS = frozenset({15, 57, 70})
 
 
@@ -64,9 +60,8 @@ _cartridge = None
 
 
 def use_cartridge(path):
-    """Read the TMs from the cartridge this process's run booted, not from ROM_PATH. A scenario picks
-    its cartridge by hash, so ROM_PATH can name another version. A new path drops the pool read from
-    the last one."""
+    """Read the TMs from the booted cartridge. A scenario picks its cartridge by hash, so ROM_PATH can
+    name another version."""
     global _cartridge
     path = Path(path)
     if path != _cartridge:
@@ -75,24 +70,20 @@ def use_cartridge(path):
 
 
 def cartridge_path():
-    """The run's cartridge (use_cartridge), or ROM_PATH in a process that booted none, such as an
-    adventure worker or the app, which set ROM_PATH to the adventure's or library's cartridge."""
     from . import config
     return _cartridge or config.ROM_PATH
 
 
 def rom_configured():
-    """Whether this run names a cartridge: it booted one, ROM_PATH is set, or its default path holds a file."""
     from . import config
     return _cartridge is not None or bool(os.environ.get('ROM_PATH')) or config.ROM_PATH.is_file()
 
 
 def cartridge_machines():
-    """(TM item to move id, TM items per internal species id) from the run's cartridge (cartridge_path).
+    """(TM item to move id, TM items per internal species id) from the run's cartridge.
 
-    Empty when no cartridge is configured, as in CI, or when it is not a Gen I cartridge PokeSim reads,
-    since the bot then teaches no TM either. A configured Gen I cartridge whose TMs cannot be read
-    raises RatingUnavailable, because a pool without them would re-rank every copy in the PC."""
+    Empty when none is configured, as in CI. A configured one whose TMs cannot be read raises
+    RatingUnavailable, because a pool without them would re-rank every copy in the PC."""
     from .catches import TRACKED
     from .game_data import current_variant
     from .yellow import YELLOW_SHA1
@@ -115,11 +106,9 @@ def cartridge_machines():
 
 
 def taught_machines():
-    """The move ids of the TMs and HMs the bot teaches, per internal species id that can learn them.
+    """The move ids of tm_shop.LIMITED and TAUGHT_HMS, per internal species id that can learn them.
 
-    The bot teaches only the one-time TMs the Champion counter sells (tm_shop.LIMITED), bought or found,
-    and TAUGHT_HMS. TM compatibility comes from the cartridge, so a run without one counts only the HMs.
-    Raises RatingUnavailable when a configured cartridge cannot be read (cartridge_machines)."""
+    TM compatibility comes from the cartridge, so a run without one counts only the HMs."""
     from . import policies  # noqa: F401  (tm_shop imports through the policies package)
     from .tm_shop import LIMITED
     tm_moves, compatible = cartridge_machines()
@@ -134,8 +123,7 @@ def _internal():
 
 
 def potential_power(mon):
-    """The copy's battle power as its family's final form, at Lv 100 with full stat experience, or None,
-    as when the PC cannot rate (rating_problem)."""
+    """Battle power as the family's final form at Lv 100 with full stat experience, or None."""
     try:
         return families().score(mon.get('species'), mon.get('dvs'))
     except RatingUnavailable:
@@ -151,15 +139,12 @@ def rarity(mon):
 
 
 def dex_rarity(dex, dvs):
-    """``rarity`` by Pokédex number, the shape pcvalue.Inputs takes. It raises RatingUnavailable when
-    the PC cannot rate, so pcvalue.rate releases nothing."""
+    """Raises RatingUnavailable when the PC cannot rate, so pcvalue.rate releases nothing."""
     return families().rarity(_internal().get(dex), dvs)
 
 
 def dex_forms(dex):
-    """The family's final forms (rarity.Families.forms) by Pokédex number, which a trade inventory ships
-    so another adventure rates an offer with this PC's tables. It raises RatingUnavailable as dex_rarity
-    does."""
+    """A trade inventory ships these, so another adventure rates an offer with this PC's tables."""
     return families().forms(_internal().get(dex))
 
 
@@ -186,7 +171,6 @@ def _current(species, level, dvs, training):
 
 
 def rare_find(mon):
-    """Whether the copy is in the rarest RARE_TAIL of its family, as the PC rates it (rarity)."""
     tail = rarity(mon)
     return tail is not None and tail <= RARE_TAIL
 
@@ -199,9 +183,8 @@ def veteran(copies):
 
 
 def automatic_trade_protected(mon, copies):
-    """Preserve rare finds and a developed battler while a replacement catches up."""
     if rare_find(mon) or rating_problem():
-        # A PC that cannot rate keeps every copy out of automatic trades too.
+        # A PC that cannot rate protects every copy.
         return True
     peers = [other for other in copies if other['species'] == mon['species']]
     if SPECIES.get(mon['species'], {}).get('dex') in (144, 145, 146, 150, 151) and len(peers) == 1:
@@ -218,8 +201,7 @@ def automatic_trade_protected(mon, copies):
 
 
 def training_investment(mon, copies, *, hunt_available=False, searches=0):
-    """Whether a copy is worth optional level-100 training: not when a level-100 copy of its species is
-    close in potential, and not while a hunt for a better candidate is offered within its budget."""
+    """Whether a copy is worth optional level-100 training."""
     odds = dv_probabilities(mon.get('dvs'))
     tail = odds['at_least_probability'] if odds else None
     perfect = tail == 1 / 65536

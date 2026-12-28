@@ -59,7 +59,7 @@ def test_a_registered_bicycle_gets_on_with_one_select_press(monkeypatch):
     register(monkeypatch, BIKE)
     host = part()
     assert host.mount(at(), None, PACE) == Action('select', 8, 24) and host.menu is None
-    # A press the game refused leaves the player on foot on the same tile, and walks on from there.
+    # A refused press leaves the player on foot on the same tile.
     assert host.mount(at(), None, PACE) is None
     assert host.mount(at(x=6), None, PACE) == Action('select', 8, 24)
     register(monkeypatch, 0x3D)
@@ -100,8 +100,7 @@ def test_walking_on_foot_starts_the_ride_and_a_rider_presses_half_a_step():
 
 
 def test_a_rider_turning_presses_a_full_step():
-    """A press in a new direction turns the rider first. On Route 30 an 8-frame press ended in the turn, so the
-    walk took the tile ahead for a wall and turned again elsewhere."""
+    """A press in a new direction turns the rider first, and 8 frames end in the turn."""
     host, action = walk(1, PACE, facing='up')
     assert action == Action('left', 16, 16) and host.menu is None
 
@@ -130,16 +129,13 @@ def test_the_bicycle_is_borrowed_after_cut_at_any_depth(real_data):
     assert key('EVENT_GOT_HM01_CUT', 'EVENT_GOT_BICYCLE') == 'cut'
     assert key('EVENT_GOT_BICYCLE') == 'bicycle'
     assert key('EVENT_GOT_BICYCLE', badges=255, party=[surfer]) == 'bicycle'
-    # Kanto, the League rooms and Silver Cave have no walk to Goldenrod inside Johto. The gate stood down 4 times
-    # in a row in Kanto, and took turns with Red at Silver Cave a thousand times. The story moves on to the step
-    # after the Bicycle, here Whitney with three badges.
+    # Kanto, the League rooms and Silver Cave have no walk to Goldenrod inside Johto.
     for place in ('VERMILION_PORT', 'KARENS_ROOM', 'INDIGO_PLATEAU_POKECENTER_1F', 'SILVER_CAVE_OUTSIDE'):
         assert key('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY', place=place) == 'plain'
         assert 'bicycle' not in owner.completed
-    # With Surf a walk from Silver Cave reaches Goldenrod, but through Route 28 in Kanto, so the step stays off.
+    # With Surf a walk from Silver Cave reaches Goldenrod, but through Route 28 in Kanto.
     assert key('EVENT_GOT_BICYCLE', badges=255, place='SILVER_CAVE_OUTSIDE', party=[surfer]) != 'bicycle'
-    # From Route 27 the walk to Goldenrod stays in Johto, and the loan comes on the story's walk to the Radio Tower.
-    # The story's walk to the Ice Path skips Goldenrod, so the loan waits for it.
+    # From Route 27 the story's walk to the Radio Tower passes Goldenrod, and its walk to the Ice Path does not.
     tower = ('EVENT_CLEARED_RADIO_TOWER', 'EVENT_BEAT_ROCKET_EXECUTIVEM_3')
     assert key('EVENT_GOT_BICYCLE', *tower, badges=255, place='ROUTE_27', party=[surfer]) == 'bicycle'
     assert key('EVENT_GOT_BICYCLE', badges=255, place='ROUTE_27', party=[surfer]) == 'ice_descent'
@@ -149,14 +145,11 @@ def test_the_bicycle_is_borrowed_after_cut_at_any_depth(real_data):
 
 
 def test_a_save_past_the_bicycle_earns_none_of_its_milestones_when_the_step_fires(real_data):
-    """The gate counts the milestones a rung earned after its first goal. A checkpoint state notes its newest
-    milestone on the story's first pick, and the Bicycle step returned before the notes past it, so a Badges 6
-    rung earned the Mineral Badge its save already held, and the loan as well."""
+    """The gate counts the milestones noted after a rung's first goal, so the first pick must note them all."""
     from pokesim.gen2.policy.story import MILESTONES
     from pokesim.replay.rung import story_milestones
     owner = owner_of(real_data)
-    # Every flag but the Bicycle's, all sixteen badges and a Hall of Fame entry. Lapras learns Surf and
-    # Whirlpool, so the story looks for no partner on its way to the Ice Path.
+    # Lapras learns Surf and Whirlpool, so the story looks for no partner on its way to the Ice Path.
     lapras = SimpleNamespace(moves=[57], species=131, level=50, hp=1, max_hp=1, status=0, egg=False)
 
     def pick(frame, *unset):
@@ -174,12 +167,10 @@ def test_a_save_past_the_bicycle_earns_none_of_its_milestones_when_the_step_fire
 
 @pytest.fixture
 def loaded(real_data, monkeypatch):
-    """A Champion save with every badge and no Bicycle, in Goldenrod City, loaded from a checkpoint whose collection
-    keeps the records given and whose last decision picked the rung ``last``. The load keeps no goal under way.
+    """A Champion save with no Bicycle in Goldenrod City, loaded with the hold records given.
 
-    Each hold's own journey is replaced by a goal that comes while its record is kept, and the real holds() reads
-    the records. The collection's pick past the holds is the rung and goal ``pick`` names, as journey commits it,
-    and ``decisions`` decisions in a row pick it.
+    ``last`` is the rung of the save's last decision and ``rung`` the pick past the holds, made ``decisions``
+    times in a row. Each hold's journey is a stand-in goal that comes while its record is kept.
     """
     import json
     from dataclasses import replace
@@ -203,7 +194,7 @@ def loaded(real_data, monkeypatch):
     pick = {}
 
     def collect(policy, snapshot, mem, Goal):
-        # collection.journey's head: the hold the records give, else the rung's pick with its writes landed.
+        # As collection.journey does: the hold the records give, else the rung's pick with its writes landed.
         policy.collection_decision, policy.collection_goal = policy.decisions, None
         goal = collection.held(policy, snapshot, mem, Goal)
         policy.ladder_hold = goal or None
@@ -223,7 +214,7 @@ def loaded(real_data, monkeypatch):
 
     def load(records, rung=None, last=None, waits=False, park=None, decisions=1):
         saved = Policy(real_data, starter='cyndaquil')
-        # The chain notes the Ice Path on arrival in Blackthorn City, which this save did long ago.
+        # The chain notes the Ice Path on arrival in Blackthorn City.
         saved.completed['ice_path'] = 1
         saved.collection.update(records)
         saved.ladder_record = last
@@ -248,58 +239,44 @@ def loaded(real_data, monkeypatch):
 @pytest.mark.parametrize('name, record', [('contest', {'phase': 'entered'}), ('tower', {'phase': 'challenge'}),
                                           ('funding', 2), ('league_loop', 2)])
 def test_a_hold_restored_from_a_checkpoint_keeps_the_bicycle_waiting(loaded, name, record):
-    """A League run for prize money or a postgame League run, restored from a checkpoint, held the collection,
-    but the loan read the last decision's goal, which a load does not keep, and cut into the run. Every hold now
-    keeps the loan waiting from its own record."""
+    """A load keeps no goal under way, only the hold's own record."""
     assert loaded({name: record}, rung='phones') == f'collection_{name}'
 
 
 def test_a_parked_hold_lets_the_bicycle_come(loaded):
-    """A hold a stall set aside holds nothing while its stand-down runs, so the loan comes before the rungs' errand."""
     assert loaded({'funding': 2}, rung='phones', park='collection_funding') == 'bicycle'
 
 
 @pytest.mark.parametrize('rung', ['hunt', 'training', 'champion_shop', 'store', 'phones'])
 def test_the_rung_picked_again_keeps_the_bicycle_waiting(loaded, rung):
-    """On Gold post_game a Max Elixir errand walked into Goldenrod, the loan cut it there for 2,132 frames, and the
-    errand walked back to the store after it. The loan now starts only at a hand-over, so a rung the ladder picks
-    again keeps it waiting, and so does the record a checkpoint keeps: the first pick after a load is no
-    hand-over when the save's last decision picked the same rung."""
+    """The first pick after a load is no hand-over when the save's last decision picked the same rung."""
     assert loaded({}, rung=rung, last=rung) == f'collection_{rung}'
 
 
 def test_the_bicycle_comes_at_a_hand_over(loaded):
-    """The loan comes when the ladder hands over: the pick differs from the last decision's, so the ballot already
-    made the cut and the incoming rung has done no work, or nothing is picked."""
+    """At a hand-over the pick differs from the last decision's, or nothing is picked."""
     assert loaded({}, rung='gifts', last='training') == 'bicycle'
     assert loaded({}, rung='phones', last=None) == 'bicycle'
     assert loaded({}, rung=None, last='training') == 'bicycle'
 
 
 def test_the_bicycle_leaves_the_pick_to_the_rung_marks_and_the_stall_give_up(loaded):
-    """On the Crystal tower replay the loan cleared the ladder's pick at the hand-over to the Battle Tower, and
-    the tower's goals then ran with no pick, so the replay never saw the tower rung and a stall could not have
-    given it up. The loan now clears only the ladder's record, and the pick stays."""
+    """A goal that runs with no pick has no rung mark, and a stall cannot give it up."""
     assert loaded({}, rung='gifts', last='training') == 'bicycle'
     assert loaded.owner.ladder_rung == 'gifts' and getattr(loaded.owner, 'ladder_record', 'unset') is None
 
 
 def test_the_bicycle_comes_at_a_stated_wait(loaded):
-    """A rung that waits on the clock says so on the goal it returns, so the loan comes while it waits."""
     assert loaded({}, rung='phones', last='phones', waits=True) == 'bicycle'
 
 
 def test_the_bicycle_hands_the_rung_back_as_a_new_pick(loaded):
-    """The loan took the decision, so the rung's pick did not run. The pick after the loan's walk is a hand-over
-    again, and the loan goes on rather than taking turns with the rung."""
+    """The loan took the decision, so the rung's pick never ran and the next pick is a hand-over again."""
     assert loaded({}, rung='gifts', last='training', decisions=3) == ['bicycle'] * 3
 
 
 def test_a_story_step_with_no_route_lately_lets_the_story_move_on(real_data):
-    """On a Silver save at Mahogany Town the takeover Rockets at Goldenrod walled the bike shop door, and the loan
-    held the story for 717,604 frames, its walk failing every 57,600 frames. A story step whose walk found no route
-    lately now stands down where every walk's stand-down is read, and the story moves on to the next step it can
-    do. A step every later one needs is kept, and the walk looks around as before."""
+    """During the Radio Tower takeover Rockets wall the bike shop door. A step every later one needs is kept."""
     from pokesim.gen2.policy import Policy
     from pokesim.gen2.policy.state import Goal
     owner = Policy(real_data, starter='cyndaquil')
@@ -322,15 +299,15 @@ def test_a_story_step_with_no_route_lately_lets_the_story_move_on(real_data):
     no_route(bicycle)
     plain = pick('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY')
     assert plain.key == 'plain'
-    # Whitney's badge opens every step after hers, so with both stood down the story keeps its own step.
+    # Whitney's badge opens every step after hers.
     no_route(plain)
     assert pick('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY').key == 'plain'
-    # Flash is for viewers, and Elm's egg does not need it.
+    # No later step needs Flash.
     flash = pick('EVENT_GOT_HM05_FLASH', 'EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE', badges=1, place='VIOLET_CITY')
     assert flash.key == 'flash'
     no_route(flash)
     assert pick('EVENT_GOT_HM05_FLASH', 'EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE', badges=1, place='VIOLET_CITY').key == 'togepi'
-    # Kanto's first four gyms open in any order, and with all four stood down the story keeps the first.
+    # Kanto's first four gyms open in any order.
     kanto = lambda: pick('EVENT_RED_IN_MT_SILVER', badges=0xFF, place='VERMILION_CITY', champion=1).key
     assert kanto() == 'surge'
     for gym, after in [('surge', 'sabrina'), ('sabrina', 'erika'), ('erika', 'janine'), ('janine', 'surge')]:
@@ -339,9 +316,7 @@ def test_a_story_step_with_no_route_lately_lets_the_story_move_on(real_data):
 
 
 def test_a_walled_story_step_waits_for_the_story_to_move(real_data):
-    """Once the story moved on past the loan on that Silver save, the bike shop walk still failed 7 times between
-    frames 155,164 and 319,604, each time its wait ran out. Only clearing the Radio Tower moves the Rockets. A
-    story step whose walk found no route now also waits until the story notes another milestone."""
+    """Only clearing the Radio Tower moves the Rockets off the bike shop door."""
     from pokesim.gen2.policy import Policy
     from pokesim.gen2.policy.state import Goal
     owner = Policy(real_data, starter='cyndaquil')
@@ -362,14 +337,10 @@ def test_a_walled_story_step_waits_for_the_story_to_move(real_data):
     owner.no_route(SimpleNamespace(map_name='GOLDENROD_CITY'))
     owner.clock += 10 ** 6
     assert pick(*before) == 'plain'
-    # The story notes a milestone, here Sudowoodo, and the walk is tried again.
     assert pick('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY') == 'bicycle'
 
 
 def test_the_bicycle_waits_until_the_story_walks_through_goldenrod(real_data):
-    """From a Champion save in New Bark Town the loan went before Elm's ticket. The run walked to Goldenrod for it,
-    back to New Bark for the ticket, then to Goldenrod again for the Radio Card. Crystal reached Kanto after about
-    88,000 frames instead of about 56,000. The loan now waits until the story's own walk reaches Goldenrod City."""
     owner = owner_of(real_data)
     owner.completed['ice_path'] = 1
     gyarados = SimpleNamespace(moves=[57], species=130, level=50, hp=1, max_hp=1, status=0, egg=False)
@@ -384,10 +355,10 @@ def test_the_bicycle_waits_until_the_story_walks_through_goldenrod(real_data):
         return owner.story(state, mem).key
 
     assert pick('NEW_BARK_TOWN', 'EVENT_GOT_BICYCLE', 'EVENT_GOT_SS_TICKET_FROM_ELM') == 'ticket'
-    # The Radio Card is in Goldenrod's Radio Tower, so the loan comes on that walk.
+    # The Radio Card is in Goldenrod's Radio Tower.
     assert pick('NEW_BARK_TOWN', 'EVENT_GOT_BICYCLE') == 'bicycle'
     assert pick('GOLDENROD_CITY', 'EVENT_GOT_BICYCLE') == 'bicycle'
-    # The walk to Olivine's port stays out of Goldenrod, so the ship goes first.
+    # The walk to Olivine's port stays out of Goldenrod.
     assert pick('ECRUTEAK_CITY', 'EVENT_GOT_BICYCLE', radio_card=True) == 'board_ship'
     assert 'bicycle' not in owner.completed
 

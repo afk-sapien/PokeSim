@@ -110,7 +110,6 @@ def test_manager_templates_render_without_game_setup():
         assert 'data-adventure="red-one"' in output
     with pytest.raises(ValueError, match='Unknown library page'):
         render_library('trade', {'id': 'red-one'})
-    # Trading lives inside each game, so the library has no trading page.
     with pytest.raises(ValueError, match='Unknown library page'):
         render_library('trading', {'id': 'red-one'})
 

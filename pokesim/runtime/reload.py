@@ -1,7 +1,6 @@
 """The autosaves a stuck run goes back to, and the frame cadence that makes them, in both generations.
 
-Both count the emulator frame, which a reload rewinds together with the saved timers. So a
-choice here depends on game time only, never on wall-clock time, file times or emulation speed.
+Both count the emulator frame, which a reload rewinds, never wall-clock time or file times.
 """
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ def settled(metadata):
     """Whether a checkpoint was taken with no menu task running and nothing being backed out of.
 
     A reload drops the running menu task, so a save taken inside a menu brings the run back into a
-    screen no plan owns. Saves from before this flag existed count when no menu task was saved.
+    screen no plan owns. An old save without the flag counts when no menu task was saved.
     """
     if 'settled' in metadata:
         return bool(metadata['settled'])
@@ -24,9 +23,8 @@ def settled(metadata):
 def reload_target(saves, since_frame):
     """The newest settled autosave made at least LOOKBACK_FRAMES of game time before ``since_frame``.
 
-    ``saves`` pairs each save, oldest first, with the manifest already read for it, or None. Autosaves
-    record the game frame, the clock the stuck guards count in. A save taken inside a menu is used only
-    when no settled save is old enough. The oldest save is the fallback.
+    ``saves`` pairs each save, oldest first, with its manifest or None. A save taken inside a menu is used
+    only when no settled save is old enough. The oldest save is the fallback.
     """
     early = []
     for path, metadata in reversed(saves):
@@ -42,8 +40,7 @@ def reload_target(saves, since_frame):
 class Cadence:
     """Due once every ``every`` emulator frames.
 
-    A reload, a rewind or a restart moves the frame back, and the count then starts again from
-    there. Left at the old frame, the next save would wait until the run caught up.
+    A reload, a rewind or a restart moves the frame back, and the count then starts again from there.
     """
 
     def __init__(self, every, frame=0):

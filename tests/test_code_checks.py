@@ -1,4 +1,3 @@
-"""The code checks fail on new mess, let code move and shrink, and keep a list that only gets shorter."""
 import json
 from pathlib import Path
 import shutil
@@ -94,8 +93,15 @@ def test_a_renamed_function_keeps_its_size_and_a_renamed_comment_is_a_new_commen
         before = listed(**{kind: [('old', 20)]})
         assert len(code_checks.problems(found(**{kind: [('new', 20)]}), before)) == bad
         assert len(code_checks.problems(found(**{kind: [('new', 21)]}), before)) == 1
-        # A name that is still there gave nothing away.
         assert len(code_checks.problems(found(**{kind: [('old', 20), ('new', 20)]}), before)) == 1
+
+
+def test_a_copy_whose_first_line_changed_fits_the_entry_that_is_gone():
+    before = listed(copies=[('old', 90), ('other', 60)])
+    for now, bad in (([('new', 90), ('other', 60)], 0), ([('new', 80)], 0), ([('new', 91)], 1),
+                     ([('new', 90), ('new', 60)], 0), ([('new', 90), ('new', 61)], 1),
+                     ([('old', 90), ('other', 60), ('new', 50)], 1)):
+        assert len(code_checks.problems(found(copies=now), before)) == bad, now
 
 
 def write(path, text):

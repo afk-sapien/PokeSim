@@ -28,8 +28,8 @@ def is_page(path):
 
 
 def app_changes(paths):
-    """The changed paths that need a new image. A font does: browsers keep it for a year at an address that
-    does not change with its bytes."""
+    """The changed paths that need a new image. A font does, since browsers keep it for a year at an
+    address that does not change with its bytes."""
     return [path for path in paths if path.endswith('.woff2') or not is_page(path)
             and (path.startswith(IMAGE) or path in IMAGE_FILES or COMPOSE.fullmatch(path))]
 
@@ -42,7 +42,7 @@ def ci_changes(paths):
 
 
 def changed(old, new):
-    """Every path the two commits differ in. A moved file counts at both ends."""
+    """A moved file counts at both ends."""
     for commit in (old, new):
         if not re.fullmatch(r'[0-9a-f]{40}', commit):
             raise SystemExit(f'web only: {commit!r} is not a full commit sha')

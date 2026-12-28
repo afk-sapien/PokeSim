@@ -1,11 +1,5 @@
-"""Random-with-guardrails v2.
-
-Still random at heart, but it reads the screen and RAM so it stops doing the obviously dumb
-things: it explores tiles it hasn't stood on (curiosity), remembers walls, only throws balls it
-actually has, picks moves that have PP, switches or runs when the active Pokémon is nearly dead,
-walks back to a known Pokémon Center when the party is beat up, and breaks out of any loop by
-mashing random buttons when the screen has not changed for a while.
-"""
+"""Random play with guardrails read from the screen and RAM: it favors unvisited tiles, remembers walls, heals, and
+breaks out of a loop by pressing random buttons."""
 from __future__ import annotations
 
 import logging
@@ -48,7 +42,6 @@ class SmartRandomPolicy(Policy):
         self.repeat = 0
         self.burst = 0
         self.loops_broken = 0
-        # exploration memory
         self.visits: dict[tuple, int] = {}
         self.blocked: dict[tuple, int] = {}
         self.edges: dict[tuple, set] = {}
@@ -63,7 +56,6 @@ class SmartRandomPolicy(Policy):
         self.stillness = Stillness()
         self.still = 0
 
-    # ---------------- persistence ----------------
     def state_dict(self) -> dict:
         return {
             "naming": self.naming.state_dict(),
@@ -87,7 +79,6 @@ class SmartRandomPolicy(Policy):
     def describe(self) -> str:
         return f"smart_random ({self.mode})"
 
-    # ---------------- main entry ----------------
     def step(self, ctx: PolicyContext) -> list[Action]:
         s = ctx.snapshot
         mem = ctx.mem
@@ -146,7 +137,6 @@ class SmartRandomPolicy(Policy):
             return [tap("a" if self.rng.random() < 0.9 else "b", 6, 8)]
         return self._overworld(s, ctx)
 
-    # ---------------- pieces ----------------
     def _intro(self, scr: Screen) -> list[Action]:
         self.mode = "intro"
         x = self.rng.random()
@@ -157,8 +147,7 @@ class SmartRandomPolicy(Policy):
         return [tap(self.rng.choice(DIRS), 6, 4)]
 
     def _shop(self, s: Snapshot) -> list[Action]:
-        # BUY is the first option; A-mashing buys one of whatever is first in the list (balls/potions
-        # early on). With no money, back out.
+        # BUY is the first option, so repeated A presses buy one of the first item in the list.
         if s.money < 200 or self.rng.random() < 0.3:
             return [tap("b", 6, 8)]
         return [tap("a", 6, 10)]
@@ -169,7 +158,6 @@ class SmartRandomPolicy(Policy):
             self.mode = "battle"
             self.battle_turns += 1
             if self.battle_turns > LONG_BATTLE_TURNS and r.random() < min(0.6, (self.battle_turns - LONG_BATTLE_TURNS) / 30):
-                # a battle that drags on is probably going nowhere: try random things, including running
                 self.mode = "battle (long, random)"
                 return [tap(r.choice(DIRS + ("a", "b")), 6, 8) for _ in range(r.randint(1, 3))]
             active = mem[W_PLAYER_MON_NUMBER]
@@ -198,7 +186,6 @@ class SmartRandomPolicy(Policy):
             if my_frac < 0.2 and s.in_battle == 1 and not others and x < 0.6:
                 self.mode = "battle (run)"
                 return home + [tap("down", 4, 4), tap("right", 4, 4), tap("a", 6, 20)]
-            # fight: prefer damaging moves, never a status move twice in a row
             self.mode = "battle (fight)"
             k = self._pick_move(mem, active)
             self.last_move_used = (active, k)
@@ -232,7 +219,7 @@ class SmartRandomPolicy(Policy):
         weights = []
         for slot, mid in moves:
             power = MOVES.get(mid, {}).get("power", 40)
-            w = 1.0 + power                       # damaging moves dominate; status moves get a small share
+            w = 1.0 + power                       # a status move keeps a small share
             if self.last_move_used == (active, slot) and power == 0:
                 w = 0.0                           # Barrier, Growl, ... never twice in a row
             weights.append(w)
@@ -240,7 +227,6 @@ class SmartRandomPolicy(Policy):
             weights = [1.0] * len(moves)
         return self.rng.choices([slot for slot, _ in moves], weights)[0]
 
-    # ---------------- overworld: curiosity + wall memory + heal loop ----------------
     def _track(self, s: Snapshot):
         if not s.started or s.in_battle:
             return
@@ -254,7 +240,7 @@ class SmartRandomPolicy(Policy):
                 self.centers.add(s.map)
             self.last_pos = pos
         elif self.last_move and self.last_move[0] == pos:
-            # A press can just turn the player; call it a wall after two failed tries from this tile.
+            # A press can just turn the player, so a wall needs two failed tries from this tile.
             key = (pos, self.last_move[1])
             self.fails[key] = self.fails.get(key, 0) + 1
             if self.fails[key] >= 2:
@@ -266,7 +252,6 @@ class SmartRandomPolicy(Policy):
         pos = (s.map, s.x, s.y)
         hp = sum(p.hp for p in s.party)
         max_hp = max(1, sum(p.max_hp for p in s.party))
-        # heal loop: beat up, know a Pokémon Center, and there is a learned path to it
         if s.party and hp / max_hp < 0.3 and self.centers and s.map not in self.centers:
             step = self._path_step(pos)
             if step:
@@ -275,7 +260,7 @@ class SmartRandomPolicy(Policy):
                 self.last_dir = step
                 return [tap(step, 24, 2)]
         if s.map in self.centers and s.party and hp / max_hp < 0.9:
-            self.mode = "at the center"      # wander + talk; the nurse heals on A
+            self.mode = "at the center"      # the nurse heals on A
             if r.random() < 0.35:
                 return [tap("a", 6, 10)]
         else:
@@ -351,7 +336,7 @@ class SmartRandomPolicy(Policy):
         return self.rng.choices(DIRS, weights)[0]
 
     def _path_step(self, pos) -> str | None:
-        """BFS over learned edges to the nearest tile on a Pokémon Center map; return the first direction."""
+        """The first direction to the nearest tile on a Pokémon Center map over learned edges."""
         if self.path and self.path[0][0] == pos:
             self.path.popleft()
             if self.path:
@@ -381,7 +366,7 @@ class SmartRandomPolicy(Policy):
     @staticmethod
     def _dir_between(a, b) -> str | None:
         if a[0] != b[0]:
-            return None                      # a warp: the step that took us there is unknown; let curiosity handle it
+            return None                      # a warp, and the step that took it is unknown
         dx, dy = b[1] - a[1], b[2] - a[2]
         for d, (ddx, ddy) in DELTA.items():
             if (dx, dy) == (ddx, ddy):

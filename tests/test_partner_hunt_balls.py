@@ -1,4 +1,3 @@
-"""A Red, Blue or Yellow hunt for a field-move partner with no ball the battle throws buys some, or goes on and says so."""
 from dataclasses import replace
 
 import pytest

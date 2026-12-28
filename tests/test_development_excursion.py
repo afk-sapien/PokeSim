@@ -57,7 +57,6 @@ def test_an_excursion_without_experience_still_ends():
 
 @pytest.mark.parametrize('key', ['bike_voucher', 'bicycle'])
 def test_the_bicycle_fetch_makes_no_detour(key):
-    """Partner training on the walk to Cerulean after the League stretched one fetch to 30,084 frames."""
     policy, s = developing()
     assert policy.detour.act(policy, s, bytearray(65536), Goal('story', 'Story', 'Story')) is not None
     policy, s = developing()
@@ -117,22 +116,19 @@ def test_a_route_whose_battles_cannot_raise_the_partner_starts_no_excursion():
 
 @pytest.mark.parametrize('name, x, y', [('ROUTE_23', 12, 44), ('VIRIDIAN_FOREST', 2, 5)])
 def test_a_map_that_draws_grass_with_its_own_tile_still_trains_a_partner(name, x, y):
-    # The plateau and forest tilesets draw grass with other tiles than the overworld's, so these maps
-    # showed no grass to train on.
+    # The plateau and forest tilesets draw grass with other tiles than the overworld's.
     odds = grass(40, base_exp=100, map_id=MAPS[name])
     assert starts_an_excursion((STRONG, HIGH), odds, name, x, y) == 'HIGH'
 
 
 def test_the_safari_zone_trains_no_partner():
-    # The Safari Zone draws grass with the forest tile, but its battles pay no experience. A Yellow run
-    # trained there on its way to the Surf house.
+    # The Safari Zone draws grass with the forest tile, but its battles pay no experience.
     odds = grass(40, base_exp=100, map_id=MAPS['SAFARI_ZONE_EAST'])
     assert starts_an_excursion((STRONG, HIGH), odds, 'SAFARI_ZONE_EAST', 20, 12) is None
 
 
 def test_a_reload_keeps_the_wait_before_the_next_partner_training():
-    # A reload used to clear the five game minute wait, so the run could start training again at once.
-    # The wait counts on the play clock now, which a reload never sets back.
+    # The five game minute wait counts on the play clock, which a reload never sets back.
     policy = StrategicPolicy(3)
     policy.collection.wild = grass(40, base_exp=100)
     policy.rng.random = lambda: 0.0

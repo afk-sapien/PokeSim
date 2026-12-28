@@ -6,13 +6,10 @@ from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Buy, Release, Re
 
 
 class MenuPart:
-    """Menu tasks and refused shortcuts."""
-
     MENU_STEP_LIMIT = MAX_STEPS
     MENU_STEP_LIMITS = {'Radio': RADIO_MAX_STEPS, 'Slots': SLOT_MAX_STEPS}
 
     def menu_step(self, snapshot, mem):
-        """Run the current menu task, giving up when it takes implausibly many steps."""
         menu = self.menu
         name = type(menu).__name__
         if menu is not self.menu_ref:
@@ -20,18 +17,14 @@ class MenuPart:
             box = getattr(snapshot, 'active_box', None)
             if (hasattr(menu, 'key') and getattr(menu, 'phase', None) != 'exit'
                     and self.blocked.get(block_key(menu, box), -1) > self.clock):
-                # The game refused this shortcut recently, so it is not tried again yet. One a save caught on its
-                # way out still leaves its menus, and a release caught at its question backs out.
                 self.refused(f'The game keeps refusing the {name} shortcut')
                 drop_menu(self)
                 if self.menu is not menu:
                     return None
-        # What gives a Pokémon up for good is asked again before every press, the confirming one included,
-        # against the plan this step just asked for (_step).
+        # A release or trade gives a Pokémon up for good, so it is checked before every press, the confirming one too.
         from ..release import may_release
         if (isinstance(menu, Release) and menu.giving_up(snapshot)
                 and not may_release(self, snapshot, menu.box, menu.position)):
-            # The one release rule refuses it, as a team member or a Keep, so it waits as a refused shortcut.
             self.block(menu, getattr(snapshot, 'active_box', None))
             menu.back_out()
             self.refused('A release chose a Pokémon the PC values keep')
@@ -48,7 +41,6 @@ class MenuPart:
         button = menu.step(snapshot, mem)
         failure = getattr(menu, 'failure', '')
         if failure:
-            # A Game Corner task saw its screen stop changing and failed itself.
             self.fail(failure)
             return None
         result = getattr(menu, 'result', None)
@@ -70,8 +62,7 @@ class MenuPart:
         return button
 
     def block(self, menu, box):
-        """Block the refused shortcut ``menu`` for a minute by its key (menus.block_key, ``box`` the one open),
-        and note who asked for it (training.ask), so a refusal counts only against the errand that asked."""
+        """Block the refused shortcut for a minute and note who asked, so it counts only against that errand."""
         key = block_key(menu, box)
         self.blocked[key] = REFUSED_SHORTCUT.until(self.clock)
         self.refused_by[key] = getattr(menu, 'asked_by', None)
@@ -81,8 +72,8 @@ class MenuPart:
             self.counted = {key: frame for key, frame in self.counted.items() if key in self.blocked}
 
     def charge(self, key):
-        """Whether the refusal that blocks ``key`` is new to a count. Each block counts once, by the frame it ends
-        on, so a step replayed from a restored save (whose blocks the live policy keeps) never counts it again."""
+        """Whether the refusal that blocks ``key`` is not counted yet. A block is known by the frame it ends on, so
+        a step replayed from a restored save never counts it again."""
         until = self.blocked.get(key)
         if until is None or self.counted.get(key) == until:
             return False
@@ -97,17 +88,13 @@ class MenuPart:
         return key() if key else (type(menu).__name__,)
 
     def hunt_casts(self, menu):
-        """Whether ``menu`` is the running hunt's own cast: its rod, Headbutt or Rock Smash. The invariants leave
-        those casts to the hunt's budget."""
+        """Whether ``menu`` is the running hunt's own rod, Headbutt or Rock Smash, which the hunt's budget counts."""
         from ..collection import hunt_casts
         return hunt_casts(self, menu)
 
     def allowed(self, task, snapshot):
-        """Whether the game has not refused this shortcut recently, and its PC list can reach the slot.
-
-        Without the stack pointer a nickname holding a text command can stop Bill's PC list, so
-        pc_list guards every release and withdrawal in that box.
-        """
+        """Whether the shortcut is not blocked and its PC list can reach the slot. Without the stack pointer a
+        nickname holding a text command can stop Bill's PC list."""
         if getattr(self, 'sp', None) is None and self.unlisted_box(task, snapshot):
             return False
         return self.blocked.get(block_key(task, getattr(snapshot, 'active_box', None)), -1) <= self.clock

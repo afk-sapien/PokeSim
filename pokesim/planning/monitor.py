@@ -1,26 +1,19 @@
 """One progress monitor with backoff for every goal.
 
-A goal is known by its key. The monitor counts the frames each key spends, clears the count when the
-goal makes progress, and says when a goal has spent its budget without any. A goal that stands down
-waits before it is tried again, and the wait doubles with each stand-down in a row.
-
-The monitor keeps no clock of its own. Each caller passes ``now`` in PlayClock frames, and the waits are
-in frames too. A budget counts in the caller's unit, which is frames for Red, Blue and Yellow and
-decisions for Gold, Silver and Crystal. The state lives in a dictionary the caller hands it, which in
-both generations is the supervisor's tables (runtime/supervision.py), and a reload keeps them. The frame
-counts behind ``shares`` are kept for the session only.
+``now`` and the waits are in PlayClock frames. A budget counts in the caller's unit, which is frames in
+Gen I and decisions in Gen II. The state lives in the supervisor's tables (runtime/supervision.py), which
+a reload keeps.
 """
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
 
-# Names inside the state dictionary. ``stood_down`` maps a key to the frame it last stood down, under
-# the name older Gold, Silver and Crystal saves used.
+# Names inside the saved state. ``stood_down`` maps a key to the frame it last stood down.
 STOOD_DOWN = 'stood_down'
 STAND_DOWNS = 'stand_downs'
 SPENT = 'progress_frames'
-# The kind of failure that set a key aside (planning/decide.py), kept while it stands down.
+# The kind of failure that set a key aside (planning/decide.py).
 FAILURES = 'failures'
 
 
@@ -48,10 +41,7 @@ CONTINUE = Verdict()
 
 @dataclass(frozen=True)
 class Backoff:
-    """The wait after a stand-down: ``base``, doubled once per stand-down in a row, ``doublings`` times at most.
-
-    A ``linear`` backoff adds ``base`` for each stand-down in a row instead, and ``limit`` caps either wait.
-    """
+    """The wait after a stand-down: ``base``, doubled per stand-down in a row, or added when ``linear``."""
     base: float
     doublings: int = 0
     linear: bool = False
@@ -63,8 +53,7 @@ class Backoff:
         return wait if self.limit is None else min(self.limit, wait)
 
 
-# A missed legendary encounter returns after 36000 frames for each miss in a row, at most 180000. Both
-# generations count it on the PlayClock (runtime.supervision.LegendaryRetries).
+# For a missed legendary encounter (runtime.supervision.LegendaryRetries).
 LEGENDARY_RETRY = Backoff(36000, linear=True, limit=180000)
 
 
@@ -83,11 +72,8 @@ class Monitor:
         return table
 
     def start(self, key, expected_frames=None, budget=None):
-        """Begin or resume a goal. Its budget is ``budget``, or ``multiple`` times ``expected_frames``.
-
-        Frames spent without progress are kept across a restart, so starting a goal again does not
-        reset its count. Without either figure the goal is only counted, never stood down.
-        """
+        """Begin or resume a goal, which keeps its count of spent frames. Without ``budget`` or
+        ``expected_frames`` the goal is never stood down."""
         if budget is None and expected_frames is not None:
             budget = self.multiple * expected_frames
         self.budgets[key] = budget
@@ -95,9 +81,8 @@ class Monitor:
     def observe(self, key, frames, events=(), now=None):
         """Count ``frames`` against ``key``. Any progress event clears its count of frames.
 
-        The stand-downs in a row are kept. A Red hunt reaches new maps on every trip, and clearing them
-        there would stop a hunt that never finds its Pokémon from waiting longer each time. They clear
-        when the goal is done, or when it stands down after it made some progress.
+        The stand-downs in a row are kept. A hunt reaches new maps on every trip, and clearing them there
+        would stop a hunt that never finds its Pokémon from waiting longer each time.
         """
         self.frames[key] += frames
         spent = self._table(SPENT)
@@ -117,7 +102,6 @@ class Monitor:
         return self._table(SPENT).get(key, 0)
 
     def set_spent(self, key, frames):
-        """Set the frames ``key`` has spent since its last progress. None or no frames forgets them."""
         spent = self._table(SPENT)
         if frames and frames > 0:
             spent[key] = frames
@@ -125,7 +109,7 @@ class Monitor:
             spent.pop(key, None)
 
     def since(self, key):
-        """When ``key`` last stood down, or None when it has not."""
+        """When ``key`` last stood down, or None."""
         return self._table(STOOD_DOWN).get(key)
 
     def stood_down(self):
@@ -135,11 +119,9 @@ class Monitor:
     def stand_down(self, key, now, progressed=False, most=None, failure=None):
         """Set ``key`` aside from ``now`` and return when it may be tried again.
 
-        A goal that made some progress before it stopped waits the base time and starts its count of
-        stand-downs again. Otherwise each stand-down in a row doubles the wait. With ``most``, the count
+        A goal that ``progressed`` waits the base time and starts its count again. With ``most``, the count
         kept is capped there and the key moves to the newest end, so ``trim`` drops the keys left alone
-        longest. The wait returned still counts this stand-down in full. ``failure`` is the kind of
-        failure that set it aside, which ``failure`` answers while it waits.
+        longest. The wait returned still counts this stand-down in full.
         """
         self._forget_failure(key)
         if failure:
@@ -157,15 +139,13 @@ class Monitor:
         return now + self.backoff.wait(count)
 
     def expire(self, now):
-        """Forget the stand-down times that ran out by ``now``. The counts stay, so the next stand-down
-        in a row still waits longer."""
+        """Forget the stand-down times that ran out. The counts stay, so the next one still waits longer."""
         stood = self._table(STOOD_DOWN)
         for key in [key for key in stood if not self.standing_down(key, now)]:
             del stood[key]
             self._forget_failure(key)
 
     def _forget_failure(self, key):
-        # The failures table is made only by a failure, so a run that never parks keeps the tables it had.
         failures = self.state.get(FAILURES)
         if isinstance(failures, dict):
             failures.pop(key, None)
@@ -193,21 +173,20 @@ class Monitor:
         return until is not None and now < until
 
     def failure(self, key, now):
-        """The kind of failure ``key`` stands down for at ``now``, or None when it is not standing down
-        or stood down for no named failure. Reading it writes nothing, as the goal catalogue needs."""
+        """The kind of failure ``key`` stands down for, or None. It writes nothing, as the goal catalogue
+        needs."""
         failures = self.state.get(FAILURES)
         if not isinstance(failures, dict) or not self.standing_down(key, now):
             return None
         return failures.get(key)
 
     def clear(self, key):
-        """Forget ``key``'s stand-downs, failure and spent frames, as when its goal is done."""
         for name in (STOOD_DOWN, STAND_DOWNS, SPENT):
             self._table(name).pop(key, None)
         self._forget_failure(key)
 
     def rows(self, name):
-        """The caller's own table ``name`` inside the same state, such as the no-route attempts."""
+        """A caller's own table inside the same saved state."""
         return self._table(name)
 
     def shares(self):

@@ -33,7 +33,6 @@ def activate(emu):
         return None
     source = emu._autosave()
     if source is None:
-        # The autosave refused, so the ball waits for the next check and a save it can stand on.
         return None
     metadata = emu.store.checkpoint_metadata(source)
     from .rewards import clone_emulator
@@ -69,7 +68,6 @@ def activate(emu):
 
 
 def journey(policy, snapshot, Goal, returned=frozenset()):
-    """The GS Ball quest's next step while Celebi is missing from the Pokédex or in ``returned``."""
     if policy.data.game != 'crystal' or 251 in snapshot.owned and 251 not in returned:
         return None
     mem = Memory(policy.memory, policy.data)

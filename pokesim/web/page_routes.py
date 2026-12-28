@@ -53,6 +53,5 @@ def install(app, game):
 
     @app.get('/item-artwork')
     def item_artwork():
-        # The Library answers this before it reaches the game with its item icon setting.
-        # A game served on its own has no icon pack, so its item ledger keeps the plain marks.
+        # The Library answers this before it reaches the game. A game served on its own has no icon pack.
         return {'active': None, 'revision': None}

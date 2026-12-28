@@ -1,6 +1,3 @@
-"""A linked adventure's request for a Gen II copy reaches the battle as one question: would the PC keep this
-copy (release.keeps_another)? The battle no longer counts held copies against the demand itself, so a hunt
-that opened for a missing Unown letter throws at that letter even when two other letters are held."""
 from types import SimpleNamespace
 
 import pytest

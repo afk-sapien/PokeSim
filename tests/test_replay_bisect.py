@@ -1,4 +1,3 @@
-"""The replay tool's search, diverge report, environment keys and old-commit shim, without a cartridge."""
 import os
 import subprocess
 import sys
@@ -34,8 +33,6 @@ def test_diverge_asked_for_the_same_play_passes_only_whole_equal_recordings(
     assert ask('b') == 0
     assert ask('x', '--require-same') == 2
 
-
-# The search over commits.
 
 @pytest.mark.parametrize('jobs', [1, 3, 4])
 def test_first_bad_finds_every_first_bad_position(jobs):
@@ -212,8 +209,6 @@ def test_a_kept_run_is_used_again_only_for_the_frame_budget_it_played(tmp_path, 
     assert played == ['3600', '108000']
 
 
-# The diverge report.
-
 def _records(*items, start=100):
     out = []
     for index, (frame, kind, extra) in enumerate(items, 1):
@@ -298,7 +293,6 @@ def test_wall_clock_readings_differ_without_parting_the_play():
     assert diverge.first_difference(a, b)['position'] == 1
     assert diverge.first_difference(a, b, clock_values=False) is None
     assert diverge.clock_readings(a, b) == 1
-    # Another call or another flag still parts the play.
     for other in (_clock('advance_clock', 1.5), _clock('lock_clock', 1.5, follow=False)):
         c = _records((0, 'decide', _decide('boot')), (0, 'input', other), (2, 'press', {'button': 'a'}))
         assert diverge.first_difference(a, c, clock_values=False)['position'] == 1
@@ -323,8 +317,6 @@ def test_the_self_check_passes_a_kept_run_whose_trace_has_an_older_format(monkey
     check = search.twice(one, two)
     assert (check['same_head'], check['same'], check['reason']) == (False, True, 'every record agrees')
 
-
-# Environments.
 
 def test_env_key_covers_the_lock_the_core_tree_and_the_pyboy_choice():
     key = envs.env_key(b'lock', 'tree', 'current')
@@ -359,8 +351,6 @@ def test_this_checkout_names_a_pyboy_wheel():
     version, url = envs.current_pyboy()
     assert version and '#sha256=' in url
 
-
-# The shim that records an old commit.
 
 class _Recorder:
     def __init__(self, emulator):
@@ -445,8 +435,6 @@ def test_the_shim_logs_each_goal_reseed_with_its_digest(state):
     GoalSeeds().start(SimpleNamespace(pb=object()), 'route:x')
     assert state.recorder.events == [('input', 'goal_seed', {'key': 'route:x', 'occurrence': 2, 'digest': '02'})]
 
-
-# The command line.
 
 def test_the_command_line_takes_its_folders_from_the_data_folder(monkeypatch, tmp_path):
     monkeypatch.setenv('DATA_DIR', str(tmp_path))

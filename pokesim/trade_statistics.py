@@ -14,10 +14,9 @@ KEY = 'trade-statistics-v1'
 
 
 def record(db, identity, sent, received, generation=1):
-    """Record both sides once inside the transaction that publishes the trade.
+    """Must run in the transaction that publishes the trade.
 
-    Red, Blue and Yellow name species by their internal index. Gold, Silver and Crystal
-    (``generation=2``) use the National Pokédex number itself.
+    Species are internal indexes in generation 1 and Pokédex numbers in generation 2.
     """
     if type(sent) is not int or type(received) is not int:
         return False
@@ -49,7 +48,7 @@ def _outgoing(raw):
         return None
     if len(struct) in (33, 44):
         return 1, struct[0]
-    # A Gold, Silver or Crystal party struct, cable or Time Capsule, opens with its Pokédex number.
+    # A 48-byte Gen II party struct opens with its Pokédex number.
     return (2, struct[0]) if len(struct) == 48 else None
 
 
@@ -58,8 +57,7 @@ def _managed(db, identity, raw, received, sent_list=None, received_list=None):
     if not isinstance(identity, str) or outgoing is None:
         return False
     counted = record(db, 'managed:' + identity, outgoing[1], received, generation=outgoing[0])
-    # A Gold, Silver or Crystal cable session can exchange several Pokémon. The first pair is
-    # the one above, and each later pair has its own receipt.
+    # A Gen II cable session can exchange several Pokémon. Each later pair has its own receipt.
     if counted and outgoing[0] == 2 and isinstance(sent_list, list) and isinstance(received_list, list):
         for index in range(1, min(len(sent_list), len(received_list))):
             row = received_list[index]
@@ -81,7 +79,6 @@ def managed(db, receipt):
 
 
 def _array(value):
-    """A JSON array json_extract returned as text, or None."""
     try:
         return json.loads(value) if isinstance(value, str) else None
     except ValueError:
@@ -89,10 +86,9 @@ def _array(value):
 
 
 def _history(db):
-    """Record every released managed trade not yet counted. Returns how many cannot be."""
+    """Record every released managed trade not yet counted. Returns how many could not be."""
     missing = 0
-    # Extract only the verified species and identity. Historical rows can contain
-    # large policy snapshots, which must not be loaded to recover these counts.
+    # Old rows can hold large policy snapshots, so never load whole rows here.
     for identity, raw, received, sent_list, received_list in ledgers.released_trades(db):
         if not _managed(db, identity, raw, received, _array(sent_list), _array(received_list)):
             missing += 1
@@ -100,14 +96,12 @@ def _history(db):
 
 
 def initialize(db):
-    """Start the counts once. The receipt table comes from the schema version (pokesim.state)."""
     if kv.exists(db, KEY):
         return
     kv.add(db, KEY, {'npc_since': None, 'missing_history': _history(db)})
 
 
 def backfill_gen2(db):
-    """Count the Gold, Silver and Crystal cable trades released before they could be counted."""
     value = kv.get(db, KEY)
     value['missing_history'] = _history(db)
     kv.update(db, KEY, value)

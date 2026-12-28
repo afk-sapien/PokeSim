@@ -33,25 +33,21 @@ GEN2_VERSIONS = {'gold', 'silver', 'crystal'}
 SETUP_RETRIES = 3
 SETUP_DELAYS = (30, 120, 300)
 VIEWER_IDLE = 300   # seconds before an unwatched stopped-adventure viewer closes
-# The monitor checks each worker this often, and fails one whose health stays stale this long.
-# Both are read on each pass, so a test can shorten them.
+# STALE_SECONDS is how long a worker's health may stay stale before it fails.
 MONITOR_SECONDS = 3
 STALE_SECONDS = 60
 MONITOR_STALE = 180   # seconds without monitor progress before /health/ready fails
-# The monitor checks this many workers at once. A pass waits this long for each check, then goes on
-# without one that is still running. Read on each pass, so a test can shorten the wait.
+# Workers checked at once, and how long a pass waits for each check before it goes on without it.
 CHECK_WORKERS = 4
 CHECK_SECONDS = 30
 SETUP_REPORT_WAIT = 1   # seconds a download's progress line waits for the registry before it is dropped
-# A worker that exits or goes unhealthy restarts after 10 seconds, then 20, 40 and so on up to 30
-# minutes. Ten healthy minutes in a row put the wait back to 10 seconds.
+# The wait doubles after each restart up to the maximum. RESTART_RESET_SECONDS of health reset it.
 RESTART_FIRST_SECONDS = 10
 RESTART_MAX_SECONDS = 30 * 60
 RESTART_RESET_SECONDS = 10 * 60
 
 
 def restart_delay(made):
-    """Seconds to wait before the next automatic restart, after `made` restarts in a row."""
     return min(RESTART_FIRST_SECONDS * 2 ** min(made, 20), RESTART_MAX_SECONDS)
 
 
@@ -73,8 +69,7 @@ class Child:
         self.process = None
         self.usage = None
         self.url = None
-        # One client per worker, set with the url. Building one took about 5 ms, and the monitor alone
-        # sends a few requests to each worker every few seconds.
+        # One client per worker, set with the url.
         self.client = None
         self.logs = deque(maxlen=100)
         self.command = command or ([sys.executable, '--worker'] if getattr(sys, 'frozen', False)
@@ -120,8 +115,7 @@ class Child:
             try:
                 self.stop(timeout=5)
             except RuntimeError:
-                # stop() has already terminated the child. Reporting its shutdown
-                # deadline here would bury the reason the worker never came up.
+                # stop() has terminated the child. Raising this would bury why the worker never came up.
                 log.warning('Worker for %s ignored the shutdown request after a failed start',
                             self.bootstrap['adventure_id'])
             raise
@@ -200,8 +194,8 @@ class Child:
                     self.process.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     self.process.kill()
-                    # A worker blocked in the kernel outlives even a kill. Escaping as TimeoutExpired
-                    # ended the live monitor thread, and no game was restarted for 19 hours.
+                    # A worker blocked in the kernel outlives even a kill. A TimeoutExpired that escapes
+                    # here ends the monitor thread, and then no game is restarted.
                     try:
                         self.process.wait(timeout=3)
                     except subprocess.TimeoutExpired:
@@ -238,7 +232,7 @@ class Supervisor:
         self.check_pool = None   # made on the first pass with a worker to check
         self.checks = {}   # aid -> the future of its latest check, read and written by the monitor only
         self.check_started = {}   # aid -> perf_counter time its running check began
-        # Tests swap `closed` for a stand-in and shorten MONITOR_SECONDS, so both are looked up each pass.
+        # Tests replace `closed` and MONITOR_SECONDS, so both are looked up on each pass.
         self.monitor = Loop('adventure-supervisor', self.monitor_once, lambda: MONITOR_SECONDS,
                             lambda seconds: self.closed.wait(seconds), stale=MONITOR_STALE, logger=log)
 
@@ -276,9 +270,8 @@ class Supervisor:
     def viewer(self, aid):
         """Return a read-only worker for a stopped adventure, launching one from its newest save.
 
-        A new view reads the registry before it takes the adventure's lock, never while it holds it.
-        A backup holds the registry's lock while it waits for this lock to stop and start the
-        adventure, so a view that waited for the registry here left both waiting for good.
+        Never read the registry while holding the adventure's lock. A backup holds the registry's lock while
+        it waits for this one, so both would wait for good.
         """
         with self._lock(aid):
             view = self._live_view(aid)
@@ -306,7 +299,7 @@ class Supervisor:
 
     def _live_view(self, aid):
         """The adventure's stopped view while its worker still runs, else None. The caller holds the
-        adventure's lock. Refused while PokeSim shuts down or the adventure's own worker runs."""
+        adventure's lock."""
         if self.closed.is_set():
             raise Refused('PokeSim is shutting down')
         with self.guard:
@@ -340,19 +333,13 @@ class Supervisor:
                 self.close_viewer(aid)
 
     def start(self, aid, recovery=False):
-        """Start the adventure's worker.
-
-        Admission and the adventure's lock are held only to register the worker and to commit its
-        start. The data download runs under neither, and the worker boots under the adventure's
-        lock alone, so a backup, a trade or another adventure's start never waits behind them. A
-        stop or a backup that lands meanwhile wins, and this start then returns the adventure as
-        that left it.
-        """
+        """Admission and the adventure's lock are held only to register the worker and to commit its start. The
+        download runs under neither and the boot under the adventure's lock alone, so nothing else waits
+        behind them. A stop or a backup that lands meanwhile wins."""
         with self.admission, self._lock(aid):
             adventure = self.registry.adventure(aid)
             if self.closed.is_set():
                 raise Refused('PokeSim is shutting down')
-            # A running game owns the adventure, so its read-only view closes first.
             self.close_viewer(aid)
             if not recovery and adventure['desired_state'] != 'running':
                 return adventure
@@ -380,8 +367,8 @@ class Supervisor:
                                          generation=generation, error=None)
         try:
             self.prepare(aid, adventure, settings)
-            # The boot takes no other lock. A backup holds the registry's lock while it waits for
-            # this one to stop the worker, so the boot must never wait for the registry.
+            # The boot must never wait for the registry: a backup holds the registry's lock while it waits
+            # for this one.
             with self._lock(aid):
                 if self.closed.is_set():
                     raise Refused('PokeSim is shutting down')
@@ -408,8 +395,8 @@ class Supervisor:
                     self.schedule_setup_retry(aid, error)
             if owned:
                 raise
-        # A stop or a backup took the adventure over while this start ran, and stopped the worker
-        # if it had one. Stopping it again only makes sure no second worker is left on its save.
+        # A stop or a backup took the adventure over while this start ran. Stop the worker again, so no second
+        # one is left on its save.
         try:
             child.stop(timeout=5)
         except RuntimeError:
@@ -422,10 +409,9 @@ class Supervisor:
             return self.children.get(aid) is child
 
     def prepare(self, aid, adventure, settings):
-        """Download the game data the adventure needs and extract its cartridge's portraits."""
         def report(message):
-            # A progress line is best effort. A backup holds the registry's lock while its restart
-            # waits for the data lock this download holds, so a line never waits long for it.
+            # Never wait long here: a backup holds the registry's lock while its restart waits for the data
+            # lock this download holds.
             if self.registry.lock.acquire(timeout=SETUP_REPORT_WAIT):
                 try:
                     self.registry.update(aid, summary={'setup': message})
@@ -440,7 +426,6 @@ class Supervisor:
         self.assets.install_portraits(Path(settings['rom_path']).read_bytes())
 
     def schedule_setup_retry(self, aid, error, manual=False):
-        """After a failed download, try again later a few times so a brief outage heals itself."""
         if manual:
             self.setup_retries.pop(aid, None)
         if not isinstance(error, DataDownloadError):
@@ -482,7 +467,6 @@ class Supervisor:
                     self.setup_retries.pop(aid)
 
     def schedule_restart(self, aid, why):
-        """Restart a worker later, waiting twice as long after each restart that did not last."""
         with self.guard:
             made = self.restarts.get(aid, [0, None])[0]
             delay = restart_delay(made)
@@ -495,8 +479,7 @@ class Supervisor:
             pass
 
     def run_restarts(self):
-        """Start each worker whose restart is due. The count stays until the worker has been healthy
-        for RESTART_RESET_SECONDS, so a worker that keeps exiting waits longer each time."""
+        """The count stays until `healthy` clears it, so a worker that keeps exiting waits longer each time."""
         now = time.monotonic()
         with self.guard:
             due = [aid for aid, (_, at, _) in self.restarts.items() if at is not None and at <= now]
@@ -515,7 +498,6 @@ class Supervisor:
                     self.restarts.pop(aid, None)
                 continue
             if row['desired_state'] != 'running' or row['archived']:
-                # The owner stopped it, so their next Start begins with a short wait again.
                 with self.guard:
                     self.restarts.pop(aid, None)
                 continue
@@ -529,11 +511,10 @@ class Supervisor:
                 self.schedule_restart(aid, 'its restart did not start')
 
     def stop(self, aid, preserve_desired=False, only_if_stopped=False):
-        """Stop the adventure's worker. With `only_if_stopped`, stop it only while the owner still
-        wants it stopped, read under the lock a Start takes, and return None when they started it."""
-        # A shutdown takes admission too. A backup holds it while it stops each worker under the
-        # adventure's lock and then the registry's, so a shutdown stop that held the next adventure's
-        # lock first would wait on the backup while the backup waited on it.
+        """With `only_if_stopped`, stop it only while the owner still wants it stopped, read under the lock a
+        Start takes, and return None when they started it."""
+        # Admission first, also at shutdown: a backup holds it while it takes each adventure's lock, so
+        # taking the adventure's lock first would deadlock with the backup.
         with self.admission, self._lock(aid):
             row = self.registry.adventure(aid)
             if only_if_stopped:
@@ -552,8 +533,8 @@ class Supervisor:
                 child.stop()
             except Exception as error:
                 self.registry.transition(aid, 'failed', f'its worker did not stop: {error}', error=str(error))
-                # A worker that outlived its kill may still hold its store, so it keeps its place and
-                # no start boots a second one beside it. The monitor forgets it once it exits.
+                # A worker that outlived its kill may still hold its store. It keeps its place, so no start
+                # boots a second one beside it.
                 if child.process is None or child.process.poll() is not None:
                     with self.guard:
                         self.children.pop(aid, None)
@@ -615,7 +596,7 @@ class Supervisor:
             if self.closed.is_set() or self.children.get(aid) is not child:
                 return
             if actual is None:
-                return   # This worker reports no palette (Generation II), so there is nothing to apply.
+                return   # Generation II reports no palette.
             value = self.registry.adventure(aid)['settings'].get('palette', 'original')
             if actual != value:
                 self._apply_palette(child, value)
@@ -650,7 +631,7 @@ class Supervisor:
                 self._apply_fair_wild_dvs(child, value)
 
     def sync_optional(self, aid, child, status):
-        """Apply settings that may lag behind. A refusal is reported on the setting and never judges health."""
+        """A refusal is reported on the setting and never judges health."""
         errors = {}
         for name, sync, actual in (('speed', self.sync_speed, status.get('speed')),
                                    ('palette', self.sync_palette, status.get('palette')),
@@ -666,7 +647,6 @@ class Supervisor:
         return errors
 
     def push_notifications(self):
-        """Apply the Library notification settings to running adventures without restarting them."""
         with self.guard:
             children = list(self.children.items())
         pending = []
@@ -697,12 +677,12 @@ class Supervisor:
             child.nickname_settings = fingerprint
 
     def play_settings(self, aid):
-        """Play settings a running worker follows live. On is stored as absent."""
+        """Defaults are stored as absent."""
         settings = self.registry.adventure(aid)['settings']
         return {name: settings.get(name, default) for name, default in PLAY_SETTINGS.items()}
 
     def push_play(self, aid):
-        """Send play settings to a running worker. True means they apply when it reconnects."""
+        """True means they apply when the worker reconnects."""
         with self.guard:
             child = self.children.get(aid)
         if child is None:
@@ -743,8 +723,7 @@ class Supervisor:
         self.monitor.run()
 
     def monitor_once(self):
-        """One pass of the monitor. Each step and each child has its own guard, so a failure is
-        logged and the rest of the pass still runs."""
+        """Each step and each child has its own guard, so the rest of the pass still runs after a failure."""
         with self.monitor.guard('Retrying game data downloads'):
             self.run_setup_retries()
         with self.monitor.guard('Restarting adventures whose workers stopped'):
@@ -759,9 +738,8 @@ class Supervisor:
             self.fail_missing_workers()
 
     def check_all(self, children):
-        """Check the workers on a small pool, each with CHECK_SECONDS of its own. A check that runs
-        longer goes on by itself while the pass moves on, and its adventure is skipped until it
-        ends, so one stuck worker never holds up the others or the pass."""
+        """A check that runs past CHECK_SECONDS goes on by itself and its adventure is skipped until it ends,
+        so one stuck worker never holds up the pass."""
         live = {aid for aid, _ in children}
         for aid in [aid for aid, future in self.checks.items() if future.done() and aid not in live]:
             del self.checks[aid]
@@ -792,8 +770,7 @@ class Supervisor:
                     log.warning('The supervisor check of adventure %s has run for %d seconds, '
                                 'so this pass goes on without it', aid, CHECK_SECONDS)
             if pending and self.overrun(now) >= CHECK_WORKERS:
-                # Every pool thread holds a check past its time, so the checks still queued could
-                # not start. They are dropped, and the next pass queues them again.
+                # Every pool thread holds a check past its time. The next pass queues the rest again.
                 for future in pending:
                     future.cancel()
                 log.warning('Every supervisor check thread is busy past its time, so %d adventures '
@@ -801,7 +778,6 @@ class Supervisor:
                 break
 
     def overrun(self, now):
-        """How many checks are running past CHECK_SECONDS."""
         return sum(1 for aid, future in self.checks.items()
                    if not future.done() and now - self.check_started.get(aid, now) >= CHECK_SECONDS)
 
@@ -814,9 +790,8 @@ class Supervisor:
             self.check_started.pop(aid, None)
 
     def fail_missing_workers(self):
-        """Fail an adventure the registry records as running when no worker runs for it, so the
-        library never shows Running for a game that is not there. It is read again under the locks
-        a start and a stop take, so a worker that is starting or stopping is left alone."""
+        """Fail an adventure the registry records as running when no worker runs for it. It is read again
+        under the locks a start and a stop take, so a worker that is starting or stopping is left alone."""
         for adventure in self.registry.adventures():
             aid = adventure['id']
             if adventure['state'] not in lifecycle.LIVE or self.closed.is_set():
@@ -833,8 +808,6 @@ class Supervisor:
                                              error='Adventure worker was not running')
 
     def check(self, aid, child):
-        """Restart a worker that exited, read a live one's summary, and fail one that stays silent
-        or whose game stops moving."""
         if child.process is None or not child.url:
             return
         if child.process.poll() is not None:
@@ -859,11 +832,10 @@ class Supervisor:
             child.pace.observe(status.get('performance'))
             child.watch = (time.time(), status)
             settings_errors = self.sync_optional(aid, child, status)
-            # A worker pauses itself for a cable trade or for manual play, so the library
-            # says which rather than showing Running beside a speed that reads Paused.
+            # A worker pauses itself for a cable trade or for manual play.
             trading = bool(self.registry.transactions(True, adventure_id=aid))
-            # The frame count only goes up while the game plays, so a count that stands still
-            # while nothing paused it means the game loop is stuck behind a live web server.
+            # A frame count that stands still while nothing paused it means the game loop is stuck behind a
+            # live web server.
             frames = (status.get('performance') or {}).get('frames')
             previous, child.frames_seen = getattr(child, 'frames_seen', None), frames
             frozen = (frames is not None and frames == previous and not status.get('paused')
@@ -874,18 +846,15 @@ class Supervisor:
             else:
                 self.unhealthy_since.pop(aid, None)
                 self.healthy(aid, child)
-            # The stored summary holds only what the Library shows, and it is written only when that
-            # changes. The frame and play time change on every pass and live in child.watch.
+            # Written only when it changes, so values that change on every pass, such as the frame, stay out
+            # and live in child.watch.
             summary = {'paused': status.get('paused', False),
                        'manual_mode': bool(status.get('manual_mode')), 'trading': trading,
                        'stalled': (status.get('progress') or {}).get('state') == 'stalled',
                        'settings_errors': settings_errors}
             current = self.registry.adventure(aid)
             stored = current.get('summary') or {}
-            # The collection figures carry the hour they were read, so a stopped adventure says when,
-            # and figures that do not change write the summary at most once an hour. The hours played
-            # are whole and kept with them, for the Library card.
-            # Before the game is read the last figures stay, as the registry keeps them on any write.
+            # `as_of` and the play time are whole hours, so unchanged figures write at most once an hour.
             if isinstance(status.get('collection'), dict):
                 summary['collection'] = {**status['collection'], 'as_of': int(child.watch[0] // 3600 * 3600)}
                 if clock := status.get('play_clock'):
@@ -906,9 +875,8 @@ class Supervisor:
             self.unhealthy(aid, child, 'its worker stopped answering', 'Adventure health remained stale')
 
     def unhealthy(self, aid, child, why, error):
-        """Fail and stop a worker that stays unhealthy for STALE_SECONDS, and say whether it did.
-        The worker's exit then schedules a restart. One missed check is logged as news, since the
-        next one most often finds the worker well again. A second in a row warns."""
+        """Fail and stop a worker that stays unhealthy for STALE_SECONDS, and return whether it did. Its exit
+        then schedules a restart. One missed check is only info, a second in a row warns."""
         first = aid not in self.unhealthy_since
         since = self.unhealthy_since.setdefault(aid, time.monotonic())
         child.healthy_since = None

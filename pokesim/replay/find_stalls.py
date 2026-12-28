@@ -55,7 +55,7 @@ def main(argv=None, prog=None):
     root = Path(__file__).resolve().parents[2]
     if args.output.resolve().is_relative_to(root) and not args.output.resolve().is_relative_to(root / 'data'):
         parser.error('Outputs contain private game data. Choose a folder outside the checkout.')
-    # These modules read the game data as they load, so --help works on a machine without game data.
+    # These modules read the game data as they load, so --help must not import them.
     from pokesim.runtime.headless import HeadlessRun
     from pokesim.policies.progression import milestones
     from pokesim.ram import read_snapshot
@@ -76,7 +76,6 @@ def main(argv=None, prog=None):
     open_stall = None
     escapes, league_entry = 0, args.output / 'league-entry.state'
     previous, outcome = None, 'budget reached'
-    # The best so far, kept across a League restart as the application keeps it.
     supervisor = Supervisor()
     wall = time.monotonic()
 
@@ -92,13 +91,11 @@ def main(argv=None, prog=None):
 
     try:
         while run.frame - start < budget:
-            # The read journals as the application's observe step does, and leaves its entries in run.events.
-            snapshot = run.read()
+            snapshot = run.read()  # This also fills run.events.
             events = run.events
             if (previous is not None and snapshot.valid and snapshot.map == MAPS['LORELEIS_ROOM']
                     and previous.map not in league and not snapshot.in_battle):
-                run.save(league_entry)          # the application keeps the same save to restart a lost attempt
-            # Progress as the application counts it: any achievement (runtime/achievement.py).
+                run.save(league_entry)
             reasons = supervisor.progressed(snapshot, len(run.memory.seen_maps), run.memory.championships,
                                             held(snapshot) if GEN1_HELD_RISE else None)
             previous = snapshot
@@ -136,8 +133,7 @@ def main(argv=None, prog=None):
                       f'{snapshot.map_name}, objective "{objective}", money {snapshot.money}', flush=True)
                 if snapshot.in_battle and (calm or before):
                     # Some original-game battles cannot end, such as a frozen last partner against a
-                    # foe that only uses Agility. The application reloads a save from before the battle,
-                    # and restarts the League attempt if that did not help.
+                    # foe that only uses Agility.
                     escapes += 1
                     restart = escapes >= 2 and snapshot.map in league and league_entry.exists()
                     run.reload(league_entry if restart else calm or folder / 'before.state', CANNOT_END)
@@ -146,14 +142,13 @@ def main(argv=None, prog=None):
                     kept['escape'] = open_stall['escape']
                     (folder / 'report.json').write_text(json.dumps(kept, indent=2), encoding='utf-8')
                     print(f'  battle could not end, {open_stall["escape"]}', flush=True)
-                    # Watch again from here, so a second dead end is noticed instead of waited out.
                     supervisor.achievements.restored()
                     previous, open_stall, progress_frame = None, None, run.frame
                     recent.clear()
             if open_stall and args.give_up_minutes and run.frame - open_stall['noticed_frame'] >= args.give_up_minutes * MINUTE:
                 outcome = f'gave up in {open_stall["folder"]}'
                 break
-            # Prefer a moment outside battle, but never go a whole hour without a checkpoint.
+            # Prefer a moment outside battle, but do not wait for one forever.
             if (run.frame >= next_roll and snapshot.started and snapshot.valid
                     and (not snapshot.in_battle or run.frame >= next_roll + 30 * MINUTE)):
                 path = rolling / f'{run.frame:010d}.state'

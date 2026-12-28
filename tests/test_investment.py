@@ -1,4 +1,3 @@
-"""Rarity-aware investment and protection across collection, release, and trading."""
 import json
 import random
 from dataclasses import asdict, replace
@@ -81,7 +80,6 @@ def test_equal_duplicate_does_not_restart_training_but_substantial_upgrade_does(
     veteran = partner(100, POOR)
     assert not training_investment(partner(5, POOR), [veteran])
     assert training_investment(partner(), [veteran])
-    # Rarity alone does not make a nearly equivalent fully trained replacement worthwhile.
     near_perfect = partner(100, (15, 15, 15, 15, 13))
     assert not training_investment(partner(5, (15, 15, 15, 13, 15)), [near_perfect])
     assert training_investment(partner(dvs=(15,) * 5), [near_perfect])

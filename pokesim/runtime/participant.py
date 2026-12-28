@@ -23,17 +23,14 @@ from . import trace
 PREFIX = ledgers.INTERACTIONS
 KEEP_FINISHED = 20
 RECLAIM_BYTES = 32 * 2 ** 20
-# A trade hold lasts while the adventure walks to a Pokémon Center, trades and saves.
 BUSY = 'Busy finishing a trade — available again in a few minutes'
-# The coordinator sends each linked adventure its collection requests at every pass it gets through,
-# about every 10 seconds, and waits longest through one trade (PREPARE_SECONDS plus a 960 second
-# session, 31 minutes). An hour with no note means it is gone, so the requests it left are withdrawn.
+# The coordinator sends its collection requests about every 10 seconds, and its longest wait, through one
+# trade, is 31 minutes. An hour with no note means it is gone.
 COORDINATOR_SILENCE_SECONDS = 3600
 log = logging.getLogger(__name__)
 
 
 def wall():
-    """The host's wall clock, which the coordinator counts its passes on."""
     return time.monotonic()
 
 
@@ -47,12 +44,9 @@ def start_timer(seconds, function):
 class CoordinatorSilence:
     """Count a coordinator silent for COORDINATOR_SILENCE_SECONDS as an empty note.
 
-    A request stands until the coordinator's next note replaces it. The silence counts on the wall clock
-    the coordinator runs on, as adventures play at different speeds, from its last note or else from the
-    start of this process, so a request loaded from a save waits a full silence from the reload. A
-    request a reload brings back after the withdrawal goes at the next check. The withdrawal is the
-    coordinator's own empty note, so a replay sees it arrive. ``heard`` and ``check`` run on the game
-    thread in order with the notes, and only the timer waits on its own thread.
+    The silence counts on the wall clock, as adventures play at different speeds. The withdrawal is the
+    coordinator's own empty note, so a replay sees it arrive. ``heard`` and ``check`` run on the game thread,
+    and only the timer waits on its own.
     """
 
     def __init__(self, call, standing, withdraw):
@@ -83,12 +77,8 @@ class CoordinatorSilence:
 
 
 def _records(store):
-    """Every unfinished interaction. A released one is inert to both callers.
-
-    Each record keeps the whole policy snapshot it was staged from, so an adventure
-    that has traded for days holds hundreds of megabytes of finished exchanges here.
-    Parsing those on every startup is what the released filter avoids.
-    """
+    """Every unreleased interaction. Released ones can add up to hundreds of megabytes, too much to parse at
+    every startup."""
     with store.reading() as db:
         rows = ledgers.unreleased(db)
     return [json.loads(row) for row in rows]
@@ -162,8 +152,8 @@ def _promote(store, record):
 
 
 def _frame(store, db):
-    """The receiving adventure's PlayClock frame for its trade row. A restart promotes a commit before
-    the emulator and its clock exist, so then the row takes the clock the adventure last saved."""
+    """The adventure's PlayClock frame. A restart promotes a commit before the emulator and its clock exist, so
+    then this is the clock the adventure last saved."""
     from ..progress_events import frame
     at = frame(store)
     if at is None:
@@ -172,7 +162,7 @@ def _frame(store, db):
 
 
 def _traded_mon(side):
-    """Name, species and level from one side of a swap, or None when the record predates this."""
+    """Name, species and level from one side of a swap, or None when an old record lacks them."""
     if not isinstance(side, dict) or not side.get('struct'):
         return None
     from ..ram import SPECIES_NAMES, decode_text
@@ -212,7 +202,6 @@ def arrived(mon, data, describe):
 
 
 def _trade_story(record):
-    """A journal entry that says what crossed the cable, falling back to the old wording."""
     generic = ('Cable Club trade completed',
                'Both cartridges completed their exchange and saved the result.', None)
     sent = record.get('outgoing_display') or _traded_mon(record.get('outgoing'))
@@ -223,8 +212,7 @@ def _trade_story(record):
         SPECIES = {mon['species']: {'dex': mon['species']} for mon in (sent, got)}
     else:
         from ..strategy_data import SPECIES
-    # The checkpoint manifest carries no trainer name, so the names come from the Pokemon: the
-    # original trainer of the one that arrived is the adventure on the other end of the cable.
+    # The checkpoint manifest carries no trainer name, so it comes from the Pokémon that arrived.
     peer = got.get('trainer') or ''
     title = f"Traded {sent['nick']} for {got['nick']}"
     origin = f", first trained by {peer}" if peer else ''
@@ -240,24 +228,14 @@ COMPACT_PER_START = 100
 
 
 def _compact_released(store):
-    """Discard staged snapshots that finished exchanges kept from older versions.
-
-    Released and aborted exchanges never promote their snapshot again. SQLite rewrites
-    the rows itself, so a backlog of finished exchanges never has to be parsed. The batch
-    is capped because each row carries a whole policy snapshot.
-    """
+    """Discard the staged snapshots of finished exchanges. Capped, since each row carries a whole policy snapshot."""
     with store.transaction() as db:
         ledgers.compact_finished(db, COMPACT_PER_START)
 
 
 def _prune_finished(store, keep=KEEP_FINISHED):
-    """Drop the checkpoint files of all but the newest finished exchanges.
-
-    Startup and every release or abort run this, so an adventure that trades for weeks keeps only
-    ``keep`` folders. A released exchange was promoted into the adventure's own saves and an aborted one
-    went back to its source save, so nothing reads these files again. A folder whose
-    exchange is unfinished, or has no record at all, is left alone.
-    """
+    """Drop the checkpoint files of all but the newest finished exchanges, which nothing reads again. A folder
+    whose exchange is unfinished, or has no record at all, is left alone."""
     root = store.dir / 'interactions'
     if not root.is_dir():
         return 0
@@ -278,12 +256,7 @@ def _prune_finished(store, keep=KEEP_FINISHED):
 
 
 def _reclaim(store, threshold=RECLAIM_BYTES):
-    """Give back the pages that stripped snapshots and rewritten policy state left empty.
-
-    SQLite reuses free pages but never returns them, so a database that once held
-    hundreds of finished snapshots stays that size. Rebuilding it takes about as long
-    as copying the live data, which is a few megabytes, and only happens past the threshold.
-    """
+    """SQLite reuses free pages but never returns them, so past the threshold the file is rebuilt."""
     with store.reading() as db:
         free = ledgers.free_bytes(db)
         if free < threshold:
@@ -304,8 +277,7 @@ def _reclaim(store, threshold=RECLAIM_BYTES):
 def keeps(data):
     """What a PC must keep if preparing this trade has to release a spare to make room.
 
-    ``protect`` names this adventure's Pokémon hand-picked for a trade or open offer, and
-    ``wished`` the species any adventure wishes for. Malformed entries are dropped.
+    ``protect`` holds trade keys and ``wished`` Pokédex numbers. Malformed entries are dropped.
     """
     protect = [key for key in data.get('protect') or () if isinstance(key, str) and 1 <= len(key) <= 256]
     wished = [dex for dex in data.get('wished') or () if type(dex) is int and 1 <= dex <= 251]
@@ -313,11 +285,10 @@ def keeps(data):
 
 
 def capsule_types_reason(mon):
-    """Why the Time Capsule would reject this Red, Blue or Yellow Pokémon, or an empty string.
+    """Why the Time Capsule would reject this Gen I Pokémon, or an empty string.
 
-    Gold, Silver and Crystal compare the two type bytes stored in the incoming record with the
-    species' own types. When they differ the game says the Pokémon "appears to be abnormal" and
-    cancels the trade, so no amount of retrying gets it through.
+    Gen II compares the two type bytes stored in the incoming record with the species' own types. When they
+    differ the game says the Pokémon "appears to be abnormal" and cancels the trade every time.
     """
     from ..strategy_data import SPECIES
     types, data = tuple(mon.get('types') or ()), SPECIES.get(mon.get('species'))
@@ -334,11 +305,8 @@ def capsule_fields(mon):
 
 
 def manual_rows(payload, generation, last_party_blocked=False):
-    """Every party and boxed Pokémon the owner may pick for a manual trade.
-
-    No trade preference or protection rule hides a Pokémon here. A row is only blocked
-    when the cable itself cannot carry it, and the reason says why.
-    """
+    """Every party and boxed Pokémon. A row is blocked only when the cable itself cannot carry it, never by a
+    trade preference or protection rule."""
     party = payload.get('party') or []
     stored = (payload.get('storage') or {}).get('pokemon') or []
     battlers = [mon for mon in party if not mon.get('egg')]
@@ -363,13 +331,11 @@ def manual_rows(payload, generation, last_party_blocked=False):
                      'dv_total': mon.get('dv_total'), 'dv_percent': mon.get('dv_percent'),
                      'perfect_dvs': bool(mon.get('perfect_dvs')),
                      'cartridge_generation': generation, 'blocked': blocked,
-                     # Gen I rows only: Gen II rows get their own Time Capsule checks.
                      **(capsule_fields(mon) if generation == 1 else {})})
     return rows
 
 
 def merge_partners(store, data):
-    """Keep the linked adventures' trainer ids the coordinator sent with its collection requests."""
     from ..trade.partners import LIMIT, valid
     partners = data.get('partners', [])
     if not isinstance(partners, list) or len(partners) > LIMIT or not all(valid(value) for value in partners):
@@ -423,7 +389,7 @@ class Participant:
         from ..league_partners import apply as league_partners
         payload = league_partners(payload, self.store)
         # A trade gives what the PC's own rows let go (trade/worth.py), so the plan, the hunt and the
-        # copies kept for the other adventures count. A test double without a PC rates the payload.
+        # copies kept for the other adventures count.
         policy, snapshot = getattr(self.emu, 'policy', None), getattr(self.emu, 'snapshot', None)
         collection = getattr(policy, 'collection', None)
         demanded = collection.demand() if hasattr(collection, 'demand') else {}
@@ -433,7 +399,6 @@ class Participant:
         rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
         gives = given(rated) if isinstance(rated, (list, tuple)) else None
         inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives)
-        # Only the owning runtime imports game-specific data to derive offers.
         from .preparation import SEALED, sealed
         from ..pc_list import guarded
         from .policy import stack_pointer
@@ -442,14 +407,12 @@ class Participant:
         blocked = SEALED if sealed(getattr(self.emu, 'snapshot', None), self.store.trade_preferences(),
                                    self.store.trade_partners(), sp) else ''
         available = (status.get('game') or {}).get('map') not in LEAGUE and not blocked
-        # The offer is built from the same PC rows, located by box and position.
         records = {(row.get('box'), row.get('position'), row.get('species')): row
                    for row in (payload.get('storage') or {}).get('pokemon') or ()}
         # Without the stack pointer a Gen I PC list can stop at a nickname holding a text command, so
-        # the slots pc_list guards cannot be withdrawn. Offering one fails every trade that picks it.
+        # the slots pc_list guards cannot be withdrawn.
         unlisted = guarded(getattr(self.emu, 'snapshot', None), sp)
-        # The spare the game lets go next. A trade that picks it races the release and then finds
-        # the Pokémon gone, so it fails as one that cannot be identified.
+        # The spare the game lets go next. A trade that picks it races the release and finds it gone.
         releasing = getattr(getattr(self.emu, 'policy', None), 'release_spare', None)
         releasing = releasing if isinstance(releasing, tuple) else None
         for mon in offers(inv, True) if available else ():
@@ -463,16 +426,13 @@ class Participant:
                                'last_copy': inv.held[mon.species] == 1,
                                'trade_preference': mon.trade_preference,
                                'arrived_dex': SPECIES[EVOLVES.get(mon.species, mon.species)]['dex']})
-        # The coordinator passes this to the other linked adventures, whose releases may then let go of
-        # copies this adventure traded them.
+        # With it the other adventures may release copies this one traded them.
         player = getattr(getattr(self.emu, 'snapshot', None), 'player_id', None)
-        # The PC's own rating, which the trade score rates an offer to this adventure with.
         return {**payload, 'adventure_id': self.bootstrap.adventure_id, 'player_id': player,
                 'generation': self.bootstrap.generation, 'offers': candidates, 'pc': shipped(rated, dex_forms),
                 'revision': digest(payload), 'trade_blocked': blocked, 'holding': bool(self.store.get('trade_hold'))}
 
     def manual_inventory(self):
-        """The whole party and PC for a manual trade, with only hard limits marked."""
         from ..web.pokedex import live_status
         from ..trade.preferences import apply
         status = self.emu.status()
@@ -498,13 +458,8 @@ class Participant:
         return row
 
     def would_keep(self, data):
-        """Whether the PC would keep an incoming trade rather than release it as the next spare.
-
-        Live, two games traded the same species back and forth: each copy scored a small gain at the
-        coordinator, and the receiver's PC let it go at the next visit. Rated here with the PC's own rules,
-        as the copy it is once held (pcvalue.incoming): ``gift`` says it stays a gift here, and a
-        request from before the flag reads as no gift.
-        """
+        """Whether the PC would keep an incoming trade rather than release it at the next visit. Without this
+        check two games can trade the same species back and forth forever."""
         from .. import pcvalue
         dex, level, gift = data.get('dex'), data.get('level', 5), data.get('gift', False)
         dvs, stat_exp = list(data.get('dvs') or ()), list(data.get('stat_exp') or ())
@@ -543,7 +498,6 @@ class Participant:
         return {'requests': cleaned}
 
     def requests_standing(self):
-        """Whether the coordinator's last note left a request standing."""
         collection = getattr(self.emu.policy, 'collection', None)
         return bool(collection is not None and collection.demand())
 
@@ -597,8 +551,7 @@ class Participant:
         from pokecore.centers import safe_center
         from ..ram import read_snapshot
         snapshot = read_snapshot(self.emu.pb.memory, self.emu.frame)
-        # The struct bytes give the family key. The nickname tells a twin apart, and the preparation
-        # followed a copy picked by its stats to this slot.
+        # The struct bytes give only the family key. The nickname tells a twin apart.
         if (not same(identity(chosen), base(selected)) or slot >= len(snapshot.party)
                 or not answers(asdict(snapshot.party[slot]), tagged(selected))):
             raise ValueError('Prepared party member does not match the selected individual')
@@ -739,8 +692,7 @@ class Participant:
         if record['phase'] != 'applied' or record['decision'] != 'COMMIT':
             raise ValueError('Both committed results must be applied before release')
         record['phase'] = 'released'
-        # Only an unreleased commit is ever promoted from this snapshot, and it dwarfs
-        # the rest of the record, so a released exchange has no reason to carry it.
+        # Only an unreleased commit is ever promoted from this snapshot, which dwarfs the rest of the record.
         record.pop('source_metadata', None)
         prepared = self.store.get('interaction_preparation') or {}
         with self.store.transaction() as db:
@@ -796,7 +748,6 @@ class Participant:
             self.emu.manual_mode = record.get('was_manual', False)
             self.emu.policy.on_restore()
         record['phase'] = 'aborted'
-        # Like a release: the snapshot is only ever promoted by a commit.
         record.pop('source_metadata', None)
         _save(self.store, record)
         _prune_finished(self.store)
@@ -813,8 +764,8 @@ def install(app, runtime, participant_type=Participant):
         try:
             return runtime.call(function)
         except TimeoutError as error:
-            # A game thread busy past the wait is not a fault. The manager skips this adventure or
-            # shows its last list, so the worker answers busy instead of logging a 500 with a traceback.
+            # A game thread busy past the wait is not a fault. The manager skips this adventure or shows its
+            # last list.
             raise HTTPException(409, str(error)) from error
 
     @app.get('/internal/participant/inventory')
@@ -848,6 +799,5 @@ def install(app, runtime, participant_type=Participant):
         try:
             return await asyncio.to_thread(runtime.call, run, 45)
         except (ValueError, RuntimeError, KeyError, TimeoutError) as error:
-            # TimeoutError is an OSError, not a RuntimeError, so it used to escape as a 500
-            # with a traceback even though its own message asks the caller to retry.
+            # TimeoutError is an OSError, not a RuntimeError.
             raise HTTPException(409, str(error)) from error

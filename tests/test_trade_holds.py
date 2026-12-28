@@ -10,7 +10,7 @@ from pokesim.store import Store
 
 TID, OLDER = '200', '100'
 SOURCE, OUTPUT = 'auto-v1-1.state', f'auto-v1-trade-{TID}.state'
-# What the store holds in each phase: the hold's phase, whether the exchanged save is there, and the last journaled exchange.
+# phase: (the hold's phase, whether the exchanged save is there, the last journaled exchange)
 PHASES = {
     'preparing': ('preparing', False, None),
     'prepared': ('prepared', False, None),
@@ -23,7 +23,6 @@ PHASES = {
 
 @pytest.fixture
 def held(tmp_path):
-    """A held game in the asked phase, whose loads are recorded in ``loaded``."""
     stores = []
 
     def build(name):

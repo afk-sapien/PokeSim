@@ -1,4 +1,3 @@
-"""Restart, restore, and resume preserve different durable state intentionally."""
 import queue
 from unittest.mock import Mock
 
@@ -42,7 +41,6 @@ def test_resume_discards_input_but_preserves_game_and_event_observations(emu):
     assert emu.prev_snapshot is previous and emu.pending == ['pending event']
     assert emu.manual.empty() and emu.input_epoch == 8
     assert emu.battle_frame is None and emu.invalid_frame is None
-    # The guard clocks restart from the frame the game is on.
     assert emu.stuck_frame == emu.last_reload_frame == 900
     assert not emu.paused and not emu.manual_mode
 
@@ -96,7 +94,7 @@ def test_a_rewind_or_restart_first_keeps_the_game_it_replaces(emu, monkeypatch, 
 
 @pytest.mark.parametrize('chosen', ['before-load.state', 'before-restart.state'])
 def test_undoing_a_rewind_or_restart_loads_the_game_from_before_it(emu, monkeypatch, chosen):
-    """Loading before-load.state first wrote the present over it, so the undo reloaded the present."""
+    """A load first saves the present to before-load.state, the very file an undo loads."""
     (emu.store.states / chosen).write_bytes(b'past')
     monkeypatch.setattr(emu, '_state_bytes', lambda: b'present', raising=False)
     monkeypatch.setattr(emu, '_manifest', lambda: {'frame': 900}, raising=False)
@@ -104,7 +102,7 @@ def test_undoing_a_rewind_or_restart_loads_the_game_from_before_it(emu, monkeypa
     monkeypatch.setattr(emu, '_load_state_file', lambda path: loaded.append(path.read_bytes()), raising=False)
     emu._handle_command('load_state', chosen)
     assert loaded == [b'past']
-    # The undo can be undone in turn, and the copy it held on to is gone.
+    # The undo can be undone in turn.
     assert (emu.store.states / 'before-load.state').read_bytes() == b'present'
     assert {path.name for path in emu.store.states.iterdir()} == {chosen, 'before-load.state', 'before-load.json'}
 

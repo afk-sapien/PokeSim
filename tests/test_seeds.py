@@ -1,4 +1,3 @@
-"""The adventure seed and its streams make every bot choice the same in a replay."""
 import json
 from types import SimpleNamespace
 
@@ -25,7 +24,7 @@ def test_the_adventure_seed_is_created_once_and_kept(store, monkeypatch):
     first = seeds.adventure_seed(store)
     assert first == 5 and store.get(seeds.KEY) == first
     assert seeds.adventure_seed(store) == first
-    # A restart clears the key, and the new game draws its own.
+    # A restart clears the key.
     store.set(seeds.KEY, None)
     assert seeds.adventure_seed(store) == 6
 
@@ -96,7 +95,6 @@ def test_a_gen2_name_is_the_same_after_a_restart(monkeypatch):
     restarted.load_state_dict(saved)
     restarted.step(*naming_screen(1))
     assert restarted.target == first
-    # The next name draws again, with the first one taken.
     before.step(*naming_screen(2))
     assert before.target != first
 

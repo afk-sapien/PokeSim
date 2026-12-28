@@ -1,4 +1,3 @@
-"""Cached storage must follow live bytes across mutations, games, and restores."""
 import random
 from dataclasses import replace
 
@@ -172,7 +171,7 @@ def test_boxes_written_during_a_decode_are_not_kept_for_the_bytes_before_the_wri
 
 
 def fresh(memory, frame):
-    """The snapshot decoded with nothing kept. What was kept before it stays kept after it."""
+    """The snapshot decoded with nothing cached."""
     kept = dict(regions._regions)
     regions.clear_region_cache()
     snapshot = ram.read_snapshot(memory, frame)
@@ -207,7 +206,6 @@ def test_yellow_never_gets_the_boxes_kept_for_red_with_the_same_bytes():
 
 
 def test_a_long_random_run_reads_the_same_as_a_fresh_decode():
-    """Red and Yellow in turn, with bytes that change, change back and stay."""
     rng, machines = random.Random(78), []
     for wrap in (Memory, lambda: YellowMemory(Memory())):
         view = wrap()

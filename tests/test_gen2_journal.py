@@ -63,8 +63,7 @@ def test_faint_and_blackout():
 
 def test_a_wild_blackout_read_after_the_battle_mode_clears_names_the_foe_and_is_no_trainer_loss(tmp_path):
     """The game clears the battle mode before the party's hit points show the blackout, so the observation
-    that first sees the whole party fainted reads no battle. 3 of 4 hosted Gen II blackouts in a wild
-    battle named no foe, and the Stats page counted each one as a lost trainer battle."""
+    that first sees the whole party fainted reads no battle."""
     from pokesim import adventure_counters
     from pokesim.store import Store
     from test_events import snap as gen1_snap

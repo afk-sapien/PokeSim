@@ -1,4 +1,3 @@
-"""A journal entry caught during a fade gets its picture once the screen shows something again."""
 from types import SimpleNamespace
 from unittest.mock import Mock
 

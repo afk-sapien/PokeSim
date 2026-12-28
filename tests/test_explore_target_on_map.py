@@ -1,8 +1,7 @@
 """The explorer stays on the map that holds the goal's target.
 
-A Yellow run entered the Fan Club as the walking partner's scene held it. Its steps up, left and right
-stayed put, so each was blocked, and the walk found no route to its target in the same room. The explorer
-then took the only free step, down through the exit mat, and left the room it had to cross.
+In Yellow the walking partner's scene can hold the player at a door, so every step but the one out reads as
+blocked.
 """
 import random
 
@@ -15,7 +14,6 @@ FRAME = 1000
 
 
 def held_at_the_door():
-    """A navigator on the Fan Club's exit mat with up, left and right blocked, as the hold left it."""
     nav = Navigator()
     for direction in ('up', 'left', 'right'):
         nav.blocked[(DOOR, direction)] = FRAME + 600

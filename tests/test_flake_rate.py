@@ -39,12 +39,12 @@ def test_each_workflow_reports_its_own_runs(monkeypatch, capsys):
 
 def test_only_a_failed_main_run_of_either_gated_workflow_starts_the_rerun_workflow():
     workflow = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text(encoding='utf-8'))
-    # PyYAML reads the bare `on` key as True. Nothing else starts it, so a green run starts no run of it.
+    # PyYAML reads the bare `on` key as True.
     assert set(workflow[True]) == {'workflow_dispatch'}
     assert set(workflow[True]['workflow_dispatch']['inputs']) == {'run', 'attempt', 'name', 'sha', 'event'}
     main = "failure() && !cancelled() && github.ref == 'refs/heads/main'"
     # The Python install gate needs macOS runners every night and GitHub sometimes has none, so its failed
-    # nightly run asks too. The CI gate asks for push runs only, so no other nightly run gets new minutes.
+    # nightly run asks too.
     asks = {'ci.yml': "failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'",
             'python-install.yml': f"{main} && (github.event_name == 'push' || github.event_name == 'schedule')"}
     assert set(asks) == set(flake_rate.REQUIRED)
@@ -53,8 +53,7 @@ def test_only_a_failed_main_run_of_either_gated_workflow_starts_the_rerun_workfl
             encoding='utf-8'))['jobs'].values() if job.get('name', '').endswith(' gate'))
         ask = next(step for step in gate['steps'] if 'rerun-failed-main.yml' in step.get('run', ''))
         assert gate['permissions'] == {'actions': 'write'}, name
-        # The gate's own check is the step before, so the ask runs only when it failed. A green run skips
-        # it. How many times a run is tried again is the rerun step's rule (tests/test_workflow_shell.py).
+        # The gate's own check is the step before, so the ask runs only when it failed.
         assert gate['steps'].index(ask) == len(gate['steps']) - 1, name
         assert ask['if'] == asks[name], name
         assert ask['run'].startswith('gh workflow run rerun-failed-main.yml'), name

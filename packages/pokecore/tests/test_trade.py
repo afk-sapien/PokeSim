@@ -4,7 +4,7 @@ import pytest
 from pokecore import gen1_link_metadata, gen2_link_metadata, timecapsule as tc, trade
 from pokecore.gen1_cable import CableError
 
-# Synthetic tables in the documented shapes. They are not cartridge data.
+# Synthetic, not cartridge data.
 GEN1_SPECIES = {0x99: {'dex': 1, 'stats': [45, 49, 49, 45, 65]},
                 0x36: {'dex': 81, 'stats': [25, 35, 70, 45, 95]}}
 GEN2_SPECIES = {1: {'types': [22, 3], 'stats': [45, 49, 49, 45, 65, 65]},

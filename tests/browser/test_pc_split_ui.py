@@ -11,7 +11,7 @@ def test_the_boxes_draw_before_the_pc_values_arrive(page, game):
                                        'next': 1, 'requested': None}}, False)
     held, released = [], []
 
-    # Hold the full answer, the one that waits on the game, and let the quick one through.
+    # Hold the full answer and let the quick one through.
     def hold(route):
         if released or 'values=0' in route.request.url:
             route.continue_()

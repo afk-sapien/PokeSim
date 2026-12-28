@@ -15,7 +15,7 @@ def member(*moves):
 
 
 def hm_party(last):
-    # The live Crystal party that failed four trades in a row: every reserve knows a field move.
+    # Every reserve knows a field move.
     return (member(22, 51, 35, 230), member(84, 65, FLY, 156), member(51, 61, 35, CUT),
             member(173, SURF, 34, STRENGTH), member(56, WHIRLPOOL, WATERFALL, 156), last)
 
@@ -26,7 +26,6 @@ def test_the_protected_field_moves_are_the_seven_hms_in_every_version(data):
     moves = {CUT, FLY, SURF, STRENGTH, FLASH, WHIRLPOOL, WATERFALL}
     assert {data.moves[move]['constant'] for move in moves} == hms
     assert FIELD_MOVES == moves and LEARN_KEPT == moves | {29, 249}
-    # Machines, the Champion shop, level-up moves and the party's keep rule all read the ledger's one set.
     assert champion_shop.FIELD_MOVES is menus.FIELD_MOVES is field_keep.FIELD_MOVES is FIELD_MOVES
 
 

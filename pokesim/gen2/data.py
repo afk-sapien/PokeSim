@@ -30,7 +30,6 @@ SYMBOLS = {
 
 
 def download(url, limit, game, report=lambda message: None, sleep=None):
-    """Read a pinned URL, retrying brief network failures a bounded number of times."""
     def read():
         with urlopen(url, timeout=30) as response:
             raw = response.read(limit + 1)
@@ -437,7 +436,7 @@ class GameData:
         self.game = raw['game']
         for name in ('species', 'moves', 'maps', 'charmap', 'item_attributes'):
             setattr(self, name, {int(key): value for key, value in raw[name].items()})
-        # Display spelling only: generated names come from constants without apostrophes.
+        # The generated names come from constants without apostrophes.
         self.maps = {key: {**value, 'name': place_name(value['name'])} if 'name' in value else value
                      for key, value in self.maps.items()}
         self.species = {key: {**value, 'name': title_name(value['name'])} if 'name' in value else value
@@ -451,14 +450,13 @@ class GameData:
         self.matchups = {(a, b): factor for a, b, factor in raw.get('matchups', [])}
         self.encounters = raw.get('encounters', [])
         self.fly_points = raw.get('fly_points', [])
-        # The party of each boss trainer class, which the emulator reads from the cartridge (readiness.py).
+        # The party of each boss trainer class, filled from the cartridge (readiness.py).
         self.boss_parties = {}
-        # The wild species that flee on half their turns, read from the cartridge too (adapter.py).
+        # The wild species that flee on half their turns, filled from the cartridge (adapter.py).
         self.often_flees = frozenset()
         self.type_names = {value: pretty(name.removesuffix('_TYPE')) for name, value in self.types.items()}
 
     def item_name(self, constant):
-        """Display name for an item constant such as METAL_COAT."""
         return self.item_names.get(self.items.get(constant), pretty(constant))
 
     def text(self, raw):

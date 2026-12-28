@@ -21,7 +21,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 import zipfile
 
-# parent.parent, not parents[1], so the file also loads from the root of a container.
+# parents[1] does not exist when the file sits at the root of a container.
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / 'tools' / 'check_install.py'
 REQUIRED = {
@@ -184,8 +184,7 @@ def installer(args):
         env.pop('PYTHONPATH', None)
         env.pop('VIRTUAL_ENV', None)
         if args.workspace_pokecore:
-            # The installer runs uv tool install, which reads overrides from UV_OVERRIDE. uv splits that
-            # variable at spaces, so the file sits outside the test folder, whose name has spaces on purpose.
+            # uv splits UV_OVERRIDE at spaces, so the file sits outside the test folder, whose name has spaces on purpose.
             built = Path(workspace)
             subprocess.run(['uv', 'build', '--package', 'pokecore', '--wheel', '--out-dir', str(built)],
                            check=True, cwd=ROOT)
@@ -239,7 +238,7 @@ def python_install(args):
             dependencies += sorted((root / 'pokecore').glob('pokecore-*.whl'))
         install = [uv, 'pip', 'install', '--python', str(executable)]
         if dependencies:
-            # An override replaces the pinned release URL, which a second wheel of the same name would conflict with.
+            # A second wheel of the same name would conflict with the pinned release URL, so an override replaces it.
             overrides = root / 'overrides.txt'
             overrides.write_text(''.join(f'{wheel.name.split("-")[0]} @ {wheel.as_uri()}\n' for wheel in dependencies),
                                  encoding='utf-8')
@@ -325,7 +324,7 @@ def runtime(args):
 
 
 def server_exception(log, wait=5):
-    """The exception line that ends the last traceback in a server log, waiting a moment for it to be written."""
+    """The exception line that ends the last traceback in a server log. It may be written a moment late."""
     deadline = time.monotonic() + wait
     while True:
         lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
@@ -360,8 +359,7 @@ def smoke(args):
                             assert json.load(response)['ok']
                         break
                     except (OSError, ValueError, URLError) as error:
-                        # 503 is a Library still starting. Any other server error is an exception in
-                        # every request, such as a dependency release that breaks the web framework.
+                        # 503 is a Library still starting. Any other server error is an exception.
                         if isinstance(error, HTTPError) and error.code >= 500 and error.code != 503:
                             raise RuntimeError(f'Library answered /health/ready with HTTP {error.code}: '
                                                f'{server_exception(root / "process.log")}') from None

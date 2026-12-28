@@ -1,10 +1,7 @@
-// The Stats overview of one adventure: right now, the long run, lately, rare finds, then more detail.
-// Every figure comes from the live state, /api/statistics or /api/progress. Nothing is estimated: a
-// figure the adventure never recorded says so in words, and a comparison shows only where the record
-// covers the whole period before.
+// The Stats overview of one adventure. Nothing is estimated: a figure never recorded says so in words,
+// and a comparison shows only where the record covers the whole period before.
 (() => {
-  // The adventure records the history chart can show besides the Pokédex and League goals.
-  // The stored stat-only strongest six stays in the data. Battle Power ranks and sums them on the page.
+  // The records the history chart can show besides the Pokédex and League goals.
   const records = [
     {key: 'best_thirty_battle_power', label: 'Best 30 Battle Power', zoom: true, battle: true},
     {key: 'strongest_six_battle_power', label: 'Strongest six Battle Power', zoom: true, battle: true},
@@ -12,7 +9,7 @@
     {key: 'average_power', label: 'Average Stat Power', zoom: true},
     {key: 'held', label: 'Pokémon held'},
     {key: 'average_level', label: 'Average level', max: 100, zoom: true},
-    // The counter takes cartridge captures and committed custom gifts, so it is named for both.
+    // The counter takes cartridge captures and committed custom gifts.
     {key: 'captures', label: 'Catches and gifts'},
     // Gold, Silver and Crystal count every step the cartridge takes. Red, Blue and Yellow only sample them.
     {key: 'steps', label: 'Steps walked', everyStep: true},
@@ -26,7 +23,6 @@
   const dexTotal = Number(main.dataset.dexTotal) || 151
   const badgeTotal = Number(main.dataset.badgeTotal) || 8
   const gen2 = dexTotal > 151
-  // The page knows its game from the Pokédex size, and the statistics answer names Gold, Silver and Crystal too.
   const countsEveryStep = () => gen2 || latest?.generation === 2
   const base = document.querySelector('meta[name="pokesim-base"]').content
   const adventureName = $('#ov-subline').textContent.trim()
@@ -44,13 +40,12 @@
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
   }
   const plural = (count, one, many = `${one}s`) => `${number(count)} ${count === 1 ? one : many}`
-  // A meter lights whole cells, so --v is a share and the stylesheet rounds it down to a cell.
+  // The stylesheet rounds --v down to a whole cell.
   const meter = (share, extra = '', label = '') =>
     `<div class="ov-meter${extra}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(clamp(share))}"${label ? ` aria-label="${esc(label)}"` : ''} style="--v:${clamp(share).toFixed(1)}%"><i></i></div>`
   const sprite = (dex, shiny = false) => dex
     ? `<span class="ov-spr ov-spr--s"><img src="${PokeSim.sprite(dex, shiny)}" alt="" width="28" height="28" loading="lazy"></span>`
     : '<span class="ov-spr ov-spr--s" aria-hidden="true"></span>'
-  // A missing figure reads in body type, as words, never as a zero.
   const figure = (node, value, text = null) => {
     const shown = known(value)
     node.textContent = shown ? (text ?? number(value)) : 'Not tracked'
@@ -58,21 +53,20 @@
   }
 
   let latest = null
-  // Pokédex, badge and League goals, one row per journal entry, for the history chart and the level 100 count.
+  // The /api/progress rows, one per journal entry.
   let progressRows = []
   // Whether /api/progress has answered, so a level 100 count still missing was never recorded.
   let progressAnswered = false
-  // The history the reader picked, kept in this browser. Until they pick one, the chart follows the default.
+  // Until the reader picks a history, the chart follows the default.
   const chosenKey = 'pokesim:stats-history-series'
   let chosen = (() => { try { return localStorage.getItem(chosenKey) } catch (_) { return null } })()
-  // The newest live state app.js handed over: the game, the goal and whether it plays.
+  // The newest live state app.js handed over.
   let live = null
   let stoppedNow = false
 
   // ---- 1. Right now ----
 
-  // One line on how the adventure runs, in the Live page's words and from the live state only. A stall
-  // shows while it lasts. No stall history is kept, so the line never claims a quiet week.
+  // No stall history is kept, so the line never claims a quiet week.
   function health(detail) {
     const {state, playback} = detail
     if (playback === 'Stopped') return ['off', 'Stopped.', 'Start it from the library to play on.']
@@ -88,13 +82,11 @@
     return ['ok', 'Healthy.', progress.state === 'making_progress' ? 'Making progress.' : 'Exploring.']
   }
 
-  // The running hunt from /api/statistics: its target, where and how, and the wild encounters counted
-  // while its goal ran. A worker restart keeps the counts and restarts the game time from that moment.
+  // A worker restart keeps a hunt's encounter counts and restarts its game time.
   function renderHunt() {
     const hunt = stoppedNow ? null : latest?.hunt
     for (const id of ['#stats-hunt', '#stats-hunt-where-row', '#stats-hunt-count-row']) $(id).hidden = !hunt
-    // The hunt names where it hunts. The player can still be on the way there, so the place row
-    // would name a different map, and it steps aside while the hunt shows.
+    // The player can still be on the way to the hunt, and then the place row would name another map.
     $('#stats-place-row').hidden = Boolean(hunt)
     if (!hunt) return
     const name = hunt.name || (hunt.species ? `#${hunt.species}` : null)
@@ -102,15 +94,14 @@
       : hunt.kind === 'better' ? `Searching for a better ${name || 'copy'}` : `Hunting for ${name || 'a wild Pokémon'}`
     $('#stats-hunt-where').textContent = [hunt.place, hunt.method && hunt.method[0].toUpperCase() + hunt.method.slice(1)].filter(Boolean).join(' · ') || 'Not known yet'
     const met = hunt.species ? `${number(hunt.target)} of them ${name}` : `${number(hunt.target)} on its map`
-    // A hunt that could not read its key's earlier counts when it began leaves its counts unknown.
+    // Counts are unknown when the hunt could not read its key's earlier counts as it began.
     const counted = hunt.encounters == null ? 'Wild encounters not known'
       : `${plural(hunt.encounters, 'wild encounter')} on this goal, ${met}`
     $('#stats-hunt-count').textContent = `${counted}${
       hunt.seconds == null ? '' : ` · ${duration(hunt.seconds)} of game time`}`
   }
 
-  // app.js reads the live state for the rail on every page and hands each answer over, so the goal
-  // here is the one the Live page shows and the page asks for nothing more.
+  // app.js reads the live state on every page and hands each answer over.
   document.addEventListener('pokesim:state', event => {
     live = event.detail
     const {state, objective, reason, playback, planning} = live
@@ -124,10 +115,10 @@
     const [level, word, rest] = health(live)
     $('#stats-health').dataset.health = level
     $('#stats-health-text').innerHTML = `<b>${esc(word)}</b> ${esc(rest)}`
-    // A stopped adventure reports its start-up goal, not the one it last worked on, so none is named.
+    // A stopped adventure reports its start-up goal, not the one it last worked on.
     $('#stats-goal').textContent = stopped ? 'Not playing right now.'
       : !objective ? (!game ? 'Waiting for the adventure to begin.' : 'Choosing the next activity.') : objective.title
-    // Training counts its partner's level toward its goal, and that is the one goal with a meter.
+    // Training is the one goal with a meter.
     const strategy = state.strategy || {}
     const trainee = !stopped && Number.isInteger(strategy.trainee) && strategy.trainee_goal ? game?.party?.[strategy.trainee] : null
     const row = $('#stats-goal-meter-row')
@@ -142,7 +133,7 @@
       bar.setAttribute('aria-label', `Level ${trainee.level} of ${strategy.trainee_goal}`)
       $('#stats-goal-meter-value').textContent = `Lv ${trainee.level} / ${strategy.trainee_goal}`
     }
-    // A battle step such as "Use TACKLE" explains only the next turn, so it is left to the Live page.
+    // A battle step such as "Use TACKLE" explains only the next turn.
     $('#stats-goal-detail').textContent = stopped || trainee?.level ? '' : planning ? 'Choosing what is next.'
       : /^Use ([A-Z0-9_]+|an available move)$/.test(reason || '') ? '' : (reason || '')
     $('#stats-place-label').textContent = stopped ? 'Saved in' : 'Where'
@@ -150,15 +141,13 @@
     const achievement = state.progress?.last_achievement
     $('#stats-achievement-row').hidden = !achievement
     $('#stats-achievement').textContent = achievement ? `${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}` : ''
-    // A stopped adventure trains no one, so no row carries the training mark.
     renderParty(game?.party || [], stopped ? null : strategy.trainee)
     renderLong()
   })
 
   const nameOf = mon => mon.nick && mon.nick.toUpperCase() !== String(mon.name).toUpperCase() ? mon.nick : mon.name
   function monRow(mon, index, training) {
-    // A partner on the naming screen is counted before the cartridge writes its stats, so the row
-    // shows it arriving, as Live does, rather than as an Egg at level 0.
+    // A partner on the naming screen is counted before the cartridge writes its stats.
     if (mon.pending) return `<li class="ov-mon ov-mon--joining" data-slot="${index + 1}"><span class="ov-label">Joining the team…</span></li>`
     // An Egg keeps its species to itself until it hatches.
     const egg = Boolean(mon.egg)
@@ -177,7 +166,6 @@
     return `<li class="ov-mon${training ? ' is-training' : ''}${fainted ? ' is-fainted' : ''}" data-slot="${index + 1}">${art}<div class="ov-mon-top"><span class="ov-mon-id"><span class="ov-px ov-px16">${esc(name)}</span><span class="ov-label">${esc(label)}</span></span>${
       egg ? '' : `<span class="ov-px ov-px16 ov-num">Lv ${esc(mon.level)}</span>`}</div>${lower}</li>`
   }
-  // Who is travelling: portrait, name, species, level and experience. The planner names the slot in training.
   let partySignature = ''
   function renderParty(party, trainee) {
     const signature = JSON.stringify([party, trainee])
@@ -195,7 +183,7 @@
   // ---- 2. The long run ----
 
   // The goals that end, in the order the adventure meets them. The first one still moving gets the big
-  // number. Finished ones move to the ticked strip with the playtime they were first reached at.
+  // number, and finished ones move to the ticked strip.
   function goals() {
     const game = live?.state?.game
     const level100 = progressRows.map(row => row.level100).filter(value => value != null).at(-1)
@@ -206,8 +194,8 @@
     ]
   }
   const milestoneOf = key => (latest?.milestone_records?.milestones || []).find(row => row.key === key)
-  // The recorded change over the last 7 days. League, Pokédex and level 100 changes come from the
-  // collection records, so when those begin inside the week the line names the day they begin.
+  // League, Pokédex and level 100 changes come from the collection records. When those begin inside the
+  // week, the line names the day they begin.
   function weekLine(count, some, none) {
     const week = latest?.recent?.week
     if (!known(count) || week?.progress_since == null) return ''
@@ -248,11 +236,9 @@
       cell($('#stats-long-a'), 'Catches and gifts', big(catches?.available ? catches.total : null, 24),
         catches?.available ? `<p>${catches.complete_history ? 'Every catch and gift this run.' : 'Since tracking began.'}</p>` : '')
     } else {
-      // The goal still to come has no record yet: the live game or the level 100 count is on its way.
       const waiting = list.find(goal => goal.value == null)
       leadNode.dataset.goal = waiting.key
-      // Progress rows from before the long goals were kept hold no level 100 count, so once they
-      // have answered the count is not on its way and the lead says it was not recorded.
+      // Old progress rows hold no level 100 count, so once they have answered it was not recorded.
       if (waiting.key === 'level100' && progressAnswered) cell(leadNode, waiting.label, '<span class="ov-px ov-px40 ov-missing">Not recorded</span>')
       // An empty label, meter and line hold the places the figure's own will take.
       else cell(leadNode, waiting.label, '<span class="ov-px ov-px40 ov-num">—</span><span class="ov-label">&nbsp;</span>',
@@ -263,8 +249,7 @@
     cell($('#stats-long-b'), 'Simulated playtime', clock ? `<span class="ov-px ov-px24 ov-num" id="stats-playtime">${hours(clock.seconds)}${clock.lower_bound ? '+' : ''}</span>`
       : big(null, 24, 'stats-playtime'),
     `<p>${clock?.lower_bound ? 'At least this much. The cartridge clock had reached its limit before tracking began.' : 'Pauses excluded.'}</p>`)
-    // The strip: finished goals and the first Champion win, each at the playtime it was first reached,
-    // then the other goals still moving, so early in an adventure the Pokédex is not lost behind the badges.
+    // The strip also holds the other goals still moving, or the badges would hide the Pokédex early on.
     const at = key => {
       const row = milestoneOf(key)
       return row?.achieved && row.seconds != null ? ` at ${hours(row.seconds)}${row.lower_bound ? '+' : ''}` : ''
@@ -279,8 +264,6 @@
       `<span data-strip="${key}" data-state="${state}"><i class="ov-${state === 'done' ? 'tick' : 'open'}" aria-hidden="true"></i><span><b>${esc(name)}</b>${esc(when)}</span></span>`).join('')
     renderSubline()
   }
-  // One line under the title: the adventure and how long it has played, and how much of that came
-  // after the first Champion win when that time is known.
   function renderSubline() {
     const clock = latest?.overview?.play_clock
     const champion = milestoneOf('champion')
@@ -296,9 +279,8 @@
 
   // ---- 3. Lately ----
 
-  // When this browser last showed this adventure's stats, in seconds. It stays in this browser: the page
-  // sends it only as the since query, which adds a window from it, and the server never keeps it. Each
-  // answered visit moves it on, so the next visit counts from this one.
+  // When this browser last showed this adventure's stats, in seconds. The page sends it only as the
+  // since query, and the server never keeps it.
   const visitKey = `pokesim:stats-visit:${PokeSim.adventureId || PokeSim.base || 'local'}`
   const lastVisit = (() => { try { return Number(localStorage.getItem(visitKey)) || null } catch (_) { return null } })()
   let visitSaved = false
@@ -314,7 +296,7 @@
     key.onclick = () => {
       period = key.dataset.period
       for (const other of periodKeys) other.setAttribute('aria-pressed', String(other === key))
-      // The last answer can be up to a poll old, so the choice shows it and asks again at once.
+      // The last answer can be up to a poll old.
       renderRecent()
       refresh(true)
     }
@@ -360,7 +342,6 @@
     const empty = $('#recent-moments-empty')
     empty.hidden = !window || moments.length > 0
     empty.textContent = last ? 'No new recorded milestones since your last visit.' : `No new recorded milestones in the last ${LENGTHS[period]}.`
-    // A period with nothing to name shrinks to one strip above the totals.
     $('.ov-recent').classList.toggle('is-quiet', !empty.hidden)
     const notes = []
     if (!latest) notes.push('Pokédex and level 100 are net changes.')
@@ -368,7 +349,7 @@
     else {
       if (last) notes.push(`Since your last visit, ${dateTime(window.since)}.`)
       if (window.partial) {
-        // A cartridge whose catches are not counted keeps no catch record, so no catch start is named.
+        // A cartridge whose catches are not counted keeps no catch record.
         // The collection start is missing only when no collection record exists yet.
         notes.push(`Partial history. ${known(window.catches) ? `Catch records from ${date(window.catches_since)}. ` : ''}${
           window.progress_since == null ? 'No collection records yet.' : `Collection records from ${date(window.progress_since)}.`}`)
@@ -388,15 +369,13 @@
   function rows(node, list, render, empty) {
     node.innerHTML = list.length ? list.map(render).join('') : `<li class="ov-empty">${esc(empty)}</li>`
   }
-  // The newest shinies come with every refresh and older ones load a page at a time. A refresh keeps
-  // the pages already loaded until a new shiny arrives, then starts over from the newest.
+  // A refresh keeps the pages already loaded until a new shiny arrives, then starts over from the newest.
   const shinyLog = {rows: [], total: 0}
   function renderRare(data) {
     const records = data.collection_records || {}
     const shiny = records.shiny
     figure($('#stats-shiny-seen'), shiny?.available ? shiny.seen : null)
-    // Older adventures never counted shinies as they arrived, but the ones held now are always
-    // known. Show one honest figure rather than "Not tracked" beside a shiny in the PC.
+    // Older adventures never counted shinies as they arrived, but the ones held now are always known.
     const useHeld = !known(shiny?.acquired) && known(shiny?.held)
     $('#stats-shiny-acquired-cell').hidden = useHeld
     figure($('#stats-shiny-acquired'), shiny?.acquired)
@@ -513,7 +492,7 @@
     $('#event-return-list').innerHTML = cards.map(card => {
       const steps = known(card.interval) && card.interval > 0
       const walked = steps ? Math.min(card.interval, Math.max(0, card.interval - card.remaining)) : null
-      // Returned legendaries wait while the walk to the next return goes on, so a ready row can still have steps left.
+      // A ready row can still have steps left, toward the next return.
       const left = card.state === 'ready' && !card.remaining ? '0' : card.first ? 'Become Champion' : steps ? `${number(card.remaining)} of ${number(card.interval)}` : known(card.remaining) ? number(card.remaining) : '—'
       return `<tr data-return="${esc(card.key)}" data-state="${card.state}"><td>${esc(card.title)}</td><td>${STATES[card.state]}</td><td>${
         steps ? meter(walked / card.interval * 100, card.state === 'ready' ? ' ov-meter--ok' : '', `${card.title}: ${number(walked)} of ${number(card.interval)} steps`) : ''}</td><td class="ov-r ov-num">${esc(left)}</td></tr>`
@@ -523,14 +502,13 @@
     $('#event-return-note').textContent = notes.join(' ')
   }
 
-  // The best answer held against each opponent type, from the Pokémon held now. It keeps no history:
-  // it changes only with a catch, a release or new moves.
+  // The best answer against each opponent type, from the Pokémon held now.
   function renderTypes(data) {
     const view = data.types
     $('#type-details').hidden = !view
     if (!view) return
     const weakest = new Set(view.weakest)
-    // A tie across third place names no weakest type, so the heading then names none, as the footer does.
+    // A tie across third place names no weakest type.
     $('#type-summary').textContent = view.weakest.length ? `Weakest against ${listed(view.weakest)}` : ''
     $('#type-list').innerHTML = view.types.map(row => {
       const mon = row.holder
@@ -620,7 +598,7 @@
   }
 
   function renderMarathon(data) {
-    // Red, Blue, Yellow, Gold, Silver and Crystal all race. A game with no course sends null and hides the row.
+    // A game with no marathon course sends null.
     $('#marathon-records').hidden = data.marathon === null
     const marathon = data.marathon || {}
     const best = marathon.best_frames == null ? 'No finish yet' : raceTime(marathon.best_frames)
@@ -634,20 +612,17 @@
     $('#marathon-summary').textContent = marathon.best_frames == null ? best : `Best ${best}`
   }
 
-  // One history chart. The Pokédex and League goals come first, then the adventure records.
   function historyOptions() {
     const groups = []
     if (progressRows.length) groups.push(['Progress', 'progress', Progress.series(dexTotal)])
-    // One sample is not a history yet, so a new adventure draws no flat line.
+    // One sample is not a history yet.
     if (latest?.history?.length > 1) {
       groups.push(['Adventure records', 'stats', records
-        // A game with no marathon course sends null, so it gets no marathon history.
         .filter(series => (!series.marathon || latest.marathon !== null) && (!series.everyStep || countsEveryStep()))])
     }
     return groups.flatMap(([title, source, list]) => list.map(series => ({title, value: `${source}:${series.key}`, source, series})))
   }
-  // The chart opens on the last 30 days, so a gauge still climbing is not flattened by the record's first
-  // months. 7 days and the whole record are a click away.
+  // Opens on 30 days, because the record's first months would flatten a gauge that still climbs.
   const RANGES = {30: 30 * 86400, 7: 7 * 86400, all: null}
   let range = '30'
   const rangeKeys = [...document.querySelectorAll('#history-period [data-range]')]
@@ -658,16 +633,15 @@
       renderHistory()
     }
   }
-  // The rows inside the chosen period. The value held as it opens is carried to its first moment, so the
-  // step line starts where the record stood then rather than at the first change inside it.
+  // The value held as the period opens is carried to its first moment, so the step line starts there and
+  // not at the first change inside it.
   function windowed(rows, until) {
     const length = RANGES[range]
     if (!length || until - length <= rows[0].ts) return rows
     const start = until - length
     return [{...rows.filter(row => row.ts <= start).at(-1), ts: start}, ...rows.filter(row => row.ts > start)]
   }
-  // The newest Battle Power line once its samples span 7 days, then the stat total once it has two, then the
-  // Pokédex. A reader who never picked one moves to Battle Power by itself on the refresh that reaches 7 days.
+  // Battle Power once its samples span 7 days, else the stat total once it has two, else the Pokédex.
   const SETTLED = {best_thirty_battle_power: 7 * 86400}
   function settled(key) {
     const rows = (latest?.history || []).filter(row => known(row[key]))
@@ -675,8 +649,7 @@
   }
   const defaultSeries = values => ['stats:best_thirty_battle_power', 'stats:collection_power', 'progress:owned']
     .find(value => values.includes(value) && (value.startsWith('progress:') || settled(value.slice(6)))) ?? values[0]
-  // The change over the period shown, with its share of where it began: "+1,234 (+5.2%) in 30 days". A
-  // record or gauge that begins inside the period names the day it begins instead.
+  // Reads like "+1,234 (+5.2%) in 30 days", or names the day a record begins inside the period.
   function changeLine(first, current, since, until) {
     if (first == null || current == null) return ''
     const change = current - first
@@ -687,7 +660,7 @@
   function renderHistory() {
     const options = historyOptions()
     const select = $('#history-metric')
-    // The list is rebuilt only when it changes, so a refresh never closes it under the reader.
+    // A rebuild would close the list under the reader.
     const signature = options.map(option => `${option.value}=${option.series.label}`).join('|')
     if (select.dataset.signature !== signature) {
       select.dataset.signature = signature
@@ -720,19 +693,18 @@
     const until = option.source === 'progress' ? Math.max(Date.now() / 1000, all.at(-1).ts) : all.at(-1).ts
     const rows = windowed(all, until)
     const [series] = Progress.describe(rows, until, [option.series])
-    // The value right now can be unknown even when its history is not, and it is never filled from the history.
+    // The value right now can be unknown even when its history is not.
     const current = option.source === 'progress' ? series.last : latest.current?.[option.series.key] ?? null
     const fixed = option.source === 'progress' && series.fixed
     const shown = current == null ? '<span class="ov-missing">Not recorded</span>'
       : `${number(current)}${fixed ? `<span class="ov-label">/${number(series.max)}</span>` : ''}`
-    // A gauge newer than the record starts on its own first sample, and nothing before it is filled in.
+    // A gauge can be newer than the record.
     const began = all.find(row => known(row[option.series.key]))?.ts
     const change = changeLine(series.first, current, Math.max(began ?? rows[0].ts, rows[0].ts), until)
     $('#history-chart').innerHTML = `<div><span class="ov-label">${esc(series.label)}</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num">${shown}</span></div><p class="ov-label">${
       esc(change)}</p></div>${series.available
       ? `<svg viewBox="0 0 ${Progress.WIDTH} ${Progress.HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${esc(Progress.summary(series))}"><path class="ov-chart-line" vector-effect="non-scaling-stroke" d="${series.path}"/></svg>`
       : '<p class="ov-label">Not recorded</p>'}`
-    // The closed list names the change, so a gauge still climbing does not read as flat from outside.
     $('#history-span').textContent = `${option.series.label}, ${change || Progress.span(rows, until).replace(/^Since/, 'since')}`
     const at = ts => new Date(ts * 1000).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
     $('#statistics-window').textContent = `${at(rows[0].ts)} to ${at(until)}, scale ${number(series.min)} to ${number(series.max)}`
@@ -763,10 +735,10 @@
     renderMarathon(data)
     renderHistory()
   }
-  // A period chosen while a request runs asks again once that one ends. The timer does not, since on a
-  // server slower than its 30 seconds the page would then ask without a pause.
+  // A period chosen while a request runs asks again once that one ends. The timer does not, or a server
+  // slower than its 30 seconds would be asked without a pause.
   let busy = false, again = false
-  // The window since the last visit, from the newest answer that was asked for it.
+  // From the newest answer that was asked for it.
   let lastWindow = null
   async function refresh(chosen = false) {
     if (busy) {
@@ -793,7 +765,6 @@
       refresh()
     }
   }
-  // The Pokédex and League goals, once a minute. The Journal page draws no chart and asks for none.
   let progressBusy = false
   async function refreshProgress() {
     if (progressBusy) return
@@ -807,14 +778,13 @@
         renderHistory()
       }
     } catch (_) {
-      // The history tries again with the next refresh.
+      // The next refresh tries again.
     }
     progressBusy = false
   }
-  // Red, Blue and Yellow keep fair wild DVs off unless chosen, so their note shows from the start
-  // and the first answer rarely moves the page.
+  // Fair wild DVs are off by default in Red, Blue and Yellow, so the first answer rarely moves the page.
   $('#stats-wild-dv-note').hidden = gen2
-  // The period totals draw their rows with dashes now, so the first answer fills them in place.
+  // Dashes now, so the first answer fills the rows in place.
   renderRecent()
   refresh()
   refreshProgress()

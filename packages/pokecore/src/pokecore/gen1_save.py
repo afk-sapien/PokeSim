@@ -1,8 +1,7 @@
-"""Export Red, Blue and Yellow progress through the cartridge's own Save menu on a private clone.
+"""Export a running Red, Blue or Yellow game as a .sav.
 
-The cartridge writes the save itself, then a fresh emulator boots it and checks that Continue
-restores the same collection. ROMs are paths or bytes. Nothing is written beside them and the
-live run is never changed. Yellow runs on ``YellowEmulator``, so every read uses Red addresses.
+A private clone saves through the game's own menu, then a fresh emulator checks that Continue
+restores the same collection. ROMs are paths or bytes. All reads use Red addresses.
 """
 from __future__ import annotations
 
@@ -22,7 +21,6 @@ BUTTONS = ('up', 'down', 'left', 'right', 'a', 'b', 'start', 'select')
 
 
 def press(emulator, button=None, wait=60):
-    """Hold ``button`` for eight frames, release it and wait. No button only waits."""
     if button:
         emulator.button_press(button)
     emulator.tick(8, render=False)
@@ -32,7 +30,6 @@ def press(emulator, button=None, wait=60):
 
 
 def symbols_for(rom):
-    """The verified cable symbols of a supported English Red, Blue or Yellow cartridge."""
     build = BUILDS.get(hashlib.sha1(_rom_bytes(rom)).hexdigest())
     if build is None:
         raise ValueError('Save export requires a supported English Red, Blue, or Yellow cartridge.')
@@ -40,10 +37,7 @@ def symbols_for(rom):
 
 
 def progress(memory, symbols):
-    """The fields a save must restore exactly: party, boxes, dex, badges, money, bag, names and place.
-
-    ``memory`` uses Red addresses (a ``YellowEmulator``'s memory on Yellow).
-    """
+    """The fields a save must restore exactly, from Red-layout memory."""
     def raw(start, size):
         return bytes(memory[start:start + size])
     return (gen1_party(memory, symbols), boxed_inventory(memory, symbols), raw(W_DEX_OWNED, 19),
@@ -52,7 +46,6 @@ def progress(memory, symbols):
 
 
 def _walking(memory):
-    """A sane party outside battle, on the overworld or the pause menu."""
     return (read_progress(memory)['valid'] and not memory[W_IS_IN_BATTLE]
             and current_screen(memory) in ('overworld', 'pause'))
 
@@ -74,10 +67,7 @@ def _open(rom_bytes, save):
 
 
 def capture(emulator):
-    """The raw state of a running emulator, refused unless the trainer is walking with a party.
-
-    No input or game memory is changed. Call it between steps on the emulator's own thread.
-    """
+    """The raw state of a running emulator. Call it between steps on the emulator's own thread."""
     if not _walking(emulator.memory):
         raise ValueError('Export is available outside battles and dialogue. Try again when the trainer is walking.')
     return emulator.save()
@@ -116,8 +106,7 @@ def export(rom, state):
             if rows[14][1:19].strip().upper().endswith(' SAVED') and 'THE GAME!' in rows[16].upper():
                 saved = True
                 break
-            # The Save confirmation overlays the trainer card. Text to the
-            # right of its border belongs to that card, not the YES/NO labels.
+            # The box overlays the trainer card, whose text continues to the right of its border.
             if cursor in ((1, 8), (1, 10)) and rows[8][2:5] == 'YES' and rows[10][2:4] == 'NO':
                 press(emulator, 'up' if cursor[1] == 10 else 'a')
             else:
@@ -138,7 +127,7 @@ def export(rom, state):
 
 
 def verify(rom, save, symbols, expected):
-    """Boot the save from scratch and check that Continue restores ``expected`` (see ``progress``)."""
+    """Boot the save and check that Continue restores ``expected``, a ``progress`` result."""
     emulator = _open(_rom_bytes(rom), save)
     try:
         emulator.tick(180, render=False)

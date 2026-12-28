@@ -1,9 +1,7 @@
 """One automatic trade from its proposal to both games playing on, through the real app and its worker processes.
 
-It runs on every system, Windows above all: automatic trading once froze both games there (issue 960). The
-cartridges are our own (club_cartridge.py), so what is not covered is the behaviour of the real games in the Cable
-Club. The app, both game workers and the trade worker are started as the app starts them and their code is
-unchanged. Each only learns, before anything of PokeSim loads, that the two files are a Red and a Blue.
+The cartridges are our own (club_cartridge.py), so the behaviour of the real games in the Cable Club is not
+covered. Each process learns, before anything of PokeSim loads, that the two files are a Red and a Blue.
 """
 import hashlib
 import json
@@ -18,8 +16,8 @@ from club_cartridge import build
 from pokesim import game_data
 from pokesim.app import cli
 
-# Loaded by every Python the app starts. It may not load numpy: a first numpy import behind a waiting read of
-# standard input was what froze, and loading it here would hide that.
+# Loaded by every Python the app starts. It may not load numpy: on Windows a first numpy import behind a waiting
+# read of standard input freezes, and loading it here would hide that.
 KNOWN = '''
 import sys
 ROMS = {roms!r}
@@ -38,8 +36,6 @@ RUNS = int(os.environ.get('POKESIM_WHOLE_TRADES', '1'))
 
 
 class Library:
-    """The app as a user starts it, on an empty folder."""
-
     def __init__(self, folder):
         self.root, self.log = folder / 'library', folder / 'app.log'
         self.roms = {version: build(version) for version in ('red', 'blue')}
@@ -61,7 +57,6 @@ class Library:
         return self.app.request(method, path, **kwargs)
 
     def until(self, check, seconds, problem):
-        """The first true answer of ``check``, or a failure that shows the logs."""
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline and self.process.poll() is None:
             if found := check():
@@ -82,17 +77,17 @@ class Library:
         return aid
 
     def game(self, aid):
-        """What the game's own worker says of it, or None while it starts."""
+        """The worker's state, or None while it starts."""
         row = next(row for row in self.request('GET', '/api/v1/adventures')['adventures'] if row['id'] == aid)
         return self.request('GET', f'/games/{aid}/api/state') if row['state'] == 'running' else None
 
     def held(self, aid):
-        """The names of the party, in order, and how many Pokémon are in the box."""
+        """(party names in order, boxed count)"""
         game = (self.game(aid) or {}).get('game') or {}
         return [mon['nick'] for mon in game.get('party') or ()], (game.get('storage') or {}).get('count')
 
     def playing(self, aid):
-        """The seconds on the game's own clock and where its trainer stands, or None while something holds it."""
+        """(game clock seconds, trainer position), or None while something holds the game."""
         state = self.game(aid)
         if not state or not state['game'] or state['paused'] or state['manual_mode'] or not state['health']['ok']:
             return None
@@ -126,13 +121,12 @@ def library(tmp_path):
 def test_an_automatic_trade_ends_with_both_games_playing_on(library, run):
     red, blue = library.start_game('red'), library.start_game('blue')
     library.until(lambda: library.held(red) == library.held(blue) == (['SNORLAX'], 3), 90, 'The two games did not start')
-    # Nothing here asks for a trade. The app proposes it, and a trade that fails lands in the history too.
+    # The app proposes the trade by itself. A trade that fails lands in the history too.
     trade = library.until(library.finished, 150, 'No automatic trade ended')
     assert (trade['phase'], trade['decision'], trade['failure_reason']) == ('completed', 'COMMIT', None), library.logs()
     assert {trade['left_id'], trade['right_id']} == {red, blue}
     library.until(lambda: library.held(red) == (['SNORLAX', 'SANDSHREW'], 2)
                   and library.held(blue) == (['SNORLAX', 'EKANS'], 2), 30, 'A game does not hold what it received')
-    # Both play on: nobody holds them, their own clocks run and the bot walks them somewhere else.
     before = [library.playing(aid) for aid in (red, blue)]
     library.until(lambda: all(now and then and now[0] >= then[0] + 10 and now[1] != (41, 11, 3)
                               for now, then in zip([library.playing(aid) for aid in (red, blue)], before)),

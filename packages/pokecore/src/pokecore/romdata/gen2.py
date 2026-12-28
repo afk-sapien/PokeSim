@@ -1,7 +1,6 @@
 """Read Gold, Silver and Crystal game data from the cartridge.
 
-Species are keyed by dex number, which Gen II also uses in memory. Map IDs are
-``group * 256 + number``, as in :mod:`pokecore.gen2.tables`.
+Species are keyed by dex number. Map IDs are ``group * 256 + number``.
 """
 from __future__ import annotations
 
@@ -120,7 +119,7 @@ def fishing(rom, layout):
 
     A rod table lists cumulative cutoffs out of 256, ending at 255. A slot with
     species 0 reads its species and level from a time table, one pair for morning and
-    day and one for night, so every table carries slots for each time of day.
+    day and one for night.
     """
     tables = {}
     for group in range(1, layout.fish_group_count + 1):
@@ -146,8 +145,7 @@ def fishing(rom, layout):
 
 
 def party_sites(rom, offset, end, version):
-    """(offset, trainer) for each trainer from ``offset`` up to ``end``. The offset is the party's
-    first byte, after the name and type."""
+    """(offset, trainer) for each trainer. The offset is the party's first byte, after the name and type."""
     while offset < end:
         name_end = rom.index(0x50, offset)
         name = decode_text(rom[offset:name_end + 1], version)
@@ -174,10 +172,7 @@ def parties(rom, offset, end, version):
 
 
 def encode_party(trainer, first=None):
-    """Party bytes for ``trainer``, whose type byte decides which fields each Pokemon carries.
-
-    ``first`` is unused. It matches :func:`.gen1.encode_party`.
-    """
+    """``first`` is unused. It matches :func:`.gen1.encode_party`."""
     kind = trainer['type']
     fields = ['level', 'species'] + ['item'] * bool(kind & ITEM) + ['moves'] * bool(kind & MOVES)
     if not trainer['party']:

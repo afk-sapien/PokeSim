@@ -1,4 +1,3 @@
-"""Shadow-mode progress rows in both generations (docs/design/goal-system.md, section 4)."""
 import sqlite3
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -143,7 +142,6 @@ def test_both_forget_the_rows_on_a_new_game(tmp_path):
 
 
 def watched(tmp_path, at=42):
-    """A store with a PlayClock frame and a running goal, as an emulator leaves it."""
     store = Store(tmp_path)
     store.clock = lambda: at
     store.goal_watch = progress_events.GoalWatch()
@@ -165,7 +163,6 @@ def test_gen1_journal_entries_say_which_progress_they_are():
                   party=before.party + (PartyMon(0x54, 10, 10, 3, 'PIKACHU'),))
     [catch] = [event for event in diff(before, caught, memory) if event.type == 'catch']
     assert (catch.progress, catch.species) == ('dex', 25)
-    # An evolution into a new species is a new entry. One into a species already owned is not.
     bulbasaur, ivysaur = PartyMon(0x99, 30, 30, 16, 'BULBASAUR'), PartyMon(0x09, 35, 35, 16, 'BULBASAUR')
     [new] = diff(snap(party=(bulbasaur,)), snap(party=(ivysaur,), owned=frozenset({1, 2})), memory)
     [old] = diff(snap(party=(bulbasaur,), owned=frozenset({1, 2})), snap(party=(ivysaur,), owned=frozenset({1, 2})),
@@ -245,8 +242,7 @@ def test_story_flags_write_an_event_row_only_for_a_flag_this_run_has_not_seen(tm
 
 
 def test_a_league_win_a_reload_took_back_is_no_event_after_the_worker_starts_again(tmp_path):
-    """A Gold League run restarted from its entry save, and the worker started again before the
-    replay. The Elite Four flags it set again wrote net rows each time. Only a flag never seen counts."""
+    """The replay sets the same Elite Four flags again. Only a flag never seen counts."""
     store = watched(tmp_path)
     try:
         store.goal_watch.observe(store, 'funds_will', 'UPKEEP')
@@ -263,7 +259,6 @@ def test_a_league_win_a_reload_took_back_is_no_event_after_the_worker_starts_aga
         assert len(rows(store, 'event')) == 1
         achievements.flagged(b'\x0f\x00')     # Bruno, never beaten before
         assert [score for *_, score, net in rows(store, 'event')] == [3, 4]
-        # A new game starts with no flags seen, and its rows start empty.
         store.restart(2, {})
         assert progress_events.stored_flags(store) == b''
         achievements = Achievements(store)
@@ -291,7 +286,7 @@ def test_wild_encounters_count_per_goal_and_game_hour(tmp_path):
         progress_events.encounter(store, 19)
         watch.flush(store)
         assert counts(store) == [('', 0, 1, 0), ('hunt:16', 0, 3, 2), ('hunt:16', 1, 2, 2), ('shiny', 1, 1, 1)]
-        # Without a PlayClock, as for a page or a trade worker, nothing is counted.
+        # A page or a trade worker has no PlayClock.
         store.clock = None
         progress_events.encounter(store, 16)
         assert watch.pending == []
@@ -300,11 +295,7 @@ def test_wild_encounters_count_per_goal_and_game_hour(tmp_path):
 
 
 def test_a_hunt_keeps_its_last_battle_only_on_its_own_map_and_starts_again_when_its_binding_changes(tmp_path):
-    """A hunt's binding is its target, place and kind. A wild battle off the hunt's map counts as an
-    encounter and not as the hunt's last battle (docs/design/trained-out-adventure.md section 6), judged
-    by the map at the last decision. A new binding under the same goal key starts the hunt again, from the
-    PlayClock frame it changed at, so a key held across two places, targets or kinds never lends one's
-    last battle to the other."""
+    """A hunt's binding is (target, place, kind), and the map is the one at the last decision."""
     at = [10]
     store = Store(tmp_path)
     store.clock = lambda: at[0]
@@ -323,19 +314,16 @@ def test_a_hunt_keeps_its_last_battle_only_on_its_own_map_and_starts_again_when_
         assert watch.last == 15
         progress_events.encounter(store, 16)
         assert watch.last == 20
-        # The hunt moves to another map under the same key.
         at[0] = 30
         watch.observe(store, 'shiny', hunt=(None, 9, 'shiny'), place=9)
         assert watch.last == 30
         progress_events.encounter(store, 19)
-        # Another target, and another kind, under the same key.
         at[0] = 40
         watch.observe(store, 'shiny', hunt=(19, 9, 'shiny'), place=9)
         assert watch.last == 40
         at[0] = 50
         watch.observe(store, 'shiny', hunt=(19, 9, 'quality'), place=9)
         assert watch.last == 50
-        # A hunt with no map of its own counts its battles anywhere.
         watch.observe(store, 'shiny', hunt=(19, None, 'quality'), place=4)
         at[0] = 60
         progress_events.encounter(store, 19)
@@ -349,9 +337,8 @@ def test_a_hunt_keeps_its_last_battle_only_on_its_own_map_and_starts_again_when_
 
 @contextmanager
 def held(store):
-    """Another connection in the middle of a write, as a legacy pair trade writes a worker's store, so the
-    store's next commit waits out its busy timeout and fails with "database is locked" as it did on a slow
-    host. A reader no longer holds up a commit in WAL."""
+    """Another connection in the middle of a write, so the store's next commit waits out its busy timeout and fails
+    with "database is locked". In WAL a reader would not hold up a commit."""
     store.db.execute('PRAGMA busy_timeout=20')
     writer = sqlite3.connect(store.dir / 'pokesim.sqlite', timeout=0.02)
     try:
@@ -375,7 +362,6 @@ def test_a_busy_database_keeps_the_shadow_rows_for_the_next_decision(tmp_path, c
         with held(store), caplog.at_level('WARNING'):
             watch.observe(store, 'hunt:16', hunt=(16, None))
             assert achievements.flagged(b'\x03\x00')
-        # Nothing was written and nothing failed the pass. The flag counted on its reading, under the goal running then.
         assert counts(store) == [] and rows(store, 'goal', 'event') == []
         assert not [record for record in caplog.records if record.levelname == 'ERROR']
         assert any('3 encounters wait' in record.getMessage() for record in caplog.records)
@@ -444,12 +430,11 @@ def test_a_reload_writes_a_plan_row_that_names_its_reason(tmp_path):
             ('plan', 7, 'hunt:16', '', None, 'reload:battle cannot end', None, 0)]
     finally:
         store.close()
-    # A store that cannot write costs the run nothing.
     progress_events.reload(SimpleNamespace(), 'stuck')
 
 
 def reloading(tmp_path):
-    """A Red and a Gold worker whose stuck guard goes back to a save, with what each ``_unstick`` reads."""
+    """(Gen I worker, Gen II worker) with only what each ``_unstick`` reads."""
     from pokesim import emulator
     from pokesim.checkpoints import CheckpointStore
     from pokesim.play_clock import PlayClock
@@ -488,16 +473,13 @@ def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
 
 
 class Pinned(SimpleNamespace):
-    """A policy that holds a manager's pin until ``drop_pin``."""
-
     def drop_pin(self):
         label, self.pin = self.pin.label, None
         return label
 
 
 def test_the_reload_row_records_the_pin_that_was_in_force(tmp_path, monkeypatch):
-    """``_unstick`` drops the manager's pin before it goes back to a save, so the row the reload writes
-    names the pin that held at the stall, not the none left after the drop."""
+    """``_unstick`` drops the manager's pin before it goes back to a save."""
     from pokesim import emulator, stall_truth
     from pokesim.gen2.emulator import Emulator as Gen2
     from pokesim.runtime import capture
@@ -540,8 +522,7 @@ def test_the_hunt_helpers_name_the_target_map_and_kind():
 
 @pytest.mark.parametrize(('gen1', 'gen2'), PAIRS)
 def test_both_write_one_improve_row_for_a_copy_the_worth_oracle_kept_better(tmp_path, gen1, gen2, monkeypatch):
-    """A catch the worth oracle kept for an improve reason writes one net ``improve`` row under the goal
-    that asked, and a plain catch or a new entry writes none (its dex row is the progress)."""
+    """A new entry writes no ``improve`` row, since its dex row is the progress."""
     from pokesim.catches import CatchTracker
     from pokesim.gen2 import activity
     from pokesim.gen2.tracking import Tracker
@@ -596,7 +577,7 @@ MON = progress_events.identity(4321, bytes((0x9a, 0xbc)), 157)
 
 
 def gain(store, level, mon=MON):
-    """A level gain's journal entry, as both emulators write it, and the row it left."""
+    """Writes a level gain's journal entry and returns the progress row it left."""
     store.add_event(Event('level', f'TYPHLOSION grew to level {level}', species=157, identity=mon, score=level),
                     SNAPSHOT, None, None)
     return tuple(rows(store, 'level', 'improve')[-1])
@@ -609,7 +590,6 @@ def test_a_level_gain_toward_the_readiness_target_is_an_improve_row(tmp_path, ca
     store.goal_watch.readiness = lambda snapshot, key, species: asked.append((key, species)) or (10, 23)
     try:
         assert gain(store, 12) == ('improve', 42, 'hive', '', 157, MON, 12, 1)
-        # The hook hears the running goal and the species, which a postgame goal can set its band by.
         assert asked == [('hive', 157)]
         # A level counts once for each Pokémon, so a reload that gains it again writes a plain level row.
         assert [gain(store, level)[0] for level in (12, 13)] == ['level', 'improve']
@@ -618,7 +598,6 @@ def test_a_level_gain_toward_the_readiness_target_is_an_improve_row(tmp_path, ca
         assert gain(store, 9, progress_events.identity(4321, bytes((0x22, 0x22)), 157))[0] == 'level'
         # Past the target, or under the best level the Pokémon already reached, a gain is no progress.
         assert [gain(store, level)[0] for level in (24, 23)] == ['level', 'level']
-        # With no next boss, or a hook that fails, the gain still writes its entry and a level row.
         store.goal_watch.readiness = lambda snapshot, key, species: None
         assert gain(store, 25)[0] == 'level'
         store.goal_watch.readiness = lambda snapshot, key, species: 1 / 0
@@ -640,9 +619,8 @@ def test_a_gen1_level_gain_names_the_pokemon_and_its_new_level():
         (1, progress_events.identity(4321, bytes((0x9a, 0xbc)), 1), 6)]
 
 
-# Silver's League loop from the a7a83b0 soak, by play time: the rooms entered for the first time, the
-# ace's level gains and the blackouts, with the room each happened in. The live StallWatch raised it at
-# the blackout at 25:15:14, 133 game minutes after the first one.
+# A real League loop by play time: rooms entered for the first time, the ace's level gains and the blackouts,
+# with the room each happened in.
 LANCE_LOOP = (
     ('22:54:46', 'map', "Karen's Room", None), ('22:56:33', 'level', "Karen's Room", 66),
     ('22:58:42', 'map', "Lance's Room", None), ('23:02:12', 'blackout', "Lance's Room", None),
@@ -659,8 +637,7 @@ LANCE_LOOP = (
 
 
 def lance_loop(tmp_path, aim):
-    """The new model's flags on the loop with the writer's rows when the readiness target is ``aim``,
-    as game minutes after the first blackout."""
+    """[(flag, game minutes after the first blackout)] with the readiness target at ``aim``."""
     from pokesim.replay.progress import Adventure, Axis, Entry, Row, replay
     from pokesim.stalls import FRAMES_PER_GAME_MINUTE
     store = watched(tmp_path / str(aim))
@@ -690,15 +667,12 @@ def lance_loop(tmp_path, aim):
 
 
 def test_a_loop_of_league_losses_is_still_caught_with_level_gains_counted(tmp_path):
-    # Every gain is over Lance's Lv 50 ace, the League's target, so none counts and the loop is caught
-    # by both quiet lines of StallWatch's stretch from Lance's room: the watchdog's an hour in and the stall
-    # two game hours in, both before the live StallWatch at 133 minutes. The watchdog keeps no clock of its
-    # own, so a new room no longer starts its hour again. The sixth blackout in the League within two game
-    # hours is a loss loop, whatever the gains.
+    # Every gain is over Lance's Lv 50 ace, the League's target, so none counts and both quiet checks fire, one
+    # and two game hours in. The sixth blackout within two game hours is a loss loop, whatever the gains.
     assert lance_loop(tmp_path, 50) == [('watchdog', 56.6), ('lossloop', 95.9), ('stallwatch', 116.6)]
     # A target over every gain would hide the loop from the quiet checks, but not from the loss loop.
     assert lance_loop(tmp_path, 99) == [('lossloop', 95.9)]
-    # With a target of 70 the loop goes quiet after Lv 70 and the quiet checks catch it one and two game hours on.
+    # With a target of 70 the quiet stretch starts after Lv 70.
     assert lance_loop(tmp_path, 70) == [('watchdog', 95.6), ('lossloop', 95.9), ('stallwatch', 155.6)]
 
 
@@ -706,7 +680,6 @@ def test_six_losses_to_one_boss_within_two_game_hours_are_a_loss_loop():
     from pokesim.stalls import FRAMES_PER_GAME_MINUTE, LossLoop
     minute = FRAMES_PER_GAME_MINUTE
     loop = LossLoop()
-    # Losses to other bosses, or ones spread over more than two game hours, are no loop.
     assert [loop.note('league', at * 30 * minute) for at in range(5)] == [None] * 5
     assert loop.note('red', 121 * minute) is None
     # Two game hours after the fifth loss, all five have left the window and the count starts at one.
@@ -714,6 +687,5 @@ def test_six_losses_to_one_boss_within_two_game_hours_are_a_loss_loop():
         assert loop.note('league', at * minute) is None
     assert loop.reason is None
     assert loop.note('league', 246 * minute) == 'Lost to league 6 times in 5 game minutes.'
-    # A loop starts the count for that boss again, and the counts outlive a worker restart.
     assert loop.state_dict() == {'red': [121 * minute]}
     assert LossLoop(loop.state_dict()).losses == {'red': [121 * minute]}

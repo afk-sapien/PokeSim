@@ -24,7 +24,6 @@ def client(tmp_path, monkeypatch):
 
 
 def answer(client, monkeypatch, caplog, error):
-    """What the library answers when reading one adventure raises this error, and what it logs."""
     client, manager = client
     monkeypatch.setattr(manager.registry, 'adventure', lambda aid: (_ for _ in ()).throw(error))
     with caplog.at_level(logging.WARNING, logger='pokesim.app.error_answers'):
@@ -77,7 +76,6 @@ BUILTINS = {'ValueError', 'KeyError', 'RuntimeError'}
 
 @pytest.mark.parametrize('module', [auth, coordinator], ids=lambda module: module.__name__)
 def test_sign_in_and_trade_modules_raise_only_typed_errors(module):
-    """A bad sign-in, invite or cable request answers 404 or 409, never an unexpected 500."""
     path = Path(module.__file__)
     found = []
     for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):

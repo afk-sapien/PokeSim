@@ -1,9 +1,7 @@
 """Gold, Silver and Crystal map collision, ice sliding and the map changes event flags make.
 
-Collision grids are one byte per walking tile, row by row, as the consumer's ``data.maps``
-entries hold them (``collision``, ``block_collision``, ``width``, ``height``). ``data`` is the
-consumer's game tables, as for :func:`pokecore.gen2.read_snapshot`. Route planning stays
-with the consumer: these helpers only say what the game itself would let the player do.
+Collision grids are one byte per walking tile, row by row. ``data.maps`` entries hold
+``collision``, ``block_collision``, ``width`` and ``height``.
 """
 from __future__ import annotations
 
@@ -19,7 +17,6 @@ OPPOSITE = {'up': 'down', 'down': 'up', 'left': 'right', 'right': 'left'}
 # The map environments Fly can be used from.
 OUTSIDE = frozenset({'TOWN', 'ROUTE'})
 
-# Maps whose collision travel_collision changes, whether or not they are loaded.
 TRAVEL_MAPS = ('ROUTE_16_GATE', 'ROUTE_17_ROUTE_18_GATE', 'VERMILION_CITY', 'ROUTE_19', 'ROUTE_36',
                'VICTORY_ROAD_GATE')
 
@@ -29,7 +26,6 @@ def has_ice(grid):
 
 
 def side_blocked(tile, direction):
-    """Whether a one-sided wall on ``tile`` stops movement in ``direction``."""
     return tile & 0xF0 in (0xB0, 0xC0) and direction in WALLS[tile & 7]
 
 
@@ -39,9 +35,9 @@ blocked_side = side_blocked
 def slide(grid, width, height, point, button, enter, solid=frozenset(), stop=frozenset()):
     """Where a player who just stepped onto ``point`` while moving ``button`` comes to rest.
 
-    Stepping onto an ice tile commits the player to that direction until the next tile is
-    blocked or is not ice. ``enter`` says whether a tile can be walked on. ``solid`` holds tiles
-    occupied by objects. A tile in ``stop`` ends the slide as soon as it is entered, as warps do.
+    A slide goes on until the next tile is blocked or is not ice. ``enter`` says whether a tile
+    can be walked on. ``solid`` holds tiles occupied by objects. A tile in ``stop`` ends the
+    slide when entered, as warps do.
     """
     dx, dy = DIRS[button]
     x, y = point
@@ -80,11 +76,7 @@ def decode_blocks(blocks, width, height, table):
 
 
 def collision(memory, data, snapshot):
-    """The live collision grid of the loaded map, from ``wOverworldMapBlocks``.
-
-    It follows block swaps the game has made (opened doors, moved boulders) and then applies
-    :func:`travel_collision`. Each call decodes again and returns a fresh list.
-    """
+    """The live grid of the loaded map, with the game's block swaps and :func:`travel_collision`."""
     entry = data.maps[snapshot.map]
     width, height = entry['width'], entry['height']
     blocks = Memory(memory, data).read('wOverworldMapBlocks', (width // 2 + 6) * (height // 2 + 6))
@@ -93,7 +85,6 @@ def collision(memory, data, snapshot):
 
 
 def passable(data, collision, surf=False):
-    """Whether a collision byte can be walked on, or surfed on when ``surf`` is set."""
     permission = data.permissions[collision] & 15
     return permission == 0 or permission == 1 and surf
 
@@ -101,9 +92,7 @@ def passable(data, collision, surf=False):
 def travel_collision(data, snapshot, mid, grid):
     """``grid`` with the walls the game raises until story flags or items clear them.
 
-    The Sudowoodo on Route 36, the Snorlax by Vermilion City, the Cinnabar rocks on Route 19,
-    the Victory Road gate guards and the Cycling Road gates on Routes 16 and 17. Returns ``grid``
-    itself when nothing applies, otherwise a changed copy.
+    Returns ``grid`` itself when nothing applies, otherwise a changed copy.
     """
     entry = data.maps[mid]
     name, width = entry['constant'], entry['width']
@@ -122,8 +111,8 @@ def travel_collision(data, snapshot, mid, grid):
                 for dx in range(2):
                     grid[(y + dy) * width + x + dx] = entry['block_collision'][0x7A][dy * 2 + dx]
     if name in {'ROUTE_16_GATE', 'ROUTE_17_ROUTE_18_GATE'}:
-        # Closed with a Bicycle too. Route 17 pulls a player who presses nothing downhill, so a route
-        # north up it in short presses was undone between them, and travel has no direction to allow south only.
+        # Closed with a Bicycle too. Route 17 pulls a player downhill between short presses, so a
+        # route north never arrives, and a grid cannot allow south only.
         grid = list(grid)
         for y in (4, 5):
             grid[y * width + 5] = 7
@@ -139,10 +128,8 @@ def event_changes(data, snapshot, live=None):
     """Collision grids of maps other than the loaded one, as their event flags leave them.
 
     Returns {map id: grid} for every map in :data:`pokecore.gen2.mapfacts.SWAPS` and
-    :data:`TRAVEL_MAPS`. ``live`` maps a map id to the last grid seen there, used as the base for
-    flag edits. Each swapped block is drawn as its map callback draws it for the flag, or from the
-    map file where the callback draws nothing. The loaded map is skipped by flag edits, since its
-    live grid from :func:`collision` already shows them. Events missing from ``data.events`` are skipped.
+    :data:`TRAVEL_MAPS`. ``live`` maps a map id to the last grid seen there, the base for flag
+    edits. Events missing from ``data.events`` are skipped.
     """
     live = live or {}
     edits = {}
@@ -169,11 +156,7 @@ def event_changes(data, snapshot, live=None):
 
 
 def ice_solids(data, snapshot, mid):
-    """Tiles of map ``mid`` held by objects the game is currently showing.
-
-    Objects an event flag has hidden are skipped. Boulders use the position the game reports
-    while their map is loaded, since the player can push them. Everything else stays where the map puts it.
-    """
+    """Tiles of map ``mid`` held by objects no event flag hides. Boulders of the loaded map use live positions."""
     live = {index: (x, y) for index, x, y in snapshot.objects} if snapshot.map == mid else {}
     points = set()
     for index, obj in enumerate(data.maps[mid]['objects'], 1):
@@ -184,7 +167,7 @@ def ice_solids(data, snapshot, mid):
 
 
 def flyer(snapshot):
-    """The party slot that can use Fly, or None without the Storm Badge or a Pokémon that knows it."""
+    """The party slot that can use Fly, which needs the Storm Badge, or None."""
     if not snapshot.badges & 32:
         return None
     return next((i for i, mon in enumerate(snapshot.party) if not mon.egg and 19 in mon.moves), None)

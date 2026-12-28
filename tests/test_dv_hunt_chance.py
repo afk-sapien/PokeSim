@@ -1,7 +1,6 @@
-"""A Gen I DV hunt is offered only while a wild copy could pass the catch rule and its chance of a passing
-copy inside its budget is above PASS_FLOOR. It hunts one copy that passes, each met copy passing at RARITY_STEP
-times rarer than the held best, and at least as rare as the rarest copy its PC visit would release. The next
-hunt is priced against the new best, as Gen II's search is.
+"""A Gen I DV hunt is offered only while its chance of a passing copy inside its budget is above PASS_FLOOR. A met
+copy passes at RARITY_STEP times rarer than the held best, and at least as rare as the rarest copy its PC visit
+would release.
 """
 from dataclasses import asdict
 
@@ -22,7 +21,6 @@ from test_strategy import mon
 def test_a_dv_hunt_no_wild_copy_could_pass_is_never_offered():
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
     perfect = mon(species=sid(16), level=100, trainer_id=2, dvs=PERFECT, hp=100, max_hp=100)
-    # Spent or not, a species whose held best not even a perfect wild copy would beat is left out.
     for searches in (0, SEARCH_BUDGET):
         skipped = {}
         assert {project['species'] for project in hunts((common, perfect), searches, skipped)} == {common.species}
@@ -38,7 +36,7 @@ def tries(hunt, travel):
 
 
 def test_a_dv_hunt_is_priced_at_the_chance_a_met_copy_is_kept():
-    # The catch a kept copy makes is weighed by F, the chance one turns up in the targets the bound holds.
+    # F is the chance a kept copy turns up in the targets the bound holds.
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
             'dv_hunt': True, 'catch_goal': 1}
     tails = {sid(16): 40.0}
@@ -55,9 +53,8 @@ def test_a_dv_hunt_is_priced_at_the_chance_a_met_copy_is_kept():
 
 
 def test_a_dv_hunt_is_priced_for_one_copy_that_passes():
-    # The hunt waits for a met copy that passes, so it pays the targets met until one does or its bound
-    # ends, F over the chance of them, and the catch is worth the drop in the species' best tail that a
-    # passing copy brings, times F.
+    # The hunt pays the targets met until one passes or its bound ends, F over the chance of them. The catch is
+    # worth the drop in the species' best tail, times F.
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
             'dv_hunt': True, 'catch_goal': 1}
     tails = {sid(16): 40.0}
@@ -86,7 +83,6 @@ def test_a_dv_hunt_unlikely_to_meet_a_passing_copy_in_its_budget_is_left_out(mon
     # A copy passes about once in a million meetings, so no budget holds one.
     kept, left = hunts_drawn(0.000001)
     assert not kept and UNLIKELY in left
-    # Without the release bar a met copy passes often enough.
     kept, left = hunts_drawn(None)
     assert kept and UNLIKELY not in left
 
@@ -108,9 +104,8 @@ def test_the_floor_reads_the_budget_the_pick_would_give():
 
 
 def test_a_dv_hunt_whose_species_has_no_dv_tail_is_priced_for_one_met_copy():
-    # With no copy held, or no table to rate one, there is no best to beat, so any met copy passes: the
-    # hunt is drawn at the frames for one met copy, worth 0.25, a passing catch at odds 1
-    # (tests/test_hunt_price.py), and the floor does not read it.
+    # With no copy held, or no table to rate one, any met copy passes. A passing catch at odds 1 is worth 0.25
+    # (tests/test_hunt_price.py).
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
             'dv_hunt': True, 'catch_goal': 1}
     priced = [candidate(hunt, 0, {}, False, set())]
@@ -128,15 +123,13 @@ def test_the_draw_prices_each_hunt_on_its_species_release_bar(monkeypatch):
     priced = [option for option in options + [option for _, _, option in skipped.values() if option]
               if projects[option.key].get('dv_hunt') and projects[option.key]['species'] == common.species]
     odds = rarity(asdict(common)) * 100 / 100
-    # Each is worth its catch times F, which its project keeps with the chance.
     assert priced and all(projects[option.key]['hunt_chance'] == 0.001 for option in priced)
     assert all(option.value == pytest.approx(values.passing_catch(odds, 0.001) * projects[option.key]['hunt_F'])
                for option in priced)
 
 
 def test_the_draw_prices_a_hunt_for_an_unheld_species_on_its_release_bar(monkeypatch):
-    # No Pidgey is held, so no tail sets a chance: the release bar alone does, as the battle's rule keeps
-    # only a met copy at least as rare as the copy its PC visit would release.
+    # No Pidgey is held, so no tail sets a chance and the release bar alone does.
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
     monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None, partner=False: (True, 0.001))
     projects = draw((common,), 0, {})[1]
@@ -146,8 +139,7 @@ def test_the_draw_prices_a_hunt_for_an_unheld_species_on_its_release_bar(monkeyp
 
 
 def test_a_trainee_waits_only_for_a_hunt_the_draw_offers(monkeypatch):
-    # A common copy below level 80 waits for a better one while a hunt for one is offered
-    # (training_investment). A hunt the floor leaves out is never offered, so the copy trains.
+    # A common copy below level 80 waits for a better one while a hunt for one is offered (training_investment).
     trainee = mon(species=sid(113), level=50, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
 
     def trains(bar):

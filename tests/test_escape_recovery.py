@@ -1,4 +1,3 @@
-"""A stalled healing trip can spend one rope without a persistent item retry loop."""
 from dataclasses import replace
 
 import pytest

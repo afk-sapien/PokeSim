@@ -1,4 +1,3 @@
-"""A heal under way is the goal of every step, not only the overworld ones."""
 from pokesim.policies import strategic
 from pokesim.runtime.policy import PolicyContext
 from pokesim.policies.progression import object_goal
@@ -36,8 +35,7 @@ def test_the_league_keeps_its_own_goal_while_the_heal_is_latched():
 
 
 def test_the_league_lead_is_picked_against_the_next_elite_four_member():
-    # Beating Lorelei leaves the party, the bag and the badges as they were, so the lead still faced her
-    # Lapras in Bruno's room.
+    # Beating Lorelei changes neither the party, the bag nor the badges.
     from test_strategy import flags
     party = (mon(hp=100, max_hp=100),)
     policy = StrategicPolicy(7)
@@ -49,14 +47,12 @@ def test_the_league_lead_is_picked_against_the_next_elite_four_member():
 
 
 def test_an_item_ball_a_step_away_comes_before_the_heal(monkeypatch):
-    # Giovanni's battle ends one step from the Silph Scope and latches a heal. Healing first took the run
-    # to Celadon and back down the hideout for the Scope.
+    # Giovanni's battle ends one step from the Silph Scope.
     scope = object_goal('scope', 'Collect the Silph Scope', '', 'ROCKET_HIDEOUT_B4F', 'SILPH_SCOPE')
     monkeypatch.setattr(strategic, 'story_goal', lambda *args: scope)
     hurt = (mon(hp=1),)
     policy = StrategicPolicy(7)
     assert step(policy, snap(map=MAPS['ROCKET_HIDEOUT_B4F'], x=24, y=3, frame=1000, party=hurt)) == 'scope'
     assert policy.heal.latched
-    # Nine steps away the heal still goes first.
     far = snap(map=MAPS['ROCKET_HIDEOUT_B4F'], x=24, y=10, frame=1000, party=hurt)
     assert step(StrategicPolicy(7), far) == 'heal'

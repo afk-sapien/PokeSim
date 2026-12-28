@@ -11,7 +11,6 @@ from .ownership import NoLongerOwner
 from .trade_builder import ViewOnlyError
 
 log = logging.getLogger(__name__)
-# The answer to a request that failed with an error no app type describes.
 UNEXPECTED = 'PokeSim hit an unexpected error. The log has the details.'
 
 
@@ -33,11 +32,7 @@ def install(app):
     @app.exception_handler(KeyError)
     @app.exception_handler(RuntimeError)
     async def untyped(request, error):
-        """A builtin error with no app type is a bug, so it is logged with its traceback and answered 500.
-
-        The answer leaves the message out, since it was never written for the person who asked.
-        The watchdog picks up the error record and alerts like any other unexpected error.
-        """
+        """A builtin error with no app type is a bug. The watchdog alerts on the logged error."""
         log.error('%s %s failed with a %s that has no app error type', request.method, request.url.path,
                   type(error).__name__, exc_info=error)
         return JSONResponse({'detail': UNEXPECTED}, status_code=500)
@@ -68,7 +63,6 @@ def install(app):
     async def cap_reached(request, error):
         return JSONResponse({'detail': str(error), 'cap': True}, status_code=409)
 
-    # A browser that leaves while sending a body has gone, so there is no one to tell.
     @app.exception_handler(ClientDisconnect)
     async def departed(request, error):
         return Response(status_code=499)

@@ -1,21 +1,13 @@
-"""Whether Red, Blue, Yellow, Gold, Silver or Crystal waits for a button, read from live stack words.
-
-``input_wait`` is true while the game waits at a continue-only text prompt (``continue_ready`` in
-Gen 1, ``cont_wait`` in Gen 2) or inside a menu's input loop, and its last joypad read saw every
-button up. The loops are found in the home bank once per cartridge header, and a Core machine keeps
-what was found for its own cartridge, so no generation byte is read:
+"""Whether the game waits for a button, read from live stack words.
 
 - Red, Blue and Yellow poll every menu in HandleMenuInput_, whose loop calls AnimatePartyMon,
   JoypadLowSensitivity and HandleDownArrowBlinkTiming.
-- Gold, Silver and Crystal enter every menu through StaticMenuJoypad or ScrollingMenuJoypad, home
-  routines that farcall the bank 9 loop and then call GetMenuJoypad. The return of that farcall
-  is in the home bank, so it is the same address whatever bank the loop runs in.
+- Gold, Silver and Crystal enter every menu through StaticMenuJoypad or ScrollingMenuJoypad, whose
+  farcall of the menu loop returns to one address in the home bank.
 
-The game counts a button as pressed only when its previous read saw it up. A press that comes
-before the game has read the last one's release is lost, so the held byte that read leaves must
-be zero. JoypadLowSensitivity (Gen 1) and JoyTextDelay (Gen 2) load that byte right after the
-read, which gives its address.
-"""
+The game counts a button as pressed only when its previous read saw it up, so the held byte that read
+leaves must be zero. JoypadLowSensitivity (Gen 1) and JoyTextDelay (Gen 2) load that byte right after
+the read, which gives its address."""
 from __future__ import annotations
 
 import re
@@ -37,7 +29,7 @@ _CACHE = {}
 
 
 def _waits(memory):
-    """The stack words that mean the game waits, and the address of the held byte its joypad read leaves."""
+    """(stack words that mean the game waits, address of the held byte its joypad read leaves)."""
     header = bytes(memory[0x134:0x150])
     if header not in _CACHE:
         home = bytes(memory[0:0x4000])
@@ -64,8 +56,7 @@ def input_wait(memory, sp):
     """True while the game waits for a button it would read as new: a continue-only text prompt or a
     menu's input loop, with every button up at its last joypad read.
 
-    ``memory`` is raw emulator memory and ``sp`` the CPU stack pointer. Only live stack words are
-    read, in one slice. False when the stack is outside WRAM or the cartridge has none of the waits.
+    ``memory`` is raw emulator memory and ``sp`` the CPU stack pointer.
     """
     if not 0xC000 <= sp < 0xE000:
         return False

@@ -1,4 +1,3 @@
-"""Only trusted trade requests can hold or release an adventure."""
 from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient

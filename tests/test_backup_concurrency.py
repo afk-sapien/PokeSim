@@ -80,13 +80,8 @@ def test_queued_start_waits_until_backup_finishes_copying(tmp_path, monkeypatch)
 
 
 def test_a_stopped_view_asked_for_during_a_backup_never_wedges_it(tmp_path, monkeypatch):
-    """A page asks for the stopped view of an adventure a backup has just stopped.
-
-    The backup holds the registry's lock until it has started the worker again, which takes the
-    adventure's lock. A view that took the adventure's lock and then waited for the registry left the
-    two waiting on each other, and every start, stop, backup and monitor pass waited behind them.
-    The view reads the registry without its lock, so it answers while the backup still copies.
-    """
+    """The backup holds the registry's lock until it has started the worker again, which takes the adventure's
+    lock. A view that holds the adventure's lock and waits for the registry deadlocks with it."""
     import pokesim.app.backup as backup
     from pokesim.app.errors import Refused
     copying = threading.Event()
@@ -110,7 +105,6 @@ def test_a_stopped_view_asked_for_during_a_backup_never_wedges_it(tmp_path, monk
     def copytree(source, destination, *args, **kwargs):
         if source.name == 'adventures':
             copying.set()
-            # The copy goes on only once the view has answered, so a view that waited for the backup fails here.
             assert viewed.wait(5)
         return original_copy(source, destination, *args, **kwargs)
 
@@ -131,13 +125,11 @@ def test_a_stopped_view_asked_for_during_a_backup_never_wedges_it(tmp_path, monk
         manager.supervisor.start(aid)
         saving.start()
         assert copying.wait(5)
-        # The backup has stopped the worker, so the page finds the adventure stopped and asks for its view.
         viewing.start()
         saving.join(5)
         viewing.join(5)
         assert not saving.is_alive() and not viewing.is_alive(), 'the backup and the view wait on each other'
         assert isinstance(outcomes['backup'], dict), outcomes['backup']
-        # The adventure was stopped when the view answered, and this one has no save to show.
         assert isinstance(outcomes['view'], Refused) and 'no save' in str(outcomes['view']), outcomes['view']
         assert manager.registry.adventure(aid)['state'] == 'running'
     finally:
@@ -147,9 +139,8 @@ def test_a_stopped_view_asked_for_during_a_backup_never_wedges_it(tmp_path, monk
 
 
 def test_an_archive_asked_for_during_a_backup_waits_and_neither_blocks_the_other(tmp_path, monkeypatch):
-    """The backup holds the registry's lock until it has started the worker again, which takes the
-    adventure's lock. An archive that took the adventure's lock and then waited for the registry left
-    the two waiting on each other."""
+    """The backup holds the registry's lock until it has started the worker again, which takes the adventure's
+    lock. An archive that holds the adventure's lock and waits for the registry deadlocks with it."""
     import pokesim.app.backup as backup
     from pokesim.app.deletion import write_archived
     from pokesim.app.errors import Conflict
@@ -182,7 +173,6 @@ def test_an_archive_asked_for_during_a_backup_waits_and_neither_blocks_the_other
 
     def copytree(source, destination, *args, **kwargs):
         if source.name == 'adventures':
-            # The worker is stopped here, so the archive gets as far as the locks let it.
             archiving.start()
             archiving.join(0.5)
             outcomes['waited'] = archiving.is_alive()
@@ -197,7 +187,6 @@ def test_an_archive_asked_for_during_a_backup_waits_and_neither_blocks_the_other
         assert not saving.is_alive() and not archiving.is_alive(), 'the backup and the archive wait on each other'
         assert outcomes['waited'], 'the archive did not wait for the backup'
         assert isinstance(outcomes['backup'], dict), outcomes['backup']
-        # The backup started the game again, so the archive that waited for it is refused.
         assert isinstance(outcomes['archive'], Conflict), outcomes['archive']
         assert str(outcomes['archive']) == 'Stop it first'
         row = manager.registry.adventure(aid)
@@ -209,13 +198,8 @@ def test_an_archive_asked_for_during_a_backup_waits_and_neither_blocks_the_other
 
 @pytest.mark.parametrize('opened', ['before the walk', 'during the walk'])
 def test_a_stopped_view_open_during_the_copy_leaves_a_backup_that_restores(tmp_path, monkeypatch, opened):
-    """A page asks for the stopped view, again and again, of an adventure the backup stopped.
-
-    The view opens the adventure's database read-only, and in WAL that adds the -wal and -shm files
-    beside it while the copy walks the folder. The archive must still restore to a database that
-    passes its integrity check with the same rows. A request that lands while the backup starts the
-    worker again never leaves a view open beside it, and never keeps the worker from starting.
-    """
+    """The view opens the adventure's database read-only, and in WAL that adds the -wal and -shm files beside
+    it while the copy walks the folder."""
     import pokesim.app.backup as backup
     from pokesim.app.backup import restore_backup
     from pokesim.app.supervisor import AdventureRunning
@@ -278,7 +262,7 @@ def test_a_stopped_view_open_during_the_copy_leaves_a_backup_that_restores(tmp_p
         first = []
 
         def copy(source_file, target, **options):
-            # Every folder above this file is listed already, so the files the view adds come too late for it.
+            # Every folder above this file is listed already.
             if not first:
                 first.append(source_file)
                 go.set()
@@ -322,7 +306,6 @@ def test_a_stopped_view_open_during_the_copy_leaves_a_backup_that_restores(tmp_p
         asking.join(5)
         assert isinstance(outcomes['backup'], dict), outcomes['backup']
         assert views and set(answers) == {'view', 'running'}, answers
-        # The worker runs, and every view that opened was closed before it started.
         assert len(workers) == 2 and manager.supervisor.children.get(aid) is workers[-1]
         assert workers[-1].starts == 1 and manager.registry.adventure(aid)['state'] == 'running'
         assert aid not in manager.supervisor.viewers and all(view.stops and view.store is None for view in views)
@@ -411,11 +394,7 @@ def test_a_backup_stays_suspended_until_its_workers_are_back(tmp_path, monkeypat
 
 
 def test_backup_and_import_stage_inside_the_library_not_tmp(tmp_path, monkeypatch):
-    """The container mounts /tmp as a 256 MB tmpfs, so staging a library there fails in RAM.
-
-    Every backup and import copies the whole library before it writes anything, which is
-    far larger than 256 MB on any adventure that has been running for a while.
-    """
+    """The container mounts /tmp as a 256 MB tmpfs, far smaller than most libraries."""
     import tempfile
 
     from pokesim.app import backup as backup_module
@@ -443,12 +422,8 @@ def test_backup_and_import_stage_inside_the_library_not_tmp(tmp_path, monkeypatc
 
 
 def test_a_shutdown_during_a_backup_waits_for_it_instead_of_wedging(tmp_path, monkeypatch):
-    """A shutdown lands while a backup is stopping the workers.
-
-    The backup holds the registry's lock and stops each worker under its adventure's lock. A
-    shutdown stop that took the next adventure's lock and then waited for the registry left the two
-    waiting on each other, so neither the backup nor the shutdown ever finished.
-    """
+    """The backup holds the registry's lock and stops each worker under its adventure's lock. A shutdown stop
+    that holds the next adventure's lock and waits for the registry deadlocks with it."""
     stopping = threading.Event()
     release_stop = threading.Event()
     asking = threading.Event()
@@ -461,7 +436,6 @@ def test_a_shutdown_during_a_backup_waits_for_it_instead_of_wedging(tmp_path, mo
             return {}
 
         def stop(self, timeout=None):
-            # The first worker the backup stops takes its time.
             if not SlowChild.blocked:
                 SlowChild.blocked.append(self)
                 stopping.set()
@@ -526,7 +500,6 @@ def test_the_startup_sweep_clears_cut_off_copies_and_never_blocks_a_start(tmp_pa
         (folder / 'save').write_bytes(b'x')
     for path in (backups / 'cut.pending', backups / 'kept.zip', backups / 'notes.txt', tmp_path / 'notes.txt'):
         path.write_bytes(b'x')
-    # A link with a swept name goes, and the folder it points to keeps its files.
     (tmp_path / '.pokesim-import-link').symlink_to(tmp_path / 'linked', target_is_directory=True)
     # A folder the sweep cannot empty, as a file in a read-only folder is for anyone but root.
     stuck.chmod(0o500)
@@ -542,9 +515,8 @@ def test_the_startup_sweep_clears_cut_off_copies_and_never_blocks_a_start(tmp_pa
 @pytest.mark.parametrize('kind, phase', [('cable_trade', 'preparing'), ('cable_trade', 'recovering'),
                                          ('cable_session', 'in_session')])
 def test_a_backup_during_an_exchange_says_what_is_under_way_and_when_to_try_again(tmp_path, kind, phase):
-    """Every pending interaction is a Cable Club exchange: a trade, automatic or manual, or a manual
-    session. A trade that cannot finish keeps recovering until someone looks, so the message points
-    at the trading page as well as saying to wait."""
+    """A trade that cannot finish keeps recovering until someone looks, so the message also points at the
+    trading page."""
     from pokesim.app.errors import Conflict
 
     manager = Manager(tmp_path, child_factory=FakeChild)
@@ -577,8 +549,7 @@ def committed_trade(manager):
 
 
 def test_a_backup_goes_ahead_while_a_committed_trade_waits_to_finish(tmp_path):
-    """A committed trade that cannot finish keeps recovering until someone looks, and it refused every
-    backup meanwhile. The archive keeps its row and files, so a restored library finishes it too."""
+    """The archive keeps the trade's row and files, so a restored library finishes it too."""
     manager = Manager(tmp_path, child_factory=FakeChild)
     try:
         tid = committed_trade(manager)
@@ -635,7 +606,6 @@ def test_a_committed_trade_that_waits_still_holds_trades_cancel_and_a_running_re
             manager.coordinator._admit(identifier(), selection)
         with pytest.raises(Conflict, match='committed and must finish recovery'):
             manager.coordinator.cancel(tid)
-        # A recovery that is running now is under way, so the backup waits for it.
         with manager.coordinator.execution:
             with pytest.raises(Conflict, match='still under way'):
                 create_backup(manager)

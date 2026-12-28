@@ -14,12 +14,10 @@ from .state import kv, tracking
 from .strategy_data import SPECIES
 
 KEY = 'activity-ledger-v1'
-# Consume only at successful item-removal paths, never at inventory transfers.
 CONSUMABLES = (set(range(1, 5)) | {8, 10, 29, 30, 32, 33, 34, 46, 47, 51}
                | set(range(11, 21)) | set(range(35, 41)) | set(range(52, 59))
                | set(range(60, 63)) | set(range(65, 69)) | set(range(79, 84)) | set(range(201, 251)))
-# Red and Blue share this order, from pret/pokered constants/item_constants.asm.
-# Keep labels available for saved statistics without opening a cartridge.
+# From pret/pokered constants/item_constants.asm, so saved statistics need no cartridge.
 MACHINE_MOVES = dict(enumerate((
     'CUT FLY SURF STRENGTH FLASH MEGA_PUNCH RAZOR_WIND SWORDS_DANCE WHIRLWIND MEGA_KICK '
     'TOXIC HORN_DRILL BODY_SLAM TAKE_DOWN DOUBLE_EDGE BUBBLEBEAM WATER_GUN ICE_BEAM '
@@ -37,8 +35,8 @@ ITEMS = {key: f'{name} ({MACHINE_LABELS[key]})' if key in MACHINE_LABELS else na
          for key, name in ITEM_NAMES.items()
          if 1 <= key <= 83 and key not in {7, 9, *range(21, 29), 44, 50, 59}
          or 196 <= key <= 250}
-# Verified English Red/Blue instructions from pret/pokered. Wildcard bytes are
-# call or branch destinations. Each sequence must occur exactly the expected number of times.
+# (kind, bank, instruction pattern, hook offset, expected count) in English Red and Blue, from
+# pret/pokered. Wildcard bytes are call or branch destinations.
 HOOKS = (
     ('npc_trade', 28, bytes.fromhex('a73e03180137ea12cdc9'), 9, 1),
     ('wild', 15, rb'\x3e\x01\xea\x57\xd0\xcd..\xcd..\xfa\x59\xd0', 8, 1),
@@ -50,8 +48,7 @@ HOOKS = (
     ('bought', 1, rb'\x21\x1d\xd3\xcd..\x30.\xcd..\xfa\x0a\xcf\xa7\x20.\x3e\x01', 8, 1),
     ('vending', 29, rb'\xf0\xdb\x47\x0e\x01\xcd..\x30.\x06\x3c\x0e\x02', 10, 1),
 )
-# The same sites in English Yellow, from pret/pokeyellow. WRAM operands sit one byte
-# lower and the wild battle entry moved to bank 61, where it reaches the loaders by far calls.
+# From pret/pokeyellow. WRAM operands sit one byte lower and the wild battle entry is in bank 61.
 YELLOW_HOOKS = (
     ('npc_trade', 28, bytes.fromhex('a73e03180137ea12cdc9'), 9, 1),
     ('wild', 61, rb'\x3e\x01\xea\x56\xd0\x21..\x06\x0f\xcd..\x21..\x06.\xcd..\xfa\x58\xd0', 13, 1),
@@ -66,12 +63,9 @@ YELLOW_HOOKS = (
 
 
 def initialize(db):
-    """Start the counts once from the receipts kept before them. The tables come from the schema
-    version (pokesim.state)."""
     if kv.exists(db, KEY):
         return
     if tracking.has_capture_receipts(db):
-        # Receipts distinguish caught partners from custom gifts without journal parsing.
         for kind, dex, total in tracking.receipt_counts(db):
             increment(db, kind, dex, total)
     kv.add(db, KEY, {'started_at': None, 'available': False})
@@ -89,8 +83,7 @@ class ActivityLedger:
         self.supported = rom_sha1 in TRACKED
 
     def attach(self, pb):
-        # Attach before the shiny and catch hooks. Our hook sites sit outside
-        # their signature bytes even where the routines share an instruction block.
+        # Attach before the shiny and catch hooks. These sites sit outside their signature bytes.
         matches = []
         if self.supported:
             for kind, bank, pattern, offset, expected in getattr(self, 'hooks', HOOKS):
@@ -108,7 +101,7 @@ class ActivityLedger:
                 from . import trade_statistics
                 trade_statistics.tracking(db)
                 if value['started_at'] is None:
-                    # A new adventure has no autosave yet, so nothing happened before this.
+                    # Only a new adventure has no autosave yet.
                     value.update(started_at=time.time(), complete_history=not self.store.autosaves())
             kv.update(db, KEY, value)
 
@@ -140,8 +133,7 @@ class ActivityLedger:
         else:
             subject = mem[W_CUR_ITEM]
             if kind in {'ball', 'used'}:
-                # wCurItem aliases wCurPartySpecies and is overwritten on capture.
-                # Read the exact bag slot the cartridge is about to consume.
+                # wCurItem aliases wCurPartySpecies and is overwritten on capture, so read the bag slot.
                 slot = mem[W_WHICH_POKEMON]
                 if not 0 <= slot < mem[W_NUM_BAG_ITEMS] <= 20:
                     return
@@ -170,7 +162,6 @@ class ActivityLedger:
 
 
 def rated(row):
-    """Add the wild encounters it took per catch of this species, once one is caught."""
     from .catch_rates import per_catch
     return {**row, 'per_catch': per_catch(row['wild'], row['caught'])}
 
@@ -182,7 +173,7 @@ def counting_since(db, metadata):
         return None
     if 'complete_history' in metadata:
         return None if metadata['complete_history'] else started
-    # Counting began before this was recorded. A journal older than that shows earlier play.
+    # Without the recorded flag, a journal older than the counts shows earlier play.
     first = tracking.journal_start(db)[1]
     return started if first is not None and first < started - 60 else None
 
@@ -222,10 +213,6 @@ def status(store, game=None):
 
 
 def gen2_status(data, game=None, store=None):
-    """List all 251 species and every item for Gold, Silver and Crystal.
-
-    The counts come from the receipts gen2/activity.py keeps, from when it first ran on this adventure.
-    """
     from .gen2.activity import consumable, real_items
     metadata, counts, trades, captures = {'started_at': None, 'available': False}, {}, {}, {}
     if store is not None:

@@ -1,5 +1,3 @@
-"""tools/nightly_tests.sh's suite and soak steps, run on a copy of its scripts with a fake uv that plays no
-test and no fixture."""
 import os
 import shutil
 import signal
@@ -48,8 +46,7 @@ SUITE = 'nightly day abc1234: 9 passed, none failed\nlog: day.log\n9 passed in 1
 
 
 def scripts(tmp_path):
-    """Copies the nightly scripts to tmp_path/clone, puts a fake uv first on PATH and returns the clone
-    and the environment."""
+    """Copies the nightly scripts to tmp_path/clone with a fake uv first on PATH. Returns (clone, environment)."""
     clone = tmp_path / 'clone'
     (clone / 'tools').mkdir(parents=True, exist_ok=True)
     for name in ('nightly_tests.sh', 'load_gate.sh', 'test_workers.sh', 'preflight.py', 'nightly_soak.py'):
@@ -67,15 +64,14 @@ def scripts(tmp_path):
 
 
 def outcome(tmp_path, day, done):
-    """The lines of the night's verdict file, uv's calls and the step's exit code."""
+    """(lines of the night's verdict file, uv's calls, the step's exit code)."""
     calls = tmp_path / 'uv.txt'
     return ((tmp_path / 'results' / f'{day}.txt').read_text(encoding='utf-8').splitlines(),
             calls.read_text(encoding='utf-8').splitlines() if calls.exists() else [], done.returncode)
 
 
 def suite(tmp_path, **extra):
-    """Runs the suite step from tmp_path/clone with the extra environment and returns the lines of its
-    verdict file, uv's calls and the step's exit code."""
+    """Runs the suite step from tmp_path/clone with the extra environment and returns what ``outcome`` does."""
     clone, env = scripts(tmp_path)
     (tmp_path / 'roms').mkdir()
     (tmp_path / 'roms' / 'red.gb').write_bytes(b'')
@@ -90,8 +86,7 @@ def suite(tmp_path, **extra):
 
 
 def soak(tmp_path, suite_verdict=None, step='soak-play', **extra):
-    """Runs a soak step from tmp_path/clone with the extra environment, after a suite that wrote
-    ``suite_verdict`` or none, and returns what ``outcome`` does."""
+    """Runs a soak step after a suite that wrote ``suite_verdict`` or none, and returns what ``outcome`` does."""
     clone, env = scripts(tmp_path)
     (tmp_path / 'data' / 'speed-fixtures').mkdir(parents=True, exist_ok=True)
     (tmp_path / 'results').mkdir(exist_ok=True)
@@ -109,8 +104,7 @@ def known_gold_b(tmp_path):
 
 
 def test_the_suite_lets_the_helper_check_gen2_data_it_already_has(tmp_path):
-    # A folder left by an older or broken preparation must still go through the helper, which checks each
-    # game's manifest and prepares the data again when it fails.
+    # A folder left by a broken preparation must still go through the helper, which checks each game's manifest.
     (tmp_path / 'clone' / '.release-local' / 'gen2-data' / 'gen2').mkdir(parents=True)
     _, calls, _ = suite(tmp_path)
     assert 'run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data' in calls
@@ -118,7 +112,6 @@ def test_the_suite_lets_the_helper_check_gen2_data_it_already_has(tmp_path):
 
 @pytest.mark.parametrize('listed', ['clone/scenarios/index.toml', 'data/scenarios/known-failures.txt'])
 def test_a_replay_in_the_preflight_baseline_is_a_known_failure(tmp_path, listed):
-    # The nightly reads the set tools/preflight.py reads: known-failures.txt and the index rows that expect stuck.
     (tmp_path / listed).parent.mkdir(parents=True)
     (tmp_path / listed).write_text('[[scenario]]\nname = "gold-b"\nexpect = "stuck"\n' if listed.endswith('.toml')
                                    else 'gold-b  # since today\n', encoding='utf-8')
@@ -160,7 +153,6 @@ def test_a_red_main_rides_along_when_the_run_breaks(tmp_path):
      'NEW FAILURES tests/test_new.py::test_new'),
 ])
 def test_a_run_ended_by_a_limit_says_so(tmp_path, reason, limit, failed, summary, counts):
-    # The verdict read "NEW FAILURES (the run broke: pytest exited with 2)" on a night where no test failed.
     output = (f'run limits: {reason}, so the run ends here. Still running:\n  no test\n'
               f'short test summary info\n{failed}{summary}\n')
     verdict, _, code = suite(tmp_path, FAKE_PYTEST=output, FAKE_PYTEST_EXIT='2')
@@ -171,7 +163,6 @@ def test_a_run_ended_by_a_limit_says_so(tmp_path, reason, limit, failed, summary
 @pytest.mark.parametrize('failed, counts', [
     ('FAILED tests/test_new.py::test_new - broken\n', 'NEW FAILURES tests/test_new.py::test_new'), ('', '9 passed, none failed')])
 def test_a_run_that_lost_a_worker_says_how_many_tests_did_not_run(tmp_path, failed, counts):
-    # A night named two failures and nothing else while a fifth of the suite never ran.
     output = f'run limits: 2159 of 10800 tests did not run, since gw1 went down\nshort test summary info\n{failed}9 passed in 1.00s\n'
     verdict, _, code = suite(tmp_path, FAKE_PYTEST=output, FAKE_PYTEST_EXIT='1')
     assert verdict[0].endswith(f': 2159 of 10800 tests did not run, since gw1 went down, {counts}')
@@ -186,8 +177,7 @@ def test_a_run_stopped_by_something_else_is_still_broken(tmp_path):
 
 @pytest.mark.parametrize('available, workers', [('16000', 5), ('11500', 4), ('8800', 2)])
 def test_the_suite_starts_only_the_workers_that_fit_in_the_free_memory(tmp_path, available, workers):
-    # Six workers beside a full desktop left the machine without memory, and the kernel ended the session.
-    # Six alone filled the 8G and the swap of pokesim-tests.slice, so five is the most.
+    # Six workers alone fill the 8G and the swap of pokesim-tests.slice, so five is the most.
     _, calls, _ = suite(tmp_path, FAKE_AVAILABLE_MB=available)
     assert [call.split()[-1] for call in calls if ' pytest ' in call] == [str(workers)]
 
@@ -208,8 +198,7 @@ def limited(tmp_path, slice_mb, used_mb=0, cache_mb=0, outer_mb='max'):
     (8192, 0, 0, 'max', 3), (8192, 360, 0, 'max', 3), (8192, 0, 3000, 'max', 3), (8192, 1500, 0, 'max', 2),
     (20000, 0, 0, 'max', 5), (20000, 0, 0, 7000, 3)])
 def test_the_workers_and_the_replays_fit_in_what_the_slice_has_left(tmp_path, slice_mb, used_mb, cache_mb, outer_mb, workers):
-    # Five workers were picked from 21 GB of free memory. With the replays beside them they passed the slice's
-    # 8 GB, and the kernel ended one.
+    # The machine has 21 GB free, but the kernel ends a worker once the slice passes its own limit.
     group = limited(tmp_path, slice_mb, used_mb, cache_mb, outer_mb)
     _, calls, _ = suite(tmp_path, FAKE_AVAILABLE_MB='21311', POKESIM_TEST_CGROUP=group)
     assert [call.split()[-1] for call in calls if ' pytest ' in call] == [str(workers)]
@@ -255,7 +244,6 @@ def test_a_soak_trip_joins_the_suites_verdict_line_and_fails_the_night(tmp_path)
     assert verdict[-1].startswith(f'soak: {results / "day-soak.json"} at ')
     assert verdict[-1].endswith(f', log {results / "day-soak" / "soak.log"}')
     assert f'run -q --locked python tools/nightly_soak.py run --fixtures {fixtures} --results {results} --day day' in calls
-    # A Gen II fixture plays with the suite's Gen II data, which the helper checks first.
     assert 'run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data' in calls
     assert f'GEN2_DATA_DIR={tmp_path / "clone" / ".release-local" / "gen2-data"}' in calls
     assert code == 1
@@ -306,8 +294,8 @@ def test_a_missing_fixtures_folder_breaks_the_soak_before_it_plays(tmp_path):
 
 
 def test_a_stop_from_outside_still_writes_the_soak_verdict(tmp_path):
-    # systemd stops a service with SIGTERM to every process in it. The soak stops its children and prints
-    # its verdict after that, so the step must wait for it rather than die with the signal.
+    # systemd stops a service with SIGTERM to every process in it. The soak prints its verdict after that, so
+    # the step must wait for it rather than die with the signal.
     clone, env = scripts(tmp_path)
     (tmp_path / 'data' / 'speed-fixtures').mkdir(parents=True)
     (tmp_path / 'results').mkdir()
@@ -351,8 +339,7 @@ def test_the_soak_keeps_the_newest_reports_and_leaves_the_suites_alone(tmp_path)
 
 
 def source(tmp_path):
-    """A repository whose main holds the nightly scripts, for the step that moves the clone. Returns
-    main's short sha."""
+    """A repository whose main holds the nightly scripts. Returns main's short sha."""
     repo = tmp_path / 'src'
     (repo / 'tools').mkdir(parents=True)
     for name in ('nightly_tests.sh', 'nightly_soak.py'):
@@ -382,7 +369,7 @@ def test_the_soak_plays_from_the_clone_moved_to_main(tmp_path):
     assert code == 0
 
 
-# What git and uv printed on the night the machine had no network.
+# What git and uv print with no network.
 FETCH_OFFLINE = ("fatal: unable to access 'https://github.com/afk-sapien/PokeSim.git/': Failed to connect to "
                  'github.com port 443 after 134 ms: Could not connect to server')
 SYNC_OFFLINE = '''error: Failed to generate package metadata for `pyboy-rs==0.2.0 @ direct+https://github.com/afk-sapien/pyboy-rs/releases/download/v0.2.0/pyboy_rs-0.2.0-cp311-abi3-macosx_10_12_x86_64.whl`
@@ -398,9 +385,8 @@ exec REAL_GIT "$@"
 
 
 def move(tmp_path, step, **extra):
-    """Runs the run or soak step, which moves an existing clone of tmp_path/src, with a git whose fetch
-    prints FAKE_FETCH_ERROR and fails when that is set. Returns main's short sha and what ``outcome``
-    does."""
+    """Runs the run or soak step, which moves an existing clone, with a git whose fetch fails with
+    FAKE_FETCH_ERROR when that is set. Returns main's short sha and what ``outcome`` does."""
     sha = source(tmp_path)
     night = tmp_path / 'night'
     subprocess.run(['git', 'clone', '-q', str(tmp_path / 'src'), str(night)], check=True)
@@ -422,7 +408,6 @@ def move(tmp_path, step, **extra):
      'NEW FAILURES (the run broke: could not move the clone to origin/main)'),
 ], ids=['no-network', 'other'])
 def test_a_fetch_without_network_runs_no_tests_and_says_so(tmp_path, error, said):
-    # The night the network was down read as a new failure. A fetch that fails for another reason still does.
     sha, verdict, calls, code = move(tmp_path, 'run', FAKE_FETCH_ERROR=error)
     assert verdict[0] == f'nightly day {sha}: {said}'
     assert calls == []
@@ -440,7 +425,7 @@ SYNC = "could not sync the clone's environment"
     ('soak', STALE_LOCK, f'{GREEN} | SOAK BROKE {SYNC}'),
 ], ids=['run-no-network', 'run-other', 'soak-no-network', 'soak-other'])
 def test_a_sync_without_network_runs_no_tests_and_says_so(tmp_path, step, error, said):
-    # The sync is the night's one uv call on the network, and a lock that is out of date still breaks the night.
+    # The sync is the night's one uv call on the network.
     sha, verdict, calls, code = move(tmp_path, step, FAKE_SYNC_ERROR=error)
     assert verdict[0] == said.format(sha=sha)
     assert calls == [f'--directory {tmp_path / "night"} sync -q --locked --extra dev']

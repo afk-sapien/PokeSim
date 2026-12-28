@@ -14,7 +14,6 @@ def screen(money=50, items=()):
 
 
 def test_buy_never_picks_an_item_the_money_cannot_cover():
-    # 50 money buys nothing, so no Core purchase starts and the task backs out of the shop.
     assert Buy(GREAT_BALL, 20, 39).build(screen(50, [(GREAT_BALL, 39)])) is None
 
 

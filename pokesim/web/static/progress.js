@@ -1,13 +1,11 @@
-// Adventure history: one chosen number as a step line. The Stats page picks the series and draws the row.
+// Adventure history: one chosen number as a step line.
 (() => {
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&': '&amp', '<': '&lt', '>': '&gt', '"': '&quot', "'": '&#39'}[char] + String.fromCharCode(59)))
   const WIDTH = 600
   const HEIGHT = 64
-  // Keeps a line at zero or at its best clear of the edges, so its stroke is never cut in half.
+  // Keeps the stroke of a line at zero or at its best from being cut in half.
   const INSET = 3
-  // Badges come first, out of 8 in Kanto and 16 with Johto. A series without a max scales to
-  // its own best and shows no denominator.
-  // The page names its cartridge's Pokédex size: 151 in Kanto, 251 with Johto.
+  // A series without a max scales to its own best and shows no denominator.
   const dexTotal = () => {
     const size = Number(document.querySelector('meta[name="pokesim-dex-total"]')?.content)
     return Number.isInteger(size) && size > 0 ? size : 151
@@ -46,7 +44,7 @@
     return seriesList.map((series) => {
       const all = rows.map((row) => row[series.key])
       const values = all.filter((value) => value != null)
-      // The line starts at its first recorded value, so only a value missing after it leaves a gap.
+      // Only a value missing after the first recorded one leaves a gap.
       const gaps = all.slice(all.indexOf(values[0])).length > values.length
       const first = values[0] ?? null
       const last = values.at(-1) ?? null
@@ -71,7 +69,7 @@
     return `Since ${day(rows[0].ts)}, ${days} ${days === 1 ? 'day' : 'days'}`
   }
 
-  // A chart line in words: where it starts and ends, how far it went when that is further than either, and whether it breaks.
+  // A chart line in words.
   function summary({label, available, gaps, first, last, low, high}) {
     if (!available) return `${label}: not recorded`
     if (low === high) return `${label}: ${number(last)}${gaps ? ', with gaps' : ' throughout'}`
@@ -79,8 +77,7 @@
     return `${label}: from ${number(first)} to ${number(last)}${beyond ? `, between ${number(low)} and ${number(high)}` : ''}${gaps ? ', with gaps' : ''}`
   }
 
-  // One chart row: the newest value, its change since the first record, and the line. `current` is
-  // the value right now when the page has one, which can be unknown even when history is not.
+  // `current` is the value right now, which can be unknown even when history is not.
   function row(series, current = series.last) {
     const known = current != null
     const unit = series.unit || ''

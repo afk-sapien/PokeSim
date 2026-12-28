@@ -1,4 +1,3 @@
-"""Trace segments on the bundled demo ROM: the chain, verify, redecide and the recorder's attachment."""
 import enum
 import gzip
 import json
@@ -31,10 +30,8 @@ def hook_writes(game):
 
 
 def policy(choice='b', steps=6, retry=None, quiet=False, pipeline=None):
-    """A small deterministic player: decide, press, tick, write. ``choice`` changes what it presses.
-
-    ``quiet`` ticks with no rendering and no sound, as a headless production game does. ``pipeline``
-    is the shadow pipeline pick each walk step logs.
+    """A small deterministic player. ``quiet`` ticks as a headless game does, and ``pipeline`` is the
+    shadow pipeline pick each walk step logs.
     """
     flags = {'render': False, 'sound': False} if quiet else {}
 
@@ -61,7 +58,6 @@ def policy(choice='b', steps=6, retry=None, quiet=False, pipeline=None):
 
 
 def record(folder, play=None, *, check_every=10, lead_in=LEAD_IN, retry=False):
-    """Record ``play`` on a fresh machine into folder/a.jsonl.gz. Returns the path."""
     path = folder / 'a.jsonl.gz'
     with machine() as game:
         game.tick(lead_in)
@@ -289,7 +285,7 @@ def test_a_record_is_written_as_its_hashed_text_with_the_hash_last(tmp_path):
 
 
 def test_a_segment_with_every_key_sorted_still_reads_verifies_and_redecides(tmp_path):
-    """Segments written before the recorder encoded each record once have the hash among the sorted keys."""
+    """Older segments have the hash among the sorted keys, not last."""
     path = record(tmp_path)
     lines = gzip.decompress(path.read_bytes()).decode().splitlines()
     old = [lines[0]] + [encoded(json.loads(line)) for line in lines[1:]]
@@ -302,7 +298,7 @@ def test_a_segment_with_every_key_sorted_still_reads_verifies_and_redecides(tmp_
 
 
 class EachTick(Segment):
-    """A segment that gets one record for every tick, as format 1 files have."""
+    """One record for every tick, as format 1 files have."""
 
     tick_runs = False
 
@@ -439,7 +435,7 @@ def test_a_pipeline_pick_is_logged_when_given_and_compared_when_logged(tmp_path)
     changed = redecide(path, machine(), policy(pipeline={**pick, 'goal': 'heal'}))
     assert changed.code == DIVERGED and changed.details['kind'] == 'decide'
     assert redecide(path, machine(), policy()).code == DIVERGED
-    # A log from before the field still replays under a policy that logs it.
+    # An older log has no pipeline field.
     older = tmp_path / 'older'
     older.mkdir()
     assert redecide(record(older), machine(), policy(pipeline=pick)).code == OK
@@ -507,7 +503,7 @@ def test_a_refused_tick_leaves_the_trace_clean(tmp_path):
 
 
 def walked(value):
-    """``value`` as the recorder built header fields when it made one call for every list item."""
+    """A reference for the recorder's header fields, with one call for every list item."""
     if isinstance(value, (bytes, bytearray, memoryview)):
         return {'bytes': bytes(value).hex()}
     if isinstance(value, (list, tuple)):
@@ -555,8 +551,7 @@ def test_a_long_games_manifest_is_walked_and_encoded_once_at_the_fast_level(tmp_
         game.tick(2)
         recorder.detach()
     monkeypatch.undo()
-    # An autosave begins a segment on the game thread. The walk used to make a call for each of the
-    # 700,000 cells, the header was encoded twice, and gzip level 9 took over a second on it.
+    # An autosave begins a segment on the game thread, so 700,000 cells must not cost a call each.
     assert walks[0] < 50
     assert sum(size > 1_000_000 for size in encodes) == 1
     assert path.read_bytes()[8] == 4, 'gzip marks a level 1 stream as the fastest'

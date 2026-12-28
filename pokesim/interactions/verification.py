@@ -30,7 +30,6 @@ def individual_key(row):
     attack, defense = raw[27] >> 4, raw[27] & 15
     speed, special = raw[28] >> 4, raw[28] & 15
     hp = ((attack & 1) << 3) | ((defense & 1) << 2) | ((speed & 1) << 1) | (special & 1)
-    # The trade key (pokecore.identity.family_key), without importing the trade package into the manager.
     return trade_key(int.from_bytes(raw[12:14], 'big'), (hp, attack, defense, speed, special), GEN1_DEX.get(raw[0]))
 
 
@@ -99,7 +98,6 @@ def walking_party_preserved(before, after):
 
 
 def verify_control(pb, source_center, expected, symbols):
-    """Prove normal movement works on a disposable restarted cartridge."""
     from pokesim.ram import read_snapshot
     from pokesim.policies.navigation import Navigator
     before = read_snapshot(pb.memory, 0)
@@ -130,8 +128,7 @@ def verify_control(pb, source_center, expected, symbols):
         nav.update_live(read_snapshot(pb.memory, 0), pb.memory)
         if dict(nav.neighbors(position, 0)).get(outward) != target:
             continue
-        # A wandering NPC can occupy the chosen tile after the check. Try
-        # another clear tile only if the player has not left the origin.
+        # A wandering NPC can occupy the chosen tile after the check.
         if step(outward, target):
             checked(step(back, position), 'Restart did not accept normal overworld movement')
             moved = True

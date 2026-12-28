@@ -1,7 +1,4 @@
-"""Checks against real cartridges. Set POKESIM_CORE_ROMS to a folder of ROMs to run them.
-
-CI has no ROMs, so the emulator job, which forbids skips, ignores this file.
-"""
+"""Set POKESIM_CORE_ROMS to a folder of ROMs to run these. CI has none, so its emulator job ignores this file."""
 import os
 from pathlib import Path
 
@@ -16,7 +13,7 @@ VERSIONS = ('red', 'blue', 'yellow', 'gold', 'silver', 'crystal')
 
 
 def _cartridges():
-    """Yield (path, bytes, cartridge) for each recognised ROM file in POKESIM_CORE_ROMS."""
+    """Yield (path, bytes, cartridge) for each recognised ROM file."""
     for path in sorted(Path(ROMS).iterdir()):
         if not path.is_file():
             continue
@@ -62,14 +59,11 @@ def test_randomized_patch_round_trips_on_real_cartridges(version):
     assert romdata.load(patched, version=version).canonical() == data.with_overrides(overrides).canonical()
 
 
-# Shortcuts on real cartridges -------------------------------------------------------
-# POKESIM_CORE_SHORTCUT_STATES names a folder with your own save states and a
-# shortcuts.json manifest, a list of entries like
+# A folder with your own save states and a shortcuts.json manifest, a list of entries like
 #   {"rom": "red", "state": "wild-battle.state", "machine": "RunAway", "args": [], "kwargs": {},
 #    "expect": "completed"}
-# ``machine`` is a class from ``pokecore.shortcuts`` and ``rom`` is any version, Gen 1 or Gen 2.
-# ``expect`` is "completed" (effect seen and the screen settled) or "refused" (the
-# game or the shortcut refused, and the screen still settled). No states ship here.
+# ``machine`` is a class from ``pokecore.shortcuts``. ``expect`` is "completed" (effect seen) or "refused"
+# (by the game or the shortcut), and the screen must settle in both.
 STATES = os.environ.get('POKESIM_CORE_SHORTCUT_STATES')
 
 

@@ -1,4 +1,3 @@
-"""Table-free Gen II reads on synthetic memory laid out by Core's own memory maps."""
 from collections import defaultdict
 
 import pytest
@@ -211,8 +210,8 @@ def test_sliding(version):
         assert state.sliding(memory, version) is under_way
 
 
-# Each state that holds the player without a wall: its name, the symbol and the byte that sets it. A script
-# that waits on a trainer's walk clears wScriptFlags bit 2 and keeps the player event in wScriptRunning.
+# (state that holds the player without a wall, symbol, the byte that sets it). A script that waits on a
+# trainer's walk clears wScriptFlags bit 2 and keeps the player event in wScriptRunning.
 HOLDS = [
     ('a script runs', 'wScriptFlags', 0b100),
     ('a script waits', 'wScriptRunning', 1),

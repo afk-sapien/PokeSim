@@ -1,8 +1,4 @@
-"""Mixed generation transport with retail Time Capsule conversion routines.
-
-Core owns the Time Capsule rules, the instruction signature and the mixed driver. PokeSim keeps
-its spec-built Gen 2 side, the unlock check and the snapshot form of ``compatible``.
-"""
+"""Mixed generation transport. The cartridge's own Time Capsule routines do the conversion."""
 from copy import deepcopy
 
 from pokecore.gen2.cable import MixedDriver as CoreMixedDriver
@@ -17,7 +13,7 @@ ADAPTER_ID = 'english-rbgsc-core-timecapsule-v1'
 
 
 def compatible(mon, data):
-    """Whether a party Pokémon may enter the Time Capsule. ``data`` is kept for callers."""
+    """Whether a Pokémon may enter the Time Capsule. ``data`` is unused."""
     return core_compatible(mon.species, mon.moves, mon.held_item, egg=mon.egg)
 
 

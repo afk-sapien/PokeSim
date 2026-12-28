@@ -5,8 +5,7 @@ const DAY_CARE = 15
 let selectedBox = params.get('box') === 'party' ? 0 : params.get('box') === 'daycare' ? DAY_CARE
   : Math.min(14, Math.max(1, Number(params.get('box')) || 1))
 let followActive = !params.has('box')
-// A link from another page (the Pokédex) can name one slot in the box: its card is marked
-// and its popup opens once the fresh PC has loaded.
+// A link from another page can name one slot in the box. Its popup opens once the fresh PC has loaded.
 let openSlot = Number(params.get('slot')) || 0
 let storage = null
 let party = []
@@ -15,13 +14,12 @@ let daycare = []
 let busy = false
 let refreshAgain = false
 let signature = ''
-// The drawn Pokémon by card number. A place keeps its number while the same view is open, so a
-// poll that changes the order leaves the other cards as they are.
+// The drawn Pokémon by card number. A place keeps its number while the same view is open.
 let residents = new Map()
 let numbers = new Map()
 let drawnView = ''
-// True once the server has answered. Until then the page may show the last saved PC,
-// which is for looking only: nothing that acts is offered from it.
+// True once the server has answered. Until then the page may show the last saved PC, and nothing that
+// acts is offered from it.
 let fresh = false
 let latest = null
 $('#pc-rating').value = ['1', '2', '3', '4', '3plus', 'unknown', 'shiny'].includes(params.get('rating')) ? params.get('rating') : 'all'
@@ -33,13 +31,11 @@ const {sortDefaults, compare: comparePartners, card: monCard} = MonGrid
 $('#pc-sort').value = Object.hasOwn(sortDefaults, params.get('sort')) ? params.get('sort') : 'battle_power'
 $('#pc-order').value = ['asc', 'desc'].includes(params.get('order')) ? params.get('order') : sortDefaults[$('#pc-sort').value]
 
-// A slot's fill as discrete cells, one per slot.
 function fillMeter(count, size) {
   const level = count >= size ? 'warn' : 'signal'
   return `<span class="meter" data-level="${level}" aria-hidden="true">${Array.from({length: size}, (_, i) => `<i${i < count ? ' class="on"' : ''}></i>`).join('')}</span>`
 }
 
-// Portrait scaling is shared; see panel.js.
 const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 
 function render() {
@@ -85,13 +81,12 @@ function render() {
   $('#pc-boxes-view').setAttribute('aria-pressed', String(!all))
   $('#pc-all-view').setAttribute('aria-pressed', String(all))
   $('#pc-favor').value = latest?.pc_favor || ''
-  // Viewers and players may not change the release order, so they never see it.
+  // Viewers and players may not change the release order.
   $('#pc-favor-control').hidden = viewer()
   $('#pc-favor').disabled = viewer() || !fresh
   $('#pc-deadlock').hidden = !latest?.pc_deadlock
   $('#pc-deadlock').textContent = latest?.pc_deadlock || ''
-  // The drawn cards, the picker counts and the receiving box, so a poll that only moves the
-  // party's HP leaves an open box alone.
+  // Leaves out the party's HP, so a poll that only moves it leaves an open box alone.
   const key = JSON.stringify([rows, counts, party.length, daycare.length, storage?.active_box, selectedBox, query, all, sort, order, rating])
   if (key === signature) return
   signature = key
@@ -108,7 +103,6 @@ function render() {
   if (!cards.length && all) {
     cards = [['none', '<p class="dex-empty">No Pokémon match these filters.</p>']]
   } else if (!cards.length && (query || rating !== 'all')) {
-    // A box with no match offers the same search over every Pokémon, keeping what was typed.
     cards = [['none', '<div class="dex-empty pc-no-match"><p>No partners match these filters here.</p><button class="key" id="pc-search-all" type="button">Search all Pokémon</button></div>']]
   } else if (!all) {
     const filled = new Map(rows.map((mon, index) => [mon.position, cards[index][1]]))
@@ -125,7 +119,6 @@ let shownMarkup = ''
 let locking = {key: '', note: ''}
 const viewer = () => String(PokeSim.base || '').startsWith('/view/') || latest?.viewer_only === true
 
-// The card tag for the next PC_SHOWN releases and for an owner's pending Release.
 function releaseMark(mon) {
   const next = mon.pc_value?.next
   if (mon.release_requested) return {tags: '<span class="tag pc-release-tag" title="Goes first at the next PC visit">Release asked</span>', label: 'release asked, goes first at the next PC visit'}
@@ -136,7 +129,6 @@ function releaseMark(mon) {
 // A Release in flight, and the message to show under the button.
 let releasing = {key: '', note: ''}
 
-// The PC value breakdown and the Release control. Watchers see the breakdown only.
 function releasePanel(mon) {
   const value = mon.pc_value
   if (!value || mon.box === 0) return ''
@@ -161,7 +153,7 @@ function releasePanel(mon) {
   return `<section class="pc-value" aria-label="PC value"><h3 class="legend">PC value</h3><p class="pc-value-text">${esc(value.text)}</p><p class="micro">${esc(place)}</p><div class="pc-release-row">${control}</div>${note}</section>`
 }
 
-// The copy at the Day Care has no PC value. It is never traded or released while it is there.
+// The copy at the Day Care is never traded or released while it is there.
 function dayCarePanel(mon) {
   if (!mon.day_care) return ''
   const fee = Number.isFinite(mon.fee) ? ` Taking it back now costs ₽${mon.fee.toLocaleString('en-US')}.` : ''
@@ -210,12 +202,10 @@ async function setFavor(favor) {
 
 function detail(mon) {
   shown = mon
-  // The lock sits under the head. The guide and Pokédex links share the footer with Trade…
   const top = MonGrid.lockControl(mon, {viewer: viewer(), stale: !fresh, busy: locking.key && locking.key === mon.trade_key,
     note: locking.note && locking.key === `done:${mon.trade_key}` ? locking.note : ''})
   const markup = [MonGrid.detail(mon, {links: false, top, trade: false}) + releasePanel(mon) + dayCarePanel(mon), `${MonGrid.detailLinks(mon)}${tradeLink(mon)}`]
   const open = $('#pc-detail').open
-  // A poll that changed nothing here leaves the open popup as it is.
   if (open && markup.join() === shownMarkup) return
   shownMarkup = markup.join();
   [$('#pc-detail-body').innerHTML, $('#pc-trade-action').innerHTML] = markup
@@ -223,12 +213,11 @@ function detail(mon) {
   fitSprites($('#pc-detail-body'))
 }
 
-// The same Pokémon in the newest PC, so the popup follows a refresh.
 function current(key) {
   return key && [...party, ...(storage?.pokemon || [])].find(mon => mon.trade_key === key)
 }
 
-// Draw the open popup again, keeping its scroll, the typed name and focus on the lock.
+// Keeps the popup's scroll, the typed name and focus on the lock.
 function redraw(mon) {
   const focused = document.activeElement?.classList?.contains('lock-toggle')
   const typed = $('#pc-detail-body #pc-release-name')?.value
@@ -239,7 +228,6 @@ function redraw(mon) {
   if (focused) $('#pc-detail-body .lock-toggle')?.focus()
 }
 
-// Lock or unlock one Pokémon. A locked Pokémon is never traded automatically.
 async function toggleLock(button) {
   const key = button.dataset.lockKey
   const mon = shown
@@ -247,7 +235,6 @@ async function toggleLock(button) {
   const locked = MonGrid.isLocked(mon)
   const state = locked ? 'auto' : 'keep'
   locking = {key, note: ''}
-  // Show the new state straight away. A refused change puts the old one back.
   const apply = setting => {
     for (const record of [...party, ...(storage?.pokemon || [])]) if (record.trade_key === key) {
       record.trade_setting = setting
@@ -290,7 +277,6 @@ function openRequested() {
   detail(residents.get(number))
 }
 
-// Everything about trading lives on the Trading page. The detail only links there.
 function tradeLink(mon) {
   if (!fresh || !mon?.trade_key || mon.egg || mon.day_care) return ''
   return `<a class="key pc-trade-link" href="${PokeSim.base}/trading?tab=trade&mon=${encodeURIComponent(mon.trade_key)}">Trade…</a>`
@@ -304,7 +290,6 @@ function show(status) {
   daycare = status.daycare ? [{...status.daycare, box: DAY_CARE, position: 1, day_care: true}] : []
 }
 
-// Paint the PC as it was last seen while the fresh one loads.
 async function showSaved() {
   const status = await PokeSim.recall?.('pc')
   if (!status || fresh) return
@@ -319,7 +304,7 @@ async function showSaved() {
     daycare = [] }
 }
 
-// Draw one answer from the server. The first also opens the slot the address names.
+// The first answer also opens the slot the address names.
 function apply(status) {
   const first = !fresh
   fresh = true
@@ -332,15 +317,14 @@ function apply(status) {
   $('#connection').title = status.started ? 'Adventure in progress' : 'Waiting for the adventure'
   $('#connection').classList.remove('is-offline')
   render()
-  // An open popup shows the fresh lock unless a change is still saving.
   const again = shown && $('#pc-detail').open && locking.key !== shown.trade_key && releasing.key !== shown.trade_key
     && document.activeElement?.id !== 'pc-release-name' && current(shown.trade_key)
   if (again) redraw(again)
   if (first) openRequested()
 }
 
-// The PC values wait on the game, so until the first full answer the boxes are also asked for
-// without them, and whichever answer comes first is drawn. The values join a moment later.
+// The PC values wait on the game, so until the first full answer the boxes are also asked for without
+// them. Whichever answer comes first is drawn.
 async function quick() {
   try {
     const response = await PokeSim.fetch('/api/pokedex/status?view=pc&values=0', {cache: 'no-store'})
@@ -439,7 +423,6 @@ $('#pc-detail').onclick = (event) => {
 showSaved()
 refresh()
 setInterval(() => { if (!document.hidden) refresh() }, 5000)
-// Keep the newest PC for the next visit, written once as the page is left.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && latest) PokeSim.remember?.('pc', latest)
 })

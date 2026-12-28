@@ -1,9 +1,6 @@
 """The trade score (trade.worth.gain) rates an offer with the receiver's own PC rows, Inputs and rarity
 tables, which its inventory ships, so an offer gains what the receiver's next release keeps it for
-(pc_rated). Before, the score rebuilt the rows from the payload without the plan's demand, the hunt or
-the trade settings, and rated a Gen II copy by its DV total, a third rating that drifted from both.
-
-An inventory from before the rows still scores as it did.
+(pc_rated).
 """
 import json
 from dataclasses import replace
@@ -20,7 +17,7 @@ from test_release_origins import BY_DEX, PLAYER, STRANGER, snapshot, stored
 
 
 def answer(rows):
-    """What the receiver's own rating keeps the incoming copy, the last of ``rows``, for."""
+    """The incoming copy is the last of ``rows``."""
     found = pcvalue.verdict(rows)
     return Gain(POINTS.get(found.reason, 0) if found.keep else 0, found.reason)
 
@@ -36,7 +33,6 @@ def offer(dex, dvs):
 
 
 def held_equal(inventory, pc_rated, offers):
-    """Each offer gains what the receiver's pc_rated answer keeps it for, with the same rows."""
     inventory = json.loads(json.dumps(inventory))
     for dex, dvs in offers:
         rows = pc_rated(extra=(pcvalue.incoming(dex, '?', 10, dvs=dvs),))
@@ -73,7 +69,6 @@ def test_a_gen1_offer_gains_what_the_receivers_pc_keeps_it_for(participant):  # 
     emu, _, _ = participant
     inventory, pc_rated = gen1_game(emu)
     held_equal(inventory, lambda extra: pc_rated(extra), [case for case in GEN1_OFFERS if case[0] != 9])
-    # Blastoise is missing, so it is a new entry whatever the PC holds.
     assert gain(inventory, offer(9, (0, 4, 4, 4, 4))) == Gain(100, 'New entry', (9,))
 
 
@@ -95,7 +90,6 @@ def boxed(species, position, dvs):
 
 
 def gen2_inventory(tmp_path, monkeypatch, data, held, owned, demand):
-    """Gold's inventory as its participant ships it, and its pc_rated."""
     from pokesim.gen2 import trading
     from pokesim.gen2.release import release_rated
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())

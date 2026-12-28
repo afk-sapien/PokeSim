@@ -12,16 +12,13 @@ COUNTERS = ('steps', 'battles', 'damage_dealt', 'damage_taken', 'active_frames')
 GAUGES = ('held', 'collection_power', 'strongest_six_power', 'average_power',
           'average_dv', 'average_level', 'high_quality_held',
           'strongest_six_battle_power', 'best_thirty_battle_power', 'type_power')
-# The Battle Power line sums the strongest this many held, which keeps moving once the strongest six are done.
+# How many the Battle Power line sums. It keeps moving once the strongest six are done.
 BEST = 30
-# Recent progress names at most this many journal.HIGHLIGHT_TYPES entries, one beside each period total.
-# The window's League wins are counted in the totals instead.
 MOMENTS = 5
 
 
 def moments(rows, cutoff):
-    """Up to MOMENTS of ``rows`` dated ``cutoff`` or later, the highest priority first and then the newest,
-    shown newest first. ``rows`` holds one entry of each type, so no two are of a kind."""
+    """The MOMENTS most important ``rows`` since ``cutoff``, newest first."""
     chosen = sorted((row for row in rows if row['ts'] >= cutoff),
                     key=lambda row: (row['priority'], row['ts']), reverse=True)[:MOMENTS]
     return [{key: row[key] for key in ('id', 'ts', 'type', 'title', 'species_dex')}
@@ -29,18 +26,14 @@ def moments(rows, cutoff):
 
 
 def marathons(db, course='Kanto Marathon'):
-    """Races finished on ``course``, counted from the journal, which outlasts checkpoint restores."""
+    """Counted from the journal, which outlasts checkpoint restores."""
     title = 'Johto Marathon finished!' if course == 'Johto Marathon' else 'Kanto Marathon finished!'
     return tracking.marathons(db, title)
 
 
 def battle_gauges(rated, names):
-    """The Battle Power gauges of either generation. ``rated`` holds (Battle Power, typed powers) of each
-    Pokémon held that can be rated, and ``names`` names the reference types in typed-power order.
-
-    A typed power is the Battle Power a Pokémon would have if every opponent were that one type, so
-    ``type_power`` keeps, for each type, that of the strongest answer to it held. All are None while
-    nothing held can be rated.
+    """``rated`` holds (Battle Power, typed powers) of each Pokémon that can be rated, and ``names`` the types
+    in typed-power order. A typed power is the Battle Power against that one type alone.
     """
     powers = sorted((power for power, _ in rated), reverse=True)
     return {'strongest_six_battle_power': sum(powers[:6]) if powers else None,
@@ -53,8 +46,7 @@ def collection(snapshot):
     from .battle_power import REFERENCE_TYPES, battle_power, type_powers
     from .pokemon import TYPES, dv_rating, stored_strength
     daycare = getattr(snapshot, 'daycare', None)
-    # The page counts and rates the party and the PC, so both held counts and Battle Power leave out the
-    # Pokémon at the Day Care. The sums and averages count it.
+    # Held counts and Battle Power leave out the Day Care, as the page does. Sums and averages count it.
     stored = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
     rows = stored + ([asdict(daycare)] if daycare else [])
     powers = [stored_strength(mon)['power'] for mon in rows]
@@ -75,10 +67,10 @@ def collection(snapshot):
 
 
 def compact(db, value, now):
-    """Thin old history once a day inside the caller's transaction. Both generations share it."""
+    """Thin old history once a day, inside the caller's transaction."""
     if int(now // DAY) == value.get('compacted_day'):
         return
-    # Retain hourly endpoints for 30 days, then one endpoint per day indefinitely.
+    # Hourly rows for 30 days, then one per day forever.
     tracking.thin_history(db, now - 30 * DAY, DAY)
     value['compacted_day'] = int(now // DAY)
 
@@ -137,7 +129,7 @@ class StatisticsTracker:
             if snapshot.in_battle in (1, 2) and not previous.in_battle:
                 counters['battles'] += 1
             if snapshot.in_battle in (1, 2) and snapshot.in_battle == previous.in_battle:
-                # Identity and slot must match. Switching, healing and box writes are not damage.
+                # Switching, healing and box writes are not damage.
                 for before, after in zip(previous.party, snapshot.party):
                     identity = lambda mon: (mon.species, mon.nick, mon.trainer_id, mon.dvs, mon.max_hp)
                     if identity(before) == identity(after):
@@ -169,7 +161,6 @@ class StatisticsTracker:
         now = time.time() if now is None else now
         from .catches import status as catches
         captures = catches(self.store)
-        # Receipts predate this tracker. Preserve their verified total through a fresh run too.
         value = {**self.value, 'counters': dict(self.value['counters'])}
         total = captures['total']
         previous = value.get('capture_baseline', 0)
@@ -179,7 +170,6 @@ class StatisticsTracker:
                    'recorded_hours': round(value['counters']['active_frames'] / 216000, 3),
                    'captures': value['captures'] if captures['available'] else None}
         with self.store.transaction() as db:
-            # The journal is durable across checkpoint restores and includes pre-upgrade races.
             current['marathons'] = marathons(db)
             value.setdefault('baseline', {'ts': now, **current})
             value.update(current=current, updated_at=now)
@@ -191,20 +181,15 @@ class StatisticsTracker:
 
 
 def change(end, start, index):
-    """How far progress column ``index`` moved from row ``start`` to row ``end``, or None if either is unknown."""
     return end[index] - start[index] if (
         end and start and end[index] is not None and start[index] is not None) else None
 
 
 def recent(store, *, now=None, since=None, generation=1):
-    """Use bounded database queries, never the downsampled chart response.
+    """``since`` adds a ``last`` window from that time, the reader's last visit, which is never stored.
 
-    ``since`` adds a ``last`` window from that time, the reader's last visit as their browser keeps it. It
-    is never stored here. Each window's ``moments`` are journal entries for its list (see moments).
-
-    The day, week and month windows also carry ``previous``: the same figures over the window of the same
-    length just before. A figure there is None unless its record covers that whole earlier window, so a
-    comparison never sets a full window beside part of one.
+    ``previous`` holds the same figures over the window just before. A figure is None unless its record
+    covers that whole window, so a full window is never compared with part of one.
     """
     from .catches import status as catches_status
     from .shiny import status as shiny_status
@@ -212,7 +197,6 @@ def recent(store, *, now=None, since=None, generation=1):
     now = time.time() if now is None else now
     catches = catches_status(store)
     shinies = shiny_status(store, generation)
-    # Shiny receipts are dated from the ledger's start. Without a ledger nothing is counted.
     shiny_start = shinies['started_at'] if shinies['available'] else None
     periods = {}
     windows = [('day', DAY), ('week', 7 * DAY), ('month', 30 * DAY)] + (
@@ -221,14 +205,12 @@ def recent(store, *, now=None, since=None, generation=1):
         receipts = tracking.has_capture_receipts(db)
         unknown_gifts = bool(receipts and tracking.undated_gifts(db))
         latest = tracking.latest_progress(db)
-        # The newest of each type in the longest window is also the newest in a shorter one, or that one has none.
         newest = journal.newest_highlights(db, now - max(seconds for _, seconds in windows))
-        # (row, (from, to)) of each catch count, all counted in one pass once every window is known.
+        # (row, (from, to)), all counted in one pass below.
         catch_spans = []
         for key, seconds in windows:
             cutoff = now - seconds
             first = tracking.progress_from(db, cutoff)
-            # If nothing changed during the window, its last earlier record is a valid baseline.
             prior = tracking.progress_until(db, cutoff)
             baseline = prior or first
             capture_since = max(cutoff, catches.get('started_at') or now)
@@ -247,7 +229,6 @@ def recent(store, *, now=None, since=None, generation=1):
                 earlier = tracking.progress_until(db, start)
                 result['previous'] = {
                     'since': start, 'until': cutoff,
-                    # Each is None unless its record reaches back past the earlier window's start.
                     'catches': None,
                     'shinies': tracking.shinies_between(db, generation, start, cutoff) if (
                         shiny_start and shiny_start <= start) else None,
@@ -256,7 +237,7 @@ def recent(store, *, now=None, since=None, generation=1):
                 if counted and not unknown_gifts and (catches.get('started_at') or now) <= start:
                     catch_spans.append((result['previous'], (start, cutoff)))
             periods[key] = result
-        # Gift backfills carry an import timestamp. The counts use the original event date instead.
+        # Gift backfills carry an import timestamp, so captures_in uses the original event date.
         counts = tracking.captures_in(db, [span for _, span in catch_spans])
         for (row, _), count in zip(catch_spans, counts):
             row['catches'] = count
@@ -264,21 +245,15 @@ def recent(store, *, now=None, since=None, generation=1):
 
 
 def running_hunt(store, species_name, place_name):
-    """The hunt the adventure runs now, for the Stats page's Right now panel, or None while none runs.
+    """The hunt the last decision ran (progress_events.GoalWatch), or None.
 
-    The goal and its hunt are the ones the last decision gave the goal watch (progress_events.GoalWatch), so
-    the two always agree. A heal, a box errand or a training walk that interrupts a hunt leaves it on the watch, so
-    none shows unless the last decision ran the hunt itself (GoalWatch.hunting). The encounters come from ``encounter_counts`` plus the ones the
-    next decision writes, less what the goal's key counted before the hunt began (GoalWatch.base), which a Red,
-    Blue or Yellow worker restart keeps. They count every wild battle while the hunt ran, and ``target`` the
-    ones on the hunt's map that met its target, or any species there for a shiny search. Both are None for a
-    hunt whose earlier counts could not be read when it began. ``kind`` is what the hunt looks for,
-    'catch', 'better' or 'shiny', as its own goal recorded it. ``seconds`` is game time from the hunt's start,
-    or from a later worker restart, which the watch counts from.
+    ``encounters`` counts every wild battle of the hunt and ``target`` the ones that met its target. Both are
+    None when the counts from before the hunt could not be read. ``kind`` is 'catch', 'better' or 'shiny'.
+    ``seconds`` is game time from the hunt's start or a later worker restart.
     """
     from .progress_events import frame
     watch = getattr(store, 'goal_watch', None)
-    # A decision and a restart change the hunt, its base and the rows under this lock too.
+    # A decision and a restart change the hunt, its base and the rows under this lock.
     with store.reading():
         key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
         if not key or not target or not watch.hunting:
@@ -300,7 +275,6 @@ def running_hunt(store, species_name, place_name):
 
 def overview(state, records, steps):
     game = state.get('game') or {}
-    # An Egg is not a Pokémon held yet.
     rows = [mon for mon in game.get('party', []) + (game.get('storage') or {}).get('pokemon', []) if not mon.get('egg')]
     return {'play_clock': state.get('play_clock'), 'league_wins': league_wins(state),
             'held': len(rows) if game else None, 'areas': state.get('areas_discovered'),
@@ -309,42 +283,29 @@ def overview(state, records, steps):
 
 
 def league_wins(state):
-    """League victories from the rewards ledger, or the cartridge's Hall of Fame count without one."""
     return (state.get('league_rewards') or {}).get('wins', (state.get('game') or {}).get('hall_of_fame_count'))
 
 
 def comparison(state, gen2):
-    """The few figures the Statistics page sets beside the other adventures, each against its own Pokédex.
-
-    The supervisor keeps them in the adventure's stored summary, so the Library and the comparison read
-    them without opening another adventure. The worker's summary adds ``level100_species`` from the
-    newest progress row. None until the game has been read.
-    """
+    """The figures compared across adventures, or None until the game has been read. Kept in the stored
+    summary, so no other adventure has to be opened."""
     from .shiny import is_shiny
     game = state.get('game') or {}
     if not isinstance(game.get('owned'), int):
         return None
     shiny = (lambda mon: bool(mon.get('shiny'))) if gen2 else is_shiny
-    # An Egg is not a Pokémon held yet, and Red, Blue and Yellow read a shiny from the DVs.
     held = game.get('party', []) + (game.get('storage') or {}).get('pokemon', [])
     return {'registered': game['owned'], 'dex_total': game.get('dex_total') or (251 if gen2 else 151),
             'shinies_held': sum(shiny(mon) for mon in held if not mon.get('egg')), 'league_wins': league_wins(state)}
 
 
-# The Stats page lists this many of the strongest and of the perfect Pokémon held.
 SHOWN = 3
-# Five DVs of 15, derived HP included, on both generations' scale.
+# Five DVs of 15, derived HP included.
 PERFECT = 75
 
 
 def highlights(game, scores=None, species=None):
-    """Strongest Battle Power and best DVs, scored with the adventure generation's own data.
-
-    Gen I defaults read the shared tables; Gen II passes its own scorers and species. ``strongest`` lists
-    the SHOWN highest Battle Powers, ``perfect`` the SHOWN highest-level Pokémon held with perfect DVs and
-    ``perfect_count`` all of them, and ``level100`` counts the Pokémon held at level 100. A stored one
-    names its PC box, and one in the party has no box. Eggs are not Pokémon held yet.
-    """
+    """The defaults are Gen I's scorers and species. Gen II passes its own."""
     from urllib.parse import urlencode
     if scores is None:
         from .battle_power import battle_power
@@ -376,33 +337,26 @@ def highlights(game, scores=None, species=None):
 
 
 def held(game):
-    """The Pokémon in the party and the boxes of a status ``game``. Eggs are not Pokémon held yet."""
     return [mon for mon in (game or {}).get('party', []) + ((game or {}).get('storage') or {}).get('pokemon', [])
             if not mon.get('egg')]
 
 
 def held_entry(mon, species, value=None):
-    """How the Stats page names a Pokémon held. A stored one names its PC box, and one in the party has no box."""
     dex = species[mon['species']]['dex']
     return {'name': mon.get('nick') or mon.get('name') or f'#{dex}', 'species': mon.get('name'), 'dex': dex,
             'level': mon.get('level'), 'value': value, 'box': mon.get('box')}
 
 
-# A move that knocks a reference opponent out in one hit at full accuracy, 255 in 256, scores 99.6 percent.
+# The most a move can score: full accuracy is 255 in 256.
 CAP = 99.6
-# The type table names this many of the types with the weakest answers.
 WEAKEST = 3
 
 
 def type_view(game, outcomes, powers, names, species):
-    """The Stats page's live type table, or None while nothing held can be rated.
+    """The Stats page's type table, or None while nothing held can be rated.
 
-    ``outcomes(mon)`` gives a Pokémon's percent of HP per turn and ``powers(mon)`` its typed power against
-    each reference type, in the order ``names()`` names them, asked only once something is rated. Both are
-    None when it cannot be rated. Against
-    each type the table keeps the best typed power held, who holds it and that holder's own percent of HP
-    per turn, which also breaks a tie on power, and how many held reach CAP. ``weakest`` names the weakest
-    types as weakest_types picks them, the weakest first.
+    ``outcomes(mon)`` gives percent of HP per turn and ``powers(mon)`` the typed power against each type, in
+    the order of ``names()``. Both are None when the Pokémon cannot be rated.
     """
     rows = [mon for mon in held(game) if mon.get('species') in species]
     rated = [(mon, (value, powers(mon))) for mon in rows if (value := outcomes(mon)) is not None]
@@ -418,8 +372,7 @@ def type_view(game, outcomes, powers, names, species):
 
 
 def weakest_types(types):
-    """The WEAKEST types with the lowest best typed power, the lower best percent first on a tie. A tie across
-    the cut names none of the tied types, so the list never picks one of them arbitrarily."""
+    """A tie across the cut names none of the tied types, so none is picked arbitrarily."""
     rank = sorted(types, key=lambda row: (row['power'], row['best_percent']))
     named = rank[:WEAKEST]
     if len(rank) > WEAKEST:

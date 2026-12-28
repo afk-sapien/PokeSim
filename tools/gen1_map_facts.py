@@ -52,7 +52,6 @@ def _read(src, path):
 
 
 def _code(text):
-    """The source without comments."""
     return '\n'.join(line.split(chr(59))[0].rstrip() for line in text.splitlines())
 
 
@@ -70,8 +69,7 @@ def _value(text):
 def _link(src):
     """(instructions, labels, routines) of every map script as one program.
 
-    A local label is named under the routine it sits in. routines maps each script to its global
-    labels. A script that calls a routine in another script follows it there.
+    A local label is named under its routine. routines maps each script to its global labels.
     """
     code, labels, routines = [], {}, {}
     for script in sorted((Path(src) / 'scripts').glob('*.asm')):
@@ -97,8 +95,8 @@ def _link(src):
 def _walk(code, labels, starts):
     """(block x, block y, block, conditions) for each block swap a path from the starts makes.
 
-    A condition is (flag, set). Branches that hang on anything other than an event flag are
-    followed both ways with no condition.
+    A condition is (flag, set). A branch on anything but an event flag is followed both ways
+    with no condition.
     """
     found, seen = set(), set()
     todo = [(labels[name], None, None, None, None, None, (), (), frozenset()) for name in starts]
@@ -177,7 +175,7 @@ def _walk(code, labels, starts):
 
 
 def _settable(src):
-    """Every flag some code can set. A flag that only ever appears in a CheckEvent test stays unset."""
+    """Every flag some code can set, so not one that only a CheckEvent names."""
     order = re.findall(r'^\s*const\s+(EVENT_\w+)', _code(_read(src, 'constants/event_constants.asm')), re.M)
     out = set()
     for path in sorted(Path(src).rglob('*.asm')):
@@ -198,7 +196,6 @@ def swaps(src):
     settable = _settable(src)
     code, labels, routines = _link(src)
     owner = {name: script for script, names in routines.items() for name in names}
-    # Walk the scripts that swap a block themselves or call a routine of one that does.
     walk, uses = set(), {}
     for op, args, scope in code:
         if op in ('predef', 'predef_jump') and args == ['ReplaceTileBlock']:
@@ -221,7 +218,7 @@ def swaps(src):
 
 
 def toggled(src):
-    """Flags one routine both sets and resets, as a switch the player flips both ways does."""
+    """Flags one routine both sets and resets: switches the player flips both ways."""
     code, _, _ = _link(src)
     sets, resets = {}, {}
     for op, args, scope in code:
@@ -233,10 +230,10 @@ def toggled(src):
 
 
 def tables(src):
-    """(swaps, switches): rows of (map, block x, block y, flag, block once set, block until set), one per
-    swapped block. switches holds the rows whose flag a switch flips both ways, and swaps the rest.
+    """(swaps, switches): rows of (map, block x, block y, flag, block once set, block until set).
 
-    None means the script draws nothing in that state, so the map file's block stays.
+    switches holds the rows whose flag a switch flips both ways, and swaps the rest. None means
+    the script draws nothing in that state, so the map file's block stays.
     """
     rows = tuple((name, x, y, *decide(name, (x, y), cases))
                  for name, sites in swaps(src).items() if name not in ALLOWED
@@ -247,7 +244,6 @@ def tables(src):
 
 
 def facts(src):
-    """The swap rows of :func:`tables`, without the switches."""
     return tables(src)[0]
 
 
@@ -307,7 +303,7 @@ def shut(src, rows):
 
 
 def uncovered(src, rows):
-    """The coverage check: flag-gated swaps with no fact and no allowed map, and allowed maps with no swap.
+    """Flag-gated swaps with no fact and no allowed map, and allowed maps with no swap.
 
     rows are the swap and switch rows together.
     """
@@ -341,7 +337,7 @@ def _row(row):
 
 
 def body(src):
-    """The facts without their header, the same for every source that agrees on them."""
+    """The facts without their header, which names the source."""
     rows, switches = tables(src)
     lines = [
         '# (map, block x, block y, flag, block once set, block until set): when the map loads, its script',

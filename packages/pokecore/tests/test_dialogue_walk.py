@@ -1,4 +1,3 @@
-"""Synthetic tests for advance_dialogue, walk, stop reasons and the command catalog. No ROM needed."""
 import inspect
 import json
 
@@ -120,8 +119,6 @@ def sc(result):
     return result['shortcut']
 
 
-# Stop reasons on existing commands ---------------------------------------------
-
 def test_every_result_carries_a_stop_reason_and_can_continue():
     game = Game(bag=[(0x14, 2)])
     refused = shortcuts.toss_item(game.port(), 0x99)
@@ -139,8 +136,6 @@ def test_done_derives_a_reason_when_none_is_set():
     result = Done('x', True, True, {}, StopReason.PROMPT).as_result('demo')
     assert sc(result)['stop_reason'] == 'prompt' and sc(result)['can_continue'] is True
 
-
-# Dialogue ----------------------------------------------------------------------
 
 def test_merge_lines_skips_scrolled_lines_and_replaces_typing_ones():
     lines = []
@@ -205,8 +200,6 @@ def test_dialogue_rejects_bad_options():
     with pytest.raises(ValueError):
         AdvanceDialogue(quiet=0)
 
-
-# Walk --------------------------------------------------------------------------
 
 def test_walk_turns_then_walks_the_full_distance():
     field = Field(facing='down')
@@ -283,8 +276,6 @@ def test_walk_gen2_stops_at_a_map_change():
     assert sc(result)['stop_reason'] == 'map_change' and sc(result)['end']['map'] == [10, 2]
 
 
-# Catalog -----------------------------------------------------------------------
-
 def test_catalog_describes_every_command_with_matching_arguments():
     described = {command['name']: command for command in describe()}
     json.dumps(described)
@@ -304,7 +295,7 @@ def test_catalog_describes_every_command_with_matching_arguments():
         assert set(params) <= set(arguments['properties']), name
         required = {key for key, p in params.items() if p.default is p.empty}
         if name == 'use_item':
-            # item defaults to None only so the 0.3 name item_id can stand in for it.
+            # item defaults to None only so the older name item_id can stand in for it.
             required.add('item')
         assert required == set(arguments['required']), name
         machine = getattr(shortcuts, described[name]['machine'])

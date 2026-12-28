@@ -1,7 +1,5 @@
-// The party's cards for Live and Stats, from the party in the live state.
-// Live draws the full bay: health, moves, DV lamps and the button that opens the details.
-// Stats draws who is travelling: portrait, name, species, level and experience, and an Egg's
-// cycles. It leaves out moves, stats and identity values such as DVs, even from titles.
+// The party's cards for Live and Stats, from the party in the live state. Stats leaves out moves, stats
+// and identity values such as DVs, even from titles.
 (() => {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)}${String.fromCharCode(59)}`)
   const fmt = value => Number(value || 0).toLocaleString()
@@ -17,8 +15,7 @@
   const openBay = (index, title, note) =>
     `<li class="mon mon--empty"><div class="mon-plate"><div class="plate plate--bay"><span class="plate-num">${slotNo(index)}</span></div></div><div class="mon-body">${title ? `<p class="micro">${title}</p>` : ''}<p>${note}</p></div></li>`
   const firstPartner = '<li class="mon mon--empty"><div class="mon-plate"><div class="plate plate--bay"><span class="plate-num">01</span></div></div><div class="mon-body"><p class="micro">Every team starts somewhere</p><p>The first partner will appear here.</p></div></li>'
-  // Sixteen cells, and a cell only lights once it is earned, so a sliver of HP
-  // still shows one lit cell rather than an empty meter.
+  // A sliver of HP still lights one cell.
   const meter = (percent, level, label) => {
     const lit = percent > 0 ? Math.max(1, Math.round(percent / 100 * 16)) : 0
     return `<div class="meter" data-level="${level}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-label="${label}">${Array.from({length: 16}, (_, i) => `<i${i < lit ? ' class="on"' : ''}></i>`).join('')}</div>`
@@ -44,9 +41,8 @@
     return `<li class="mon${mon.hp ? '' : ' mon--fainted'}"><div class="mon-plate"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon)}</div></div><div class="mon-body"><div class="mon-head"><span class="slotno">${slotNo(index)}</span><h3 class="name">${esc(name)}</h3><span class="spacer"></span>${dvLamps}<span class="lv"><em>LV</em>${mon.level}</span><button class="mon-open" data-partner="${index}" aria-haspopup="dialog" aria-label="View ${esc(name)} details"><span aria-hidden="true">▶</span></button></div><div class="mon-id">${dex}<span class="micro">${esc(mon.name)}</span>${types().badges(mon.type_names)}${types().shinyBadge(mon)}${statusTag}</div><div class="mon-lower"><div class="mon-meters"><div class="meter-row"><span class="micro">HP</span>${meter(hp, health, `${esc(name)} health: ${mon.hp} of ${mon.max_hp}`)}<span class="value">${fmt(mon.hp)}/${fmt(mon.max_hp)}</span></div><div class="meter-row"><span class="micro">XP</span>${meter(clamp(xp?.percent), 'signal', `${esc(name)} progress to next level`)}<span class="value">${xpText(xp)}</span></div></div><div class="mon-moves">${moveRows || '<p class="no-moves">No moves yet.</p>'}</div></div></div></li>`
   }
 
-  // Portrait, name, species, level and experience, the species on its own row as on Live. An Egg
-  // shows its cycles and the steps they take in the party, 256 a cycle, in place of a species and level.
-  // The partner in training (training) carries a Training tag after its species.
+  // An Egg shows its cycles and the steps they take in the party, 256 a cycle, in place of a species
+  // and level.
   function briefCard(mon, training) {
     mon = types().asEgg(mon)
     const name = nameOf(mon)
@@ -59,13 +55,11 @@
     return `<li class="mon mon--brief${mon.egg ? ' mon--egg' : ''}${training ? ' mon--trainee' : ''}"><div class="mon-plate"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon)}</div></div><div class="mon-body"><div class="mon-head"><h3 class="name">${esc(name)}</h3><span class="spacer"></span>${mon.egg ? '' : `<span class="lv"><em>LV</em>${mon.level}</span>`}</div>${species}${lower}</div></li>`
   }
 
-  // The cards for ``party`` as HTML. Live (brief false) keeps a bay for each of the six slots,
-  // and Stats (brief true) draws only the Pokémon travelling. ``trainee`` is the party slot in
-  // training, or null when none is.
+  // Live (brief false) keeps a bay for each of the six slots, and Stats (brief true) draws only the
+  // Pokémon travelling. `trainee` is the party slot in training, or null.
   function html(party, {brief = false, trainee = null} = {}) {
     if (!party.length) return firstPartner
-    // A Pokémon on the naming screen is counted before the cartridge writes its stats,
-    // so show the slot as arriving rather than as a fainted level 0 nobody.
+    // A Pokémon on the naming screen is counted before the cartridge writes its stats.
     const cards = party.map((mon, index) => mon.pending ? openBay(index, `Slot ${slotNo(index)}`, 'Joining the team…')
       : brief ? briefCard(mon, index === trainee) : fullCard(mon, index)).join('')
     if (brief) return cards

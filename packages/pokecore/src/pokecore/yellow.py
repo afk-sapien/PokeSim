@@ -1,16 +1,10 @@
-"""Pokémon Yellow on the Red and Blue engine.
+"""Pokémon Yellow memory at Red addresses.
 
-Yellow keeps the Red and Blue memory layout except for one byte. pret/pokeyellow
-drops wOnCGB at 0xCF1A and adds Pikachu state later in WRAM, so every Red WRAM
-address from 0xCF1B up to the end of the box data sits one byte lower. HRAM
-moves a few joypad and layout bytes. Cartridge RAM is identical. Event flag
-indices used by ``gen1`` and map IDs are unchanged, apart from Yellow's added
-Summer Beach House map.
+Yellow drops wOnCGB at 0xCF1A, so every Red WRAM address from 0xCF1B up to the
+end of the box data sits one byte lower. HRAM moves a few joypad and layout
+bytes. Cartridge RAM, event flag indices and map IDs are the same.
 
-``RedLayoutMemory`` presents raw Yellow memory at Red addresses, so every Red
-decoder reads the same fields on a Yellow machine. The Pikachu fields exist
-only in Yellow and are given as raw Yellow addresses, from pokeyellow.sym at
-pret/pokeyellow revision e89ead154b9968aa50eed9328ff2b38b6c194382.
+Yellow addresses are from pret/pokeyellow e89ead154b9968aa50eed9328ff2b38b6c194382.
 """
 from __future__ import annotations
 
@@ -37,7 +31,6 @@ W_PIKACHU_SPAWN_STATE_FLAGS = 0xD471
 W_PIKACHU_MAP_SCRIPT_FLAGS = 0xD492
 W_PIKACHU_EMOTION_MODIFIER = 0xD49B
 W_SURFING_MINIGAME_HI_SCORE = 0xD494
-# Kept under PokeSim's name.
 PIKACHU_HAPPINESS = W_PIKACHU_HAPPINESS
 
 # Raw Yellow addresses of shared fields that ``read_pikachu`` needs.
@@ -48,14 +41,13 @@ W_PARTY_MONS = 0xD16A
 W_PARTY_OT = 0xD272
 W_PLAYER_ID = 0xD358
 
-# wPikachuSpawnStateFlags bits, from constants/pikachu_emotion_constants.asm.
 BIT_PIKACHU_SPAWN_FOLLOWING = 5
 BIT_PIKACHU_SPAWN_SURFING = 6
 BIT_PIKACHU_SPAWN_STARTER = 7
 
 STARTER_PIKACHU = 0x54      # internal species ID of PIKACHU
 EEVEE = 0x66
-# wRivalStarter in Yellow holds which way the rival's Eevee will evolve, not a species.
+# Yellow's wRivalStarter holds which way the rival's Eevee will evolve, not a species.
 RIVAL_STARTERS = {1: 'jolteon', 2: 'flareon', 3: 'vaporeon'}
 PARTY_STRUCT = 44
 NAME_LENGTH = 11
@@ -63,7 +55,6 @@ NAME_LENGTH_JP = 6
 
 
 def address(red: int) -> int:
-    """Return the Yellow address that holds the Red field at ``red``."""
     if SHIFT_START <= red < SHIFT_STOP:
         return red - 1
     return HRAM.get(red, red)
@@ -103,11 +94,7 @@ def red_bytes(read, start: int, stop: int) -> bytes:
 
 
 class RedLayoutMemory:
-    """Red-layout view of raw Yellow memory. Banked keys outside WRAM and HRAM pass through.
-
-    ``raw`` is anything indexable by address: bytes, a list, or emulator memory.
-    Writes are forwarded only when the raw object supports them.
-    """
+    """Red-layout view of raw Yellow memory. ``raw`` is anything indexable by address."""
 
     def __init__(self, raw):
         self.raw = raw
@@ -160,30 +147,24 @@ class RedLayoutMemory:
         raise TypeError('Read an explicit memory range')
 
     def snapshot_window(self, bank, address, size):
-        """A cartridge RAM block from the raw memory's snapshot, or None (see memory_snapshot).
-
-        Cartridge RAM keeps the same addresses in both layouts, so only that range is served.
-        """
+        """Only cartridge RAM, which has the same addresses in both layouts."""
         window = getattr(self.raw, 'snapshot_window', None)
         if window is None or not 0xA000 <= address <= address + size <= 0xC000:
             return None
         return window(bank, address, size)
 
     def snapshot_memo(self, key, compute):
-        """The raw memory's ``snapshot_memo`` for a value decoded through this view, or ``compute()``."""
         memo = getattr(self.raw, 'snapshot_memo', None)
         return compute() if memo is None else memo(('red layout', key), compute)
 
 
-# PokeSim's name for the same view.
 YellowMemory = RedLayoutMemory
 
 
 def red_layout(memory, version=None):
     """Return ``memory`` unchanged for Red and Blue, or a Red-layout view of raw Yellow memory.
 
-    ``version`` is a cartridge version string or a ``cartridges.Cartridge``. A view
-    that is already Red-layout is returned unchanged.
+    ``version`` is a version string or a ``cartridges.Cartridge``.
     """
     version = getattr(version, 'version', version)
     if version in (None, 'red', 'blue') or isinstance(memory, RedLayoutMemory):
@@ -199,7 +180,7 @@ def _bytes(memory, start, size):
 
 
 def is_starter_pikachu(struct, ot_name, player_id: int, player_name) -> bool:
-    """IsThisMonStarterPikachu: species, trainer ID and the first five name bytes match the player."""
+    """As the game's IsThisMonStarterPikachu, which compares only the first five name bytes."""
     struct, ot_name, player_name = bytes(struct), bytes(ot_name), bytes(player_name)
     return (len(struct) >= 14 and struct[0] == STARTER_PIKACHU
             and int.from_bytes(struct[12:14], 'big') == player_id
@@ -209,8 +190,7 @@ def is_starter_pikachu(struct, ot_name, player_id: int, player_name) -> bool:
 def starter_pikachu_slot(memory, *, alive=True, layout='yellow') -> int | None:
     """Zero-based party slot of the player's own starter Pikachu, or None.
 
-    With ``alive`` this follows IsStarterPikachuAliveInOurParty, which stops at the
-    first matching Pikachu and reports none if it has fainted. ``layout`` is
+    With ``alive``, a fainted first match gives None, as in the game. ``layout`` is
     'yellow' for raw Yellow memory or 'red' for a Red-layout view.
     """
     raw = _raw(memory, layout)
@@ -241,10 +221,8 @@ def _raw(memory, layout):
 
 
 def read_pikachu(memory, *, layout='yellow') -> dict:
-    """Read Yellow's Pikachu happiness, mood and follower state as raw facts.
+    """``happiness`` and ``mood`` run from 0 to 255, and mood centres on 128.
 
-    ``happiness`` and ``mood`` are the cartridge bytes (0 to 255, mood centres on
-    128). ``following`` and ``surfing`` are wPikachuSpawnStateFlags bits.
     ``starter_slot`` is the party slot of the player's living starter Pikachu.
     """
     raw = _raw(memory, layout)
@@ -265,14 +243,14 @@ def read_pikachu(memory, *, layout='yellow') -> dict:
 
 
 def happiness_band(happiness: int) -> int:
-    """The hundreds digit PikachuHappiness uses to pick a reaction, 0, 1 or 2."""
+    """0, 1 or 2, by which the game picks a reaction."""
     if type(happiness) is not int or not 0 <= happiness <= 255:
         raise ValueError('Happiness is a byte')
     return happiness // 100
 
 
 def is_yellow(rom) -> bool:
-    """Whether ``rom`` (bytes or a path) is the clean English Yellow cartridge."""
+    """``rom`` is bytes or a path. True only for the clean English cartridge."""
     import hashlib
     from pathlib import Path
     raw = rom if isinstance(rom, (bytes, bytearray, memoryview)) else Path(rom).read_bytes()
@@ -304,7 +282,7 @@ def _yellow_emulator_class(base=None):
 
 
 def _yellow_emulator():
-    """The one ``YellowEmulator`` class, built on first use so importing this module needs no emulator."""
+    """Built on first use, so importing this module needs no emulator."""
     cls = globals().get('YellowEmulator')
     if cls is None:
         cls = globals()['YellowEmulator'] = _yellow_emulator_class()
@@ -312,7 +290,7 @@ def _yellow_emulator():
 
 
 def snapshot_yellow_emulator():
-    """``YellowEmulator`` on a snapshot emulator: its ``raw_memory`` serves reads from a per-step copy."""
+    """``YellowEmulator`` with a per-step memory copy (see memory_snapshot)."""
     cls = globals().get('SnapshotYellowEmulator')
     if cls is None:
         from .emulator import Emulator
@@ -334,11 +312,9 @@ def __getattr__(name):
 def open_emulator(rom, default=None, yellow=None, *, snapshot=False, **kwargs):
     """Construct the Core emulator that matches the cartridge.
 
-    ``rom`` is a path or a binary stream. Yellow gets ``YellowEmulator``. Other
-    cartridges use ``default``, which is the Core ``Emulator`` unless named.
-    ``yellow`` names the variant for a patched ROM, whose checksum no longer
-    identifies it. ``snapshot`` serves memory reads between steps from a
-    per-step copy (see memory_snapshot).
+    ``rom`` is a path or a binary stream. ``default`` is the class for every cartridge but
+    Yellow. ``yellow`` names the variant for a patched ROM, whose checksum no longer
+    identifies it. ``snapshot`` reads from a per-step copy (see memory_snapshot).
     """
     import io
     from pathlib import Path

@@ -19,7 +19,7 @@ REASON = 'Busy Blue is busy finishing another trade'
 MEGANIUM = 'Meganium cannot go to a Red, Blue or Yellow game. Meganium did not exist in Gen I'
 JSON = 'application/json'
 PORTRAIT = frame_png()
-# The automatic trading switch, apart from the owner's switch for trading with other people.
+# Does not match the owner's switch for trading with other people.
 AUTO = re.compile(r'^Auto trading (On|Off)$')
 
 
@@ -56,10 +56,8 @@ class Library:
         self.request_reads = []
         self.auto = {'adventure_id': FROM, 'enabled': True, 'open_to_offers': False, 'across_owners': False,
                      'viewer_only': False, 'can_change': True}
-        # Offers this adventure received and sent, and every answer the page posted.
         self.incoming, self.outgoing, self.answers = [], [], []
         self.changed = None
-        # Offers and the two people switches show only on a Library with accounts.
         trading = render_game_page('adventure-trading.html', base_path=f'/games/{FROM}', adventure_id=FROM,
                                    adventure_name='Crystal', accounts=accounts)
         pc = render_game_page('pc.html', base_path=f'/games/{FROM}', adventure_id=FROM, adventure_name='Crystal')
@@ -75,7 +73,6 @@ class Library:
         page.route(re.compile(r'/api/v1/adventures(\?|$)'), lambda route: self.json(route, {'adventures': [
             {'id': FROM, 'name': 'Crystal', 'version': 'crystal', 'archived': False}]}))
         page.route(re.compile(r'/api/v1/interactions/trade-builder(\?|$)'), self.build)
-        # The picker reads through the offers routes, which also list adventures open to offers.
         page.route(re.compile(r'/api/v1/interactions/trade-offers/pokemon(\?|$)'), self.pokemon)
         page.route(re.compile(r'/api/v1/interactions/trade-offers/targets(\?|$)'), self.targets)
         page.route(re.compile(r'/api/v1/interactions/trade-offers/limits(\?|$)'), self.limits)
@@ -83,7 +80,7 @@ class Library:
         page.route(re.compile(r'/api/v1/interactions/trade-offers/[0-9a-f]{32}/(accept|decline|cancel)$'), self.answer)
         page.route(re.compile(r'/api/v1/interactions/auto-settings(\?|$)'), self.auto_settings)
         page.route(re.compile(r'/api/v1/interactions/trade-builder/[0-9a-f]{32}/cancel$'), self.cancel)
-        # Ask me first is gone. Any call to its old API is recorded and answered as the library does.
+        # The library has no such API. Any call to it is recorded.
         page.route(re.compile(r'/api/v1/interactions/trade-requests(/|\?|$)'),
                    lambda route: self.request_reads.append(route.request.url) or self.json(route, {'detail': 'Not Found'}, 404))
 
@@ -202,7 +199,6 @@ def tabs(page):
 
 
 def on_tab(page, name):
-    """The named tab is selected, its panel shows and the other panel is hidden."""
     other = 'history' if name == 'make' else 'make'
     expect(page.locator(f'#tab-{name}')).to_have_attribute('aria-selected', 'true')
     expect(page.locator(f'#tab-{other}')).to_have_attribute('aria-selected', 'false')
@@ -219,16 +215,13 @@ def test_trading_has_the_switch_up_top_then_make_a_trade_and_history_tabs(page, 
     library.open()
     overview = page.locator('.trade-overview')
     expect(overview.get_by_role('switch', name=AUTO)).to_be_enabled()
-    # The status box is the switch and nothing else: no headline, no explanation, no wish list.
     if accounts:
-        # With accounts the owner also sees whether this adventure takes offers and trades with other people.
         expect(overview.get_by_role('switch')).to_have_text(['Auto trading On', 'Open to offers Off', 'Auto trading with other people Off'])
     else:
         assert overview.inner_text().upper().split() == ['AUTO', 'TRADING', 'ON'], overview.inner_text()
     expect(page.locator('main .trade-help, .page-lede, #trade-status, #trade-activity, [id^="wish"]')).to_have_count(0)
     expect(page.locator('#auto-list, #auto-setting, .trade-setting')).to_have_count(0)
-    # Under the switch, two tabs, and Offers too with accounts. Make a trade is the default and
-    # the URL keeps no hash for it.
+    # Make a trade is the default and the URL keeps no hash for it.
     names = ['make', 'history', 'offers'] if accounts else ['make', 'history']
     expect(tabs(page)).to_have_text(['Make a trade', re.compile(r'^History \(2\)$'), 'Offers'][:len(names)])
     expect(page.locator('#tab-history')).to_have_attribute('title', '1 completed, 1 did not complete')
@@ -238,27 +231,23 @@ def test_trading_has_the_switch_up_top_then_make_a_trade_and_history_tabs(page, 
     expect(page.locator('#make-trade')).to_be_visible()
     expect(page.locator('#trade-history')).to_be_hidden()
     assert urlparse(page.url).fragment == ''
-    # The tabs sit on their divider and the switch sits above them.
     strip = page.locator('.trade-tabs').bounding_box()
     chosen = page.locator('#tab-make').bounding_box()
     assert abs(chosen['y'] + chosen['height'] - (strip['y'] + strip['height'])) <= 1, (chosen, strip)
     assert overview.bounding_box()['y'] + overview.bounding_box()['height'] <= strip['y']
     shoot(page, f'trading-make-{width}{"-accounts" if accounts else ""}')
-    # A click shows History alone and writes #history.
     page.locator('#tab-history').click()
     on_tab(page, 'history')
     expect(page.locator('#make-trade')).to_be_hidden()
     expect(page.locator('#trade-history')).to_contain_text('Busy Blue could not reach the Cable Club')
-    # History lists failed attempts and completed trades together, newest first.
+    # Newest first.
     text = page.locator('#trade-history').inner_text()
     assert text.index('Busy Blue') < text.index('Second Red')
-    # A finished trade's partner link opens the partner's History.
     expect(page.locator('#trade-history').get_by_role('link', name='Second Red')).to_have_attribute(
         'href', f'/games/{RED}/trading#history')
     assert urlparse(page.url).fragment == 'history'
     shoot(page, f'trading-history-{width}{"-accounts" if accounts else ""}')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    # A reload keeps the tab.
     page.reload()
     on_tab(page, 'history')
 
@@ -267,7 +256,6 @@ def test_trading_has_the_switch_up_top_then_make_a_trade_and_history_tabs(page, 
         page.keyboard.press(key)
         on_tab(page, name)
         expect(page.locator(f'#tab-{name}')).to_be_focused()
-    # Arrow keys move between the tabs, wrapping around, and Home and End jump.
     page.locator('#tab-history').focus()
     for index in range(2, len(names) + 1):
         press('ArrowRight', index)
@@ -277,15 +265,13 @@ def test_trading_has_the_switch_up_top_then_make_a_trade_and_history_tabs(page, 
     press('End', len(names) - 1)
     press('Home', 0)
     press('ArrowRight', 1)
-    # Only the selected tab is in the Tab order.
     expect(page.locator('#tab-make')).to_have_attribute('tabindex', '-1')
     expect(page.locator('#tab-history')).to_have_attribute('tabindex', '0')
-    # A link to #make, or a hash change on the page, picks the tab too.
     library.open('#make')
     on_tab(page, 'make')
     page.evaluate("location.hash = '#history'")
     on_tab(page, 'history')
-    # An old ?tab=history link opens History.
+    # Old links use ?tab=history.
     library.open('?tab=history')
     on_tab(page, 'history')
     assert urlparse(page.url).fragment == 'history'
@@ -303,7 +289,6 @@ def open_picker(page, side):
 
 
 def choose(page, side, key):
-    """Pick one card the way a player does: open the slot's picker, then press the card."""
     picker = open_picker(page, side)
     picker.locator(f'#pick-{side} [data-key="{key}"]').click()
     expect(picker).to_be_hidden()
@@ -324,7 +309,6 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     expect(page.locator('#slot-get .slot-empty')).to_be_disabled()
     expect(confirm).to_be_disabled()
     expect(page.locator('#pick-summary')).to_be_hidden()
-    # The next step is visible text beside the disabled key, and describes it.
     expect(page.locator('#pick-next')).to_have_text('Choose a game to trade with.')
     expect(confirm).to_have_accessible_description('Choose a game to trade with.')
     if width == 1280:
@@ -336,7 +320,6 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     shoot(page, f'trade-{width}')
     picker = open_picker(page, 'mine')
     mine = page.locator('#pick-mine')
-    # The PC page's cards and filters, inside the modal.
     expect(mine.locator('.pc-mon')).to_have_count(3)
     expect(page.locator('#pick-mine-count')).to_have_text('3 Pokémon')
     expect(page.locator('#pick-mine-search')).to_be_focused()
@@ -357,7 +340,6 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     expect(mine.locator('.pc-mon').first).to_contain_text('Meganium')
     page.locator('#pick-mine-order').select_option('asc')
     expect(mine.locator('.pc-mon').first).to_contain_text('BUD')
-    # A blocked card stays in the modal and says why.
     egg.click(force=True)
     expect(picker).to_be_visible()
     expect(page.locator('#pick-dialog-note')).to_contain_text('Eggs cannot be traded')
@@ -388,7 +370,6 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     expect(page.locator('#pick-summary')).to_be_hidden()
     expect(page.locator('#pick-next')).to_be_hidden()
     shoot(page, f'trade-confirm-{width}')
-    # A chosen card opens the shared detail panel.
     page.locator('#slot-send .pc-mon').click()
     dialog = page.locator('#trade-detail')
     expect(dialog).to_be_visible()
@@ -398,7 +379,6 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     expect(dialog).to_be_hidden()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     confirm.click()
-    # The trade is queued at once and the page scrolls to it under Current exchange, on Make a trade.
     on_screen(page, '#current-exchange-section')
     on_tab(page, 'make')
     assert library.posted[0] | {'request_id': None} == {'from_id': FROM, 'from_key': 'box-1', 'to_id': RED, 'to_key': '1',
@@ -417,7 +397,7 @@ def test_a_game_busy_with_a_trade_can_be_picked_and_its_queued_trade_cancelled(p
     library = Library(page, game[0], busy=busy)
     page.set_viewport_size({'width': width, 'height': 844})
     library.open()
-    # Busy is not a limit: the game can be chosen, and says its trade will wait.
+    # A trade with a busy game waits in line.
     expect(option(page, RED)).not_to_have_attribute('disabled', '')
     expect(option(page, RED)).to_have_text('Second Red, red, busy with a trade')
     choose(page, 'mine', 'box-1')
@@ -451,7 +431,6 @@ def test_their_pokemon_can_be_chosen_first_and_clear_empties_both_slots(page, ga
     expect(page.locator('#pick-confirm')).to_be_disabled()
     choose(page, 'mine', 'box-1')
     expect(page.locator('#pick-confirm')).to_be_enabled()
-    # The detail panel offers another pick.
     page.locator('#slot-get .pc-mon').click()
     page.locator('#trade-detail').get_by_role('button', name='Choose another Pokémon').click()
     expect(page.locator('#pick-theirs-pane')).to_be_visible()
@@ -467,7 +446,7 @@ def test_a_view_only_adventure_is_a_disabled_choice_with_its_reason(page, game):
     view_only = 'This adventure is view-only, so it cannot trade'
 
     def targets(route):
-        # The library marks a view-only adventure unavailable. Its reason shows in the list.
+        # The library marks a view-only adventure unavailable.
         library.json(route, {'adventures': [
             {'id': RED, 'name': 'Second Red', 'version': 'red', 'generation': 1, 'available': True, 'reason': ''},
             {'id': BLUE, 'name': 'Watched Blue', 'version': 'blue', 'generation': 1, 'available': False, 'reason': view_only}],
@@ -477,7 +456,7 @@ def test_a_view_only_adventure_is_a_disabled_choice_with_its_reason(page, game):
     library.open()
     expect(option(page, BLUE)).to_have_attribute('disabled', '')
     expect(option(page, BLUE)).to_contain_text(view_only)
-    # Should a partner turn view-only after it was chosen, the Trade key stays off and says why.
+    # A partner can turn view-only after it was chosen.
     choose(page, 'mine', 'box-1')
     page.locator('#pick-game').select_option(RED)
     choose(page, 'theirs', '1')
@@ -556,7 +535,6 @@ def test_a_player_sees_who_trades_for_this_adventure(page, game, open_to_offers,
 @pytest.mark.parametrize('late', ['answer', 'error'])
 def test_a_late_limits_answer_does_not_replace_the_newer_list(page, game, late, expected_errors):
     if late == 'error':
-        # The late answer for the earlier pick is a failure on purpose.
         expected_errors(*refused('/api/v1/interactions/trade-offers/limits', 500))
     library = Library(page, game[0])
     library.limits_held = []
@@ -587,7 +565,6 @@ def test_automatic_trades_run_without_asking(page, game, width):
     on_screen(page, '.trade-overview')
     expect(page.locator('#trade-lamp')).to_have_attribute('title', 'On')
     expect(page.locator('#auto-switch')).to_be_enabled()
-    # There is no Ask me first switch and no suggested trades to accept or dismiss.
     expect(page.get_by_role('switch')).to_have_count(1)
     expect(page.get_by_text('Ask me first')).to_have_count(0)
     expect(page.locator('#trade-requests-section, .request-card, [data-request-action]')).to_have_count(0)
@@ -610,7 +587,6 @@ def test_status_box_switch_turns_auto_trading_off(page, game, width):
     expect(page.locator('#auto-switch-state')).to_have_text('Off')
     expect(page.locator('#trade-lamp')).to_have_attribute('title', 'Off')
     assert library.saved == [{'enabled': False}]
-    # Saving says nothing. The switch shows the state.
     expect(page.locator('#auto-note')).to_be_hidden()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
@@ -626,7 +602,7 @@ def test_pc_popup_lock_shows_on_the_grid_and_party(page, game, width):
     lock = page.get_by_role('button', name='Tradeable')
     lock.press('Space')
     expect(page.locator('#pc-detail .lock-toggle')).to_have_text('Locked')
-    # The label turns at once; the save lands a moment later.
+    # The label turns at once, and the save lands a moment later.
     for _ in range(50):
         if any(value['state'] == 'locked' for value in store.trade_preferences().values()):
             break
@@ -654,7 +630,6 @@ def test_an_old_tab_link_or_remembered_tab_still_opens_the_page(page, game, tab)
 def test_a_deep_link_that_chooses_a_pokemon_lands_on_make_a_trade(page, game, width):
     library = Library(page, game[0])
     page.set_viewport_size({'width': width, 'height': 844})
-    # Even from a page left on History, a ?mon= link opens Make a trade with that Pokémon chosen.
     library.open('#history')
     on_tab(page, 'history')
     library.open('?tab=trade&mon=box-1#history')
@@ -662,7 +637,7 @@ def test_a_deep_link_that_chooses_a_pokemon_lands_on_make_a_trade(page, game, wi
     on_screen(page, '#make-trade')
     expect(page.locator('#slot-send .pc-mon')).to_contain_text('BUD')
     assert urlparse(page.url).fragment == 'make'
-    # A plain Trading link, as the nav bar has, opens Make a trade.
+    # The nav bar has a plain Trading link.
     library.open()
     on_tab(page, 'make')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -688,7 +663,6 @@ def test_an_offer_to_someone_elses_adventure_is_sent_then_cancelled(page, game, 
     expect(option(page, BLUE)).to_have_text('Busy Blue (bob), blue')
     choose(page, 'mine', 'box-1')
     page.locator('#pick-game').select_option(BLUE)
-    # The Pokémon to get may be left for bob to pick.
     confirm = page.locator('#pick-confirm')
     expect(confirm).to_have_text('Send offer')
     expect(confirm).to_be_enabled()
@@ -708,7 +682,7 @@ def test_an_offer_to_someone_elses_adventure_is_sent_then_cancelled(page, game, 
     expect(card.locator('.offer-status')).to_have_text('Cancelled')
     assert library.answers == [('cancel', {})]
     expect(page.locator('#offers-count')).to_have_text('')
-    # A game of your own still trades at once, with both Pokémon picked.
+    # A game of your own.
     library.open()
     choose(page, 'mine', 'box-1')
     page.locator('#pick-game').select_option(RED)
@@ -732,7 +706,6 @@ def test_an_offer_that_asks_for_nothing_is_accepted_with_a_pick_and_a_second_con
     expect(card.locator('h3')).to_have_text('From Busy Blue (bob)')
     expect(page.locator('#offers-count')).to_have_text('(1)')
     card.get_by_role('button', name='Accept').click()
-    # Nothing was asked for, so this adventure's Pokémon open to pick from.
     picker = page.locator('#pick-dialog')
     expect(picker).to_be_visible()
     expect(page.locator('#pick-dialog-title')).to_have_text('Choose a Pokémon to give')
@@ -741,7 +714,6 @@ def test_an_offer_that_asks_for_nothing_is_accepted_with_a_pick_and_a_second_con
     expect(card).to_contain_text('Bulbasaur')
     expect(card.locator('.offer-confirm')).to_have_text('Trades cannot be undone. Trade now?')
     card.get_by_role('button', name='Trade now').click()
-    # Their Pokémon changed since the offer was sent, so the page asks once more.
     expect(card.locator('.offer-confirm')).to_contain_text('Pidgey is now Pidgeotto')
     card.get_by_role('button', name='Trade now').click()
     expect(card.locator('.offer-status')).to_have_text('Accepted, waiting for the Cable Club')
@@ -757,7 +729,7 @@ def test_only_the_owner_sees_the_offer_and_across_owner_switches(page, game):
     page.locator('#across-switch').click()
     expect(page.locator('#across-switch')).to_have_attribute('aria-checked', 'true')
     assert library.saved == [{'open_to_offers': True}, {'across_owners': True}]
-    # Someone the owner shared the adventure with sees automatic trading, unchangeable, and nothing more.
+    # Someone the owner shared the adventure with.
     library.auto['can_change'] = False
     library.open()
     expect(page.locator('#auto-switch')).to_be_disabled()
@@ -779,7 +751,6 @@ def test_the_pick_list_asks_for_its_pc_records_while_its_pokemon_are_still_comin
     page.route(re.compile(rf'/api/v1/interactions/trade-offers/pokemon\?adventure_id={FROM}'), hold)
     with page.expect_request(lambda request: 'view=pc' in request.url, timeout=5000) as asked:
         library.open()
-    # The cards never show PC values, so the records come without them.
     assert asked.value.url.endswith('/api/pokedex/status?view=pc&values=0')
     released.append(True)
     for route in held:
@@ -792,7 +763,6 @@ def test_the_first_answer_leaves_the_trade_key_where_it_was(page, game, width):
     library = Library(page, game[0])
     held, released = [], []
 
-    # Hold every data request until the empty page is measured, then hand each to the library above.
     def hold(route):
         if released:
             route.fallback()

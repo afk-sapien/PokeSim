@@ -1,8 +1,6 @@
 """Game tables the Gen II decoders read, supplied by the consumer.
 
-Core ships no species, move, item or map tables. A consumer builds them (PokeSim
-generates them from pinned pret sources) and passes them as ``data``. Decoders only
-read these attributes, so any object with the same shape works:
+Decoders take them as ``data`` and read only these attributes:
 
 - ``game``: 'gold', 'silver' or 'crystal'
 - ``symbols``: name -> (bank, address). Defaults to Core's memory map for ``game``.
@@ -16,9 +14,6 @@ read these attributes, so any object with the same shape works:
 - ``matchups``: (attack type, defending type) -> factor
 - ``maps``: map id (group * 256 + number) -> {'name', 'objects'}
 - ``events``: event constant -> flag index
-
-Small fixed cartridge facts keyed by ID live here too: ``FIELD_MOVES``, ``NPC_TRADES``
-and ``PRIZES``.
 """
 from __future__ import annotations
 
@@ -34,7 +29,7 @@ def pretty(name):
 
 
 class GameTables:
-    """Game tables from a JSON-shaped mapping, with the same attributes as PokeSim's GameData."""
+    """Game tables from a JSON-shaped mapping."""
 
     def __init__(self, raw):
         self.raw = raw
@@ -62,13 +57,11 @@ class GameTables:
 
 
 def decode_text(raw, version='crystal'):
-    """Decode an English Gen II string up to its terminator, as GameTables.text does."""
     table = default_charmap(version)
     return ''.join(table.get(value, '') for value in bytes(raw).split(bytes([0x50]), 1)[0]).strip()
 
 
-# The seven HM moves (CUT, FLY, SURF, STRENGTH, WHIRLPOOL, WATERFALL, FLASH). The game will not
-# let a party member forget them outside the Move Deleter.
+# CUT, FLY, SURF, STRENGTH, WHIRLPOOL, WATERFALL, FLASH. Only the Move Deleter can remove them.
 FIELD_MOVES = frozenset({15, 19, 57, 70, 148, 250, 127})
 
 
@@ -90,8 +83,7 @@ class NpcTrade:
     female: bool = False
 
 
-# pret data/events/npc_trades.asm (pokegold and pokecrystal), in wTradeFlags bit order.
-# engine/events/npc_trade.asm sets the bit before the trade animation.
+# In wTradeFlags bit order. The game sets the bit before the trade animation.
 _KYLE = NpcTrade(1, 'Kyle', 'VIOLET_KYLES_HOUSE', 'Kyle', 69, 95, 'ROCKY', 'BITTER_BERRY')
 _TIM = NpcTrade(2, 'Tim', 'OLIVINE_TIMS_HOUSE', 'Tim', 98, 100, 'VOLTY', 'PRZCUREBERRY')
 _KIM = NpcTrade(5, 'Kim', 'ROUTE_14', 'Kim', 113, 142, 'AEROY', 'GOLD_BERRY')
@@ -115,7 +107,7 @@ NPC_TRADES = MappingProxyType({
     ),
 })
 
-# Game Corner prize Pokémon as (species, coins, city), in the prize menus' order.
+# (species, coins, city) in the Game Corner prize menus' order.
 PRIZES = MappingProxyType({
     'gold': ((63, 200, 'GOLDENROD'), (27, 700, 'GOLDENROD'), (147, 2100, 'GOLDENROD'),
              (122, 3333, 'CELADON'), (133, 6666, 'CELADON'), (137, 9999, 'CELADON')),
@@ -127,10 +119,9 @@ PRIZES = MappingProxyType({
 
 
 def npc_trades(game):
-    """The in-game trades of ``game`` ('gold', 'silver' or 'crystal')."""
     return NPC_TRADES[game]
 
 
 def prizes(game):
-    """The Game Corner prize Pokémon of ``game`` as a list of (species, coins, city)."""
+    """[(species, coins, city)] of the Game Corner prize Pokémon."""
     return list(PRIZES[game])

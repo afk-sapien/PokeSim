@@ -170,7 +170,6 @@ test('each copy is a key naming where it is, and finds its own full record by pa
   const find = (copy, dex = 25) => JSON.parse(run(`JSON.stringify(findPartner(${JSON.stringify(full)}, ${JSON.stringify(copy)}, ${dex}))`))
   assert.deepEqual([find(copies[0]).box, find(copies[0]).position, find(copies[0]).nick], [0, 1, 'SPARK'])
   assert.equal(find({...copies[1], slot: 4}).nick, 'LIGHT')
-  // Another Pokémon in the same slot, or the same one under another species, is not a match.
   assert.equal(find({...copies[2], slot: 4}), null)
   assert.equal(find(copies[0], 26), null)
   assert.equal(run('findPartner(null, {box: 0, slot: 1}, 25)'), null)
@@ -192,7 +191,7 @@ test('a copy at the Day Care counts as held and opens its record from the Day Ca
   const full = {party: [], storage: {pokemon: []}, daycare: {dex: 25, nick: 'WALKER', level: 62}}
   const found = JSON.parse(run(`JSON.stringify(findPartner(${JSON.stringify(full)}, ${JSON.stringify(copy)}, 25))`))
   assert.deepEqual([found.nick, found.day_care], ['WALKER', true])
-  // Taken back since the Pokédex last updated: no match, so Show in PC finds where it is now.
+  // Taken back since the Pokédex last updated.
   assert.equal(run(`findPartner({party: [], storage: {pokemon: []}, daycare: null}, ${JSON.stringify(copy)}, 25)`), null)
   delete current.daycare
   await view.context.refreshStatus()

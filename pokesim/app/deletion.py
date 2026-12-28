@@ -21,7 +21,6 @@ def _paths(manager, aid):
 
 
 def _end_offers(manager, aid, actor=None):
-    """Pending offers from or to a game being deleted end, and both sides hear why."""
     from .inbox import adventure_name
     from .offers import PENDING
     from .ownership import end_offer
@@ -38,7 +37,7 @@ def _finish(manager, aid):
             raise Conflict('Deletion has conflicting directories. Preserve both for recovery.')
         target.parent.mkdir(exist_ok=True)
         source.rename(target)
-    # The durable intent remains until the directory is gone. A retry never starts a game.
+    # The stored deletion mark stays until the directory is gone.
     if target.exists():
         shutil.rmtree(target)
     with manager.registry.lock, manager.registry.db:
@@ -55,8 +54,7 @@ def _finish(manager, aid):
 def delete_adventure(manager, aid, confirmation, actor=None):
     from .ownership import require_owner
     validate_id(aid)
-    # `offers.guard` is the lock a transfer holds, so the owner cannot change between the check below
-    # and the deletion.
+    # A transfer holds `offers.guard`, so the owner cannot change between the check and the deletion.
     with manager.maintenance, manager.offers.guard, manager.coordinator.guard, manager.supervisor._lock(aid):
         manager.check_available()
         marker = manager.registry.setting(PREFIX + aid)
@@ -69,7 +67,6 @@ def delete_adventure(manager, aid, confirmation, actor=None):
             raise Conflict('Type the adventure name to confirm permanent deletion')
         if row['state'] not in {'stopped', 'failed', 'deleting'} or row['desired_state'] != 'stopped':
             raise Conflict('Save and stop this adventure before deleting it')
-        # Deletion lives in the archive: the page offers Delete only on archived adventures.
         if not row['archived']:
             raise Conflict('Archive this adventure before deleting it')
         if manager.coordinator.reserved(aid):
@@ -79,12 +76,11 @@ def delete_adventure(manager, aid, confirmation, actor=None):
             if child and child.process is not None and child.process.poll() is None:
                 raise Conflict('The adventure worker is still running')
         manager.supervisor.close_viewer(aid)
-        # A lease left from before the stop ends here, recorded, and each page in its line hears so.
         manager.leases.end(aid, 'deleted', apply=False)
         _paths(manager, aid)
         _end_offers(manager, aid, actor)
         with manager.registry.lock, manager.registry.db:
-            # Only a game still in the archive goes. A restore since the check rolls this back.
+            # A restore since the check rolls this back.
             if not manager.registry.db.execute('UPDATE adventures SET archived=1 WHERE id=? AND archived=1',
                                                (aid,)).rowcount:
                 raise Conflict('Archive this adventure before deleting it')
@@ -97,9 +93,9 @@ def delete_adventure(manager, aid, confirmation, actor=None):
 def write_archived(manager, aid, write, refusal):
     """Run `write`, which changes `archived`, while the adventure is stopped or failed.
 
-    The adventure's lock is the one a deletion holds from its archive check to its last write, so a
-    restore lands before a deletion looks or after it ends, never in between. Maintenance comes first,
-    as in a start and a deletion: a backup holds it, and takes this lock while it holds the registry's."""
+    A deletion holds the adventure's lock from its archive check to its last write, so a restore never
+    lands in between. Maintenance must come first, as in a start and a deletion: a backup holds it, and
+    takes this lock while it holds the registry's."""
     with manager.maintenance, manager.supervisor._lock(aid):
         manager.check_available()
         if manager.registry.adventure(aid)['state'] not in {'stopped', 'failed'}:
@@ -111,10 +107,9 @@ def write_archived(manager, aid, write, refusal):
 def deleted_if_cut_off(manager, aid):
     """Keep the new adventure `aid` marked for deletion while the block runs.
 
-    A process killed inside the block, by a deploy, a container stop or the OOM killer, leaves the
-    deletion for the next start to finish (recover_deletions). Any other way out, an error included,
-    clears the mark. When the mark cannot be cleared, as on a full disk, the next start still deletes
-    the adventure, so it is refused like any other whose deletion began."""
+    A process killed inside the block leaves the deletion for the next start (recover_deletions). Any
+    other way out, an error included, clears the mark. When the mark cannot be cleared, as on a full
+    disk, the next start still deletes the adventure, so it is refused until then."""
     key = PREFIX + validate_id(aid)
     manager.registry.importing.add(aid)
     try:

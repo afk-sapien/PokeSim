@@ -48,7 +48,6 @@ def test_a_key_item_is_spent_only_once_nothing_reads_it_again():
     both_snorlax = flags('EVENT_BEAT_ROUTE12_SNORLAX', 'EVENT_BEAT_ROUTE16_SNORLAX')
     assert spent_items(snap(items=bag(FLUTE), event_flags=both_snorlax)) == ()
     assert bicycle_goal(snap(items=bag(ITEMS['BIKE_VOUCHER'], FLUTE), event_flags=both_snorlax)) is None
-    # Table order, and an item with a use left (the Silph Scope, an HM, the Bicycle) is never in it.
     both = flags('EVENT_SS_ANNE_LEFT', 'EVENT_BEAT_SILPH_CO_GIOVANNI')
     owned = frozenset({1, LAPRAS_DEX})
     assert spent_items(snap(items=bag(CARD_KEY, TICKET), event_flags=both, owned=owned)) == (TICKET, CARD_KEY)
@@ -60,7 +59,7 @@ def test_hm02_into_a_full_bag_waits_on_a_visit_that_stores_a_spent_key_item():
     goal = fly_goal(full)
     assert goal.key == 'bag_room' and goal.interact and goal.targets
     assert fly_goal(full, room=False) is None
-    # Nothing spent to store, so HM02 waits as before, and a free entry fetches it.
+    # Nothing spent to store.
     assert fly_goal(snap(party=PARTY, items=bag(TICKET))) is None
     assert fly_goal(snap(party=PARTY, items=bag(TICKET, kinds=19), event_flags=SAILED)).key == 'fly'
     assert fly_goal(snap(party=(ACE, CARRIER), items=bag(ITEMS['HM02']))).key == 'teach_fly'
@@ -77,7 +76,6 @@ def test_the_bicycle_and_its_voucher_make_as_many_entries_as_they_need():
 
 
 def test_a_gift_into_a_full_bag_waits_on_a_visit_that_stores_a_spent_key_item():
-    # A Red run after the League walked to each Fishing Guru with a full bag and was turned away.
     projects = {'collect_rod': {'method': 'rod', 'item': 'GOOD_ROD', 'map': 140, 'room': 'FUCHSIA_GOOD_ROD_HOUSE'},
                 'collect_amber': {'method': 'amber', 'item': 'OLD_AMBER', 'map': 104},
                 'collect_coins': {'method': 'prize', 'species': 137, 'map': 0},
@@ -87,23 +85,22 @@ def test_a_gift_into_a_full_bag_waits_on_a_visit_that_stores_a_spent_key_item():
         goal = lambda s: kinds.rules(project['method']).step(kinds.View(collection, s), project)
         assert goal(snap(party=PARTY, items=bag(TICKET), event_flags=SAILED)).key == 'bag_room'
         assert goal(snap(party=PARTY, items=bag(TICKET, kinds=19), event_flags=SAILED)).key == key
-        # Nothing spent to store, so the gift waits, and so it does once a stall set the visit aside.
+        # Nothing spent to store, then a stall set the visit aside.
         assert goal(snap(party=PARTY, items=bag(TICKET))) is None
         collection.director.monitor.stand_down(hold_key('bag_room'), collection.clock)
         assert goal(snap(party=PARTY, items=bag(TICKET), event_flags=SAILED)) is None
 
 
 def test_a_story_gift_into_a_full_bag_waits_on_a_visit_that_stores_a_spent_key_item():
-    # The giver or the item ball refuses an item into a full bag and the step's event never sets, so the
-    # walk to Mr. Fuji repeated.
+    # The giver or the item ball refuses an item into a full bag, and the step's event never sets.
     def story(items, *names, room=True):
         s = snap(party=PARTY, badges=0b1111, items=items,
                  event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI', *names))
         return story_goal(s, room=room).key
     assert story(bag(TICKET), 'EVENT_SS_ANNE_LEFT') == 'bag_room'
     assert story(bag(TICKET, kinds=19), 'EVENT_SS_ANNE_LEFT') == 'flute'
-    # Nothing spent to store, or a stall set the visit aside, and nothing to sell: the step stands down
-    # and training takes its place. A bag with an entry to sell keeps the step, and the shop sells first.
+    # Nothing spent to store, or a stall set the visit aside, and nothing to sell. The last bag has an entry to
+    # sell.
     assert story(bag(TICKET)) == 'train_bag_full_flute'
     assert story(bag(TICKET), 'EVENT_SS_ANNE_LEFT', room=False) == 'train_bag_full_flute'
     assert story(bag(TICKET)[:19] + ((ITEMS['NUGGET'], 1),)) == 'flute'
@@ -116,8 +113,7 @@ KEPT = tuple((ITEMS[name], 1) for name in (
 
 
 def test_a_story_gift_into_a_bag_with_nothing_to_store_or_sell_stands_down_and_the_run_trains():
-    # Twenty entries the shop does not take and the PC does not store: the giver would refuse the flute on
-    # every walk, so the step stands down for a full bag and the team trains until the bag has room.
+    # Twenty entries the shop does not take and the PC does not store, so the giver would refuse the flute.
     unsold = KEPT[:-2] + ((ITEMS['MOON_STONE'], 1), (ITEMS['HM01'], 1))
     fuji = flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI')
     s = snap(party=PARTY, badges=0b1111, items=unsold, event_flags=fuji)
@@ -157,12 +153,11 @@ def test_the_journal_says_once_that_the_story_waits_on_bag_room(tmp_path):
         Emulator._bag_wait_journal(emulator, events, s)
         said.append([(event.type, event.title) for event in events])
     assert said == [[('bag_full', 'Story waits on bag room')], [], []]
-    # A restored policy has not decided yet, so it waits on nothing, and the bag is still full: no repeat.
+    # A restored policy has not decided yet, so it waits on nothing.
     policy.story_waits = None
     events = []
     Emulator._bag_wait_journal(emulator, events, s)
     assert events == []
-    # A free entry clears it, so a later wait is said again.
     Emulator._bag_wait_journal(emulator, [], replace(s, items=unsold[:19]))
     policy.story_waits = ('flute', 'reason')
     events = []
@@ -171,8 +166,7 @@ def test_the_journal_says_once_that_the_story_waits_on_bag_room(tmp_path):
 
 
 def test_the_journal_speaks_only_for_a_wait_this_decision_found(tmp_path):
-    # Steps that return before the story is planned, such as the settle after a map change, decide nothing,
-    # so a wait an earlier step found must not stand for them.
+    # Steps that return before the story is planned, such as the settle after a map change, decide nothing.
     from pokesim.emulator import Emulator
     policy = StrategicPolicy(7)
     policy.nav.guided = lambda *args, **kwargs: 'up'
@@ -192,7 +186,7 @@ def test_the_journal_speaks_only_for_a_wait_this_decision_found(tmp_path):
 
 def test_the_fossil_waits_for_a_bag_entry_like_every_story_gift():
     # The fossil's giver keeps it while the bag is full, and only a fossil received sets the step's event
-    # (MtMoonB2F), so the step names the fossil chosen among what it adds.
+    # (MtMoonB2F).
     from pokesim.policies.progression import Goal, gift_room
     fossils = {ITEMS['DOME_FOSSIL'], ITEMS['HELIX_FOSSIL']}
     unsold = tuple(entry for entry in KEPT[:-2] if entry[0] not in fossils) + tuple(
@@ -203,7 +197,6 @@ def test_the_fossil_waits_for_a_bag_entry_like_every_story_gift():
     assert bag_full_step(gift_room(s, fossil)) == 'fossil'
     assert bag_full_step(gift_room(s, fossil, fossil='DOME_FOSSIL')) == 'fossil'
     assert gift_room(replace(s, items=unsold[:19]), fossil, fossil='DOME_FOSSIL') is fossil
-    # A bag that holds the chosen fossil already has its entry.
     held = unsold[:19] + ((ITEMS['DOME_FOSSIL'], 1),)
     assert gift_room(replace(s, items=held), fossil, fossil='DOME_FOSSIL') is fossil
 

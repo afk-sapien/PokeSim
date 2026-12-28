@@ -1,8 +1,6 @@
 """A bounded sightseeing race, measured from ordinary gameplay observations.
 
-One engine runs every course. A course names its checkpoints, how a map is called on the panel and
-in the journal, and which maps are Pokémon Centers. Kanto's course is here. Johto's lives with the
-rest of Gen II in pokesim.gen2.marathon.
+Kanto's course is here and Johto's in pokesim.gen2.marathon.
 """
 import logging
 from dataclasses import dataclass, replace
@@ -16,10 +14,10 @@ log = logging.getLogger(__name__)
 
 BUDGET = 180000
 INTERVAL = 1296000
-# Two minutes of game time with no step and no checkpoint ends a race.
+# Frames with no step and no checkpoint that end a race.
 IDLE_LIMIT = 7200
-# The store key, outside the save, with the last number a race took and the rows written of the newest
-# KEPT_RACES races (written), so a reload to a save taken during a race writes none of its rows again.
+# The store key, outside the save, with the last race number and the rows written of the newest KEPT_RACES
+# races, so a reload to a save taken during a race writes none of its rows again.
 MARKS = 'marathon-marks-v1'
 KEPT_RACES = 8
 
@@ -92,7 +90,6 @@ def target(project, course=KANTO):
 
 
 def objective(project, course=KANTO):
-    """The panel line for the race: the way to the start, or the next checkpoint and the clock."""
     index = min(project['checkpoint'], course.checkpoints)
     if index == 0:
         return f'Head to {course.start}. The clock starts at the starting line'
@@ -152,14 +149,12 @@ def report(project, finished, course=KANTO):
 
 
 def place(project, kind):
-    """The mark of a ``kind`` row (start, checkpoint or finish) of the race ``project`` runs: the race's
-    number, None until its first row is written (written), the kind and the checkpoints reached, counting
-    the starting line."""
+    """The mark of a ``kind`` row (start, checkpoint or finish): the race's number, None until its first row is
+    written, the kind and the checkpoints reached, counting the starting line."""
     return [project.get('race'), kind, project['checkpoint']]
 
 
 def start_event(course=KANTO, project=None):
-    """The journal entry for crossing the starting line, marked as the start of ``project`` when given."""
     event = {'type': 'marathon', 'title': f'The {course.name} is on!', 'body': course.body,
              'priority': 2, 'tags': 'runner'}
     return {**event, 'race': place(project, 'start')} if project is not None else event
@@ -190,13 +185,10 @@ def finish(records, project, finished, course=KANTO):
 def written(store, rows, race=None):
     """``rows``, a host's queue of journal entries and progress rows, less the race rows already written.
 
-    A start, checkpoint or finish row carries its mark (place). A race with no number takes the next one
-    from ``store`` when its first row comes here, and keeps it in ``race``, the running race's state, so
-    every save taken during the race holds it. A row whose mark the store keeps was written before a reload
-    to that save and is dropped. Any other marked row goes on with ``on_write``, which keeps its mark in the
-    transaction that writes the row (Event.on_write, progress_events.drain), so a row and its mark land
-    together or not at all. A row with no number, when no race runs or the store is busy, is written as it
-    is. Only the rows change: the race's records count a finish whether or not its row was dropped.
+    A race takes its number from ``store`` at its first row and keeps it in ``race``, so every save taken during
+    the race holds it. A row whose mark the store already keeps was written before a reload and is dropped.
+    ``on_write`` keeps the mark in the transaction that writes the row, so both land together or not at all.
+    A row with no number, when no race runs or the store is busy, is written as it is.
     """
     marks, kept = None, []
     for row in rows:
@@ -230,7 +222,6 @@ def _number(store, marks, race):
 
 
 def _unmarked(row, on_write=None):
-    """``row`` with its mark taken off, and ``on_write`` to run with its write when given."""
     if isinstance(row, dict):
         row = {key: value for key, value in row.items() if key != 'race'}
         return {**row, 'on_write': on_write} if on_write else row
@@ -238,7 +229,7 @@ def _unmarked(row, on_write=None):
 
 
 def _keep(store, number, kind, point):
-    """Keep the mark of a written row, in the transaction that wrote it, for the newest KEPT_RACES races."""
+    """Runs inside the transaction that wrote the row."""
     marks = store.get(MARKS) or {'last': 0, 'races': {}}
     races = marks['races']
     races.setdefault(str(number), []).append([kind, point])

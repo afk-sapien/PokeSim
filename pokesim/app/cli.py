@@ -75,7 +75,6 @@ def reset_password(root, username):
     store = AuthStore(root)
     try:
         user = store.user_by_name(username)
-        # The placeholder row holds an older Library's adventures and is nobody to log in as.
         if user is None or user['placeholder']:
             raise Conflict(f'No user is called {username}')
         password = secrets.token_urlsafe(12)
@@ -94,19 +93,16 @@ class RunningApplication:
             identity = json.loads((root / 'manager.json').read_text(encoding='utf-8'))
         except (OSError, ValueError) as error:
             raise Conflict('Start the PokeSim application for this data directory before using this command') from error
-        # An application from before local_url was kept listens on its public address.
         local = identity.get('local_url', identity.get('url', ''))
         address, listening = urlsplit(identity.get('url', '')), urlsplit(local)
         if any(part.scheme not in {'http', 'https'} or not part.netloc or part.username or part.password
                for part in (address, listening)):
             raise Conflict('The application address in manager.json is invalid')
         self.expected_application = identity['application_id']
-        # The application refuses a request whose Host is not its public address, so the request
-        # names that address while it connects to the local one.
+        # The application refuses a Host that is not its public address.
         self.client = httpx.Client(base_url=local.rstrip('/'), headers={'Host': address.netloc},
                                    trust_env=False, timeout=300)
-        # The running app writes this token for commands on its own machine, so they act
-        # as the first admin when the library has accounts.
+        # The running app writes this token. It acts as the first admin when the library has accounts.
         try:
             self.client.headers['X-PokeSim-CLI-Token'] = (root / 'cli.token').read_text(encoding='ascii').strip()
         except OSError:
@@ -117,8 +113,7 @@ class RunningApplication:
                 raise Conflict('The running application does not match this data directory')
             session = self.request('GET', '/api/v1/session')
             self.client.headers['X-PokeSim-CSRF'] = session['csrf_token']
-            # An https public address marks the session cookie secure, and httpx sends a secure
-            # cookie only over https, so the plain local connection sends it as a header.
+            # httpx sends a secure cookie only over https, so the plain local connection needs a header.
             self.client.headers['Cookie'] = '; '.join(f'{cookie.name}={cookie.value}' for cookie in self.client.cookies.jar)
         except BaseException:
             self.client.close()
@@ -189,8 +184,6 @@ def run(args):
 
 
 def smoke_check(args):
-    """Run the live checks with this machine's command line token, so no admin password is needed.
-    Prints one line per skipped check and per failure, and exits non-zero on any failure."""
     import logging
     from . import smoke
     # One line per request would bury the result.
@@ -203,7 +196,7 @@ def smoke_check(args):
         raise Conflict('Start the PokeSim application for this data directory before using this command') from error
     rom = args.rom
     if rom is None:
-        # A cartridge already in the library. The check adds it as a throwaway member and removes it again.
+        # The check adds this cartridge as a throwaway member and removes it again.
         rom = next(iter(sorted((root / 'assets' / 'roms').glob('*/rom.gb'))), None)
     report = smoke.run(url.rstrip('/'), token, rom=rom.read_bytes() if rom else None, with_backup=args.with_backup)
     for line in report.skipped:

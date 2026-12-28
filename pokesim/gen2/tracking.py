@@ -19,9 +19,8 @@ def empty_goals():
 
 
 def wild_battle(store, data, pb):
-    """A wild battle opening on ``pb``, counted for the running goal (progress_events.encounter), as its species
-    and DVs, or None for the catching tutorial, which is the guide's battle, and the debug battle, which are
-    no encounters."""
+    """Count the wild battle opening on ``pb`` for the running goal and return (species, DV bytes), or None when
+    it is no encounter. Battle types 2 and 3 are the debug battle and the catching tutorial."""
     mem = Memory(pb.memory, data)
     species = mem.byte('wEnemyMonSpecies')
     if not 1 <= species <= 251 or mem.byte('wBattleMode') != 1 or mem.byte('wBattleType') in (2, 3):
@@ -32,17 +31,13 @@ def wild_battle(store, data, pb):
 
 
 def hear_wild_battles(pb, store, data):
-    """Count each wild battle ``pb`` opens for the running goal on the hook the worker's Tracker uses, for a
-    run that keeps no capture ledger (gen2/adapter.py)."""
+    """Count wild battles for a run that keeps no capture ledger (gen2/adapter.py)."""
     pb.hook_register(*encounter_hook(pb.memory, data), lambda pb: wild_battle(store, data, pb), pb)
 
 
 def data_cache(data, name):
-    """A cache that lives and dies with one loaded copy of the game data.
-
-    Gen I workers load a fresh copy for each Time Capsule trade, and caches keyed by the copy
-    kept every one of them alive (issue #111).
-    """
+    """A cache kept on the game data itself. One keyed by the data would keep alive every copy a Gen I worker
+    loads for a Time Capsule trade."""
     return vars(data).setdefault(name, {})
 
 
@@ -65,13 +60,13 @@ def level_credit(data, species):
 
 
 def new_ledger(complete_history):
-    """An empty capture ledger. ``complete_history`` says it starts with the game, so it counts every capture."""
+    """``complete_history`` says the ledger starts with the game, so it counts every capture."""
     return {'counts': {}, 'total': 0, 'started_at': time.time(), 'complete_history': complete_history,
             'available': True}
 
 
 def count_capture(db, species):
-    """Add one capture of ``species`` to the ledger, inside the transaction that kept its receipt."""
+    """Must run inside the transaction that kept the capture's receipt, or a reload counts it twice."""
     value = kv.get(db, CAPTURES)
     value['counts'][str(species)] = value['counts'].get(str(species), 0) + 1
     value['total'] += 1
@@ -99,10 +94,10 @@ class Tracker:
         pb.hook_register(*hatch_hook(pb.memory, self.data), self.hatching, pb)
 
     def hatching(self, pb):
-        """The overworld is about to hatch Eggs. Count each shiny one as acquired, once.
+        """Count each shiny Egg about to hatch as acquired.
 
-        HatchEggs hatches every party Egg whose cycle count (the happiness byte) is zero. The
-        fingerprint is the RAM at this call plus the slot, so a reload that replays it counts nothing.
+        HatchEggs hatches every party Egg whose cycle count (the happiness byte) is zero. The fingerprint is the
+        RAM at this call plus the slot, so a reload that replays it counts nothing.
         """
         mem = Memory(pb.memory, self.data)
         species = mem.read('wPartySpecies', 6)
@@ -121,7 +116,6 @@ class Tracker:
                 shiny.record(db, 'acquired', f'hatch:{slot}:{ram}', dex, generation=2)
 
     def encountered(self, pb):
-        """A wild battle opens. Count it for the running goal, and once more when the opponent is shiny."""
         if (opened := wild_battle(self.store, self.data, pb)) is None:
             return
         species, dvs = opened
@@ -132,7 +126,7 @@ class Tracker:
             shiny.record(db, 'seen', fingerprint, species, generation=2)
 
     def contest_caught(self, pb):
-        """A Bug-Catching Contest catch is kept. Count a shiny one as acquired, once."""
+        """Count a shiny Bug-Catching Contest catch (battle type 6) as acquired."""
         mem = Memory(pb.memory, self.data)
         species = mem.byte('wEnemyMonSpecies')
         if (not 1 <= species <= 251 or mem.byte('wBattleMode') != 1 or mem.byte('wBattleType') != 6
@@ -143,10 +137,8 @@ class Tracker:
             shiny.record(db, 'acquired', fingerprint, species, generation=2)
 
     def contest_kept(self, pb):
-        """The contest is over and the Pokémon the player held at the end goes to the party or box.
-
-        Count it toward caught once, as a receipt of its own. Catches the player let go for a
-        later one never reach this point.
+        """Count the Pokémon the player held at the end of the contest as caught. Catches let go for a later one
+        never reach this point.
         """
         species = Memory(pb.memory, self.data).byte('wContestMonSpecies')
         if not 1 <= species <= 251:
@@ -224,7 +216,6 @@ class Tracker:
         from .. import progress
         with self.store.transaction() as db:
             kv.put(db, MILESTONES, goals)
-            # The progress lines for level 100 species and perfect finds follow each change.
             progress.goals_changed(db, time.time())
         self.confirmed = token
         self.read_from = snapshot.party, snapshot.stored
@@ -242,10 +233,7 @@ def contest_keep_hook(memory, data):
 
 
 def record_gift(db, event_id, species, *, frame=None):
-    """Count a committed custom gift toward Total caught, as Red, Blue and Yellow do.
-
-    Keyed by its journal entry, so the recent catch counts date it the same way. A new receipt
-    writes its ``receive`` row."""
+    """Count a committed custom gift toward Total caught, once per journal entry."""
     if (not kv.exists(db, CAPTURES) or not 1 <= species <= 251
             or not tracking.add_capture(db, f'gift-event:{event_id}', species, time.time())):
         return
@@ -260,8 +248,7 @@ def apply(payload, store, data=None):
     goals.update(perfect_found=max(goals['perfect_catches'], sum(groups.values())), perfect_count_is_minimum=True,
                  perfect_held=sum(mon.get('dv_total') == 75 for mon in held),
                  three_star_held=sum(mon.get('dv_stars') == 3 for mon in held))
-    # The Pokédex marks shiny species as Red, Blue and Yellow do: acquired or held now, with final
-    # evolutions crediting earlier forms. Seen-only species carry their own marker.
+    # A species counts as shiny when acquired or held now, and final evolutions credit earlier forms.
     shinies = shiny.status(store, 2)
     shinies['held'] = sum(bool(mon.get('shiny')) for mon in held)
     shinies['held_species'] = sorted({mon['dex'] for mon in held if mon.get('shiny') and mon.get('dex')})

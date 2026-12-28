@@ -164,7 +164,6 @@ def test_all_broken_saves_fail_without_starting_a_new_game(store):
 
 
 def test_a_failed_restore_names_each_reason_and_the_save_it_refused(store):
-    # Issue #321: the error said only how many saves were tried, so the cause stayed in the adventure's own log.
     other = [store.write_checkpoint(b'valid', dict(metadata(), rom_sha1='different')) for _ in range(2)]
     broken = store.autosave_path()
     broken.write_bytes(b'partial')

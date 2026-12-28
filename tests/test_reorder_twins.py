@@ -1,4 +1,3 @@
-"""A reorder is keyed by the chosen individual, not by its species."""
 from pokesim.policies.strategic import StrategicPolicy, individual
 from shortcut_fakes import Recorder
 from test_events import snap
@@ -8,8 +7,7 @@ HAUNTER = 0x93
 
 
 def test_a_failed_reorder_of_one_twin_does_not_block_the_other():
-    # Two Haunters at a gym door: comparing species once said the job was already finished and
-    # the run reopened the menu forever. Each twin is now its own request.
+    # By species alone, two Haunters look as if the reorder were already done.
     weak, strong = mon(species=HAUNTER, level=26, max_hp=63, hp=63), mon(species=HAUNTER, level=41, max_hp=106, hp=106)
     policy = StrategicPolicy(7)
     shortcuts = Recorder.on(policy)

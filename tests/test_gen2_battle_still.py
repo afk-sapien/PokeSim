@@ -19,8 +19,7 @@ def member(**extra):
 
 
 def battle(real_data, in_battle=1, party=None):
-    """A policy in a battle that never advances: the fake memory never changes, so no turn passes. Its battle
-    shortcuts report the task they were given."""
+    """A policy in a battle whose fake memory never changes, so no turn passes. Its shortcuts report their task."""
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data, seed=1, starter='cyndaquil')
     tasks = []
@@ -35,7 +34,6 @@ def battle(real_data, in_battle=1, party=None):
 
 
 def press(policy, snapshot, values, action, times):
-    """The buttons the backstop lets through for ``action`` chosen ``times`` times in a row."""
     from pokesim.gen2.policy import still
     out = []
     for _ in range(times):
@@ -46,8 +44,6 @@ def press(policy, snapshot, values, action, times):
 
 
 def test_one_input_repeated_with_no_turn_passing_escalates_in_a_fixed_order(real_data):
-    """The Gold run pressed Down at the no-PP refusal for 39 hours. Each time one input reaches the bound the
-    battle step takes the next stage: B, then A, then a run in a wild battle, then a switch, then round again."""
     from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, tasks = battle(real_data)
     buttons = press(policy, snapshot, values, Action('down', 8, 40), 5 * N)
@@ -79,9 +75,6 @@ def test_a_trainer_battle_is_never_run_from(real_data):
 
 
 def test_a_foe_the_run_wants_is_never_run_from(real_data):
-    """A shiny, a legendary or a hunt's target lost to a run may never be met again, and a few more minutes in a
-    stuck battle cost only time. While the battle's latest catch verdict (policies.catch_watch) wants the foe, the
-    round skips the run: B, A, then a switch."""
     from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, tasks = battle(real_data)
     snapshot.box_counts, snapshot.pockets = (0,), {'balls': [(policy.data.items['ULTRA_BALL'], 5)]}
@@ -92,7 +85,6 @@ def test_a_foe_the_run_wants_is_never_run_from(real_data):
 
 
 def test_a_stage_that_cannot_be_taken_passes_to_the_next(real_data):
-    """Alone in a trainer battle there is no run and no switch, so the round goes back to B."""
     from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, tasks = battle(real_data, in_battle=2, party=[member(), member(hp=0), member(egg=True)])
     buttons = press(policy, snapshot, values, Action('down', 8, 40), 3 * N)
@@ -106,12 +98,11 @@ def test_a_turn_passing_starts_the_count_and_the_round_again(real_data):
     assert set(press(policy, snapshot, values, Action('down'), N - 1)) == {'down'}
     values['wEnemyMonStatus'] = 8
     assert set(press(policy, snapshot, values, Action('down'), N - 1)) == {'down'}
-    # The round starts over too, so the first stage after a turn is B again.
     assert press(policy, snapshot, values, Action('down'), 1) == ['b']
 
 
 def test_inputs_that_take_turns_count_each(real_data):
-    """A and B in turn, as a refusal closed with B and the refused move picked again with A would be."""
+    """A refused move takes turns between B, which closes the refusal, and A, which picks the move again."""
     from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, _ = battle(real_data)
     buttons = []
@@ -122,7 +113,7 @@ def test_inputs_that_take_turns_count_each(real_data):
 
 
 def test_a_ball_thrown_is_a_turn_even_when_the_foe_does_nothing(real_data):
-    """A catch against a foe that splashes changes no HP, PP or status, but the ball leaves the bag."""
+    """A throw at a foe that splashes changes no HP, PP or status, only the ball count."""
     from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, _ = battle(real_data)
     snapshot.items = ((5, 10),)
@@ -138,8 +129,6 @@ def test_a_wait_counts_as_an_input(real_data):
 
 
 def test_the_screen_guard_leaves_a_battle_to_the_backstop():
-    """Two owners of a battle that is not advancing would disagree: the screen guard's back-out drops the plan and
-    presses B three times, whatever stage the backstop is at. Outside a battle it backs out as before."""
     from pokesim.gen2.emulator import SCREEN_FRAMES
     from test_gen2_robustness import make_emulator
     shown = SimpleNamespace(valid=True, started=True, map_name='Route 29', in_battle=1)

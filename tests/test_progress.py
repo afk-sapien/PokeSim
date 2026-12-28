@@ -1,4 +1,3 @@
-"""The adventure's headline numbers over time, recorded with the journal and rebuilt from it."""
 import sqlite3
 from types import SimpleNamespace
 
@@ -79,9 +78,7 @@ def test_the_game_serves_the_history(tmp_path):
 
 
 def test_the_stats_page_uses_no_id_the_shared_page_script_writes(tmp_path):
-    # app.js runs on every adventure page and fills elements by id. It once wrote the live page's
-    # "tiles explored" line into the Journal's chart section, which shared its id, and erased it.
-    # The Stats page now shows the live goal too, so every id on the page is checked.
+    # app.js runs on every adventure page and fills elements by id, so a shared id gets overwritten.
     import re
     from pathlib import Path
     static = Path(__file__).parents[1] / 'pokesim/web/static'

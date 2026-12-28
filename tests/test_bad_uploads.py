@@ -1,4 +1,3 @@
-"""A wrong or damaged upload and a control request of the wrong kind are refused in words, not with a 500."""
 import errno
 import io
 from types import SimpleNamespace
@@ -30,7 +29,7 @@ def archive(kind=zipfile.ZIP_DEFLATED, **files):
 
 
 def damaged(damage, first):
-    """A ZIP of two files with one damage. A damage inside a file is in `first`, and every header stays whole."""
+    """A damage inside a file is in `first`, and every header stays whole."""
     kind = {'broken bzip2': zipfile.ZIP_BZIP2, 'broken lzma': zipfile.ZIP_LZMA,
             'wrong checksum': zipfile.ZIP_STORED}.get(damage, zipfile.ZIP_DEFLATED)
     raw = archive(kind, **{first: b'file' * 200, 'pokesim.sqlite': b'state' * 200})

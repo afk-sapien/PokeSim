@@ -47,10 +47,8 @@ class NamingController:
         self.subject = data.get("subject")
 
     def step(self, scr, snapshot, mem=None):
-        """Return one observed menu action, or None when naming is not needed.
-
-        Without ``mem`` a shiny or perfect catch gets an ordinary name.
-        """
+        """One menu action, or None when naming is not needed. Without ``mem`` a shiny or perfect catch gets an
+        ordinary name."""
         text = ScreenText(scr.text.upper())
         if not scr.naming:
             self.target = self.subject = None

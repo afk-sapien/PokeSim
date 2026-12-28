@@ -1,5 +1,3 @@
-"""tools/overnight_watch.sh's test steps, run on local clones with a fake uv, ssh and systemctl, and a git
-that fails its fetches when asked to."""
 import os
 import shutil
 import subprocess
@@ -25,7 +23,7 @@ case "$*" in
 esac
 exec REAL_GIT "$@"
 '''
-# What git and uv printed on the night the machine had no network.
+# What git and uv print with no network.
 FETCH_OFFLINE = ("fatal: unable to access 'https://github.com/afk-sapien/PokeSim.git/': Failed to connect to "
                  'github.com port 443 after 134 ms: Could not connect to server')
 SYNC_OFFLINE = '''error: Failed to generate package metadata for `pyboy-rs==0.2.0 @ direct+https://github.com/afk-sapien/pyboy-rs/releases/download/v0.2.0/pyboy_rs-0.2.0-cp311-abi3-macosx_10_12_x86_64.whl`
@@ -40,8 +38,7 @@ def tool(folder, name, text):
 
 
 def watch(tmp_path, **extra):
-    """Runs the watch on local clones of two one-commit repositories with the extra environment and returns
-    the lines of its log, uv's calls and its exit code."""
+    """Runs the watch on local clones with the extra environment. Returns (log lines, uv's calls, exit code)."""
     for name in ('core-src', 'pokesim-src'):
         repo = tmp_path / name
         repo.mkdir()
@@ -113,7 +110,7 @@ def test_the_suites_test_files_go_to_a_fresh_folder_on_disk(tmp_path):
 
 @pytest.mark.parametrize('fetch', [FETCH_OFFLINE, ''], ids=['fetch-and-sync', 'sync-only'])
 def test_a_night_without_network_runs_no_tests_and_says_so(tmp_path, fetch):
-    # The night the network was down read as two failures. The app check needs no network outside the house.
+    # The app check needs no network outside the house.
     log, calls, code = watch(tmp_path, FAKE_FETCH_ERROR=fetch, FAKE_SYNC_ERROR=SYNC_OFFLINE)
     assert not [call for call in calls if call.startswith('run ')]
     assert log[-1] == '== no network, tests not run: core pokesim'

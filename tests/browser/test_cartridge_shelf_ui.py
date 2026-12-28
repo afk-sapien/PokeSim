@@ -13,7 +13,7 @@ JOHTO = {'gold', 'silver', 'crystal'}
 
 
 def synthetic(version):
-    """A made-up cartridge image that only stands in for a real one inside these tests."""
+    """A made-up image that stands in for a real cartridge."""
     return f'synthetic {version} cartridge for browser tests'.encode() * 64
 
 
@@ -41,7 +41,7 @@ def no_sideways_scroll(page):
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'page scrolls sideways'
 
 
-# Groups visible elements by their top edge, so each group is one row of the grid.
+# Elements with one top edge are one row of the grid.
 ROWS = """(selector) => {
   const rows = {}
   for (const node of document.querySelectorAll(selector)) {
@@ -66,7 +66,6 @@ def assert_even_keys(page):
 
 
 def test_an_admin_fills_the_library_shelf_and_a_member_plays_from_it(page, library, tmp_path, monkeypatch):
-    """Under accounts only admins add cartridges, and a member who can create picks from all of them."""
     from playwright.sync_api import expect
     from test_accounts_ui import OLD, library as accounts
     from test_inbox_ui import log_in
@@ -105,7 +104,6 @@ def upload(page, version, payload):
     chooser.value.set_files(payload)
 
 
-# The shelf refuses the upload that is not a game.
 @pytest.mark.expected_errors(*refused('/api/v1/cartridges?slot=crystal', 409))
 @pytest.mark.parametrize('width', [320, 768, 1280])
 def test_shelf_places_uploads_by_hash_and_rejects_unknown_files(page, library, width):
@@ -261,7 +259,6 @@ def test_shelf_is_whole_rows_and_the_rail_fits(page, library):
     for width in [320, 390, 600, 601, 768, 860, 861, 1024, 1139, 1140, 1280, 1920]:
         resize(page, width, 900)
         tops = slots.evaluate_all('(slots) => slots.map(slot => Math.round(slot.getBoundingClientRect().top))')
-        # Six slots in six, three, two or one columns: never a row with one left over.
         rows = sorted(set(tops))
         assert len(rows) in (1, 2, 3, 6) and all(tops.count(top) == 6 // len(rows) for top in rows), (width, tops)
         # The Library rail keeps its three tabs beside the brand down to 861px.

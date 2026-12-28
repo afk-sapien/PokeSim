@@ -1,9 +1,4 @@
-"""The 151 front portraits of a Red, Blue or Yellow cartridge, as PNG files.
-
-The artwork is in the ROM the owner supplied, so there is nothing to ship and nothing to
-download. Core decodes the pictures (``pokecore.sprites``). This module only picks the
-species from PokeSim's game data and writes each portrait as a PNG.
-"""
+"""The 151 front portraits, decoded from the owner's own ROM. No artwork is shipped or downloaded."""
 from __future__ import annotations
 
 from pokecore.sprites import MEW_DEX, MEW_INTERNAL, front_sprite, png, sprite_bank
@@ -12,7 +7,7 @@ __all__ = ['MEW_DEX', 'MEW_INTERNAL', 'extract', 'front_sprite', 'png', 'sprite_
 
 
 def extract(rom: bytes, species: dict) -> dict[int, bytes]:
-    """Decode every front portrait the cartridge holds, as dex number -> PNG bytes."""
+    """Dex number -> PNG bytes."""
     from .yellow import is_yellow
     yellow = is_yellow(rom)
     by_dex = {entry['dex']: internal for internal, entry in species.items() if entry.get('dex')}

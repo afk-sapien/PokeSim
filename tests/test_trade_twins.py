@@ -8,7 +8,6 @@ from test_trade_identity import RATTATA, collection as held, gen1 as cartridge, 
 
 
 def gen1(species, **extra):
-    """A Rattata as live_status lists it, with its Pokédex number."""
     return cartridge(species, **{'dex': 19, 'nick': '', **extra})
 
 
@@ -28,7 +27,7 @@ def test_a_setting_stays_on_its_twin_when_the_order_changes(tmp_path):
     fang_key = rows(payload)[1]['trade_key']
     preferences.update(store, payload, fang_key, 'keep')
     assert states(payload, store.trade_preferences()) == ['auto', 'keep']
-    # A withdraw puts Fang first. The lock follows the nickname, not the place.
+    # A withdraw puts Fang first.
     assert states(held(fang, rats), store.trade_preferences()) == ['keep', 'auto']
     # 0.7.4 reads only the family key, so it keeps both after a rollback.
     root = preferences.identity(rats)
@@ -42,7 +41,6 @@ def test_a_074_setting_still_applies_to_twins():
     root = preferences.identity(rats)
     # A Never trade saved without a nickname could be either copy, so it keeps both.
     assert states(held(rats, fang), {root: {'state': 'locked'}}) == ['keep', 'keep']
-    # A setting saved with a nickname names that copy alone.
     saved = {root: {'state': 'offered', 'nick': 'FANG'}}
     assert states(held(rats, fang), saved) == ['auto', 'first']
     # A copy alone keeps its 0.7.4 setting under the family key.
@@ -72,7 +70,6 @@ def test_a_party_twin_of_an_offer_is_not_offered():
     payload['storage']['pokemon'][0].update(box=1, position=1)
     inv = inventory.normalise('red', '', preferences.apply(payload, {}), ())
     assert not inv.tradeable
-    # Without the party copy the boxed one is offered.
     alone = {**held(gen1(RATTATA, level=9), gen1(RATTATA, level=9)), 'started': True, 'version': 'red'}
     alone['party'] = []
     alone['storage']['pokemon'][0].update(box=1, position=1)

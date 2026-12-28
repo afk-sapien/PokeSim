@@ -1,5 +1,4 @@
-"""The first answer fills Stats in place: Lately, the section below Right now and the long run, keeps its position.
-The Trading check is in test_trading_tabs.py, which has the library the page talks to."""
+"""The first answer fills Stats in place. The Trading check is in test_trading_tabs.py, which has the library."""
 import pytest
 
 from test_flows import expect
@@ -10,7 +9,6 @@ from test_flows import expect
 def test_the_first_stats_answer_leaves_the_page_where_it_was(page, game, width):
     held, released = [], []
 
-    # Hold every data request, so the page shows only what it draws before an answer.
     def hold(route):
         if released:
             route.continue_()
@@ -23,7 +21,6 @@ def test_the_first_stats_answer_leaves_the_page_where_it_was(page, game, width):
     page.wait_for_timeout(300)
     below = page.locator('#stats-recent')
     before = below.bounding_box()
-    # The period totals already stand as rows of dashes.
     expect(page.locator('#recent-list li')).to_have_count(5)
     expect(page.locator('#stats-playtime')).to_have_text('—')
     released.append(True)

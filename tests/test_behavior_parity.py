@@ -1,10 +1,6 @@
 """Gen I and Gen II face the same scripted situation and must do the same thing.
 
-test_generation_parity.py checks that both generations fill the same keys. These tests check what
-the planner does. Each case runs Red, Blue or Yellow beside Gold, Silver or Crystal, through the
-fast unit fakes the generation tests already use, and compares the outcome. A case that differs on
-main is a strict xfail that names the goal system v2 PR fixing it (docs/design/goal-system.md,
-section 13), so the fix shows up as an unexpected pass.
+test_generation_parity.py checks that both generations fill the same keys. These tests check what the planner does.
 """
 import sqlite3
 import time
@@ -38,8 +34,6 @@ def even(value):
 def gen2_data(request):
     return game_data.gen2_game(request.param)
 
-
-# 1. A full box with a gift due.
 
 def gen1_gift(version, boxes):
     # One reserve may be deposited, so only the boxes decide whether there is room.
@@ -106,8 +100,6 @@ def test_a_league_reward_with_every_box_full_is_declined_and_stays_owed(tmp_path
             store.close()
     assert outcomes[0] == outcomes[1] == (None, 1, 0, None, [])
 
-
-# 2. A stall with no progress.
 
 def save(name='auto-1.state'):
     return SimpleNamespace(name=name, stat=lambda: SimpleNamespace(st_mtime=0))
@@ -176,11 +168,8 @@ def test_both_stall_ladders_climb_the_same_rungs_in_the_same_order():
 
 
 def test_both_stall_ladders_give_up_before_a_third_load_of_one_save():
-    """A third load of the one save the ladder has would replay the same trouble, so both give up in its place."""
     assert gen1_ladder(fresh=False) == gen2_ladder(fresh=False) == ['reload', 'reload', 'give up']
 
-
-# 3. A marathon checkpoint.
 
 def gen1_checkpoint():
     from test_marathon import checkpoint, race
@@ -206,8 +195,6 @@ def gen2_checkpoint(data, monkeypatch):
 def test_both_marathons_count_the_first_checkpoint(gen2_data, monkeypatch):
     assert gen1_checkpoint()[0] == gen2_checkpoint(gen2_data, monkeypatch)[0] == 1
 
-
-# 4. A duplicate catch.
 
 def gen1_catches(tmp_path, version):
     from pokesim.catches import CatchTracker
@@ -256,8 +243,6 @@ def test_both_record_a_receipt_for_a_duplicate_catch(tmp_path, gen1, gen2):
         second.close()
 
 
-# 5. A hunt with a threshold.
-
 FOUND = (12, 6, 3)  # a rarer copy, an equal one and a worse one than the held Pidgey with even(6)
 
 
@@ -286,8 +271,6 @@ def gen2_hunt(game, monkeypatch):
 def test_both_hunts_catch_only_a_copy_rarer_than_the_one_held(gen1, gen2, monkeypatch):
     assert gen1_hunt(gen1) == gen2_hunt(gen2, monkeypatch) == [True, False, False]
 
-
-# 6. A help request polled many times, then a loop and a second stall.
 
 def test_both_write_one_help_row_per_request(tmp_path):
     from test_stall_truth import gen1_game, gen1_help, gen2_game, gen2_help, help_story

@@ -77,10 +77,9 @@ def test_flash_lights_a_dark_map_once_per_map_entered(monkeypatch):
     policy, used = flash_policy(monkeypatch)
     dark = road(map=TUNNEL, dark=True, party=(mon(level=40), mon(species=ABRA, level=20, moves=(100, FLASH, 0, 0))))
     assert policy._flash(dark) == ['press'] and used == [(TUNNEL, 'FLASH', 1)]
-    # A refusal or a menu that closed early is not retried on the same map, so the walk goes on dark.
+    # A refusal or a menu that closed early is not retried on the same map.
     assert policy._flash(dark) is None
     assert policy._flash(replace(dark, map=TUNNEL_B1F)) == ['press']
-    # Walking out clears the dark, and walking back in offers Flash again.
     assert policy._flash(replace(dark, map=MAPS['ROUTE_10'], dark=False)) is None
     assert policy._flash(dark) == ['press'] and len(used) == 3
 
@@ -112,8 +111,7 @@ def test_a_sole_flash_holder_stays_until_lavender_and_is_an_ordinary_reserve_aft
 
 
 def test_the_pokemon_center_swap_keeps_the_flash_user_before_rock_tunnel():
-    """A Clefairy taught Flash was swapped for a stronger boxed Diglett at a Pokémon Center, so the
-    run walked Rock Tunnel dark. The weakest reserve without a field move goes instead."""
+    """The weakest reserve without a field move goes instead."""
     party = (mon(level=31), mon(level=18), mon(level=11), mon(species=CLEFAIRY, level=11, moves=(FLASH, 1, 0, 0)))
     assert reserve_to_deposit(snap(party=party)) == 2
     assert reserve_to_deposit(snap(party=party[:1] + party[3:])) is None

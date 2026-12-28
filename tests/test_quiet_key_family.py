@@ -1,12 +1,5 @@
-"""Two Pokémon of one trainer whose DVs match are two Pokémon to the quiet stretch, its shadow ledger and the
-PC churn check, unless they are one evolution family.
-
-All three told Pokémon apart by trainer ID and DVs alone. A live Red adventure with Fair wild DVs held
-Pokémon of different families under its own trainer ID with the same DVs, as chance alone gives a run that
-keeps hundreds. The lower one of such a pair could level up without ending the quiet stretch, and swapping
-one for the other through the PC moved nothing. The evolution family (pokecore.identity) tells them apart
-and still keeps a Pokémon's key through an evolution and a hatch.
-"""
+"""A run that keeps hundreds of Pokémon holds some with the same trainer ID and DVs by chance. The evolution family
+tells them apart and still keeps a Pokémon's key through an evolution and a hatch."""
 from types import SimpleNamespace
 
 import pytest
@@ -38,8 +31,7 @@ def read(*party):
 
 
 def looks(generation, *teams):
-    """What the quiet stretch and the application's achievements make of each team in turn: whether it
-    ended the stretch, and whether a level rose."""
+    """[(whether the team ended the quiet stretch, whether a level rose)] for each team in turn."""
     stretch, achievements = Quiet(generation), Achievements()
     return [(stretch.durable(read(*team)), 'level' in achievements.observe(read(*team), 1, 0)) for team in teams]
 

@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 
-# The emulator thread of each generation, the only thread the timers count.
+# The only threads the timers count.
 EMULATOR_THREADS = frozenset(('emulator', 'gen2-emulator'))
 
 
@@ -37,8 +37,7 @@ def capture(source, output, rom, game_data):
     target = output / 'adventure'
     target.mkdir()
     (target / 'states').mkdir()
-    # Autosaves are immutable after their metadata has been published. The newest comes first, in the
-    # order the runtime resumes them.
+    # Autosaves are immutable after their metadata has been published. The newest comes first.
     for state in reversed(CheckpointStore(source / 'states').autosaves()):
         try:
             metadata_raw = state.with_suffix('.json').read_bytes()
@@ -64,8 +63,7 @@ def capture(source, output, rom, game_data):
     record = {'settings': settings, 'checkpoint': state.name,
               'checkpoint_sha256': metadata['sha256'], 'start_frame': metadata['frame'],
               'note': 'Database backup and latest complete autosave are separate snapshots, not an atomic application backup'}
-    # The clean cartridge and the bytes the checkpoint was played on. A save from before the manifest
-    # carried the second has only the first.
+    # The clean cartridge and the bytes the checkpoint was played on. An older save has only the first.
     record.update({key: metadata[key] for key in ('rom_sha1', 'rom_sha256') if metadata.get(key)})
     (output / 'fixture.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({key: value for key, value in record.items() if key != 'settings'}, indent=2))
@@ -96,7 +94,6 @@ def run(args):
         settings.install()
         from pokesim.cartridges import identify
         cartridge = identify((fixture / 'rom.gb').read_bytes())
-        # The timers wrap the classes the runtime runs, which differ by generation.
         if cartridge is not None and cartridge.generation == 2:
             from pokesim.gen2.emulator import Emulator
             from pokesim.gen2.policy import Policy as StrategicPolicy
@@ -176,7 +173,7 @@ def run(args):
             original_tick(emu, min(count, args.frames - emu.executed_frames))
             if emu.executed_frames >= args.frames and not emu.stopping:
                 emu.stopping = True
-                # The Gen II loop ends only on a stop command, so the budget queues one as stop() does.
+                # The Gen II loop ends only on a stop command.
                 emu.commands.put(('stop', None))
 
         def profiled_run(emu):

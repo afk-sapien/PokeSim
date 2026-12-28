@@ -21,7 +21,6 @@ class Cartridge:
 
 KANTO_STARTERS = ('bulbasaur', 'charmander', 'squirtle')
 JOHTO_STARTERS = ('chikorita', 'cyndaquil', 'totodile')
-# Professor Oak gives Pikachu in Yellow. The other Kanto starters arrive as gifts later.
 YELLOW_STARTERS = ('pikachu',)
 CARTRIDGES = (
     Cartridge('red', 1, 'ea9bcae617fdf159b045185467ae58b2e4a48b9a', 'Pokémon Red', KANTO_STARTERS),
@@ -33,7 +32,6 @@ CARTRIDGES = (
 )
 
 
-# The shelf in Settings has one slot per game PokeSim plays or is about to play, in this order.
 CARTRIDGE_LIMIT = 2 * 1024 * 1024    # The largest Gen I and Gen II cartridge.
 SLOTS = ('red', 'blue', 'yellow', 'gold', 'silver', 'crystal')
 SLOT_TITLES = {version: f'Pokémon {version.capitalize()}' for version in SLOTS}
@@ -41,7 +39,6 @@ SLOT_GENERATIONS = {'red': 1, 'blue': 1, 'yellow': 1, 'gold': 2, 'silver': 2, 'c
 
 
 def supported_versions():
-    """The versions this build can identify, in shelf order."""
     known = {cartridge.version for cartridge in CARTRIDGES}
     return [version for version in SLOTS if version in known] + sorted(known - set(SLOTS))
 
@@ -61,9 +58,8 @@ def identify(raw):
     return next((cartridge for cartridge in CARTRIDGES if cartridge.sha1 == digest), None)
 
 
-# Where a replay tool looks for its cartridges when it is given none. A checkpoint's ROM hash picks the
-# file, so one replay covers Red, Blue, Yellow, Gold, Silver and Crystal. This module reads no game
-# tables, so a tool can list them before use_adventure installs a patched cartridge's settings.
+# Where a replay tool looks for cartridges when it is given none. This module must read no game tables,
+# so a tool can list them before use_adventure installs a patched cartridge's settings.
 ROM_VARIABLES = ('ROM_PATH', 'BLUE_ROM_PATH', 'YELLOW_ROM_PATH')
 CARTRIDGE_DIRECTORY = 'GEN2_CARTRIDGE_DIR'
 
@@ -77,17 +73,15 @@ def rom_candidates(environ=None):
     return paths
 
 
-# The records from before rom_sha256 that have said so, one line each.
+# Records without rom_sha256 already warned about.
 _UNVERIFIED = set()
 
 
 def check_bytes(metadata, booted):
-    """Refuse a checkpoint, scenario or fixture record played on other cartridge bytes than ``booted``, the
-    sha256 of the bytes this run booted.
+    """Refuse a record played on other cartridge bytes than ``booted``, the sha256 of the bytes this run booted.
 
-    A patched adventure boots its clean ROM patched in memory, so the clean ROM's SHA-1 cannot tell the
-    two apart. A record with no ``rom_sha256`` was written before records carried it. It loads as before,
-    and says once that its cartridge bytes are unverified."""
+    A patched adventure patches its clean ROM in memory, so the clean ROM's SHA-1 cannot tell the two apart.
+    Older records have no ``rom_sha256``. They load with one warning."""
     recorded = metadata.get('rom_sha256')
     if not recorded:
         key = (metadata.get('rom_sha1'), metadata.get('sha256'), metadata.get('frame'))
@@ -135,8 +129,7 @@ def unpack(raw):
                            and PurePosixPath(entry.filename).suffix.lower() in {'.gb', '.gbc'}]
                 if len(entries) != 1 or entries[0].file_size > CARTRIDGE_LIMIT:
                     raise ValueError('Choose a ZIP containing exactly one supported cartridge')
-                # `read()` would inflate the whole entry before it checks the size the header
-                # claims, so a small forged upload could fill memory. A bounded read stops there.
+                # An unbounded read inflates the whole entry, so a small forged upload could fill memory.
                 with archive.open(entries[0]) as entry:
                     raw = entry.read(CARTRIDGE_LIMIT + 1)
                 if len(raw) > CARTRIDGE_LIMIT:

@@ -1,8 +1,4 @@
-"""Gen II front portraits from the owner's verified cartridge, as PNG files.
-
-Core decodes the pictures and palettes (``pokecore.gen2.sprites``). This module writes
-them as PNG files for the web page.
-"""
+"""Gen II front portraits from the owner's cartridge, as PNG files for the web page."""
 from pathlib import Path
 
 from pokecore.gen2.sprites import decompress, offset, portrait as _portrait

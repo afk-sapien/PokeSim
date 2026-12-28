@@ -46,7 +46,7 @@ def ready(store):
 
 
 def consume(db, item):
-    """Redeem inside the same transaction as cash, checkpoint, and item counts."""
+    """Must run in the same transaction as the cash, checkpoint and item counts."""
     value, walking = kv.get(db, KEY, {}), kv.get(db, STEPS, {})
     offer = value.get(str(item))
     if not walking.get('available') or not offer or walking.get('total', 0) < offer['next_at']:
@@ -101,10 +101,8 @@ def valid_plan(snapshot, plan, offers):
 
 
 def choose(snapshot, offers, skip=()):
-    """The supply to buy next, or None. ``skip`` lists the items left out, such as one standing down."""
     if not champion(snapshot):
         return None
-    # Capped walking offers take priority over ordinary supplies.
     for item in (*OFFERS, ITEMS['MOON_STONE'], ITEMS['PP_UP'], ITEMS['MAX_ELIXER'], ITEMS['ELIXER']):
         if item in skip:
             continue

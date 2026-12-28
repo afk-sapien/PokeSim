@@ -1,11 +1,10 @@
 """Gen I map facts written by hand. A script lists each square, but what it does there is code no tool reads.
 
-Each row holds the map facts schema. tiles are walk squares, or None for the whole map. until names
-the flags that end the row once all of them are set, and is empty when the row always holds. effect
-says what navigation does there: avoid keeps routine routes off the squares, fall drops the player
-to the square in to, and skip keeps routes off the map. source is the script file and the label the
-row was read from. tests/test_gen1_hand_facts.py pins every row and checks it against its source
-whenever a checkout is present.
+tiles: walk squares, or None for the whole map.
+until: the flags that end the row once all are set. Empty when the row always holds.
+effect: avoid keeps routine routes off the squares, fall drops the player to the square in to, skip
+keeps routes off the map.
+source: the script file and label the row was read from.
 """
 from typing import NamedTuple
 

@@ -1,4 +1,3 @@
-"""Both generations time autosaves, guards and reload targets by the emulator frame, never real time."""
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -27,9 +26,8 @@ def test_a_reload_goes_to_the_newest_settled_save_old_enough_in_game_time():
     # A save inside a menu is passed over while a settled one is old enough.
     assert reload_target(saves, 9000 + LOOKBACK_FRAMES + 1) == 'b'
     assert reload_target(saves, 20000 + LOOKBACK_FRAMES + 1) == 'd'
-    # It is used when it is the only save old enough. A save with no frame is never picked by frame.
+    # A save with no frame is never picked by frame.
     assert reload_target(saves[2:], 9000 + LOOKBACK_FRAMES + 1) == 'c'
-    # With nothing old enough the oldest save is the fallback.
     assert reload_target(saves, 1000) == 'a'
     assert reload_target([], 1000) is None
 
@@ -44,8 +42,7 @@ def damage(path, how):
 
 @pytest.mark.parametrize('how', ['no manifest', 'checksum'])
 def test_a_reload_skips_a_damaged_save_and_logs_it_once(tmp_path, caplog, how):
-    """A state left without its manifest raised out of every stuck reload, and 10 errors in a row stopped the
-    adventure."""
+    """10 errors in a row stop the adventure, so a damaged save must not raise out of the reload."""
     import logging
     from pokesim.runtime.emulator import LEAGUE_CHECKPOINT, EmulatorBase
     from pokesim.store import Store
@@ -71,8 +68,7 @@ def test_a_reload_skips_a_damaged_save_and_logs_it_once(tmp_path, caplog, how):
 
 
 def test_a_reload_reads_each_manifest_once(tmp_path, monkeypatch):
-    """The target was picked by reading every manifest a second time with no guard, so a save pruned between
-    the two reads raised out of the reload, and each save was hashed twice."""
+    """A save can be pruned between two reads of its manifest."""
     from collections import Counter
     from pokesim.runtime.emulator import EmulatorBase
     from pokesim.store import Store
@@ -97,8 +93,7 @@ def test_a_reload_reads_each_manifest_once(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('barrier', [True, False], ids=['after a trade', 'no trade'])
 def test_every_save_damaged_after_a_trade_keeps_the_run_off_the_cartridge_save(tmp_path, barrier):
-    """With a completed trade and every autosave damaged, both lists came back empty, so the run power-cycled onto
-    the cartridge's own save, which can predate the trade."""
+    """A power-cycle loads the cartridge's own save, which can predate a completed trade and undo it."""
     from pokesim.runtime.emulator import EmulatorBase
     from pokesim.store import Store
     store = Store(tmp_path)
@@ -111,8 +106,7 @@ def test_every_save_damaged_after_a_trade_keeps_the_run_off_the_cartridge_save(t
         damage(bad, 'checksum')
         all_saves, saves, target, entry = EmulatorBase._reload_saves(emu, 2000 + LOOKBACK_FRAMES + 1, False, 'stuck')
         assert saves == [] and target is None and entry is None
-        # Both generations keep playing when all_saves holds a save and saves none. With no trade or reward
-        # the list is empty, and a game past its intro keeps playing too (the test below).
+        # Both generations keep playing when all_saves holds a save and saves none.
         assert all_saves == ([bad] if barrier else [])
     finally:
         store.close()
@@ -175,7 +169,7 @@ class Cartridge:
 
 
 def reloading(cls, store, snapshot):
-    """A run of ``cls`` with a game in progress, as much of it as a reload reads."""
+    """A run of ``cls`` with only what a reload reads."""
     from pokesim.play_clock import PlayClock
     from pokesim.runtime.supervision import Supervisor
     emu = cls.__new__(cls)
@@ -209,10 +203,8 @@ def gen2_run(store, snapshot):
 @pytest.mark.parametrize('run', [gen1_run, gen2_run], ids=['gen1', 'gen2'])
 @pytest.mark.parametrize('saves', [2, 0], ids=['every save refused', 'no save'])
 def test_a_reload_that_restores_nothing_keeps_the_game_in_progress(tmp_path, caplog, run, saves):
-    """A power-cycle boots blank battery RAM in both generations, so it starts a new game. A reload whose every
-    save was refused, or a run with no save yet (the first minutes after an owner restart, or every save damaged
-    with no trade), booted one over the game in progress. Gen I raised out of the reload after the boot, and the
-    loop played on in the new game."""
+    """A power-cycle boots blank battery RAM in both generations, so it would start a new game over this one. A run
+    has no save yet in the first minutes after an owner restart."""
     import logging
     from pokesim.store import Store
     store = Store(tmp_path)

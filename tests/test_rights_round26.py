@@ -1,4 +1,3 @@
-"""A cancel asked for while a chosen trade starts, Auto trading turned off meanwhile, and starts with PokeSim under the caps."""
 import pytest
 
 from pokesim.app import trade_settings
@@ -78,7 +77,6 @@ def test_starting_with_pokesim_stays_under_the_member_cap(quiet, people, monkeyp
         registry.update(aid, settings={**registry.adventure(aid)['settings'], 'auto_start': True})
     # The fixture keeps the app from starting adventures, so this calls the real start.
     type(manager).start(manager)
-    # The adventure already running keeps its place, and the two that only start with PokeSim wait.
     assert started == [kept]
     for aid in (people.red, green):
         row = registry.adventure(aid)

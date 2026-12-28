@@ -38,7 +38,6 @@ def machine(request):
 
 @pytest.fixture
 def decodes(monkeypatch):
-    """How many times the snapshot was really decoded."""
     calls = []
     decode = ram._decode_snapshot
 

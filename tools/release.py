@@ -11,8 +11,8 @@
     python tools/release.py assemble DIR --version V --revision SHA [--without-desktop] [--image I --index-digest D]
     python tools/release.py check-image IMAGE [--tested IMAGE] [--platform P] [--index PLATFORMS | --unchanged]
 
-Each command keeps the options, output and exit codes of the tool it replaced, and `--help` on a command
-says what it checks. Only the standard library loads, so the release workflow runs this with a bare Python.
+`--help` on a command says what it checks. Only the standard library loads, so the release workflow runs this
+with a bare Python.
 """
 import argparse
 import ast
@@ -41,14 +41,10 @@ sys.path.insert(0, str(ROOT))
 
 from pokesim.downloads import retry  # noqa: E402
 
-# Release pins. The 0.5.0 release candidate pointed its two emulator dependencies (pokecore and pyboy-rs) at
-# copies of their wheels stored in this repository, because the upstream GitHub releases did not exist yet.
-# Those temporary pins must never reach a public tag.
-
-# Files whose content carries dependency pins or installer URLs. Docs and tests may mention the markers.
+# Files whose content carries dependency pins or installer URLs. Docs and tests may mention the markers below.
 PIN_FILES = ['pyproject.toml', 'uv.lock', 'Dockerfile', 'install.sh', 'install.ps1',
              'compose.yaml', 'compose.quickstart.yaml', 'compose.build.yaml']
-# Anything matching one of these in a pin file means the temporary wheels are still in use.
+# Signs of emulator wheels stored in this repository for a release candidate. They must never reach a public tag.
 TEMP_PATTERNS = [r'refs/heads/', r'temp-wheels', r'TEMP_REMOVE_BEFORE_RELEASE', r'TEMP-\d+\.\d+\.\d+-']
 TEMP_PATHS = ['tools/temp-wheels', 'TEMP_REMOVE_BEFORE_RELEASE.md']
 EMULATOR_PACKAGES = ('pyboy-rs', 'pokecore')
@@ -60,7 +56,7 @@ def read_lock(root):
 
 
 def direct_urls(lock):
-    """Return {url: sha256} for every locked package whose source is a direct URL (the emulator wheels)."""
+    """Return {url: sha256} of the locked emulator wheels."""
     found = {}
     for package in lock.get('package', []):
         if package['name'] not in EMULATOR_PACKAGES:
@@ -108,7 +104,6 @@ def workspace_members(root):
 
 
 def member_pin_problems(root, name, member, url, fragment):
-    """A workspace member's URL pin must be its own wheel at the member's version, with a hash fragment."""
     version, directory = member
     relative = directory.relative_to(Path(root)).as_posix()
     problems = []
@@ -123,7 +118,6 @@ def member_pin_problems(root, name, member, url, fragment):
 
 
 def wheel_source_problems(blob, name, directory, url):
-    """Compare a released wheel's package files with the member's source tree, file by file."""
     package = name.replace('-', '_')
     source = Path(directory) / 'src' / package
     try:
@@ -151,7 +145,6 @@ def dockerfile_args(text):
 
 
 def temp_problems(root):
-    """Every sign that the temporary wheels or their bookkeeping are still present."""
     root = Path(root)
     problems = []
     for relative in TEMP_PATHS:
@@ -170,11 +163,8 @@ def temp_problems(root):
 
 
 def pin_problems(root):
-    """Pyproject URLs need #sha256 fragments equal to the locked hashes; the Dockerfile needs a real checksum.
-
-    A workspace member is locked from its directory, not its URL, so its pin is checked against the member's
-    version instead of the lock.
-    """
+    """A workspace member is locked from its directory, not its URL, so its pin is checked against the member's
+    version instead of the lock."""
     root = Path(root)
     problems = []
     lock = read_lock(root)
@@ -233,10 +223,6 @@ def fetch(url):
 
 
 def remote_problems(root=ROOT, opener=fetch):
-    """Download every locked emulator wheel and the Dockerfile source archive and compare their SHA-256.
-
-    A workspace member's pinned wheel is compared with its #sha256 fragment and with the member's source.
-    """
     root = Path(root)
     problems = []
     for url, expected in direct_urls(read_lock(root)).items():
@@ -299,7 +285,6 @@ def check_release_pins(arguments):
     print('Release pins are final' + (' and match the published assets' if arguments.remote else ''))
 
 
-# Finalizing the temporary pins.
 TEMP_URL = re.compile(r'https://raw\.githubusercontent\.com/[^\s"\'#]*?/temp-wheels/([^\s"\'#]+)(?:#sha256=[0-9a-f]{64})?')
 TEMP_PATH = re.compile(r'\b(path|filename) = "(?:tools/temp-wheels/)?([^"/]+\.whl)"')
 
@@ -334,7 +319,6 @@ def swap_urls(text, assets, fragment):
 
 
 def swap_lock_paths(text, assets):
-    """Turn uv.lock path sources in tools/temp-wheels into URL sources of the final assets."""
     missing = set()
 
     def replace(match):
@@ -350,7 +334,7 @@ def swap_lock_paths(text, assets):
 
 
 def drop_temp_sources(text):
-    """Remove [tool.uv.sources] entries that read tools/temp-wheels, and the table and its TEMP comment once empty."""
+    """Removes the [tool.uv.sources] table and its TEMP comment too, once empty."""
     text = re.sub(r'^[^\n]*= \{[^\n]*\bpath = "tools/temp-wheels/[^\n]*\n', '', text, flags=re.M)
     return re.sub(r'^(?:# TEMP:[^\n]*\n)*\[tool\.uv\.sources\]\n(?:\n|(?=\[)|\Z)', '', text, flags=re.M)
 
@@ -434,7 +418,6 @@ def finalize_release_pins(arguments):
     print('Pins finalized. Next: uv lock --check, then python tools/release.py check-pins --remote, then commit.')
 
 
-# The pokecore pin and the pokecore release.
 RELEASES = 'https://github.com/afk-sapien/PokeSim/releases/download'
 # The quoted pokecore requirement up to the end of its #sha256 fragment. Extras and markers sit outside it.
 REQUIREMENT = re.compile(r'(?P<head>"pokecore(?:\[[^\]"]*\])?\s*@\s*)https://[^\s"#]+#sha256=[0-9a-f]{64}')
@@ -457,7 +440,7 @@ def listed_sums(text):
 
 
 def pin(root, version, opener=fetch):
-    """Rewrite the pin to the released wheel and return the problems. A problem leaves pyproject.toml as it was."""
+    """Returns the problems. Any problem leaves pyproject.toml as it was."""
     root = Path(root)
     members = workspace_members(root)
     if 'pokecore' not in members:
@@ -513,7 +496,7 @@ def pin_pokecore(arguments):
 
 
 def member_versions(root):
-    """Return the member's pyproject version and its `__version__`, which is None when it has none."""
+    """Return (pyproject version, `__version__` or None)."""
     member = Path(root) / MEMBER
     project = tomllib.loads((member / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
     init = (member / 'src' / 'pokecore' / '__init__.py').read_text(encoding='utf-8')
@@ -522,7 +505,6 @@ def member_versions(root):
 
 
 def changelog_section(root, version):
-    """The text under `## <version>` in the member's changelog, up to the next `## ` heading."""
     section, inside = [], False
     for line in (Path(root) / MEMBER / 'CHANGELOG.md').read_text(encoding='utf-8').splitlines():
         if line.startswith('## '):
@@ -536,7 +518,7 @@ def changelog_section(root, version):
 
 
 def check_pokecore(root, tag):
-    """Return (version, release notes, problems) for a release tag."""
+    """Return (version, release notes, problems)."""
     match = TAG.fullmatch(tag)
     if match is None:
         return None, '', [f'{tag!r} is not a pokecore-vX.Y.Z tag']
@@ -554,7 +536,6 @@ def check_pokecore(root, tag):
 
 
 def wheel_problems(root, version, wheel):
-    """The built wheel must carry this version's name and exactly the member's source files."""
     wheel = Path(wheel)
     expected = f'pokecore-{version}-py3-none-any.whl'
     if wheel.name != expected:
@@ -586,7 +567,6 @@ def pokecore_release(arguments):
     print(f'version={version}')
 
 
-# The PokeSim version pins.
 RELEASE = r'\d+\.\d+\.\d+(?:rc\d+)?'
 VERSION = r'(?P<version>' + RELEASE + ')'
 IMAGE = r'ghcr\.io/afk-sapien/pokesim:' + VERSION + r'\b'
@@ -622,7 +602,6 @@ def package_version(root=ROOT):
 
 
 def version_problems(root=ROOT):
-    """Every pin that is missing or names a version other than the package version."""
     root = Path(root)
     package = package_version(root)
     problems = []
@@ -639,7 +618,7 @@ def version_problems(root=ROOT):
 
 
 def bump(root, version):
-    """Rewrite every pin to `version`. Fails before writing anything if a pin cannot be found."""
+    """Fails before writing anything if a pin cannot be found."""
     if not re.fullmatch(RELEASE, version):
         raise ValueError(f'Invalid release version: {version}')
     root = Path(root)
@@ -678,7 +657,6 @@ def release_version(arguments):
     print(f'Every pin names {package_version(ROOT)}')
 
 
-# Floating image tags.
 STABLE = re.compile(r'v?(\d+)\.(\d+)\.(\d+)')
 
 
@@ -710,11 +688,9 @@ def floating_tags(arguments):
     print('\n'.join(floating(arguments.version, arguments.published)))
 
 
-# Release gates.
-# Exact job names that must be present and successful, as GitHub reports them (a matrix job's name carries its
-# parameters in parentheses). Matching is exact on purpose: a prefix would let 'install (macos-15' be satisfied
-# by the 'macos-15-intel' job and 'container' by a job such as 'container-extra'. tests/test_release_gates.py derives the
-# expected names from the workflow files, so adding, renaming or removing a job there fails until this list agrees.
+# Job names that must be present and successful, as GitHub reports them. Matching is exact on purpose, since a
+# prefix would let the 'macos-15-intel' job satisfy 'install (macos-15'. tests/test_release_gates.py keeps this
+# list in step with the workflow files.
 REQUIRED = {
     'ci.yml': [
         'changes', 'dependency-audit', 'lint', 'web', 'tests (3.11, 1/2)', 'tests (3.11, 2/2)',
@@ -745,8 +721,8 @@ REQUIRED_PR = {'ci.yml': ['ci gate'], 'python-install.yml': ['install gate']}
 # The jobs a change of only pages skips, by the name before its matrix. GitHub lists a skipped matrix job once.
 WEB_SKIPS = {'ci.yml': ['dependency-audit', 'pokecore', 'tests'],
              'python-install.yml': ['native tests', 'install', 'acceleration']}
-# Rerun failed main reruns a failed first attempt of a main push run by itself, its first job showing within
-# 20 s at p90, so on main the gate leaves it this long after such a run ends before it stops or reruns anything.
+# Seconds. The Rerun failed main workflow reruns a failed first attempt of a main push run by itself, so on main
+# the gate leaves it this long after such a run ends before it stops or reruns anything.
 MAIN_RERUN_GRACE = 120
 # It reruns a run whose failed jobs all got no runner after each attempt up to this one.
 RUNNER_RERUNS = 3
@@ -754,7 +730,7 @@ LOG_STAMP = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ')
 
 
 def request(path, token, method='GET'):
-    """Open one GitHub API path. The token is not passed on to a redirect, such as a job log's storage URL."""
+    """The token is not passed on to a redirect, such as a job log's storage URL."""
     opened = Request('https://api.github.com/' + path, method=method, data=b'' if method == 'POST' else None,
                      headers={'Accept': 'application/vnd.github+json'})
     if token:
@@ -763,7 +739,7 @@ def request(path, token, method='GET'):
 
 
 def api(path, token):
-    """GET one GitHub API path. An empty token reads as anyone can, which is enough for a public repository."""
+    """An empty token reads as anyone can, which is enough for a public repository."""
     with request(path, token) as response:
         return json.load(response)
 
@@ -786,7 +762,6 @@ def failed_line(repo, job_id, token):
 
 
 def jobs_of(repo, run_id, token, attempts='latest'):
-    """The jobs of a run's newest attempt, or of every attempt with attempts='all'."""
     jobs, page = [], 1
     while True:
         batch = api(f'repos/{repo}/actions/runs/{run_id}/jobs?filter={attempts}&per_page=100&page={page}', token)['jobs']
@@ -797,17 +772,13 @@ def jobs_of(repo, run_id, token, attempts='latest'):
 
 
 def github_token():
-    """GH_TOKEN, or else the token of the account gh is logged in as."""
     return os.environ.get('GH_TOKEN') or subprocess.run(['gh', 'auth', 'token'], check=True, capture_output=True,
                                                         text=True).stdout.strip()
 
 
 def runner_fault(job):
-    """True for a job GitHub found no runner for: it ended cancelled or failed with no runner name and no steps.
-
-    GitHub cancels such a job when a hosted pool, most often macOS, is out of capacity. rerun-failed-main.yml
-    uses the same test.
-    """
+    """True for a job GitHub found no runner for, as when a hosted pool is out of capacity. rerun-failed-main.yml
+    uses the same test."""
     return job['conclusion'] in ('cancelled', 'failure') and not job.get('runner_name') and not job.get('steps')
 
 
@@ -817,8 +788,8 @@ def off_linux(job):
 
 
 class Lists(NamedTuple):
-    """What the runs of one commit need. ``push`` is what judge takes for a push run. ``full`` has the whole job
-    list of each workflow whose push run leaves some jobs out."""
+    """``push`` is what judge takes as ``lists`` for a push run. ``full`` has the whole job list of each workflow
+    whose push run leaves some jobs out."""
     push: tuple
     full: dict
 
@@ -826,9 +797,9 @@ class Lists(NamedTuple):
 def own_lists(repo, sha, token):
     """The Lists a commit's own copy of this file gives, or None.
 
-    A run holds the jobs its commit's workflow files had, so a rollback to a commit from before a job was
-    added is judged by that commit's lists, which its tests kept in step with those files. A commit from
-    before WEB_SKIPS let no job be skipped, and one from before NOT_ON_PUSH ran every job on its push.
+    A run holds the jobs its commit's workflow files had, so a rollback to an older commit is judged by that
+    commit's lists. A commit without WEB_SKIPS let no job be skipped, and one without NOT_ON_PUSH ran every
+    job on its push.
     """
     try:
         text = base64.b64decode(api(f'repos/{repo}/contents/tools/release.py?ref={sha}', token)['content'])
@@ -852,15 +823,12 @@ def own_lists(repo, sha, token):
 def judge(workflow, jobs, pull_request=False, lists=None, failed=None):
     """Return (state, reason, failed jobs that ran) for one run's newest attempt.
 
-    ``lists`` is the jobs, steps and skips the run's commit asks for, by default this file's own. ``failed`` is given
-    only for an ordinary deploy: the names of the jobs that ran and failed in any attempt or run of the
-    commit. Such a deploy passes without a macOS or Windows job that got no runner, or that is still going,
-    when it is not among them, and the reason names it. The gate job that waits for one still going is not
-    needed then, listed yet or not.
+    ``lists`` is (jobs, steps, skips). ``failed`` is given only for an ordinary deploy: the names of the jobs
+    that ran and failed in any attempt or run of the commit. Such a deploy passes without a macOS or Windows
+    job outside ``failed`` that got no runner or is still going, and without the gate job that waits for it.
 
     state is ok, web (passed, with the jobs a change of only pages skips all skipped), wait, fault (every
-    failed job never got a runner) or fail. A pull request run needs only the gate job the ruleset requires,
-    and a job skipped there is no failure.
+    failed job never got a runner) or fail.
     """
     if not jobs:
         return 'wait', 'no jobs reported yet', []
@@ -906,7 +874,6 @@ def judge(workflow, jobs, pull_request=False, lists=None, failed=None):
 class Gate:
     """One commit's CI and Python install gate, kept across polls so each run is rerun at most once a call.
 
-    Push mode counts only the commit's push runs on main. Pull request mode counts only its pull request runs.
     Tag, Dependabot and other workflows' runs are never evidence that a job passed, and a nightly or manual run
     is evidence only in full_run, for the jobs a push leaves out.
     """
@@ -923,9 +890,8 @@ class Gate:
         return self.lists[sha]
 
     def runs(self, workflow, sha):
-        """The counted runs of one workflow for a commit, newest first. A pull request counts only its newest, since
-        its draft run skipped jobs that the run after the draft plays. So does --wait-all, since an older complete
-        run would hide a late failure in a newer one."""
+        """The counted runs, newest first. A pull request counts only its newest, since its draft run skipped jobs.
+        So does --wait-all, since an older complete run would hide a late failure in a newer one."""
         query = f'head_sha={sha}&event={self.event}&per_page=100' + ('' if self.pull_request else '&branch=main')
         runs = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?{query}', self.token)['workflow_runs']
         counted = sorted((run for run in runs if run['head_sha'] == sha and run['event'] == self.event
@@ -959,21 +925,19 @@ class Gate:
         return judge(workflow, jobs, lists=lists, failed=self.failures(runs))
 
     def every_run(self, workflow, sha):
-        """All runs of one workflow for a commit, whatever started them."""
+        """The runs whatever started them, nightly and manual ones too."""
         found = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100', self.token)
         return [run for run in found['workflow_runs'] if run['head_sha'] == sha]
 
     def failures(self, runs):
-        """The names of the jobs that ran and failed in any attempt of these runs."""
         return {job['name'] for run in runs for job in jobs_of(self.repo, run['id'], self.token, 'all')
                 if job['status'] == 'completed' and job['conclusion'] not in ('success', 'skipped')
                 and not runner_fault(job)}
 
     def unfinished(self, workflow, sha, run, lists):
-        """Return why an ordinary deploy need not wait for a run still going, naming the jobs left, or None when
-        it must. Only macOS or Windows jobs may be left, and none of them may have run and failed in any run of
-        the commit. Another run still going that lists no jobs yet is awaited, since nothing in it can be judged.
-        A pool out of runners can hold such a job for half an hour."""
+        """Return why an ordinary deploy need not wait for a run still going, or None when it must. Only macOS or
+        Windows jobs that failed in no run of the commit may be left. Another run still going that lists no jobs
+        yet is awaited, since nothing in it can be judged."""
         if not self.ordinary:
             return None
         jobs = jobs_of(self.repo, run['id'], self.token)
@@ -986,8 +950,8 @@ class Gate:
         return reason if state == 'ok' else None
 
     def grace(self, run, attempts=1):
-        """The seconds Rerun failed main still has to rerun this run, 0 for a pull request, a run started by hand
-        or once the run is past the attempts it reruns."""
+        """The seconds Rerun failed main still has to rerun this run. It leaves pull requests and runs started by
+        hand alone."""
         if self.pull_request or run['event'] == 'workflow_dispatch' or run['run_attempt'] > attempts:
             return 0
         ended = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
@@ -1033,8 +997,8 @@ class Gate:
     def full_run(self, workflow):
         """Return (state, reason, url) for the jobs a push run of this commit leaves out.
 
-        A nightly run or one started by hand on the exact commit must have every job of the workflow. When there
-        is none it stops on the second look, since GitHub takes a moment to list a run just started.
+        With no nightly or manual run it stops only on the second look, since GitHub takes a moment to list a
+        run just started.
         """
         own = self.own_lists(self.sha)
         if own is None:
@@ -1067,7 +1031,7 @@ class Gate:
         return self.settle(*judged[0])
 
     def settle(self, run, state, reason, failed):
-        """Return (state, reason, url) for a run that did not pass: wait for it or for its rerun, or stop."""
+        """Return (state, reason, url) for a run that did not pass."""
         url = run['html_url']
         if state == 'wait':
             return 'wait', reason, url
@@ -1090,7 +1054,6 @@ class Gate:
         return 'stop', reason + ''.join(self.details(failed)), url
 
     def details(self, failed):
-        """For each failed job that ran: its failed step and URL, then the first FAILED line of its log."""
         lines = []
         for job in failed[:5]:
             steps = job.get('steps') or []
@@ -1194,7 +1157,6 @@ def check_release_gates(arguments):
         time.sleep(arguments.interval)
 
 
-# Release assembly.
 DESKTOP_ARCHIVES = (
     'PokeSim-windows-amd64.zip',
     'PokeSim-darwin-arm64.zip',
@@ -1334,20 +1296,16 @@ def assemble_release(arguments):
     print('Release assets verified and manifests written')
 
 
-# The registry image.
 def local_identity(image):
-    """The platform, creation time, layers and labels of a local image.
-
-    The image ID cannot identify an image across machines. It is the config digest under the classic image
-    store and the digest of the pulled tag under the containerd store. These fields are the same under both.
-    """
+    """The image ID cannot identify an image across machines. It is the config digest under the classic image
+    store and the digest of the pulled tag under the containerd store. These fields are the same under both."""
     data = json.loads(subprocess.check_output(['docker', 'image', 'inspect', '--format', '{{json .}}', image]))
     return {'platform': f"{data['Os']}/{data['Architecture']}", 'created': data['Created'],
             'layers': data['RootFS']['Layers'], 'labels': data['Config'].get('Labels') or {}}
 
 
 def registry_identities(image, env=None):
-    """The same identity for each runnable platform the registry serves under `image`."""
+    """Returns {platform: identity}, each identity as local_identity gives it."""
     try:
         raw = subprocess.check_output(['docker', 'buildx', 'imagetools', 'inspect', '--format', '{{json .Image}}',
                                        image], env=env, stderr=subprocess.PIPE, timeout=300)
@@ -1364,7 +1322,6 @@ def registry_identities(image, env=None):
 
 
 def check_pull(image, tested=None, platform=None):
-    """Pull `image` anonymously for `platform` and compare it with the local `tested` image."""
     expected = local_identity(tested or image)
     with tempfile.TemporaryDirectory(prefix='pokesim-anonymous-') as config:
         try:
@@ -1399,7 +1356,6 @@ def check_unchanged(image, tested=None, platform=None):
 
 
 def check_index(image, platforms):
-    """Return the digest of the anonymous multi-platform index after checking its platforms."""
     with tempfile.TemporaryDirectory(prefix='pokesim-anonymous-') as config:
         raw = subprocess.check_output(['docker', 'buildx', 'imagetools', 'inspect', '--raw', image],
                                       env={**os.environ, 'DOCKER_CONFIG': config}, timeout=300)
@@ -1428,7 +1384,6 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
 
     def command(name, run, raw=False):
-        """A subcommand whose help line and description come from its function's docstring."""
         sub = commands.add_parser(name, help=run.__doc__.splitlines()[0], description=inspect.cleandoc(run.__doc__),
                                   formatter_class=argparse.RawDescriptionHelpFormatter if raw else argparse.HelpFormatter)
         sub.set_defaults(run=run, parser=sub)

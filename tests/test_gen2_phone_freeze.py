@@ -1,4 +1,4 @@
-"""A phone call that rings while the player walks holds the pad, so the presses it ignores mark no walls."""
+"""A phone call that rings while the player walks holds the pad, and the game ignores every press."""
 from types import SimpleNamespace
 
 import pytest
@@ -58,8 +58,7 @@ def game(request):
 
 
 # Each state in which the overworld reads no D-pad, by the byte that sets it. A script that waits on a trainer's
-# walk or a delay clears wScriptFlags bit 2 and keeps its player event in wScriptRunning, and a step tried
-# then blocked the tile ahead for 180 frames.
+# walk or a delay clears wScriptFlags bit 2 and keeps its player event in wScriptRunning.
 HOLDS = {'a script runs': ('wScriptFlags', 0b100), 'a script waits': ('wScriptRunning', 1)}
 
 

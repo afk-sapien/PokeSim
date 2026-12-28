@@ -1,4 +1,3 @@
-"""Opt-in real worker lifecycle, cartridge exchange, and durable adoption tests."""
 import os
 from pathlib import Path
 

@@ -40,31 +40,26 @@ def step_before(monkeypatch, party, story, badges, lost=None, trained=None):
 
 
 def step_after_loss(monkeypatch, party, trained=None):
-    """One step before Giovanni's gym after a loss there at Lv 48."""
     story = Goal('earth', 'Challenge Giovanni', 'Win the last badge')
     return step_before(monkeypatch, party, story, 127, 48, trained)
 
 
 def test_the_fighter_the_loss_bar_measures_leads_the_training(monkeypatch):
-    # A Yellow run waited for its Lv 58 fighter to reach Lv 60 while a Lv 31 member led 449,603 training frames.
     low, best, idle = mon(level=31), mon(level=48), mon(level=70, moves=(HARDEN, 0, 0, 0), pp=(30, 0, 0, 0))
     key, slot = step_after_loss(monkeypatch, party := (low, best, idle))
     assert (key, slot) == ('train_earth', 1)
     assert party[slot].level == best_level(party, power)
-    # Once it leads, and with an equal beside it, the order stays.
     assert step_after_loss(monkeypatch, (best, low)) == ('train_earth', 0)
     assert step_after_loss(monkeypatch, (best, low, best)) == ('train_earth', 0)
 
 
 def test_a_best_fighter_that_cannot_fight_steps_back(monkeypatch):
-    # With no attack PP left it gives the lead to the best member that can fight.
     low, next_best = mon(level=31), mon(level=40)
     spent = mon(level=48, moves=(TACKLE, HARDEN, 0, 0), pp=(0, 30, 0, 0))
     monkeypatch.setattr(StrategicPolicy, '_boss_check', lambda *args: None)
     monkeypatch.setattr(Heal, 'offer', lambda *args: (None, None))
     assert step_after_loss(monkeypatch, (spent, low, next_best)) == ('train_earth', 2)
     assert step_after_loss(monkeypatch, (mon(level=48, hp=0), low, next_best)) == ('train_earth', 2)
-    # With nobody able to fight the order stays.
     assert step_after_loss(monkeypatch, (spent, spent)) == ('train_earth', 0)
 
 
@@ -77,17 +72,15 @@ def test_a_best_fighter_the_ledger_would_send_to_heal_does_not_take_the_lead(mon
 
 
 def test_the_best_fighter_leads_the_training_for_a_matchup(monkeypatch):
-    # A Yellow run trained for Sabrina and Koga for 18 hours with a member an errand had put in front, more than
-    # five levels under its best fighter. That lead kept the battles, and the training waited on the best level.
+    # The training ends on the best fighter's level, not the lead's.
     sabrina = Goal('marsh', 'Challenge Sabrina', 'Win the badge')
     assert step_before(monkeypatch, (mon(level=33), mon(level=41)), sabrina, 31) == ('train_marsh', 1)
-    # Before Brock too, where a Lv 7 Squirtle one level from Bubble would match up sooner than a Lv 9 Pidgey.
+    # A Lv 7 Squirtle one level from Bubble matches up with Brock sooner than a Lv 9 Pidgey.
     brock = Goal('boulder', 'Challenge Brock', 'Win the first badge')
     weak = {'hp': 23, 'max_hp': 23, 'attack': 11, 'defense': 13, 'speed': 11, 'special': 12}
     squirtle = mon(species=177, level=7, types=(21, 21), moves=(TACKLE, 39, 0, 0), pp=(35, 30, 0, 0), **weak)
     pidgey = mon(species=36, level=9, types=(0, 2), moves=(16, 28, 0, 0), pp=(35, 15, 0, 0), **weak)
     assert step_before(monkeypatch, (squirtle, pidgey), brock, 0) == ('train_boulder', 1)
-    # And before the League, whose training also ends on the best level.
     league_run = Goal('league_entrance', 'Challenge the Pokémon League', 'Become the Champion')
     party = (mon(level=50), mon(level=57))
     verdict = league.training(BOSS_TABLE, snap(map=MAPS['VIRIDIAN_CITY'], badges=255, party=party), league_run.key,
@@ -97,8 +90,7 @@ def test_the_best_fighter_leads_the_training_for_a_matchup(monkeypatch):
 
 
 def test_a_partner_errand_and_the_training_swap_the_lead_once(monkeypatch):
-    # The errand starts on a story walk only and keeps its partner in front to its end. Then the training puts
-    # the best fighter in front once, and an errand still under way when the training starts ends there.
+    # The errand starts on a story walk only and keeps its partner in front to its end.
     policy = StrategicPolicy(3)
     shortcuts = Recorder.on(policy)
     route = MAPS['ROUTE_1']
@@ -126,7 +118,7 @@ def test_a_partner_errand_and_the_training_swap_the_lead_once(monkeypatch):
     policy.collection.wild = SimpleNamespace(battle_experience=lambda map_id: 5000)
     play(walk, 3)
     assert fronts == ['LOW'] and policy.detour.developing
-    # The partner gains its level, so the errand is over. No new one starts for a while.
+    # The partner gains its level.
     party[0] = replace(party[0], level=31, experience=21000)
     play(walk, 5)
     assert fronts == ['LOW'] and not policy.detour.developing
@@ -170,7 +162,7 @@ def test_a_bar_rises_two_over_the_level_that_lost_up_to_ten_over_the_ace():
 
 
 def test_a_gen1_level_cap_counts_only_fighters():
-    # A Lv 30 Metapod with only Harden left a Lv 12 starter's cap met: Brock's gym took the team in.
+    # A high level member with only Harden must not count.
     party = (mon(level=12), mon(level=60, moves=(HARDEN, 0, 0, 0), pp=(30, 0, 0, 0)))
     s = snap(map=MAPS['ROUTE_24'], badges=1, party=party)
     assert boss_training(s, SimpleNamespace(key='cascade'), Losses()).key == 'train_cascade'
@@ -192,7 +184,7 @@ def test_a_gen1_loss_to_misty_trains_on_her_route_and_outlives_the_reload(tmp_pa
     s = snap(map=MAPS['CERULEAN_CITY'], badges=1, party=(mon(level=25),))
     goal = boss_training(s, SimpleNamespace(key='cascade'), reloaded.losses)
     assert goal.key == 'train_cascade' and 'level 26' in goal.reason
-    # At the bar the matchup rule judges next, and a fighter that matches up with Starmie goes in.
+    # At the bar the matchup with Starmie decides.
     ready = mon(level=26, hp=60, max_hp=60, attack=40, defense=40, special=55)
     assert boss_training(snap(map=MAPS['CERULEAN_CITY'], badges=1, party=(ready,)),
                          SimpleNamespace(key='cascade'), reloaded.losses) is None
@@ -200,8 +192,7 @@ def test_a_gen1_loss_to_misty_trains_on_her_route_and_outlives_the_reload(tmp_pa
 
 
 def test_a_loss_saved_while_training_for_brock_loads_under_the_new_key(tmp_path):
-    # Red, Blue and Yellow trained for Brock under 'train_brock' before every gym trained under
-    # 'train_' and its key. A loss to the rival on Route 22 during that walk noted the old key.
+    # Older versions stored Brock's training under 'train_brock', not 'train_' and the gym's key.
     store = Store(tmp_path)
     store.set('boss_losses', {'train_brock': 12, 'cascade': 24})
     store.set('boss_aces', {'train_brock': 9})
@@ -209,11 +200,9 @@ def test_a_loss_saved_while_training_for_brock_loads_under_the_new_key(tmp_path)
     store.attach(policy, 1)
     assert policy.losses.levels() == {'train_boulder': 12, 'cascade': 24}
     assert policy.losses.aces() == {'train_boulder': 9}
-    # The bar the old loss raised holds under the new key: Lv 13 trains, Lv 14 goes on.
     goal = SimpleNamespace(key='train_boulder', title='Prepare for Brock')
     assert boss_training(snap(map=MAPS['ROUTE_2'], party=(mon(level=13),)), goal, policy.losses)
     assert boss_training(snap(map=MAPS['ROUTE_2'], party=(mon(level=14),)), goal, policy.losses) is None
-    # A new loss on the walk raises the renamed bar, and the store then keeps only the new key.
     policy.losses.note('train_boulder', 13)
     assert store.get('boss_losses') == {'train_boulder': 13, 'cascade': 24}
     store.close()
@@ -243,8 +232,7 @@ def test_an_old_and_a_new_key_for_one_boss_keep_the_higher_level():
 
 
 def test_a_gen1_stall_reload_inside_a_boss_battle_counts_as_a_loss_and_the_team_trains(tmp_path):
-    # A battle with Misty that only ran long reloaded with no one fainted. Without a loss noted the
-    # reload went straight back into the same fight.
+    # A battle that only ran long reloads with no one fainted.
     from pokesim.emulator import Emulator
     from pokesim.checkpoints import CheckpointStore
     saves = CheckpointStore(tmp_path / 'saves')
@@ -263,7 +251,7 @@ def test_a_gen1_stall_reload_inside_a_boss_battle_counts_as_a_loss_and_the_team_
                            play_clock=PlayClock(), adventure_seed=7, supervisor=Supervisor())
     Emulator._unstick(game, 0, 'battle never ended')
     assert restored and policy.losses.levels() == {'cascade': 24}
-    # The reload builds a new policy from the store, and its next goal trains before Misty.
+    # The reload builds a new policy from the store.
     reloaded = StrategicPolicy(1)
     store.attach(reloaded, 1)
     s = snap(map=MAPS['CERULEAN_CITY'], badges=1, party=(mon(level=24),))
@@ -278,7 +266,7 @@ def test_a_gen1_stall_reload_inside_a_boss_battle_counts_as_a_loss_and_the_team_
 
 
 def test_a_gen1_stall_reload_in_a_rival_battle_counts_against_the_goal_under_way(tmp_path):
-    # The rival fights on the S.S. Anne, no gym, so the trainer, not the room, names the boss.
+    # The rival fights on the S.S. Anne, which is no gym.
     from pokesim.emulator import Emulator
     from pokesim.checkpoints import CheckpointStore
     saves = CheckpointStore(tmp_path / 'saves')
@@ -295,7 +283,6 @@ def test_a_gen1_stall_reload_in_a_rival_battle_counts_against_the_goal_under_way
                            play_clock=PlayClock(), adventure_seed=7, supervisor=Supervisor())
     Emulator._unstick(game, 0, 'battle never ended')
     assert policy.losses.levels() == {'cut': 18} and policy.losses.aces() == {'cut': 20}
-    # The next goal trains on the route before Lt. Surge, the next gym, until the best fighter is Lv 20.
     s = snap(map=MAPS['VERMILION_CITY'], badges=3, party=(mon(level=19),))
     training = boss_training(s, goal, policy.losses)
     assert training.key == 'train_cut' and 'level 20' in training.reason
@@ -311,16 +298,15 @@ def test_a_gen1_stall_reload_in_a_rival_battle_counts_against_the_goal_under_way
 
 
 def test_a_gen1_story_loss_also_trains_where_the_last_boss_won_trained():
-    # A Red run lost to Giovanni in the Rocket Hideout with four badges. Koga's Route 15, the next
-    # boss's ground, lies past the Snorlax the Poké Flute wakes, and the flute needs the Silph Scope
-    # Giovanni holds. The walk found no route there, stood down four times and the stall watch fired.
+    # Koga's Route 15, the next boss's ground, lies past the Snorlax the Poké Flute wakes, and the flute needs
+    # the Silph Scope Giovanni holds.
     losses = Losses()
     losses.note('rocket_boss', 32)
     goal = SimpleNamespace(key='rocket_boss', title='Defeat Giovanni in the Rocket Hideout')
     s = snap(map=MAPS['ROCKET_HIDEOUT_B4F'], badges=15, party=(mon(level=30),))
     training = boss_training(s, goal, losses)
     assert training.key == 'train_rocket_boss' and 'level 34' in training.reason
-    # Erika's Route 7 is in reach, so the walk takes it while Route 15 is closed.
+    # Erika's Route 7 is in reach.
     assert {target[0] for target in training.targets} == {MAPS['ROUTE_15'], MAPS['ROUTE_7']}
     # With no boss won yet, only the next boss's ground is left.
     s = snap(map=MAPS['VIRIDIAN_CITY'], badges=0, party=(mon(level=6),))
@@ -330,23 +316,20 @@ def test_a_gen1_story_loss_also_trains_where_the_last_boss_won_trained():
 
 
 def test_a_gen1_story_loss_holds_on_the_steps_back_to_its_boss():
-    # A Red run lost to Giovanni and blacked out. The ride back down the Rocket Hideout lift is a story
-    # step of its own, and with no loss of its own it rode down, found the training on B4F, rode up and
-    # down again for 51,206 frames of a gate rung.
+    # The ride down the Rocket Hideout lift is a story step of its own, so it must share Giovanni's loss.
     losses = Losses()
     losses.note('rocket_boss', 32)
     ride = SimpleNamespace(key='hideout_elevator', title='Take the lift to Giovanni’s floor')
     s = snap(map=MAPS['ROCKET_HIDEOUT_ELEVATOR'], badges=15, party=(mon(level=30),), event_flags=flags())
     training = boss_training(s, ride, losses)
     assert training.key == 'train_rocket_boss' and 'level 34' in training.reason
-    # Once Giovanni is beaten the loss is behind the run, so the ride back for the Silph Scope trains for nothing.
+    # The ride back for the Silph Scope, with Giovanni beaten.
     s = replace(s, event_flags=flags('EVENT_BEAT_ROCKET_HIDEOUT_GIOVANNI'))
     assert boss_training(s, ride, losses) is None
 
 
 def test_a_gen1_loss_to_the_rival_in_oaks_lab_is_no_loss():
-    # The game lets the player lose the first rival fight and the story carries on, so the parcel
-    # goal does not wait on a win the game never asks for.
+    # The game lets the player lose the first rival fight and the story carries on.
     policy = StrategicPolicy(1)
     policy.goal = SimpleNamespace(key='parcel', title='Collect Oak’s parcel')
     policy.note_boss_loss(snap(map=MAPS['OAKS_LAB'], badges=0, in_battle=2, opponent=200 + 25, enemy_level=5,
@@ -357,7 +340,7 @@ def test_a_gen1_loss_to_the_rival_in_oaks_lab_is_no_loss():
 
 
 def test_a_gen1_loss_right_after_a_reload_into_the_battle_counts_by_the_room():
-    # A reload into the battle leaves no boss goal yet, so the gym names the boss.
+    # A reload into the battle leaves no boss goal yet.
     policy = StrategicPolicy(1)
     policy.goal = None
     policy.note_boss_loss(snap(map=MAPS['CERULEAN_GYM'], badges=1, party=(mon(level=25, hp=0),)))

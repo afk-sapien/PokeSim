@@ -1,5 +1,4 @@
-"""An owner's release request is stored by the trade key of the one copy it names, starts the next PC
-visit, goes first and is dropped once no one held Pokémon answers it. A Keep, party, egg or unconfirmed last copy request never starts one."""
+"""An owner's release request is stored by the trade key of the one copy it names."""
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -102,7 +101,7 @@ def test_a_gen1_family_key_request_on_twins_is_dropped_never_widened():
     first, second = stored(1, dvs=(2,) * 5), stored(2, dvs=(2,) * 5, level=21)
     s = gen1_snapshot(best_and(first, second))
     family = gen1_key(first)
-    # A request saved before the fix names the family, which now holds two copies.
+    # An old request names the family, which now holds two copies.
     assert requested_slots(s, {family: 'release'}) == []
     asked = Gen1Requests({family: 'release'})
     assert not asked.policy.release_pending(s) and asked.requests == {}
@@ -197,7 +196,6 @@ def test_a_gen2_request_starts_a_visit_and_is_dropped_once_gone():
     policy = Requests({key(weak): 'release'})
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     assert pending(policy, roomy)
-    # With the refill mark reached the request still goes.
     assert ledger.release_step(policy, roomy) == 'a' and policy.menu.position == 1
     gone = snapshot([BEST], PARTY)
     assert not pending(policy, gone) and policy.requests == {}
@@ -239,7 +237,7 @@ def test_a_gen2_request_takes_the_one_twin_it_names():
     assert gen2_slots(view, other) == [(0, 2)]
     policy = Requests({other: 'release'})
     assert pending(policy, view) and policy.requests == {other: 'release'}
-    # A request saved before the fix names the family, which now holds two copies.
+    # An old request names the family, which now holds two copies.
     legacy = Requests({key(first): 'release'})
     assert not pending(legacy, view) and legacy.requests == {}
 
@@ -282,13 +280,12 @@ def test_the_pc_page_marks_and_cancels_only_the_twin_asked_for(game):
     store.set_release_request(second['trade_key'], 'release')
     shown = client.get('/api/pokedex/status?view=pc').json()['storage']['pokemon']
     assert [bool(mon.get('release_requested')) for mon in shown[:2]] == [False, True]
-    # A family key saved before the fix names both twins, so it marks neither.
+    # An old family key names both twins, so it marks neither.
     family = preferences.base(second['trade_key'])
     store.set_release_request(family, 'release')
     store.set_release_request(second['trade_key'], '')
     shown = client.get('/api/pokedex/status?view=pc').json()['storage']['pokemon']
     assert not any(mon.get('release_requested') for mon in shown[:2])
-    # Cancel on one twin clears every saved request that names it.
     store.set_release_request(second['trade_key'], 'release')
     body = {'key': second['trade_key'], 'box': second['box'], 'position': second['position'], 'cancel': True}
     assert client.post('/api/pc/release', json=body).status_code == 200
@@ -318,7 +315,6 @@ def test_gen2_pc_values_are_rated_once_until_an_input_changes():
     assert policy.pc_rated(view) is first and pending(policy, view) is False
     asked[key(weak)] = 'release'
     assert policy.pc_rated(view) is not first and pending(policy, view)
-    # Linked adventures missing the species add trade demand to its spare.
     policy.demand = {16: 1}
     assert 'Wanted in trade' in policy.pc_rated(view)[-1].describe()
 

@@ -1,4 +1,4 @@
-"""Rights read again once a request body is in, and again where a slow action changes something."""
+"""Rights can change while a request body arrives or a slow action runs, so they are read again after it."""
 import asyncio
 import threading
 
@@ -14,7 +14,6 @@ from test_user_deletion import quiet  # noqa: F401  (fixture)
 
 
 def waits_for_the_guard(manager, work):
-    """Whether `work` waits while another thread holds `offers.guard`."""
     held, release = threading.Event(), threading.Event()
 
     def hold():
@@ -141,7 +140,6 @@ def test_an_old_owner_cannot_set_the_trading_switches_once_the_adventure_moved(q
     route = f'/api/v1/interactions/auto-settings?adventure_id={people.red}'
     changed = alice.put(route, json={'enabled': True, 'across_owners': True})
     assert changed.status_code == 403, changed.text
-    # The transfer reset the switches for the new owner, and they stay reset.
     assert trade_settings.get(manager.registry, people.red)['across_owners'] is False
     assert quiet.login('bob').put(route, json={'across_owners': True}).status_code == 200
     assert trade_settings.get(manager.registry, people.red)['across_owners'] is True

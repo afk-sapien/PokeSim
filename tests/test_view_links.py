@@ -116,7 +116,6 @@ def test_every_library_api_is_refused_under_view(managed):
     for method, path in routes:
         for target in (f'/view/{managed.aid}{path}', '/view' + path):
             assert managed.client.request(method, target, json={}).status_code == 403, (method, target)
-    # The library's own reads are not part of a view link either.
     for path in ('/api/v1/adventures', '/api/v1/settings', '/api/v1/backups', '/api/v1/session'):
         assert managed.client.get(f'/view/{managed.aid}{path}').status_code == 404
     assert managed.forwarded == []

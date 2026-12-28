@@ -1,10 +1,4 @@
-"""A managed Generation II worker must stay up under the real supervisor.
-
-Skips unless GEN2_CARTRIDGE_DIR (extracted gold.gbc, silver.gbc, crystal.gbc) and GEN2_DATA_DIR
-(generated local game data) are set. The monitor runs every second here and fails a worker whose
-health stays stale for 15 seconds, so the 30 second soak runs twice past that limit. Set
-POKESIM_GEN2_SOAK_SECONDS to change the soak.
-"""
+"""GEN2_CARTRIDGE_DIR holds the extracted gold.gbc, silver.gbc and crystal.gbc, GEN2_DATA_DIR the generated game data."""
 import os
 import shutil
 import threading
@@ -44,8 +38,7 @@ def test_real_gen2_worker_stays_healthy_past_the_monitor_sync_interval(tmp_path,
     assets = SimpleNamespace(rom_path=lambda rid: rom, game_data_dir=Path(data),
                              prepare_gen2=lambda game, report: Path(data), install_portraits=lambda raw: 0,
                              cancelled=threading.Event())
-    # A stale worker fails after STALE_SECONDS, not the minute the library allows, so a short
-    # soak still runs past the limit the palette sync once tripped (#58).
+    # The library allows a stale worker a minute. The short limit lets the soak run past it.
     monkeypatch.setattr(supervisor_module, 'MONITOR_SECONDS', MONITOR_SECONDS)
     monkeypatch.setattr(supervisor_module, 'STALE_SECONDS', STALE_SECONDS)
     supervisor = Supervisor(registry, assets, 'http://127.0.0.1:8000')

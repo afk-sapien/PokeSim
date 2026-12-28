@@ -1,14 +1,10 @@
 """Write an override map back into a copy of the caller's cartridge.
 
-:func:`patch_rom` writes the placed Pokemon an override map changes: starters at every
-site the scripts read, wild encounter tables (each Gen II grass table with its morning,
-day and night slots) and trainer parties. It also writes the TM and HM move list. Every
-table is rewritten in place, so a patch never moves data or pointers. A change that would
-resize a table, such as a different party size, raises ``ValueError`` instead.
+Starters, wild encounters, trainer parties and the TM and HM moves are rewritten in place.
+A change that would resize a table, such as a different party size, raises ``ValueError``.
 
-No game checks the global checksum, but emulators and tools report it, so it is fixed up
-after any change. The header checksum, the only one the boot ROM checks, covers bytes a
-patch never writes. With no overrides the input comes back byte for byte.
+No game checks the global checksum, but emulators and tools report it, so it is fixed up.
+The header checksum, which the boot ROM checks, covers bytes a patch never writes.
 """
 from __future__ import annotations
 
@@ -18,13 +14,12 @@ UNPATCHED = ('species', 'evolutions', 'learnsets')
 
 
 def effective_data(rom, overrides=None, version=None):
-    """The game data a planner should see once ``overrides`` are applied to ``rom``."""
     from . import load
     return load(rom, version).with_overrides(overrides)
 
 
 def patch_rom(rom, overrides=None, version=None) -> bytes:
-    """A copy of ``rom`` with ``overrides`` written into it. ``rom`` itself is unchanged."""
+    """A copy of ``rom`` with ``overrides`` written into it."""
     from . import load
     original = bytes(rom)
     data = load(original, version)
@@ -63,7 +58,7 @@ def patch_rom(rom, overrides=None, version=None) -> bytes:
 
 
 class _Writer:
-    """Writes tables in place. Maps that share one table must agree on what it becomes."""
+    """Maps that share one table must agree on what it becomes."""
 
     def __init__(self, original):
         self.original = original

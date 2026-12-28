@@ -8,7 +8,6 @@ from pokesim.planning.ledger import Shortfall
 
 
 def spare_item(d, view):
-    """The entry the ledger puts away first to free one items-pocket entry, or None."""
     books = ledger.ledger(d)
     books.snapshot(view, kinds=('items',))
     plan = books.make_room(Shortfall('collection_tidy', {'items': 1}))
@@ -28,7 +27,7 @@ def data():
 
 
 def bag(*rows, filler=True):
-    # Idle entries fill the pocket to its 20, so the given rows decide the choice when they are cheaper.
+    # The items pocket holds 20 entries.
     rows = list(rows) + ([(200 + i, 1) for i in range(20 - len(rows))] if filler else [])
     return {'items': tuple(rows)}
 
@@ -42,13 +41,12 @@ def test_the_cheapest_entry_no_plan_uses_is_put_away():
     for item in range(200, 220):
         d.item_attributes[item] = {'price': 99999, 'pocket': 'ITEM'}
     view = snapshot(bag((18, 5), (151, 1), (22, 1), (173, 16), (30, 1), (15, 1)))
-    # Medicine, evolution items and the share stay. Of the rest, Lucky Punch is worth least in total.
+    # Medicine, evolution items and the share stay. Of the rest, Lucky Punch (30) is worth least in total.
     assert spare_item(d, view) == 30
     view = snapshot(bag((18, 5), (151, 1), (22, 1), (15, 1)))
     # A Nugget sells when money runs out, so even a pricier idle item goes first.
     assert spare_item(d, view) == 200
     view = snapshot(bag((18, 5), (15, 1), (110, 1), filler=False))
-    # Among valuables the cheapest goes.
     assert spare_item(d, view) == 110
 
 

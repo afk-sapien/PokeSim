@@ -1,21 +1,11 @@
 """A catch target that can end a wild battle itself gets a ball on the first menu, before any switch or
 status move.
 
-A wild Pokémon that knows a move that ends a wild battle can leave on its own turn, and a target that leaves
-is gone. A move that knocks out its user ends the battle on that turn too, with the target fainted. A switch,
-a status move or a weakening hit each gives it that turn. So when the foe knows such a move the catch branch
-throws first.
-
-The rule is for every catch target other than a legendary: a shiny, a missing entry, a kept copy of an owned
-species and a useful capture. A legendary keeps its own order, the Master Ball first and status before a
-throw. The first two tests build the battle for each generation with no cartridge: a weak lead with one
-plain hit, a healthy partner with a sleep move, balls in the bag and a full-HP foe that knows a move that
-ends a wild battle. Without the rule the policy switches in the sleeper or chips with the lead, and the foe
-gets its turn.
+Such a foe can leave, or knock itself out, on any turn it gets. A legendary keeps its own order, the Master
+Ball first and status before a throw.
 
 The replay needs a private checkpoint kept as a scenario under the data folder: a Yellow run 16 frames into
-a wild battle with a shiny that knows such a move, before the first menu. The save carries no policy state,
-so the run starts a fresh policy.
+a wild battle with a shiny that knows such a move, before the first menu. The save carries no policy state.
 """
 import json
 import os
@@ -47,8 +37,6 @@ def test_gen1_a_catch_target_that_can_end_the_battle_gets_a_ball_first(target, e
         lead = mon(level=40, hp=120, max_hp=120, moves=(tackle, 0, 0, 0), pp=(35, 0, 0, 0))
     foe = mon(level=20, hp=60, max_hp=60, moves=(ends, tackle, 0, 0), pp=(20, 35, 0, 0))
     shiny, missing = target == 'shiny', target == 'missing'
-    # The foe is the party's own species: missing for one case and owned for the others. The kept copy is the
-    # species a better-copy hunt is after, and the useful capture is one the PC would keep.
     snapshot = snap(party=(lead, partner), in_battle=1, battle_type=0, enemy_species=foe.species, enemy_level=20,
                     enemy_shiny=shiny, owned=frozenset({4} if missing else {1}),
                     items=((ITEMS['POKE_BALL'], 20), (ITEMS['GREAT_BALL'], 10)))
@@ -62,7 +50,6 @@ def test_gen1_a_catch_target_that_can_end_the_battle_gets_a_ball_first(target, e
 
 
 def gen2_memory(enemy):
-    """A fake memory that answers the wild foe's moves, PP and stats by symbol name."""
     words = {'wEnemyMonHP': enemy['hp'], 'wEnemyMonMaxHP': enemy['hp'],
              **{f'wEnemyMon{stat}': value for stat, value in zip(
                  ('Attack', 'Defense', 'Speed', 'SpclAtk', 'SpclDef'), enemy['stats'])}}
@@ -75,8 +62,6 @@ def gen2_memory(enemy):
 
 
 def gen2_first_action(data, monkeypatch, target, foe_move, status=0, held=False):
-    """What the policy does first against a full-HP wild foe that knows ``foe_move``, with a weak lead, a
-    healthy partner that knows a sleep move, and balls in the bag."""
     from battle_fakes import fight
 
     from pokesim.gen2 import release
@@ -101,7 +86,6 @@ def gen2_first_action(data, monkeypatch, target, foe_move, status=0, held=False)
     partner = member(40, 120, (sleep, tackle, 0, 0), (15, 35, 0, 0), (60, 60, 60, 60, 60))
     shiny = target == 'shiny'
     poke, great = data.items['POKE_BALL'], data.items['GREAT_BALL']
-    # The foe is the party's own species, missing for one case and owned for the others.
     snapshot = SimpleNamespace(party=(lead, partner), stored=(), text='FIGHT', tiles=(), map=data.map_ids['ROUTE_34'],
                                in_battle=1, enemy_species=1, enemy_level=20, enemy_hp=60, enemy_max_hp=60,
                                owned={4} if target == 'missing' else {1}, can_catch=True, badges=65535, money=10000,
@@ -137,7 +121,7 @@ def test_gen2_a_foe_that_often_flees_is_played_as_any_other_while_it_cannot(data
 
 @pytest.mark.parametrize('species', (243, 244))
 def test_gen2_a_roaming_beast_is_still_trapped_before_the_first_ball(data, species, monkeypatch):
-    """The beasts flee too, but a faster lead with Mean Look holds them first, listed or not."""
+    """The beasts flee too, but a faster lead with Mean Look holds them first."""
     from battle_fakes import fight
 
     from pokesim.gen2.policy import Policy
@@ -170,12 +154,11 @@ def test_gen2_other_conditions_do_not_stop_a_foe_from_fleeing(data, status, monk
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO_ROOT = Path(os.environ.get('POKESIM_SCENARIOS') or Path(os.environ.get('DATA_DIR', ROOT / 'data')) / 'scenarios')
 NAME = 'yellow-shiny-ends-battle-20261207'
-# The first menu comes about 630 frames after the save. A game minute leaves room for the intro.
+# The first menu comes about 630 frames after the save.
 FRAMES = 3600
 
 
 def first_action(folder):
-    """Play the checkpoint until the policy picks its first battle action, and say what it was."""
     from pokecore.gen1 import W_ENEMY_MON
 
     from pokesim.policies.battle import BALLS, read_battler
@@ -228,7 +211,6 @@ def test_a_shiny_that_can_end_the_battle_gets_a_ball_on_the_first_menu():
     if find_rom(checkpoint_cartridge(scenario.checkpoint)[1], rom_candidates()) is None:
         pytest.skip(f'No cartridge for {NAME}')
     result = _in_variant(folder, gen1_variant(scenario))
-    # The save is the case the rule is for: a shiny that knows a move that ends a wild battle.
     assert result['shiny'] and result['foe_can_leave'], result
     assert result['kind'] == 'item' and result['ball'], result
 

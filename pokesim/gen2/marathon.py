@@ -1,24 +1,14 @@
-"""The Johto Marathon, run on the same engine as Kanto's from pokesim.policies.marathon.
+"""The Johto Marathon, on the engine in pokesim.policies.marathon.
 
-The course runs from New Bark Town out to Ecruteak City and back, by land only. Each checkpoint is the
-tile below a Pokémon Center door, or below Elm's Lab door in New Bark Town:
-
-New Bark, Cherrygrove, Violet, Azalea, Goldenrod, Ecruteak, then the same towns back.
-
-A twelve checkpoint course out to Olivine took 134,000 to 164,000 frames in the replay batch, with
-two of five races stopped by the 180,000 frame budget at the last checkpoint. Turning at Ecruteak
-drops Routes 38 and 39 both ways, so a race fits the budget with room for the way to the start.
-
-Every leg walks both ways without Surf and without a one-way ledge in its way. Ilex Forest needs Cut
-and Route 36 needs Sudowoodo out of the way, so a race waits for both. Neither Fly nor Surf is used past the
-starting line. The untimed way to New Bark Town may use both, which a player in Kanto needs.
+Every leg walks both ways without Surf and without a one-way ledge. Ilex Forest needs Cut and Route 36
+needs Sudowoodo gone. Fly and Surf are used only on the untimed way to the starting line.
 """
 from .. import progress_events
 from ..policies import marathon as engine
 from ..stalls import ended
 
 NAME = 'Johto Marathon'
-# Towns in course order, out and back, with the tile the runner stands on.
+# Each checkpoint is the tile below a Pokémon Center door, or below Elm's Lab door in New Bark Town.
 TOWNS = (
     ('NEW_BARK_TOWN', 6, 4),
     ('CHERRYGROVE_CITY', 29, 4),
@@ -32,12 +22,11 @@ TOWNS = (
     ('CHERRYGROVE_CITY', 29, 4),
     ('NEW_BARK_TOWN', 6, 4),
 )
-# Activities the postgame finishes before the first race, as Gen I waits for four projects.
+# Activities the postgame finishes before the first race.
 PROJECTS = 4
 
 
 def course(data):
-    """The course with this cartridge's map ids, built once per game."""
     cached = getattr(data, 'johto_marathon', None)
     if cached is None:
         cached = data.johto_marathon = _course(data)
@@ -68,7 +57,6 @@ def cooled_down(policy, snapshot):
     data = records(policy)
     if data.get('clock') == CLOCK:
         return policy.clock >= data['next']
-    # An older save's cooldown runs out on the frame it was set on. The next race's moves to the PlayClock.
     return snapshot.frame >= data.get('next', 0)
 
 
@@ -77,14 +65,13 @@ def can_cut(snapshot):
 
 
 def sudowoodo_cleared(snapshot):
-    # The fought flag alone is not enough, since a returned Sudowoodo stands on Route 36 again until
-    # its sprite is hidden once more.
+    # The fought flag alone is not enough, since a returned Sudowoodo stands on Route 36 again.
     return snapshot.event('EVENT_FOUGHT_SUDOWOODO') and snapshot.event('EVENT_ROUTE_36_SUDOWOODO')
 
 
 def eligible(policy, snapshot, finished):
-    """Whether a race may start now: Champion, four postgame projects done, Cut, a clear Route 36, no cooldown and
-    no leg that waits for a route. A reload keeps those waits, so one from an earlier race would end this one."""
+    """Whether a race may start now. A reload keeps no-route waits, so one from an earlier race would end this
+    one."""
     if not ('champion' in policy.completed and finished >= PROJECTS and can_cut(snapshot)
             and sudowoodo_cleared(snapshot) and cooled_down(policy, snapshot)):
         return False
@@ -97,34 +84,29 @@ def candidate(snapshot):
 
 
 def racing(policy):
-    """True once the runner is past the starting line, where the clock runs and the course is on foot."""
+    """True once the runner is past the starting line."""
     return bool(checkpoint(policy))
 
 
 def race(policy):
-    """The running race's activity, which keeps the race's number (policies.marathon.written), or None outside
-    a race."""
     activity = (policy.collection.get('postgame') or {}).get('activity')
     return activity if activity and activity['kind'] == 'marathon' else None
 
 
 def checkpoint(policy):
-    """The checkpoints the current race has reached, counting the starting line, or None outside a race."""
+    """The checkpoints reached, counting the starting line, or None outside a race."""
     activity = race(policy)
     return activity['checkpoint'] if activity else None
 
 
 def observe(policy, snapshot, activity):
-    """Run the race clock and the checkpoints on every step, as Gen I's collection observer does."""
     previous = getattr(policy, 'marathon_previous', None)
     delta = max(0, snapshot.frame - previous.frame) if previous is not None else 0
     before = activity['checkpoint']
     overworld = policy.menu is None
     progressed, _ = engine.observe(activity, snapshot, delta, previous, overworld, course(policy.data))
     policy.marathon_previous = snapshot if snapshot.valid else None
-    # Battle time is not time lost wandering, so it never counts toward the idle limit, and neither does
-    # a menu the planner is working through, such as a team change at a Pokémon Center. Any change of
-    # tile counts as movement, so the walk to the starting line and warps between maps are not idle.
+    # Battles, menus and any change of tile do not count toward the idle limit.
     walked = previous is not None and (previous.map, previous.x, previous.y) != (snapshot.map, snapshot.x, snapshot.y)
     if progressed or walked or snapshot.in_battle or not overworld:
         activity['progress_frame'] = snapshot.frame
@@ -134,15 +116,14 @@ def observe(policy, snapshot, activity):
 
 
 def done(policy, snapshot, activity):
-    """A race ends at the finish line, at its 50 minute budget or after two idle minutes."""
     return (activity['checkpoint'] == len(course(policy.data).points)
             or snapshot.frame - activity['started_frame'] >= engine.BUDGET
             or snapshot.frame - activity['progress_frame'] >= engine.IDLE_LIMIT)
 
 
 def no_way(policy, activity):
-    """Whether the race's next leg has no route, which ends it (kinds.Marathon.observe). Other work runs while
-    that leg waits, and its steps would keep the race open."""
+    """Whether the race's next leg has no route. Other work runs while that leg waits, and its steps would
+    keep the race open."""
     from .policy import Goal
     return policy.no_route_waiting(goal(policy, activity, Goal))
 

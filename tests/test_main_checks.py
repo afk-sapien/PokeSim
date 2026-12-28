@@ -1,4 +1,3 @@
-"""tools/main_checks.py against a fake GitHub API."""
 from urllib.error import URLError
 
 from tools import main_checks
@@ -48,7 +47,6 @@ def test_green_gates_and_no_reruns_find_nothing():
 
 
 def test_a_red_gate_on_the_newest_main_run_is_a_finding():
-    # The full matrix also runs on a schedule, so a red night shows even when nothing merged.
     github = green(ci=[run(3, 'b', conclusion='failure', event='schedule')],
                    jobs={(3, None): {'tests (3.12)': 'failure', 'ci gate': 'failure'}})
     assert main_checks.findings(REPO, '', SINCE, api=github) == [
@@ -62,7 +60,7 @@ def test_a_gate_missing_from_the_newest_main_run_is_a_finding():
 
 
 def test_a_job_that_passed_only_on_the_rerun_is_a_finding():
-    # The rerun workflow keeps the gate green, which hid a job that failed its first try. A sibling the
+    # The rerun workflow keeps the gate green and so hides a job that failed its first try. A sibling the
     # failure cancelled and the gate that waited on it are not flaky themselves.
     github = green(ci=[run(4, 'c', attempt=2)], jobs={
         (4, None): {'tests (3.12)': 'success', 'tests (3.11)': 'success', 'ci gate': 'success'},

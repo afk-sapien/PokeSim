@@ -1,9 +1,4 @@
-"""The plan must not be rebuilt while a wild battle is starting.
-
-Gold and Silver postgame hunts in Silver Cave planned during the battle transition, when the screen
-effect had drawn over the map blocks. The hunt found no grass, took it for an unloaded map and set a
-wait goal that then lasted the whole battle, so most postgame hunting was counted as waiting.
-"""
+"""No plan is built while a wild battle is starting: the screen effect draws over the map blocks."""
 from types import SimpleNamespace
 
 from pokesim.runtime.policy import PolicyContext
@@ -15,7 +10,7 @@ def starting(script_running=0, wild_pending=0):
 
 
 class Cartridge:
-    """Zeroed RAM with chosen bytes, read through the same symbols as the real cartridge."""
+    """Zeroed RAM with chosen bytes by symbol name."""
 
     def __init__(self, data, **values):
         self.values = {tuple(data.symbols[name]): value for name, value in values.items()}
@@ -53,7 +48,7 @@ def policy_on_route(data, monkeypatch):
 def test_the_hunt_goal_carries_through_the_battle_transition(data, monkeypatch):
     policy, snapshot, hunt, planned = policy_on_route(data, monkeypatch)
     policy.goal = hunt
-    # The wild battle script is running and has picked its Pokémon, but the battle screen is not up yet.
+    # The wild battle script has picked its Pokémon, but the battle screen is not up yet.
     snapshot.script_running, snapshot.wild_pending = 255, 55
     policy.step(PolicyContext(snapshot, policy.clock, Cartridge(data, wScriptRunning=255, wTempWildMonSpecies=55,
                                                                 wMapWidth=20)))
@@ -64,7 +59,7 @@ def test_the_hunt_goal_carries_through_the_battle_transition(data, monkeypatch):
 def test_a_script_no_step_led_up_to_is_planned(data, monkeypatch):
     policy, snapshot, hunt, planned = policy_on_route(data, monkeypatch)
     policy.goal = hunt
-    # A script with no wild Pokémon chosen, such as a conversation, with no journey pick from the step before.
+    # A script with no wild Pokémon chosen, such as a conversation.
     snapshot.script_running = 255
     policy.step(PolicyContext(snapshot, policy.clock, Cartridge(data, wScriptRunning=255, wMapWidth=20)))
     assert planned == [10]

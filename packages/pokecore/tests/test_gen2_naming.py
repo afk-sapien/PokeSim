@@ -1,4 +1,3 @@
-"""The Gold, Silver and Crystal naming keyboard, on synthetic memory laid out by Core's memory maps."""
 from collections import defaultdict
 from types import SimpleNamespace
 

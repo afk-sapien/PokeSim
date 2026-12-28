@@ -123,9 +123,8 @@ class Wram:
     (ICE, 0, 'left'), (FLOOR, 0x83, 'left'), (ICE, 0xF0, 'left'),
 ], ids=['sliding_right', 'sliding_left', 'stopped', 'floor', 'f0'])
 def test_a_walk_waits_out_a_slide(tile, turning, button):
-    """The game holds the d-pad to a slide's direction until the player stops (CheckStandingOnIce). In Silver's
-    Ice Path B2F a left press read mid-slide, a tile before a ball, outlasted the stop there and slid the
-    player back across the row, about 180,000 frames over."""
+    """The game holds the d-pad to a slide's direction until the player stops (CheckStandingOnIce). A press
+    made mid-slide can outlast the stop and slide the player back across the row."""
     from pokesim.gen2.policy.navigation import NavigationPart
     from pokesim.runtime.policy import Action
     grid = [tile] * 48

@@ -28,7 +28,6 @@ def test_a_repeating_failure_is_logged_once_a_minute_with_its_traceback(caplog):
         clock.now += 30
         assert not throttle.failed('The check of adventure a', raise_error(KeyError))
         assert not throttle.failed('The check of adventure a', raise_error(KeyError))
-        # Another place or another kind of error is news, so it is logged at once.
         assert throttle.failed('The check of adventure b', raise_error(KeyError))
         assert throttle.failed('The check of adventure a', raise_error(ValueError))
         clock.now += 31

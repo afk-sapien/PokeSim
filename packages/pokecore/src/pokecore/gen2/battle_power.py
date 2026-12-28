@@ -2,8 +2,6 @@
 
 The score rates known moves at full health and PP against one same-level
 reference opponent of each type: 3L + 10 HP and 2L + 5 in every defense.
-Moves, typing, matchups and stats come from the adventure's own cartridge data,
-so the split Special stats, Steel and Dark, and Gen II move effects all count.
 """
 from functools import lru_cache
 from math import sqrt
@@ -27,7 +25,7 @@ HIDDEN_POWER_TYPES = ('FIGHTING', 'FLYING', 'POISON', 'GROUND', 'ROCK', 'BUG', '
 
 
 def hidden_power(data, dvs):
-    """Type and power from the DVs, as the cartridge's HiddenPowerDamage computes them."""
+    """(type, power) as the cartridge's HiddenPowerDamage computes them."""
     _, attack, defense, speed, special = dvs
     kind = data.types[HIDDEN_POWER_TYPES[(attack & 3) * 4 + (defense & 3)]]
     high = (special >> 3) + 2 * (speed >> 3) + 4 * (defense >> 3) + 8 * (attack >> 3)
@@ -35,12 +33,7 @@ def hidden_power(data, dvs):
 
 
 def move_power(data, move, dvs, friendship):
-    """The type and power ``move`` hits with.
-
-    Hidden Power takes both from the DVs, or keeps its listed ones without them. Return and
-    Frustration take their power from the friendship, as the cartridge's HappinessPower does, and a
-    move whose listed power is a placeholder has its average.
-    """
+    """(type, power) ``move`` hits with. ``dvs`` None keeps Hidden Power's listed ones."""
     effect = move['effect']
     if effect == 'EFFECT_HIDDEN_POWER' and dvs is not None:
         return hidden_power(data, dvs)
@@ -52,11 +45,7 @@ def move_power(data, move, dvs, friendship):
 
 
 def fixed_damage(effect, power, level, hp):
-    """The damage of a move that ignores the stats, or None for a move that uses them.
-
-    ``level`` is the user's and ``hp`` the target's. Psywave deals its average and a one-hit
-    knockout the target's HP.
-    """
+    """The damage of a move that ignores the stats, or None. ``level`` is the user's, ``hp`` the target's."""
     if effect == 'EFFECT_STATIC_DAMAGE':
         return float(power)
     if effect == 'EFFECT_LEVEL_DAMAGE':
@@ -85,14 +74,13 @@ def _valid(mon, data):
 
 def _damage(data, move, species, friendship, stats, dvs, level, target_type, hp, defense):
     effect = move['effect']
-    # The cartridge lists Guillotine at power 0, so a one-hit knockout is let through by its effect.
+    # The cartridge lists Guillotine at power 0.
     if effect in NO_DIRECT_DAMAGE or not move['power'] and effect != 'EFFECT_OHKO':
         return 0.0
     kind, power = move_power(data, move, dvs, friendship)
     factor = data.matchups.get((kind, target_type), 1)
     if not factor:
         return 0.0
-    # The reference opponent is never above the user's level, so a one-hit knockout can land.
     fixed = fixed_damage(effect, power, level, hp)
     if fixed is not None:
         return fixed
@@ -107,28 +95,25 @@ def _damage(data, move, species, friendship, stats, dvs, level, target_type, hp,
 
 
 def battle_power(mon, data):
-    """Gen II Battle Power, or None when the snapshot lacks what the rating needs."""
+    """None when ``mon`` lacks what the rating needs."""
     key = _key(mon, data)
     return None if key is None else _power(data, *key)
 
 
 def type_outcomes(mon, data):
-    """The percent of a reference opponent's HP ``mon`` takes per turn, one for each of reference_types(data)
-    in that order, or None when battle_power is None. Battle Power rates their average."""
+    """The percent of HP ``mon`` takes per turn from each of reference_types(data), or None as battle_power."""
     key = _key(mon, data)
     return None if key is None else _outcomes(data, *key)
 
 
 def type_powers(mon, data):
-    """The Battle Power ``mon`` would have if every opponent were each of reference_types(data) in turn, or
-    None when battle_power is None."""
+    """The Battle Power against only each of reference_types(data) in turn, or None as battle_power."""
     key = _key(mon, data)
     return None if key is None else _type_powers(data, *key)
 
 
 def reference_types(data):
-    """The reference opponents' types: every type a species of the cartridge has, in id order. Not cached,
-    so ``data`` need not be hashable until a Pokémon is rated."""
+    """Every type a species of the cartridge has, in id order. ``data`` need not be hashable here."""
     return tuple(sorted({kind for row in data.species.values() for kind in row['types']}))
 
 
@@ -154,7 +139,7 @@ def _type_powers(data, species, level, dvs, training, moves, friendship):
 
 
 def _scale(data, species, level, dvs, training, moves):
-    """What turns a percent of HP per turn into Battle Power: utility, bulk and speed."""
+    """The factor from percent of HP per turn to Battle Power."""
     max_hp, _, physical_defense, speed, _, special_defense = calculated_stats(
         data.species[species]['stats'], level, dvs, training)
     effects = {data.moves[mid]['effect'] for mid in moves if mid in data.moves}

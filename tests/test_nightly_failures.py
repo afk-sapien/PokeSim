@@ -1,4 +1,3 @@
-"""The overnight watch hands each test over on its first failing night, and keeps known failures quiet."""
 import io
 import json
 import os
@@ -67,18 +66,16 @@ def test_a_captured_log_error_line_is_not_a_failed_test():
 def test_a_new_failure_is_handed_over_once_and_a_known_one_stays_quiet(tmp_path, monkeypatch):
     known, new = 'tests/test_scenarios.py::test_scene[silver]', 'tests/test_fair_dvs.py::test_on'
     assert len(hand_over(monkeypatch, tmp_path, night(known), 1.0)) == 1
-    # The next nights: the known failure stays quiet, and the new one is handed over on its first night only.
     handed = hand_over(monkeypatch, tmp_path, night(known, new), 2.0)
     assert len(handed) == 1 and handed[0].startswith('PokeSim alert, nightly_test_failed') and new in handed[0]
     assert hand_over(monkeypatch, tmp_path, night(known, new), 3.0) == []
-    # A test that passed a night is new again when it fails after that.
     assert hand_over(monkeypatch, tmp_path, night(known), 4.0) == []
     assert [new in line for line in hand_over(monkeypatch, tmp_path, night(known, new), 5.0)] == [True]
 
 
 @pytest.mark.linux_host
 def test_an_unset_or_failing_command_fails_the_night_and_keeps_the_test_new(tmp_path):
-    # The watch's own hand-off lines, run as the watch runs them, against a night with one failing test.
+    # The watch's own hand-off lines, cut from the script.
     script = (TOOLS / 'overnight_watch.sh').read_text(encoding='utf-8')
     start = script.index('        failures=$(python3')
     lines = script[start:script.index('          || failed+=(handover)', start)] + '          || failed+=(handover)\n'
@@ -93,12 +90,10 @@ def test_an_unset_or_failing_command_fails_the_night_and_keeps_the_test_new(tmp_
         done = subprocess.run(['bash', '-c', body], env=env, text=True, capture_output=True)
         return done.stdout.splitlines()[-1].split()[1:]
 
-    # A night with no failing test passes without a command, since there is nothing to hand over.
     assert run('', '\n'.join(PASSING) + '\n') == []
     assert run('') == ['handover']
     assert run('exit 3') == ['handover']
     assert not handed.exists()
-    # Once a command takes it, the test is handed over that night, and quiet the next.
     assert run(f'cat >> {handed}') == []
     assert 'tests/test_a.py::test_x' in handed.read_text(encoding='utf-8')
     assert run(f'cat >> {handed}') == []

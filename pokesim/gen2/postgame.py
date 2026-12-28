@@ -1,23 +1,5 @@
-"""What a finished Gold, Silver or Crystal run does once the Pokédex work runs out.
-
-Red, Blue and Yellow keep playing after the collection is done: they hunt better-DV copies of owned
-species and train the best copy of each species ten levels at a time. This module is the same work
-for Gen II, plus a shiny search. The utility arbiter (planning/arbiter.py) picks among them:
-
-1. A due Johto Marathon, in Tier.RACE, outranks every upgrade. Its six hour cooldown keeps it rare.
-2. Training is Tier.UPGRADE and goes ahead of better-DV hunts, as in Red, Blue and Yellow.
-3. Better-DV hunts sit in HUNT_TIER, the same constant Gen I uses. A shiny search shares that tier
-   at a value so small that it runs only once no hunt, training or race is offered.
-4. A League run is the fallback once the arbiter has nothing, so a finished run never goes quiet.
-
-A better-DV hunt ends at its first better copy, so the arbiter weighs the next one afresh. A shiny
-search runs until it meets a shiny or stalls, and the arbiter is asked again after each of its wild
-battles, so a race that comes due or any other offer takes over. A wild shiny met at any time is
-still always caught. An ongoing battle finishes before switching activities.
-
-Collection work always comes first: the plan is rebuilt every step and only reaches this module when
-no Pokédex, trade, breeding or clock-gated work is left.
-"""
+"""What a finished Gen II run does once the Pokédex work runs out: better-DV hunts, training, marathons, a
+shiny search, and a League run when the arbiter has nothing else."""
 from copy import copy
 
 from pokecore.gen2.ram import calculated_stats, experience_at
@@ -33,7 +15,6 @@ from .standdown import bound as standdown_bound
 from . import kinds
 from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
 
-# One wild Pokémon in this many is shiny.
 SHINY_ODDS = 8192
 # A copy below this level with an ordinary DV draw waits for its better-DV hunts before training.
 HUNT_FIRST_BELOW = 80
@@ -47,9 +28,8 @@ def state(policy):
 
 
 def migrate(data):
-    """A new record of ``data`` in today's shape, which leaves ``data`` as it was."""
-    # Activities finished, which a marathon waits on. Older saves only kept the recent ones, so they
-    # count those. The rotation's recent list and shiny break are gone with the rotation.
+    """A new record in today's shape, which leaves ``data`` as it was."""
+    # Older saves kept only the recent activities, so ``finished`` starts from those.
     data = {**data, 'finished': len(data.get('recent', ()))}
     data.pop('recent', None)
     data.pop('shiny_break', None)
@@ -61,9 +41,8 @@ def migrate(data):
 def own(policy):
     """The record as the build's own copy, which it may write.
 
-    A build replaces what it changes and never edits a value the state held before it, so the build takes
-    this copy of the record and its activity once, as it starts, and the activities replace the tables and
-    lists inside them. Taking it again mid-build would leave the step's record stale.
+    A build never edits a value the state held before it, so tables and lists inside the copy are replaced,
+    not changed. Take it once, as the build starts. Taking it again would leave the step's record stale.
     """
     data = state(policy)
     data = policy.collection['postgame'] = {**data, 'activity': copy(data['activity'])}
@@ -71,50 +50,42 @@ def own(policy):
 
 
 def potential(data, mon):
-    """Stat total at level 100 with full stat experience, which compares copies of one species."""
+    """Stat total at level 100 with full stat experience."""
     return sum(calculated_stats(data.species[mon.species]['stats'], 100, mon.dvs, (65535,) * 5))
 
 
 def tail(data, mon):
-    """The copy's rarity as the PC values it (release.rarity), or 1 when the DVs are unreadable."""
+    """The share of DV draws at least as good as the copy's (release.rarity), or 1 when unreadable."""
     from .release import rarity
     odds = rarity(data)(mon.species, tuple(mon.dvs))
     return 1.0 if odds is None else odds
 
 
 def catch_value(odds):
-    """What the next catch is worth to a species whose best copy has DV tail ``odds``, as the arbiter values it."""
     return quality_catch(odds)
 
 
 # The value per decision a better-DV catch has to earn. A species met in every wild battle is worth
-# hunting until its best copy reaches GOOD_TAIL, as before. A rarer one stops much sooner: a 5% Larvitar
-# hunt ends once its best copy is in the top 22%, where the next catch takes about 1500 decisions and
-# rarely gains anything. Early postgame training earns about this much too: a Silver Charmander took
-# about 3400 decisions per ten levels, a tenth of its level 100 credit of 0.5.
+# hunting until its best copy reaches GOOD_TAIL, and a rarer one stops sooner.
 WORTH = catch_value(GOOD_TAIL) / DECISIONS_PER_BATTLE
 
 
 def catch_rate(odds, row, effort=(0, 0)):
     """Value per decision of the next catch from ``row``, after ``effort`` (decisions, catches) on site.
 
-    The encounter table's rate counts as one catch already seen. A dry run then stretches the expected
-    decisions per catch, so a hunt that meets or catches less than the table says stops paying.
+    The encounter table's rate counts as one catch already seen, so a hunt that catches less than the table
+    says stops paying.
     """
     decisions, catches = effort
     return catch_value(odds) * (1 + catches) / (search_expected(row.get('chance', 10)) + decisions)
 
 
 def worth_hunting(odds, rows, effort=(0, 0)):
-    """Whether a better-DV catch from the best of ``rows`` still earns WORTH per decision."""
     return any(catch_rate(odds, row, effort) >= WORTH for row in rows)
 
 
 def effort(policy, species, activity=None):
-    """Decisions spent on site and copies caught in better-DV hunts for ``species``, ``activity`` included.
-
-    Decisions on the way to the map are left out, as the plan's own map count.
-    """
+    """(decisions on site, copies caught) in better-DV hunts for ``species``, ``activity`` included."""
     decisions, catches = state(policy).get('effort', {}).get(str(species), (0, 0))
     if activity is not None:
         on_site = search_expected(activity['row'].get('chance', 10))
@@ -141,18 +112,15 @@ def held(snapshot):
 
 
 def searching(policy):
-    """The encounter row a better-DV or shiny search walks, or None."""
     activity = (policy.collection.get('postgame') or {}).get('activity')
     return kinds.activity(activity).search_row(activity) if activity else None
 
 
 def running_search(policy):
-    """The encounter row the run searches and the postgame activity it belongs to, as (row, activity).
+    """(encounter row the run searches, its postgame activity or None).
 
-    The running goal (kinds.running, the one the goal watch takes) when it is a better-DV or shiny search.
-    The Pokédex hunt keeps its target meanwhile, as when a manager's pin asks the postgame rung though the
-    hunt rung is a tier ahead (collection.Rungs), so a running search comes first. Else the kept target,
-    with no activity, or (None, None).
+    The Pokédex hunt can keep its target while a pinned postgame search runs, so a running search comes
+    first.
     """
     rules, record = kinds.running(policy.collection)
     if isinstance(rules, kinds.Activity) and (row := rules.search_row(record)):
@@ -161,16 +129,13 @@ def running_search(policy):
 
 
 def quality_species(policy):
-    """The species a better-DV hunt catches, or None."""
     _, activity = running_search(policy)
     return activity['species'] if activity and activity['kind'] == 'quality' else None
 
 
 def hunt_project(policy, shiny=None):
-    """The hunt the catch lines name (policies.catch_watch.hunt_label): the running search's or the hunt
-    target's species and method, and whether it is a better-DV or a shiny hunt. A shiny session's row names
-    no species, since any shiny on its map is its target, so ``shiny`` is the species of a shiny foe met, or
-    None. None when nothing is searched."""
+    """The hunt the catch lines name (policies.catch_watch.hunt_label), or None. A shiny session's row names no
+    species, so ``shiny`` gives the species of a shiny foe met."""
     row, activity = running_search(policy)
     if not row:
         return None
@@ -181,36 +146,26 @@ def hunt_project(policy, shiny=None):
 
 
 def shiny_session(policy, snapshot):
-    """Whether a shiny session is walking its map, where its wild battles count as encounters.
-
-    Running from the plain ones is the battle stance's work, since the session walks a hunt goal.
-    """
+    """Whether a shiny session is walking its map, where its wild battles count as encounters."""
     row, activity = running_search(policy)
     return bool(activity and activity['kind'] == 'shiny' and snapshot.map == row['map'])
 
 
 def observe(policy, snapshot):
-    """Count each wild battle once, including across a checkpoint restored during that battle.
-
-    A marathon is observed on every step too, so its race clock runs on while other work suspends it.
-    """
+    """Called on every step, so a race clock runs on while other work suspends the activity."""
     activity = (policy.collection.get('postgame') or {}).get('activity')
     if activity:
         kinds.activity(activity).observe(policy, snapshot, activity)
 
 
 def stall_key(policy):
-    """The stand-down key of the search in progress, or None."""
     activity = (policy.collection.get('postgame') or {}).get('activity')
     return kinds.activity(activity).stall_key(activity) if activity else None
 
 
 def stalled_kind(policy, keys):
-    """The kind of the search a stall caught running, when the stall's objectives ``keys`` name it, or None.
-
-    A search suspended while other work held the plan was not what stalled, so it never counts: only the
-    running goal (kinds.running) does.
-    """
+    """The kind of the search a stall caught running, when its objectives ``keys`` name it, or None. A suspended
+    search was not what stalled."""
     rules, record = kinds.running(policy.collection)
     if isinstance(rules, kinds.Activity) and rules.stall_key(record) in keys:
         return record['kind']
@@ -237,7 +192,7 @@ def finish(policy):
 
 def journey(policy, snapshot, mem, Goal, current_time):
     own(policy)
-    # A finished activity hands over to the next one in the same step, so the run never idles between them.
+    # A finished activity hands over to the next one in the same step.
     for _ in range(3):
         goal = step(policy, snapshot, mem, Goal, current_time)
         if goal is not False:
@@ -258,37 +213,30 @@ def step(policy, snapshot, mem, Goal, current_time):
             return None
         activity = data['activity'] = kinds.start(kinds.activity(activity), activity)
     goal = kinds.activity(activity).step(policy, snapshot, mem, Goal, data, activity)
-    # The one place any activity resumes: policy.story suspends it at the start of each decision, and only its
-    # own step with a goal takes it up again, so kinds.running never names an activity other work holds.
+    # policy.story suspends the activity at the start of each decision. Only its own step may resume it, so
+    # kinds.running never names an activity other work holds.
     if data['activity'] is activity:
         activity['suspended'] = not goal
     return goal
 
 
 def done(policy, snapshot, activity, current_time):
-    """Whether the activity in progress has ended."""
     return kinds.activity(activity).done(policy, snapshot, activity, current_time)
 
 
 def hunting(policy, snapshot):
-    """Whether a hunt may start: room for a catch, a ball pocket that can catch and HUNT_BALLS balls."""
+    """Whether a hunt may start now."""
     return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
 def hunt_coming(policy, snapshot):
-    """Whether a hunt starts now or once an errand the planner offers has run: a box change at the PC for
-    room, or the shop's ball errand, which buys only with money past the reservations. Without either,
-    a copy that waited for its hunt waited on nothing."""
+    """Whether a hunt starts now or once a box change or a ball errand has run."""
     data = policy.data
     return not policy.no_room(snapshot) and (hunt_balls(policy, snapshot) >= HUNT_BALLS or ball_affordable(data, snapshot))
 
 
 def offers(policy, snapshot, current_time, shiny_search=True):
-    """What each postgame activity would start now, by kind. Asking changes no saved state.
-
-    A kind that stands down, after the guard loaded one save twice while it ran (standdown.kind_key), offers
-    nothing until its stand-down runs out.
-    """
+    """What each postgame activity would start now, by kind. Asking changes no saved state."""
     found = {}
     if hunting(policy, snapshot):
         found['quality'] = quality(policy, snapshot, current_time)
@@ -303,20 +251,16 @@ def offers(policy, snapshot, current_time, shiny_search=True):
 
 
 def choose(policy, snapshot, mem, current_time):
-    """The activity the arbiter picks, or a League run once it has nothing."""
     found = offers(policy, snapshot, current_time)
     options = [candidate(policy, snapshot, activity) for activity in found.values()]
     pick = arbiter.choose(options, snapshot)
     if pick is not None:
         activity = found[pick.key]
         if pick.key == 'quality':
-            # The picked hunt keeps the chance a met copy is better and F, the chance one turns up.
             chance, full = quality_chance(policy, snapshot, activity)
             activity.update(hunt_chance=chance, hunt_F=full)
         kinds.activity(activity).picked(policy, activity)
         return activity
-    # A League run is the fallback once nothing else is left. In the old rotation it took about one
-    # turn in eleven but ran far longer than a hunt, so Gold spent 28% of its frames on rematches.
     from .collection import postgame_league
     if not any(mon.egg for mon in snapshot.party) and postgame_league(policy, snapshot, mem, current_time):
         return {'kind': 'league'}
@@ -324,24 +268,20 @@ def choose(policy, snapshot, mem, current_time):
 
 
 def outranked(policy, snapshot, activity, current_time):
-    """Whether another offer takes the turn from the activity in progress (a shiny search's rule)."""
     return kinds.activity(activity).outranked(policy, snapshot, activity, current_time)
 
 
-# Estimates in decisions, the unit of the postgame's own search costs: ten levels of training, from a
-# Silver Charmander that took about 3400 decisions per ten levels.
+# Decisions for ten levels of training.
 TRAIN_DECISIONS = 3400
 
 
 def quality_tries(activity, per_catch):
-    """The catches a better-DV hunt makes before it stands down (standdown.bound), at ``per_catch``
-    decisions each."""
+    """The catches a better-DV hunt makes before it stands down, at ``per_catch`` decisions each."""
     return standdown_bound(activity.get('expected') or search_expected(activity['row'].get('chance', 10))) / per_catch
 
 
 def quality_chance(policy, snapshot, activity):
-    """A better-DV hunt's chance a met copy is kept, the share the battle's catch rule keeps
-    (collection.hunt_share), and F, the chance one turns up before it stands down."""
+    """(chance a met copy is kept, chance F that one turns up before the hunt stands down)."""
     from .collection import hunt_share
     species = activity['species']
     chance = hunt_share(policy, snapshot, species)
@@ -351,17 +291,9 @@ def quality_chance(policy, snapshot, activity):
 
 
 def candidate(policy, snapshot, activity, walk=True):
-    """The arbiter's candidate for a postgame activity, in decisions.
+    """The arbiter's candidate for a postgame activity, in decisions and not frames.
 
-    A better-DV hunt is worth its catch times the chance a kept copy turns up before it stands down
-    (values.hunt_catch), where a met copy is kept with the share the battle keeps (quality_chance). Its
-    frames are the catches it takes to find one kept copy, priced from the rate on site after the effort
-    spent there.
-    Training is worth its share of the level 100 credit. A race and a shiny search are worth SMALL, and
-    their tiers rank them.
-
-    A hunt and a shiny search count the walk to their map from its map count at the start, unless ``walk`` is
-    False: the collection rungs add the walk to a goal's map themselves (collection.Rungs.travel).
+    ``walk`` is False when the caller adds the walk to the map itself (collection.Rungs.travel).
     """
     kind = activity['kind']
     if kind == 'quality':
@@ -391,7 +323,7 @@ def candidate(policy, snapshot, activity, walk=True):
 
 
 def huntable(policy, snapshot, current_time=None):
-    """Encounter rows the party can search now, grouped as {species: [rows]}."""
+    """Encounter rows the party can search now, as {species: [rows]}."""
     from .collection import matching_time, usable
     items = dict(snapshot.items)
     result = {}
@@ -404,8 +336,7 @@ def huntable(policy, snapshot, current_time=None):
 
 
 def reachable(policy, snapshot, rows):
-    """The searchable row with a route there that is expected to take the fewest decisions, travel
-    included, as a target, or None."""
+    """The row with a route that is expected to take the fewest decisions, travel included, or None."""
     from .collection import encounter_points
     groups = {}
     for row in rows:
@@ -425,15 +356,7 @@ def reachable(policy, snapshot, rows):
 
 
 def actionable(policy, snapshot, current_time):
-    """The better-DV hunts that can start at ``current_time``, as (species, row), best first.
-
-    A held species qualifies when an encounter row lists it at this time of day, its next catch earns
-    at least WORTH, searches for it remain, it is not standing down and not wanted, the battle would keep
-    a perfect copy (release.keeps_another), and a row is reachable. Only the six that earn the most per
-    decision are tried. ``quality`` offers the first,
-    and ``trainee`` holds a copy back only for one of them. While the quality kind stands down (offers),
-    none can start, so the list is empty and no copy waits on a hunt that is not offered.
-    """
+    """The better-DV hunts that can start at ``current_time``, as (species, row), best first."""
     if standing_down(policy, kind_key('quality')):
         return
     from .collection import wanted
@@ -460,7 +383,6 @@ def actionable(policy, snapshot, current_time):
 
 
 def quality(policy, snapshot, current_time):
-    """A better-DV hunt for the owned species whose next catch earns the most per decision (actionable)."""
     for species, row in actionable(policy, snapshot, current_time):
         seen = [ident(mon) for mon in held(snapshot) if mon.species == species]
         nav = getattr(policy, 'nav', None)
@@ -491,7 +413,6 @@ def shiny(policy, snapshot, current_time):
     for _, _, maps, mid in sorted(ranked)[:4]:
         points = encounter_points(policy, snapshot, mid, 'grass')
         if points and policy.nav.regions.route(snapshot, mid, [point[:2] for point in points], cut=True, surf=True) is not None:
-            # Asking changes no saved state. The map counts as searched once the arbiter picks it.
             row = {'map': mid, 'method': 'grass', 'time': 'any', 'species': None,
                    'chance': 100, 'started': policy.decisions}
             return {'kind': 'shiny', 'row': row, 'started': policy.decisions, 'maps': maps,
@@ -504,17 +425,13 @@ def shiny(policy, snapshot, current_time):
 def pick_trainee(copies, power, sealed, stood_down):
     """The copy of one held species to train next, or None when none of them should train.
 
-    Each copy has `level`, `box` and `dvs`. `power` rates a copy, `stood_down` says whether its
-    training is standing down, and `sealed` means a full party with nowhere to put a catch.
-    tools/quality_hunt_watch.py counts the trainees left with this same rule.
+    ``sealed`` means a full party with nowhere to put a catch. tools/quality_hunt_watch.py uses this too.
     """
     best = max(copies, key=lambda mon: (power(mon), mon.level))
     party = [mon for mon in copies if mon.box is None and mon.level < 100]
     if best.box is not None and party:
-        # A party copy within MIN_UPGRADE of the best keeps training, so a boxed copy only a little
-        # better costs no PC trip. Silver hatched Cyndaquils one after another and trained each to a
-        # level 20 Quilava, since a boxed Quilava 0.3% stronger kept the party one from training and
-        # a boxed Cyndaquil's step was the cheapest, so each save made 4 to 6 PC withdrawals.
+        # A party copy within MIN_UPGRADE of the best keeps training, so a boxed copy only a little better
+        # costs no PC trip.
         near = max(party, key=lambda mon: (power(mon), mon.level))
         if power(near) * (1 + MIN_UPGRADE) >= power(best):
             best = near
@@ -527,12 +444,10 @@ def pick_trainee(copies, power, sealed, stood_down):
 
 
 def trainee(policy, snapshot, current_time):
-    """Train the best copy of a species to its next multiple of ten levels, as Gen I does.
+    """Train the best copy of a species to its next multiple of ten levels.
 
-    A species is skipped when a level 100 copy is already about as strong. A copy below HUNT_FIRST_BELOW
-    waits while a better-DV hunt for its species can start at ``current_time`` (actionable), now or once
-    an errand the planner offers has run (hunt_coming), so the training goes to the copy worth keeping.
-    A hunt listed only at another time of day, out of reach, standing down or wanted holds no copy back.
+    A copy below HUNT_FIRST_BELOW waits while a better-DV hunt for its species can start, so the training
+    goes to the copy worth keeping.
     """
     data = policy.data
     coming, hunts = hunt_coming(policy, snapshot), None
@@ -570,6 +485,5 @@ def train(policy, snapshot, mem, Goal, activity):
             'terminal': True, 'level_goal': activity['level_goal'], 'postgame': True}), snapshot)
     goal = training.journey(policy, snapshot, mem, Goal, terminal=True)
     if goal is None and fresh:
-        # The trainee could not even start, so it waits before it is picked again.
         stand_down(policy, train_key(activity['identity']))
     return goal

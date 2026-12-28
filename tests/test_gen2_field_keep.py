@@ -1,10 +1,4 @@
-"""A PC deposit never sends away the one party member the policy would fetch straight back.
-
-A Crystal replay at Ecruteak's PC moved Pokémon 29 times in 60 game minutes. Training made room for its boxed
-trainee by depositing Goldeen, the party's only Waterfall user, since it ranked members by the field moves only
-they knew and Goldeen tied Meganium on one. With Waterfall owned and no one left who knew or could learn it, the
-policy's HM loop (policy.partner_goal) withdrew Goldeen again, and training deposited it again.
-"""
+"""A PC deposit never sends away the one party member the policy would fetch straight back (policy.partner_goal)."""
 from types import SimpleNamespace
 
 import pytest
@@ -33,7 +27,7 @@ def member(species, level, moves, trainer_id, box=None, position=0):
 
 
 def ecruteak_party():
-    """The traced party: Noctowl leads, and Charmander is a copy another rung withdrew (carried)."""
+    """Noctowl leads, and Charmander is a copy another rung withdrew (carried)."""
     return [member(NOCTOWL, 36, (95, 93, FLASH, 29), 1), member(FARFETCHD, 19, (64, 31, CUT, FLY), 2),
             member(GOLDEEN, 22, (64, WATERFALL, 48, 30), 3), member(TENTACOOL, 16, (40, WHIRLPOOL, 132, SURF), 4),
             member(CHARMANDER, 10, (10, 45, 52, 0), 5), member(MEGANIUM, 100, (156, 89, 76, STRENGTH), 6)]
@@ -71,7 +65,7 @@ def test_the_only_member_that_covers_an_owned_water_hm_ranks_after_every_other(d
 
 
 def training_at_the_pc(data):
-    """The traced state: a full party at the PC, and training's trainee Jynx waiting in the active box."""
+    """A full party at the PC, and training's trainee Jynx waiting in the active box."""
     from pokesim.gen2 import kinds
     from pokesim.gen2.policy import Goal, Policy
     from pokesim.gen2.release import NPC_TRADE_CLAIM, claim
@@ -100,7 +94,6 @@ def test_training_never_deposits_the_member_the_policy_would_fetch_straight_back
     task = policy.menu
     assert isinstance(task, Storage) and task.operation == 'DEPOSIT'
     left = [row for i, row in enumerate(snapshot.party) if i != task.slot]
-    # Every owned water HM is still covered by the party that stays, so the HM loop fetches no partner back.
     assert all(covered(data, left, move) for move in WATER), f'deposited species {snapshot.party[task.slot].species}'
     assert snapshot.party[task.slot].species == MEGANIUM
 
@@ -111,8 +104,7 @@ CHARIZARD, KINGLER, BELLSPROUT, PIDGEY = 6, 99, 69, 16
 
 @pytest.mark.parametrize('key', ['collection_npc_trade_pc', 'collection_gift_room'])
 def test_a_deposit_stores_an_egg_brought_to_hatch_before_the_only_waterfall_member(data, key):
-    """A lead, two members that each alone cover a water HM and three eggs a hatching trip brought. A deposit put
-    the eggs last, so it stored Seaking, and the HM loop fetched it straight back, without end."""
+    """A lead, two members that each alone cover a water HM and three eggs a hatching trip brought."""
     from pokesim.gen2 import npc_trades, quests
     from pokesim.gen2.breeding import egg_key
     from pokesim.gen2.policy import Goal, Policy
@@ -137,7 +129,7 @@ def test_a_deposit_stores_an_egg_brought_to_hatch_before_the_only_waterfall_memb
 
 def test_a_trade_stores_an_egg_while_its_partner_keeps_the_hatching_trip_waiting(data):
     """Two brought eggs, a trip that still fills the party, and a copy the Stone show claimed. The trip waits for
-    the trade's boxed partner, so it cannot fetch the egg back, but the egg stayed and Kingler went in its place."""
+    the trade's boxed partner, so it cannot fetch the egg back."""
     from pokesim.gen2 import npc_trades
     from pokesim.gen2.breeding import egg_key
     from pokesim.gen2.policy import Goal, Policy
@@ -181,9 +173,7 @@ def test_an_egg_stays_past_an_hm_member_only_while_the_hatching_trip_fills_the_p
 
 
 def test_the_static_lead_team_brings_its_sleeper_without_the_hm_loop_undoing_the_deposit(data, monkeypatch):
-    """A full party whose only Whirlpool user is a low level member, and a boxed sleeper for the static legendary
-    that knows Whirlpool too. The team step deposits first, since the party is full, and the sleeper is
-    withdrawn only at a later decision. Between them the HM loop must not fetch the deposited member back."""
+    """The party's only Whirlpool user is deposited a decision before the boxed sleeper, which knows it too, comes out."""
     # The tower module keeps the teams.key it finds when first imported, so it is imported before the patch.
     from pokesim.gen2 import flight, teams, tower  # noqa: F401
     from pokesim.gen2.menus import ChangeBox, Storage
@@ -221,7 +211,6 @@ def test_the_static_lead_team_brings_its_sleeper_without_the_hm_loop_undoing_the
     monkeypatch.setattr(flight, 'shortcut', lambda *args: None)
 
     def journey(snapshot, mem):
-        # The legendary trip's team step, offered as the collection rung offers it.
         goal = static_lead(policy, snapshot, LUGIA, Goal)
         assert goal is not None and goal.key == 'collection_activity_team', moves
         return policy.ballot.extend([offer('rung', goal, story_candidate(goal, 'legend'), source='legend')])

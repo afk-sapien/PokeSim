@@ -1,8 +1,6 @@
 """Who may do what. Every check in the manager asks `can()`, and anything it does not know is denied.
 
-An actor is the person behind a request: a user from a session, a visitor holding a share
-link, or nobody. Adventure roles rank viewer < player < manager < owner. An admin counts as
-the owner of every adventure.
+Adventure roles rank viewer < player < manager < owner. An admin counts as the owner of every adventure.
 """
 from __future__ import annotations
 
@@ -14,7 +12,6 @@ from .auth import LIBRARY_OWNER
 ADVENTURE_ROLES = ('viewer', 'player', 'manager', 'owner')
 RANK = {role: index for index, role in enumerate(ADVENTURE_ROLES)}
 
-# The adventure role each adventure action needs.
 ADVENTURE_ACTIONS = {
     'adventure.watch': 'viewer',
     'adventure.play': 'player',
@@ -22,8 +19,8 @@ ADVENTURE_ACTIONS = {
     'adventure.own': 'owner',
 }
 
-# The body actions of the game's api/control. Under accounts the proxy also checks the control
-# lease: press and take_control need it, and resume needs it unless the person can manage.
+# The body actions of the game's api/control. Under accounts press and take_control also need the control
+# lease, and resume needs it unless the person can manage.
 CONTROL_ACTIONS = {
     'press': 'adventure.play',
     'take_control': 'adventure.play',
@@ -54,7 +51,7 @@ GAME_PATTERNS = re.compile(r'(?:api/events|events)/[0-9]+|(?:sprites|sprites/shi
 
 @dataclass
 class Actor:
-    """The person behind one request."""
+    """A user from a session, a visitor holding a share link, or nobody."""
 
     user: dict | None = None
     grants: dict = field(default_factory=dict)
@@ -89,7 +86,6 @@ def can(actor, action, adventure=None):
         if action == 'library.read':
             return True
         if action == 'library.create':
-            # A member who may create adventures plays any cartridge on the Library shelf.
             return actor.admin or bool(actor.user['can_create'])
         return actor.admin
     needed = ADVENTURE_ACTIONS.get(action)
@@ -104,10 +100,8 @@ def visible_adventures(actor, adventures):
 
 
 def game_action(method, path, control=None):
-    """The adventure action a game proxy request needs, or None when it is not a known route.
-
-    `control` is the api/control body action, which the proxy reads before forwarding.
-    """
+    """The adventure action a game proxy request needs, or None when it is not a known route. `control` is
+    the api/control body action."""
     from .games import GAME_READ_PATHS
     if method in {'GET', 'HEAD'}:
         if path in OWNER_READS:
@@ -122,9 +116,7 @@ def game_action(method, path, control=None):
     return None
 
 
-# Every Library route, by method and path template. Admin covers what a Library has once:
-# cartridges, art packs, alerts, backups, imports and shutdown. A route missing here is
-# refused, and the coverage test fails until it is added.
+# Every Library route, by method and path template. A route missing here is refused.
 ROUTE_ACTIONS = {
     ('GET', '/'): 'page',
     ('GET', '/notifications'): 'page',

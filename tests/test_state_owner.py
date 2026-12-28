@@ -1,10 +1,7 @@
 """Section 3.1 of docs/design/adventure-state-store.md: pokesim/state and store.py own pokesim.sqlite.
 
-Every other module in the package, and every script in tools/, reaches an adventure's database through
-a store's methods, or opens it with ``state.connect``, which checks the schema version first. A module
-fails this test when it uses a store's ``db`` or ``lock``, or opens a database with sqlite3 itself. The
-app's own databases are the one exception: the modules that own app.sqlite and auth.sqlite, and the
-tools that read a copy of app.sqlite, may open those, and nothing else.
+Every other module and tool reaches an adventure's database through a store's methods, or opens it with
+``state.connect``, which checks the schema version first. The app's own databases are the one exception.
 """
 import ast
 from pathlib import Path
@@ -13,8 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'pokesim'
-# Each module that opens one of the app's own databases, and the file it opens. A tool is named by its
-# path from the repository root, and a package module by its path inside pokesim/.
+# A tool is named by its path from the repository root, and a package module by its path inside pokesim/.
 APP_DATABASES = {'app/registry.py': 'app.sqlite', 'app/backup.py': 'app.sqlite', 'app/auth.py': 'auth.sqlite',
                  'replay/progress.py': 'app.sqlite', 'tools/live_soak.py': 'app.sqlite'}
 RAW = {'db', 'lock'}
@@ -35,7 +31,6 @@ def modules():
 
 
 def a_store(owner):
-    """Whether an expression names a store, such as ``store``, ``self.store`` or ``self._store``."""
     name = owner.id if isinstance(owner, ast.Name) else owner.attr if isinstance(owner, ast.Attribute) else ''
     return name == 'store' or name.endswith('_store')
 
@@ -60,7 +55,6 @@ def sqlite_connects(tree):
 
 
 def breaches(name, source):
-    """Where a module reaches past the owners: a store's handle, or a database it opens itself."""
     tree = ast.parse(source)
     found = [f"{name}:{node.lineno} a store's .{node.attr}" for node in ast.walk(tree)
              if isinstance(node, ast.Attribute) and node.attr in RAW and a_store(node.value)]
@@ -101,6 +95,6 @@ def test_the_scan_reads_every_tool():
 
 @pytest.mark.parametrize('name, database', APP_DATABASES.items())
 def test_each_app_database_owner_still_opens_its_own_file(name, database):
-    """An owner that stops opening its database leaves the exception list, so the list never grows stale."""
+    """An owner that stops opening its database must leave the exception list."""
     source = path_of(name).read_text(encoding='utf-8')
     assert list(sqlite_connects(ast.parse(source))) and database in source

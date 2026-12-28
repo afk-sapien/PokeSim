@@ -5,7 +5,7 @@
 
 Each FAILED or ERROR line of pytest's short summary becomes one problem keyed by its test. alert_watch.py
 hands over only the keys it did not see on the last run, so a test that fails night after night is
-handed over once, on its first failing night, and again only after a night it did not fail.
+handed over once.
 """
 import json
 import re
@@ -13,8 +13,7 @@ import sys
 import time
 
 SUMMARY = re.compile(r'^(?:FAILED|ERROR) (.+?)(?: - .*)?$')
-# Only the lines after this header are the summary. A failure's captured log above it has lines such as
-# "ERROR    pokesim.app.registry:registry.py:429 ...", which are not tests.
+# Captured logs above this header also have lines that start with ERROR.
 HEADER = re.compile(r'^=+ short test summary info =+$')
 
 

@@ -1,4 +1,3 @@
-"""Community artwork is explicit, bounded and activated only after a complete install."""
 import io
 import threading
 
@@ -110,7 +109,7 @@ def test_each_adventure_uses_the_pack_set_of_its_own_version(manager, monkeypatc
     for version in ('red', 'blue', 'gold', 'silver', 'crystal'):
         assets.registry.add_rom(version, 'sha1-' + version, version)
         rows[version] = assets.registry.create(version.title(), version, {}, identifier())['id']
-    # Yellow adventures arrive separately. The pack only needs the version key.
+    # The pack only needs the version key.
     rows['yellow'] = assets.registry.create('Yellow', 'red', {}, identifier())['id']
     with assets.registry.lock, assets.registry.db:
         assets.registry.db.execute("UPDATE adventures SET version='yellow' WHERE id=?", (rows['yellow'],))
@@ -142,7 +141,7 @@ def test_each_adventure_uses_the_pack_set_of_its_own_version(manager, monkeypatc
 
 
 def legacy_install(manager):
-    """The layout 0.4.x left behind: Red/Blue images at the pack root and no set list."""
+    """The 0.4.x layout: Red/Blue images at the pack root and no set list."""
     import json
     directory = manager.assets.portraits.directory
     directory.mkdir(parents=True)
@@ -305,7 +304,6 @@ def test_sprite_stamp_changes_with_every_source_and_is_cached_for_a_year(manager
     (override / '25.png').write_bytes(b'mine, redrawn')
     os.utime(override / '25.png', ns=(1, 1))
     stamps.append(manager.assets.sprite_version(row['id']))
-    # Restoring the defaults serves the cartridge portrait again, under its old stamp.
     assert stamps[2] == stamps[0]
     del stamps[2]
     assert len(set(stamps)) == len(stamps)

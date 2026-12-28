@@ -1,4 +1,3 @@
-"""Field moves and reorders run as Core shortcuts, so the party action menu is only a fallback."""
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.screen import Screen
 from shortcut_fakes import Recorder

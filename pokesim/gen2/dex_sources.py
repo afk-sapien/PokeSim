@@ -1,12 +1,7 @@
 """Where each of the 251 species comes from, and whether this adventure can reach it.
 
-The table is data-driven. Wild encounters, evolutions, breeding and prize and NPC trade rows come
-from the cartridge data and the trade table. Everything else lives in SOURCES as plain rows, so a
-new feature only adds a row, or flips ``planned`` to False once its code is in.
-
-A source has a kind, a short label, a detail line and two flags. ``planned`` marks a source whose
-sim code is not in yet. ``external`` marks a source that needs something outside this cartridge,
-such as a cable partner, a Time Capsule game or an event.
+``planned`` marks a source whose sim code is not in yet. ``external`` marks one that needs something
+outside this cartridge, such as a cable partner.
 """
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
@@ -25,9 +20,9 @@ class Source:
     planned: bool = False
     external: bool = False
     games: frozenset = field(default=GAMES, compare=False)
-    # Optional config attribute that turns the source on. When it is off, the source is external.
+    # Config attribute that turns the source on. When it is off, the source is external.
     config: str = ''
-    # Species that must be held for this source to work (for example an NPC trade's request).
+    # Any one of these species must be held for this source to work.
     needs: tuple = ()
 
     def row(self):
@@ -44,7 +39,7 @@ def _rows(kind, species, label, detail='', *, games=GAMES, planned=False, extern
 CRYSTAL, GS = {'crystal'}, {'gold', 'silver'}
 ODD_EGG = (172, 173, 174, 236, 238, 239, 240)
 
-# Rows other features extend. Each is (species, Source).
+# (species, Source) rows that do not come from the cartridge data.
 SOURCES = [
     *_rows('gift', [133], 'Bill’s Eevee', 'Goldenrod, after meeting Bill in Ecruteak'),
     *_rows('gift', [175], 'Togepi Egg', 'Elm’s aide after delivering the Mystery Egg'),
@@ -133,7 +128,6 @@ def _evolution_text(data, parent, evo):
 
 @lru_cache(maxsize=8)
 def _static(data):
-    """Sources that depend only on the cartridge data, keyed by species."""
     from .gamecorner import prizes
     from .npc_trades import trades
     game, table = data.game, {sid: [] for sid in data.species}
@@ -180,7 +174,6 @@ def _static(data):
 
 
 def _fallback(sid):
-    """Any species can arrive over a cable. These rows are shown where the cartridge has no route."""
     rows = [Source('time_capsule', 'Time Capsule', 'Trade from Red, Blue or Yellow', external=True)] if sid <= 151 else []
     return rows + [Source('cable_trade', 'Cable trade', 'Trade from another Gen 2 adventure', external=True)]
 
@@ -201,7 +194,7 @@ def _usable(source):
 
 
 def reachable(data, held=(), done_trades=()):
-    """Species this cartridge can produce with the sim's current code, as a fixed point over sources."""
+    """Species this cartridge can produce with the sim's current code."""
     table = _static(data)
     ditto = {132}
     reach = set(held)
@@ -234,7 +227,6 @@ def _trade_done(data, give, done_trades):
 
 
 def describe(data, owned=(), seen=(), held=(), done_trades=()):
-    """One row per species with its record state, plan status, reason and every known source."""
     owned, seen, held = set(owned), set(seen), set(held)
     table = _static(data)
     reach = reachable(data, held, done_trades)

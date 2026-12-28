@@ -1,4 +1,3 @@
-"""Navigation caches must preserve ordered graph semantics and mutation behavior."""
 from copy import deepcopy
 import os
 from pathlib import Path
@@ -212,7 +211,7 @@ def test_capabilities_and_static_objects_change_actual_edges(terrain):
 
 
 def test_a_step_seen_through_a_cut_tree_needs_cut_again(terrain):
-    # Yellow's Route 2 walk paced between two trees it had cut before, after no partner knew Cut.
+    # The learned edges lead between two trees cut before, and no partner knows Cut now.
     nav = navigation.Navigator()
     nav.edges[(FIELD, 2, 1)] = {'right': (FIELD, 3, 1)}
     nav.edges[(FIELD, 3, 1)] = {'left': (FIELD, 2, 1), 'right': (FIELD, 4, 1)}
@@ -285,9 +284,6 @@ def test_story_updates_and_restore_invalidate_cached_terrain(terrain):
 
 
 def test_a_story_change_drops_only_the_maps_that_read_its_squares(terrain):
-    """A cleared object, tile override, story block or closed passage on one map keeps the cached
-    neighbours of every map whose squares never read that map, so a picked-up item or a walk through
-    the League does not work out the whole graph again."""
     nav = navigation.Navigator()
     worlds = terrain['WORLD']
     # A step seen from the field's east edge onto the coast reads the coast's tile and passages.
@@ -328,7 +324,6 @@ def test_observation_failures_and_new_edges_invalidate_routes(terrain):
 
 
 def test_pre_optimization_baseline_qualification(terrain):
-    """Optional local oracle, supplied outside the repository during optimization."""
     path = os.environ.get('POKESIM_NAVIGATION_BASELINE')
     if not path:
         pytest.skip('Set POKESIM_NAVIGATION_BASELINE to the pre-change module for differential qualification')
@@ -471,7 +466,6 @@ def test_walking_onto_a_map_and_off_it_keeps_its_squares(terrain):
         nav.live_map, nav.live_positions = live, seen
         assert_graph_parity(nav, terrain['WORLD'], 0)
         assert nav._neighbor_cache[FIELD] is kept and nav._graph_generation == generation
-    # One who stands elsewhere drops the squares, and so does leaving the map again.
     for live, seen in ((FIELD, [(2, 1), (5, 2)]), (ROOM, [])):
         kept = nav._neighbor_cache[FIELD]
         nav.live_map, nav.live_positions = live, seen
@@ -480,8 +474,8 @@ def test_walking_onto_a_map_and_off_it_keeps_its_squares(terrain):
 
 
 def test_an_object_that_came_back_from_afar_is_counted_before_the_player_arrives(terrain):
-    # The object is back before the visit, and the player then sees it stand where the other one does.
-    # What stands is the same as while it was gone, and the squares worked out in between are not.
+    # The object is back before the visit, and the player then sees it stand where the other one does. What
+    # stands is the same as while it was gone, but the squares worked out in between are not.
     nav = navigation.Navigator()
     nav.cleared_objects.add((FIELD, 1, 1))
     assert_graph_parity(nav, terrain['WORLD'], 0)
@@ -586,7 +580,6 @@ def test_unreachable_goal_is_searched_again_only_after_the_graph_changes(terrain
     searched = len(expansions)
     assert searched and nav.route(source, goal, 10) is None
     assert len(expansions) == searched
-    # A different start, a new block and a new edge each search again and agree with a fresh navigator.
     cases = ((lambda: None, (ROOM, 1, 1)),
              (lambda: nav.blocked.__setitem__(((ROOM, 1, 1), 'right'), 100), (ROOM, 1, 1)),
              (lambda: nav.edges.__setitem__((ROOM, 4, 4), {'right': (ROOM, 9, 9)}), (ROOM, 1, 1)))

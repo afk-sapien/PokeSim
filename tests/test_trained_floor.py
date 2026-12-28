@@ -1,6 +1,5 @@
 """Only the most trained copy of a species, and a trained shiny or event Pokémon, is a Trained floor.
-Another trained copy goes after every spare, so a PC full of them is not a deadlock. The PC full alert
-is journaled once until a slot is free, however often a League reload clears the policy's flag."""
+Another trained copy goes after every spare, so a PC full of them is not a deadlock."""
 from collections import Counter
 from types import SimpleNamespace
 
@@ -31,14 +30,12 @@ def trained(row):
 
 
 def test_the_full_red_pc_frees_its_extra_trained_copies():
-    # A postgame Red with 240 Pokémon boxed, each a floor, caught nothing for a day.
     rated = rate(entries(), red())
     line = queue(rated)
     assert not pcvalue.deadlocked(rated, 0)
     assert len(line) == 42 and Counter(row.entry.dex for row in line)[141] == 21
     assert all((row.status, row.reason) == ('kept', 'Trained') for row in line)
     assert not any(is_shiny({'dvs': list(row.entry.dvs)}) or row.entry.origin == 'legendary' for row in line)
-    # The most trained copy of every species stays, in the party or in a box.
     for dex in {row.entry.dex for row in line}:
         top = max((row for row in rated if row.entry.dex == dex and trained(row)),
                   key=lambda row: (sum(row.entry.stat_exp), row.entry.experience))

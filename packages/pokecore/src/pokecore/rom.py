@@ -1,10 +1,7 @@
-"""ROM identity without importing the emulator or modifying user files.
+"""ROM identity without importing the emulator.
 
-The cartridge registry in ``cartridges`` is the source of truth. This module keeps
-the 0.1.x Red and Blue surface: ``KNOWN_ROM_SHA1`` and ``inspect_rom`` describe
-only Red and Blue, so existing consumers never treat another cartridge as a
-verified Red/Blue layout. ``require_rom`` accepts any registered version that
-the caller names in ``allowed_games``.
+``KNOWN_ROM_SHA1`` and ``inspect_rom`` verify only Red and Blue, because their
+callers take a verified ROM for a Red layout. ``cartridges`` knows every version.
 """
 from dataclasses import dataclass
 import hashlib
@@ -42,21 +39,14 @@ def _hashes(path):
 
 
 def inspect_rom(path: str | Path) -> RomInfo:
-    """Hash a ROM in read-only mode. Unknown ROMs are described without acceptance.
-
-    Only Red and Blue are reported as verified, as in every 0.1.x release. Use
-    ``cartridges.identify_file`` to recognize Yellow, Gold, Silver and Crystal.
-    """
+    """Hash and describe any ROM. Use ``cartridges.identify_file`` to recognize Yellow and Gen II."""
     identity, digest = _hashes(path)
     return RomInfo(identity, digest, _GAMES.get(identity),
                    KNOWN_ROM_SHA1.get(identity, "Unknown ROM"), identity in KNOWN_ROM_SHA1)
 
 
 def require_rom(path: str | Path, *, allowed_games=LEGACY_GAMES) -> RomInfo:
-    """Require a verified supported ROM before starting an emulator.
-
-    ``allowed_games`` may name any registered version, such as ``("yellow",)``.
-    """
+    """``allowed_games`` may name any registered version, such as ``("yellow",)``."""
     identity, digest = _hashes(path)
     cartridge = identify_sha1(identity)
     if cartridge is None or cartridge.version not in allowed_games:

@@ -1,35 +1,13 @@
 """One supervisor for both generations: the ladder a stuck run climbs, and where it stops.
 
-Goal system v2, section 6 of docs/design/goal-system.md. Each generation still loads its own saves.
-The supervisor picks the rung and keeps its counts in the adventure store under ``KEY``, so a worker
-restart does not start the ladder again. An owner restart empties them with the old game's state.
+The rungs, in order (docs/design/goal-system.md section 6):
 
-The rungs, in order:
-
-0. Park the goal that stopped, when the generation can set it aside: it stands down with its failure
-   and the planner picks again, with no reload. A park counts as a rung. With ``reload_after_park``,
-   as in Gold, Silver and Crystal, only the first stall of a streak parks and the next one reloads.
-1. Reload a save from before the trouble. The third reload in a row without new progress reports
-   the run as stalled.
-2. Inside the League, from the second reload on, or at once for a battle that cannot end, restart
-   the attempt from the League entry save. A save part way through keeps the PP already spent, so
-   going back a little replays the same lost battle. The third restart without a new Hall of Fame
-   entry calls the League run off, and so does a restart on the stall that would report the run, so
-   a run the call-off frees never asks the owner for help.
-3. After twelve reloads, give up on the goal every reload left stuck. When there is nothing to give
-   up, or the loop guard sees the run repeating itself, stop reloading and stay flagged as stalled
-   until the run makes progress again. A reload that would load the same save a third time with no
-   durable progress since the first gives up the same way, and the status asks for help until the
-   stand-down that give-up set ends.
-
-Progress is one rule in both generations and every watch: a new best (runtime/achievement.py). A reload
-rewinds the game, and the replay journals the same maps, trainers and levels again, which is not progress. A boss
-attempt holds the ladder until it ends, and a blackout or a reload out of it is a loss whose progress
-does not count.
-
-The status page's help request and progress line are written here too, once for both generations.
-So are the policy's own waits, each a named ``Budget`` on the PlayClock, and the progress monitor's
-stand-downs and spent frames, kept in ``Tables`` under ``MONITOR_KEY`` so that a reload keeps them.
+0. Park the goal that stopped, with no reload. With ``reload_after_park`` only a streak's first stall parks.
+1. Reload a save from before the trouble. The third in a row without new progress reports the run as stalled.
+2. Inside the League, restart the attempt from the League entry save, since a save part way through keeps
+   the PP already spent. The third restart without a new Hall of Fame entry calls the League run off.
+3. After twelve reloads, give up on the goal every reload left stuck. With nothing to give up, or a run that
+   repeats itself, hold: stop reloading and stay flagged as stalled until the run makes progress.
 """
 from __future__ import annotations
 
@@ -48,39 +26,31 @@ log = logging.getLogger(__name__)
 
 KEY = 'supervisor-ladder-v1'
 MONITOR_KEY = 'supervisor-monitor-v1'
-# Reloads in a row without new progress before the run is reported as stalled, and the report's title.
+# Reloads in a row without new progress before the run is reported as stalled.
 STALL_RELOADS = 3
 STALL_TITLE = 'Stuck? The adventure had to reload three times'
-# The journal entry's title for a battle the run stays in, once for each battle.
 HOLD_TITLE = 'Stuck in a battle'
 # The reload from which a run stuck inside the League restarts the attempt from its entry save.
 LEAGUE_RELOADS = 2
-# League attempts restarted from the entry save without a new Hall of Fame entry before the run is
-# called off. Experience gained before each loss counts as progress, so the reload streak never caps it.
+# Entry save restarts without a new Hall of Fame entry before the League run is called off. Experience gained
+# before each loss counts as progress, so the reload streak never caps it.
 LEAGUE_RESTARTS = 3
-# Reloads in a row without new progress after which reloading stops, since it only replays the same trouble.
 MAX_RELOADS = 12
-# Played frames a hold waits, one game hour, before the ladder tries once more (docs/design/live-loss-loop.md).
+# Played frames a hold waits, one game hour, before the ladder tries once more.
 GRACE_FRAMES = 216_000
-# Loads of one save with no durable progress between, after which a reload that would load it again gives up
-# (docs/design/trained-out-adventure.md item 2).
+# Loads of one save with no durable progress between, after which a reload that would load it again gives up.
 REPEAT_LOADS = 2
-# The guards' reason for a battle that neither side can finish. Waiting longer cannot help it.
+# A battle that neither side can finish.
 CANNOT_END = 'battle cannot end'
-# The guards' reason for a battle that outlasted its timeout.
+# A battle that outlasted its timeout.
 NEVER_ENDED = 'battle never ended'
-# The reasons of a battle reload, whose battle comes back after a reload that changed nothing.
 BATTLE_REASONS = frozenset({CANNOT_END, NEVER_ENDED})
-# Gen II's guard for a run whose progress key stood still. The key moves with activity, so the ledger
-# takes no trigger from it.
+# Gen II's progress key stood still. The key moves with activity, so the ledger takes no trigger from it.
 NO_PROGRESS = 'no progress'
-# The help request of a run that has stopped making game progress.
 STOPPED = 'The policy has stopped making game progress'
-# The policy's mode once it drops its way to a goal and looks for another.
 ANOTHER_APPROACH = 'finding another approach'
-# Real seconds after a reload that the status page says the run is recovering.
+# Real seconds the status page says the run is recovering after a reload, and making progress after an achievement.
 RECOVERING_SECONDS = 30
-# Real seconds after an achievement that the status page says the run is making progress.
 FRESH_SECONDS = 120
 
 GIVE_UP, HOLD, PARK, RELOAD = 'give up', 'hold', 'park', 'reload'
@@ -88,45 +58,31 @@ GIVE_UP, HOLD, PARK, RELOAD = 'give up', 'hold', 'park', 'reload'
 
 @dataclass(frozen=True)
 class Budget:
-    """A named wait the policy counts on the PlayClock, at 60 frames a second.
-
-    The PlayClock never goes back, so a reload neither restarts a wait nor stretches it. A cap on
-    tries stays a count, since a slow screen or a long walk would spend frames without another try.
-    """
+    """A named wait the policy counts on the PlayClock, at 60 frames a second, so a reload neither restarts it
+    nor stretches it."""
     name: str
     frames: int
 
     def until(self, now):
-        """The PlayClock frame at which a wait begun at ``now`` ends."""
         return now + self.frames
 
 
-# A Core shortcut the game refused waits about a minute of game time before another try.
 REFUSED_SHORTCUT = Budget('refused shortcut', 3600)
-# Gen I trains a promising partner at most once every five game minutes.
+# The rest are Gen I's.
 PARTNER_TRAINING = Budget('partner training', 18000)
-# Gen I's chats and detours: a minute's rest after a detour, half a minute after a look around, and
-# a quarter minute after a talk.
 DETOUR_REST = Budget('detour rest', 3600)
 LOOK_AROUND = Budget('look around', 1800)
 CHAT_REST = Budget('chat rest', 900)
-# Gen I's ground-item detours: a look for items nearby every 5 seconds, half a minute to pick one up,
-# and 5 minutes before an item it gave up on is tried again.
 PICKUP_SCAN = Budget('pickup scan', 300)
 PICKUP_DETOUR = Budget('pickup detour', 1800)
 PICKUP_RETRY = Budget('pickup retry', 18000)
 
 
 class LegendaryRetries:
-    """The missed legendary encounters a generation reopens: the misses in a row for each, and the
-    PlayClock frame each may return at, ``LEGENDARY_RETRY`` after its miss.
-
-    The state travels in each checkpoint, so a reload reopens a miss only while its RAM shows one. The
-    frames a battle takes count toward the wait, and the encounter still reopens only outside battle.
-    A checkpoint from before kept each wait as the frames it had left. ``count_from`` moves those
-    onto the PlayClock once, each with the wait it had left.
+    """The missed legendary encounters a generation reopens. ``attempts`` counts the misses in a row for each,
+    and ``pending`` holds the PlayClock frame each may return at. The state travels in each checkpoint.
     """
-    # The mark of a state whose waits are PlayClock frames.
+    # The mark of a state whose waits are PlayClock frames. An old one holds the frames each had left.
     CLOCK = 'play'
 
     def __init__(self, state=None):
@@ -137,9 +93,8 @@ class LegendaryRetries:
 
     @classmethod
     def loaded(cls, metadata, frame):
-        """The retries a checkpoint's ``metadata`` carries, each wait counted on a headless run's frames,
-        the run being at ``frame``. An application save counts them on its PlayClock, so each wait keeps
-        the frames it had left."""
+        """The retries a checkpoint carries, moved from its PlayClock onto a headless run's frames, the run being
+        at ``frame``."""
         retries = cls(metadata.get('legendary_recovery'))
         clock = (metadata.get('play_clock') or {}).get('frames')
         if retries.on_clock and clock is not None:
@@ -156,7 +111,6 @@ class LegendaryRetries:
             self.on_clock = True
 
     def miss(self, key, now):
-        """Count one more miss in a row, and wait before the encounter returns."""
         self.attempts[key] = self.attempts.get(key, 0) + 1
         self.pending[key] = now + LEGENDARY_RETRY.wait(self.attempts[key])
 
@@ -164,13 +118,9 @@ class LegendaryRetries:
 class Tables(dict):
     """The progress monitor's tables (planning/monitor.py), kept in the adventure store rather than a save.
 
-    A reload rewinds the game but not the frames a goal really spent, so a goal that stood down keeps
-    waiting and a spent budget stays spent. The stand-down times are PlayClock frames, which never go
-    back. ``flush`` writes the tables to the store at each autosave, so a worker restart keeps them too,
-    and an owner restart empties them with the old game. Without a store, as in a headless run, nothing is kept.
-
-    ``clock`` gives the frames the policy counts on, and defaults to the store's PlayClock. A headless
-    run has no store and counts its own frames.
+    A reload rewinds the game but not the frames a goal really spent, so a goal that stood down keeps waiting
+    and a spent budget stays spent. ``clock`` gives the frames the policy counts on, by default the store's
+    PlayClock.
     """
 
     def __init__(self, store=None, clock=None):
@@ -180,12 +130,10 @@ class Tables(dict):
         self.clock = clock
 
     def adopt(self, saved, then, factor=1, now=None):
-        """Take the tables a save carried from before they moved here, when there are none yet.
+        """Take the tables an old save carried, when there are none yet. True when there were none.
 
-        The save timed its stand-downs on its own clock, which stood at ``then`` and counts ``factor``
-        frames per unit. Each keeps the wait it had left, counted from ``now``, which defaults to the
-        clock's frame, or ``then`` without a clock. True when there were no tables, whether or not the
-        save had any.
+        The save's own clock stood at ``then`` and counts ``factor`` frames per unit. Each stand-down keeps the
+        wait it had left, counted from ``now``.
         """
         if any(self.values()):
             return False
@@ -200,7 +148,6 @@ class Tables(dict):
         return True
 
     def now(self, default=None):
-        """The frame the tables count on now, or ``default`` when they have no clock."""
         # The emulator sets the store's clock after it attaches the tables, so it is read here.
         clock = self.clock if self.clock is not None else getattr(self.store, 'clock', None)
         return clock() if callable(clock) else default
@@ -219,25 +166,22 @@ class Rung:
     league: bool = False
     # Tell the owner the run is stuck. Once in each streak.
     report: bool = False
-    # The first hold of a streak, so the log says it once rather than at every guard check.
+    # The first hold of a streak, so the log says it once.
     first: bool = False
-    # A hold because the same battle came back after a reload that changed nothing. Its first is captured.
+    # A hold because the same battle came back after a reload that changed nothing.
     repeat: bool = False
-    # For a battle reload, the battle it leaves and the save it goes to, which the ladder keeps once a save
-    # loaded (Supervisor.loaded).
+    # For a battle reload, [the battle it leaves, the save it goes to].
     battle: list | None = None
-    # For a hold in a battle that has no journal row yet, that battle. The caller writes one (hold_report), then
-    # passes the rung to Supervisor.wrote, so a write that fails is tried again at the next hold.
+    # For a hold in a battle that has no journal row yet, that battle. The caller writes one, then passes the rung
+    # to Supervisor.wrote, so a write that fails is tried again at the next hold.
     row: list | None = None
-    # A restart from the League entry save that calls the League run under way off, which is how Gold,
-    # Silver and Crystal give one up (Supervisor.climb).
+    # A restart from the League entry save that calls the League run off, which is how Gen II gives one up.
     call_off: bool = False
 
 
 def battle_key(snapshot):
-    """Which battle a reload leaves, to tell when the same battle comes back: the map, the battle kind,
-    and the trainer class in a trainer battle or the foe's species in a wild one. A list, as the store
-    keeps it, or None outside a battle."""
+    """[map, 1 for wild or 2 for trainer, foe species or trainer class], or None outside a battle. A list, as
+    the store keeps it."""
     kind = getattr(snapshot, 'in_battle', 0)
     if kind not in (1, 2):
         return None
@@ -245,43 +189,34 @@ def battle_key(snapshot):
 
 
 def report(why, place):
-    """The title and body of the journal entry for a run that reloads for the third time in a row."""
     return STALL_TITLE, f'{why.capitalize()} at {place} and {STALL_RELOADS - 1} reloads did not help.'
 
 
 def hold_report(hold):
-    """The title and body of the journal entry for a battle the run stays in (Supervisor.hold)."""
     return (HOLD_TITLE, f'Reloading again would only replay the {hold["kind"]} battle at {hold["place"]}, '
                         'so the run stays in it and tries again after one game hour.')
 
 
 class Supervisor:
-    """The reload ladder of one adventure, the same in Red, Blue and Yellow and in Gold, Silver and Crystal.
-
-    ``store`` is the adventure store. Without one, as in a unit test, nothing is kept.
-    """
+    """The reload ladder of one adventure. Without a ``store`` nothing is kept."""
 
     def __init__(self, store=None):
         self.store = store
         saved = (store.get(KEY) if store is not None else None) or {}
         self.reloads = int(saved.get('reloads', 0))
         self.exhausted = bool(saved.get('exhausted', False))
-        # The battle the last battle reload left (battle_key) and the save it went to, until new progress
-        # starts the ladder again.
+        # [the battle_key the last battle reload left, the save it went to].
         self.battle = saved.get('battle')
-        # The battle a hold leaves the run in, its kind (trainer or wild) and place, for the status, until
-        # the battle ends or the ladder starts again. And the last battle held that got a journal row, so
-        # each battle gets one, until new progress.
+        # The kind and place of the battle a hold leaves the run in, for the status, and the last battle held that
+        # got a journal row, so each battle gets one.
         self.hold = saved.get('hold')
         self.noted = saved.get('noted')
-        # The PlayClock frame at which a hold, in a battle or not, tries once more, or None, and the battle the
-        # run was in at the hold that set it (battle_key), whatever the hold's reason, None outside a battle. A
-        # hold in another battle, or outside it, sets its own. Progress, a give-up, a call-off, a counted reload
-        # or park and the end of that battle clear it. A store from before it has none, and the next hold sets one.
+        # The PlayClock frame at which a hold tries once more, and the battle_key the run was in at the hold that
+        # set it, None outside a battle.
         self.until = saved.get('until')
         self.until_battle = saved.get('until_battle')
-        # The save the last reloads outside a battle loaded, how many times with no durable progress between, and
-        # the PlayClock frame the stand-down of a give-up for a third load ends, or None (``reloaded``).
+        # ``save``, ``aim`` and ``loads`` of the last reloads outside a battle (``reloaded``), and ``until``, the
+        # PlayClock frame the stand-down of a give-up for a third load ends.
         self.streak = saved.get('streak')
         # Whether this guard pass gave a hold its one more try, so the stall watch's in-place reload waits a pass.
         self.retried = False
@@ -289,31 +224,26 @@ class Supervisor:
         seen, restarts = saved.get('league', (0, 0))
         self.league = (int(seen), int(restarts))
         self.achievements = Achievements(store)
-        # The ladder's counts as a boss attempt under way began. Kept in memory only, like the clocks it holds with.
+        # The ladder's counts as a boss attempt under way began.
         self.held = None
-        # The boss the attempt under way takes on, by the key its losses are kept under, or None.
+        # The key the losses to the boss of the attempt under way are kept under.
         self.boss = None
-        # Recent losses to each boss, which the loss loop check counts. It stays in shadow.
+        # These two run in shadow and change nothing the run does.
         self.loss_loop = LossLoop(saved.get('losses'))
-        # The quiet stretch and the rungs it would climb, in shadow too.
         self.ledger = ProgressLedger(store)
-        # Whether the ladder in memory waits to be kept, after a busy database failed its save (progressed).
+        # Whether the ladder in memory waits to be kept, after a busy database failed its save.
         self.unkept = False
 
     @property
     def stalled(self):
-        """Whether the ladder flags the run as stalled: three reloads without progress, or reloading stopped."""
         return self.reloads >= STALL_RELOADS or self.exhausted
 
     def reset(self):
-        """Start the ladder again from the bottom, after new progress or after giving up on a goal."""
         if self.reloads or self.exhausted:
             self.reloads, self.exhausted, self.battle, self.hold, self.until = 0, False, None, None, None
             self._save()
 
     def may_park(self, reload_after_park):
-        """Whether a stall may park its goal rather than reload. With ``reload_after_park``, only the
-        first stall since new progress may."""
         return not reload_after_park or self.reloads == 0
 
     def climb(self, why, give_up, *, looping=lambda: None, in_league=lambda: False, park=None,
@@ -321,37 +251,13 @@ class Supervisor:
               place=lambda: '', played=lambda: None, target=lambda: None):
         """The next rung for a run stuck because of ``why``.
 
-        ``give_up`` stands down whatever every reload left stuck and says whether there was anything. It may
-        say so with the PlayClock frame its stand-down ends, which the status's help request waits for when
-        the give-up was for a third load of one save.
-        ``looping`` gives the loop guard's reason, if any, ``in_league`` whether the party is inside
-        the League, and ``entry`` whether the League entry save can load, else the restart goes to a
-        recent save. Each is asked only when the rung depends on it, since a loop scan reads the journal.
-        ``park``, when the stall can park, sets the goal that stopped aside and says whether it did.
-        ``battle`` gives the battle the run is in (battle_key), asked for a battle reason and at a hold, and
-        ``place`` its place's name, asked only when a hold keeps it.
+        ``give_up`` and ``park`` stand the stuck goal down and say whether they did. ``give_up`` may say so with
+        the PlayClock frame its stand-down ends. ``save`` is the save a caller's own ladder picks, and ``target``
+        names the one a reload would load. Each callable is asked only when the rung depends on it, since a loop
+        scan reads the journal.
 
-        The same reload is not repeated: when the last battle reload left this battle, with no progress
-        since, and this reload would go to the same save, it changed nothing, so the stretch ends at once
-        the way the cap ends it. The save is the ladder's own, a recent one or the League entry save, or
-        ``save`` when the caller's ladder picks it, as a replay's does. Inside the League with no entry
-        save that can load, the ladder climbs to its cap as before.
-
-        ``call_off`` says whether a League run under way can be called off. Gold, Silver and Crystal give
-        one up that way, and only from their entry save, which is outside the League, so when the stretch
-        ends there the restart goes ahead once more and calls the run off (Rung.call_off).
-
-        No hold waits forever. ``played`` gives the PlayClock's frames, asked only at a hold: the first
-        hold sets a deadline GRACE_FRAMES on, and a hold past it gives one reload rung in its place, to the
-        save a reload would go to. That rung keeps the reload count and the hold's exhausted flag, so it
-        reports and logs nothing again, and if the trouble comes back the next hold waits anew. Without a
-        clock, as in a replay, a hold waits for progress.
-
-        Outside a battle and the League, ``target`` gives the name of the save a reload would load. When the
-        streak (``reloaded``) has loaded that save REPEAT_LOADS times with no durable progress between, a third
-        load would replay the same trouble, so the stretch ends at once the same way. A target the last load
-        aimed at and fell back from counts as the save that loaded in its place. Any give-up stands down
-        what those loads replayed, so the count starts again at 0 and the next stall loads the save again.
+        A reload that would leave the same battle for the same save, or load one save a third time with no
+        durable progress between, changes nothing, so the stretch ends at once as the cap ends it.
         """
         read_battle, battle = battle, battle() if why in BATTLE_REASONS else None
         capped = self.reloads >= MAX_RELOADS
@@ -359,8 +265,7 @@ class Supervisor:
         league = inside and bool(entry())
         reload = [battle, league if save is None else save]
         # Inside the League only a restart from the entry save calls the run off, so with no entry save
-        # that can load, a hold would wait for new progress. The ladder climbs to its cap there instead.
-        # A stretch at the cap ends there, as the cap, whatever the last reload left.
+        # that can load, the ladder climbs to its cap instead of holding.
         repeat = not capped and battle is not None and reload == self.battle and (league or not inside)
         calls_off = repeat and league and bool(call_off())
         same = (not capped and battle is None and not inside and self.streak is not None
@@ -371,8 +276,7 @@ class Supervisor:
         if gave:
             reloads = self.reloads
             if repeat and inside:
-                # Giving up the same League battle ends the attempt, as a call-off does, so the next
-                # attempt counts its restarts from the start (call_off_league).
+                # Giving up a League battle ends the attempt, so the next one counts its restarts from the start.
                 self.league = (self.league[0], 0)
             self.reset()
             if self.streak is not None:
@@ -385,16 +289,14 @@ class Supervisor:
         if spent or looping():
             first, self.exhausted = not self.exhausted, True
             frames = played()
-            # The deadline goes with the battle the run is in, whatever the reason, so a hold in another battle
-            # than the one that set it, or outside it, is a new hold.
+            # A hold in another battle than the one that set the deadline, or outside it, is a new hold.
             seen = battle if why in BATTLE_REASONS else read_battle()
             if seen != self.until_battle:
                 self.until = None
             if self.until is not None and frames is not None and frames >= self.until:
                 log.warning('%s and the hold waited %d played frames, trying once more', why, GRACE_FRAMES)
                 if capped:
-                    # The cap ends counted reloads, not the retry: inside the League it restarts from the
-                    # entry save as a reload there would, so the call-off still has its turn.
+                    # Inside the League the retry still restarts from the entry save, so the call-off has its turn.
                     league = bool(in_league()) and bool(entry())
                     reload = [battle, league if save is None else save]
                 self.until, self.retried = None, True
@@ -404,7 +306,6 @@ class Supervisor:
             starts = self.until is None and frames is not None
             if starts:
                 self.until, self.until_battle = frames + GRACE_FRAMES, seen
-            # A hold in a battle keeps it for the status, and the first hold of each battle gets a journal row.
             row = battle is not None and battle != self.noted
             keep = battle is not None and (self.hold is None or row)
             if keep:
@@ -426,20 +327,16 @@ class Supervisor:
                                        battle=reload if battle is not None else None, call_off=calls_off))
 
     def loaded(self, rung, entry=None):
-        """Keep the battle a reload leaves, and the save it went to, once that save loaded. ``entry`` says
-        whether the save that loaded was the League entry save, since a save that fails to load passes
-        the reload on to the next one. A reload that was refused or loaded nothing is no reload that
-        changed nothing, so the next one is no repeat."""
+        """Keep the battle a reload left, once a save loaded. ``entry`` says whether that was the League entry
+        save, since a save that fails to load passes the reload on to the next one."""
         if rung.battle is not None:
             self.battle = rung.battle if entry is None else [rung.battle[0], entry]
             self._save()
 
     def reloaded(self, name, aim=None):
-        """Count a load of the save ``name`` by a reload outside a battle and the League, and return how many
-        times in a row it has loaded with no durable progress between. ``name`` is the save that loaded, after
-        any fallback, never the one the reload aimed at. ``aim`` is that one, when it differs. The streak keeps
-        it, since a reload aimed there again falls back to the same save (``climb``). A stand-down's end the
-        streak keeps stays with it."""
+        """Count a load of the save ``name`` outside a battle and the League. Returns how many times in a row it
+        has loaded with no durable progress between. ``aim`` is the save the reload aimed at when it fell back,
+        since a reload aimed there again falls back to the same save."""
         streak = self.streak
         loads = streak['loads'] + 1 if streak is not None and streak['save'] == name else 1
         self.streak = {'save': name, 'aim': aim or name, 'loads': loads,
@@ -448,27 +345,21 @@ class Supervisor:
         return loads
 
     def wrote(self, rung):
-        """Keep the battle a hold wrote its journal row for. The row's write runs it in its own transaction
-        (Event.on_write), so the mark is kept with the row or not at all."""
+        """Mark the battle as having its journal row. Runs inside the row's own transaction (Event.on_write), so
+        the mark is kept with the row or not at all."""
         if rung.row is not None:
             self.noted = rung.row
             self._save()
 
     def _tripped(self, why, rung, loop=False):
-        """Tell the progress ledger of a guard that tripped, unless the trigger was Gen II's progress key."""
         if why != NO_PROGRESS:
             self.ledger.tripped(why, rung.kind, loop)
         return rung
 
     def restarted_league(self, wins):
         """Count a League attempt restarted from its entry save. True when it is time to call the League run off.
-
-        A live Crystal run reloaded its League entry fourteen times in half an hour, as the same team
-        met the same trouble at Koga each time. The entry save forgets every attempt, so the count
-        lives here and starts again only with a new Hall of Fame entry. ``wins`` is the run's League wins:
-        events.league_wins in Red, Blue and Yellow, whose cartridge stops counting at 255, and the
-        cartridge's count, read through gen2.emulator.count_league, in Gold, Silver and Crystal.
-        """
+        The entry save forgets every attempt, so the count lives here. ``wins`` is the run's League wins, not
+        the Gen I cartridge's count, which stops at 255."""
         seen, count = self.league
         count = count + 1 if wins <= seen else 1
         call_off = count >= LEAGUE_RESTARTS
@@ -477,17 +368,10 @@ class Supervisor:
         return call_off
 
     def call_off_league(self, wins, call_off, now=False):
-        """Count a League attempt restarted from its entry save and call the League run off when it is time.
-        True when it did. One rule for both generations.
-
-        It is time on the third restart without a new Hall of Fame entry (``restarted_league``), or on a
-        restart the ladder would report as stalled. A live Red run was reported at the third reload and
-        gave up by itself at the twelfth, so the call-off acts first and the owner is only asked when it
-        cannot. ``now`` makes it time at once, as when the run took in a trainee the team cannot carry.
-        ``call_off`` calls the generation's run off and says whether there was one to call off.
-        A first League run has none and restarts as before. A run called off starts the ladder again,
-        as a give up does.
-        """
+        """Count a League attempt restarted from its entry save and call the League run off when it is time. True
+        when it did. A restart the ladder would report as stalled is time too, so the owner is asked only when
+        the call-off cannot help. ``now`` makes it time at once. ``call_off`` says whether there was a run to
+        call off, which a first League run is not."""
         due = self.restarted_league(wins) or now or self.reloads >= STALL_RELOADS
         if not due or not call_off():
             return False
@@ -497,22 +381,14 @@ class Supervisor:
         return True
 
     def stood_aside(self, frames):
-        """A person played ``frames`` with the guards aside. They spend none of a hold's grace period, so its
-        deadline moves back by as many, kept with the next reading."""
+        """A person played ``frames`` with the guards aside, which spend none of a hold's grace period."""
         if self.until is not None:
             self.until += frames
             self.unkept = True
 
     def progressed(self, snapshot, areas, wins, held=None):
-        """What the run achieved in ``snapshot`` (Achievements.observe), as a list of reasons. Any but
-        more Pokémon held starts the ladder again, and the durable ones end the progress ledger's stretch.
-
-        ``areas`` and ``wins`` are the run's areas visited and League wins, and ``held`` the Pokémon held,
-        for Red, Blue and Yellow while stalls.GEN1_HELD_RISE lives.
-
-        The reasons come from memory, so no write may fail the pass that found them. The ladder starts again
-        from the bottom in memory and is kept after the reading, and a busy database leaves it for the next look.
-        """
+        """The reasons of Achievements.observe, after they moved the ladder and the ledger. No write may fail the
+        pass that found them, so a busy database leaves the ladder's save for the next look."""
         reasons = self.achievements.observe(snapshot, areas, wins, held)
         lasting = durable(reasons)
         if scored(snapshot):
@@ -525,8 +401,7 @@ class Supervisor:
             self.hold = self.until = None
         elif ((self.hold is not None or self.until is not None and self.until_battle is not None)
               and not getattr(snapshot, 'in_battle', 0)):
-            # The held battle ended, where the battle clock clears too, and its deadline goes with it, as does a
-            # deadline set in a battle by a hold for any reason.
+            # The held battle ended, and its deadline goes with it.
             self.hold, self.until, self.unkept = None, None, True
         if self.unkept:
             try:
@@ -540,11 +415,9 @@ class Supervisor:
     def watch_boss(self, boss, blackout, stall=None, guard=None):
         """Hold back the progress of a boss attempt until it ends, and drop it when the attempt is lost.
 
-        A team too weak for the Elite Four lost to Lance for 12 hours, and each run earned experience,
-        levels and trainer wins on the way, so the stall alert never fired. A loss to a boss is never
-        progress. ``boss`` says an attempt is under way, and names the boss when it is the key its
-        losses are kept under (planning/league.boss_key). ``blackout`` says the party just fainted. The
-        stall watch and the loop guard hold their own clocks with the ladder's counts.
+        A lost attempt still earns experience, levels and trainer wins on the way, which would keep the stall
+        alert quiet for good. ``boss`` is true while an attempt is under way, or the key its losses are kept
+        under (planning/league.boss_key).
         """
         if blackout and self.held is not None:
             self.lost(stall, guard)
@@ -563,15 +436,8 @@ class Supervisor:
                 guard.settle()
 
     def lost(self, stall=None, guard=None):
-        """End a boss attempt as a loss, by a blackout or by a reload out of it.
-
-        Its progress does not count, so the ladder, the stall clocks and the loop guard go back to where
-        they stood as it began. At Chuck's gym in Crystal each reload left an attempt whose experience
-        started the ladder again, and the run reloaded six times without a report.
-
-        A loss to a named boss also writes a ``loss`` row and counts toward the loss loop check
-        (stalls.LossLoop), which only logs a loop while the progress model is in shadow.
-        """
+        """End a boss attempt as a loss, by a blackout or by a reload out of it. Its progress does not count, so
+        the ladder, the stall clocks and the loop guard go back to where they stood as it began."""
         if self.held is None:
             return
         reloads, exhausted, battle = self.held
@@ -593,14 +459,9 @@ class Supervisor:
             guard.lost(self.store)
 
     def stuck(self, stall, frames, *, held=False, waiting=False, loop=None):
-        """Whether the status shows the run as stalled: looping, high on the ladder or quiet past the
-        stall watch's limit in game time. Never while it is paused, in manual play or waiting.
-
-        ``frames`` is the PlayClock. ``loop`` is the loop guard's last answer, which the status reads
-        and never scans for, so the status page cannot move a scan to a frame a replay would not reach.
-        It is also stalled until the stand-down of a give-up for a third load of one save ends, unless
-        durable progress came first.
-        """
+        """Whether the status shows the run as stalled. ``frames`` is the PlayClock, and ``held`` says it is paused
+        or in manual play. ``loop`` is the loop guard's last answer. The status never scans for one, since that
+        would move a scan to a frame a replay would not reach."""
         if held or waiting:
             return False
         until = self.streak['until'] if self.streak is not None else None
@@ -609,14 +470,9 @@ class Supervisor:
 
     def help_request(self, stall, frames, *, held=False, waiting=False, loop=None, full=lambda: False, action='',
                      invariant=None, battle=None):
-        """Ask the owner for a hand, the same in all six games, or None.
-
-        A loop asks first, then ``battle``, the reason a run stuck in one battle did not reload out of it
-        (runtime/same_battle.py), then a stall, then ``invariant``, the request of an invariant counter that
-        tripped (pokesim/invariants.py). ``full`` says a missing entry is left uncaught for want of a
-        slot, with nothing in the PC that may go. It reads the boxes, so it is asked only when the run
-        is not stalled. ``action`` is what the policy is doing.
-        """
+        """What to ask the owner, or None. ``battle`` is the reason a run stuck in one battle did not reload out
+        of it (runtime/same_battle.py), and ``invariant`` the request of a tripped invariant counter. ``full``
+        reads the boxes, so it is asked last."""
         if held:
             return None
         if battle and not loop:
@@ -631,12 +487,8 @@ class Supervisor:
 
     def progress(self, stall, frames, now, *, achievement=None, held=False, waiting=False, loop=None,
                  glitched=False, last_reload=0.0, mode=''):
-        """The status page's progress line, the same in all six games.
-
-        ``achievement`` is the newest journal achievement, ``last_reload`` the real time of the last
-        reload and ``mode`` what the policy is doing. ``quiet_game_minutes`` is the stall watch's, and
-        ``hold`` the battle a hold leaves the run in, which the watchdog's stalled alert names.
-        """
+        """The status page's progress line. ``achievement`` is the newest journal achievement and ``last_reload``
+        the real time of the last reload."""
         age = max(0, int(now - achievement['ts'])) if achievement else None
         if self.stuck(stall, frames, held=held, waiting=waiting, loop=loop):
             state = 'stalled'

@@ -1,4 +1,3 @@
-"""Exact DV tail counts under a uniform reference model, independent of game RNG timing."""
 from functools import lru_cache
 from itertools import product
 
@@ -19,9 +18,8 @@ def _tails():
 def dv_probabilities(dvs):
     """Return inclusive and strictly better DV-total tails, or None for invalid data.
 
-    Input order is HP, Attack, Defense, Speed, Special. HP must match the
-    stored DVs. Each of the 65,536 four-DV combinations has equal weight in
-    this reference model. These are not measured cartridge encounter odds.
+    Input order is HP, Attack, Defense, Speed, Special. Each of the 65,536
+    four-DV combinations weighs the same, which is not the cartridge's real odds.
     """
     if (not isinstance(dvs, (tuple, list)) or len(dvs) != 5
             or any(type(value) is not int or not 0 <= value <= 15 for value in dvs)
@@ -35,7 +33,6 @@ def dv_probabilities(dvs):
 
 
 def is_perfect(mon) -> bool:
-    """All five DVs, including derived HP, are 15."""
     dvs = mon.get('dvs')
     return isinstance(dvs, (list, tuple)) and len(dvs) == 5 and all(
         type(value) is int and value == 15 for value in dvs)
@@ -54,5 +51,5 @@ def is_shiny(mon) -> bool:
 
 
 def shiny_bytes(raw) -> bool:
-    """The same shiny rule applied to the two stored DV bytes."""
+    """``is_shiny`` for the two stored DV bytes."""
     return len(raw) == 2 and raw[0] & 0x2f == 0x2a and raw[1] == 0xaa

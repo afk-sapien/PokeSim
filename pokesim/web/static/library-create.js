@@ -1,4 +1,4 @@
-// The New adventure dialog: a name, a trainer, a game, a starter and the randomizer.
+// The New adventure dialog.
 (() => {
   const {$, esc, state, johto, capital, installed, adventureUrl, write, act, notice} = Library
   const pick = list => list[Math.floor(Math.random() * list.length)]
@@ -70,7 +70,7 @@
     return johto(version) ? JOHTO : KANTO
   }
   function missingGame(slot) {
-    // Only admins add cartridges, so a member sees what is missing without a link to add it.
+    // Only admins add cartridges.
     const action = !slot.supported ? '<span class="game-card-add">Coming in this release</span>'
       : state.owner ? `<a class="game-card-add" href="/settings#cartridge-${esc(slot.version)}">Add cartridge</a>` : '<span class="game-card-add">Not in the Library</span>'
     return `<div class="game-card is-missing" data-version="${esc(slot.version)}"><span class="game-card-name">${esc(slot.title)}</span><span class="game-card-meta">${slot.supported ? 'Not installed' : 'Not playable yet'}</span>${action}</div>`
@@ -121,7 +121,7 @@
       else $('#create-dialog [data-close]').focus()
     })
   }
-  // What the form asks for. Throws with the reason when it cannot be created.
+  // Throws with the reason when the form cannot be created.
   function newAdventure() {
     const romId = $('#rom-id').value
     if (!romId) throw new Error(installed().length ? 'Choose the game for this adventure.' : 'Add a game cartridge in Settings first.')
@@ -157,7 +157,6 @@
     updateStarters()
   }
   $('#randomize').onchange = () => { $('#randomizer-options').hidden = !$('#randomize').checked }
-  // A pasted share code fills in the options it names. Changing an option afterwards drops the code.
   $('#randomizer-share').oninput = () => {
     const parsed = parseShareCode($('#randomizer-share').value)
     if (!parsed) return

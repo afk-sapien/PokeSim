@@ -60,7 +60,7 @@ def comment_blocks(source):
 
 
 def docstrings(source):
-    """The same for docstrings. One that the file prints as a command's help may be as long as it needs."""
+    """The same for docstrings, without those the file prints as a command's help."""
     tree, found = ast.parse(source), []
     prints_own = '__doc__' in re.sub(r'\.__doc__', '', source)
     prints_functions = '.__doc__' in source
@@ -104,7 +104,7 @@ def complicated(root):
 
 
 def complicated_scripts(root):
-    """The same for the web scripts, by ESLint's own count, which also counts each ``?.`` and ``??``."""
+    """The same for the web scripts. ESLint also counts each ``?.`` and ``??``."""
     done = subprocess.run([*ESLINT, SCRIPTS, '--rule', f'complexity: [error, {MAX_COMPLEXITY}]', '--format', 'json'],
                           cwd=root, capture_output=True, text=True, encoding='utf-8')
     if not done.stdout:
@@ -149,11 +149,25 @@ def sizes(rows):
 
 
 def grown(now, before):
-    """[(name, size)] of what ``before`` has no room for, each old entry making room for one no larger."""
+    """[(name, size)] of what ``before`` has no room for. Each old entry makes room for one no larger."""
     extra = []
     for name, held in now.items():
         room = before.get(name, [])
         extra += [(name, size) for place, size in enumerate(held) if place >= len(room) or size > room[place]]
+    return extra
+
+
+def grown_copies(now, before):
+    """The same for copies. A copy is named by its first line, which an edit beside it can change, so one also
+    fits an entry that is gone and was no smaller."""
+    gone = sorted(size for name, room in before.items() for size in room[len(now.get(name, [])):])
+    extra = []
+    for name, size in sorted(grown(now, before), key=lambda row: -row[1]):
+        fit = next((old for old in gone if old >= size), None)
+        if fit is None:
+            extra.append((name, size))
+        else:
+            gone.remove(fit)
     return extra
 
 
@@ -174,7 +188,7 @@ def pairs(now, before):
 def tangled(now, before):
     """[(name, size)] of the functions that grew, or that take more than others gave up in the same change.
 
-    So a function can be split into named parts, each smaller than the largest that gave something up.
+    A function can be split into parts, each smaller than the largest that gave something up.
     """
     bad, new, gone, gave = [], [], [], []
     for name in sorted({*now, *before}):
@@ -200,13 +214,12 @@ def tangled(now, before):
 
 
 def problems(found, before):
-    """What the scan holds that ``before`` does not allow."""
     lines = []
     for kind, rows in found.items():
         if kind not in before:  # The change that adds a kind of check starts its list.
             continue
         now, held = sizes(rows), before[kind]
-        extra = (tangled if kind in ('complexity', 'scripts') else grown)(now, held)
+        extra = {'complexity': tangled, 'scripts': tangled, 'copies': grown_copies}.get(kind, grown)(now, held)
         for name, size in extra:
             places = ', '.join(place for row, length, place in rows if (row, length) == (name, size))
             was = f', at most {max(held[name])} before' if name in held else ''
@@ -220,7 +233,6 @@ def upward_imports(text):
 
 
 def at(commit, path):
-    """The file as ``commit`` has it, or None when it has none."""
     done = subprocess.run(['git', 'show', f'{commit}:{path}'], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
     if done.returncode and subprocess.run(['git', 'cat-file', '-e', commit], cwd=ROOT, capture_output=True).returncode:
         raise SystemExit(f'Commit {commit} is not here, so there is nothing to compare with')
@@ -228,7 +240,7 @@ def at(commit, path):
 
 
 def as_text(limits):
-    """The list as JSON with one name on each line, so two branches that shrink it rarely conflict."""
+    """One name on each line, so two branches that shrink the list rarely conflict."""
     kinds = (f' {json.dumps(kind)}: {{\n' + ',\n'.join(
         f'  {json.dumps(name, ensure_ascii=False)}: {json.dumps(held)}' for name, held in rows.items()) + '\n }'
         for kind, rows in limits.items())

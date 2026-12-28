@@ -1,9 +1,5 @@
-"""Where a Pokémon came from adds to its PC value: a stranger's trade, a gift and a legendary go after
-the player's own copies and copies from linked adventures, but none of them is kept by origin alone.
-
-Linked adventures are learned two ways: the original trainer of each Pokémon that arrives in a completed
-exchange, and the trainer ids the coordinator passes with its collection requests.
-"""
+"""Linked adventures are learned two ways: the original trainer of each Pokémon that arrives in a completed
+exchange, and the trainer ids the coordinator passes with its collection requests."""
 from dataclasses import replace
 
 import pytest
@@ -43,7 +39,6 @@ def best_and(*others, species=16):
 
 
 def order(s, **inputs):
-    """Stored slots in release order."""
     return [row.entry.slot for row in queue(release_rated(s, **inputs))]
 
 
@@ -56,7 +51,6 @@ def test_the_player_and_partner_copies_go_before_a_strangers():
     assert order(s, partners=frozenset({SILVER})) == [(0, 2), (0, 1), (0, 3)]
     assert order(s) == [(0, 1), (0, 3), (0, 2)]
     assert release_target(snapshot(best_and(own, partner, stranger), **ONE_NEEDED), partners=frozenset({SILVER})) == (0, 2)
-    # A stranger's copy is only worth more. It still goes when it is the only spare.
     assert release_target(snapshot(best_and(stranger))) == (0, 3)
 
 
@@ -207,10 +201,8 @@ def test_the_strategic_policy_passes_the_stored_partners_to_the_release():
 
 
 def test_a_gen1_trade_rates_the_offer_as_the_copy_the_pc_will_hold():
-    # The trade score (trade.worth.gain) rated each offer as 'traded', 60 points up, while the arrival's
-    # trainer joins the partners, so once held the copy is the player's own catch. With Wartortle and
-    # Blastoise missing, the family needs two Squirtle. A commoner offer ranked first only by the 60
-    # points, so it had to be the best copy and gained less than the family copy it becomes.
+    # The arrival's trainer joins the partners, so once held the copy counts as the player's own catch. With
+    # Wartortle and Blastoise missing, the family needs two Squirtle.
     from pokesim.trade.worth import gain
     inventory = {'version': 'red', 'owned': sorted(set(range(1, 152)) - {8, 9}), 'party': [],
                  'storage': {'pokemon': [{'dex': 7, 'name': 'Squirtle', 'level': 10, 'dvs': [0, 8, 8, 8, 8]}]}}
@@ -222,9 +214,8 @@ def test_a_gen1_trade_rates_the_offer_as_the_copy_the_pc_will_hold():
                                              ({'cartridge_generation': 1, 'version': 'red'}, False)])
 @pytest.mark.parametrize('location', ['Gift', 'Event'])
 def test_the_coordinator_asks_about_a_gift_as_the_gift_it_stays(recipient, gift, location):
-    # Crystal's caught data marks a gift or an event, and a Gen II PC rates the copy by it once held
-    # (gen2/release.py gift). Red, Blue and Yellow read a gift from the player's own trainer id, so a
-    # Crystal gift arrives there as the player's catch.
+    # Crystal's caught data marks a gift or an event. Red, Blue and Yellow read a gift from the player's own
+    # trainer id, so a Crystal gift arrives there as the player's catch.
     from types import SimpleNamespace
     from pokesim.app.coordinator import Coordinator
     offer = {'dex': 133, 'name': 'Eevee', 'level': 20, 'cartridge_generation': 2, 'version': 'crystal',

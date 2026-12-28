@@ -1,12 +1,8 @@
 """Machine-readable descriptions of every shortcut, for consumers that build a tool list.
 
-``describe()`` returns one plain dict per command, safe for ``json.dumps``:
-its name, the machine class, a summary, the generations it runs on, a JSON
-Schema ``arguments`` object, the ``start`` preconditions (the screens it may
-start from and whether a battle is required or ruled out), and the result keys
-it adds. ``result_schema()`` describes the result dict that every command
-returns. Core only describes what each command does. Which commands a consumer
-offers, and when, is the consumer's policy.
+``describe()`` returns dicts safe for ``json.dumps``. ``arguments`` is a JSON Schema
+object and ``start`` holds the screens a command may start from and whether a battle
+is required or ruled out.
 """
 from __future__ import annotations
 
@@ -17,9 +13,7 @@ from .items import GEN1_FIELD_MOVES, GEN2_FIELD_MOVES
 from .machine import BACKABLE, STOP_REASONS
 from .walk import DIRECTIONS, MAX_TILES
 
-# Screens a field command (one that opens the start menu) may start from.
 FIELD_SCREENS = ('overworld', 'dialogue', 'transition', *BACKABLE)
-# Screens a battle command may start from. Text in between is advanced.
 BATTLE_SCREENS = ('battle_menu', 'move_menu', 'bag', 'party', 'party_action', 'item_action', 'item_target', 'menu',
                   'dialogue', 'transition')
 PC_SCREENS = ('pc', 'bills_pc')
@@ -179,7 +173,7 @@ def _catalog():
 
 
 def result_schema():
-    """The result dict every command returns: ``outcome`` plus the ``shortcut`` dict."""
+    """The JSON Schema of the result dict every command returns."""
     return {
         'type': 'object',
         'properties': {
@@ -198,10 +192,9 @@ def result_schema():
 
 
 def describe(name=None, version=None):
-    """Describe every command, or only ``name``. ``version`` keeps the commands that game supports.
+    """A list of dicts for the commands ``version`` supports, or one dict when ``name`` is given.
 
-    Returns a list of dicts, or one dict when ``name`` is given. Raises KeyError for an
-    unknown name and ValueError when ``version`` does not support it.
+    Raises KeyError for an unknown name and ValueError when ``version`` does not support it.
     """
     gen = generation(version) if version is not None else None
     commands = _catalog()

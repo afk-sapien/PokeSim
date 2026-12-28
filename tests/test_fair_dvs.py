@@ -24,11 +24,8 @@ CHECKPOINT = Path(os.environ.get('DATA_DIR', ROOT / 'data')) / 'scenarios' / 'mt
 
 @pytest.fixture
 def fixed_key(monkeypatch):
-    """Make the adventure's new key 32 zero bytes, so no assertion rests on a fresh key's luck.
-
-    A fresh key rerolls wild_memory() to its own bytes once in 65,536 adventures and to a shiny once in
-    about 8,192. The zero key does neither, and the store still creates and keeps it.
-    """
+    """A fresh key rerolls wild_memory() to its own bytes once in 65,536 adventures and to a shiny once in about
+    8,192. A key of 32 zero bytes does neither."""
     key = bytes(32)
     monkeypatch.setattr(fair_dvs, 'secrets', SimpleNamespace(token_hex=lambda nbytes: key.hex()))
     return key
@@ -109,7 +106,6 @@ def test_chosen_at_creation_and_changed_while_running_but_the_randomizer_stays_l
         off = client.patch(route, headers=headers, json={'settings': {'fair_wild_dvs': False}})
         assert off.status_code == 200 and 'fair_wild_dvs' not in off.json()['settings']
         assert off.json()['fair_wild_dvs_pending'] is False and pushed == [red['id']]
-        # Other rewards still wait for a stop, and the randomizer never changes.
         assert client.patch(route, headers=headers, json={'settings': {'league_rewards': False}}).status_code == 409
         for change in ('', 'PSR1-RED-WS-5'):
             refused = client.patch(route, headers=headers, json={'settings': {'randomizer': change}})
@@ -158,7 +154,6 @@ def test_on_replaces_wild_dvs_before_the_shiny_check(tmp_path, monkeypatch, fixe
         again = bytearray(before)
         fair_dvs.reroll(again, tracker.fair_key)
         assert bytes(again[0xcff1:0xcff3]) == written
-        # A shiny the reroll produces is counted as seen.
         monkeypatch.setattr(fair_dvs, 'reroll', lambda mem, key: mem.__setitem__(slice(0xcff1, 0xcff3), b'\x2a\xaa'))
         tracker.encounter(SimpleNamespace(memory=wild_memory()))
         assert status(store)['seen'] == 1
@@ -238,7 +233,6 @@ def test_rom_wild_battles_keep_the_dvs_the_hook_wrote(tmp_path, monkeypatch):
     assert all(written == stored for written, stored in hooked if written)
     # The battle that follows still holds them, so CalcStats and the capture used them too.
     assert set(wild) <= battled
-    # Rerolls are fixed by the adventure key, so the same run repeats exactly.
     assert wild_encounters(tmp_path / 'again', monkeypatch)[0] == hooked
 
 
@@ -247,7 +241,7 @@ def test_rom_wild_battles_keep_the_dvs_the_hook_wrote(tmp_path, monkeypatch):
 def test_a_headless_run_with_the_adventure_key_meets_the_adventure_encounters(tmp_path, monkeypatch):
     live = wild_encounters(tmp_path / 'live', monkeypatch)[0]
     assert wild_encounters(tmp_path / 'headless', monkeypatch, headless=bytes.fromhex('11' * 32))[0] == live
-    # Keyed by the seed instead, the rerolls still land and the run repeats exactly.
+    # Keyed by the seed instead.
     seeded = wild_encounters(tmp_path / 'seeded', monkeypatch, headless=True)[0]
     assert sum(1 for written, _ in seeded if written) == 3
     assert wild_encounters(tmp_path / 'seeded-again', monkeypatch, headless=True)[0] == seeded

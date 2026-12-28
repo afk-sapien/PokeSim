@@ -1,8 +1,7 @@
-"""The two worker processes and the pipe that tells them the app is still there (#960).
+"""The pipe that tells the two worker processes the app is still there.
 
-On Windows, waiting in a read of that pipe froze the trade worker at its first import of numpy. These
-start the real workers as the app does, with the free demo cartridge of pyboy-rs, so they run on
-every system."""
+On Windows, a thread waiting in a read of that pipe freezes the worker at its first import of numpy. These
+tests start the real workers with the free demo cartridge of pyboy-rs, so they run on every system."""
 import hashlib
 import io
 import json
@@ -128,7 +127,6 @@ def test_the_trade_worker_keeps_reporting_and_ends_with_its_parent(start, tmp_pa
 
 @pytest.mark.parametrize('starting, grace, code', [(1, 10, 0), (600, 3, 2)])
 def test_the_game_worker_ends_with_its_parent(start, tmp_path, starting, grace, code):
-    """By itself when it can, and by force when its game hangs."""
     (tmp_path / 'demo.gb').write_bytes(cartridge())
     worker = start(GAME, str(starting), str(grace))
     # The second line stays in the reader's own buffer. It must not look like a parent that left.

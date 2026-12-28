@@ -1,4 +1,3 @@
-"""Catch pace, wild encounters per catch and the dated shiny log."""
 from contextlib import closing
 import sqlite3
 
@@ -41,8 +40,6 @@ def test_an_adventure_without_receipts_has_an_empty_shiny_log(tmp_path):
 
 @pytest.mark.parametrize('generation', [1, 2])
 def test_the_shiny_log_pages_back_through_every_receipt_and_counts_each_species(tmp_path, generation):
-    """26 receipts page back from the newest five, then 10 at a time, with none missed or repeated,
-    newest first, and the summary counts each species with nothing pruned."""
     with closing(Store(tmp_path)) as store:
         with store.lock, store.db:
             for index in range(25):

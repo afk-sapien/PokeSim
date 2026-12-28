@@ -48,7 +48,7 @@ PASSED = job('install', 'success')
 
 
 def rerun_step(failed, attempt, tmp_path, event=None):
-    """Run the rerun step on a failed attempt and return the gh calls it made past reading the jobs."""
+    """Returns the gh calls the step made past reading the jobs."""
     found = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text(encoding='utf-8'))
     # The step holds the whole attempt rule, so the job runs on every failed attempt that asks for it.
     assert 'if' not in found['jobs']['rerun']
@@ -58,7 +58,7 @@ def rerun_step(failed, attempt, tmp_path, event=None):
     assert found['env']['EVENT'] == '${{ inputs.event }}'
     tools = tmp_path / 'bin'
     tools.mkdir()
-    # The gate fails whenever a job it waits on fails, and a passed job is no failure.
+    # The gate fails whenever a job it waits on fails.
     (tmp_path / 'jobs.json').write_text(json.dumps({'jobs': [*failed, GATE, PASSED]}), encoding='utf-8')
     gh = tools / 'gh'
     gh.write_text('#!/bin/sh\nif [ "$1" = api ]; then cat "$JOBS"; else echo "$@" >> "$CALLS"; fi\n', encoding='utf-8')
@@ -92,7 +92,7 @@ def test_rerun_failed_main_retries_only_jobs_that_never_got_a_runner(failed, att
 @pytest.mark.parametrize('failed, attempt, reruns', [
     # A nightly run whose macOS job never got a runner is tried once more, and only once.
     ([NO_RUNNER], 1, True), ([NO_RUNNER], 2, False),
-    # A nightly job that ran and failed is a real failure and stays failed, also beside one with no runner.
+    # A nightly job that ran and failed stays failed, also beside one with no runner.
     ([RAN], 1, False), ([NO_RUNNER, RAN], 1, False),
 ])
 def test_rerun_failed_main_retries_a_scheduled_run_once_only_when_no_job_ran(failed, attempt, reruns, tmp_path):

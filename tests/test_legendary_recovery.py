@@ -1,4 +1,3 @@
-"""Missed encounters return safely without refunding the cost of failed attempts."""
 from dataclasses import replace
 
 import pytest
@@ -17,7 +16,6 @@ RETRY_FRAMES = LEGENDARY_RETRY.base
 
 
 def test_retry_wait_matches_the_old_timers():
-    # Both generations waited min(180000, 36000 * misses) before reopening a missed encounter.
     assert [LEGENDARY_RETRY.wait(count) for count in range(1, 7)] == [min(180000, 36000 * count) for count in range(1, 7)]
     assert [LEGENDARY_RETRY.wait(count) for count in range(1, 7)] == [36000, 72000, 108000, 144000, 180000, 180000]
 
@@ -193,7 +191,6 @@ def test_incidental_legendary_is_protected_without_a_collection_project():
     me = mon(level=100, hp=300, max_hp=300, moves=(89,), pp=(10,))
     enemy = mon(species=sid(144), level=50, hp=100, max_hp=100)
     s = state(party=(me,), in_battle=1)
-    # The catch rule runs: an Earthquake whose worst ordinary roll leaves it standing, priced with its
-    # critical knockout one hit in 12, raises the chance the 10 balls in the bag catch it.
+    # Earthquake's worst ordinary roll leaves it standing, and only a critical, one hit in 12, knocks it out.
     decision = choose_battle(s, me, enemy, 0, collect_missing=False)
     assert (decision.kind, decision.catch, decision.reason) == ('fight', True, WEAKEN)

@@ -23,7 +23,7 @@ MACHOKE = 41
 
 
 class Memory:
-    """Stands in for pyboy.memory: the flat address space plus cartridge RAM banks."""
+    """pyboy.memory: the flat address space plus cartridge RAM banks."""
 
     def __init__(self):
         self.flat = bytearray(0x10000)
@@ -50,7 +50,6 @@ class Memory:
 
 
 def entry(species, level, nick="ROCKY", trainer="SKYE", dvs=0x9AD4, hp_ev=500):
-    """A box entry with distinctive level, DVs and EVs so a trade evolution can be checked."""
     struct = bytearray(boxes.BOX_STRUCT)
     struct[boxes.SPECIES] = species
     struct[boxes.LEVEL] = level
@@ -63,7 +62,7 @@ def entry(species, level, nick="ROCKY", trainer="SKYE", dvs=0x9AD4, hp_ev=500):
 
 
 def populate(mem, active=1, contents=((1, ABRA, 30), (3, MACHOKE, 41))):
-    """A game with an open box and a couple of stored Pokémon in named (box, species, level)s."""
+    """``contents`` are (box, species, level)."""
     mem[W_CURRENT_BOX] = 0x80 | (active - 1)    # bit 7: the boxes have been initialised
     mem[W_BOX_COUNT] = 0
     mem[W_BOX_COUNT + boxes.OFF_SPECIES_LIST] = boxes.LIST_TERMINATOR
@@ -82,14 +81,13 @@ def test_a_box_slot_survives_a_write_and_read_round_trip():
         slot = boxes.read_slot(mem, box, 1)
         assert (slot.level, slot.nick, slot.trainer) == (30 if box == 1 else 41, "ROCKY", "SKYE")
     assert boxes.read_slot(mem, 1, 1).species == ABRA
-    # The reader the rest of pokesim uses has to see the same thing.
     assert read_box_counts(mem)[:3] == (1, 0, 1)
     assert read_stored_pokemon(mem) == ((0, ABRA, 30, "ROCKY"), (2, MACHOKE, 41, "ROCKY"))
 
 
 def test_the_active_box_and_a_stored_box_are_written_the_same_way():
     mem = populate(Memory(), active=3)
-    # Box 3 is open, so it lives in WRAM; box 1 is in cartridge RAM. Both round-trip.
+    # Box 3 is open, so it lives in WRAM. Box 1 is in cartridge RAM.
     assert boxes.BoxView(mem, 3).active and not boxes.BoxView(mem, 1).active
     assert boxes.read_slot(mem, 3, 1).species == MACHOKE
     assert mem[W_BOX_COUNT] == 1 and mem[W_BOX_COUNT + boxes.OFF_MONS] == MACHOKE
@@ -123,7 +121,7 @@ def test_a_full_box_keeps_its_terminator_inside_the_species_list():
 
 
 def test_writing_a_box_leaves_the_bank_checksums_correct():
-    # Boxes 1-6 live in bank 2 and 7-12 in bank 3, so touch one of each.
+    # Boxes 1-6 live in bank 2 and 7-12 in bank 3.
     mem = populate(Memory(), contents=((1, ABRA, 30), (7, MACHOKE, 41)))
     for bank in (2, 3):
         data = bytes(mem[bank, 0xA000:0xA000 + boxes.BOXES_PER_BANK * BOX_DATA_SIZE])
@@ -182,10 +180,7 @@ def test_every_stored_pokemon_is_read_by_box_and_position():
     assert [slot[:3] for slot in stored_slots(mem)] == [(1, 1, ABRA), (1, 2, HAUNTER), (3, 1, MACHOKE)]
 
 
-# ---------------------------------------------------------------- real emulator, real states
-
 def checkpoint(directory, rom, name, contents, active=1, manifest=True):
-    """A save state whose boxes hold `contents`, built by writing into a freshly booted game."""
     from pokecore.emulator import Emulator as PyBoy
     import io
     directory.mkdir(parents=True, exist_ok=True)
@@ -242,12 +237,11 @@ def test_a_trade_swaps_both_sides_and_applies_the_trade_evolution(tmp_path):
 
     result = perform(proposal, sources)
 
-    # Red now holds the Machoke, evolved into Machamp because it was traded; Blue holds Gengar.
+    # 126 is Machamp. A traded Machoke evolves.
     assert reread(ROM, Path(result["states"]["red"]))[0] == ((1, 126, 41, "ROCKY"),)
     assert reread(PEER_ROM, Path(result["states"]["blue"]))[0] == ((1, GENGAR, 44, "ROCKY"),)
     assert result["moved"][0]["received"]["evolved_from"] == MACHOKE
     assert result["moved"][1]["received"]["name"] == "Gengar"
-    # The originals are untouched, and each new checkpoint carries a manifest that matches it.
     assert reread(ROM, red)[0] == ((1, HAUNTER, 44, "ROCKY"),)
     for instance, source in (("red", red), ("blue", blue)):
         published = Path(result["states"][instance])
@@ -296,7 +290,6 @@ def test_a_publish_that_fails_leaves_no_half_written_pair(tmp_path):
 @needs_rom
 @pytest.mark.skipif(not SAMPLE_STATE.exists(), reason="no populated save state")
 def test_a_real_campaign_state_keeps_its_boxes_consistent_after_a_write(tmp_path):
-    """The layout has to hold against a save made by the game itself, not only ones we build."""
     from pokecore.emulator import Emulator as PyBoy
     import io
     pb = PyBoy(str(ROM), window="null", sound_emulated=False)

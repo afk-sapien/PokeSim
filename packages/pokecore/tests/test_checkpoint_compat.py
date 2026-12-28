@@ -1,4 +1,3 @@
-"""Checkpoint provenance, clock lock handling, capability errors and the press and tick contract."""
 import io
 import math
 import struct
@@ -16,7 +15,6 @@ from test_rtc import ClockBackend, NoRtcBackend, machine, rtc_file
 
 
 # The state format pyboy-rs 0.2 writes and the formats it loads, so the metadata tests need no emulator.
-# test_the_stand_in_formats_are_the_installed_backends holds them to the real ones when it is installed.
 FORMATS = ("pyboy-format-15+pyboy-rs-3",
            frozenset({"pyboy-format-15"} | {f"pyboy-format-15+pyboy-rs-{section}" for section in (1, 2, 3)}))
 
@@ -44,8 +42,6 @@ def test_the_stand_in_formats_are_the_installed_backends():
     pytest.importorskip("pyboy_rs")
     assert state.backend_formats() == FORMATS
 
-
-# Runtime comparison
 
 def test_default_comparison_ignores_binary_hashes_but_not_version_or_format(runtime):
     rebuilt = {"emulator": provenance(native_sha256="c" * 64, binding_sha256="d" * 64)}
@@ -87,8 +83,6 @@ def test_other_backend_version_needs_explicit_opt_in(require_rtc):
         with pytest.raises(ValueError, match="provenance"):
             second.restore_checkpoint(checkpoint, match="state_format")
 
-
-# Clock lock beside the checkpoint
 
 def test_every_checkpoint_of_a_clock_cartridge_stores_the_lock_state(require_rtc):
     with machine(rtc_file=rtc_file(500.0)) as emulator:
@@ -137,8 +131,6 @@ def test_locked_checkpoint_on_a_backend_without_clock_control_is_refused(require
         assert emulator.checkpoint() == before
 
 
-# Capability detection
-
 ALL_METHODS = ("rtc_export", "rtc_import", "rtc_registers", "set_rtc_registers", "rtc_state", "set_rtc_timezero",
                "clock_now", "lock_clock", "unlock_clock", "advance_clock", "clock_lock_state", "set_clock_lock_state")
 
@@ -184,8 +176,6 @@ def test_capability_error_is_a_runtime_error_and_not_not_implemented(monkeypatch
     assert Emulator(io.BytesIO(bytes(32768))).clock_control_available
 
 
-# Provenance for a downgrade to applications that still require pyboy_version
-
 def test_checkpoint_metadata_keeps_the_pyboy_tag_when_states_are_format_15(runtime):
     metadata = state.checkpoint_metadata()
     assert metadata["pyboy_version"] == "2.7.0" and metadata["emulator"]["backend"] == "pyboy-rs"
@@ -203,7 +193,6 @@ def test_retag_keeps_the_pyboy_tag_only_when_truthful(runtime, monkeypatch):
     again = state.retag_checkpoint(output)
     assert again["pyboy_version"] == "2.7.0" and again["emulator"] == provenance()
     assert "emulator_migration" in output and "emulator_migration" in again
-    # Another PyBoy release, an unknown backend, a locked clock or another state format are not tagged.
     assert "pyboy_version" not in state.retag_checkpoint({"pyboy_version": "2.6.0"})
     assert "pyboy_version" not in state.retag_checkpoint({"emulator": {"backend": "other", "version": "1"}})
     locked = {"emulator": provenance(), "rtc_clock": {"base": 1.0, "offset": 0.0, "frames": 0, "follow_frames": False}}
@@ -212,8 +201,8 @@ def test_retag_keeps_the_pyboy_tag_only_when_truthful(runtime, monkeypatch):
     assert "pyboy_version" not in state.retag_checkpoint({"pyboy_version": "2.7.0"})
 
 
-# Copies of how PokeSim 0.4.19 judges a checkpoint manifest. PokeSim v0.4.19 runs PyBoy 2.7.0.
-# Each helper replicates the version check of one call site and returns normally on acceptance.
+# PokeSim 0.4.19 runs PyBoy 2.7.0. Each helper copies the checkpoint check of one of its call sites
+# and returns normally on acceptance.
 
 INSTALLED_PYBOY = "2.7.0"
 
@@ -273,10 +262,8 @@ def test_checkpoint_is_untagged_for_another_state_format(require_rtc, monkeypatc
         assert "pyboy_version" not in emulator.checkpoint()
 
 
-# Checkpoint audio patch
-
 def disabled_apu_state():
-    """Smallest byte string the format-15 audio adapter accepts, following the pinned layout."""
+    """The smallest byte string the format-15 audio adapter accepts."""
     apu = 5 + 26 + 8192 + 160 + 11 + 144 * 5 + 5 + 24 + 1
     clocks = apu + 24 + 1602 + 1
     raw = bytearray(clocks + 67)
@@ -314,8 +301,6 @@ def test_checkpoint_sound_patch_leaves_unknown_states_untouched(damage):
         struct.pack_into("<d", data, clocks, 5.0)
     assert enable_checkpoint_sound(bytes(data)) == bytes(data)
 
-
-# press and tick
 
 class RecordingBackend:
     def __init__(self, rom, **options):

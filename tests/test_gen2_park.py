@@ -1,10 +1,7 @@
-"""A stall sets the collection's goal aside in place of the first reload, and the goal comes back.
+"""Parking: a stall sets the collection's goal aside in place of a reload.
 
-In Gold, Silver and Crystal a hunt or an activity that stopped moving, stopped making progress or
-whose menu task kept failing stands down with that failure and the planner picks again, with no
-reload. A second stall before new progress reloads, and so do a story goal, a battle, a glitch and
-the League. Red, Blue and Yellow always set the project aside, and keep the failure the same way.
-Each test runs the real guards into the real recovery.
+Gold, Silver and Crystal park a hunt or an activity once and reload on the next stall before new
+progress. A story goal, a battle, a glitch and the League always reload. Red, Blue and Yellow always park.
 """
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,7 +25,7 @@ SAVE = Path('auto-v1-1.state')
 
 
 def hunting(**extra):
-    """A run hunting Zubat on Route 32 that has stopped moving, its last decision the hunt rung's pick."""
+    """A run hunting Zubat on Route 32 that has stopped moving."""
     loaded, events = [], []
     policy = SimpleNamespace(collection={'target': {'species': ZUBAT}}, goal=HUNT, menu=None, picked=('hunt', HUNT.key),
                              monitor_tables=Tables(), clock=500000, data=SimpleNamespace(map_ids={}), recoveries=0,
@@ -58,7 +55,6 @@ def failure(policy, key):
 
 
 def stop_again(emu, species=GEODUDE):
-    """The next decision picks a hunt for ``species`` and the run stops moving again."""
     emu.policy.goal, emu.policy.picked = HUNT, ('hunt', HUNT.key)
     emu.policy.collection['target'] = {'species': species}
     emu.frame += STUCK_FRAMES + 1
@@ -75,14 +71,13 @@ def test_a_hunt_that_stalls_is_set_aside_with_no_reload(extra, kind, body):
     emu, loaded, events = hunting(**extra)
     Emulator._check_guards(emu)
     assert not loaded and emu.reloads == 0
-    # The park takes the first rung, so the report and the give-up come after as many stalls as before.
+    # The park takes the first rung of the ladder.
     assert emu.supervisor.reloads == 1
     policy = emu.policy
     assert policy.goal is None and policy.collection['target'] is None
     assert failure(policy, standdown.hunt_key(ZUBAT)) == kind.kind
     assert [event.title for event in events] == ['Set aside: Catch Zubat']
     assert events[0].body.startswith(body)
-    # The guards wait after a park as they do after a reload.
     assert emu.failure_streak == 0 and emu.last_reload_frame == emu.stuck_frame == emu.frame
 
 
@@ -107,7 +102,6 @@ def test_a_second_stall_before_new_progress_reloads():
     Emulator._check_guards(emu)
     assert loaded == [SAVE] and emu.reloads == 1 and emu.supervisor.reloads == 2
     assert [event.title for event in events] == ['Set aside: Catch Zubat']
-    # The reload stands the new hunt down as a reload always has.
     assert standdown.standing_down(emu.policy, standdown.hunt_key(GEODUDE))
 
 
@@ -175,7 +169,6 @@ def test_a_stalled_box_goal_is_set_aside_and_the_hunt_is_left_alone():
     assert not loaded and emu.reloads == 0
     policy = emu.policy
     assert failure(policy, standdown.hold_key(BOX.key)) == decide.STUCK.kind
-    # The park sets aside the goal that stopped, never the hunt that was not running.
     assert policy.collection['target'] == {'species': ZUBAT}
     assert not standdown.standing_down(policy, standdown.hunt_key(ZUBAT))
     assert [event.title for event in events] == ['Set aside: Make room for new catches']
@@ -190,7 +183,6 @@ def test_a_parked_box_goal_does_not_come_straight_back():
     policy.in_league = lambda snapshot: False
     policy.storage_goal = lambda snapshot: BOX
     assert collection.holds(policy, snapshot, None, Goal).key == BOX.key
-    # The next decision runs the rungs, and the box goal holds the collection again once its stand-down runs out.
     assert collection.held(policy, snapshot, None, Goal) is None
     policy.clock += standdown.STAND_DOWN
     assert collection.held(policy, snapshot, None, Goal).key == BOX.key
@@ -215,13 +207,10 @@ def test_a_park_takes_the_first_rung_of_the_ladder():
 
     supervisor = Supervisor()
     assert supervisor.climb('stuck', never, park=park).kind == PARK and supervisor.reloads == 1
-    # Gold, Silver and Crystal reload on the next stall before new progress.
     assert supervisor.climb('stuck', never, park=park).kind == RELOAD and parks == [True]
-    # Without reload_after_park every stall parks, and the parks still count toward the stall flag.
     supervisor = ladder(2)
     assert supervisor.climb('stuck', never, park=park, reload_after_park=False).kind == PARK
     assert supervisor.reloads == 3 and supervisor.stalled
-    # A park that finds nothing to set aside falls through to the reload.
     assert Supervisor().climb('stuck', never, park=lambda: False).kind == RELOAD
 
 
@@ -229,11 +218,9 @@ def test_a_failure_is_kept_only_while_its_key_stands_down():
     tables = {}
     monitor = Monitor(tables, Backoff(100))
     monitor.stand_down('a', 0)
-    # A run that never parks keeps the tables it had.
     assert FAILURES not in tables
     monitor.stand_down('a', 0, failure='stuck')
     assert monitor.failure('a', 99) == 'stuck' and monitor.failure('a', 100) is None
-    # A later stand-down for no named failure forgets the earlier one.
     monitor.stand_down('a', 300)
     assert monitor.failure('a', 301) is None
     monitor.stand_down('b', 0, failure='menu_failed')
@@ -250,8 +237,7 @@ def test_a_failure_is_kept_only_while_its_key_stands_down():
 
 @pytest.mark.slow
 def test_a_box_goal_parked_from_a_real_checkpoint_stays_aside():
-    """The private Gold checkpoint from the stuck watchdog's park on Slowpoke Well B2F, kept as a stuck scenario
-    under the data folder. The box goal had stopped there and the park used to set aside a hunt instead."""
+    """A private Gold checkpoint, a stuck scenario under the data folder, whose box goal stopped on Slowpoke Well B2F."""
     import os
     from pokesim.cartridges import rom_candidates
     from pokesim.scenarios import Scenario, find_rom, gen2_data_root, open_run
@@ -283,7 +269,6 @@ def test_a_box_goal_parked_from_a_real_checkpoint_stays_aside():
             run.step(run.read())
             picks.add(policy.picked)
         assert not [pick for pick in picks if pick and pick[1] == BOX.key], picks
-        # The goals that run instead walk out of the well.
         assert 'Slowpoke Well' not in run.read().map_name, picks
     finally:
         run.stop()
@@ -316,7 +301,6 @@ def test_red_sets_a_stalled_box_visit_aside_and_keeps_the_project():
     assert p.goal.key == 'party_box'
     p.collection.project = {'method': 'grass', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'key': 'hunt'}
     p.recover_stall(s)
-    # The visit that stopped is set aside, never the project that was not running.
     key = hold_key('party_box')
     monitor = p.collection.director.monitor
     assert monitor.failure(key, p.collection.clock) == decide.STUCK.kind
@@ -326,7 +310,6 @@ def test_red_sets_a_stalled_box_visit_aside_and_keeps_the_project():
         p.step(PolicyContext(replace(s, frame=s.frame + frame), 0, memory))
     assert p.mode != 'waiting for map transition'
     assert p.goal.key != 'party_box'
-    # The visit comes back once its wait runs out.
     p.collection.clock = monitor.until(key)
     assert not p._room_parked('party_box')
 

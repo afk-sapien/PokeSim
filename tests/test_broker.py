@@ -1,4 +1,3 @@
-"""What an adventure's inventory says it can spare, and which copies a trade may give."""
 from pokesim.broker import inventory, routine
 from pokesim.policies.team import spare_copies
 from pokesim.ram import DEX_NAMES, W_BOX_COUNT, W_CURRENT_BOX, read_stored_pokemon
@@ -32,9 +31,8 @@ def inv(instance, owned, party=(), stored=(), **kw):
 
 
 def test_the_json_spare_rules_agree_with_the_snapshot_rules():
-    # Covers every branch of team.spare_copies: a party member standing in as the surviving copy,
-    # a lone Pokemon that is never offered, a level tie, and a keeper that appears after a spare.
-    # The Pokédex is full, so no copy is kept to evolve for a missing entry.
+    # A party member standing in as the surviving copy, a lone Pokemon that is never offered, a level tie, and a
+    # keeper that appears after a spare. The Pokédex is full, so no copy is kept to evolve for a missing entry.
     stored = ((0, DEX_TO_SPECIES[KADABRA], 20, ''), (0, DEX_TO_SPECIES[HAUNTER], 30, ''),
               (0, DEX_TO_SPECIES[HAUNTER], 30, ''), (0, DEX_TO_SPECIES[PIDGEY], 5, 'SOLO'),
               (1, DEX_TO_SPECIES[HAUNTER], 12, ''), (1, DEX_TO_SPECIES[MACHOKE], 50, ''),
@@ -67,9 +65,8 @@ def test_a_protected_species_is_held_back_by_both_implementations():
 
 def test_the_first_pokemon_in_a_box_is_position_one():
     # /api/pokedex/status says which box an entry is in but not where in it, so position is the order
-    # of appearance, which is the order ram.read_stored_pokemon emits. Pinned here because a trade
-    # addresses slots from one, and Red's boxes hold runs of identical duplicates that would pass its
-    # species and level checks after an off-by-one.
+    # ram.read_stored_pokemon emits. A trade addresses slots from one, and a run of identical duplicates would
+    # pass its species and level checks after an off-by-one.
     memory = bytearray(65536)
     memory[W_CURRENT_BOX] = 0
     memory[W_BOX_COUNT] = 3
@@ -88,15 +85,14 @@ def test_the_first_pokemon_in_a_box_is_position_one():
 
 
 def test_a_last_copy_is_spent_by_a_trade_but_never_by_a_release():
-    # A trade loses the specimen, not the Pokedex entry, so the release rule is the wrong bar here.
+    # A trade loses the specimen, not the Pokedex entry.
     red = inv('red', {PIDGEY}, stored=[(PIDGEY, 5)])
     assert not red.spares
     assert [copy.dex for copy in red.tradeable] == [PIDGEY]
 
 
 def test_a_party_member_is_never_offered():
-    # The party is off limits entirely, which is also what keeps HM carriers safe: the policy
-    # keeps HM users in the party and never calls on a boxed Pokemon for a field move.
+    # The policy keeps HM users in the party.
     red = inv('red', {VENUSAUR, MAGIKARP}, party=[(VENUSAUR, 99)], stored=[(MAGIKARP, 5), (MAGIKARP, 9)])
     assert [copy.dex for copy in red.tradeable] == [MAGIKARP, MAGIKARP]
 
@@ -133,17 +129,14 @@ def test_the_last_stored_field_move_partner_is_not_offered():
 def test_a_species_a_peer_asked_for_is_offered_while_another_copy_stays():
     from pokesim.broker.routine import offers
     JYNX = 124
-    # Red's Cerulean exchange brings Jynx again and again; Yellow has no Jynx of its own.
-    # The trained veteran stays, and the fresh copy has commoner DVs, so it is a spare and is offered.
+    # Yellow has no Jynx of its own. The fresh copy has commoner DVs than the trained one, so it is a spare.
     payload = status({JYNX, MAGIKARP}, stored=[(JYNX, 100), (JYNX, 5), (MAGIKARP, 5)])
     for row, dvs, stat_exp in zip(payload['storage']['pokemon'], ((0, 12, 12, 12, 12), (0, 10, 12, 12, 12), (1, 1, 1, 1, 1)),
                                   ((60000,) * 5, (0,) * 5, (0,) * 5)):
         row.update(dvs=dvs, stat_exp=stat_exp, moves=[1])
     red = inventory.normalise('red', 'http://red', payload)
     assert [copy.level for copy in offers(red, True) if copy.dex == JYNX] == [5]
-    # Kept for Yellow, the fresh copy is still one a trade may give.
     asked = inventory.normalise('red', 'http://red', payload, demand={'124': 1})
     assert [copy.level for copy in offers(asked, True) if copy.dex == JYNX] == [5]
-    # A lone copy still waits for the last-copy rule.
     lone = inventory.normalise('red', 'http://red', status({JYNX}, stored=[(JYNX, 5)]), demand={124: 1})
     assert [copy.dex for copy in offers(lone, False)] == []

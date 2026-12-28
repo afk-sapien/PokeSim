@@ -1,5 +1,5 @@
-"""A postgame search whose own goal holds the plan is the search the run walks, even while a Pokédex hunt
-target stays kept, as when a manager's pin asks the postgame rung though the hunt rung is ahead."""
+"""A postgame search can hold the plan while a Pokédex hunt target stays kept, as when a manager's pin asks the
+postgame rung though the hunt rung is ahead."""
 from types import SimpleNamespace
 
 import pytest
@@ -28,7 +28,6 @@ def policy():
 
 
 def search(kind, **run):
-    """A better-DV search for Pidgey, or a shiny search, on map 5."""
     return {'kind': kind, 'species': 16, 'row': {'map': 5, 'method': 'grass', 'species': 16, 'chance': 30, 'time': 'any'},
             'started': 0, 'shinies': 0, 'caught': 0, 'encounters': 0, 'maps': 0, 'expected': search_expected(30), **run}
 
@@ -76,7 +75,6 @@ def test_the_readers_follow_the_search_that_holds_the_plan():
 def test_a_pin_on_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
     owner = policy()
     owner.pin = Pin('postgame:collection_hunt', 'Search for better Pidgey')
-    # policy.story suspends the search at the start of each decision.
     owner.collection['postgame'] = {'activity': search('quality', suspended=True)}
 
     def resume():
@@ -86,7 +84,6 @@ def test_a_pin_on_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
 
     rungs = Rungs(owner, SimpleNamespace(map=5))
     rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, 0, lambda: goal('Catch Dratini'))
-    # The hunt is a tier ahead, but the pinned rung is asked anyway and ranks first.
     rungs.offer('postgame', Tier.RACE, values.SMALL, 0, resume)
     pick = rungs.decision().pick
     assert pick.source == 'postgame'
@@ -100,7 +97,7 @@ def test_a_pin_on_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
 
 def test_a_capped_hunt_target_stands_down_once_while_its_goal_runs():
     # Each step the capped hunt goal still runs reads the search again. A second stand-down would write a
-    # new time, which invariants.stand_downs counts as one more, and a few steps tripped goal_flap.
+    # new time, which invariants.stand_downs counts as one more.
     owner = policy()
     owner.collection['target'] = {**KEPT, 'capped': True}
     seen, counted = {}, []

@@ -101,16 +101,13 @@ def _boxed(species, level, dvs, trainer_id=1):
 
 
 def test_swapped_copies_of_one_species_gain_nothing():
-    """A reorder pairs each Pokémon with itself, so the higher copy moving up a slot is no level gain
-    and the fainted copy moving down is no new faint."""
     mem = RunMemory(seen_maps={1})
     low, high = _mon(0x54, 40, (1, 1, 1, 1)), _mon(0x54, 60, (2, 2, 2, 2), hp=0)
     assert diff(snap(party=(low, high)), snap(party=(high, low)), mem) == []
 
 
 def test_withdrawn_copy_above_its_box_level_gains_a_level():
-    """A copy whose experience grew outside the party comes back at the level the experience gives.
-    The previous read's box copy is what it is compared with."""
+    """A copy whose experience grew outside the party comes back at the level the experience gives."""
     mem = RunMemory(seen_maps={1})
     lead, dvs = _mon(0x99, 40, (1, 2, 3, 4)), (2, 3, 4, 5)
     prev = snap(party=(lead,), stored_details=(_boxed(0x54, 30, dvs),))
@@ -127,7 +124,6 @@ def test_withdrawn_copy_at_its_box_level_gains_nothing():
 
 
 def test_traded_in_copy_gains_nothing():
-    """A trade swaps a party Pokémon for one the previous read never held. Its levels were gained elsewhere."""
     mem = RunMemory(seen_maps={1})
     first, second = _mon(0x99, 40, (1, 2, 3, 4)), _mon(0x54, 30, (2, 3, 4, 5))
     back = _mon(0x99, 60, (7, 7, 7, 7), trainer_id=2)
@@ -203,7 +199,6 @@ def test_two_families_with_one_trainer_and_dvs_each_get_their_own_lines():
     assert types(evs) == ["level"] and evs[0].score == 31 and evs[0].identity == mon_identity(1, dvs, 25)
     assert types(diff(snap(party=(bulbasaur, pikachu)), snap(party=(bulbasaur, _mon(0x54, 30, dvs, hp=0))), mem)) == [
         "faint"]
-    # A withdrawn copy is compared with its own box copy.
     prev = snap(party=(bulbasaur,), stored_details=(_boxed(0x54, 30, dvs),))
     evs = diff(prev, snap(party=(bulbasaur, _mon(0x54, 35, dvs))), mem)
     assert types(evs) == ["level"] and evs[0].score == 35
@@ -317,7 +312,7 @@ def test_unrelated_party_replacement_is_not_an_evolution():
 
 
 def test_an_evolution_names_its_species_pair_by_pokedex_number():
-    # The title names the Pokémon, so the milestone caps read the pair (Store._clear_repeats).
+    # The milestone caps read the pair (Store._clear_repeats).
     prev = snap(party=(PartyMon(0x99, 30, 30, 16, 'SPROUT'),))
     cur = snap(party=(PartyMon(0x09, 35, 35, 16, 'SPROUT'),), owned=frozenset({1, 2}), seen=frozenset({1, 2}))
     [event] = diff(prev, cur, RunMemory(seen_maps={1}))
@@ -326,8 +321,7 @@ def test_an_evolution_names_its_species_pair_by_pokedex_number():
 
 
 def test_a_withdrawal_caught_mid_commit_is_not_reported_as_a_release():
-    # The box slot clears a few frames before the party grows, so the in-between snapshot looks
-    # like a release. The guard only lets it through if the population stays down afterwards.
+    # The box slot clears a few frames before the party grows, so the in-between snapshot looks like a release.
     mem = RunMemory(seen_maps={1})
     prev = snap(stored_pokemon=((0, 0x54, 9, 'PIKA'), (0, 0x99, 3, '')), box_counts=(2,) + (0,) * 11)
     midway = snap(stored_pokemon=((0, 0x99, 3, ''),), box_counts=(1,) + (0,) * 11)
@@ -397,11 +391,8 @@ def test_redeposit_cancels_arrival_credit_before_real_release():
 
 
 def test_pokemon_on_the_naming_screen_is_not_a_blackout():
-    """AddPartyMon counts a new Pokémon before it writes the struct at wPartyMons.
-
-    For as long as the nickname screen is up the slot reads as species 0 with no HP,
-    which used to look like a party that had fainted on the way out of Oak's lab.
-    """
+    """AddPartyMon counts a new Pokémon before it writes the struct at wPartyMons, so the slot reads as species 0
+    with no HP for as long as the nickname screen is up."""
     mem = RunMemory(seen_maps={1})
     empty = snap(party=(), owned=frozenset(), seen=frozenset())
     naming = snap(party=(PartyMon(0, 0, 0, 0, ""),), owned=frozenset(), seen=frozenset())
@@ -428,12 +419,8 @@ def test_pending_slot_is_labelled_rather_than_named_after_species_zero():
 
 
 def test_owned_without_seen_is_not_pokedex_data():
-    """Oak's lab leaves other values where the Pokédex flags will later live.
-
-    The cartridge always sets the seen flag alongside the owned flag, so a read with
-    owned entries and no matching seen entries is a half-initialised region, not four
-    free starters.
-    """
+    """Oak's lab leaves other values where the Pokédex flags will later live. The cartridge always sets the seen
+    flag alongside the owned flag."""
     from pokesim.ram import W_DEX_OWNED, W_DEX_SEEN, read_snapshot
 
     mem = bytearray(0x10000)

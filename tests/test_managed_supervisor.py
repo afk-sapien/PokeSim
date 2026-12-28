@@ -272,7 +272,6 @@ def test_play_settings_reach_a_running_worker_and_retry(supervisor):
         calls.append(dict(data))
         return data
     child.request = request
-    # The monitor retries until the worker acknowledges, then sends nothing more.
     supervisor.sync_play(aid, child)
     supervisor.sync_play(aid, child)
     assert calls == [{'nicknames': False, 'battle_animations': True}]
@@ -280,7 +279,6 @@ def test_play_settings_reach_a_running_worker_and_retry(supervisor):
     supervisor.registry.update(aid, settings={'play_style': 'collector'})
     assert supervisor.push_play(aid) is False
     assert calls[-1] == {'nicknames': True, 'battle_animations': True}
-    # Battle animations reach a running worker the same way.
     supervisor.registry.update(aid, settings={'battle_animations': False})
     assert supervisor.push_play(aid) is False
     assert calls[-1] == {'nicknames': True, 'battle_animations': False}
@@ -331,7 +329,7 @@ def test_readiness_timeout_names_the_last_cause_and_the_log_not_forty_lines(tmp_
     import time
 
     class TimesOutOnceTheCauseIsLogged(queue.Queue):
-        """A fixed 1.5 second wait raced the child's start. A loaded macOS Intel runner had not printed one line by then."""
+        """A fixed wait would race the child's start on a loaded machine."""
 
         def get(self, timeout=None):
             deadline = time.monotonic() + 30
@@ -353,8 +351,8 @@ def test_readiness_timeout_names_the_last_cause_and_the_log_not_forty_lines(tmp_
 
 @contextmanager
 def booted(tmp_path, monkeypatch, failures):
-    """Run the app's startup over one adventure that should run, and give the manager, the adventure
-    and every worker it made. Its worker starts raise `failures` in turn."""
+    """Run the app's startup over one adventure whose worker starts raise `failures` in turn. Yields
+    (manager, adventure id, every worker made)."""
     from pokesim.app.manager import Manager
     from pokesim.store import Store
     children = []
@@ -380,7 +378,6 @@ def booted(tmp_path, monkeypatch, failures):
     monkeypatch.setattr(manager.assets, 'rom_path', lambda rid: tmp_path / 'fixture.gb')
     monkeypatch.setattr(manager.assets, 'prepare', lambda report: tmp_path)
     monkeypatch.setattr(manager.assets, 'install_portraits', lambda raw: 0)
-    # Only the startup loop over the adventures is under test, so the background loops stay off.
     for owner, name in ((manager.watchdog, 'install'), (manager.watchdog, 'run'),
                         (manager.supervisor, 'run_monitor'), (manager.coordinator, 'start_scheduler')):
         monkeypatch.setattr(owner, name, lambda: None)
@@ -402,15 +399,14 @@ def due_after(delay, before, due, after):
 
 
 def start_reasons(folder):
-    """Why each start in the adventure's database was made, oldest first."""
+    """(source, why) of each start in the adventure's database, oldest first."""
     from pokesim import stall_truth
     with closing(sqlite3.connect(folder / 'pokesim.sqlite')) as db:
         return [(row['source'], row.get('why')) for row in stall_truth.rows(db, 'restart') if row['action'] == 'start']
 
 
 def test_a_startup_start_not_ready_in_time_restarts_with_a_wait_that_doubles(tmp_path, monkeypatch):
-    # Over two reboots in a row, a deep save was not ready within 45 seconds in three startup
-    # starts. Its later starts took 7 to 28 seconds, so the host needed only time.
+    # Right after a reboot a deep save can miss the 45 second limit several times, though later starts are fast.
     from pokesim.app.supervisor import restart_delay
     # The startup plans the first restart, and each run_restarts below that starts too late plans the next.
     before = time.monotonic()
@@ -424,7 +420,6 @@ def test_a_startup_start_not_ready_in_time_restarts_with_a_wait_that_doubles(tmp
             count, due, _ = supervisor.restarts[aid]
             assert count == made and due_after(restart_delay(made - 1), before, due, after)
             assert len(children) == made and aid not in supervisor.children
-            # Nothing starts before the wait is over.
             supervisor.run_restarts()
             assert len(children) == made
             supervisor.restarts[aid][1] = time.monotonic() - 1
@@ -451,7 +446,6 @@ def test_a_startup_start_that_fails_another_way_is_not_tried_again(tmp_path, mon
 def test_a_worker_that_fails_to_start_reports_why_instead_of_a_bare_exit(tmp_path):
     import sys
     from pokesim.app.supervisor import Child
-    # Issue #321: a worker that could restore no save only said it exited before becoming ready.
     bootstrap = {'token': 't', 'generation': 1, 'adventure_id': 'a', 'settings': {'data_dir': str(tmp_path)}}
     child = Child(bootstrap, command=[sys.executable, '-m', 'pokesim.runtime.worker'])
     with pytest.raises(RuntimeError, match='Unsupported worker bootstrap protocol'):
@@ -506,7 +500,6 @@ def test_a_worker_that_survives_its_stop_keeps_its_place_until_it_exits(supervis
     with pytest.raises(Conflict, match='has not exited'):
         supervisor.start(aid)
     assert supervisor.children[aid] is survivor and survivor.starts == 1
-    # Once it exits, a start boots a new worker.
     survivor.process.poll = lambda: -9
     supervisor.start(aid)
     assert supervisor.children[aid] is not survivor and supervisor.children[aid].starts == 1

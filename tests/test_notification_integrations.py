@@ -1,4 +1,3 @@
-"""Independent subscriptions, migration and credentials for named integrations."""
 import copy
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -56,7 +55,6 @@ def test_migration_preserves_disabled_destinations_filters_and_environment(clien
     assert rows[1]['enabled'] is False
     assert all(not row['categories']['league'] for row in rows)
     assert all(row['adventures'] == {red: True, blue: False} for row in rows)
-    # A credential-only edit migrates all destinations and keeps every subscription.
     response = client.patch(API + '/legacy-telegram', json={'telegram_chat_id': '456'})
     assert response.status_code == 200
     stored = manager.notifications.settings()['integrations']

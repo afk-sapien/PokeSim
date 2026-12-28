@@ -1,9 +1,7 @@
 """The trade builder: the owner picks a Pokémon in two of their adventures and trades them.
 
-Both Pokémon are read from their adventures again before the trade is queued, so only
-hard cable limits can stop it. A game busy with another trade is no limit: the trade waits
-in line and both Pokémon are checked again when its turn comes. A view-only adventure
-cannot trade by hand.
+Only hard cable limits can stop the trade. A game busy with another trade is no limit: the trade waits in
+line and both Pokémon are checked again when its turn comes. A view-only adventure cannot trade by hand.
 """
 from __future__ import annotations
 
@@ -52,8 +50,6 @@ class TradeBuilder:
     def coordinator(self):
         return self.manager.coordinator
 
-    # Checks
-
     def viewer_only(self, aid):
         try:
             game = self.registry.adventure(aid)
@@ -76,7 +72,7 @@ class TradeBuilder:
         if not reason:
             return game
         permanent = game['version'] not in LINKABLE or (game.get('provenance') or {}).get('trading_blocked')
-        # A stopped adventure only delays a trade. Start it and try again.
+        # A stopped adventure only delays a trade.
         raise (HardLimit if accepting and permanent else Conflict)(f'{game["name"]}: {reason}')
 
     def _inventories(self, *aids):
@@ -129,8 +125,6 @@ class TradeBuilder:
         return {'adventure_id': aid, 'adventure_name': name, 'version': version, **display,
                 'sprite_url': portrait_url(aid, dex, bool(display.get('shiny')))}
 
-    # Picker
-
     def _give_reason(self, give_inventory, take_inventory, give):
         """Why the chosen Pokémon itself cannot go to the other adventure, whatever it is traded for."""
         if give.get('blocked'):
@@ -168,13 +162,8 @@ class TradeBuilder:
         return f'Nothing in {game["name"]} can be traded for {_name(give)}'
 
     def targets(self, from_id, from_key=None, *, visible=None):
-        """Every other adventure, with the reason it cannot trade right now.
-
-        A view-only adventure is listed but cannot be chosen. With from_key, each adventure
-        is also checked against that Pokémon, so one that cannot take it is greyed out
-        before the owner opens its PC. `visible`, when given, is the set of adventure ids
-        this person may trade with, and every other adventure is left out.
-        """
+        """Every other adventure, with the reason it cannot trade right now. With from_key, each is also
+        checked against that Pokémon. `visible` is the set of adventure ids this person may trade with."""
         validate_id(from_id)
         sender = self.registry.adventure(from_id)
         games = [game for game in self.registry.adventures() if game['id'] != from_id and not game['archived']
@@ -208,11 +197,8 @@ class TradeBuilder:
         return {'adventures': rows, 'from_key': from_key, 'viewer_only': self.viewer_only(from_id)}
 
     def limits(self, from_id, from_key, to_id):
-        """Hard limits for trading one Pokémon for each Pokémon in another adventure.
-
-        A limit of the chosen Pokémon itself is reported once, as from.blocked, and not
-        repeated for every Pokémon it could be traded for.
-        """
+        """Hard limits for trading one Pokémon for each Pokémon in another adventure. A limit of the chosen
+        Pokémon itself is reported once, as from.blocked."""
         for aid in (from_id, to_id):
             validate_id(aid)
         if from_id == to_id:
@@ -261,11 +247,8 @@ class TradeBuilder:
                 'reason': reason, 'busy': '' if reason else inventory.get('busy') or '', 'pokemon': rows,
                 'viewer_only': self.viewer_only(aid)}
 
-    # Trade
-
     def create(self, data, actor=None):
-        """Check both Pokémon now and queue the trade. It starts when the Cable Club and both games are free.
-        With `actor`, the trade is queued only while they still own both adventures."""
+        """With `actor`, the trade is queued only while they still own both adventures."""
         from .ownership import owned_by
         if not isinstance(data, dict) or not set(FIELDS) <= set(data) or set(data) - set(FIELDS) - {'request_id'}:
             raise Conflict('Choose a Pokémon to trade and one to receive')
@@ -279,8 +262,8 @@ class TradeBuilder:
             raise Conflict('Choose another adventure to trade with')
         request_id = validate_id(data.get('request_id') or identifier())
         try:
-            # Sending the same request again returns the trade it already queued. Someone who saw only
-            # the ID, on an adventure shared with them, sends another choice and learns nothing.
+            # A repeated request returns the trade it already queued. Someone who knows only the ID, from an
+            # adventure shared with them, must learn nothing.
             queued = self.coordinator.manual_status(request_id)
         except KeyError:
             pass
@@ -300,7 +283,7 @@ class TradeBuilder:
         return self.coordinator.manual_status(entry['id'])
 
     def cancel(self, mid):
-        """Take a trade that still waits for the Cable Club out of line. A started trade cannot be cancelled here."""
+        """A started trade cannot be cancelled here."""
         trade = self.coordinator.manual_status(validate_id(mid))
         for aid in (trade['left_id'], trade['right_id']):
             self._writer(aid)

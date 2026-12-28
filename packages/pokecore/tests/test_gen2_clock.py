@@ -1,4 +1,4 @@
-"""Gen II cartridge clock and save helpers without a ROM. Cartridge cases are in test_save_roms.py."""
+"""Cartridge cases are in test_save_roms.py."""
 import io
 import zipfile
 
@@ -141,8 +141,6 @@ def test_boot_accepts_bytes_and_a_blank_battery(monkeypatch):
     assert seen['rom'] == b'cart' and seen['ram'] == bytes(32768) and seen['speed'] == 0
     assert 'rtc_file' not in seen['options'] and seen['options']['sound_emulated'] is False
 
-
-# Game time: runs can lock the cartridge clock to emulated frames and never let it go back.
 
 class FakeRtc(FakeClock):
     def __init__(self, zero=1000.0, reading=1500.0):

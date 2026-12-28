@@ -44,7 +44,6 @@ def test_bump_moves_every_pin_and_nothing_else(tree):
         assert (tree / name).read_text(encoding='utf-8') != text, name
     assert 'releases/download/v9.8.7/pokesim-9.8.7-py3' in (tree / 'README.md').read_text(encoding='utf-8')
     assert 'pokesim:9.8.7}' in (tree / 'compose.quickstart.yaml').read_text(encoding='utf-8')
-    # Only the pinned lines change. The uv.lock dependencies and other packages keep their versions.
     lock_before = before['uv.lock'].splitlines()
     lock_after = (tree / 'uv.lock').read_text(encoding='utf-8').splitlines()
     changed = [(a, b) for a, b in zip(lock_before, lock_after) if a != b]

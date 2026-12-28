@@ -1,9 +1,5 @@
-"""Every Gen I move effect name the code compares exactly is one the move data has.
-
-A name the data never uses makes its check dead with no error. Gen I names end in _EFFECT. A name passed
-to endswith or startswith is a suffix or prefix test, so it is not an exact name and is left out.
-test_gen2_effect_names.py does the same for Gen II.
-"""
+"""A move effect name the data never uses makes its check dead with no error. Gen I names end in _EFFECT.
+test_gen2_effect_names.py does the same for Gen II."""
 import ast
 import re
 from pathlib import Path

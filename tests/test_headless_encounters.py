@@ -1,7 +1,3 @@
-"""A headless Red, Blue or Yellow run counts its wild encounters for the running goal's health, through the
-same storeDVs hook as the live worker (shiny.ShinyTracker), so a gate or a stall hunt counts a healthy
-hunt's budget as no quiet (invariants.spare) as the worker does. The hook rerolls fair wild DVs first, as
-live."""
 import os
 from pathlib import Path
 
@@ -28,8 +24,7 @@ def test_a_headless_run_feeds_its_wild_encounters_to_the_hunts_health():
     try:
         tracker = run.shiny_tracker
         assert tracker.store is run.store and tracker.fair_key is None
-        # The run's own tracker holds the storeDVs hook, as the worker's does, so its opcode sits where a
-        # second tracker looks for storeDVs.
+        # The run's own tracker already put its hook opcode where a second tracker looks for storeDVs.
         with pytest.raises(ValueError, match='does not match'):
             ShinyTracker(run.store, run.rom_sha1).attach(run.pb)
         species = next(iter(SPECIES))

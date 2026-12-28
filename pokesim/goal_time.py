@@ -1,9 +1,6 @@
 """What the bot is working on: its current goal, its share of play per goal and its recent stand-downs.
 
-Both generations keep the stand-downs in one table of the progress monitor (planning/monitor.py).
-This only reads that table and the current goal, so it never changes a decision.
-Frames are counted between observations and written at most once a minute, so a restart loses less than
-a minute of counting.
+Only reads, so it never changes a decision. Written at most once a minute, so a restart loses less than that.
 """
 import time
 
@@ -12,16 +9,15 @@ from .state import kv
 
 KEY = 'goal-time-v1'
 FLUSH_SECONDS = 60
-# A longer gap between two observations is a reload or a pause, not time spent on the goal.
+# Frames. A longer gap between two observations is a reload or a pause, not time spent on the goal.
 LONGEST_GAP = 600
-# Goals kept with their frame counts, the smallest dropped first, and stand-downs kept, oldest dropped first.
 KEPT_GOALS = 200
 KEPT_STAND_DOWNS = 12
 SHOWN_GOALS = 8
 
 
 def gen1_view(policy):
-    """The current goal and the stand-down record of Red, Blue and Yellow."""
+    """((goal key, label) or None, stand-down record)."""
     goal = getattr(policy, 'goal', None)
     director = getattr(getattr(policy, 'collection', None), 'director', None)
     record = getattr(director, 'progress', None)
@@ -29,7 +25,6 @@ def gen1_view(policy):
 
 
 def gen2_view(policy):
-    """The current goal and the stand-down record of Gold, Silver and Crystal."""
     goal = getattr(policy, 'goal', None)
     record = getattr(policy, 'monitor_tables', None)
     return (goal.key, goal.label) if goal else None, record if isinstance(record, dict) else {}
@@ -46,7 +41,6 @@ class GoalTime:
         self.last_flush = 0
 
     def observe(self, goal, record, frame, now=None):
-        """Count the frames since the last call against the goal that was running, and note new stand-downs."""
         now = time.time() if now is None else now
         value = self.value
         if value['since'] is None:
@@ -74,7 +68,7 @@ class GoalTime:
         stood, counts = record.get(STOOD_DOWN) or {}, record.get(STAND_DOWNS) or {}
         if (stood, counts) == self._read:
             return
-        # The monitor edits its tables in place, so what was read is a copy.
+        # The monitor edits its tables in place, so copy them.
         self._read = dict(stood), dict(counts)
         seen = {key: (when, counts.get(key, 0)) for key, when in stood.items()}
         if self.seen is not None:

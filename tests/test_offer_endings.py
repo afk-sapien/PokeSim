@@ -1,4 +1,3 @@
-"""Offers ended by a transfer, a revoked share, a deleted user or a deleted adventure reach both sides' inboxes."""
 from test_accounts import library, people  # noqa: F401  (fixtures)
 from test_user_deletion import offer, quiet  # noqa: F401  (fixture)
 
@@ -11,7 +10,7 @@ def test_a_transfer_tells_both_sides_of_each_ended_offer(quiet, people):  # noqa
     manager = quiet.manager
     sent = offer(quiet, people.red, people.blue, sender=people.alice['id'])
     green = quiet.adventure('Green', people.admin)
-    # The admin gives Bob's game away, so Alice's offer to it ends and both Alice and Bob hear.
+    # The admin gives Bob's game away.
     moved = quiet.login('admin').post(f'/api/v1/adventures/{people.blue}/transfer', json={'user_id': people.admin['id']})
     assert moved.status_code == 200, moved.text
     assert manager.registry.trade_offer(sent['id'])['status'] == 'declined'
@@ -20,7 +19,6 @@ def test_a_transfer_tells_both_sides_of_each_ended_offer(quiet, people):  # noqa
     assert alice['text'] == bob['text'] == 'The offer of a Pokémon from Red to Blue ended because Blue changed hands.'
     assert alice['link'] == f'/games/{people.red}/trading#offers'
     assert bob['link'] == f'/games/{people.blue}/trading#offers'
-    # The person who acted hears nothing about their own action, and an offer ends only once.
     assert ended(manager, people.admin['id']) == []
     assert green and len(ended(manager, people.alice['id'])) == 1
 
@@ -35,13 +33,12 @@ def test_a_new_owner_starts_with_the_trading_switches_at_their_defaults(quiet, p
     moved = quiet.login('bob').post(f'/api/v1/adventures/{people.blue}/transfer', json={'user_id': people.alice['id']})
     assert moved.status_code == 200, moved.text
     assert trade_settings.get(registry, people.blue) == defaults
-    # A deletion that hands Red on, and archives Blue under the admin, does the same.
+    # A deletion hands Red on and archives Blue under the admin.
     trade_settings.update(registry, people.blue, open_to_offers=True, across_owners=True)
     deleted = quiet.login('admin').request('DELETE', f'/api/v1/users/{people.alice["id"]}',
                                            json={'adventures': {people.red: people.bob['id'], people.blue: 'archive'}})
     assert deleted.status_code == 200, deleted.text
     assert trade_settings.get(registry, people.red) == trade_settings.get(registry, people.blue) == defaults
-    # Switches the owner sets after a transfer stay.
     trade_settings.update(registry, people.red, open_to_offers=True)
     assert trade_settings.get(registry, people.red)['open_to_offers'] is True
 
@@ -133,6 +130,6 @@ def test_deleting_an_adventure_ends_its_offers_and_unlinks_its_inbox_items(quiet
     [bob] = ended(manager, people.bob['id'])
     assert bob['text'] == 'The offer of a Pokémon from Blue to Red ended because Red was deleted.'
     assert bob['adventure_id'] == people.blue and bob['link'] == f'/games/{people.blue}/trading#offers'
-    # Alice deleted it herself, so she hears nothing new, and her older item about Red no longer links anywhere.
+    # Alice deleted it herself, so she hears nothing new.
     [older] = manager.auth.inbox(people.alice['id'])
     assert older['text'] == 'Older news about Red.' and older['adventure_id'] is None and older['link'] is None

@@ -1,7 +1,4 @@
-"""The Rust emulator backend, exercised with the redistributable demonstration cartridge.
-
-These checks need no private ROM, so CI runs them on every platform that installs pyboy-rs.
-"""
+"""These checks use the redistributable demonstration cartridge, so CI runs them on every platform."""
 import io
 
 from pokecore.emulator import Emulator, check_runtime, demo_rom

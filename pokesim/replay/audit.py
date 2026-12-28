@@ -4,42 +4,10 @@
                         [--lead-in N] [--randomizer CODE] [--fair-wild-dvs [KEY]]
     python -m pokesim.replay audit report BEFORE_DIR AFTER_DIR
 
-``run`` plays one checkpoint headless with the checkout's own policy, from the working directory, and
-writes the frame share per goal from ``Monitor.shares()``, the stand-downs, and the frames spent in goal
-spans that ended without a progress event. The runner is ``pokesim.replay.rung.run_one``, so the working
-directory must be a checkout that has it. ``python -m pokesim.replay record`` plays a ladder rung at any
-older commit. Battle experience counts as progress for any goal, a heal that
-restores HP, status or PP counts for the heal, and a PC visit that brings the trainee into the party counts
-for its preparation.
-Red, Blue and Yellow need POKESIM_GEN1_VARIANT set to match the cartridge, and Gold, Silver and Crystal
-need ``--data-root``. ``--randomizer`` takes a share code such as ``PSR1-RED-WS-12345`` and plays the
-save on that randomized cartridge, as a randomized adventure's worker does. The code must be for the
-cartridge's own game, and the run file records it. ``--fair-wild-dvs`` plays a Red, Blue or Yellow save
-with Fair wild DVs on, as an adventure with that setting does. Its rerolls are keyed by the seed, or by
-KEY, the hex seed under ``fair-wild-dvs-v1`` in an adventure's store, which replays that adventure's own
-encounters. AUDIT_PARTNERS lists the trainer ids of linked adventures, comma separated, as the
-coordinator's broker would send them. Gold, Silver and Crystal runs list each Pokémon a release visit let go.
-
-Use ``--reseed-goals`` whenever two code versions are compared. Without it a few frames saved early on
-shift the game's random numbers, so a later hunt meets its Pokémon sooner or later by luck alone. With it,
-each time the audit sees a goal start it reseeds the policy's own generator, restarts the divider register
-the game mixes into its rolls, and from then on writes the next number of a seeded stream into the game's
-random bytes (hRandomAdd and hRandomSub) at every VBlank. The seed comes from the save name, ``--seed``,
-the goal key and how many times that goal started before, so the same goal on the same save and seed meets
-the same rolls frame for frame in both versions, and another ``--seed`` meets other rolls. Rolls still differ once the two policies act differently, and an encounter
-at another frame meets another roll. ``--lead-in`` idles that many frames
-before the policy starts, which fakes a timing change for checking how well the seeds hold. Both options
-exist only in this tool, so the application never reseeds a game.
-
-``report`` adds up the runs in two folders per game and goal and prints them side by side. A goal is
-flagged when its share or its wasted share grows by more than two points, or when it takes more than
-15% of a game's frames. A hunt gets one row per hunt kind and target, such as ``collection_hunt quality
-Larvitar`` or ``collection_hunt shiny``, and a training goal one row per trainee, since one goal key
-covers many hunts or trainees. Run files written before these rows existed keep each such goal in one
-row marked ``(all)``.
-
-The headless runner has no reload watchdog, so a stall here is a stand-down. Screen recoveries are
-counted on their own.
+``run`` plays with the policy of the checkout in the working directory. Red, Blue and Yellow need
+POKESIM_GEN1_VARIANT set to match the cartridge, and Gold, Silver and Crystal need ``--data-root``. The KEY
+of ``--fair-wild-dvs`` is the hex seed under ``fair-wild-dvs-v1`` in an adventure's store. Use
+``--reseed-goals`` to compare two code versions (rung.GoalSeeds).
 """
 from __future__ import annotations
 
@@ -52,8 +20,6 @@ import sys
 
 sys.path.insert(0, os.getcwd())
 
-# The policy modules load inside ``run_one``, after ``--randomizer`` has set the worker's environment.
-# Gen I modules read their tables at import time.
 from pokesim.replay.rung import HUNTS, TRAINING, run_one
 
 LIMIT_POINTS = 2.0
@@ -62,7 +28,6 @@ ALL_TARGETS = 'every target, the run file predates split rows'
 
 
 def load(folder):
-    """Totals per game: frames, frames per goal, wasted per goal and stand-downs per goal."""
     games = defaultdict(lambda: {'frames': 0, 'goals': Counter(), 'wasted': Counter(), 'stalls': Counter(),
                                  'titles': {}, 'runs': 0, 'errors': 0, 'recoveries': 0})
     for path in sorted(Path(folder).glob('*.json')):
@@ -73,7 +38,6 @@ def load(folder):
         game['frames'] += data['frames']
         game['errors'] += data['errors']
         game['recoveries'] += data['recoveries']
-        # Run files from before --randomizer played clean cartridges.
         game.setdefault('randomizers', set()).add(data.get('randomizer') or 'off')
         game['goals'].update({name(key): value for key, value in data['frames_by_goal'].items()})
         game['wasted'].update({name(key): value for key, value in data['wasted'].items()})
@@ -81,14 +45,12 @@ def load(folder):
             game['titles'].setdefault(name(key), ALL_TARGETS if name(key) != key else title)
         game['stalls'].update(name(entry['goal']) for entry in data['stand_downs'])
         game['stalls']['(reloads)'] += data.get('reloads', 0)
-        # Run files from before the battle stance count no run attempts.
         for key, counts in data.get('flees', {}).items():
             game.setdefault('flees', defaultdict(Counter))[name(key)].update(counts)
     return games
 
 
 def flee_lines(old, new):
-    """Run attempts, failed runs and wasted share for each row where the battle stance ran."""
     rows = sorted({key for game in (old, new) if game for key in game.get('flees', {})})
     if not rows:
         return []
@@ -101,7 +63,7 @@ def flee_lines(old, new):
 
 
 def _older(key):
-    """The row of a goal key in a run file from before split rows, which kept all hunts or trainees together."""
+    """The row of a goal key in an older run file, which keeps all hunts or trainees together."""
     return f'{key} (all)' if key in HUNTS | TRAINING else key
 
 

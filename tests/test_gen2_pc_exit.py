@@ -1,4 +1,3 @@
-"""A Pokémon Center PC left open with no menu task must be closed, and must never become the reload point."""
 from contextlib import nullcontext
 from types import SimpleNamespace
 
@@ -26,7 +25,7 @@ PC_LIST = [
 
 
 def pc_screen(first, second, *, cursor='bill'):
-    """The PC list from a live Crystal stall, with the two message lines under it."""
+    """Crystal's PC list with the two message lines under it."""
     marks = ('▶', ' ') if cursor == 'bill' else (' ', '▶')
     rows = [row.format(*marks) if '{' in row else row for row in PC_LIST]
     rows += [f'│{first:<18}│', '│                  │', f'│{second:<18}│', '└─────────────────▼┘']
@@ -37,7 +36,7 @@ def pc_screen(first, second, *, cursor='bill'):
                                           ('CASEY turned on', 'the PC.')])
 def test_a_message_over_the_pc_list_is_dismissed_not_navigated(first, second):
     from pokesim.gen2.menus import close_pc
-    # The live run pressed down here for hours: the message holds the cursor on BILL's PC.
+    # The message holds the cursor on BILL's PC, so Down does nothing.
     assert close_pc(pc_screen(first, second)) == 'b'
 
 
@@ -80,12 +79,10 @@ def test_reload_prefers_a_save_taken_outside_any_menu(tmp_path):
     metadata[saves[1]] = {'frame': 2000, 'settled': False}
     assert reload_target(list(metadata.items()), since) is saves[0]
     metadata[saves[0]] = {'frame': 1000, 'settled': False}
-    # With nothing settled, the newest old enough save is still better than none.
     assert reload_target(list(metadata.items()), since) is saves[3]
 
 
 def autosaving(**fields):
-    """An emulator stub at an autosave, and the list its saves land in."""
     writes = []
     store = SimpleNamespace(get=lambda key: None, set=lambda key, value: None, transaction=nullcontext)
     emu = SimpleNamespace(store=store, snapshot=None, frame=10, screen_frame=10, battle_frame=None,
@@ -107,8 +104,7 @@ def test_no_autosave_while_backing_out_of_an_ownerless_screen():
 
 
 def test_return_from_cable_steps_off_the_stairs_instead_of_pressing_a(data):
-    # Live Crystal: a trade cancelled on the Pokémon Center 2F stairs left the player standing on
-    # them, and "Return downstairs after the Cable Club" pressed A there until the watchdog fired.
+    # A trade cancelled on the Pokémon Center 2F stairs leaves the player standing on them.
     from pokesim.gen2.navigation import DIRS
     from pokesim.gen2.policy import Policy
     policy = Policy(data, seed=1, starter='cyndaquil')
@@ -118,7 +114,6 @@ def test_return_from_cable_steps_off_the_stairs_instead_of_pressing_a(data):
     assert policy.nav.toward(snapshot, upstairs, [(0, 7)]) == []
     action = policy.step_off(snapshot, None, False)
     assert action.button in DIRS
-    # One tile over, the way back onto the stairs is an ordinary step, which takes them.
     dx, dy = DIRS[action.button]
     beside = SimpleNamespace(**{**vars(snapshot), 'x': dx, 'y': 7 + dy})
     back = {'up': 'down', 'down': 'up', 'left': 'right', 'right': 'left'}[action.button]

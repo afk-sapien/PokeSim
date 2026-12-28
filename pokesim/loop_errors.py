@@ -1,14 +1,12 @@
-"""Keep an adventure running through an error in one pass of its emulator loop, for every generation."""
 import time
 
 MAX_CONSECUTIVE_ERRORS = 10
 
 
 def loop_failed(emulator, log):
-    """Log the current exception and return whether the run must stop instead of trying the next pass.
+    """Log the current exception and return whether the run must stop.
 
-    A committed reward or purchase that cannot be recovered sets fatal_error before it raises, and only a
-    restart is safe then. Otherwise the run continues until the same pass has failed ten times in a row.
+    fatal_error means a committed reward or purchase could not be recovered, so only a restart is safe.
     """
     log.exception('emulator loop error')
     if getattr(emulator, 'fatal_error', None):

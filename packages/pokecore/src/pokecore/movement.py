@@ -1,4 +1,3 @@
-"""Bounded directional walking for English Red and Blue. No route planning."""
 from .state_actions import _Budget, _integer
 from .control_results import control_status
 
@@ -10,11 +9,7 @@ def position(memory):
 
 
 def walk_tiles(port, direction, count, *, max_frames, input_locked=lambda: False):
-    """Walk a caller-selected direction and stop on a choice, obstruction or map change.
-
-    Turning is handled mechanically. No exits or destinations are selected.
-    Map changes stop the command without inferring distance across coordinate systems.
-    """
+    """Turn if needed and walk, stopping on a choice, obstruction or map change."""
     if port.version not in (None, 'red', 'blue'):
         raise ValueError('walk_tiles currently supports Red and Blue only')
     if direction not in DIRECTIONS:

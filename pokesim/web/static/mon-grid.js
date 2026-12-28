@@ -1,5 +1,4 @@
-// The shared Pokémon grid: cards, filters, sorting, badges and the detail popup.
-// The PC, Pokédex and Trading pages and the Live party popup draw their Pokémon with it.
+// The shared Pokémon grid and detail popup of the PC, Pokédex, Trading and Live pages.
 (() => {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&': '&amp', '<': '&lt', '>': '&gt', '"': '&quot', "'": '&#39'}[char] + String.fromCharCode(59)))
   const base = () => globalThis.PokeSim?.base || ''
@@ -57,7 +56,7 @@
       ? `${mon.dv_stars}-star DVs` : 'DV rating unavailable'
   }
 
-  // Four lamps, lit to the star count. The stars stay in the text for copy and search.
+  // The stars stay in the text for copy and search.
   function ratingBadge(mon) {
     if (!Number.isInteger(mon.dv_stars) || mon.dv_stars < 1 || mon.dv_stars > 4) return '<span class="dv-badge dv-unknown">DVs unknown</span>'
     const lamps = Array.from({length: 4}, (_, i) => `<i class="lamp"${i < mon.dv_stars ? ' data-on="signal"' : ''}></i>`).join('')
@@ -65,17 +64,14 @@
     return `<span class="dv-badge dv-stars-${mon.dv_stars}" aria-label="${ratingLabel(mon)}"${title}><span class="dv" aria-hidden="true">${lamps}</span><span class="vh">${'★'.repeat(mon.dv_stars)}${'☆'.repeat(4 - mon.dv_stars)}</span> ${mon.dv_stars === 4 ? 'Perfect DV' : 'DV'}</span>`
   }
 
-  // The small trade setting stamp on a card. Only a lock is worth a stamp: every other
-  // Pokémon may be traded automatically within the built-in rules.
+  // Every Pokémon without a lock may be traded automatically within the built-in rules.
   function settingBadge(state) {
     const label = SETTING_LABELS[state]
     return state === 'keep' || state === 'protected' ? `<span class="tag trade-tag trade-tag--${state}" title="${state === 'keep' ? 'Locked: never traded automatically' : 'Protected from automatic trading'}">${label}</span>` : ''
   }
 
-  // ---- locks: a locked Pokémon is never traded automatically. Set on the PC page. ----
   const isLocked = mon => Boolean(mon && (mon.trade_setting === 'keep' || mon.trade_locked))
   const isProtected = mon => Boolean(mon && (mon.shiny || mon.perfect_dvs))
-  // A pixel padlock drawn on a 12 by 12 grid, shut or open.
   function lockIcon(locked = true, extra = '') {
     const shackle = locked ? 'M3 1h6v1H3zM2 2h1v3H2zM9 2h1v3H9z' : 'M3 0h6v1H3zM2 1h1v4H2zM9 1h1v2H9z'
     return `<svg class="lock-icon${extra ? ' ' + extra : ''}" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="${shackle}M1 5h10v6H1zM5 7v2h2V7z"/></svg>`
@@ -89,11 +85,9 @@
     if (options.stale) return 'Waiting for the PC to update.'
     return ''
   }
-  // The lock toggle for the popup. Its face is the state: a shut padlock and Locked, or an open
-  // padlock and Tradeable. A press flips it. Options: busy (a change is saving), viewer, stale and
-  // note (a refused change to show under it). Why it cannot be pressed goes in its title.
+  // Options: busy (a change is saving), viewer, stale and note (a refused change to show under it).
   function lockControl(mon, options = {}) {
-    // A copy at the Day Care is never traded, so it has no lock to set.
+    // A copy at the Day Care is never traded.
     if (!mon || mon.egg || mon.day_care) return ''
     if (isProtected(mon)) return `<div class="pc-lock-row"><span class="tag trade-tag trade-tag--protected lock-stamp" title="${mon.shiny ? 'Shiny' : 'Perfect DV'} Pokémon are never traded automatically">${lockIcon(true)}Protected</span></div>`
     const locked = isLocked(mon)
@@ -103,7 +97,7 @@
     const why = blocked ? `<span class="vh">, ${esc(blocked)}</span>` : ''
     return `<div class="pc-lock-row"><button type="button" class="lock-toggle" data-lock-key="${esc(mon.trade_key || '')}" data-locked="${locked ? 'true' : 'false'}"${blocked || options.busy ? ' disabled' : ''}${options.busy ? ' aria-busy="true"' : ''} title="${esc(title)}">${lockIcon(locked)}<span>${label}</span>${why}</button>${options.note ? `<p class="lock-note" role="status">${esc(options.note)}</p>` : ''}</div>`
   }
-  // Save a lock ('keep') or an unlock ('auto'). A refused change throws with the server's reason.
+  // state is 'keep' to lock or 'auto' to unlock. A refused change throws with the server's reason.
   async function saveLock(key, state) {
     const response = await globalThis.PokeSim.fetch('/api/trading/preferences', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({key, state})})
     if (response.ok) return
@@ -111,13 +105,11 @@
     try { reason = (await response.json()).detail } catch (_) {}
     throw new Error(typeof reason === 'string' && reason ? reason : 'Could not save the lock.')
   }
-  // Everything about trading lives on the Trading page. The popup only links there.
   function tradeLink(mon) {
     if (!mon?.trade_key || mon.egg) return ''
     return `<a class="key pc-trade-link" href="${base()}/trading?tab=trade&mon=${encodeURIComponent(mon.trade_key)}">Trade…</a>`
   }
 
-  // Search by name, nickname or Pokédex number, and by DV rating.
   function matches(mon, search, rating = 'all') {
     const text = String(search || '').trim().toLowerCase()
     const query = text.replace(/^#/, '')
@@ -131,7 +123,7 @@
   // A copy at the Day Care has no box or slot.
   const place = (mon, index) => mon.day_care ? 'At the Day Care' : `${mon.box === 0 ? 'Party' : `Box ${mon.box}`}, slot ${mon.position || index + 1}`
 
-  // One card. Options: all (show the four metrics), sprite (a portrait address from another game),
+  // Options: all (show the four metrics), sprite (a portrait address from another game),
   // attr (the data attribute naming the card), tags (extra stamps), blocked (why it cannot be picked),
   // pressed (the chosen card) and slot (a different location line).
   function card(mon, id, options = {}) {
@@ -147,10 +139,9 @@
     return `<button type="button" class="${classes}" data-${attr}="${esc(id)}"${state} aria-label="${label}"><span class="pc-slot">${esc(options.slot || place(mon, Number(id) || 0))}</span>${locked ? `<span class="pc-lock" title="Locked: never traded automatically">${lockIcon(true)}</span>` : ''}<span class="plate pc-plate ${types().portraitClass(mon.type_names)}">${sprite(mon, options.sprite)}</span><span class="pc-mon-body"><strong class="pc-name">${esc(mon.nick || mon.name)}</strong><small class="pc-sub">${esc(mon.name)}${level === null ? '' : `, Lv. ${level}`}</small><span class="type-tags">${types().badges(mon.type_names)}</span><span class="pc-tags">${types().shinyBadge(mon)}${ratingBadge(mon)}${options.tags || ''}</span>${reason}</span>${metrics}</button>`
   }
 
-  // Draw a grid from [key, markup] pairs, one element each. While `view` stays the same only the
-  // cards that changed are touched: every other card stays the same node, moved if its place did.
-  // A new view, such as a first visit or another sort, draws the first cards now and the rest over
-  // the next frames, so a full PC does not hold up the paint.
+  // Draw a grid from [key, markup] pairs, one element each. While `view` stays the same, unchanged
+  // cards keep their nodes. A new view draws the first cards now and the rest over the next frames,
+  // so a full PC does not hold up the paint.
   const FIRST_CARDS = 40
   const LATER_CARDS = 80
   const nextFrame = globalThis.requestAnimationFrame || (callback => setTimeout(callback, 0))
@@ -214,7 +205,7 @@
   const moveCategory = move => !move.power ? 'Status' : SPECIAL_TYPES.has(move.type) ? 'Special' : 'Physical'
   const fmt = value => Number(value).toLocaleString()
 
-  // Sixteen discrete cells, matching the live party meters. A sliver still lights one cell.
+  // A sliver still lights one cell.
   function gauge(percent, level, label) {
     const value = Math.max(0, Math.min(100, Number(percent) || 0))
     const lit = value > 0 ? Math.max(1, Math.round(value / 100 * 16)) : 0
@@ -227,7 +218,6 @@
     return mon.experience && typeof mon.experience === 'object' ? mon.experience : null
   }
 
-  // The trade stamp in the popup head: Protected or Locked, or nothing when it may trade.
   function tradeState(mon) {
     if (!mon.trade_key) return null
     if (isProtected(mon)) return {state: 'Protected', note: 'Never traded automatically'}
@@ -240,8 +230,7 @@
     return `<span class="tag trade-tag trade-tag--${key}" title="${esc(trade.state)}${trade.note ? `. ${esc(trade.note)}` : ''}">${key === 'keep' ? lockIcon(true) : ''}${esc(trade.state)}</span>`
   }
 
-  // One entry per move on two lines: the name and its type, then kind, power, accuracy and PP.
-  // A Pokémon knows up to four moves, so unused slots show as blank lines and the card keeps its height.
+  // A Pokémon knows up to four moves. Unused slots show as blank lines, so the card keeps its height.
   function moveList(mon) {
     const moves = mon.move_details || []
     if (!moves.length) return '<p class="detail-meta pc-card-empty">No moves recorded.</p>'
@@ -262,7 +251,6 @@
     return `<ol class="pc-moves">${rows}${blanks}</ol>`
   }
 
-  // The summary strip: HP and XP meters, then the two power readings, as equal cells.
   function meterCell(label, percent, level, aria, value, title = '') {
     return `<div class="pc-sum pc-sum-meter"><div class="pc-sum-top"><span class="micro">${label}</span><span class="value"${title ? ` title="${title}"` : ''}>${value}</span></div>${gauge(percent, level, aria)}</div>`
   }
@@ -281,8 +269,7 @@
     return rows.join('')
   }
 
-  // Stat Power now against its ceiling: the same Pokémon at level 100 with full training.
-  // At the ceiling it is one number.
+  // The ceiling is the same Pokémon at level 100 with full training.
   function statPower(mon) {
     if (!Number.isFinite(mon.power)) return 'Unavailable'
     if (!Number.isFinite(mon.potential_power)) return fmt(mon.power)
@@ -301,26 +288,20 @@
     return `<dl class="pc-facts"><div><dt>Hatches in</dt><dd>${Number.isFinite(cycles) ? `${fmt(cycles)} egg cycle${cycles === 1 ? '' : 's'}<small>About ${fmt(cycles * 256)} steps in the party</small>` : 'Unknown'}</dd></div></dl>`
   }
 
-  // The stats guide and Pokédex keys, on their own so a page can put them in its footer.
-  // A phone shows short labels without the arrows, so every footer key fits one row.
   // Options: dex (false leaves out the Pokédex key, for a popup already on the Pokédex).
   function detailLinks(mon, options = {}) {
     if (mon.egg) return ''
     return `<a class="dex-open key" aria-label="Stats guide" href="https://github.com/afk-sapien/PokeSim/blob/main/docs/pokemon-stats.md" target="_blank" rel="noopener noreferrer"><span class="key-long">Stats guide</span><span class="key-short">Guide</span></a>${mon.dex && options.dex !== false ? `<a class="dex-open key" href="${base()}/pokedex#${String(mon.dex).padStart(3, '0')}">Pokédex</a>` : ''}`
   }
 
-  // One card of a popup: a header band with an optional note, over its body.
   const detailCard = (name, title, note, body) => `<section class="pc-card pc-card-${name}"><header class="pc-card-head"><h3 class="micro">${title}</h3>${note}</header>${body}</section>`
 
   // The popup body. Options: sprite (a portrait address from another game), trade (replaces the
   // trade stamp, or false to leave it out), top (HTML shown under the head, such as a pick button)
   // and links (false hides the guide and Pokédex links).
-  // Layout: a head (portrait, name, one line of facts, one row of stamps), a summary strip of four
-  // equal cells, then Moves and Stats as two cards side by side, stacked on a phone.
   function detail(mon, options = {}) {
     const labels = Object.keys(mon.calculated_stats || {})
     const known = mon.dvs?.length === 5 && mon.stat_exp?.length === 5
-    // Healthy is the usual state, so only a condition worth noticing gets a stamp.
     const status = mon.status_label || (Number.isFinite(mon.hp) && !mon.hp ? 'Fainted' : '')
     const statusTag = !mon.egg && status && status !== 'Healthy' ? `<span class="tag pc-status ${mon.hp ? 'tag--warn' : 'tag--crit'}">${esc(status)}</span>` : ''
     const trade = options.trade === false ? null : options.trade || tradeState(mon)
@@ -345,7 +326,7 @@
       + links
   }
 
-  // ---- toolbar: the same filters as the PC page, under a page's own id prefix ----
+  // The PC page's filters under a page's own id prefix.
   const optionList = (rows, selected) => rows.map(([value, text]) => `<option value="${value}"${value === selected ? ' selected' : ''}>${text}</option>`).join('')
   function toolbar(prefix, options = {}) {
     const sort = options.sort || 'box'
@@ -384,7 +365,7 @@
       onchange()
     })
   }
-  // Filter and sort rows with a toolbar's choices. settingOf names each row's trade setting.
+  // settingOf names each row's trade setting.
   function apply(prefix, rows, settingOf) {
     const search = byId(prefix, 'search')?.value || ''
     const rating = byId(prefix, 'rating')?.value || 'all'

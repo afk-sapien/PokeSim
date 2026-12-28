@@ -1,4 +1,3 @@
-"""Reach Articuno through ordinary Strength pushes and the game's current flags."""
 from dataclasses import replace
 
 from pokesim.policies import kinds
@@ -75,8 +74,7 @@ def test_push_plan_clears_both_holes_without_dropping_the_player():
 
 
 def test_completed_first_hole_is_not_reopened_after_room_reentry():
-    """The reload puts the first boulder back on its load square, where it walls in the second hole's
-    boulders, so it goes back to its parking square before them."""
+    """The reload puts the first boulder back on its load square, where it walls in the second hole's boulders."""
     room = MAPS['SEAFOAM_ISLANDS_B3F']
     nav = Navigator()
     nav.live_positions = [tuple(obj[:2]) for obj in WORLD[room]['objects']]

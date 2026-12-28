@@ -1,12 +1,8 @@
 """The one gift pipeline both generations deliver through, and its Gen I side.
 
-These gifts are optional, owned by one adventure and separate from Cable Club trading. A delivery
-takes at most one gift through the steps of docs/design/goal-system.md section 7. The open Mew
-return claim goes first, then the first Mew event, then the oldest open League claim. A claim whose
-gift the cartridge already holds settles with no write. The gift is written on a clone and checked,
-the worth oracle may decline a League gift, and the result checkpoint commits with its claim in one
-durable transaction. A generation's ``Side`` says when its game is at a safe point, how a gift is
-written and checked, and what else the commit records. Gen II's side is in ``gen2/rewards.py``.
+A delivery takes at most one gift: the open Mew return claim first, then the first Mew event, then the
+oldest open League claim. The gift is written on a clone and checked, and the result checkpoint commits with
+its claim in one durable transaction. Gen II's side is in ``gen2/rewards.py``.
 """
 from __future__ import annotations
 
@@ -31,7 +27,7 @@ RETRY_FRAMES = 60
 
 
 def gift_title(nick, species, ordinal):
-    """The journal title of a Gen I League gift. The loop guard and the live soak read it back."""
+    """The loop guard and the live soak read this text back."""
     from ..strategy_data import SPECIES
     return f"Received {nick} ({SPECIES[species]['name']}) for League reward #{ordinal}"
 
@@ -50,8 +46,8 @@ def schedule(emu, delivered):
 
 @dataclass(frozen=True)
 class Staged:
-    """A gift written on a clone and checked: the clone's snapshot, the box slot the gift fills,
-    whether it is shiny, and what the side keeps for its journal title and receipt."""
+    """A gift written on a clone and checked. ``after`` is the clone's snapshot and ``slot`` the (box, position)
+    it fills."""
     after: object
     slot: tuple | None
     shiny: bool
@@ -59,7 +55,7 @@ class Staged:
 
 
 class Side:
-    """What one generation tells the pipeline. Gen I's side is ``Gen1`` below."""
+    """What one generation tells the pipeline."""
     generation = 1
     # The species the Mew gifts write, in the generation's own species numbers.
     mew = 151
@@ -100,7 +96,6 @@ class Side:
         raise NotImplementedError
 
     def title(self, emu, kind, species, ordinal, staged):
-        """The journal title of the gift."""
         raise NotImplementedError
 
     def committed(self, db, emu, kind, species, staged, identifier, entry):
@@ -116,7 +111,6 @@ class Side:
 
 
 class Gen1(Side):
-    """Red, Blue and Yellow."""
     note = 'An optional custom PokeSim gift joined the PC. This is separate from Cable Club trading.'
 
     @property
@@ -125,7 +119,7 @@ class Gen1(Side):
         return MEW
 
     def ready(self, emu):
-        """The snapshot at a safe point, or None. It also keeps the unlocks the snapshot shows."""
+        """Also keeps the unlocks the snapshot shows."""
         from ..ram import read_snapshot
         preparation = emu.store.read('interaction_preparation') or {}
         if preparation.get('phase') in {'travelling', 'storage', 'rendezvous', 'ready'}:
@@ -227,8 +221,7 @@ GEN1 = Gen1()
 
 
 def select_reward(snapshot, claim, championships, mew_received, *, mew_event=False, seed=None, side=GEN1):
-    """Catch up a missed Mew before draining repeatable League rewards. ``claim`` is the oldest open
-    League claim (rewards.next_claim) and ``seed`` the adventure seed."""
+    """``claim`` is the oldest open League claim and ``seed`` the adventure seed."""
     # Eligibility is persistent progress, so enabling the event after victory works too.
     if mew_event and side.champion(snapshot) and 151 not in snapshot.owned and not mew_received:
         return 'mew_event', None, side.mew, gift_seed(seed, 'mew_event', championships)
@@ -260,7 +253,6 @@ def recover_storage(store):
 
 
 def deliver(emu, *, league_rewards=False, mew_event=False):
-    """Stage and commit at most one Gen I gift at an unreserved safe point."""
     return deliver_with(emu, GEN1, league_rewards=league_rewards, mew_event=mew_event)
 
 
@@ -310,8 +302,7 @@ def deliver_with(emu, side, *, league_rewards=False, mew_event=False):
         staged = side.write(emu, clone, before, kind, species, seed, space)
         if (kind == 'league_reward' and staged.slot and not staged.shiny
                 and (why := rewards.refusal(emu.policy, staged.after, staged.slot, seed, side.generation))):
-            # A copy the PC would release at once is never sent, so a League rerun cannot become a
-            # gift and release loop. A shiny gift is always sent.
+            # Sending a copy the PC would release at once makes a League rerun a gift and release loop.
             rewards.decline(emu.store, seed, why)
             return None
         output = io.BytesIO()

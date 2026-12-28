@@ -1,9 +1,7 @@
 """Each person's inbox: trade offers and answers, finished trades, control requests and new shares.
 
-Items live in the `notifications` table of auth.sqlite. They exist only under AUTH=accounts,
-reach only the person they name, and never tell anyone about their own action. The Library
-reads the unread count with its adventure list, so the inbox needs no polling of its own.
-Library-wide ntfy, Discord and Telegram alerts stay in notifications.py, for admins.
+Items live in the `notifications` table of auth.sqlite, only under AUTH=accounts, and never tell anyone
+about their own action. Library-wide alerts for admins are in notifications.py.
 """
 from __future__ import annotations
 
@@ -28,7 +26,6 @@ def game_link(aid, part=''):
 
 
 def notify(manager, user_id, kind, text, *, adventure_id=None, link=None, actor=None):
-    """One inbox item, or nothing when accounts are off, nobody real is named, or it is their own action."""
     actor_id = getattr(actor, 'id', actor)
     if not enabled(manager) or not user_id or user_id == LIBRARY_OWNER or user_id == actor_id:
         return None
@@ -40,7 +37,6 @@ def notify(manager, user_id, kind, text, *, adventure_id=None, link=None, actor=
 
 
 def person(manager, uid):
-    """A display name for a user, or 'Someone'."""
     try:
         user = manager.auth.user(uid) if uid else None
     except Exception:
@@ -64,14 +60,11 @@ def owner(manager, aid):
         return None
 
 
-# Producers ------------------------------------------------------------------------------
-
 def _pokemon(offer, side):
     return ((offer.get('display') or {}).get(side) or {}).get('name') or 'a Pokémon'
 
 
 def offer_received(manager, offer, actor=None):
-    """A new pending offer, for the owner of the adventure it asks."""
     if not enabled(manager) or offer.get('status') != 'pending':
         return
     to_id = offer['to_id']
@@ -90,7 +83,6 @@ OFFER_ANSWERS = {
 
 
 def offer_answered(manager, offer, actor=None):
-    """An offer moved on: tell whoever sent it."""
     status = offer.get('status')
     if not enabled(manager) or status not in OFFER_ANSWERS:
         return
@@ -105,8 +97,7 @@ def offer_answered(manager, offer, actor=None):
 
 
 def offer_ended(manager, offer, why, actor=None):
-    """An offer ended by a transfer, a revoked share or a deleted user: tell its sender and the
-    owner it was made to, whoever is still here."""
+    """An offer ended by a transfer, a revoked share or a deleted user, not by an answer."""
     if not enabled(manager):
         return
     text = (f"The offer of {_pokemon(offer, 'from')} from {adventure_name(manager, offer['from_id'])} to "
@@ -118,8 +109,7 @@ def offer_ended(manager, offer, why, actor=None):
 
 
 def trade_completed(manager, row, display):
-    """A finished trade between two people's adventures, for both owners. Trades inside one
-    person's Library are their own doing, so they stay out of the inbox."""
+    """Trades inside one person's Library stay out of the inbox."""
     if not enabled(manager):
         return
     participants = list((row.get('plan') or {}).get('participants') or [])
@@ -138,7 +128,6 @@ def trade_completed(manager, row, display):
 
 
 def lease_requested(manager, aid, holder_id, actor):
-    """Someone asked for control: tell the holder, and the owner when that is someone else."""
     if not enabled(manager):
         return
     text = f'{person(manager, actor.id)} asked for control of {adventure_name(manager, aid)}.'
@@ -167,17 +156,14 @@ def links_ended(manager, aid, uid, actor):
 
 
 def summary(manager, actor):
-    """The unread count the Library's adventure list carries, or nothing without an account."""
+    """Merged into the Library's adventure list, so the inbox needs no polling of its own."""
     if not enabled(manager) or actor.user is None or actor.user.get('placeholder'):
         return {}
     return {'inbox': {'unread': manager.auth.unread_count(actor.id)}}
 
 
-# Routes ---------------------------------------------------------------------------------
-
 def install(app, manager):
     def own(request):
-        """The person reading their inbox. There is no inbox without accounts."""
         user = request.state.actor.user
         if not enabled(manager) or user is None:
             raise HTTPException(404, 'Not found')

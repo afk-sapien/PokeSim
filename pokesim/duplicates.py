@@ -6,7 +6,6 @@ from .investment import potential_power
 
 
 def dv_quality(mon):
-    """Rank known natural stats before any trainable investment."""
     dvs = mon.get('dvs', ())
     if len(dvs) != 5 or any(type(value) is not int or not 0 <= value <= 15 for value in dvs):
         return (-1, -1)
@@ -14,11 +13,7 @@ def dv_quality(mon):
 
 
 def quality(mon):
-    """Prefer natural potential, then practical investment, within one species.
-
-    Current HP and PP are deliberately absent because healing restores them.
-    Move coverage and useful status moves matter more than raw move count.
-    """
+    """Current HP and PP are deliberately absent because healing restores them."""
     types = SPECIES.get(mon['species'], {}).get('types', ())
     coverage = {}
     utility = 0

@@ -19,8 +19,7 @@ def frame(color):
     return image.getvalue()
 
 
-# Each time the card list changes, every card picture must already be drawn, and once a new
-# frame has arrived no picture may fall back to the one the page first loaded.
+# blank counts pictures not drawn yet, reverted those that fell back to the page's first frame.
 WATCH = """() => {
   window.thumbs = {blank: 0, reverted: 0, swapped: false}
   const check = () => {
@@ -59,10 +58,10 @@ def test_running_cards_show_new_frames_in_place(page, tmp_path, monkeypatch):
         page.goto(url)
         page.wait_for_function("() => { const img = document.querySelector('.card-screen img'); return img?.complete && img.naturalWidth > 0 }")
         page.evaluate(WATCH)
-        # The library's 3 second refresh asks for a new frame and swaps it in once it is drawn.
+        # The library refreshes every 3 seconds.
         page.wait_for_function('() => window.thumbs.swapped', timeout=10000)
         assert any('?at=' in request for request in asked)
-        # A changed summary redraws the card. It keeps the newer picture.
+        # A changed summary redraws the card.
         built['manager'].registry.update(built['id'], summary={'collection': {'played_hours': 12}})
         expect(page.locator('.card-played .readout')).to_have_text('12')
         expect(page.locator('.card-screen img')).to_have_count(1)

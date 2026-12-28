@@ -1,4 +1,3 @@
-"""Automatic trading settings: on or off, Prefer to trade, and hand-picked trades first."""
 import asyncio
 import threading
 import time
@@ -83,19 +82,19 @@ def test_settings_default_on_and_switch_per_adventure(setup):  # noqa: F811
 
 
 def test_an_old_stored_wish_list_is_ignored_and_kept(setup, monkeypatch):  # noqa: F811
-    """The wish list is gone. One saved by an earlier build neither crashes nor changes trades, and stays stored."""
+    """Versions before the wish list was removed can have stored one."""
     c, left = setup.coordinator, setup.data['left_id']
     setup.registry.set_setting(trade_settings.KEY, {left: {'enabled': True, 'wishlist': [2, 'bad', 999]}, 'junk': 5})
     assert trade_settings.get(setup.registry, left)['enabled'] is True
     monkeypatch.setattr('pokesim.trade.worth.Receiver.gain', lambda receiver, mon: Gain(0))
-    # Both peers offer an Ivysaur (No. 2). An old wish for it no longer makes a useless trade worth it.
+    # Both peers offer an Ivysaur (No. 2), which the old list wishes for.
     assert c.schedule_once() is None
     trade_settings.update(setup.registry, left, enabled=False)
     assert setup.registry.setting(trade_settings.KEY)[left] == {'enabled': False, 'wishlist': [2, 'bad', 999]}
 
 
 def test_a_scheduler_pass_decodes_the_trade_settings_once(setup, monkeypatch):  # noqa: F811
-    """Every adventure's switches share one stored value, so a pass reads it once and not once per adventure."""
+    """Every adventure's switches share one stored value."""
     trade_settings.update(setup.registry, setup.data['left_id'], enabled=False)
     real, reads = trade_settings._all, []
 
@@ -112,7 +111,6 @@ def test_auto_off_stops_automatic_trades_only(setup):  # noqa: F811
     trade_settings.update(setup.registry, left, enabled=False)
     assert c.schedule_once() is None
     assert setup.cable_calls == []
-    # A hand-picked trade still reaches a game with auto trading off.
     entry = c.enqueue_manual({**setup.data, 'request_id': identifier()})
     assert c.drain_manual()['phase'] == 'completed'
     assert setup.cable_calls == [entry['id']]
@@ -141,7 +139,7 @@ def test_trade_first_pokemon_are_used_before_anything_else(setup, monkeypatch): 
 
 
 def test_stored_trade_offers_are_ignored(setup):  # noqa: F811
-    """Offers left from before 0.5.0 stay in the registry but no longer hold any Pokémon back."""
+    """Offers from versions before 0.5.0 can still be in the registry."""
     c, left, right = setup.coordinator, setup.data['left_id'], setup.data['right_id']
     setup.registry.create_trade_offer({'id': identifier(), 'from_id': left, 'from_key': '0',
                                        'to_id': right, 'to_key': 'party-1', 'display': {'from': {}, 'to': {}}})
@@ -197,7 +195,6 @@ def test_a_built_trade_queues_at_once_and_shows_on_both_adventures(owned):
     body = {**request(owned), 'request_id': identifier()}
     trade = service.create(body)
     assert trade['state'] == 'queued' and trade['left_id'] == left and trade['right_id'] == right
-    # Sending the same request again returns the same trade instead of queueing a second one.
     assert service.create(body)['id'] == trade['id'] and len(c.manual_statuses()['trades']) == 1
     for aid in (left, right):
         queued = c.adventure_status(aid)['queued']

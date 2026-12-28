@@ -1,4 +1,3 @@
-"""Accounts: setup, login, invites, who sees and controls which adventure, share links and sign-in providers."""
 import ipaddress
 import os
 import threading
@@ -53,7 +52,7 @@ class Library:
 
 @pytest.fixture
 def library(request, tmp_path, monkeypatch):
-    """A Library with accounts on. Passwords take a cheap hash, unless a test passes FULL_COST_HASH."""
+    """Passwords take a cheap hash, unless a test passes FULL_COST_HASH."""
     for name in ('AUTH', 'OIDC_ISSUER', 'AUTH_PROXY_HEADER', 'DISABLE_PASSWORD_LOGIN'):
         monkeypatch.delenv(name, raising=False)
     if getattr(request, 'param', None) != FULL_COST_HASH:
@@ -99,7 +98,6 @@ def meanwhile(monkeypatch):
 
 @pytest.fixture
 def people(library):
-    """An admin, two members, and one adventure for each member."""
     admin = library.user('admin', 'admin')
     library.manager.bind_library_owner(admin['id'])
     alice, bob = library.user('alice'), library.user('bob')
@@ -109,10 +107,7 @@ def people(library):
 
 @pytest.fixture
 def clock(monkeypatch):
-    """Holds the accounts clock still until a test moves ``clock.now``.
-
-    The fifth failure locks a key for one second, so on the wall clock a slow runner can reach the
-    next request after the lockout ended."""
+    """The fifth failure locks a key for one second, which a slow runner can outlast on the wall clock."""
     held = SimpleNamespace(now=time.time())
     monkeypatch.setattr('pokesim.app.auth.time', SimpleNamespace(time=lambda: held.now))
     return held
@@ -183,9 +178,7 @@ def test_setup_gives_older_adventures_to_the_first_admin(library):
 
 
 def test_a_password_check_that_cannot_run_is_never_a_wrong_password(library, people, monkeypatch):
-    """The overnight suite once refused alice's right password: under load Argon2 could not get its
-    64 MiB and raised a bare VerificationError, which read as a mismatch. It is tried again, and a check
-    that keeps failing answers 503 without counting as a failed guess."""
+    """Argon2 raises a bare VerificationError when it cannot get its 64 MiB."""
     from argon2.exceptions import VerificationError
     auth = library.manager.auth
     failures = []
@@ -218,8 +211,7 @@ def test_a_password_check_that_cannot_run_is_never_a_wrong_password(library, peo
 
 
 def test_only_a_few_password_checks_run_at_once(library, people, monkeypatch):
-    """Each check takes 64 MiB, so a burst of logins waits its turn and one that waits too long is told
-    the server is busy, never that its password was wrong."""
+    """Each check takes 64 MiB."""
     from pokesim.app import auth as module
     auth = library.manager.auth
     monkeypatch.setattr(module, 'CHECK_WAIT', 0.05)
@@ -256,7 +248,6 @@ def test_login_refuses_wrong_passwords_and_then_slows_down(library, people, cloc
 
 
 def browser_at(library, host, **headers):
-    """A browser that connects from `host`, sending `headers` on every request."""
     client = TestClient(library.app, client=(host, 50000), headers=headers)
     client.headers['X-PokeSim-CSRF'] = client.get('/api/v1/session').json()['csrf_token']
     return client
@@ -271,7 +262,7 @@ def test_a_trusted_proxy_names_the_client_and_nobody_else_can():
     assert forwarded_client('198.51.100.5', '203.0.113.9, 198.51.100.70', networks) == '203.0.113.9'
     assert forwarded_client('198.51.100.5', 'not an address', networks) == '198.51.100.5'
     assert forwarded_client('198.51.100.5', '', networks) == '198.51.100.5'
-    # Hops with a port or brackets, and a proxy seen through a dual stack socket, still count.
+    # A dual stack socket gives an IPv4 proxy as an IPv6 address.
     assert forwarded_client('198.51.100.5', '203.0.113.9:4711', networks) == '203.0.113.9'
     assert forwarded_client('198.51.100.5', '[2001:db8::9]:443', networks) == '2001:db8::9'
     assert forwarded_client('198.51.100.5', '[2001:db8::9]', networks) == '2001:db8::9'
@@ -288,12 +279,10 @@ def test_a_client_from_the_default_gateway_cannot_pick_its_address(library, peop
     library.manager.trusted_proxies = proxy_networks('198.51.100.0/24')
     library.manager.gateways = {ipaddress.ip_address('198.51.100.1')}
     for number in range(5):
-        # Each guess claims a new address, but all of them count against the gateway.
         guesser = browser_at(library, '198.51.100.1', **{'X-Forwarded-For': f'203.0.113.{number + 1}'})
         guesser.post('/api/v1/auth/login', json={'username': 'bob', 'password': 'wrong password'})
     fresh = browser_at(library, '198.51.100.1', **{'X-Forwarded-For': '203.0.113.99'})
     assert fresh.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 429
-    # The proxy itself, elsewhere in the network, still names its clients.
     proxied = browser_at(library, '198.51.100.5', **{'X-Forwarded-For': '203.0.113.50'})
     assert proxied.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 200
     assert library.manager.auth.sessions(people.alice['id'])[0]['ip'] == '203.0.113.50'
@@ -308,16 +297,14 @@ def test_failed_logins_behind_the_proxy_lock_out_only_the_client_that_made_them(
     neighbour = browser_at(library, '198.51.100.5', **{'X-Forwarded-For': '203.0.113.10'})
     assert neighbour.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 200
     assert library.manager.auth.sessions(people.alice['id'])[0]['ip'] == '203.0.113.10'
-    # Sessions list the one seen last first, so the next login comes a second later.
+    # Sessions list the one seen last first.
     clock.now += 1
-    # A peer that is not the proxy cannot pick its own address.
     spoofer = browser_at(library, '198.51.100.6', **{'X-Forwarded-For': '203.0.113.11'})
     assert spoofer.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 200
     assert library.manager.auth.sessions(people.alice['id'])[0]['ip'] == '198.51.100.6'
 
 
 def test_guesses_from_everywhere_slow_an_account_by_a_minute_at_most(library, people, clock):
-    # Held still, since two dozen password checks on a slow runner can outlast the minute.
     own = browser_at(library, '198.51.100.20')
     first = own.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD})
     assert first.status_code == 200
@@ -327,14 +314,12 @@ def test_guesses_from_everywhere_slow_an_account_by_a_minute_at_most(library, pe
         assert stranger.post('/api/v1/auth/login', json={'username': 'alice', 'password': 'wrong'}).status_code in {401, 429}
     waiting = browser_at(library, '203.0.113.100').post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD})
     assert waiting.status_code == 429 and int(waiting.headers['Retry-After']) <= USER_LOCKOUT + 1
-    # Another browser at the address Alice has a session from still waits, as does one with a
-    # forged cookie.
+    # No cookie, then a forged one, both from the address Alice has a session from.
     for cookie in (None, own.cookies.get('pokesim_known') + 'x'):
         other = browser_at(library, '198.51.100.20')
         if cookie:
             other.cookies.set('pokesim_known', cookie, path='/api/v1/auth/login')
         assert other.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 429
-    # The browser Alice logged in from before is not made to wait.
     assert own.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 200
     # Her cookie does not let a browser past the wait on another account.
     for number in range(12):
@@ -355,7 +340,6 @@ def test_a_known_browser_stops_counting_when_sessions_end_or_time_runs_out(libra
     assert auth.browser_knows(cookie, uid)
     now[0] += auth_module.KNOWN_SECONDS + 1
     assert not auth.browser_knows(cookie, uid)
-    # A new password, an admin ending her sessions, or every session ending at once forgets it too.
     for forget in (lambda: auth.set_password(uid, 'another password 1'), lambda: auth.end_sessions(uid),
                    auth.end_all_sessions):
         cookie = auth.known_browser(uid)
@@ -396,10 +380,9 @@ def test_a_flood_of_new_keys_keeps_the_counts_that_matter(clock):
     limiter = Limiter()
     for _ in range(Limiter.FREE - 1):
         limiter.fail('user:alice')
-    # One guess each from thousands of made-up addresses, three keys per guess, fills the table.
+    # Enough made-up addresses to fill the table.
     for number in range(Limiter.KEEP // 2):
         limiter.fail(f'ip:198.51.{number}', f'pair:198.51.{number} bob', f'user:nobody{number}')
-    # Alice's count still stands, so the next guess locks her account.
     limiter.fail('user:alice', longest=60)
     assert limiter.wait('user:alice') > 0
     assert len(limiter.kinds['ip']) <= Limiter.KEEP
@@ -435,9 +418,9 @@ def test_members_see_only_their_own_and_granted_adventures(library, people):
 
 
 def test_a_member_gets_no_comparison_row_or_figures_for_an_adventure_they_cannot_watch(library, people):
-    # The Statistics comparison is this same list, so an adventure left out has no row and no figures.
+    # The Statistics comparison is this same list.
     library.manager.registry.update(people.red, summary={'collection': {'registered': 12, 'dex_total': 151, 'as_of': 3600}})
-    # Long enough that no random id holds one. An id once began with 4321, which stood here.
+    # Long enough that no random id holds one.
     figures = {'registered': 987650000001, 'shinies_held': 987650000002, 'league_wins': 987650000003,
                'level100_species': 987650000004}
     library.manager.registry.update(people.blue, summary={'collection': {**figures, 'dex_total': 151, 'as_of': 7200}})
@@ -447,7 +430,6 @@ def test_a_member_gets_no_comparison_row_or_figures_for_an_adventure_they_cannot
     assert listing.json()['adventures'][0]['summary']['collection']['registered'] == 12
     for leaked in (people.blue, 'Blue', *map(str, figures.values())):
         assert leaked not in listing.text
-    # A share brings the row and its figures in, and nothing else.
     library.manager.auth.grant(people.blue, people.alice['id'], 'viewer', people.bob['id'])
     rows = {row['id']: row['summary']['collection'] for row in alice.get('/api/v1/adventures').json()['adventures']}
     assert rows[people.blue]['registered'] == figures['registered']
@@ -465,7 +447,7 @@ def test_a_member_hears_only_about_problems_with_adventures_they_can_watch(libra
     assert heard(alice) == {people.red}
     library.manager.auth.grant(people.blue, people.alice['id'], 'viewer', people.bob['id'])
     assert heard(alice) == {people.red, people.blue}
-    # The library list says the same, and library problems are for admins.
+    # Library problems, with no adventure id, are for admins.
     assert {problem['adventure_id'] for problem in alice.get('/api/v1/adventures').json()['attention']['problems']} \
         == {people.red, people.blue}
     assert heard(library.login('admin')) == {people.red, people.blue, None}
@@ -487,7 +469,6 @@ def test_a_manager_changes_the_speed_and_the_running_game_gets_it(library, peopl
     assert changed.status_code == 200, changed.text
     assert library.manager.registry.adventure(people.blue)['settings']['speed'] == 4
     assert sent == [('POST', '/internal/speed', {'speed': 4})]
-    # The rest of the settings stay the owner's, and a player cannot change the speed.
     assert manager.patch(f'/api/v1/adventures/{people.blue}', json={'settings': {'speed': 2}}).status_code == 403
     assert player.patch(f'/api/v1/adventures/{people.blue}/speed', json={'speed': 2}).status_code == 403
     assert manager.patch(f'/api/v1/adventures/{people.blue}/speed', json={'speed': 2, 'seed': 1}).status_code == 409
@@ -610,7 +591,6 @@ def test_a_share_link_opens_one_adventure_view_only(library, people):
     share_id = alice.get(f'/api/v1/adventures/{people.red}/sharing').json()['shares'][0]['id']
     alice.delete(f'/api/v1/adventures/{people.red}/shares/{share_id}')
     assert visitor.get(f'/view/{people.red}/api/state').status_code == 401
-    # A turned-off link sends a browser opening the page to the login, not to a JSON error.
     page = visitor.get(f'/view/{people.red}/', follow_redirects=False)
     assert page.status_code == 303 and page.headers['location'].startswith('/login?')
 
@@ -684,7 +664,7 @@ def test_an_open_library_on_the_network_warns_once_until_dismissed(tmp_path, mon
     manager = Manager(tmp_path, 'http://testserver', auth='none')
     monkeypatch.setattr(manager, 'start', lambda: None)
     client = TestClient(create_app(manager))
-    # The desktop app and a server on 127.0.0.1 serve one machine, so they say nothing.
+    # The desktop app and a server on 127.0.0.1 serve one machine.
     assert client.get('/api/v1/session').json()['setup_recommended'] is False
     manager.listen_host = '0.0.0.0'
     session = client.get('/api/v1/session').json()
@@ -693,7 +673,6 @@ def test_an_open_library_on_the_network_warns_once_until_dismissed(tmp_path, mon
     assert client.post('/api/v1/open-notice/dismiss', json={}).json() == {'setup_recommended': False}
     assert client.get('/api/v1/session').json()['setup_recommended'] is False
     manager.close()
-    # The Library keeps the dismissal, so a restart does not bring the notice back.
     again = Manager(tmp_path, 'http://testserver', auth='none')
     again.listen_host = '0.0.0.0'
     assert not again.open_notice()
@@ -726,7 +705,6 @@ def test_without_auth_a_library_stays_open_until_it_uses_accounts(tmp_path, monk
     reopened.close()
     fresh = Manager(tmp_path / 'fresh', auth='auto')
     assert fresh.auth_mode == 'none' and not fresh.needs_setup
-    # A login set up in the environment asks for accounts.
     for name, value in (('OIDC_ISSUER', 'https://id.example.com'), ('AUTH_PROXY_HEADER', 'Remote-User')):
         monkeypatch.setenv(name, value)
         assert fresh.resolve_auth('auto') == 'accounts', name
@@ -748,7 +726,7 @@ def test_without_auth_a_library_stays_open_until_it_uses_accounts(tmp_path, monk
 
 
 def test_an_upgrade_with_an_admin_in_the_environment_logs_in(tmp_path, monkeypatch):
-    """.env.example sets both, and the Library stayed open while the admin was never made."""
+    """.env.example sets both."""
     monkeypatch.delenv('AUTH', raising=False)
     older_library(tmp_path)
     monkeypatch.setenv('POKESIM_ADMIN_USER', 'owner')
@@ -757,7 +735,6 @@ def test_an_upgrade_with_an_admin_in_the_environment_logs_in(tmp_path, monkeypat
     assert upgraded.auth_mode == 'accounts'
     assert upgraded.bootstrap_admin('owner', PASSWORD)['role'] == 'admin'
     upgraded.close()
-    # One of the two alone creates nobody, so it does not lock the Library.
     second = tmp_path / 'second'
     older_library(second)
     monkeypatch.delenv('POKESIM_ADMIN_PASSWORD')
@@ -789,14 +766,14 @@ def test_the_environment_can_create_the_first_admin(library):
 def test_reset_password_from_the_command_line(library, people):
     alice = library.login('alice')
     result = reset_password(library.manager.root, 'alice')
-    # The command runs in its own process. The server notices within SESSION_CACHE_SECONDS.
+    # The command runs in its own process, so the server's cache holds until SESSION_CACHE_SECONDS pass.
     library.manager.auth.cache.clear()
     assert alice.get('/api/v1/adventures').status_code == 401
     assert library.browser().post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 401
     library.login('alice', result['password'])
     with pytest.raises(ValueError):
         reset_password(library.manager.root, 'nobody')
-    # The row that holds adventures for the owner of an older Library is nobody to log in as.
+    # A placeholder row that holds adventures for the owner of an older Library.
     with pytest.raises(ValueError, match='No user is called'):
         reset_password(library.manager.root, '#library-owner')
 
@@ -812,8 +789,6 @@ def test_any_password_that_is_not_empty_is_accepted(library, people):
 
 
 def test_cookieless_session_requests_cannot_lock_out_new_browsers(library, people, monkeypatch):
-    """About 1024 of them filled the table for a day, and every new browser got 429 and no CSRF token."""
-    # A smaller table fills the same way with far fewer requests. Each flood is twice its size.
     limit = 64
     monkeypatch.setattr(manager_module, 'ANONYMOUS_SESSIONS', limit)
     flood = TestClient(library.app)
@@ -825,7 +800,6 @@ def test_cookieless_session_requests_cannot_lock_out_new_browsers(library, peopl
         library.manager.anonymous_session(None, f'10.0.{number // 250}.{number % 250}')
     assert len(library.manager.sessions) <= limit
     newest = max(library.manager.sessions.values(), key=lambda session: session['expires'])
-    # Until a login it lasts an hour, not a day.
     assert newest['expires'] <= time.time() + 3600
     library.login('alice')
 
@@ -843,8 +817,7 @@ def test_the_cli_token_acts_as_the_first_admin(library, people):
 
 
 def test_a_command_never_reads_the_cli_token_half_written(library, people, monkeypatch):
-    # The token file was created empty and then written, so a command that read it in between sent an
-    # empty token and got a 401 (a macOS CI run of test_app_cli).
+    # A command that reads the token file between its creation and its write would send an empty token.
     path = library.manager.root / 'cli.token'
     old = library.manager.issue_cli_token()
     seen, real_open = [], os.open
@@ -868,7 +841,6 @@ def test_deleting_the_first_admin_makes_the_deleting_admin_the_library_owner(lib
     deleting = library.login('second')
     assert deleting.request('DELETE', f'/api/v1/users/{people.admin["id"]}', json={'adventures': {}}).status_code == 200
     assert library.manager.default_owner() == second['id']
-    # An adventure the command line imports now belongs to someone who can see it.
     token = library.manager.issue_cli_token()
     command = TestClient(library.app, headers={'X-PokeSim-CLI-Token': token})
     assert command.get('/api/v1/session').json()['user']['id'] == second['id']
@@ -878,7 +850,7 @@ def test_startup_rebinds_a_deleted_library_owner_and_its_adventures(library, peo
     from pokesim.app.registry import LIBRARY_OWNER
     manager = library.manager
     second = library.user('second', 'admin')
-    # A Library from before this fix: the bound owner is gone and an import went to the placeholder.
+    # An older Library can hold a bound owner that is gone and an import on the placeholder.
     manager.auth.set_setting('library_owner', identifier())
     stranded = manager.registry.create('Imported', 'fixture', {}, identifier(), owner=LIBRARY_OWNER)
     assert manager.default_owner() == LIBRARY_OWNER
@@ -896,11 +868,9 @@ def test_turning_off_the_library_owner_hands_it_to_the_admin_who_did(library, pe
     changed = library.login('second').patch(f'/api/v1/users/{people.admin["id"]}', json=change)
     assert changed.status_code == 200, changed.text
     assert manager.default_owner() == second['id']
-    # `pokesim backup` and the other commands act as an admin who can still log in.
     token = manager.issue_cli_token()
     command = TestClient(library.app, headers={'X-PokeSim-CLI-Token': token})
     assert command.get('/api/v1/users').status_code == 200
-    # Startup gives what is left on the placeholder to that admin, not to the one turned off.
     stranded = manager.registry.create('Imported', 'fixture', {}, identifier(), owner=LIBRARY_OWNER)
     manager.bind_library_owner()
     assert manager.registry.adventure(stranded['id'])['owner_id'] == second['id']
@@ -910,7 +880,7 @@ def test_startup_rebinds_a_disabled_library_owner(library, people):
     from pokesim.app.registry import LIBRARY_OWNER
     manager = library.manager
     second = library.user('second', 'admin')
-    # A Library from before this fix: the bound owner was disabled and the setting kept them.
+    # An older Library can keep a disabled user as its bound owner.
     with manager.auth.lock, manager.auth.db:
         manager.auth.db.execute('UPDATE users SET disabled=1 WHERE id=?', (people.admin['id'],))
     stranded = manager.registry.create('Imported', 'fixture', {}, identifier(), owner=LIBRARY_OWNER)
@@ -920,14 +890,12 @@ def test_startup_rebinds_a_disabled_library_owner(library, people):
 
 
 def test_the_first_admin_a_proxy_names_owns_the_older_library_at_once(library):
-    """Without the bind, older adventures stayed on the placeholder until the next start."""
     manager = library.manager
     older = manager.registry.create('Older', 'fixture', {}, identifier())
     assert manager.needs_setup
     carol = manager.proxy_user('carol', 'admin')
     assert manager.default_owner() == carol['id']
     assert manager.registry.adventure(older['id'])['owner_id'] == carol['id']
-    # A later admin from the proxy does not take the Library over.
     dave = manager.proxy_user('dave', 'admin')
     assert manager.default_owner() == carol['id'] != dave['id']
 
@@ -952,8 +920,7 @@ def test_proxy_headers_count_only_from_the_trusted_proxy_with_its_secret():
 
 
 def test_a_proxy_user_the_proxy_stops_naming_is_signed_out_despite_the_cookie(library):
-    """The session cookie a proxy login gets only holds its CSRF token. It used to sign the user in
-    on its own, so an admin the proxy dropped from every group stayed an admin for 14 days."""
+    """The session cookie a proxy login gets only holds its CSRF token."""
     manager = library.manager
     manager.proxy = ProxyAuth('Remote-User', 's' * 20, '198.51.100.5/32', groups_header='Remote-Groups',
                               default_role='', member_group='pokesim', gateways=set())
@@ -1034,7 +1001,7 @@ def second_check(manager, monkeypatch, then):
     ('admin', 'PUT', '/api/v1/running-caps', {'server': 5})])
 def test_a_save_and_a_new_admins_first_login_do_not_wait_for_each_other(
         library, people, monkeypatch, name, method, path, body):
-    """The save holds the registry's lock and the login the accounts' lock. Both once wanted the other one next."""
+    """The save holds the registry's lock and the login the accounts' lock. Taking the other one next deadlocks."""
     manager, provider = library.manager, Provider()
     manager.oidc = OIDC(provider.issuer, 'pokesim', 'secret', 'http://testserver/auth/oidc/callback',
                         transport=httpx.MockTransport(provider.handle))

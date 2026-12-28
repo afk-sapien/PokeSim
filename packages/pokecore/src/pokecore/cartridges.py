@@ -1,9 +1,6 @@
-"""One registry of the clean English cartridges PokeSim plays, with header checks.
+"""Registry of supported clean English cartridges.
 
-Identity is the SHA-1 of the whole ROM, as in PokeSim. The header facts below
-come from the verified retail files and the pret disassemblies. They let a
-caller explain why a file was refused, but never make an unknown file
-acceptable. No ROM data is bundled.
+Identity is the SHA-1 of the whole ROM. Header facts only explain a refusal.
 """
 from __future__ import annotations
 
@@ -16,8 +13,6 @@ import zipfile
 
 @dataclass(frozen=True)
 class Cartridge:
-    """A supported cartridge. The first five fields match PokeSim's ``Cartridge``."""
-
     version: str
     generation: int
     sha1: str
@@ -41,12 +36,11 @@ class Cartridge:
 
     @property
     def color(self) -> bool:
-        """Whether the cartridge enables Game Boy Color features."""
         return bool(self.cgb & 0x80)
 
 
 class UnsupportedCartridge(ValueError):
-    """The ROM is not a Pokémon cartridge Core can read. ``title`` is its header title, or None."""
+    """``title`` is the ROM's header title, or None."""
 
     def __init__(self, message, title=None):
         super().__init__(message)
@@ -105,7 +99,7 @@ CARTRIDGES = (
               1, 'PM_CRYSTAL', 0xC0, False, True, _MBC3_TIMER_RAM_BATTERY, 2 << 20, 32 * 1024, 'crystal'),
 )
 
-# Clean English releases that PokeSim deliberately refuses, from pret/pokecrystal roms.sha1.
+# Clean English releases refused on purpose, from pret/pokecrystal roms.sha1.
 REFUSED = {
     'f4cd194bdee0d04ca4eac29e09b8e4e9d818c133': ('crystal', 'Pokémon Crystal (Rev 0) is not supported. '
                                                  'Use the Rev 1 cartridge.'),
@@ -113,7 +107,6 @@ REFUSED = {
                                                  'Use the USA/Europe Rev 1 cartridge.'),
 }
 
-# The shelf in PokeSim's Settings has one slot per game, in this order.
 SLOTS = ('red', 'blue', 'yellow', 'gold', 'silver', 'crystal')
 SLOT_TITLES = {version: f'Pokémon {version.capitalize()}' for version in SLOTS}
 SLOT_GENERATIONS = {'red': 1, 'blue': 1, 'yellow': 1, 'gold': 2, 'silver': 2, 'crystal': 2}
@@ -124,7 +117,6 @@ MAX_ROM_BYTES = 2 * 1024 * 1024
 
 
 def supported_versions(cartridges=CARTRIDGES):
-    """The versions the registry identifies, in shelf order."""
     known = {cartridge.version for cartridge in cartridges}
     return [version for version in SLOTS if version in known] + sorted(known - set(SLOTS))
 
@@ -135,7 +127,7 @@ def supported_names(cartridges=CARTRIDGES):
 
 
 def unsupported_message(app='PokeSim', cartridges=CARTRIDGES):
-    """PokeSim's refusal wording. ``app`` names the program that refuses the file."""
+    """``app`` names the program that refuses the file."""
     return (f'This file is not a game {app} can play. Add a clean English Pokémon {supported_names(cartridges)} ROM '
             '(Crystal must be Rev 1), as a .gb or .gbc file or a ZIP holding one.')
 
@@ -145,7 +137,6 @@ def sha1(raw) -> str:
 
 
 def identify(raw) -> Cartridge | None:
-    """Return the cartridge whose SHA-1 matches ``raw`` exactly, or None."""
     return _BY_SHA1.get(sha1(raw))
 
 
@@ -154,7 +145,6 @@ def identify_sha1(digest: str) -> Cartridge | None:
 
 
 def identify_file(path) -> Cartridge | None:
-    """Hash a ROM file read-only and identify it."""
     digest = hashlib.sha1()
     with Path(path).open('rb') as stream:
         while chunk := stream.read(1024 * 1024):
@@ -180,7 +170,7 @@ def validate_starter(starter, version=None):
 
 
 def read_header(raw) -> Header:
-    """Decode the cartridge header and verify both checksums without trusting the title."""
+    """Decode the cartridge header and check both of its checksums."""
     raw = bytes(raw)
     if len(raw) < 0x150:
         raise ValueError('ROM is too small to hold a cartridge header')
@@ -190,8 +180,8 @@ def read_header(raw) -> Header:
     stored_global = int.from_bytes(raw[0x14E:0x150], 'big')
     computed_global = (sum(raw) - raw[0x14E] - raw[0x14F]) & 0xFFFF
     cgb = raw[0x143]
-    # Colour cartridges give byte 0x143 to the CGB flag. The last four title bytes may hold a
-    # manufacturer code, which Gold and Silver write without a separator, so keep them in the title.
+    # Colour cartridges give byte 0x143 to the CGB flag. Gold and Silver write a
+    # manufacturer code in the last four title bytes, without a separator.
     title = raw[0x134:0x143 if cgb & 0x80 else 0x144].split(b'\0', 1)[0].decode('ascii', 'replace')
     code = raw[0x13F:0x143]
     manufacturer = code.decode('ascii') if cgb & 0x80 and code.isalnum() and code.isupper() else ''
@@ -203,7 +193,6 @@ def read_header(raw) -> Header:
 
 
 def header_matches(raw, cartridge: Cartridge) -> bool:
-    """Whether the header carries the registered title, flags, mapper and sizes of ``cartridge``."""
     try:
         header = read_header(raw)
     except ValueError:
@@ -215,10 +204,7 @@ def header_matches(raw, cartridge: Cartridge) -> bool:
 
 
 def resembles(raw) -> Cartridge | None:
-    """The registered cartridge whose header ``raw`` imitates, regardless of its hash.
-
-    Use it only to explain a refusal, such as a patched, trimmed or modified copy.
-    """
+    """The registered cartridge with the same header as ``raw``, whatever its hash. Only for explaining a refusal."""
     try:
         header = read_header(raw)
     except ValueError:
@@ -227,7 +213,7 @@ def resembles(raw) -> Cartridge | None:
 
 
 def refusal_reason(raw, app='PokeSim') -> str | None:
-    """None for a supported cartridge, otherwise the most specific explanation available."""
+    """None for a supported cartridge."""
     digest = sha1(raw)
     if digest in _BY_SHA1:
         return None
@@ -241,7 +227,7 @@ def refusal_reason(raw, app='PokeSim') -> str | None:
 
 
 def unpack(raw, app='PokeSim'):
-    """Accept a verified cartridge or a ZIP containing exactly one cartridge, as PokeSim does."""
+    """Accept a supported cartridge or a ZIP holding exactly one."""
     if raw[:4] == b'PK\x03\x04':
         try:
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:

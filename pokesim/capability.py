@@ -3,10 +3,7 @@ from pokecore.errors import CoreCapabilityError as CoreBackendCapabilityError
 
 
 class CoreCapabilityError(CoreBackendCapabilityError):
-    """An older Core or PyBoy RS lacks a feature that Gen II requires.
-
-    It is the backend's own capability error, so one handler reports both as 501.
-    """
+    """An older Core or PyBoy RS lacks a feature that Gen II requires."""
 
 
 CAPABILITY_ERRORS = (CoreBackendCapabilityError,)

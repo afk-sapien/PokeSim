@@ -1,4 +1,3 @@
-"""tools/record_durations.py turns JUnit reports into the per-module times the CI shards balance on."""
 import json
 
 from tools import record_durations

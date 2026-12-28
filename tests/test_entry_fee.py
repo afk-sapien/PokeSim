@@ -86,8 +86,7 @@ def test_the_silph_worker_is_not_revisited_once_his_lapras_is_gone():
 
 
 def test_a_crowded_bag_inside_the_safari_zone_keeps_room_for_the_prizes_instead_of_leaving():
-    # Yellow, badges_6 rung: a pickup in the zone filled the bag, so the restock walked out to Fuchsia
-    # to sell one item, paid the fee and walked back in, three times before Surf.
+    # A full bag would send the restock out to Fuchsia, and each way back in costs the fee.
     from pokesim.policies.pickups import Pickups
     names = ('POTION ANTIDOTE BURN_HEAL ICE_HEAL AWAKENING PARLYZ_HEAL FULL_HEAL REVIVE ESCAPE_ROPE '
              'REPEL FIRE_STONE THUNDER_STONE WATER_STONE LEAF_STONE RARE_CANDY CALCIUM NUGGET').split()

@@ -1,37 +1,15 @@
-/* ==========================================================================
-   PokeSim — "Bench Instrument", live page.
-
-   tokens.css loads first and carries every colour, size and space used here.
-   Only index.html loads this sheet, so its reset and base cannot leak onto the
-   pages that have not been converted yet.
-
-   Contents
-     1  reset and base
-     2  primitives ............ panel, legend, readout, lamp, meter, key, tag, plate
-     3  chrome ................ top rail, identity strip, footer plate
-     4  live page ............. bezel, deck, gamepad, plan, party bays
-     5  overlays .............. toast
-     6  responsive ............ 1100px and 640px, plus container queries on a bay
-     7  motion and contrast preferences
-
-   Spacing rhythm: 8px inside a control, 16px inside a panel, 24px between
-   panels, 32px between page regions. Nothing uses a value off the --s scale.
-   ========================================================================== */
+/* The base of every page, and the live page. Loads after tokens.css.
+   Spacing: 8px inside a control, 16px inside a panel, 24px between panels, 32px between page regions. */
 
 
-/* ==========================================================================
-   1  RESET AND BASE
-   ========================================================================== */
+/* ==== reset and base ==== */
 
 *,
 *::before,
 *::after { box-sizing: border-box; }
 
-/* Reserve the scrollbar's track on every page, so a page that grows past the
-   window once its data arrives, or a short page next to a long one, keeps the
-   same width and nothing slides sideways. */
-/* panel.js keeps --rail-h equal to the part of the rail that stays on screen,
-   so a focused field or an anchor never lands under it. */
+/* The reserved scrollbar track keeps a page's width when it grows past the window.
+   panel.js keeps --rail-h equal to the part of the rail that stays on screen. */
 html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; scroll-padding-top: calc(var(--rail-h, 57px) + var(--s3)); }
 
 body {
@@ -42,8 +20,6 @@ body {
   background: var(--chassis);
   color: var(--ink);
   font: var(--f-body) / 1.55 var(--font-text);
-  /* A fine machined stipple over the chassis. One repeating gradient on a
-     3px cell, so it survives any zoom and costs nothing. */
   background-image: radial-gradient(var(--stipple) 0.5px, transparent 0.5px);
   background-size: 3px 3px;
 }
@@ -73,15 +49,13 @@ a:hover { text-decoration-thickness: 2px; }
 }
 .skip-link:focus { left: var(--s4); }
 
-/* One measure for the rail, the page and the footer, so their edges line up. */
 .shell {
   width: 100%;
   max-width: 1360px;
   margin: 0 auto;
   padding-inline: var(--s6);
 }
-/* At least a window tall, so the footer starts below the fold instead of
-   painting at the bottom of the empty page and being pushed away by the data. */
+/* At least a window tall, so arriving data does not push the footer down in view. */
 main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 
 .vh {
@@ -94,9 +68,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 }
 
 
-/* ==========================================================================
-   2  PRIMITIVES
-   ========================================================================== */
+/* ==== primitives ==== */
 
 .panel {
   background: var(--panel);
@@ -104,7 +76,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   box-shadow: var(--key-inset);
 }
 
-/* Silkscreen: the display face, letterspaced, in caps. */
 .legend {
   font: var(--f-legend) / 1 var(--font-panel);
   letter-spacing: var(--track-legend);
@@ -113,7 +84,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 }
 .legend--ink { color: var(--ink); }
 
-/* The small printed label that sits above every reading. */
 .micro {
   font: var(--f-micro) / 1.4 var(--font-mono);
   letter-spacing: var(--track-micro);
@@ -144,9 +114,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 .lamp[data-on="warn"] { background: var(--warn-lamp); box-shadow: inset 0 0 0 1px var(--rule), 0 0 6px -1px var(--warn-lamp); }
 .lamp[data-on="crit"] { background: var(--crit-lamp); box-shadow: inset 0 0 0 1px var(--rule), 0 0 6px -1px var(--crit-lamp); }
 
-/* The only self-starting motion in the system. It steps rather than fades,
-   and the word beside it carries the same meaning for anyone who cannot see
-   it blink. */
 .lamp--blink { animation: blink 1.6s steps(1, end) infinite; }
 @keyframes blink { 0%, 60% { opacity: 1; } 60.01%, 100% { opacity: 0.32; } }
 
@@ -197,7 +164,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 }
 .key--primary:hover { background: var(--signal); filter: brightness(1.12); }
 .key:disabled { opacity: 0.45; cursor: not-allowed; }
-/* A control waiting for the game to answer is working, not refused. */
+/* A control waiting for the game to answer */
 .key[aria-busy="true"]:disabled { opacity: 1; cursor: progress; animation: skeleton-pulse 0.9s ease-in-out infinite; }
 /* A Pause or Resume the library took but the game has not run yet. */
 .key.is-pending { opacity: 0.7; }
@@ -217,15 +184,12 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 .tag--warn { color: var(--warn); border-color: var(--warn); }
 .tag--crit { color: var(--crit); border-color: var(--crit); }
 
-/* ---- plate: the portrait well ------------------------------------------
-   A backlit slide in a milled frame. Cartridge portraits are 2bpp and at most
-   56x56; app.js scales each one by the largest whole number that fits, so a
-   sprite is never resampled to a fractional multiple and blurred. */
+/* ---- plate: the portrait well ----
+   panel.js scales each portrait by the largest whole number that fits. */
 .plate {
   position: relative;
   display: grid;
-  /* One track the size of the plate, so a portrait bigger than it (a 96px
-     pack canvas at 2x) overflows evenly and its art stays centred. */
+  /* One fixed track, so a bigger portrait (a 96px pack canvas at 2x) overflows evenly. */
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   place-items: center;
@@ -245,20 +209,17 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   object-fit: contain;
   image-rendering: pixelated;
 }
-/* No portrait installed: the well keeps its size and states the number. */
+/* No portrait installed */
 .plate-num {
   font: var(--f-read) / 1 var(--font-panel);
   color: var(--plate-ink);
   letter-spacing: 0.04em;
 }
-/* The inside of the frame is exactly 112px: two screen pixels per sprite
-   pixel for a cartridge portrait. */
+/* Exactly 112px inside: a 56px cartridge portrait at 2x. */
 .plate--bay { width: calc(var(--sprite-2x) + 2px); height: calc(var(--sprite-2x) + 2px); }
 
 
-/* ==========================================================================
-   3  CHROME
-   ========================================================================== */
+/* ==== chrome ==== */
 
 /* ---- top rail ----------------------------------------------------------- */
 .rail {
@@ -266,8 +227,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   top: var(--rail-top, 0);
   z-index: 20;
   background: var(--panel-2);
-  /* One hard bottom edge and no lip under it: the tabs, and the current tab's
-     lit strip, sit flush on this hairline. Content passes behind it. */
   border-bottom: var(--hair) solid var(--rule);
 }
 .rail-inner {
@@ -294,7 +253,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   background: var(--signal);
   box-shadow: var(--key-inset);
 }
-/* The handheld mark, squared off: a screen and one button. */
+/* The handheld mark: a screen and one button. */
 .brandplate .mark::before {
   content: "";
   position: absolute;
@@ -325,8 +284,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 }
 .brandplate .model:empty { display: none; }
 
-/* The adventure selector sits beside the brand, which returns to the Library.
-   Absent in standalone mode. */
+/* The adventure selector. Absent in standalone mode. */
 .breadcrumb {
   display: flex;
   flex-direction: column;
@@ -353,15 +311,13 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   display: flex;
   align-items: center;
   min-width: 0;
-  /* Pulled left so the name lines up with the text above while the select's
-     hover box still has padding. The wrapper moves, so the select stays inside it. */
+  /* Lines the name up with the text above while the select's hover box keeps its padding. */
   margin-left: calc(-1 * var(--s2));
 }
 .adventure-switch select {
   appearance: none;
   min-width: 0;
-  /* A fixed width: a select sizes to its longest option, which would widen it
-     once routes.js lists the other adventures. */
+  /* A select sizes to its longest option, so it would widen once routes.js lists the adventures. */
   width: 13rem;
   height: 22px;
   padding: 0 var(--s5) 0 var(--s2);
@@ -411,8 +367,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 }
 .rail nav:not(.breadcrumb) a:last-child { border-right: var(--hair) solid var(--rule-faint); }
 .rail nav:not(.breadcrumb) a:hover { background: var(--panel); color: var(--ink); }
-/* The current tab is a depressed key with a lit strip under it: inset as well
-   as coloured, and it carries aria-current. */
 .rail nav:not(.breadcrumb) a[aria-current] {
   background: var(--well);
   color: var(--ink);
@@ -429,21 +383,17 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   text-transform: uppercase;
   color: var(--ink-2);
   white-space: nowrap;
-  /* One slot for every state, from Live to Reconnecting…, so the tabs beside it
-     never move when the status changes. */
+  /* Fits every state up to Reconnecting…, so the tabs beside it never move. */
   width: 120px;
   justify-content: flex-end;
 }
-/* app.js only toggles a class; the lamp colour follows it. */
 .connection .lamp { background: var(--ok-lamp); box-shadow: inset 0 0 0 1px var(--rule), 0 0 6px -1px var(--ok-lamp); }
 .connection.is-paused .lamp { background: var(--warn-lamp); box-shadow: inset 0 0 0 1px var(--rule), 0 0 6px -1px var(--warn-lamp); animation: none; }
 .connection.is-offline .lamp { background: var(--crit-lamp); box-shadow: inset 0 0 0 1px var(--rule), 0 0 6px -1px var(--crit-lamp); }
-/* On the live page the status under the screen says what is playing, so the
-   rail shows only a dropped connection. */
+/* On the live page the rail shows only a dropped connection. */
 .connection.is-quiet { display: none; }
 
-/* Copy view link: a small square key at the end of the rail, kept close to
-   the status it sits beside. A "Copied" note hangs under it for a moment. */
+/* Copy view link */
 .rail-key {
   position: relative;
   align-self: center;
@@ -462,7 +412,6 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   cursor: pointer;
   transition: background var(--t), color var(--t);
 }
-/* With the rail status quiet the key follows the tabs, and has room for a word. */
 .connection.is-quiet + .rail-key { width: auto; gap: var(--s2); margin-left: var(--s2); padding: 0 var(--s3); }
 .rail-key-text { display: none; font: var(--f-micro) / 1 var(--font-mono); letter-spacing: var(--track-micro); text-transform: uppercase; white-space: nowrap; }
 .connection.is-quiet + .rail-key .rail-key-text { display: inline; }
@@ -491,9 +440,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 }
 .rail-key-note:empty { display: none; }
 
-/* ---- identity strip ---------------------------------------------------
-   Who, then the run's totals. Every stat is label over reading with the same
-   two line boxes, so all six readings share one baseline whatever they hold. */
+/* ---- identity strip ---- */
 .identity {
   display: flex;
   align-items: flex-end;
@@ -504,13 +451,12 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 .identity .who { min-width: 0; }
 .identity h1 {
   margin-top: var(--s2);
-  /* A touch of leading, so a title that wraps on a phone does not touch itself. */
   font: var(--f-title) / 1.1 var(--font-panel);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
-/* A randomized run's share code. Clicking it copies the code. */
+/* A randomized run's share code */
 .share-code {
   display: block;
   margin-top: var(--s2);
@@ -541,7 +487,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 .stat .micro { white-space: nowrap; }
 .stat .micro small { font-size: inherit; color: var(--ink-3); }
 
-/* Eight gym badges as eight tall lamps, exactly the height of a reading. */
+/* Gym badges, exactly the height of a reading */
 .badge-bank { display: flex; gap: var(--s1); height: 24px; }
 .badge-bank .lamp { width: 10px; height: 24px; }
 
@@ -568,8 +514,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   letter-spacing: var(--track-micro);
   text-transform: uppercase;
 }
-/* Footer links leave the page (a feed or GitHub), so they carry the arrow they
-   had before the restyle. It is drawn here and kept out of the accessible name. */
+/* The arrow is drawn here to keep it out of the accessible name. */
 .plate-foot .links a::after { content: "\00A0\2197"; content: "\00A0\2197" / ""; }
 .restart-link {
   padding: 0;
@@ -581,8 +526,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   cursor: pointer;
 }
 
-/* Theme control: three states, so "auto" is reachable. It is set once and
-   forgotten, so it lives on the footer plate rather than on the rail. */
+/* Theme control */
 .theme {
   display: flex;
   background: var(--well);
@@ -605,29 +549,20 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 .theme button[aria-pressed="true"] { background: var(--panel); color: var(--signal); box-shadow: var(--key-inset); }
 
 
-/* ==========================================================================
-   4  LIVE PAGE
-   ========================================================================== */
+/* ==== live page ==== */
 
-/* The screen is the thing you watch and the party is the thing you glance at,
-   so the stage gets the wider column. The two columns start and end together:
-   the ratio is set so six bays and the stage are the same height on a desktop,
-   and whichever is shorter stretches the rest of the way. A short party spreads
-   its bays; a short stage grows the dark well around the picture. */
 .live-grid {
   display: grid;
   grid-template-columns: minmax(0, var(--stage-w)) minmax(0, 1fr);
   gap: var(--s5);
   align-items: stretch;
-  /* Six 132px bays and their header make the party about 895px tall. The
-     stage spends 268px on its header, bezel, deck and gamepad strip, which
-     leaves 627px of 10:9 screen, 697px wide, plus 26px of bezel. */
+  /* Makes the stage as tall as a party of six 132px bays, about 895px: 268px of header, bezel, deck
+     and gamepad, then 627px of 10:9 screen, which is 697px wide plus 26px of bezel. */
   --stage-w: 723px;
 }
 .live-grid > * { min-width: 0; }
-/* The plan follows the stage in the document, so a phone reads it straight
-   after the screen. Wider, the party takes the stage's row and the plan a
-   full-width row under both. It holds no control, so the tab order is the same. */
+/* The plan follows the stage in the document, so a phone shows it right after the screen.
+   It holds no control, so moving it leaves the tab order alone. */
 .live-grid > .watch-companions { grid-column: 2; grid-row: 1; }
 .live-grid > .plan { grid-column: 1 / -1; grid-row: 2; margin-top: 0; }
 .watch-stage, .watch-companions, .party-section { display: flex; flex-direction: column; }
@@ -669,8 +604,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   color: var(--bezel-ink);
   font-variant-numeric: tabular-nums;
 }
-/* The Gen II in-game clock stacks inside the place line, so it never adds a row and the place name
-   keeps its room: day and time over the period on a wide screen, one per line on a phone. */
+/* The Gen II in-game clock stacks inside the place line, so it never adds a row. */
 .bezel-head .game-clock {
   flex: none;
   display: grid;
@@ -702,8 +636,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
 }
 .bezel-key:hover { color: #D6DCC6; border-color: var(--bezel-ink); }
 
-/* 160x144 is 10:9. The well holds that ratio at every width, so the
-   connecting state and the live picture occupy the same rectangle. */
+/* The Game Boy screen is 160x144, which is 10:9. */
 .screen-well {
   position: relative;
   display: grid;
@@ -733,7 +666,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   image-rendering: pixelated;
 }
 .screen-well img:not([src]) { visibility: hidden; }
-/* A stopped adventure shows its last saved frame, greyed out under a label. */
+/* A stopped adventure's last saved frame */
 .is-stopped .screen-well img { filter: grayscale(1) brightness(0.55); }
 .is-stopped .screen-well::after {
   content: "Stopped";
@@ -748,9 +681,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   pointer-events: none;
 }
 .is-stopped .lamp--blink { animation: none; opacity: 0.4; }
-/* Pixels stay square and sharp only at a whole multiple of 160x144, so from
-   2x up the picture snaps down to one and the well's dark glass frames the
-   rest. Stacked, the well itself snaps, so there is no frame to show. */
+/* Pixels stay square only at a whole multiple of 160x144, so from 2x up the picture snaps down to one. */
 @supports (width: round(down, 1px, 1px)) {
   @container (min-width: 320px) {
     .screen-well img { width: round(down, 100cqi, 160px); height: auto; aspect-ratio: 10 / 9; }
@@ -785,8 +716,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   color: var(--bezel-ink);
 }
 
-/* If the stage is ever the shorter column, the surplus is dark bezel under
-   the caption; the picture itself always keeps its 10:9. */
 .bezel-foot {
   flex: 1;
   display: flex;
@@ -801,8 +730,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 }
 .bezel-foot .activity { color: #B9C29F; }
 
-/* In manual play the housing carries a signal ring, so there is no doubt at
-   a glance about who is holding the controls. */
+/* Manual play */
 .game-card.is-manual .bezel { outline: 2px solid var(--signal-lamp); outline-offset: -1px; }
 
 /* ---- the deck: operator controls below the housing -------------------- */
@@ -828,8 +756,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   text-transform: uppercase;
   color: #B9C29F;
 }
-/* The one play status on the live page. Its lamp is green while the AI plays,
-   amber while the game is paused, the signal colour by hand and dark when stopped. */
+/* The play status: green while the AI plays, amber when paused, the signal colour by hand, dark when stopped. */
 .game-card.is-paused .bezel-foot .mode .lamp { background: var(--warn-lamp); }
 .game-card.is-manual .bezel-foot .mode { color: var(--signal-lamp); }
 .game-card.is-manual .bezel-foot .mode .lamp { background: var(--signal-lamp); }
@@ -895,9 +822,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .keymap-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 .keymap kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; background: var(--panel); border: var(--hair) solid var(--rule); box-shadow: var(--key-inset); font: 12px / 1 var(--font-mono); color: var(--ink); }
 
-/* ---- the plan ----------------------------------------------------------
-   The machine's statement of intent, directly under the picture it
-   describes. Headline across the top; state and next step side by side. */
+/* ---- the plan ---- */
 .plan {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
@@ -955,18 +880,13 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   background-image: radial-gradient(var(--stipple) 0.5px, transparent 0.5px);
   background-size: 3px 3px;
 }
-/* The stage's header is the same height but does not stick: the screen is
-   always in view on its own. */
 .game-card > .column-head { position: static; }
 .column-head h2 { font-size: var(--f-legend); }
 
 .party { flex: 1; display: grid; grid-auto-rows: 1fr; gap: var(--s2); }
-/* Before the first partner the placeholder keeps its own height instead of filling the column. */
 .party:has(> .mon--empty:only-child) { flex: none; grid-auto-rows: auto; }
 
-/* ---- a bay -------------------------------------------------------------
-   Portrait, then a body of three rows: who, what, how they are doing.
-   The whole bay opens the partner's details; the arrow only marks it. */
+/* ---- a bay ---- */
 .mon {
   position: relative;
   container: bay / inline-size;
@@ -1015,7 +935,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .dv { display: flex; gap: 3px; }
 .dv .lamp { width: 7px; height: 7px; }
 
-/* The key stretches over the whole bay, so the hit target is the bay. */
+/* The key stretches over the whole bay. */
 .mon-open {
   display: grid;
   place-items: center;
@@ -1047,8 +967,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .mon-id .micro { color: var(--ink-2); white-space: nowrap; }
 
 .mon-lower { display: grid; grid-template-columns: minmax(0, 1fr); }
-/* One grid for both rows, so the HP and XP meters start and end together
-   whatever width their readings take. */
+/* One grid for both rows, so the HP and XP meters start and end together. */
 .mon-meters {
   display: grid;
   grid-template-columns: auto minmax(32px, 1fr) auto;
@@ -1066,8 +985,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   white-space: nowrap;
 }
 
-/* Moves are hidden until the bay is wide enough to hold them whole; the
-   container queries in section 6 decide how they sit. */
+/* Hidden until a container query below finds the bay wide enough. */
 .mon-moves { display: none; align-content: center; }
 .move {
   display: flex;
@@ -1090,7 +1008,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .mon--fainted .lv { color: var(--ink-3); }
 .mon--fainted .plate img { filter: grayscale(1) opacity(0.6); }
 
-/* An open slot is a recess with a dashed tray, not a card. */
+/* An open slot */
 .mon--empty { background: var(--panel-2); box-shadow: var(--well-inset); border-color: var(--rule-faint); }
 .mon--empty .plate { background: transparent; border-style: dashed; box-shadow: none; }
 .mon--empty .plate-num { color: var(--ink-3); }
@@ -1098,9 +1016,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .mon--empty .mon-body p:last-child { font-size: 14px; color: var(--ink-2); }
 
 
-/* ==========================================================================
-   5  OVERLAYS
-   ========================================================================== */
+/* ==== overlays ==== */
 
 .confirm-sheet { overscroll-behavior: contain; }
 
@@ -1118,8 +1034,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   box-shadow: var(--key-inset), 4px 4px 0 var(--bevel-lo);
   font-size: 14px;
 }
-/* A question that guards something hard to undo, such as a rewind. Cancel is
-   the first key and takes focus, so Enter never confirms by accident. */
+/* A question that guards something hard to undo. Cancel comes first and takes focus, so Enter
+   never confirms by accident. */
 .confirm-sheet {
   width: min(480px, calc(100% - 2 * var(--s4)));
   max-height: calc(100dvh - 2 * var(--s5));
@@ -1142,25 +1058,10 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .toast.error { border-left-color: var(--crit-lamp); color: var(--crit); }
 
 
-/* ==========================================================================
-   6  RESPONSIVE
-   Every stylesheet shares five breakpoints: 400, 640, 860, 1100 and 1280px.
-   tools/stylelint/breakpoints.mjs lists them and the CSS lint rejects any
-   other width. Sizes that depend on a box rather than the window use a
-   container query instead.
-     1279px  an adventure's tabs take a row of their own, and the stage and
-             the party stack. The party goes two bays abreast so it does not
-             become a column of very wide, empty strips.
-     1100px  the page gutter narrows.
-      860px  the Library's tabs take a row of their own.
-      640px  the phone. The rail stops being sticky and hands that job to the
-             tab strip alone; everything goes single file.
-      400px  the smallest phones, which get the tightest type and spacing.
-   A bay also answers to its own width, so it is right in either layout.
-   ========================================================================== */
+/* ==== responsive ====
+   tools/stylelint/breakpoints.mjs lists the shared breakpoints and the CSS lint rejects any other width. */
 
-/* Moves join the bay only where they fit as a 2x2 beside the meters, so a
-   bay is the same height at every width and six of them stack predictably. */
+/* Moves show only where they fit as a 2x2 beside the meters, so a bay keeps its height at every width. */
 @container bay (min-width: 560px) {
   .mon-lower { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
   .mon-meters { border-right: var(--hair) solid var(--rule-faint); }
@@ -1172,26 +1073,21 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .mon-head .slotno, .mon-head .dv, .mon-id .dexno { display: none; }
   .mon-head .lv { font-size: var(--f-legend); }
 }
-/* A phone-width bay fits ten-letter names (Charmeleon, Feraligatr, SHRIMPDESK)
-   once the name's tracking comes in, the type steps down and the level drops its prefix. */
+/* Fits ten-letter names (Charmeleon, Feraligatr, SHRIMPDESK). */
 @container bay (max-width: 400px) {
   .mon-head { gap: var(--s1); padding-left: var(--s2); }
   .mon-head .name { font-size: 13px; letter-spacing: 0; }
   .mon-head .lv { font-size: 13px; }
   .mon-head .lv em { display: none; }
 }
-/* On the narrowest phones the name gets its own line rather than two letters. */
 @container bay (max-width: 300px) {
   .mon-head { flex-wrap: wrap; row-gap: var(--s1); }
   .mon-head .name { flex: 1 0 100%; }
-  /* The readings (HP 123/123) step down so the meters keep a usable track. */
   .mon-meters { grid-template-columns: auto minmax(16px, 1fr) auto; gap: var(--s1); padding-inline: var(--s2); }
   .meter-row .value { font-size: 12px; }
 }
 
-/* An adventure's six tabs share one line with the brand, the switcher and the
-   status only from 1280px. The Library's three fit down to 861px. Narrower,
-   the tabs take their own full-width row instead of being clipped. */
+/* An adventure's six tabs fit beside the brand only from 1280px. The Library's three fit down to 861px. */
 @media (max-width: 1279px) {
   body:not(.library) .rail-inner { flex-wrap: wrap; column-gap: var(--s4); }
   body:not(.library) .rail nav:not(.breadcrumb) {
@@ -1225,10 +1121,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .identity .stats { margin-left: 0; width: 100%; }
 }
 
-/* Sixteen Gen II badges and five readings do not fit one row below 1100px,
-   so between a phone and a desktop the badges take the top row and the five
-   readings share the row beneath, each column as wide as its reading. Only the
-   live page's summary has that shape; the PC's two readings stay one row. */
+/* Sixteen Gen II badges and five readings do not fit one row below 1100px. */
 @media (min-width: 641px) and (max-width: 1100px) {
   #journey-progress .stats {
     display: grid;
@@ -1243,10 +1136,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   #journey-progress .stat .readout { font-size: var(--f-legend); }
 }
 
-/* Side by side needs the fixed stage plus a party column wide enough for a
-   bay to stay one line per row, so below 1280px the stage and the party
-   stack, and the party goes two abreast while it can. Every row still spans
-   the full shell, so edges line up down the page. */
+/* Below 1280px the party column beside the fixed stage is too narrow for a bay. */
 @media (max-width: 1279px) {
   .live-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
   .game-card .bezel { align-items: center; }
@@ -1260,7 +1150,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .live-grid > .plan { grid-row: 3; }
 }
 @media (max-width: 860px) {
-  /* Narrow, the plan's headline takes the full row above state and next. */
   .plan { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .plan .plan-now { grid-column: 1 / -1; border-bottom: var(--hair) solid var(--rule-faint); }
   .plan .plan-state { border-left: 0; }
@@ -1268,12 +1157,10 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 
 @media (max-width: 640px) {
   .party { grid-template-columns: minmax(0, 1fr); }
-  /* A phone shows the current objective right under the screen, before the party. */
   .live-grid > .watch-companions, .live-grid > .plan { grid-row: auto; }
 }
 
-/* A phone on its side is wide but short. panel.js pins only the tab strip, as
-   on a phone held upright, and the screen drops to 2x so all of it fits below. */
+/* A phone on its side: panel.js pins only the tab strip, and a 2x screen fits below it. */
 @media (max-width: 1279px) and (max-height: 500px) {
   .screen-well { max-width: 320px; }
 }
@@ -1281,22 +1168,15 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 @media (max-width: 640px) {
   .shell { padding-inline: var(--s4); }
 
-  /* panel.js pins the rail at a negative offset here, so the brand and the
-     adventure slot scroll away and only the tab strip stays on screen. */
+  /* panel.js pins the rail at a negative offset here, so only the tab strip stays on screen. */
   .rail-inner { min-height: 0; row-gap: 0; }
   .brandplate { min-height: 52px; }
-  /* One line on a phone: the way back, then the switcher filling the rest as
-     a full-size touch target. */
   .breadcrumb { order: 2; flex-direction: row; align-items: center; gap: var(--s3); width: 100%; padding: 0 0 var(--s2); border-left: 0; }
   .breadcrumb > a { align-self: center; padding: var(--s3) 0; }
   .adventure-switch { flex: 1; margin-left: 0; }
-  /* The adventure's name is read in the text face, so a long one fits
-     instead of being cut down to a few capitals and an ellipsis. */
   .adventure-switch select { width: 100%; height: 44px; font: 600 15px / 1.2 var(--font-text); letter-spacing: 0; text-transform: none; background: var(--well); border-color: var(--rule); box-shadow: var(--well-inset); }
-  /* The tabs are a strip that scrolls sideways inside the page gutter, so it
-     lines up with the content under it and each tab keeps its own width.
-     panel.js sets --tab-room when the strip needs space after its last tab to
-     start on a whole tab with the current one in view. */
+  /* panel.js sets --tab-room when the strip needs space after its last tab to start on a whole tab
+     with the current one in view. */
   .rail nav:not(.breadcrumb) {
     margin-inline: 0;
     width: 100%;
@@ -1315,8 +1195,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
     letter-spacing: 0;
     text-transform: none;
   }
-  /* The Library has only three tabs, so on a 320px phone they tighten to fit
-     on one line rather than scroll. */
+  /* The Library's three tabs fit a 320px phone without scrolling. */
   @media (max-width: 400px) {
     body.library .rail nav:not(.breadcrumb) a,
     body.library .rail nav:not(.breadcrumb) a:first-child,
@@ -1325,7 +1204,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 
   .identity { padding: var(--s5) 0 var(--s4); gap: var(--s4); }
   .identity h1 { font-size: var(--f-read); }
-  /* The totals become a milled bank of cells rather than a wrapping row. */
   .identity .stats {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1344,8 +1222,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .badge-bank .lamp { flex: 1; max-width: 24px; height: 16px; }
 
   .live-grid { gap: var(--s5); }
-  /* The picture runs to the bezel's edges, so a 360px phone still gets a
-     sharp 2x screen. The head and the caption keep their inset. */
+  /* The picture runs to the bezel's edges, so a 360px phone still gets a 2x screen. */
   .bezel { padding: var(--s2) 0; }
   .bezel-head { padding: 0 var(--s2) var(--s2); }
   .bezel-foot { padding: var(--s2) var(--s2) 0; }
@@ -1358,9 +1235,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 
   .plate-foot .links { margin-left: 0; }
 
-  /* Touch targets: every key a thumb can reach is at least 40px. The status
-     gives up its fixed slot, since the tabs no longer sit beside it, so the
-     copy link key stays on the brand's row. */
+  /* Touch targets are at least 40px. */
   .connection { width: auto; }
   .rail-key, .bezel-key { width: 40px; height: 40px; }
   .theme button { min-height: 40px; }
@@ -1368,9 +1243,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 }
 
 
-/* ==========================================================================
-   7  MOTION AND CONTRAST PREFERENCES
-   ========================================================================== */
+/* ==== motion and contrast preferences ==== */
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1406,7 +1279,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 }
 
 
-/* The live speed selector shares the compact control row. */
 .live-speed { display: inline-flex }
 .live-speed { align-items: center }
 .live-speed { gap: var(--s2) }
@@ -1424,7 +1296,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .live-speed select { border-radius: 0 }
 .live-speed select { font: var(--f-legend) / 1 var(--font-panel) }
 
-/* Game controls own touch gestures and remain usable while held. */
+/* No browser touch gestures, so a held game control stays held. */
 .controller [data-b] { touch-action: none }
 .controller [data-b] { user-select: none }
 .controller [data-b] { -webkit-user-select: none }
@@ -1437,12 +1309,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .shiny-badge { color: var(--signal) }
 .shiny-badge { border: 1px solid currentColor }
 
-/* ---- live controls: one even grid of identical keys --------------------
-   Every control is the same height and type. Wide enough for each key to
-   hold its label: one row of equal keys. Otherwise an even grid (3 columns,
-   then 2 on phones) with Take control spanning so no row is ragged. A label
-   that still does not fit wraps inside its key instead of clipping or
-   pushing the key wider. Status text gets its own full-width line. */
+/* ---- live controls: one even grid of identical keys ----
+   Take control spans two columns so no row is ragged. */
 .deck.controls {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1466,7 +1334,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* The speed key carries its own word, Speed, beside the value it sets. */
 .deck.controls .live-speed {
   display: flex;
   align-items: center;
@@ -1479,7 +1346,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 }
 .live-speed-label { flex: none; font: var(--f-micro) / 1 var(--font-mono); letter-spacing: var(--track-micro); text-transform: uppercase; color: var(--ink-2); }
 .deck.controls .live-speed select { flex: 1 1 auto; height: 42px; min-height: 0; }
-/* Who holds control, who waits for it, and the owner's choice for when control ends. */
+/* The control lease */
 .deck.lease { flex-direction: column; align-items: stretch; }
 .deck.lease p { margin: 0; }
 .lease-queue { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
@@ -1507,7 +1374,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 }
 .deck.controls #sound-status[hidden] { display: none; }
 
-/* One row of five equal keys once each key is about 130px wide. */
 @media (min-width: 861px) {
   .deck.controls:not(:has(#export-save)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .deck.controls:not(:has(#export-save)) .key--primary { grid-column: auto; }
@@ -1524,7 +1390,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .bezel-head { gap: var(--s2); }
   .bezel-head h2 { font-size: 12px; letter-spacing: 0; }
   .bezel-head .coords { font-size: var(--f-micro); letter-spacing: 0; }
-  /* On a phone the clock uses the game's short period words and takes the coordinates' place. */
   .bezel-head .game-clock { grid-template-columns: auto; row-gap: 0; line-height: 10px; letter-spacing: 0; }
   .bezel-head #game-clock-period { font-size: 0; }
   .bezel-head #game-clock-period:not(:empty)::before { content: attr(data-short); font-size: var(--f-micro); vertical-align: top; }
@@ -1535,7 +1400,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .bezel-foot .mode { margin-left: 0; width: 100%; }
 }
 
-/* Grey stand-ins for cards while a page's first data loads, so the frame paints at once. */
+/* Stand-ins for cards while a page's first data loads */
 .skeleton-card {
   min-height: 180px;
   background: var(--panel-2);
@@ -1545,13 +1410,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .dex-grid .skeleton-card { min-height: 236px; }
 @keyframes skeleton-pulse { 50% { opacity: .55; } }
 
-/* ---- the house selectors ------------------------------------------------
-   Two components, both mono uppercase. A page switch (.filters): the Journal's
-   views, the Library's views, the Stats pages and the Trading tabs, set as one
-   recessed slot of keys; the pressed key is raised and lit, and carries
-   aria-pressed, aria-selected when the keys are tabs, or aria-current when
-   they are links. A small in-panel toggle (.segmented):
-   the PC's view and the Stats pages' periods and order, keys on one bezel. */
+/* ---- the house selectors: a page switch (.filters) and an in-panel toggle (.segmented) ----
+   The pressed key carries aria-pressed, aria-selected on tabs, or aria-current on links. */
 .filters {
   display: flex;
   background: var(--well);
@@ -1616,7 +1476,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 @media (max-width: 640px) {
   .filters { width: 100%; }
   .filters :is(button, a) { flex: 1 1 0; min-height: 44px; padding: 0 var(--s2); }
-  /* A phone's toggle keys are full touch targets, and a long label such as "Since last visit" wraps. */
   .segmented button { min-height: 44px; padding: var(--s1) var(--s2); line-height: 1.2; white-space: normal; }
 }
 @media (max-width: 400px) {

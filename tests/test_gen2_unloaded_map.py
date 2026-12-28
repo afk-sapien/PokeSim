@@ -1,8 +1,6 @@
 """A cartridge that restarted to its opening, and a goal that keeps failing for want of a route.
 
-A live Crystal run reset during a Battle Tower challenge. The main menu had read the save, so the
-party and the Battle Tower 1F place looked like a started run, but no map was loaded. The policy
-found no route out of the blank map, failed every few seconds for hours, and was never reloaded.
+After a reset the main menu reads the save, so party and place look like a started run with no map loaded (width 0).
 """
 from types import SimpleNamespace
 
@@ -10,7 +8,7 @@ from pokesim.runtime.policy import PolicyContext
 
 
 class Cartridge:
-    """Zeroed RAM with chosen bytes, read through the same symbols as the real cartridge."""
+    """Zeroed RAM with chosen bytes by symbol name."""
 
     def __init__(self, data, **values):
         self.values = {tuple(data.symbols[name]): value for name, value in values.items()}
@@ -42,7 +40,7 @@ def test_policy_continues_the_save_instead_of_walking_an_unloaded_map(data, monk
 
 
 def test_a_policy_recovery_does_not_make_the_same_tile_look_like_progress(data):
-    """Each recovery starts a fresh navigator. The failure streak must still reach its limit."""
+    """Each recovery starts a fresh navigator with no visits."""
     from pokesim.gen2.emulator import Emulator
     from pokesim.gen2.policy import Policy
     policy = Policy(data, seed=1, starter='cyndaquil')

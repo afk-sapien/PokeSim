@@ -1,10 +1,7 @@
-"""The part of a Red, Blue or Yellow observation that an adventure store keeps: the walked steps, the
-Mew, event and legendary returns, the Champion counter's offers, the legendary retries and the Pokédex
-goals, with the policy inputs read back from them.
+"""The part of a Gen I observation that an adventure store keeps.
 
-The application (Emulator._observe_snapshot) and a headless run (adapter.py) both observe through
-``observe``, so a headless run plays the offers, returns and goals the application would, from a store
-of its own.
+The application (Emulator._observe_snapshot) and a headless run (adapter.py) both use ``observe``, so
+both play the same offers, returns and goals.
 """
 from __future__ import annotations
 
@@ -12,7 +9,6 @@ from .ram import read_snapshot
 
 
 def decline_returns(store, policy):
-    """Close the returned legendaries the battle refused to catch."""
     from .legendary_returns import decline
     collection = getattr(policy, 'collection', None)
     declined = getattr(collection, 'declined_returns', None)
@@ -23,8 +19,7 @@ def decline_returns(store, policy):
 
 
 def keeps_another(policy, snapshot):
-    """Whether the PC would keep one more copy of a dex number, rated with no DVs as the battle
-    rates a wild copy with its own (collection.improves), or None when the policy has no PC."""
+    """A test of whether the PC would keep one more copy of a dex number, or None when the policy has no PC."""
     rating = getattr(policy, 'catch_rating', None)
     if rating is None:
         return None
@@ -38,10 +33,8 @@ def keeps_another(policy, snapshot):
 
 
 def observe_returns(host, snap):
-    """Move the walking returns on for ``snap``: ``(events, restored)``, as ``observe`` returns them.
-
-    They run only when something they read moved since a look that changed nothing. That is the store,
-    the snapshot's own fields, and the in-game trades' flags, which no snapshot holds."""
+    """``(events, restored)``. Skipped while nothing the returns read has moved: the store, the snapshot's
+    fields and the in-game trades' flags, which no snapshot holds."""
     from .step_events import trade_flags
     store = host.store
     epoch = store.epoch()
@@ -66,11 +59,10 @@ def _move_returns(host, snap):
 
 
 def observe(host, snap, now, *, returns=True):
-    """Observe ``snap`` for the store of ``host``, an application emulator or a headless run, at
-    PlayClock frame ``now``. ``returns`` is False where the returns wait: a trade hold or manual play.
+    """``now`` is a PlayClock frame. ``returns`` is False during a trade hold or manual play.
 
-    Returns ``(events, snap, restored)``. A return or retry that restores an encounter writes the
-    cartridge, so ``snap`` is then read again and ``restored`` is True."""
+    Returns ``(events, snap, restored)``. Restoring an encounter writes game memory, so ``snap`` is then
+    read again and ``restored`` is True."""
     events, restored = [], False
     if returns:
         store, policy, memory = host.store, host.policy, host.pb.memory
@@ -111,14 +103,10 @@ def observe(host, snap, now, *, returns=True):
 
 
 def rows(db, generation):
-    """The rows a headless run of ``generation`` observes (``observe`` here, or gen2/store_observe.py),
-    from an adventure's database handle, as a headless checkpoint carries them: each kv value by key
-    and the return claims, oldest first. The League rewards stay out, since a headless run earns
-    none. So do the Gold, Silver and Crystal Mew claims, which only a League reward opens.
+    """The rows a headless checkpoint carries: each kv value by key and the return claims, oldest first.
 
-    Wall-clock times stay out too, so two runs of one save write the same manifest and trace the
-    same game: when the step count began, when each claim last changed and when it was delivered.
-    The load dates them anew (put_rows)."""
+    League rewards and Gen II Mew claims stay out, since a headless run earns none. Wall-clock times
+    stay out so two runs of one save write the same manifest. put_rows dates them anew."""
     from .legendary_returns import STEPS
     from .return_claims import EVENT, MEW, SOURCE
     from .state import claims, domains, kv
@@ -136,9 +124,6 @@ CLOCKS = ('ts', 'delivered_at')
 
 
 def put_rows(store, carried, generation):
-    """Write the rows a checkpoint of ``generation`` carries (``rows``) into ``store``, in one
-    transaction. Each claim takes the load's time, as a claim written then would, and so does a
-    delivered claim's delivery date."""
     import time
 
     from .state import claims, domains, kv
