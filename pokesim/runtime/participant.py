@@ -302,6 +302,16 @@ def capsule_fields(mon):
     return {'time_capsule_compatible': not reason, 'time_capsule_reason': reason}
 
 
+def kept_home(mon, policy):
+    """Why ``mon`` itself cannot be traded by hand, or ''."""
+    if mon.get('egg'):
+        return 'Eggs cannot be traded'
+    if not mon.get('trade_key') or mon.get('trade_ambiguous'):
+        from ..trade.preferences import blocked
+        return blocked(mon)
+    return QUEUED if queued(policy, mon) else ''
+
+
 def manual_rows(payload, generation, last_party_blocked=False, policy=None):
     """Every party and boxed Pokémon. A row is blocked only when the cable itself cannot carry it or when a
     request of the policy's queue asks for it, never by a trade preference or protection rule."""
@@ -310,17 +320,9 @@ def manual_rows(payload, generation, last_party_blocked=False, policy=None):
     battlers = [mon for mon in party if not mon.get('egg')]
     rows = []
     for location, mon in [('party', mon) for mon in party] + [('box', mon) for mon in stored]:
-        if mon.get('egg'):
-            blocked = 'Eggs cannot be traded'
-        elif not mon.get('trade_key') or mon.get('trade_ambiguous'):
-            from ..trade.preferences import blocked as unidentified
-            blocked = unidentified(mon)
-        elif queued(policy, mon):
-            blocked = QUEUED
-        elif location == 'party' and last_party_blocked and len(battlers) <= 1:
+        blocked = kept_home(mon, policy)
+        if not blocked and location == 'party' and last_party_blocked and len(battlers) <= 1:
             blocked = 'The game refuses to trade away the only Pokémon that can battle'
-        else:
-            blocked = ''
         rows.append({'trade_key': mon.get('trade_key'), 'species': mon.get('species'), 'dex': mon.get('dex'),
                      'name': mon.get('name'), 'nickname': mon.get('nick'), 'level': mon.get('level'),
                      'location': location, 'box': mon.get('box') if location == 'box' else None,

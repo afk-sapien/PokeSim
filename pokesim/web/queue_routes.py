@@ -235,18 +235,20 @@ class Pace:
             return self.speed or getattr(self.emu, 'speed', None) or None
 
 
+def ask(game, function):
+    """``function`` on the game thread. A refusal answers 409 with its reason."""
+    try:
+        # A stopped adventure has no game thread, and nothing else reads it.
+        return function() if game.frozen else game.emu.call(function, timeout=10)
+    except record.Stale:
+        raise
+    except (ValueError, RuntimeError, TimeoutError) as error:
+        busy = 'The game is busy. Try again in a moment.'
+        raise HTTPException(409, busy if isinstance(error, TimeoutError) else str(error) or busy) from error
+
+
 def install(app, game):
     emu, pace = game.emu, Pace(game.emu)
-
-    def ask(function):
-        try:
-            # A stopped adventure has no game thread, and nothing else reads it.
-            return function() if game.frozen else emu.call(function, timeout=10)
-        except record.Stale:
-            raise
-        except (ValueError, RuntimeError, TimeoutError) as error:
-            busy = 'The game is busy. Try again in a moment.'
-            raise HTTPException(409, busy if isinstance(error, TimeoutError) else str(error) or busy) from error
 
     def view():
         requests = requests_of(emu)
@@ -268,7 +270,7 @@ def install(app, game):
         """What a person can ask for this species or this Pokémon, and why not."""
         view()
         target = {'species': species, 'key': key, 'box': box, 'position': position}
-        return {**ask(lambda: options(game, kind, target)), 'speed': pace.read()}
+        return {**ask(game, lambda: options(game, kind, target)), 'speed': pace.read()}
 
     @app.post('/api/queue')
     def edit_queue(edit: Edit):
@@ -278,7 +280,7 @@ def install(app, game):
         view()
         change = change_of(game, edit)
         try:
-            ask(lambda: emu.edit_requests(change()))
+            ask(game, lambda: emu.edit_requests(change()))
         except record.Stale as error:
             return JSONResponse({'detail': str(error), 'queue': view()}, status_code=409)
         return view()
