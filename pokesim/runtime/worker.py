@@ -10,6 +10,7 @@ import sys
 import threading
 from dataclasses import dataclass, field
 
+from ..platform_io import SERVER_LOOP
 from .parent_watch import watch_parent
 from .settings import SimulationSettings, validate_speed
 
@@ -206,7 +207,7 @@ def serve(bootstrap, parent_stream, ready_stream):
             port = listener.getsockname()[1]
             server = uvicorn.Server(uvicorn.Config(
                 WorkerAuthorization(app, bootstrap.token), host='127.0.0.1', port=port,
-                loop='asyncio', http='h11', ws='none', log_config=None, access_log=False,
+                loop=SERVER_LOOP, http='h11', ws='none', log_config=None, access_log=False,
                 timeout_graceful_shutdown=5))
 
             def monitor():

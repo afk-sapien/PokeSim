@@ -11,6 +11,7 @@ from . import platform_support
 platform_support.require_emulator()
 from . import config  # noqa: E402
 from .notify import Ntfy
+from .platform_io import SERVER_LOOP
 from .runtime import Runtime
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -45,7 +46,7 @@ def legacy_main():
                             'one side alone. Go back to PokeSim 0.7.18 with its trader, let it finish, then upgrade.')
             app = create_app(emu, runtime.store, browser_origin=config.PUBLIC_URL)
             server = uvicorn.Server(uvicorn.Config(
-                app, host=config.HOST, port=config.PORT, log_level="warning",
+                app, host=config.HOST, port=config.PORT, loop=SERVER_LOOP, log_level="warning",
                 timeout_graceful_shutdown=5))
             monitor_done = threading.Event()
 
