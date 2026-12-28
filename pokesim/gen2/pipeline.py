@@ -56,11 +56,8 @@ class Ballot(decide.Ballot):
         running = self.running
         return None if running is None else running.goal
 
-    def offer(self, goal, site, candidate, commit=None, pinned=False):
-        offered = offer(site, goal, candidate, commit=commit)
-        if pinned:
-            self.pinned = candidate.key
-        return self._add(offered)
+    def offer(self, goal, site, candidate, commit=None):
+        return self._add(offer(site, goal, candidate, commit=commit))
 
     def errand_candidate(self, key, kind, frames=ERRAND_FRAMES):
         """An errand takes the tier and value of the goal it serves."""
@@ -73,10 +70,10 @@ class Ballot(decide.Ballot):
     def errand(self, goal, site, commit=None):
         return self.offer(goal, site, self.errand_candidate(goal.key, SITES.sources.get(site, 'legacy')), commit)
 
-    def extend(self, offers, pinned=None):
-        """Add the collection rungs' offers (collection.Rungs)."""
-        if pinned is not None:
-            self.pinned = pinned
+    def extend(self, offers, request=None):
+        """Add the collection rungs' offers (collection.Rungs). ``request`` is the candidate key of a person's
+        request among them."""
+        self.pinned = request
         return self._add(*offers)
 
     def park(self, goal, reason=decide.NO_ROUTE):

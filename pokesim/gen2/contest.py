@@ -22,10 +22,12 @@ CONTEST_SPECIES = (10, 11, 12, 13, 14, 15, 48, 46, 123, 127)
 
 
 def needs_sun_stone(policy, snapshot):
-    """Whether first prize is wanted, for Bellossom, Sunflora or a peer's evolution."""
+    """Whether first prize is wanted, for Bellossom, Sunflora, a peer's evolution or one a person asked for."""
     from .item_sources import item_needs
+    from .requests import stones
     stone = policy.data.items['SUN_STONE']
-    return len({182, 192} - snapshot.owned) > dict(snapshot.items).get(stone, 0) or stone in item_needs(policy, snapshot)
+    spare = dict(snapshot.items).get(stone, 0) - stones(policy)[stone]
+    return len({182, 192} - snapshot.owned) > spare or stone in item_needs(policy, snapshot)
 
 
 def targets(policy, snapshot):

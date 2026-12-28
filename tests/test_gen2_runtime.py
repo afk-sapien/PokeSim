@@ -1771,11 +1771,11 @@ def test_full_pc_box_does_not_interrupt_an_active_league_attempt(real_data):
     from pokesim.gen2.policy import Goal, Policy
     policy = Policy(real_data)
     policy.collection['funding'] = 2
-    policy.person = lambda snapshot, key, *args: key
+    policy.person = lambda snapshot, key, *args: SimpleNamespace(key=key)
     snapshot = SimpleNamespace(map=real_data.map_ids['KOGAS_ROOM'], can_catch=False,
         box_counts=(20, 0), hall_of_fame_count=1, money=10000, daycare=(), party=(), stored=(),
         owned={152, 155, 158}, event=lambda name: name != 'EVENT_BEAT_ELITE_4_KOGA')
-    assert journey(policy, snapshot, None, Goal) == 'funds_koga'
+    assert journey(policy, snapshot, None, Goal).key == 'funds_koga'
 
 
 def test_collection_recovers_parents_that_were_traded_away(real_data):

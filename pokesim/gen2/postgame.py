@@ -117,10 +117,9 @@ def searching(policy):
 
 
 def running_search(policy):
-    """(encounter row the run searches, its postgame activity or None).
+    """(encounter row the run searches, its request or postgame activity or None).
 
-    The Pokédex hunt can keep its target while a pinned postgame search runs, so a running search comes
-    first.
+    The Pokédex hunt can keep its target while another search runs, so a running search comes first.
     """
     rules, record = kinds.running(policy.collection)
     if isinstance(rules, kinds.Activity) and (row := rules.search_row(record)):

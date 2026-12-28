@@ -19,7 +19,7 @@ from test_gen1_day_care import COPY, STRONG, boxed, errands
 from test_gen1_day_care import key as copy_key
 from test_gen1_requests import ask, draw, hunt, step
 from test_level100_priority import postgame as champion
-from test_next_activity import SPECIES_ID, postgame
+from red_postgame import SPECIES_ID, postgame
 from test_screen import fake_mem
 from test_strategy import mon
 

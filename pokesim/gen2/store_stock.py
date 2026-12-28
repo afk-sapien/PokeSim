@@ -18,6 +18,7 @@ from pokecore.gen2.hooks import bcd, mart_hooks
 
 from .. import config
 from .facts import facts
+from .requests import reads, stones, unasked
 from .standdown import stand_down, standing_down
 
 STONES = ('LEAF_STONE', 'FIRE_STONE', 'WATER_STONE', 'THUNDERSTONE', 'MOON_STONE', 'SUN_STONE')
@@ -190,7 +191,7 @@ def _targets(policy, snapshot):
     party, stored = tuple(snapshot.party), tuple(snapshot.stored)
     needed = prerequisites(policy, snapshot) if party or stored else frozenset()
     inputs = (party, stored, snapshot.owned, tuple(sorted(demand.items())), getattr(policy, 'peers', 0), needed,
-              tuple(peer_store_slots(policy, snapshot, trainee=False)) if party else ())
+              tuple(peer_store_slots(policy, snapshot, trainee=False)) if party else (), reads(policy))
     return facts(policy).answer('extra stock targets', inputs,
                                 lambda: _find_targets(policy, snapshot, demand, party + stored, needed))
 
@@ -204,7 +205,7 @@ def _find_targets(policy, snapshot, demand, mons, needed):
     if getattr(policy, 'peers', 0):
         names |= set(HELD)
     targets = {}
-    for mon in mons:
+    for mon in unasked(policy, mons):
         if mon.egg:
             continue
         for evo in data.species[mon.species]['evolutions']:
@@ -223,17 +224,24 @@ def _find_targets(policy, snapshot, demand, mons, needed):
     return targets
 
 
+def shown_for(data, name):
+    """The species Bill's grandfather gives the stone for, or None."""
+    return (37 if data.game == 'silver' else 58) if name == 'FIRE_STONE' else GRANDPA.get(name)
+
+
+def gift_left(policy, snapshot, name):
+    """Whether a one-time gift or pickup of the item is still open to this cartridge."""
+    shown = shown_for(policy.data, name)
+    if shown is not None and not snapshot.event('EVENT_GOT_' + name + '_FROM_BILLS_GRANDPA'):
+        if any(mon.species == shown and not mon.egg for mon in snapshot.party + snapshot.stored):
+            return True
+    return name in ONE_TIME and ONE_TIME[name] in policy.data.events and not snapshot.event(ONE_TIME[name])
+
+
 def legitimate(policy, snapshot, name, species):
     """Whether a source other than the store will still provide this item or its species."""
     data = policy.data
-    if name in GRANDPA and not snapshot.event('EVENT_GOT_' + name + '_FROM_BILLS_GRANDPA'):
-        if any(mon.species == GRANDPA[name] and not mon.egg for mon in snapshot.party + snapshot.stored):
-            return True
-    if name == 'FIRE_STONE' and not snapshot.event('EVENT_GOT_FIRE_STONE_FROM_BILLS_GRANDPA'):
-        shown = 37 if data.game == 'silver' else 58
-        if any(mon.species == shown and not mon.egg for mon in snapshot.party + snapshot.stored):
-            return True
-    if name in ONE_TIME and ONE_TIME[name] in data.events and not snapshot.event(ONE_TIME[name]):
+    if gift_left(policy, snapshot, name):
         return True
     from .item_sources import PHONE_GIFTS, phone_key
     if data.game == 'crystal' and name in PHONE_GIFTS and not standing_down(policy, phone_key(name)):
@@ -243,11 +251,12 @@ def legitimate(policy, snapshot, name, species):
 
 
 def needs(policy, snapshot):
-    """Items to buy at the store, as {item id: count}, in stock order."""
+    """Items to buy at the store, as {item id: count}, in stock order. A stone a person's request needs is bought
+    without waiting for a phone call."""
     if not enabled():
         return {}
     data = policy.data
-    targets = _targets(policy, snapshot)
+    targets, asked = _targets(policy, snapshot), stones(policy)
     bag = Counter()
     for item, count in snapshot.items:
         bag[item] += count
@@ -256,8 +265,11 @@ def needs(policy, snapshot):
         for name in names:
             item = data.items[name]
             species = targets.get(item, set())
-            if len(species) > bag[item] and not legitimate(policy, snapshot, name, species):
-                result[item] = len(species) - bag[item]
+            wanted = 0 if gift_left(policy, snapshot, name) else asked[item]
+            if len(species) + wanted > bag[item] and not legitimate(policy, snapshot, name, species):
+                wanted += len(species)
+            if wanted > bag[item]:
+                result[item] = wanted - bag[item]
     return result
 
 

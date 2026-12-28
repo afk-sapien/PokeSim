@@ -20,7 +20,7 @@ from pokesim.policies.strategic import StrategicPolicy, goal_candidate
 from pokesim.runtime.requests import Requests
 from pokesim.strategy_data import ITEMS, MAPS, SPECIES
 from pokesim.trade.preferences import KEEP, identity
-from test_next_activity import PLAN, SPECIES_ID, postgame
+from red_postgame import PLAN, SPECIES_ID, postgame
 from test_strategy import mon
 
 RATTATA, TENTACOOL, MAGIKARP, MEWTWO = 19, 72, 129, 150

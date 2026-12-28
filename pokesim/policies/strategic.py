@@ -421,7 +421,7 @@ class StrategicPolicy(Policy):
             rows, reason = [], 'Not available now'
         else:
             rows, reason = self.collection.catalogue(snapshot, self.nav, self.rng)
-        return catalogue.body(1, kinds_list, rows, None, reason, query, limit)
+        return catalogue.body(1, kinds_list, rows, reason, query, limit)
 
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4).

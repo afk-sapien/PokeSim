@@ -99,7 +99,7 @@ RELOAD_AFTER_PARK = True
 # The stalls that can set a goal aside, and the failure each one records.
 PARKS = {'stuck': decide.STUCK, NO_PROGRESS: decide.NO_PROGRESS, 'a menu task kept failing': decide.MENU_FAILED}
 # The pipeline sources of the collection's goal besides its rungs.
-PARK_SOURCES = frozenset({'holds', 'collection'})
+PARK_SOURCES = frozenset({'holds', 'collection', 'request'})
 
 
 @dataclass(frozen=True)
@@ -786,7 +786,8 @@ class Emulator(EmulatorBase):
         if rung is None or not getattr(snapshot, 'started', False):
             return False
         capture.keep(self, 'give_up', why)
-        until = stand_down(policy, rung_key(rung))
+        # One stuck request must not keep the others waiting.
+        until = stand_down(policy, rung_key(policy.ladder_pick or rung if rung == 'request' else rung))
         for key in stalled_objectives(policy, snapshot=snapshot)['keys']:
             stand_down(policy, key)
         label = goal.label if goal is not None else rung

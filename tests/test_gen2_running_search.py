@@ -1,5 +1,4 @@
-"""A postgame search can hold the plan while a Pokédex hunt target stays kept, as when a manager's pin asks the
-postgame rung though the hunt rung is ahead."""
+"""A postgame search or a person's hunt can hold the plan while a Pokédex hunt target stays kept."""
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +9,6 @@ from pokesim.gen2.collection import Rungs
 from pokesim.gen2.standdown import hunt_count, hunt_key, monitor, search_expected
 from pokesim.planning import values
 from pokesim.planning.arbiter import Tier
-from pokesim.planning.pin import Pin
 from pokesim.runtime.supervision import Tables
 
 # The Pokédex hunt keeps a Dratini target on map 50.
@@ -72,9 +70,19 @@ def test_the_readers_follow_the_search_that_holds_the_plan():
         assert not postgame.shiny_session(owner, here)
 
 
-def test_a_pin_on_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
+def test_a_persons_hunt_spends_no_budget_of_the_kept_target_and_never_caps_itself():
     owner = policy()
-    owner.pin = Pin('postgame:collection_hunt', 'Search for better Pidgey')
+    owner.collection['request'] = {'kind': 'request.hunt', 'request': 'a', 'species': 16, 'suspended': False,
+                                   'row': {'map': 5, 'method': 'grass', 'species': 16, 'chance': 1, 'time': 'any'}}
+    for _ in range(20_000):
+        collection.observe_search(owner, SimpleNamespace(map=5, in_battle=0))
+    assert collection.active_target(owner) is owner.collection['request']['row']
+    assert monitor(owner).spent(hunt_count(147, KEPT)) == 0 and monitor(owner).stood_down() == {}
+    assert not owner.collection['request'].get('capped')
+
+
+def test_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
+    owner = policy()
     owner.collection['postgame'] = {'activity': search('quality', suspended=True)}
 
     def resume():
@@ -83,7 +91,7 @@ def test_a_pin_on_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
         return goal('Search for better Pidgey')
 
     rungs = Rungs(owner, SimpleNamespace(map=5))
-    rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, 0, lambda: goal('Catch Dratini'))
+    rungs.offer('hunt', Tier.FILLER, values.NEW_ENTRY, 0, lambda: goal('Catch Dratini'))
     rungs.offer('postgame', Tier.RACE, values.SMALL, 0, resume)
     pick = rungs.decision().pick
     assert pick.source == 'postgame'

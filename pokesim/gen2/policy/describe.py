@@ -1,4 +1,4 @@
-"""List, pin and describe the goals a manager can set for the Generation II policy."""
+"""What the pages read of the Generation II policy: its goals, the goal that runs and its state."""
 from __future__ import annotations
 
 from ...planning import catalogue as listing
@@ -6,47 +6,15 @@ from pokecore.gen2.ram import Memory
 from .state import STUCK_WAITS, Goal
 
 
-class PinPart:
+class DescribePart:
     def describe(self):
         return f'strategic ({self.mode})'
 
-    def goals(self, snapshot, query=None, every=False):
-        """The goals a manager can set as the next activity, and why the list is empty. ``every`` lifts the
-        picker's limit."""
-        from ...planning.pin import LIMIT
-        from ..collection import goal_list
-        if snapshot is None or self.memory is None:
-            return [], 'Not available now'
-        return goal_list(self, snapshot, Memory(self.memory, self.data), Goal, query, None if every else LIMIT)
-
-    def pin_goal(self, snapshot, key):
-        """Set catalogue goal ``key`` as the next activity. One that cannot run now waits in ``Pin.parked``. A
-        ValueError says why ``key`` cannot be set."""
-        from ...planning.decide import Failure
-        from ...planning.pin import CHOOSE, Pin
-        from ..collection import catalogue
+    def request_options(self, snapshot, kind, target):
+        from ..request_options import options
         if snapshot is None or self.memory is None:
             raise ValueError('Not available now')
-        rows, reason = catalogue(self, snapshot, Memory(self.memory, self.data), Goal)
-        match = next((row for row in rows if row['key'] == key), None)
-        if match is None:
-            raise ValueError(reason or CHOOSE)
-        why = match['why_not']
-        parked = None if why is None else Failure(why['kind'], why['detail'])
-        self.pin = Pin(key, match['title'], started=parked is None and getattr(self, 'ladder_pick', None) == key,
-                       parked=parked)
-        return self.pin
-
-    def unpin_goal(self):
-        self.pin = None
-
-    def restore_pin(self, pin):
-        self.pin = pin
-
-    def drop_pin(self):
-        label = self.pin.label if self.pin else None
-        self.pin = None
-        return label
+        return options(self, snapshot, Memory(self.memory, self.data), kind, target)
 
     def catalogue(self, snapshot, query=None, limit=listing.LIMIT):
         from ..collection import GOAL_PARAM, RUNGS, catalogue
@@ -55,7 +23,7 @@ class PinPart:
             rows, reason = [], 'Not available now'
         else:
             rows, reason = catalogue(self, snapshot, Memory(self.memory, self.data), Goal)
-        return listing.body(2, kinds, rows, self.pin, reason, query, limit)
+        return listing.body(2, kinds, rows, reason, query, limit)
 
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4)."""
@@ -71,8 +39,7 @@ class PinPart:
     def details(self):
         from ..collection import active_target
         from ..marathon import details as marathon_details
-        return {'action': self.mode, 'decisions': self.decisions, 'starter': self.starter,
-                'pin': self.pin.to_dict() if self.pin else None, 'goal': self.goal_record(),
+        return {'action': self.mode, 'decisions': self.decisions, 'starter': self.starter, 'goal': self.goal_record(),
                 'milestones': dict(self.completed), 'recoveries': self.recoveries, 'visited_tiles': len(self.nav.visits),
                 'objective': {'key': self.goal.key, 'label': self.goal.label, 'reason': self.goal.label} if self.goal else {},
                 'collection': {'version': self.data.game, 'dex_total': 251,

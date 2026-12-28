@@ -8,7 +8,6 @@ from pokesim.gen2 import collection, errands, tower
 from pokesim.gen2.collection import ERRAND_FRAMES, INTERRUPT_FRAMES, MAP_FRAMES, Rungs
 from pokesim.planning import decide, values
 from pokesim.planning.arbiter import Candidate, Tier
-from pokesim.planning.pin import Pin
 from tests.game_data import gen2_game
 
 
@@ -60,15 +59,15 @@ def test_the_cheaper_rung_wins_in_a_tier_and_only_the_pick_writes():
     assert near.expected_frames == ERRAND_FRAMES + MAP_FRAMES
 
 
-def test_a_blocked_rung_is_not_offered_writes_nothing_and_a_pin_on_it_says_why():
+def test_a_blocked_rung_is_not_offered_writes_nothing_and_a_survey_says_why():
     failure = decide.Failure(decide.NEEDS, 'needs more balls')
     for survey in (False, True):
-        owner = policy(pin=Pin('hunt:hunt', 'hunt'), ladder_survey=survey)
+        owner = policy(ladder_survey=survey)
         rungs = ladder(owner)
         rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES,
                     build(owner, 'hunt', goal('hunt'), target={'species': 177}), blocked=lambda goal: failure)
         rungs.offer('training', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, build(owner, 'training', goal('training')))
-        assert picked(rungs) == 'training' and rungs.pin_parked is failure
+        assert picked(rungs) == 'training'
         assert rungs.skipped == ([('hunt:hunt', 'hunt', failure)] if survey else [])
         assert owner.collection == {'target': None}
     owner = policy()
@@ -280,31 +279,22 @@ def test_a_shop_trip_weighs_its_walk_puzzles_and_what_it_breaks_off(real_data):
     assert errands.exit_cost(owner, warehouse) == 0
 
 
-def test_a_pin_on_a_parked_training_pc_step_starts_once_the_step_can_run():
-    """The PC step carries its walk as its trip (training.journey pc_step), so it is offered under the walk's key."""
+def test_a_request_whose_pc_step_is_parked_waits_and_runs_once_the_step_can():
+    """The PC step carries its walk as its trip (training.journey pc_step)."""
+    from pokesim.gen2.requests import STUCK
     from pokesim.gen2.standdown import setup_key, stand_down
     walk = goal('collection_train', 'FAR')
     step = SimpleNamespace(**vars(goal('collection_train_pc')), trip=walk)
-    owner = policy(ladder_survey=True)
-    stand_down(owner, setup_key('training:collection_train'))
-    rungs = ladder(owner)
-    rungs.offer('training', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: step)
-    (listed, _, failure), = rungs.skipped
-    assert failure == decide.STOOD_DOWN
-    owner.ladder_survey, owner.pin = False, Pin(listed, 'Prepare the trainee for training')
+    owner = policy(no_route_waiting=lambda goal: False)
+    stand_down(owner, setup_key('request:a'))
 
     def decision():
         rungs = ladder(owner)
+        why = rungs.ask('request:a', 'training', lambda: (step, None))
         rungs.offer('near', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: goal('near', 'NEAR'))
-        rungs.offer('training', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: step)
-        pick = rungs.decision().pick
-        rungs.settle(pick)
-        return pick
+        return why, picked(rungs)
 
-    assert decision().source == 'near'
-    assert owner.pin is not None and owner.pin.parked == decide.STOOD_DOWN
+    assert decision() == (STUCK, 'near')
     # The stand-down ends.
     owner.clock += 10 ** 9
-    pick = decision()
-    assert owner.pin is not None, owner.pin_events
-    assert pick.source == 'training' and owner.pin.started
+    assert decision() == (None, 'request')

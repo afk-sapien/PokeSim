@@ -9,7 +9,7 @@ from pokesim.ram import PARTY_STRUCT, W_PARTY_MONS
 from pokesim.strategy_data import SPECIES
 from pokesim.trade.preferences import identity
 from test_goal_catalogue import post_game
-from test_next_activity import SPECIES_ID
+from red_postgame import SPECIES_ID
 
 PIDGEY, PIDGEOTTO = SPECIES_ID[16], SPECIES_ID[17]
 WING_ATTACK, SLASH = 17, 163

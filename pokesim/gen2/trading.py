@@ -9,6 +9,7 @@ from pokecore.gen2.clock import boot
 from .. import config
 from ..app.registry import digest
 from pokecore.identity import same
+from ..planning.queue import QUEUED
 from ..shiny import shiny_bytes
 from ..runtime import trace
 from ..runtime.participant import Participant as BaseParticipant, BUSY, _save, _artifact, arrived, keeps, manual_rows, merge_partners
@@ -70,8 +71,9 @@ def sealed(snapshot, policy=None):
     return spare is None or spare(snapshot) is None
 
 
-def _kept(mon, stock):
-    """Why one boxed Pokémon stays out of automatic offers, or '' when it is eligible."""
+def _kept(mon, stock, asked=None):
+    """Why one boxed Pokémon stays out of automatic offers, or '' when it is eligible. ``asked`` is the request
+    queue (runtime/requests.py)."""
     preference = mon.get('trade_preference', 'auto')
     if mon.get('egg'):
         return 'Eggs are not traded'
@@ -81,6 +83,8 @@ def _kept(mon, stock):
     reason = protected(preference, mon.get('dvs', ()), mon.get('shiny'))
     if reason:
         return reason
+    if asked and asked.protects(mon):
+        return QUEUED
     if preference == 'offered':
         return ''
     if mon['species'] in stock:
@@ -111,7 +115,7 @@ def offers(emu, payload):
     # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     for mon in stored:
-        if _kept(mon, stock) or mon.get('trade_key') in party_keys:
+        if _kept(mon, stock, getattr(emu.policy, 'requests', None)) or mon.get('trade_key') in party_keys:
             continue
         if (gives is not None and (mon['box'], mon['position']) not in gives and held[mon['species']] > 1
                 and mon.get('trade_preference') != 'offered'):
