@@ -115,7 +115,7 @@ class Requests:
 
     def tick(self, clock, busy=False):
         """Charge the running request the frames since the last decision. A limit reached in a battle ends the
-        request after it (``busy``), so the last encounter counts."""
+        request once the battle is over and its catch is judged (``busy``), so the last encounter counts."""
         before, self._clock = self._clock, clock
         row = self.active
         if row is None:

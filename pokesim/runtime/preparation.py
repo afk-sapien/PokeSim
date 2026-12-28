@@ -194,7 +194,7 @@ class Preparation:
         self.state = dict(state)
         self.nav = Navigator()
         from ..policies.travel import TravelPolicy
-        self.traveller = TravelPolicy(tuple(center['pc'] for center in CENTERS.values()))
+        self.traveller = TravelPolicy(tuple(center['pc'] for center in CENTERS.values()), requests=queue_of(emu.policy))
         self.traveller.trade_preferences = lambda: merged(emu.store.trade_preferences())
         self.last_frame = emu.frame
         self.persist_frame = emu.frame

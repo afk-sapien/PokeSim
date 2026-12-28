@@ -17,6 +17,7 @@ from pokesim.policies.progression import Goal
 from pokesim.policies.shopping import hunting
 from pokesim.policies.storage import StorageController
 from pokesim.policies.strategic import StrategicPolicy, goal_candidate
+from pokesim.runtime.game_loop import Decider, GameLoop
 from pokesim.runtime.requests import Requests
 from pokesim.strategy_data import ITEMS, MAPS, SPECIES
 from pokesim.trade.preferences import KEEP, identity
@@ -244,6 +245,62 @@ def test_a_matching_catch_ends_the_hunt_and_is_set_to_never_trade():
     step(c, held)
     assert not len(asked) and asked.queue.ended[0].how == q.DONE and c.project is None
     assert store['kept'] == [(identity({'species': caught.species, 'dvs': SHINY, 'trainer_id': 77}), KEEP)]
+
+
+class Decisions:
+    """A StrategicPolicy that only follows the queue, with the screen each decision finds."""
+
+    def __init__(self, c):
+        self.policy = StrategicPolicy(3)
+        self.policy.collection, self.policy.requests = c, c.requests()
+        self.policy.step = lambda ctx: step(c, ctx.snapshot, self.overworld) or []
+        self.overworld, self.frames = True, 0
+        self.loop = GameLoop(SimpleNamespace(pb=SimpleNamespace(memory=None, register_file=SimpleNamespace(SP=0)),
+                                             policy=self.policy, frame=0), Decider(self.clock), None)
+
+    def clock(self):
+        self.frames += 60
+        return self.frames
+
+    def decide(self, s, overworld):
+        self.overworld = overworld
+        self.loop.decide(s)
+
+
+@pytest.mark.parametrize('boxed', [False, True])
+def test_a_catch_on_the_last_allowed_encounter_is_done_and_not_at_its_limit(boxed):
+    c, s, nav = postgame()
+    c.fair_dvs = lambda: True
+    store = Store()
+    asked = ask(c, hunt(success=q.SHINY, encounters=1), store=store)
+    draw(c, s, nav)
+    play = Decisions(c)
+    battle = replace(s, in_battle=1)
+    c.repeat_target(SPECIES_ID[RATTATA], s.map, battle, SHINY)
+    play.decide(battle, False)
+    caught = mon(species=SPECIES_ID[RATTATA], level=4, dvs=SHINY, trainer_id=77, nick='RATTATA')
+    held = replace(s, party=(*s.party, caught))
+    if boxed:
+        # The catch took the last place of the PC.
+        held = replace(held, box_counts=(20,) * 12, party=(s.party * 5 + (caught,))[:6])
+    # Text still covers the map at the first decision after the battle.
+    play.decide(held, False)
+    assert len(asked) == 1 and asked.running == 'h'
+    play.decide(held, True)
+    assert asked.queue.ended[0].how == q.DONE and [state for _, state in store['kept']] == [KEEP]
+
+
+def test_a_wanted_copy_that_got_away_on_the_last_encounter_is_at_the_limit():
+    c, s, nav = postgame()
+    c.fair_dvs = lambda: True
+    asked = ask(c, hunt(success=q.SHINY, encounters=1))
+    draw(c, s, nav)
+    play = Decisions(c)
+    battle = replace(s, in_battle=1)
+    c.repeat_target(SPECIES_ID[RATTATA], s.map, battle, SHINY)
+    play.decide(battle, False)
+    play.decide(s, True)
+    assert asked.queue.ended[0].how == q.SPENT
 
 
 def test_a_lost_match_and_a_kept_plain_copy_leave_the_hunt_running():

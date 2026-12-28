@@ -398,6 +398,10 @@ class StrategicPolicy(Policy):
             raise ValueError('Not available now')
         return self.collection.request_options(snapshot, self.nav, kind, target)
 
+    @property
+    def judging_catch(self):
+        return bool((self.collection.project or {}).get('met'))
+
     def kept_forms(self, s):
         """The party slots whose Pokémon a request trains with Don't evolve."""
         return frozenset(i for i, mon in enumerate(s.party) if self.requests and keeps_form(self.requests, asdict(mon)))
@@ -585,7 +589,11 @@ class StrategicPolicy(Policy):
                                 training_active=(self.goal.key == 'collect_train' and not self.heal.latched
                                                  and not needs_healing(s.party)
                                                  and (bool(s.in_battle) or kind == 'overworld' and pos in self.goal.targets)))
+        worked = self.collection.project
         self.collection.follow_requests(s, kind == 'overworld')
+        if worked and not self.collection.project:
+            # A stone or a Day Care talk of the dropped project must not go through.
+            self.shortcut.cancel()
         self.pickups.observe(s, self.clock)
         self.catch_watch.observe(s, mem)
         if s.in_battle and s.party and not any(p.hp for p in s.party):
