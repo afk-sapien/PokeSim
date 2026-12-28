@@ -45,8 +45,10 @@ GET /api/events viewer
 GET /api/progress viewer
 GET /api/events/{eid} viewer
 GET /api/states manager
-GET /api/goals manager
 GET /api/catalogue viewer
+GET /api/queue viewer
+GET /api/queue/options viewer
+POST /api/queue manager
 POST /api/trade manager
 POST /api/control player
 POST /api/export-save owner

@@ -8,6 +8,18 @@ READY, RUNNING, WAITING = 'ready', 'running', 'waiting'
 GAP = 3600
 
 
+def queue_of(policy):
+    """The live queue of a policy, or None when it takes no requests."""
+    requests = getattr(policy, 'requests', None)
+    return requests if isinstance(requests, Requests) else None
+
+
+def queued(policy, mon):
+    """Whether a request of the policy's queue asks for the held Pokémon ``mon``."""
+    requests = queue_of(policy)
+    return bool(requests is not None and mon and requests.protects(mon))
+
+
 class Requests:
     """A policy calls ``run`` when it takes up a request or leaves one, ``wait`` for each it cannot run,
     ``saw`` for each wild Pokémon a hunt asked for and ``finish`` once a request's goal is reached. The host

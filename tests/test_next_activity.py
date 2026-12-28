@@ -526,87 +526,14 @@ def test_gen2_loading_a_save_clears_the_pin(tmp_path, monkeypatch):
     emu.store.close()
 
 
-class Game:
-    """A worker's emulator as the web routes see it."""
-
-    def __init__(self):
-        self.pin = None
-        self.query = None
-
-    def call(self, function, timeout=None):
-        return function()
-
-    def goals(self, query=None):
-        self.query = query
-        goals = [{'key': 'hunt', 'label': 'Find Clefairy', 'tier': 'progress'}]
-        return {'goals': goals, 'pin': self.pin}
-
-    def pin_goal(self, key):
-        if key != 'hunt':
-            raise ValueError('Not available now')
-        self.pin = {'key': key, 'label': 'Find Clefairy', 'started': False}
-        return self.pin
-
-    def unpin_goal(self):
-        self.pin = None
-
-    def status(self):
-        return {'strategy': {'pin': self.pin}}
-
-
-@pytest.fixture
-def web(tmp_path, monkeypatch):
-    from pokesim.store import Store
-    monkeypatch.setattr(config, 'VIEWER_ONLY', False)
-    store = Store(tmp_path)
-    game = Game()
-    with TestClient(create_app(game, store)) as client:
-        yield client, game
-    store.close()
-
-
-def test_web_lists_goals_and_pins_and_unpins(web):
-    client, game = web
-    listing = client.get('/api/goals').json()
-    assert listing == {'goals': [{'key': 'hunt', 'label': 'Find Clefairy', 'tier': 'progress'}], 'pin': None}
-    response = client.post('/api/control', json={'action': 'pin_goal', 'value': 'hunt'})
-    assert response.status_code == 200
-    assert response.json() == {'ok': True, 'pin': {'key': 'hunt', 'label': 'Find Clefairy', 'started': False}}
-    assert client.get('/api/state').json()['strategy']['pin']['label'] == 'Find Clefairy'
-    assert client.get('/api/goals').json()['pin']['key'] == 'hunt'
-    assert client.post('/api/control', json={'action': 'unpin_goal'}).json()['ok'] is True
-    assert client.get('/api/state').json()['strategy']['pin'] is None
-    assert game.query is None
-    client.get('/api/goals', params={'q': '  Clefairy '})
-    assert game.query == 'Clefairy'
-
-
-def test_web_refuses_an_unknown_or_missing_key_with_a_reason(web):
-    client, game = web
-    response = client.post('/api/control', json={'action': 'pin_goal', 'value': 'gone'})
-    assert response.status_code == 409 and response.json()['detail'] == 'Not available now'
-    response = client.post('/api/control', json={'action': 'pin_goal', 'value': ' '})
-    assert response.status_code == 400 and response.json()['detail'] == 'Choose a goal from the list'
-    assert game.pin is None
-
-
 @pytest.mark.parametrize('error', [TimeoutError(), RuntimeError('The adventure is stopped')])
-def test_web_answers_a_busy_or_stopped_game_with_a_reason(web, error):
-    client, game = web
+def test_web_answers_a_busy_or_stopped_game_with_a_reason(tmp_path, error):
+    from pokesim.store import Store
 
     def busy(*args, **kwargs):
         raise error
-    game.call = game.still_frame = busy
-    for body in ({'action': 'pin_goal', 'value': 'hunt'}, {'action': 'unpin_goal'}):
-        response = client.post('/api/control', json=body)
-        assert response.status_code == 409 and response.json()['detail']
-    response = client.get('/frame.jpg')
+    store = Store(tmp_path)
+    with TestClient(create_app(SimpleNamespace(call=busy, still_frame=busy, status=dict), store)) as client:
+        response = client.get('/frame.jpg')
+    store.close()
     assert response.status_code == 503 and response.json()['detail']
-
-
-def test_web_view_only_cannot_read_or_set_goals(web, monkeypatch):
-    client, game = web
-    monkeypatch.setattr(config, 'VIEWER_ONLY', True)
-    assert client.get('/api/goals').status_code == 403
-    assert client.post('/api/control', json={'action': 'pin_goal', 'value': 'hunt'}).status_code == 403
-    assert game.pin is None

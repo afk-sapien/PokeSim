@@ -113,6 +113,13 @@ def tagged(key):
     return TWIN.join(key.split(TWIN)[:2]) if isinstance(key, str) else key
 
 
+def alike(key, other):
+    """Whether two trade keys can name one Pokémon. A family key gains its tag when a twin joins it."""
+    if not key or not other or base(key) != base(other):
+        return False
+    return tagged(key) == tagged(other) or TWIN not in key or TWIN not in other
+
+
 def stamped(key):
     return isinstance(key, str) and key.count(TWIN) == 2
 

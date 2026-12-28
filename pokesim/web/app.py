@@ -5,8 +5,8 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import (control_routes, page_routes, pages, pokemon_routes, state_routes, statistics_routes,
-               stream_routes)
+from . import (control_routes, page_routes, pages, pokemon_routes, queue_routes, state_routes,
+               statistics_routes, stream_routes)
 from .security import ROLE_HEADER, ROLES_BELOW_OWNER, VIEWER_HEADER, role_allows, viewer_allows
 from .serving import ROLE, VIEWING, Game
 
@@ -55,7 +55,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
     for install in (page_routes.install, statistics_routes.install, pokemon_routes.install_trading_page,
                     pokemon_routes.install_pokedex, pokemon_routes.install_trading, pokemon_routes.install_pc,
                     pokemon_routes.install_sprites, state_routes.install_state, state_routes.install_events,
-                    state_routes.install_goals, control_routes.install_trade, control_routes.install_control,
-                    control_routes.install_export, stream_routes.install, state_routes.install_journal):
+                    state_routes.install_catalogue, queue_routes.install, control_routes.install_trade,
+                    control_routes.install_control, control_routes.install_export, stream_routes.install,
+                    state_routes.install_journal):
         install(app, game)
     return app

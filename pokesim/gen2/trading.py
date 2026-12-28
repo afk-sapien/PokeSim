@@ -12,6 +12,7 @@ from pokecore.identity import same
 from ..shiny import shiny_bytes
 from ..runtime import trace
 from ..runtime.participant import Participant as BaseParticipant, BUSY, _save, _artifact, arrived, keeps, manual_rows, merge_partners
+from ..runtime.requests import queued
 from ..trade import SEALED
 from ..trade.partners import received
 from ..trade.preferences import answers, apply, base, name as setting_name, protected, tagged
@@ -111,7 +112,7 @@ def offers(emu, payload):
     # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     for mon in stored:
-        if _kept(mon, stock) or mon.get('trade_key') in party_keys:
+        if _kept(mon, stock) or mon.get('trade_key') in party_keys or queued(emu.policy, mon):
             continue
         if (gives is not None and (mon['box'], mon['position']) not in gives and held[mon['species']] > 1
                 and mon.get('trade_preference') != 'offered'):
@@ -199,7 +200,7 @@ class Participant(BaseParticipant):
         reason = (BUSY if holding else
                   'Resume autonomous play in this adventure before trading' if self.emu.paused or self.emu.manual_mode else
                   paused)
-        rows = manual_rows(payload, 2, last_party_blocked=True)
+        rows = manual_rows(payload, 2, last_party_blocked=True, policy=self.emu.policy)
         if sealed(snapshot, self.emu.policy):
             for row in rows:
                 if row['location'] == 'box' and not row['blocked']:

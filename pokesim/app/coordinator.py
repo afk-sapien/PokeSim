@@ -30,7 +30,7 @@ from .loops import Loop
 from .registry import digest, identifier, validate_id
 from pokecore.identity import legacy
 from ..trade import PREPARE_SECONDS
-from ..trade.preferences import FIRST, find
+from ..trade.preferences import FIRST, alike, find
 from ..trade.worth import Receiver, arrives_as_gift, gain
 
 log = logging.getLogger(__name__)
@@ -1472,6 +1472,21 @@ class Coordinator:
             if offer['to_key']:
                 keys.add((offer['to_id'], offer['to_key']))
         return keys
+
+    def trading(self, aid, key):
+        """Why the Pokémon ``key`` names cannot join the adventure's request queue: a trade has it. '' when
+        none does."""
+        def has(rows, sides):
+            return any(row.get(owner) == aid and alike(row.get(mon), key) for row in rows for owner, mon in sides)
+        chosen = ('left_id', 'left_key'), ('right_id', 'right_key')
+        if has([row['plan'] for row in self.registry.transactions(unresolved=True)], chosen):
+            return 'This Pokémon is in a trade under way. Wait until the trade is over.'
+        if has([row for row in self._manual_entries() if row['state'] in MANUAL_WAITING], chosen):
+            return 'This Pokémon is in a trade that waits in line. Cancel the trade first.'
+        if getattr(self.manager, 'auth_mode', 'none') == 'accounts' and has(
+                self.registry.trade_offers(statuses=('pending',)), (('from_id', 'from_key'), ('to_id', 'to_key'))):
+            return 'This Pokémon is in an open trade offer. Cancel or decline the offer first.'
+        return ''
 
     @staticmethod
     def _auto_offers(aid, inventory, reserved):

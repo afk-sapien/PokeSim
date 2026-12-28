@@ -30,7 +30,7 @@ PRESS_WAIT_SECONDS = 2
 CONTROL_WAIT_SECONDS = 10
 GAME_READ_PATHS = {'', 'pokedex', 'team', 'journey', 'pc', 'journal', 'journal/stats', 'stats', 'stats/pokemon', 'stats/items', 'trading',
                    'api/pokedex', 'api/pokedex/status', 'api/trading', 'api/interactions',
-                   'api/audio', 'api/lease', 'api/state', 'api/events', 'api/progress', 'api/statistics', 'api/statistics/activity', 'api/shiny-log', 'api/states', 'api/goals', 'api/catalogue', 'healthz', 'frame.jpg', 'stream', 'feed.xml', 'item-artwork'}
+                   'api/audio', 'api/lease', 'api/state', 'api/events', 'api/progress', 'api/statistics', 'api/statistics/activity', 'api/shiny-log', 'api/states', 'api/queue', 'api/queue/options', 'api/catalogue', 'healthz', 'frame.jpg', 'stream', 'feed.xml', 'item-artwork'}
 
 # Pages a person opens. A stopped adventure answers these with its status page, not raw JSON.
 GAME_PAGES = {'', 'pokedex', 'team', 'journey', 'pc', 'journal', 'journal/stats', 'stats', 'stats/pokemon',
@@ -48,7 +48,7 @@ def public_game_path(method, path):
     """Checked before the HTTP client's URL normalization can change the path."""
     if method == 'POST':
         return path in {'api/control', 'api/lease', 'api/trading/preferences', 'api/pc/release', 'api/pc/favor',
-                        'api/export-save'}
+                        'api/queue', 'api/export-save'}
     if method not in {'GET', 'HEAD'}:
         return False
     if path in GAME_READ_PATHS:
@@ -310,9 +310,22 @@ class Games:
             if response is not None:
                 return response
         child = stopped_view or self.manager.supervisor.child(aid)
-        if request.method == 'POST' and await run_in_threadpool(self.manager.coordinator.reserved, aid):
+        if request.method == 'POST' and path == 'api/queue':
+            # The queue does not touch the game, so an edit goes through while a trade holds the adventure.
+            if refused := await run_in_threadpool(self.in_trade, aid, body):
+                raise HTTPException(409, refused)
+        elif request.method == 'POST' and await run_in_threadpool(self.manager.coordinator.reserved, aid):
             raise HTTPException(409, 'A trade holds this adventure')
         return await self.worker_answer(aid, path, request, viewer, body, role, child)
+
+    def in_trade(self, aid, body):
+        """Why a request for a Pokémon cannot join the queue, since only the Library knows its trades, or ''."""
+        try:
+            edit = json.loads(body or b'{}')
+            key = edit['target']['key'] if edit['op'] == 'add' else None
+        except (ValueError, KeyError, TypeError):
+            return ''
+        return self.manager.coordinator.trading(aid, key) if isinstance(key, str) else ''
 
     async def library_answer(self, aid, path, request, viewer, role, adventure):
         """What the Library itself serves inside a game, or None."""

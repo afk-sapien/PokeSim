@@ -12,6 +12,7 @@ from ..planning.catalogue import LIMIT as CATALOGUE_LIMIT
 from .event_page import render_event
 from .feed import render_feed
 from .journal_art import annotate as species_art
+from .queue_routes import with_queue
 from .serving import ROLE, VIEWING, pick, view_only
 
 # Ownership barriers: a save from before one of these would undo a completed trade or custom reward.
@@ -45,7 +46,7 @@ def without_stored_pokemon(status):
 
 
 # The plan fields the Live and Stats pages draw.
-LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin', 'trainee', 'trainee_goal')
+LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'queue', 'trainee', 'trainee_goal')
 
 
 def live_view(status):
@@ -100,7 +101,7 @@ def install_state(app, game):
     def state(storage: bool = Query(False), view: Literal['live'] | None = Query(None)):
         """Live state. `?storage=1` adds the boxed Pokémon list, which the live page never draws.
         `?view=live` trims the plan to the fields the live page draws."""
-        status = emu.status()
+        status = with_queue(emu.status(), emu)
         if not storage:
             status = without_stored_pokemon(status)
         if view == 'live':
@@ -161,20 +162,8 @@ def install_events(app, game):
         return [p.name for p in sorted(store.states.glob("*.state"), key=lambda p: p.stat().st_mtime, reverse=True)]
 
 
-def install_goals(app, game):
+def install_catalogue(app, game):
     emu = game.emu
-
-    @app.get('/api/goals')
-    def goals(q: str = ''):
-        """The planner's own goal list, best first, and the next activity a manager set. ``q`` finds the
-        goals named like it, beyond the best few the list shows."""
-        if view_only():
-            raise HTTPException(403, 'This instance is view-only')
-        query = q.strip()[:40] or None
-        try:
-            return emu.call(lambda: emu.goals(query), timeout=10)
-        except (RuntimeError, TimeoutError) as error:
-            raise HTTPException(409, str(error)) from error
 
     @app.get('/api/catalogue')
     def goal_catalogue(q: str = '', limit: int = Query(CATALOGUE_LIMIT, ge=1, le=CATALOGUE_LIMIT)):
