@@ -1,4 +1,5 @@
 import io
+import struct
 import zipfile
 
 import pytest
@@ -78,6 +79,37 @@ def test_zip_rules():
         unpack(buffer.getvalue())
     with pytest.raises(ValueError, match='intact'):
         unpack(b'PK\x03\x04broken')
+
+
+def test_a_zip_that_understates_its_cartridge_never_inflates_past_the_limit(monkeypatch):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        with archive.open('game.gb', 'w') as entry:
+            for _ in range(64):
+                entry.write(bytes(1024 * 1024))
+    raw = bytearray(buffer.getvalue())
+    # Both headers now claim one MiB for the 64 MiB entry.
+    struct.pack_into('<I', raw, raw.find(b'PK\x03\x04') + 22, 1024 * 1024)
+    struct.pack_into('<I', raw, raw.find(b'PK\x01\x02') + 24, 1024 * 1024)
+    inflated = []
+    original = zipfile._get_decompressor
+
+    class Counting:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def decompress(self, data, *limit):
+            out = self.inner.decompress(data, *limit)
+            inflated.append(len(out))
+            return out
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    monkeypatch.setattr(zipfile, '_get_decompressor', lambda method: Counting(original(method)))
+    with pytest.raises(ValueError, match='intact'):
+        unpack(bytes(raw))
+    assert inflated and sum(inflated) <= cartridges.MAX_ROM_BYTES + 64 * 1024
 
 
 def test_rom_module_keeps_its_red_blue_contract(tmp_path):

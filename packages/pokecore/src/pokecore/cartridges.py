@@ -249,7 +249,11 @@ def unpack(raw, app='PokeSim'):
                            and PurePosixPath(entry.filename).suffix.lower() in {'.gb', '.gbc'}]
                 if len(entries) != 1 or entries[0].file_size > MAX_ROM_BYTES:
                     raise ValueError('Choose a ZIP containing exactly one supported cartridge')
-                raw = archive.read(entries[0])
+                # The header can claim a false size, so bound what is really inflated.
+                with archive.open(entries[0]) as entry:
+                    raw = entry.read(MAX_ROM_BYTES + 1)
+                if len(raw) > MAX_ROM_BYTES:
+                    raise ValueError('Choose a ZIP containing exactly one supported cartridge')
         except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
             raise ValueError('Choose an intact, unencrypted ROM ZIP') from error
     if identify(raw) is None:
