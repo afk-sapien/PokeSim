@@ -18,8 +18,10 @@ from pokecore.identity import legacy, same
 from ..app.registry import digest, validate_id
 from ..trade import SEALED
 from ..trade.preferences import answers, base, find, tagged
+from ..planning.queue import QUEUED
 from ..state import journal, kv, ledgers
 from . import trace
+from .requests import queued
 
 PREFIX = ledgers.INTERACTIONS
 KEEP_FINISHED = 20
@@ -300,23 +302,27 @@ def capsule_fields(mon):
     return {'time_capsule_compatible': not reason, 'time_capsule_reason': reason}
 
 
-def manual_rows(payload, generation, last_party_blocked=False):
-    """Every party and boxed Pokémon. A row is blocked only when the cable itself cannot carry it, never by a
-    trade preference or protection rule."""
+def kept_home(mon, policy):
+    """Why ``mon`` itself cannot be traded by hand, or ''."""
+    if mon.get('egg'):
+        return 'Eggs cannot be traded'
+    if not mon.get('trade_key') or mon.get('trade_ambiguous'):
+        from ..trade.preferences import blocked
+        return blocked(mon)
+    return QUEUED if queued(policy, mon) else ''
+
+
+def manual_rows(payload, generation, last_party_blocked=False, policy=None):
+    """Every party and boxed Pokémon. A row is blocked only when the cable itself cannot carry it or when a
+    request of the policy's queue asks for it, never by a trade preference or protection rule."""
     party = payload.get('party') or []
     stored = (payload.get('storage') or {}).get('pokemon') or []
     battlers = [mon for mon in party if not mon.get('egg')]
     rows = []
     for location, mon in [('party', mon) for mon in party] + [('box', mon) for mon in stored]:
-        if mon.get('egg'):
-            blocked = 'Eggs cannot be traded'
-        elif not mon.get('trade_key') or mon.get('trade_ambiguous'):
-            from ..trade.preferences import blocked as unidentified
-            blocked = unidentified(mon)
-        elif location == 'party' and last_party_blocked and len(battlers) <= 1:
+        blocked = kept_home(mon, policy)
+        if not blocked and location == 'party' and last_party_blocked and len(battlers) <= 1:
             blocked = 'The game refuses to trade away the only Pokémon that can battle'
-        else:
-            blocked = ''
         rows.append({'trade_key': mon.get('trade_key'), 'species': mon.get('species'), 'dex': mon.get('dex'),
                      'name': mon.get('name'), 'nickname': mon.get('nick'), 'level': mon.get('level'),
                      'location': location, 'box': mon.get('box') if location == 'box' else None,
@@ -395,12 +401,12 @@ class Participant:
         rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
         gives = given(rated) if isinstance(rated, (list, tuple)) else None
         inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives)
-        from .preparation import sealed
+        from .preparation import sealed, with_queued_kept
         from ..pc_list import guarded
         from .policy import stack_pointer
         sp = stack_pointer(getattr(self.emu, 'pb', None))
         candidates = []
-        blocked = SEALED if sealed(getattr(self.emu, 'snapshot', None), self.store.trade_preferences(),
+        blocked = SEALED if sealed(snapshot, with_queued_kept(self.store.trade_preferences(), snapshot, policy),
                                    self.store.trade_partners(), sp) else ''
         available = (status.get('game') or {}).get('map') not in LEAGUE and not blocked
         records = {(row.get('box'), row.get('position'), row.get('species')): row
@@ -416,9 +422,10 @@ class Participant:
             from ..strategy_data import SPECIES
             side = mon.as_side()
             slot = (side['box'] - 1, side['position'] - 1)
-            if slot in unlisted or slot == releasing:
+            record = records.get((side['box'], side['position'], side['species'])) or {}
+            if slot in unlisted or slot == releasing or queued(policy, record):
                 continue
-            candidates.append({**side, **capsule_fields(records.get((side['box'], side['position'], side['species'])) or {}),
+            candidates.append({**side, **capsule_fields(record),
                                'last_copy': inv.held[mon.species] == 1,
                                'trade_preference': mon.trade_preference,
                                'arrived_dex': SPECIES[EVOLVES.get(mon.species, mon.species)]['dex']})
@@ -440,7 +447,8 @@ class Participant:
                   'Waiting for the game to start' if not payload.get('started', True) else '')
         return {'adventure_id': self.bootstrap.adventure_id, 'cartridge_generation': 1, 'holding': holding,
                 'hold_id': hold.get('id') if isinstance(hold, dict) else None,
-                'time_capsule_ready': False, 'reason': reason, 'pokemon': manual_rows(payload, 1)}
+                'time_capsule_ready': False, 'reason': reason,
+                'pokemon': manual_rows(payload, 1, policy=getattr(self.emu, 'policy', None))}
 
     def manual_choice(self, selected):
         inventory = self.manual_inventory()

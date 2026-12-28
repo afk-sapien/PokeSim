@@ -5,7 +5,7 @@ import re
 import pytest
 
 from test_flows import expect
-from test_pc_detail import check_fits, gen2_payload
+from test_pc_detail import check_fits, gen2_payload, show_holders
 
 SHOTS = os.environ.get('POKESIM_DEX_COPIES_SHOTS')
 SIZES = [(1280, 900), (390, 844)]
@@ -115,7 +115,7 @@ def gen2_holders():
 @pytest.mark.parametrize('width,height', SIZES)
 def test_gen2_copies_open_their_own_records(page, game, width, height):
     url, _, _, _ = game
-    page.route(re.compile(r'/api/pokedex/status(\?|$)'), lambda route: route.fulfill(json=gen2_holders()))
+    show_holders(page, lambda route: route.fulfill(json=gen2_holders()))
     page.set_viewport_size({'width': width, 'height': height})
     rows = open_entry(page, url, 121)
     expect(rows).to_have_count(2)

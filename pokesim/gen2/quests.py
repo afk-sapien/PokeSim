@@ -5,6 +5,7 @@ from .flash import dark
 from .ledger import make_room
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
 from .release import STONE_SHOW_CLAIM, claim, free_box, unclaim
+from .requests import unasked
 from .standdown import exhausted, setup_key, stand_down, standing_down
 from . import kinds
 from .field_keep import fetched
@@ -436,7 +437,7 @@ def roam_lead(policy, snapshot, wanted):
     data = policy.data
     need = max(roamer_speed(policy, roamer['species'], roamer['level']) for roamer in wanted)
     options = []
-    for mon in snapshot.party + snapshot.stored:
+    for mon in unasked(policy, snapshot.party + snapshot.stored):
         if mon.egg or mon.species not in data.species:
             continue
         sleep = [sleep_move(data, mon, roamer['species']) for roamer in wanted]

@@ -30,8 +30,6 @@ CONTROL_ACTIONS = {
     'speed': 'adventure.manage',
     'load_state': 'adventure.manage',
     'restart': 'adventure.own',
-    'pin_goal': 'adventure.manage',
-    'unpin_goal': 'adventure.manage',
 }
 LEASE_ACTIONS = {'press', 'take_control'}
 
@@ -43,6 +41,7 @@ GAME_POSTS = {
     'api/trading/preferences': 'adventure.manage',
     'api/pc/release': 'adventure.manage',  # an only-copy release by name too
     'api/pc/favor': 'adventure.manage',
+    'api/queue': 'adventure.manage',
     'api/export-save': 'adventure.own',
 }
 GAME_PATTERNS = re.compile(r'(?:api/events|events)/[0-9]+|(?:sprites|sprites/shiny|shots|item-artwork)/[0-9]+\.png'

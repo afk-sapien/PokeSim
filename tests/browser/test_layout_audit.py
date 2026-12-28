@@ -25,6 +25,7 @@ from pokesim.statistics import StatisticsTracker
 from pokesim.store import Store
 from pokesim.web.app import create_app
 import test_accessibility as accessibility
+from tests.fake_requests import fill, hunt
 from test_flows import expect
 from test_trading_tabs import FROM, Library
 
@@ -109,6 +110,17 @@ def ledger(store):
             increment(store.db, 'used', item, 345_678)
 
 
+def fill_queue(requests):
+    """Four requests, one of them running and one with a long name that waits, and one that ended."""
+    fill(requests, hunt('e', 'Hunt a Kangaskhan with 3★ DVs or better', 115, 'any', 2))
+    requests.edit({'op': 'cancel', 'id': 'e'})
+    fill(requests, hunt('a', 'Hunt a shiny Abra', 63, encounters=999_999),
+         hunt('b', 'Hunt a Chansey with perfect DVs (Safari Zone, north area, Super Rod)', 113, 'any', 72),
+         hunt('c', 'Hunt an Onix', 95, 'any', 2), hunt('d', 'Hunt a Ditto', 132, 'any', 2))
+    requests.run('a')
+    requests.wait('b', 'Every PC box is full and nothing in them can be released')
+
+
 @pytest.fixture
 def adventure(tmp_path, monkeypatch):
     """One live adventure with a full party, full boxes, a long journal and big numbers."""
@@ -128,6 +140,7 @@ def adventure(tmp_path, monkeypatch):
                                            'reason': 'Twelve Pokédex entries are still missing'}}
         return state
     emu.status = status
+    fill_queue(emu.policy.requests)
     sprites(store)
     eid = journal(store, emu.snapshot)
     ledger(store)
@@ -316,14 +329,18 @@ def test_event_page_has_clean_accessible_layout(page, adventure):
 
 
 DIALOGS = [
-    ('live party detail', '/', '#party .mon', '#mon-detail'),
-    ('pc detail', '/pc?scope=box&box=1', '#pc-grid .pc-mon', '#pc-detail'),
-    ('pokedex detail', '/pokedex', '.dex-card[data-dex="6"]', '#detail'),
+    ('live party detail', '/', '#party .mon', '#mon-detail', None),
+    ('pc detail', '/pc?scope=box&box=1', '#pc-grid .pc-mon', '#pc-detail', None),
+    ('pokedex detail', '/pokedex', '.dex-card[data-dex="6"]', '#detail', None),
+    ('hunt form', '/pokedex', '.dex-card[data-dex="25"]', '#detail', 'hunt'),
+    ('hunt state', '/pokedex', '.dex-card[data-dex="63"]', '#detail', 'hunt'),
+    ('train form', '/pc?scope=box&box=1', '#pc-grid .pc-mon', '#pc-detail', 'train'),
+    ('evolve form', '/pc?scope=box&box=1', '#pc-grid .pc-mon', '#pc-detail', 'evolve'),
 ]
 
 
-@pytest.mark.parametrize('name,path,opener,dialog', DIALOGS, ids=[row[0] for row in DIALOGS])
-def test_adventure_dialogs_have_clean_accessible_layout(page, adventure, name, path, opener, dialog):
+@pytest.mark.parametrize('name,path,opener,dialog,key', DIALOGS, ids=[row[0] for row in DIALOGS])
+def test_adventure_dialogs_have_clean_accessible_layout(page, adventure, name, path, opener, dialog, key):
     url, _ = adventure
     managed(page, url)
     found, scanned = [], []
@@ -331,6 +348,10 @@ def test_adventure_dialogs_have_clean_accessible_layout(page, adventure, name, p
         visit(page, width, height, f'{url}/games/{FROM}{path}', opener)
         page.locator(opener).first.click()
         expect(page.locator(dialog)).to_be_visible()
+        if key:
+            page.locator(f'{dialog} [data-kind="{key}"] button').click()
+            if name == 'hunt form':
+                page.get_by_role('button', name='DV rating', exact=True).click()
         found += audit(page, name, width, root=dialog)
         scanned += accessibility.scan_themes(page, name, width, root=dialog)
     check(found, scanned)

@@ -1,0 +1,240 @@
+// "Up next" on the Live page: the request queue in its order, and what ended last.
+(() => {
+  const {edit, take, listen, current, used, progressOf, meter, status, ENDINGS} = globalThis.RequestQueue
+  const $ = selector => document.querySelector(selector)
+  const {esc} = MonGrid
+  const LIMIT = 20
+  // How close to the edge of the window a drag scrolls the page.
+  const EDGE = 72
+
+  const panel = $('#up-next')
+  const list = $('#queue-list')
+  const done = $('#queue-done')
+  // What the list shows, which is ahead of the server while an edit is on its way.
+  let queue = null
+  let drag = null
+  // Edits on their way. The list shows what a person did until they are answered.
+  let waiting = 0
+
+  // The page draws every 2 seconds, and writing unchanged markup would build its nodes again.
+  const drawn = new WeakMap()
+  function put(element, markup) {
+    if (drawn.get(element) === markup) return
+    element.innerHTML = markup
+    drawn.set(element, markup)
+  }
+  function mark(element, name, value) {
+    if (element.getAttribute(name) !== value) element.setAttribute(name, value)
+  }
+  const hide = (element, hidden) => { if (element.hidden !== hidden) element.hidden = hidden }
+
+  // Keeps each row's node, so a redraw never takes the key under a finger or the focus.
+  function keep(parent, rows, key, make, draw) {
+    const nodes = new Map([...parent.children].map(node => [node.dataset.id, node]))
+    const wanted = rows.map(row => {
+      const node = nodes.get(key(row)) || make(row)
+      mark(node, 'data-id', key(row))
+      draw(node, row, rows)
+      return node
+    })
+    for (const node of parent.children) if (!wanted.includes(node)) hold(node)
+    const focused = document.activeElement
+    if (wanted.length !== parent.children.length || wanted.some((node, index) => parent.children[index] !== node)) parent.replaceChildren(...wanted)
+    if (focused !== document.activeElement && focused.isConnected) focused.focus({preventScroll: true})
+  }
+  // A row that leaves with the focus hands it to the panel's heading, so the keyboard is not sent to the top.
+  function hold(node) {
+    if (node.contains(document.activeElement)) $('#up-next-heading').focus({preventScroll: true})
+  }
+
+  const icon = path => `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="${path}" fill="currentColor"/></svg>`
+  function makeRow() {
+    const node = document.createElement('li')
+    node.className = 'queue-row'
+    node.innerHTML = '<span class="queue-grip" aria-hidden="true" title="Drag to reorder"><i></i></span><span class="queue-place" aria-hidden="true"></span>'
+      + '<div class="queue-what"><p class="queue-label"></p><p class="queue-status"></p></div><div class="queue-time"><div class="queue-meter"></div><p class="queue-note"></p></div>'
+      + '<div class="queue-moves"><button type="button" class="key" data-move="-1">' + icon('M8 4L14 12H2z') + '</button><button type="button" class="key" data-move="1">' + icon('M8 12L2 4H14z') + '</button><button type="button" class="key" data-remove>' + icon('M3.4 2L8 6.6 12.6 2 14 3.4 9.4 8 14 12.6 12.6 14 8 9.4 3.4 14 2 12.6 6.6 8 2 3.4z') + '</button></div>'
+    return node
+  }
+
+  // A narrow row breaks between two readings and never inside one.
+  const unbroken = readings => esc(readings).replace(/(?<!,) /g, '&nbsp;')
+  const number = (node, index) => put(node.querySelector('.queue-place'), String(index + 1))
+  function drawRow(node, row, rows) {
+    const index = rows.indexOf(row)
+    const [up, down, remove] = node.querySelectorAll('button')
+    number(node, index)
+    put(node.querySelector('.queue-label'), esc(row.label))
+    put(node.querySelector('.queue-status'), status(row))
+    put(node.querySelector('.queue-meter'), meter(row))
+    put(node.querySelector('.queue-note'), unbroken(progressOf(row)))
+    mark(node, 'data-state', row.state)
+    mark(up, 'aria-label', `Move ${row.label} up`)
+    mark(down, 'aria-label', `Move ${row.label} down`)
+    mark(remove, 'aria-label', `Remove ${row.label}`)
+    // A key at the end of its way keeps the focus, so it is only marked.
+    mark(up, 'aria-disabled', String(index === 0))
+    mark(down, 'aria-disabled', String(index === rows.length - 1))
+  }
+
+  function makeDone() {
+    const node = document.createElement('li')
+    node.className = 'queue-ended'
+    node.innerHTML = '<div class="queue-what"><p class="queue-label"></p><p class="queue-status"></p></div><button type="button" class="key" data-again>Add again</button>'
+    return node
+  }
+  function drawDone(node, {request, how}) {
+    put(node.querySelector('.queue-label'), esc(request.label))
+    put(node.querySelector('.queue-status'), `<i class="lamp"${how === 'done' ? ' data-on="ok"' : how === 'limit' ? ' data-on="warn"' : ''} aria-hidden="true"></i><span>${[ENDINGS[how], unbroken(used(request))].filter(Boolean).join(', ')}</span>`)
+    mark(node.querySelector('button'), 'aria-label', `Add again: ${request.label}`)
+  }
+
+  function draw() {
+    if (drag || waiting || !current()) return
+    queue = current()
+    const {requests, ended, editable} = queue
+    panel.classList.toggle('is-fixed', !editable)
+    put($('#queue-count'), `${requests.length} of ${LIMIT} requests`)
+    keep(list, requests, row => row.id, makeRow, drawRow)
+    hide(list, !requests.length)
+    const empty = $('#queue-empty')
+    hide(empty, requests.length > 0)
+    put(empty, editable ? `Nothing is queued. Pick a Pokémon in the <a href="${PokeSim.url('/pokedex')}">Pokédex</a> to hunt it, or in the <a href="${PokeSim.url('/pc')}">PC</a> to train or evolve it.` : 'Nothing is queued.')
+    keep(done, ended, row => row.request.id, makeDone, drawDone)
+    hide($('#queue-ended'), !ended.length)
+    put($('#queue-ended-count'), String(ended.length))
+  }
+
+  const say = text => { $('#queue-said').textContent = text }
+  function refuse(message) {
+    const line = $('#queue-problem')
+    line.textContent = message
+    line.hidden = !message
+  }
+
+  async function send(change, said) {
+    refuse('')
+    waiting++
+    try {
+      await edit(change)
+      say(said)
+    } catch (error) {
+      refuse(error.message)
+    } finally {
+      waiting--
+      draw()
+    }
+  }
+
+  // The new order shows at once. The server's answer has the last word.
+  function move(id, place) {
+    const rows = [...queue.requests]
+    const from = rows.findIndex(row => row.id === id)
+    const [row] = rows.splice(from, 1)
+    if (from < 0 || place === from || place < 0 || place > rows.length) return
+    rows.splice(place, 0, row)
+    queue = {...queue, requests: rows}
+    keep(list, rows, each => each.id, makeRow, drawRow)
+    send({op: 'move', id, place}, `${row.label} moved to ${place + 1} of ${rows.length}`)
+  }
+
+  function press(button) {
+    const id = button.closest('li').dataset.id
+    if (button.getAttribute('aria-disabled') === 'true') return
+    const {requests, ended} = queue
+    if (button.dataset.move) return move(id, requests.findIndex(row => row.id === id) + Number(button.dataset.move))
+    if ('remove' in button.dataset) return send({op: 'cancel', id}, `${requests.find(row => row.id === id).label} removed`)
+    const {request} = ended.find(row => row.request.id === id)
+    const {kind, target, hours, encounters, label} = request
+    return send({op: 'add', kind, target, hours, encounters}, `${label} added again`)
+  }
+
+  // ---- drag ----
+
+  // Where the row would land, from the rows' places at the start. Its leading edge passes a row at the middle
+  // of that row, since rows differ in height.
+  const landing = ({from, boxes, offset}) => {
+    const top = boxes[from].top + offset
+    const bottom = top + boxes[from].height
+    return boxes.filter((box, index) => index !== from && box.top + box.height / 2 < (index > from ? bottom : top)).length
+  }
+
+  function start(event) {
+    const node = event.target.closest('.queue-grip')?.closest('.queue-row')
+    if (!node || drag || waiting || event.button || !queue.editable) return
+    event.preventDefault()
+    const rows = [...list.children]
+    drag = {node, rows, from: rows.indexOf(node), id: node.dataset.id, pointer: event.pointerId, startY: event.clientY + scrollY, y: event.clientY, offset: 0,
+      boxes: rows.map(row => ({top: row.offsetTop, height: row.offsetHeight}))}
+    drag.to = drag.from
+    list.setPointerCapture(event.pointerId)
+    list.classList.add('is-dragging')
+    node.classList.add('is-dragged')
+    requestAnimationFrame(scrollEdges)
+  }
+
+  function follow() {
+    const {rows, from, boxes} = drag
+    const last = boxes.at(-1)
+    drag.offset = Math.min(last.top + last.height - boxes[from].top - boxes[from].height, Math.max(boxes[0].top - boxes[from].top, drag.y + scrollY - drag.startY))
+    drag.to = landing(drag)
+    const height = boxes[from].height
+    rows.forEach((row, index) => {
+      const shift = index === from ? drag.offset : index > from && index <= drag.to ? -height : index < from && index >= drag.to ? height : 0
+      row.style.transform = shift ? `translateY(${shift}px)` : ''
+      number(row, index === from ? drag.to : index + Math.sign(shift))
+    })
+  }
+
+  function scrollEdges() {
+    if (!drag) return
+    const by = drag.y < EDGE * 2 ? -8 : drag.y > innerHeight - EDGE ? 8 : 0
+    const {top, bottom} = list.getBoundingClientRect()
+    if (by < 0 && top < EDGE * 2 || by > 0 && bottom > innerHeight - EDGE) {
+      scrollBy(0, by)
+      follow()
+    }
+    requestAnimationFrame(scrollEdges)
+  }
+
+  function stop(keepPlace) {
+    if (!drag) return
+    const {node, rows, from, to, id, pointer} = drag
+    drag = null
+    if (list.hasPointerCapture(pointer)) list.releasePointerCapture(pointer)
+    list.classList.remove('is-dragging')
+    node.classList.remove('is-dragged')
+    rows.forEach((row, index) => {
+      row.style.transform = ''
+      number(row, index)
+    })
+    if (keepPlace && to !== from) move(id, to)
+    else draw()
+  }
+
+  panel.addEventListener('click', event => {
+    const button = event.target.closest('li button')
+    if (button) press(button)
+  })
+  list.addEventListener('pointerdown', start)
+  list.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.pointer) return
+    drag.y = event.clientY
+    follow()
+  })
+  list.addEventListener('pointerup', event => { if (event.pointerId === drag?.pointer) stop(true) })
+  list.addEventListener('pointercancel', () => stop(false))
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && drag) stop(false) })
+
+  listen(draw)
+
+  // app.js sends each state it reads. asked is when it asked for it.
+  document.addEventListener('pokesim:state', ({detail: {state, asked}}) => {
+    const view = state.strategy?.queue
+    const first = panel.hidden && view
+    hide(panel, !view)
+    if (view) take(view, asked)
+    // The line on the other pages links here, and there was nothing to scroll to until now.
+    if (first && location.hash === '#up-next') panel.scrollIntoView()
+  })
+})()

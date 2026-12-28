@@ -8,6 +8,7 @@ from pokecore.gen1 import W_FACING, W_LINK_STATE, W_WALK_COUNTER
 from pokecore.shortcuts import ChangeBox, DepositPokemon, WithdrawPokemon
 
 from .policy import Action, stack_pointer
+from .requests import queue_of
 from pokecore.centers import CENTERS
 from ..pc_list import guarded
 from ..policies.navigation import Navigator
@@ -29,6 +30,15 @@ PC = (CENTER, 13, 4)
 FIELD_MOVES = (15, 19, 57, 70)
 # Field moves the game brings back from the PC, cheapest to lose first.
 RECOVERABLE = (15, 70, 57)
+
+
+def with_queued_kept(preferences, snapshot, policy):
+    """``preferences`` with each Pokémon the request queue asks for kept, so no trade releases it for room."""
+    requests = queue_of(policy)
+    if snapshot is None or requests is None or not requests.keys:
+        return preferences
+    held = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
+    return {**preferences, **{identity(mon): {'state': KEEP} for mon in held if requests.protects(mon)}}
 
 
 def sealed(snapshot, preferences, partners=frozenset(), sp=None):
@@ -184,7 +194,7 @@ class Preparation:
         self.state = dict(state)
         self.nav = Navigator()
         from ..policies.travel import TravelPolicy
-        self.traveller = TravelPolicy(tuple(center['pc'] for center in CENTERS.values()))
+        self.traveller = TravelPolicy(tuple(center['pc'] for center in CENTERS.values()), requests=queue_of(emu.policy))
         self.traveller.trade_preferences = lambda: merged(emu.store.trade_preferences())
         self.last_frame = emu.frame
         self.persist_frame = emu.frame
@@ -504,7 +514,7 @@ class Preparation:
                 if own and (same(own, base(key)) or any(same(own, base(other)) for other in protect)
                             or dex_of(mon) in wished):
                     preferences[own] = {'state': 'offered'}
-        return preferences
+        return with_queued_kept(preferences, snapshot, getattr(self.emu, 'policy', None))
 
     def _storage_operation_ready(self, snap, offered):
         if self.operation == 'deposit':

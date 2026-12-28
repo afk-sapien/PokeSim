@@ -253,11 +253,15 @@ class Toss:
     step: int = 2
 
 
+SHINY_HUNT = {'id': 'a', 'kind': 'hunt', 'target': {'species': 29}, 'label': 'Shiny', 'hours': 24,
+              'encounters': None, 'spent': 0, 'seen': 0, 'level': None}
+
+
 def reload_host(store, tmp_path, **parts):
     """A worker as its stuck guard finds it, with what Gold, Silver and Crystal hold in memory then."""
     from pokesim.planning.arbiter import Candidate, Tier
     from pokesim.planning.losses import LastBattle
-    from pokesim.planning.pin import Pin
+    from pokesim.runtime.requests import Requests
     from pokesim.runtime.trace import Tracer
     key = 'hunt:shiny:29'
     policy = SimpleNamespace(
@@ -265,8 +269,9 @@ def reload_host(store, tmp_path, **parts):
         goal_record=lambda: {'key': key, 'kind': 'hunt', 'tier': 'filler', 'parked': None}, menu=Toss(),
         ladder_record='postgame', ladder_rung='postgame', ladder_pick=key,
         ladder_offers=[Candidate(key, Tier.FILLER, 1.0, 9000.0)], ladder_labels={key: 'Search Route 29'},
-        collection={'postgame': {'activity': {'kind': 'shiny', 'encounters': 59}}}, pin=Pin(key, 'Shiny'),
+        collection={'postgame': {'activity': {'kind': 'shiny', 'encounters': 59}}}, requests=Requests(),
         decisions=812, goal=SimpleNamespace(key=key))
+    policy.requests.edit({'op': 'add', 'request': SHINY_HUNT})
     battle = LastBattle()
     battle.observe(SimpleNamespace(in_battle=1, trainer_class=0, enemy_species=16, enemy_level=30, map=24))
     tracer = Tracer(tmp_path / 'trace', 2)
@@ -287,8 +292,7 @@ def test_a_reload_writes_a_row_with_what_the_worker_held(tmp_path):
     store.clock = lambda: 900
     try:
         host = reload_host(store, tmp_path)
-        # _unstick passes the pin it dropped just before (Emulator._drop_pin).
-        capture.reload_row(host, 'no progress', Path('auto-3.state'), host.policy.pin.to_dict())
+        capture.reload_row(host, 'no progress', Path('auto-3.state'))
         assert truth(store) == [{
             'frame': 900, 'kind': 'reload', 'source': '',
             'report': {'why': 'no progress', 'quiet_game_minutes': None, 'quiet_real_minutes': None,
@@ -301,7 +305,7 @@ def test_a_reload_writes_a_row_with_what_the_worker_held(tmp_path):
             'ladder': {'record': 'postgame', 'rung': 'postgame', 'pick': 'hunt:shiny:29',
                        'offers': [['hunt:shiny:29', 'FILLER', 'Search Route 29']]},
             'activity': {'kind': 'shiny', 'encounters': 59},
-            'pin': {'key': 'hunt:shiny:29', 'label': 'Shiny', 'started': False, 'parked': None},
+            'queue': {'version': 1, 'requests': [SHINY_HUNT], 'ended': []},
             'decisions': 812, 'failure_streak': 1,
             'last_battle': {'in_battle': 1, 'trainer_class': 0, 'enemy_species': 16, 'enemy_level': 30, 'map': 24},
             'ages': {'progress': 110_000, 'stuck': 5000, 'battle': None},
@@ -323,8 +327,8 @@ def test_a_red_blue_or_yellow_reload_row_has_no_screen(tmp_path):
         policy = host.policy
         for name in ('menu', 'ladder_record', 'ladder_rung', 'ladder_pick', 'ladder_offers', 'ladder_labels'):
             delattr(policy, name)
-        policy.collection = SimpleNamespace(pin=None)
-        capture.reload_row(host, 'stuck', None, None)
+        policy.collection = SimpleNamespace()
+        capture.reload_row(host, 'stuck', None)
         [row] = truth(store, 'reload')
         assert (row['screen'], row['menu'], row['activity'], row['last_battle'], row['target'], row['recent']) == (
             None, None, None, None, None, None)
@@ -350,7 +354,7 @@ def test_a_reload_row_that_cannot_be_built_never_reaches_the_caller(tmp_path, ca
     from pokesim.runtime import capture
     store = Store(tmp_path)
     try:
-        capture.reload_row(SimpleNamespace(store=store, snapshot=SimpleNamespace(), policy=None), 'stuck', None, None)
+        capture.reload_row(SimpleNamespace(store=store, snapshot=SimpleNamespace(), policy=None), 'stuck', None)
         assert truth(store) == [] and 'reload row' in caplog.text
     finally:
         store.close()

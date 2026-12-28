@@ -179,14 +179,14 @@ def test_a_pc_full_of_locked_pokemon_journals_one_alert(tmp_path):
 class Requests(Policy):
     def __init__(self, requests):
         super().__init__()
-        self.requests = dict(requests)
+        self.releases = dict(requests)
 
     def release_requests(self):
-        return dict(self.requests)
+        return dict(self.releases)
 
     def prune_release_requests(self, held):
-        self.requests = {k: v for k, v in self.requests.items() if k in held}
-        return dict(self.requests)
+        self.releases = {k: v for k, v in self.releases.items() if k in held}
+        return dict(self.releases)
 
 
 def test_a_gen2_request_starts_a_visit_and_is_dropped_once_gone():
@@ -198,7 +198,7 @@ def test_a_gen2_request_starts_a_visit_and_is_dropped_once_gone():
     assert pending(policy, roomy)
     assert ledger.release_step(policy, roomy) == 'a' and policy.menu.position == 1
     gone = snapshot([BEST], PARTY)
-    assert not pending(policy, gone) and policy.requests == {}
+    assert not pending(policy, gone) and policy.releases == {}
 
 
 def test_a_gen2_request_for_a_last_copy_waits_until_the_confirm_names_it():
@@ -236,10 +236,26 @@ def test_a_gen2_request_takes_the_one_twin_it_names():
     assert named_requests([*view.party, *view.stored], {other: 'release'}) == {len(view.party) + 2: other}
     assert gen2_slots(view, other) == [(0, 2)]
     policy = Requests({other: 'release'})
-    assert pending(policy, view) and policy.requests == {other: 'release'}
+    assert pending(policy, view) and policy.releases == {other: 'release'}
     # An old request names the family, which now holds two copies.
     legacy = Requests({key(first): 'release'})
-    assert not pending(legacy, view) and legacy.requests == {}
+    assert not pending(legacy, view) and legacy.releases == {}
+
+
+def test_a_gen2_release_request_for_a_pokemon_in_the_queue_is_dropped():
+    from pokesim.gen2.release import release_rated
+    from pokesim.pcvalue import requested
+    from pokesim.runtime.requests import Requests as Queue
+    wanted = gen2_mon(1)
+    view = snapshot([BEST, wanted], PARTY)
+    asked, = gen2_keys([wanted])
+    policy = Requests({asked: 'release'})
+    assert pending(policy, view)
+    policy.requests = Queue()
+    policy.requests.edit({'op': 'add', 'request': {
+        'id': 'a', 'kind': 'train', 'hours': 2, 'target': {'key': asked, 'level': 50, 'evolve': True}}})
+    assert not requested(release_rated(policy, view))
+    assert not pending(policy, view) and policy.releases == {}
 
 
 def test_the_pc_api_saves_requests_and_favor_and_shows_each_value(game, monkeypatch):

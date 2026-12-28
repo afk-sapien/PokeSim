@@ -23,10 +23,28 @@ from pokesim.policies import kinds
 from pokesim.policies.progression import Goal
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.web.app import create_app
-from test_next_activity import PLAN, full_postgame, gen2_goal, gen2_policy, postgame, weigh
+from red_postgame import PLAN, full_postgame, postgame
 
 REPLAY_FRAMES = 20000
 READ_EVERY = 1000
+
+
+def gen2_policy(**extra):
+    data = SimpleNamespace(map_ids={'HERE': 1})
+    nav = SimpleNamespace(walk=lambda snapshot, target: [])
+    return SimpleNamespace(data=data, nav=nav, collection={'target': None}, monitor_tables={}, menu=None,
+                           completed={'red': 1}, decisions=10, clock=10, **extra)
+
+
+def gen2_goal(key):
+    return SimpleNamespace(key=key, label=f'Label {key}', map_name='HERE', x=1, y=1, face=None)
+
+
+def weigh(owner):
+    rungs = ladder_module.Rungs(owner, SimpleNamespace(map=1))
+    rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: gen2_goal('hunt'))
+    rungs.offer('league', Tier.FILLER, values.SMALL, ERRAND_FRAMES * 10, lambda: gen2_goal('league'))
+    return rungs
 
 
 def test_reading_why_a_goal_waits_writes_nothing():
@@ -47,25 +65,25 @@ def test_the_body_finds_goals_by_name_keeps_the_first_and_says_why_it_is_empty()
     assert (rows[0]['cost'], rows[0]['worth']) == (120.25, 1)
     assert rows[1]['why_not'] == {'kind': 'needs', 'detail': 'a rod'} and not rows[1]['feasible']
     assert rows[1]['tier'] is None and rows[1]['cost'] is None and rows[1]['worth'] is None
-    every = catalogue.body(1, [], rows, None)
-    assert every == {'generation': 1, 'kinds': [], 'goals': rows, 'pin': None, 'reason': None}
-    assert catalogue.body(1, [], rows, None, query=' MAGIKARP ')['goals'] == rows[1:]
-    assert catalogue.body(1, [], rows, None, limit=1)['goals'] == rows[:1]
-    assert catalogue.body(1, [], rows, None, query='Mew') == {**every, 'goals': [], 'reason': 'No goal matches that name'}
-    assert catalogue.body(2, [], [], None, 'Finish the story first')['reason'] == 'Finish the story first'
+    every = catalogue.body(1, [], rows)
+    assert every == {'generation': 1, 'kinds': [], 'goals': rows, 'reason': None}
+    assert catalogue.body(1, [], rows, query=' MAGIKARP ')['goals'] == rows[1:]
+    assert catalogue.body(1, [], rows, limit=1)['goals'] == rows[:1]
+    assert catalogue.body(1, [], rows, query='Mew') == {**every, 'goals': [], 'reason': 'No goal matches that name'}
+    assert catalogue.body(2, [], [], 'Finish the story first')['reason'] == 'Finish the story first'
 
 
 @pytest.mark.parametrize('make', [postgame, full_postgame], ids=['postgame', 'full'])
 def test_gen1_serving_the_catalogue_draws_no_numbers_and_writes_nothing(make):
     c, s, nav = make()
-    goals, _ = c.goal_list(s, nav, random.Random(3))
-    c.set_pin(s, nav, random.Random(3), goals[-1]['key'])
     rng = random.Random(3)
-    before, saved, tables, pinned = rng.getstate(), deepcopy(c.state_dict()), deepcopy(dict(c.director.progress)), c.pin.to_dict()
+    # The first read makes the empty table of stand-downs.
+    c.director.monitor.stood_down()
+    before, saved, tables = rng.getstate(), deepcopy(c.state_dict()), deepcopy(dict(c.director.progress))
     rows, reason = c.catalogue(s, nav, rng)
     assert reason is None and rows
     assert rng.getstate() == before and c.state_dict() == saved and dict(c.director.progress) == tables
-    assert c.pin.to_dict() == pinned and c.project is None
+    assert c.project is None
 
 
 def test_gen1_the_catalogue_prices_the_draws_goals_and_says_why_the_rest_wait():
@@ -92,7 +110,7 @@ def test_gen1_the_policy_serves_every_kind_and_finds_goals_by_name():
     c, s, nav = postgame()
     owner = SimpleNamespace(collection=c, nav=nav, rng=random.Random(3))
     body = StrategicPolicy.catalogue(owner, s, 'rattata', 5)
-    assert body['generation'] == 1 and body['reason'] is None and body['pin'] is None
+    assert body['generation'] == 1 and body['reason'] is None
     assert [row['kind'] for row in body['kinds']] == list(kinds.RULES)
     assert all(row['about'] and isinstance(row['params'], list) for row in body['kinds'])
     assert 0 < len(body['goals']) <= 5 and all('rattata' in row['title'].lower() for row in body['goals'])
@@ -100,11 +118,11 @@ def test_gen1_the_policy_serves_every_kind_and_finds_goals_by_name():
 
 
 def test_gen2_the_catalogue_lists_the_offers_then_the_rungs_left_out_and_changes_nothing(monkeypatch):
-    owner = gen2_policy(pin=None, rng=random.Random(5))
+    owner = gen2_policy(rng=random.Random(5))
     stand_down(owner, rung_key('tower'), failure=decide.STUCK.kind)
     owner.no_route_waiting = lambda goal: goal.key == 'league'
     before, tables = owner.rng.getstate(), deepcopy(owner.monitor_tables)
-    priced = {offer.key: offer for offer in weigh(gen2_policy(pin=None)).candidates}
+    priced = {offer.key: offer for offer in weigh(gen2_policy()).candidates}
 
     def journey(policy, snapshot, mem, Goal):
         rungs = weigh(policy)
@@ -128,7 +146,7 @@ def test_gen2_the_catalogue_lists_the_offers_then_the_rungs_left_out_and_changes
 
 
 def test_gen2_the_policy_serves_every_rung_as_a_kind():
-    body = Policy.catalogue(SimpleNamespace(memory=None, pin=None), None)
+    body = Policy.catalogue(SimpleNamespace(memory=None), None)
     assert body['generation'] == 2 and body['goals'] == [] and body['reason'] == 'Not available now'
     name, type_, about = GOAL_PARAM
     assert body['kinds'] == [{'kind': rung, 'about': words, 'params': [{'name': name, 'type': type_, 'about': about}]}
@@ -182,7 +200,7 @@ class Game:
         self.asked.append((query, limit))
         rows = [catalogue.goal('4:grass:59:', 'grass', {'species': 35, 'map': 59}, 'Catch Clefairy', Tier.PROGRESS,
                                cost=900, worth=1)]
-        return catalogue.body(1, [catalogue.kind('grass', 'catch a species in the grass')], rows, None, None, query,
+        return catalogue.body(1, [catalogue.kind('grass', 'catch a species in the grass')], rows, None, query,
                               limit)
 
     def status(self):

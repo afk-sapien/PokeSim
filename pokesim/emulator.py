@@ -26,7 +26,6 @@ from . import invariants, progress_events, rewards, seeds, stall_truth
 from .legendary import LegendaryRecovery
 from .play_clock import PlayClock
 from .palettes import PALETTES, recolor, validate_palette
-from .planning import pin
 from .policies import make_policy
 from .policies.battle import BALLS, W_ENEMY_MON, can_leave, read_battler, shiny_refusal
 from .policies.team import storage_headroom
@@ -416,6 +415,7 @@ class Emulator(EmulatorBase):
             self.policy.load_state_dict(self.store.get('policy_state', {}))
         self._reset_transient(clear_observation=True)
         self.legendary_recovery = LegendaryRecovery((metadata or {}).get('legendary_recovery'))
+        self._queue_loaded(metadata)
         self.play_clock.restore(metadata.get("play_clock") if metadata else None)
         # A gift or return delivered after this save is not in it, so its claim opens again.
         rewards.rewound(self.store, metadata)
@@ -590,6 +590,7 @@ class Emulator(EmulatorBase):
         store_events, snap, restored_legendary = store_observe.observe(self, snap, self.play_clock.frames,
                                                                        returns=returns)
         events += store_events
+        events += self._queue_events()
         if restored_legendary:
             self.prev_snapshot = snap
         if hasattr(self, 'statistics'):
@@ -692,6 +693,8 @@ class Emulator(EmulatorBase):
             self.store.set(same_battle.KEY, same_battle.kept(self))
         if (tables := getattr(self.policy, 'monitor_tables', None)) is not None:
             tables.flush()
+        if (requests := getattr(self.policy, 'requests', None)) is not None:
+            requests.flush()
         if hasattr(self, 'step_tracker'):
             self.step_tracker.flush(force=True)
         if hasattr(self, 'statistics'):
@@ -774,7 +777,6 @@ class Emulator(EmulatorBase):
                 self._unstick(self.parked[0], "stuck")
             elif (recover and self.snapshot and self.snapshot.valid and not self.snapshot.in_battle
                     and self.supervisor.may_park(RELOAD_AFTER_PARK)):
-                self._drop_pin(pin.STUCK)
                 recover(self.snapshot)
                 invariants.note_climb(self, PARK)
                 self.parked = (self.stuck_frame, frame)

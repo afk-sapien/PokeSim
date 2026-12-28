@@ -25,7 +25,7 @@ from pokesim.state.journal import progress_rows
 from pokesim.store import Store
 from pokesim.strategy_data import SPECIES
 from test_collection import state
-from test_next_activity import full_postgame
+from red_postgame import full_postgame
 from test_strategy import mon
 
 DRAWS = json.loads(Path(__file__).with_name('filler-draws.json').read_text(encoding='utf-8'))

@@ -65,8 +65,10 @@ class Policy(Protocol):
     """What a host asks of a policy. Subclassing it gives a policy the defaults below."""
 
     name = 'base'
-    # The next activity a manager set (planning/pin.py), or None. Never saved.
-    pin = None
+    # What a person asked for (runtime/requests.py), or None in a policy that takes no requests.
+    requests = None
+    # Whether a request's catch is still being judged after its battle, so its limit does not end it yet.
+    judging_catch = False
 
     def step(self, ctx: PolicyContext) -> list[Action]:
         """One or more actions to play in order before the policy is asked again."""
@@ -80,7 +82,7 @@ class Policy(Protocol):
         return {}
 
     def load_state_dict(self, state: dict):
-        """Clears the pin and calls ``on_restore`` itself, so a caller does neither."""
+        """Calls ``on_restore`` itself, so a caller does not."""
 
     def on_restore(self):
         """Discard in-flight actions after a rewind or manual intervention."""
@@ -99,24 +101,11 @@ class Policy(Protocol):
         """Whether the battle under way can never end, so waiting out the battle timeout gains nothing."""
         return False
 
-    def goals(self, snapshot, query=None) -> tuple[list[dict], str | None]:
-        """(the goals a manager can set as the next activity, why the list is empty)."""
-        return [], 'This policy has no goal list'
-
     def catalogue(self, snapshot, query=None, limit=None) -> dict:
         """The goal catalogue (planning/catalogue.py). A ValueError says why there is none."""
         raise ValueError('This policy has no goal list')
 
-    def pin_goal(self, snapshot, key):
-        """Set ``key`` as the next activity. A ValueError says why it cannot be."""
-        raise ValueError('This policy has no goal list')
-
-    def unpin_goal(self):
-        """Clear the next activity."""
-
-    def drop_pin(self):
-        """Returns the label dropped, or None with no pin."""
-        return None
-
-    def restore_pin(self, pin):
-        raise ValueError('This policy has no goal list')
+    def request_options(self, snapshot, kind, target) -> dict:
+        """What a person can ask of ``target``, a species for a hunt or a held Pokémon otherwise, and why not
+        (docs/design/goal-queue.md section 5)."""
+        raise ValueError('This policy takes no requests')

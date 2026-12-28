@@ -325,9 +325,12 @@ class Store:
         self._finish_restart()
 
     def _finish_restart(self):
-        """The autosaves must be gone before the marker clears."""
+        """The autosaves must be gone before the marker clears. The request queue goes on in the new game."""
+        from .planning import queue
         self.checkpoints.drop_autosaves()
         with self.transaction():
+            if kept := self.get(queue.KEY):
+                self.set(queue.KEY, queue.settled(queue.Queue.from_dict(kept)).to_dict())
             self.db.execute('DELETE FROM kv WHERE k=?', (domains.RESTART_PENDING,))
 
     def epoch(self):
@@ -422,6 +425,11 @@ class Store:
         policy.prune_release_requests = self.prune_release_requests
         policy.pc_favor = self.pc_favor
         policy.floor_refused = self.note_floor_refusal
+        # One for the store's life, so a new game's policy goes on with the same queue.
+        if getattr(self, 'requests', None) is None:
+            from .runtime.requests import Requests
+            self.requests = Requests(self)
+        policy.requests = self.requests
 
     def upgrade_trade_preferences(self, collection):
         """Move trade settings saved under older trainer and DV keys, once per process.

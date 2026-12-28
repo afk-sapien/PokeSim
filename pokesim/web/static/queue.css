@@ -1,0 +1,213 @@
+/* The request queue: its keys, form and state in a Pokémon popup, the line on the Pokédex and PC pages, and
+   "Up next" on the Live page. */
+
+/* ---- the line under a page's header ---- */
+.queue-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 40px;
+  margin-bottom: var(--s4);
+  padding: var(--s2) var(--s4);
+  color: var(--ink);
+  font: 14px / 1.4 var(--font-text);
+  text-decoration: none;
+}
+.queue-line[hidden] { display: none; }
+.queue-line:hover { background: var(--panel-2); text-decoration: none; }
+.queue-line-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-line-go { flex: none; font: var(--f-legend) / 1 var(--font-panel); letter-spacing: var(--track-legend); text-transform: uppercase; color: var(--ink-2); }
+
+/* ---- the keys in a popup's footer ---- */
+#pc-trade-action { position: relative; }
+.queue-keys { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.queue-keys ~ .pc-trade-link,
+.queue-keys ~ .pc-show-link { margin-left: 0; }
+.queue-key { display: grid; }
+.queue-key[hidden] { display: none; }
+.queue-key.is-loading { visibility: hidden; }
+.key[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+/* The reason lies over the entry, so showing it moves nothing. */
+.queue-why {
+  position: absolute;
+  right: var(--pad);
+  bottom: calc(100% + var(--s1));
+  z-index: 2;
+  max-width: min(340px, calc(100% - 2 * var(--pad)));
+  padding: var(--s2) var(--s3);
+  background: var(--panel);
+  border: var(--hair) solid var(--rule);
+  border-left: 3px solid var(--warn);
+  color: var(--ink);
+  font: 14px / 1.4 var(--font-text);
+  visibility: hidden;
+}
+.queue-key:hover .queue-why,
+.queue-key:focus-within .queue-why { visibility: visible; }
+
+/* ---- the form ---- */
+.queue-form { display: grid; gap: var(--s4); padding: var(--pad); }
+.queue-form .field { padding: 0; }
+.queue-form .segmented { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.queue-form .segmented button { min-height: 40px; }
+.queue-form .segmented button:disabled { background: var(--panel); box-shadow: none; color: var(--ink-3); text-decoration: line-through; cursor: not-allowed; }
+.queue-form input[type="number"] { appearance: textfield; }
+.queue-form input::-webkit-inner-spin-button { display: none; }
+.queue-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.queue-unit { display: grid; grid-template-columns: minmax(0, 1fr) 84px; align-items: center; gap: var(--s2); }
+.queue-unit > span { font: 14px / 1.4 var(--font-text); color: var(--ink-2); }
+.queue-reason,
+.queue-expect,
+.queue-error { margin: 0; font: 14px / 1.45 var(--font-text); overflow-wrap: anywhere; }
+.queue-reason { padding-left: var(--s3); border-left: 3px solid var(--rule); color: var(--ink-2); }
+.queue-reason strong { color: var(--ink); }
+.queue-reasons { display: contents; }
+.queue-expect { padding: var(--s3) var(--s4); background: var(--wash); border-left: 3px solid var(--signal); }
+.queue-error { padding: var(--s3) var(--s4); border-left: 3px solid var(--crit); color: var(--crit); }
+.queue-expect:empty,
+.queue-error[hidden] { display: none; }
+
+.queue-choices { display: grid; gap: var(--s2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.queue-choices legend { margin-bottom: var(--s1); padding: 0; }
+.queue-check,
+.queue-choice {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s3);
+  min-height: 44px;
+  font: var(--f-body) / 1.4 var(--font-text);
+  cursor: pointer;
+}
+/* The box is 20px in a 44px target, so it takes back what the target adds to the gaps. */
+.queue-check { margin-block: -12px; }
+.queue-choice { padding: var(--s2) var(--s3); background: var(--panel-2); border: var(--hair) solid var(--rule); box-shadow: var(--key-inset); }
+.queue-choice:has(:checked) { background: var(--well); box-shadow: var(--well-inset); }
+.queue-choice:has(:disabled) { cursor: not-allowed; background: none; border-style: dashed; box-shadow: none; }
+.queue-choice:has(:disabled) strong { color: var(--ink-3); }
+.queue-choice span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.queue-choice small { font-size: 13px; color: var(--ink-2); }
+
+/* The footer stays in view under a long form. */
+.queue-foot { position: sticky; bottom: 0; z-index: 1; justify-content: space-between; }
+.queue-foot > :nth-child(2):not(:last-child) { margin-left: auto; }
+
+/* ---- the state of a request ---- */
+.queue-state { display: grid; gap: var(--s2); padding: var(--pad) var(--pad) 0; }
+.queue-label { margin: 0; font: var(--f-body) / 1.4 var(--font-text); color: var(--ink); overflow-wrap: anywhere; }
+.queue-status { display: flex; align-items: baseline; gap: var(--s2); margin: 0; font: 13px / 1.4 var(--font-text); color: var(--ink-2); overflow-wrap: anywhere; }
+.queue-status > span { min-width: 0; }
+.queue-used { padding: var(--s3) var(--pad) var(--pad); }
+.queue-used:empty { padding-top: 0; }
+.queue-readouts { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+
+/* ---- Up next ---- */
+.up-next { scroll-margin-top: var(--rail-h); }
+.up-next > .column-head { position: static; }
+#up-next-heading:focus-visible { outline-offset: 4px; }
+.queue-panel > * { padding: var(--s3) var(--s4); }
+.queue-panel > .vh { padding: 0; }
+.queue-panel > :not([hidden]) ~ * { border-top: var(--hair) solid var(--rule-faint); }
+.queue-empty { margin: 0; font: var(--f-body) / 1.5 var(--font-text); color: var(--ink-2); }
+.queue-empty[hidden] { display: none; }
+
+.queue-panel > .queue-list { display: grid; position: relative; margin: 0; padding: 0; list-style: none; }
+.queue-list[hidden] { display: none; }
+.queue-row {
+  --grip: 32px;
+  display: grid;
+  grid-template-columns: var(--grip) 24px minmax(0, 1fr) 280px auto;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-width: 0;
+  padding: var(--s3) var(--s4) var(--s3) var(--s2);
+  background: var(--panel);
+}
+.queue-row + .queue-row { border-top: var(--hair) solid var(--rule-faint); }
+.queue-row[data-state="running"] { box-shadow: inset 3px 0 0 var(--ok-lamp); }
+.queue-list.is-dragging { user-select: none; }
+.queue-list.is-dragging .queue-row { transition: transform var(--t); }
+.queue-list .queue-row.is-dragged { position: relative; z-index: 1; background: var(--panel-2); outline: 2px solid var(--signal); outline-offset: -2px; transition: none; }
+.queue-grip { display: grid; place-items: center; height: 40px; cursor: grab; touch-action: none; }
+.is-dragging .queue-grip { cursor: grabbing; }
+.queue-grip i { width: 12px; height: 20px; background-image: radial-gradient(var(--ink-3) 1.5px, transparent 1.6px); background-size: 6px 6.66px; }
+.queue-place { font: var(--f-read) / 1 var(--font-panel); color: var(--ink-2); text-align: center; }
+.queue-what { display: grid; gap: 2px; min-width: 0; }
+.queue-time { display: grid; gap: var(--s1); min-width: 0; }
+.queue-meter:empty { display: none; }
+.queue-note { margin: 0; overflow-wrap: anywhere; font: var(--f-label) / 1.3 var(--font-mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.queue-moves { display: grid; grid-template-columns: repeat(3, 40px); gap: var(--s1); }
+.queue-moves .key { min-width: 0; padding: 0; }
+.is-fixed .queue-moves, .is-fixed .queue-grip, .is-fixed .queue-ended .key { display: none; }
+.is-fixed .queue-row { grid-template-columns: 24px minmax(0, 1fr) 280px; padding-left: var(--s4); }
+
+.queue-history[hidden] { display: none; }
+.queue-panel > .queue-history { padding: 0; }
+.queue-history summary { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s4); font: var(--f-label) / 1.4 var(--font-mono); letter-spacing: var(--track-micro); text-transform: uppercase; color: var(--ink-2); cursor: pointer; }
+.queue-history summary::-webkit-details-marker { display: none; }
+.queue-history summary::before { content: "\25B6"; font: 8px / 1 var(--font-panel); }
+.queue-history[open] summary::before { content: "\25BC"; }
+.queue-history ul { margin: 0; padding: 0; list-style: none; }
+.queue-ended { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); border-top: var(--hair) solid var(--rule-faint); }
+.queue-ended .key { font-size: 15px; }
+
+@media (max-width: 860px) {
+  /* Five keys in one row need the short names here. */
+  .pc-trade-action:has(.queue-key:not([hidden])) .key-long { display: none; }
+  .pc-trade-action:has(.queue-key:not([hidden])) .key-short { display: inline; }
+
+  .queue-row { grid-template-columns: var(--grip) 24px minmax(0, 1fr) auto; }
+  .queue-time { grid-column: 3; grid-row: 2; }
+  .queue-moves { grid-column: 4; }
+  .queue-grip, .queue-place, .queue-moves { grid-row: 1 / 3; }
+  .is-fixed .queue-row { grid-template-columns: 24px minmax(0, 1fr); }
+  .is-fixed .queue-time { grid-column: 2; }
+}
+
+@media (max-width: 640px) {
+  .queue-line { min-height: 44px; margin-bottom: var(--s3); padding: var(--s2) var(--s3); }
+  .queue-line-text { overflow: visible; white-space: normal; }
+  /* The name of the request needs the room, and a screen reader still hears where the line leads. */
+  .queue-line-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  /* Two even columns. The last of an odd number of keys takes the whole row. */
+  .pc-trade-action:has(.queue-key:not([hidden])) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .queue-keys { display: contents; }
+  .queue-key:not([hidden]) + .queue-key:not([hidden]) { grid-column: auto; }
+  .queue-keys:has(.queue-key:not([hidden]) + .queue-key:not([hidden])) + .pc-trade-link { grid-column: 1 / -1; }
+  /* Keys that do not fit beside each other wrap, and each row is filled. */
+  .queue-foot { flex-wrap: wrap; }
+  .queue-foot .key { flex: 1 1 100px; min-width: 0; }
+  .queue-foot:has(.key--primary) .key { flex-basis: 147px; }
+  .queue-foot > :nth-child(2):not(:last-child) { margin-left: 0; }
+
+  .queue-readouts { grid-template-columns: minmax(0, 1fr); }
+  .queue-readouts .pc-sum { display: flex; align-items: baseline; justify-content: space-between; }
+
+  .queue-form .segmented button { min-height: 44px; }
+  .queue-form .field input, .queue-form .field select { height: 44px; }
+
+  .queue-panel > * { padding: var(--s3); }
+  .queue-row { --grip: 44px; grid-template-columns: var(--grip) 20px minmax(0, 1fr); padding: var(--s3) var(--s3) var(--s3) 0; column-gap: var(--s2); }
+  .queue-grip { height: 44px; }
+  .queue-grip, .queue-place { grid-row: 1; }
+  .queue-moves { grid-column: 3; grid-row: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
+  .queue-moves .key, .queue-ended .key { min-height: 44px; }
+  .is-fixed .queue-row { padding-left: var(--s3); }
+  .queue-history summary { padding: 0 var(--s3); }
+  .queue-ended { padding: var(--s3); }
+}
+@media (max-width: 400px) {
+  .queue-pair { grid-template-columns: minmax(0, 1fr); }
+  .queue-form .segmented button { padding-inline: var(--s1); letter-spacing: 0.04em; }
+  .queue-ended { grid-template-columns: minmax(0, 1fr); }
+  .queue-foot .key { letter-spacing: 0.02em; }
+  .queue-readouts .pc-readout dd { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .queue-list.is-dragging .queue-row { transition: none; }
+}
+@media (forced-colors: active) {
+  .queue-check input:checked::after, .queue-choice input:checked::after { background: Highlight; }
+  .queue-check input, .queue-choice input { border: 1px solid CanvasText; }
+}

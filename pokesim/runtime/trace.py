@@ -4,8 +4,9 @@ A segment lives in ``states/trace/<autosave name>/``, with its start state as ``
 the autosave when it can. A run that has not saved yet begins a ``start-<time>`` segment. A failure to write
 one is logged and never stops the game. ``pokecore.trace.verify`` plays a segment again.
 
-A manager's pin is an input with source ``pin``. What play does to the pin is a ``pin_outcome`` input after the
-step that changed it. The header carries the pin in force when the segment began.
+An edit of the request queue is an input with source ``queue``. What play does to the queue is a
+``queue_outcome`` input after the step that changed it. The header carries the queue in force when the segment
+began, unless it is empty.
 """
 from __future__ import annotations
 
@@ -103,65 +104,51 @@ def _plain(value, depth=0):
     return type(value).__qualname__
 
 
-_NO_PIN = object()
+def queue_state(policy):
+    """The policy's request queue as a segment's header holds it, or None when it is empty."""
+    requests = getattr(policy, 'requests', None)
+    return requests.queue.to_dict() if requests else None
 
 
-def pin_state(policy):
-    held = getattr(policy, 'pin', None)
-    return None if held is None else held.to_dict()
-
-
-def pin_script(trace):
-    """The pins a segment's run was given: a list of ``(policy steps logged before it, pin)``. The pin the
-    segment began with comes first as a dict, and each manager's set or clear follows as a key or None.
-    Outcomes are left out, since play makes them again."""
-    script = [] if trace.header.get('pin') is None else [(0, trace.header['pin'])]
+def queue_script(trace):
+    """The queue a segment's run was given: a list of ``(policy steps logged before it, change)``. The queue the
+    segment began with comes first as ``{'queue': ...}``, and each edit follows. Outcomes are left out, since
+    play makes them again."""
+    script = [] if trace.header.get('queue') is None else [(0, {'queue': trace.header['queue']})]
     steps = 0
     for record in trace.records:
         if record['kind'] == 'decide':
             steps += 1
-        elif record['kind'] == 'input' and record.get('source') == 'pin':
-            script.append((steps, (record.get('payload') or {}).get('key')))
+        elif record['kind'] == 'input' and record.get('source') == 'queue':
+            script.append((steps, record.get('payload') or {}))
     return script
 
 
-class HeadlessPins:
-    """A headless run's pins, set as a manager sets them in the application. The run passes a ``pin_script`` to
-    ``take_pins`` once its checkpoint is loaded and calls ``feed_pins`` before each step."""
+class QueueHost:
+    """What the application and a headless run share of the request queue. A headless run passes a
+    ``queue_script`` to ``take_queue`` once its checkpoint is loaded and calls ``feed_queue`` before each
+    step."""
 
-    _pin_steps = 0
-    _pins = ()
+    _queue_steps = 0
+    _changes = ()
 
-    def take_pins(self, pins):
-        self._pins, self._pin_steps = list(pins or ()), 0
-        while self._pins and self._pins[0][0] == 0 and isinstance(self._pins[0][1], dict):
-            self.restore_pin(self._pins.pop(0)[1])
+    def edit_requests(self, change):
+        """Apply a person's edit (runtime/requests.py). A ValueError says why it cannot be."""
+        note(self, 'queue', change)
+        self.policy.requests.edit(change, self.play_clock.frames)
+        return self.policy.requests.view()
 
-    def feed_pins(self, snapshot):
-        while self._pins and self._pins[0][0] <= self._pin_steps:
-            pin = self._pins.pop(0)[1]
-            if isinstance(pin, dict):
-                self.restore_pin(pin)
-            elif pin is None:
-                self.unpin_goal()
-            else:
-                # A key the policy refused when it was logged is refused again here.
-                with contextlib.suppress(ValueError):
-                    self.pin_goal(pin, snapshot)
-        self._pin_steps += 1
+    def take_queue(self, script):
+        self._changes, self._queue_steps = list(script or ()), 0
+        while self._changes and 'queue' in self._changes[0][1]:
+            self.policy.requests.restore(self._changes.pop(0)[1]['queue'])
 
-    def pin_goal(self, key, snapshot):
-        """A ValueError says why the policy cannot take ``key``."""
-        note(self, 'pin', {'key': key})
-        return self.policy.pin_goal(snapshot, key)
-
-    def unpin_goal(self):
-        note(self, 'pin', {'key': None})
-        self.policy.unpin_goal()
-
-    def restore_pin(self, data):
-        from ..planning.pin import Pin
-        self.policy.restore_pin(Pin.from_dict(data))
+    def feed_queue(self):
+        while self._changes and self._changes[0][0] <= self._queue_steps:
+            # An edit refused when it was logged is refused again here.
+            with contextlib.suppress(ValueError):
+                self.edit_requests(self._changes.pop(0)[1])
+        self._queue_steps += 1
 
 
 def command(name, arg):
@@ -221,8 +208,8 @@ class Tracer:
         self.name = None
         self._previous = None
         self._failed = None
-        # The pin as the segment last logged it, so a step that changes it logs the outcome once.
-        self._pin = None
+        # The queue as the segment last logged it, so a step that changes it logs the outcome once.
+        self._queue = None
         # (goal key, map, x, y) of the last few decisions, newest last, kept with or without a segment.
         self.recent = deque(maxlen=RECENT_DECISIONS)
 
@@ -238,10 +225,10 @@ class Tracer:
     def recording(self):
         return self.recorder is not None and self.recorder.sink is not None
 
-    def begin(self, name, state, manifest, kept=None, pin=None):
+    def begin(self, name, state, manifest, kept=None, queue=None):
         """Begin a segment from ``state``. Returns whether it began. ``kept`` is a file holding those bytes, linked
         in as the start state with the manifest beside it instead of a second copy. The header carries
-        ``manifest`` only without such a file, and ``pin`` since no save keeps it."""
+        ``manifest`` only without such a file, and ``queue`` since no save keeps it."""
         recorder = self.recorder
         if recorder is None:
             return False
@@ -259,7 +246,7 @@ class Tracer:
                         linked = True
                         os.link(Path(kept).with_suffix('.json'), start.with_suffix('.json'))
             found = self.seeds() if callable(self.seeds) else self.seeds
-            held = {} if pin is None else {'pin': pin}
+            held = {} if queue is None else {'queue': queue}
             if not start.with_suffix('.json').exists():
                 held['manifest'] = manifest
             recorder.begin(_Segment(folder / SEGMENT, keep_start=not linked), state, previous_head=previous,
@@ -270,7 +257,7 @@ class Tracer:
             self._failed = time.monotonic()
             log.exception('cannot begin the trace segment %s', name)
             return False
-        self.name, self._failed, self._pin = name, None, pin
+        self.name, self._failed, self._queue = name, None, None
         return True
 
     def ensure(self, manifest, policy=None):
@@ -281,7 +268,7 @@ class Tracer:
         if self._failed is not None and time.monotonic() - self._failed < RETRY_SECONDS:
             return False
         return self.begin(f'start-{time.time_ns()}', self.recorder.emulator.save(), manifest(),
-                          pin=pin_state(policy))
+                          queue=queue_state(policy))
 
     def decide(self, policy, snapshot):
         """Log one policy step before the inputs it chose."""
@@ -298,18 +285,20 @@ class Tracer:
             self.recorder.decide(key, *where, pipeline=pipeline)
         else:
             self.recorder.decide(key, *where)
-        # A policy with no pin, as a battle's, leaves the pin as it was.
-        if getattr(policy, 'pin', _NO_PIN) is not _NO_PIN:
-            state = pin_state(policy)
-            if state != self._pin:
-                self._pin = state
-                self.recorder.input('pin_outcome', state)
+        # A policy with no queue, as a battle's, leaves the queue as it was. An empty queue logs nothing until
+        # something was in it.
+        requests = getattr(policy, 'requests', None)
+        if requests is not None and (requests or self._queue is not None):
+            state = requests.outcome()
+            if state != self._queue:
+                self._queue = state
+                self.recorder.input('queue_outcome', state)
 
     def input(self, source, payload=None):
         if self.recording:
             self.recorder.input(source, payload)
-            if source == 'pin':
-                # On disk before the policy reads the pin, so a crash between the two cannot lose it.
+            if source == 'queue':
+                # On disk before the policy reads the queue, so a crash between the two cannot lose it.
                 flush = getattr(self.recorder.sink, 'flush', None)
                 if flush is not None:
                     flush()

@@ -39,7 +39,7 @@ def goal(key, kind_name, params, title, tier=None, failure=None, cost=None, wort
             'feasible': failure is None, 'why_not': why(failure), 'cost': _number(cost), 'worth': _number(worth)}
 
 
-def body(generation, kinds, goals, pin, reason=None, query=None, limit=LIMIT):
+def body(generation, kinds, goals, reason=None, query=None, limit=LIMIT):
     """The ``api/catalogue`` payload. ``reason`` says why the list is empty and is None when it is not."""
     needle = (query or '').strip().casefold()
     found = [row for row in goals if needle in row['title'].casefold()] if needle else list(goals)
@@ -49,5 +49,4 @@ def body(generation, kinds, goals, pin, reason=None, query=None, limit=LIMIT):
         reason = None
     elif needle and goals:
         reason = 'No goal matches that name'
-    return {'generation': generation, 'kinds': kinds, 'goals': found,
-            'pin': pin.to_dict() if pin else None, 'reason': reason}
+    return {'generation': generation, 'kinds': kinds, 'goals': found, 'reason': reason}

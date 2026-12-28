@@ -14,14 +14,14 @@ from ..planning.stance import HUNT, TRAIN
 from ..progress_events import Choice
 from ..strategy_data import ITEMS, MAPS, WORLD, event_set
 from . import collection as c
-from . import marathon, training
+from . import marathon, requests, training
 from .move_development import evolution_wait, move_name
 from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
 
 # Run fields every kind may write. ``unkept`` ends a hunt for a linked adventure's copy once its battle runs
-# from the target.
+# from the target. ``met`` is the wanted copy a request's hunt last met (Collection.meet).
 BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'budget_frames', 'supplies_prepared',
-                      'closest_distance', 'hunt_number', 'capped', 'comeback_start', 'unkept', 'receipts'})
+                      'closest_distance', 'hunt_number', 'capped', 'comeback_start', 'unkept', 'receipts', 'met'})
 # The params the goal catalogue lists, each (name, type, about). A species param is a Pokédex number.
 SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')
@@ -133,8 +133,9 @@ class Kind(Rules):
         return self.returned(view, run, self.owned(view, run))
 
     def budget(self, p):
-        """Frames ``p`` may spend without progress before it stands down, or None for a kind with its own clock."""
-        return None if self.own_clock else 3 * c.expected_frames(p)
+        """Frames ``p`` may spend without progress before it stands down, or None for a kind with its own clock.
+        A request's ``limit`` replaces it."""
+        return None if self.own_clock else p.get('limit') or 3 * c.expected_frames(p)
 
     def label(self, run):
         target, item = run.get('species'), run.get('item')
@@ -158,10 +159,15 @@ class Hunt(Kind):
     def battle_progress(self, p):
         return True
 
+    def finished(self, view, run):
+        # A request ends on the copy it asks for (Collection._caught), not on any catch of the species.
+        return False if run.get('request') else super().finished(view, run)
+
     def target(self, view, p):
         sid = p.get('species')
         points = c.tiles(p)
-        purpose = ('a partner another adventure needs' if view.collection.demand().get(c.dex(sid), 0)
+        purpose = ('a request in the queue' if p.get('request')
+                   else 'a partner another adventure needs' if view.collection.demand().get(c.dex(sid), 0)
                    else 'a partner an in-game trade needs' if p.get('partner')
                    else 'more chances to find high DV partners' if p.get('dv_hunt')
                    else 'another partner for the collection' if p.get('repeat') else 'a missing Pokédex entry')
@@ -528,7 +534,7 @@ class Evolve(Partner):
         mon = s.party[index]
         evo = p['evolution']
         if evo['method'] == 'item':
-            wait_for = evolution_wait(asdict(mon), evo)
+            wait_for = None if p.get('request') else evolution_wait(asdict(mon), evo)
             if wait_for:
                 level, move = wait_for
                 return Goal('collect_train', f'Learn {move_name(move)} before evolving',
@@ -536,6 +542,10 @@ class Evolve(Partner):
                             c.evolution_training_targets(version, mon.level), kind=TRAIN,
                             choice=Choice(mon, index, level))
             if not dict(s.items).get(ITEMS[evo['requirement']]):
+                if evo['requirement'] == 'MOON_STONE':
+                    # The policy's purchase plan (requests.moon_stone_plan) buys it at the Champion counter.
+                    return Goal('collect_stone', 'Buy a Moon Stone', 'The Champion counter in Celadon sells it',
+                                (requests.counter('MOON_STONE'),))
                 return at('collect_stone', 'Buy an evolution stone', 'Complete another Pokédex entry', 'CELADON_MART_4F', 5, 5, 'down')
             return Goal('collect_evolve', 'Evolve ' + c.name(p['parent']), 'Use ' + evo['requirement'].replace('_', ' ').title(),
                         ((s.map, s.x, s.y),))

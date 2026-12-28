@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import threading
 import time
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 from weakref import WeakKeyDictionary
 
@@ -16,12 +17,13 @@ import uvicorn
 
 from pokesim import config
 from pokesim.events import Event
-from pokesim.planning import pin
 from pokesim.ram import PartyMon, Snapshot, StoredMon
+from pokesim.runtime.trace import QueueHost
 from pokesim.store import Store
 from pokesim.trade import preferences
 from pokesim.web.app import create_app
 from pokesim.web.pokedex import live_status
+from tests.fake_requests import FakePolicy
 
 
 @pytest.fixture(scope='session')
@@ -232,11 +234,14 @@ def serve(factory):
             assert not thread.is_alive(), 'Test server did not stop'
 
 
-class SyntheticEmulator:
+class SyntheticEmulator(QueueHost):
     replacements = 0
+    speed = 1
 
     def __init__(self, store):
         self.store = store
+        self.policy = FakePolicy(store)
+        self.play_clock = SimpleNamespace(frames=900)
         self.commands = []
         party = (PartyMon(153, 30, 30, 15, 'LEAF', dvs=(8,) * 5, stat_exp=(0,) * 5, trainer_id=100),)
         boxed = tuple(StoredMon(0, i, 153, level, name, (33, 45, 0, 0), level ** 3,
@@ -286,9 +291,6 @@ class SyntheticEmulator:
 
     def call(self, function, timeout=30):
         return function()
-
-    def goals(self, query=None):
-        return pin.listing([], None, 'The planner has nothing to offer yet')
 
 
 @pytest.fixture

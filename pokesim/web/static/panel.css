@@ -595,10 +595,8 @@ dialog::backdrop { background: rgba(10, 12, 10, 0.55); }
   --stage-w: 723px;
 }
 .live-grid > * { min-width: 0; }
-/* The plan follows the stage in the document, so a phone shows it right after the screen.
-   It holds no control, so moving it leaves the tab order alone. */
-.live-grid > .watch-companions { grid-column: 2; grid-row: 1; }
-.live-grid > .plan { grid-column: 1 / -1; grid-row: 2; margin-top: 0; }
+.live-grid > .up-next,
+.live-grid > .plan { grid-column: 1 / -1; margin-top: 0; }
 .watch-stage, .watch-companions, .party-section { display: flex; flex-direction: column; }
 .watch-stage > .game-card, .watch-companions > .party-section { flex: 1; }
 
@@ -1097,7 +1095,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .mon-head .lv em { display: none; }
 }
 @container bay (max-width: 300px) {
-  .mon-head { flex-wrap: wrap; row-gap: var(--s1); }
+  .mon-head { flex-wrap: wrap; row-gap: var(--s1); padding-block: var(--s2); }
   .mon-head .name { flex: 1 0 100%; }
   .mon-meters { grid-template-columns: auto minmax(16px, 1fr) auto; gap: var(--s1); padding-inline: var(--s2); }
   .meter-row .value { font-size: 12px; }
@@ -1162,8 +1160,6 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
     .screen-well { width: max(min(100%, 320px), round(down, 100%, 160px)); }
   }
   .party { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .live-grid > .watch-companions { grid-column: 1; grid-row: 2; }
-  .live-grid > .plan { grid-row: 3; }
 }
 @media (max-width: 860px) {
   .plan { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -1173,7 +1169,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 
 @media (max-width: 640px) {
   .party { grid-template-columns: minmax(0, 1fr); }
-  .live-grid > .watch-companions, .live-grid > .plan { grid-row: auto; }
+  /* A phone shows the queue and the plan right after the screen, and the party below them. */
+  .live-grid > .watch-companions { order: 1; }
 }
 
 /* A phone on its side: panel.js pins only the tab strip, and a 2x screen fits below it. */
@@ -1424,6 +1421,21 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 }
 .dex-grid .skeleton-card { min-height: 236px; }
 @keyframes skeleton-pulse { 50% { opacity: .55; } }
+
+/* ---- a checkbox or a single choice, drawn as a square well ---- */
+:is(.check, .inline-label, .queue-check, .queue-choice) input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  background: var(--well);
+  border: var(--hair) solid var(--rule);
+  box-shadow: var(--well-inset);
+  cursor: inherit;
+}
+:is(.check, .inline-label, .queue-check, .queue-choice) input:checked::after { content: ""; width: 10px; height: 10px; background: var(--signal); }
 
 /* ---- the house selectors: a page switch (.filters) and an in-panel toggle (.segmented) ----
    The pressed key carries aria-pressed, aria-selected on tabs, or aria-current on links. */

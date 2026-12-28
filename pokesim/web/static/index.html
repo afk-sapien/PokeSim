@@ -16,8 +16,9 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=queue-1">
 <link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/queue.css?v=1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 <link rel="stylesheet" href="${game_base}/static/types.css?v=glow-2">
 </head>
@@ -60,18 +61,29 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/" aria-cur
 </section>
 </div>
 
-<section class="panel plan" id="strategy-panel" aria-labelledby="objective-heading" hidden>
-<div class="plan-now"><p class="micro" id="objective-heading">Plan</p><h2 class="headline" id="objective">Finding the way forward</h2><p class="body" id="decision" hidden></p></div>
-<div class="plan-state"><p class="micro">Now</p><p class="value"><i class="lamp" data-on="ok" aria-hidden="true"></i><span id="progress-state">Exploring</span></p><p class="note" id="last-achievement">Waiting for the first achievement.</p></div>
-<div class="plan-next"><p class="micro">Next</p><p class="value" id="next-objective">Finding the next milestone</p><p class="note plan-meta"><span id="action-tag"></span><span id="progress"></span></p></div>
-</section>
-
 <div class="watch-companions">
 <section class="party-section" id="team" aria-labelledby="party-heading">
 <div class="column-head"><h2 class="legend legend--ink" id="party-heading">Party</h2><span class="micro" id="party-count">0 / 6</span></div>
 <ul class="party" id="party"><li class="mon mon--empty"><div class="mon-plate"><div class="plate plate--bay"><span class="plate-num">01</span></div></div><div class="mon-body"><p class="micro">Every team starts somewhere</p><p>The first partner will appear here.</p></div></li></ul>
 </section>
 </div>
+
+<section class="up-next" id="up-next" aria-labelledby="up-next-heading" hidden>
+<div class="column-head"><h2 class="legend legend--ink" id="up-next-heading" tabindex="-1">Up next</h2><span class="micro" id="queue-count">0 of 20 requests</span></div>
+<div class="panel queue-panel">
+<ol class="queue-list" id="queue-list" aria-label="Requests in order" hidden></ol>
+<p class="queue-empty" id="queue-empty"></p>
+<p class="queue-error" id="queue-problem" role="alert" hidden></p>
+<details class="queue-history" id="queue-ended" hidden><summary>Recently done, <span id="queue-ended-count"></span></summary><ul id="queue-done"></ul></details>
+<p class="vh" id="queue-said" role="status"></p>
+</div>
+</section>
+
+<section class="panel plan" id="strategy-panel" aria-labelledby="objective-heading" hidden>
+<div class="plan-now"><p class="micro" id="objective-heading">Plan</p><h2 class="headline" id="objective">Finding the way forward</h2><p class="body" id="decision" hidden></p></div>
+<div class="plan-state"><p class="micro">Now</p><p class="value"><i class="lamp" data-on="ok" aria-hidden="true"></i><span id="progress-state">Exploring</span></p><p class="note" id="last-achievement">Waiting for the first achievement.</p></div>
+<div class="plan-next"><p class="micro">Next</p><p class="value" id="next-objective">Finding the next milestone</p><p class="note plan-meta"><span id="action-tag"></span><span id="progress"></span></p></div>
+</section>
 </div>
 </main>
 
@@ -93,6 +105,8 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/" aria-cur
 <script src="${game_base}/static/mon-grid.js?v=release-1"></script>
 <script src="${game_base}/static/party-popup.js?v=1"></script>
 <script src="${game_base}/static/party.js?v=1"></script>
-<script src="${game_base}/static/app.js?v=play-ui-4"></script>
+<script src="${game_base}/static/queue.js?v=1"></script>
+<script src="${game_base}/static/up-next.js?v=1"></script>
+<script src="${game_base}/static/app.js?v=queue-1"></script>
 </body>
 </html>

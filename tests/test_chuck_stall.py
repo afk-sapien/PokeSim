@@ -28,7 +28,7 @@ def crystal(tmp_path, fresh=True):
     store.autosaves = lambda: [save(f'auto-{emu.reloaded}.state') if fresh else save()]
     store.checkpoint_metadata = lambda path: {'frame': 0}
     store.state_path = lambda key: None
-    policy = SimpleNamespace(collection={}, decisions=100, menu=None, completed={}, pin=None, recoveries=0,
+    policy = SimpleNamespace(collection={}, decisions=100, menu=None, completed={}, recoveries=0,
                              ladder_rung=None, goal=Goal('storm', 'Challenge Chuck', 'CIANWOOD_GYM', 4, 4),
                              in_league=lambda snapshot: False,
                              constant=lambda snapshot: '', on_restore=lambda: None)

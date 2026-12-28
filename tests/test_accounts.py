@@ -147,11 +147,12 @@ def test_a_query_flag_never_changes_who_may_read_the_game(library, people):
             assert stranger.get(f'/games/{people.blue}/{path}{query}').status_code == 401, (path, query)
 
 
-def test_play_settings_and_the_next_activity_need_their_roles():
+def test_play_settings_and_the_request_queue_need_their_roles():
     assert policy.ROUTE_ACTIONS[('PATCH', '/api/v1/adventures/{aid}/play')] == 'adventure.manage'
-    assert policy.game_action('POST', 'api/control', 'pin_goal') == 'adventure.manage'
-    assert policy.game_action('POST', 'api/control', 'unpin_goal') == 'adventure.manage'
-    assert policy.game_action('GET', 'api/goals') == 'adventure.watch'
+    assert policy.game_action('POST', 'api/queue') == 'adventure.manage'
+    assert policy.game_action('GET', 'api/queue') == 'adventure.watch'
+    assert policy.game_action('GET', 'api/queue/options') == 'adventure.watch'
+    assert policy.game_action('POST', 'api/control', 'pin_goal') is None
 
 
 def test_a_fresh_library_asks_for_setup_and_needs_the_logged_code(library):

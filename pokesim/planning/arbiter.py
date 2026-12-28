@@ -58,7 +58,7 @@ def _order(candidate, pinned=None):
 
 
 def rank(candidates, pinned=None):
-    """The active candidates, best first. ``pinned`` is the key a manager set as the next activity."""
+    """The active candidates, best first. ``pinned`` is the key of a person's request."""
     active = [candidate for candidate in candidates if not candidate.passive]
     if all(candidate.key != pinned for candidate in active):
         pinned = None

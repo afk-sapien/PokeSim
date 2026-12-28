@@ -99,7 +99,7 @@ RELOAD_AFTER_PARK = True
 # The stalls that can set a goal aside, and the failure each one records.
 PARKS = {'stuck': decide.STUCK, NO_PROGRESS: decide.NO_PROGRESS, 'a menu task kept failing': decide.MENU_FAILED}
 # The pipeline sources of the collection's goal besides its rungs.
-PARK_SOURCES = frozenset({'holds', 'collection'})
+PARK_SOURCES = frozenset({'holds', 'collection', 'request'})
 
 
 @dataclass(frozen=True)
@@ -423,14 +423,16 @@ class Emulator(EmulatorBase):
             log.warning('Clearing a trade hold with no live exchange')
             self.store.set('trade_hold', None)
 
-    def _report_pin(self, snapshot):
+    def _report_plans(self, snapshot):
+        """Journal what the policy noted since the last look, then the requests that ended."""
         from ..events import Event as Entry
-        rows = getattr(self.policy, 'pin_events', None)
-        if not isinstance(rows, list) or not rows:
-            return
-        self.policy.pin_events = []
-        for row in rows:
-            self._event(Entry(**row), snapshot)
+        rows = getattr(self.policy, 'plan_events', None)
+        if isinstance(rows, list) and rows:
+            self.policy.plan_events = []
+            for row in rows:
+                self._event(Entry(**row), snapshot)
+        for event in self._queue_events():
+            self._event(event, snapshot)
 
     def held_back(self, name):
         """Why the game drops this command now, or None when it runs it."""
@@ -485,6 +487,8 @@ class Emulator(EmulatorBase):
                 self.store.set(STALL_KEY, stall.state_dict())
             self.store.set(same_battle.KEY, same_battle.kept(self))
         self.policy.monitor_tables.flush()
+        if (requests := getattr(self.policy, 'requests', None)) is not None:
+            requests.flush()
         if self.snapshot is not None and not self.snapshot.valid:
             return
         # A save taken while backing out of a screen would bring the run back there.
@@ -526,6 +530,7 @@ class Emulator(EmulatorBase):
             self.pb.button_release(button)
         self.frame = metadata.get('frame', 0)
         self.policy.load_state_dict(metadata.get('policy_state', {}))
+        self._queue_loaded(metadata)
         self.play_clock.restore(metadata.get('play_clock'))
         # A gift or return delivered after this save is not in it, so its claim opens again.
         from .. import rewards
@@ -781,7 +786,8 @@ class Emulator(EmulatorBase):
         if rung is None or not getattr(snapshot, 'started', False):
             return False
         capture.keep(self, 'give_up', why)
-        until = stand_down(policy, rung_key(rung))
+        # One stuck request must not keep the others waiting.
+        until = stand_down(policy, rung_key(policy.ladder_pick or rung if rung == 'request' else rung))
         for key in stalled_objectives(policy, snapshot=snapshot)['keys']:
             stand_down(policy, key)
         label = goal.label if goal is not None else rung
@@ -982,7 +988,7 @@ class Emulator(EmulatorBase):
         invariants.count(self, snapshot)
         self._report_missed_shiny(snapshot)
         self._report_marathon(snapshot)
-        self._report_pin(snapshot)
+        self._report_plans(snapshot)
         return True
 
     def _delivered(self):

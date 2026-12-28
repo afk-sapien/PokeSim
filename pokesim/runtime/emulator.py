@@ -16,7 +16,6 @@ from .. import __version__, audio, config, invariants, stalls
 from ..build_info import build_info
 from ..events import HIGH, LOW, Event
 from ..loop_errors import loop_failed
-from ..planning import pin
 from . import capture, trace
 from .game_loop import GameLoop
 from .manifest import checkpoint_manifest
@@ -61,7 +60,7 @@ MAX_SPEED = 16.0
 BARRIERS = (('trade_barrier', 'trade_id'), ('custom-reward-barrier-v1', 'reward_id'))
 
 
-class EmulatorBase:
+class EmulatorBase(trace.QueueHost):
     generation = 0
     stopping = False
     # How many restarts and rewinds have replaced the game. The page passes the count it saw, so a
@@ -129,36 +128,22 @@ class EmulatorBase:
             raise response['error']
         return response.get('result')
 
-    def goals(self, query=None):
-        """The goals a manager can set as the next activity. Runs on the game thread."""
-        goals, reason = self.policy.goals(self.snapshot, query)
-        return pin.listing(goals, self.policy.pin, reason)
-
     def catalogue(self, query=None, limit=None):
         """The goal catalogue (planning/catalogue.py). Runs on the game thread and changes nothing the run does."""
         if limit is None:
             return self.policy.catalogue(self.snapshot, query)
         return self.policy.catalogue(self.snapshot, query, limit)
 
-    def pin_goal(self, key):
-        """A ValueError says why the planner cannot take the goal now."""
-        trace.note(self, 'pin', {'key': key})
-        return self.policy.pin_goal(self.snapshot, key).to_dict()
+    def _queue_loaded(self, metadata):
+        """Hand the request queue the clock of the save just loaded."""
+        requests = getattr(self.policy, 'requests', None)
+        if requests is not None:
+            requests.loaded(((metadata or {}).get('play_clock') or {}).get('frames'))
 
-    def unpin_goal(self):
-        trace.note(self, 'pin', {'key': None})
-        self.policy.unpin_goal()
-
-    def _drop_pin(self, reason):
-        """Drop the manager's pin before a recovery, and journal it here since a reload loses any note.
-        Returns the pin that was in force as plain data, or None."""
-        policy = getattr(self, 'policy', None)
-        pinned = trace.pin_state(policy)
-        drop = getattr(policy, 'drop_pin', None)
-        label = drop() if drop else None
-        if label is not None and getattr(self, 'snapshot', None) is not None:
-            self._event(Event(**pin.gave_up(label, reason)), self.snapshot)
-        return pinned
+    def _queue_events(self):
+        """The journal entries of the requests that ended since the last call."""
+        requests = getattr(self.policy, 'requests', None)
+        return [Event(**row) for row in requests.take_events()] if requests is not None else []
 
     def _headroom(self, snapshot) -> int:
         """The free storage space a PC value weighs a release against."""
@@ -317,7 +302,7 @@ class EmulatorBase:
         path = self.store.write_checkpoint(state, manifest)
         tracer = getattr(self, 'tracer', None)
         if tracer is not None:
-            tracer.begin(path.stem, state, manifest, kept=path, pin=trace.pin_state(self.policy))
+            tracer.begin(path.stem, state, manifest, kept=path, queue=trace.queue_state(self.policy))
         capture.keep_before(self, path, self.snapshot)
         self.store.prune_autosaves(config.KEEP_AUTOSAVES)
         capture.prune_trace(self)
@@ -356,6 +341,8 @@ class EmulatorBase:
                 before()
             self._flush_before_restart()
             restart(self, self.generation, self._new_game(), self._start_new_game)
+            if (requests := getattr(self.policy, 'requests', None)) is not None:
+                requests.new_game()
             self.replacements += 1
             return None
         path = self.store.state_path(arg)

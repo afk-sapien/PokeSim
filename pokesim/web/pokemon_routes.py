@@ -10,7 +10,9 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from pydantic import BaseModel
 
 from .. import config
+from ..planning.queue import QUEUED
 from ..trade import preferences
+from .queue_routes import asked_for
 from .serving import fast_json, pick, view_only
 
 # Pages poll every few seconds, so each gets only the fields it draws.
@@ -228,6 +230,8 @@ def install_pc(app, game):
             cancel_release(game, choice)
             return {'ok': True, 'request': None}
         try:
+            if asked_for(game, choice.key, choice.box, choice.position):
+                raise ValueError(QUEUED)
             value = emu.request_release(choice.box - 1, choice.position - 1, choice.key, choice.confirm)
         except (ValueError, RuntimeError, TimeoutError) as error:
             raise HTTPException(409, str(error)) from error

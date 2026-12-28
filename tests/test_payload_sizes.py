@@ -81,7 +81,7 @@ def planned_status():
             'goal': {'key': 'gym', 'kind': 'story', 'title': 'Beat Brock', 'tier': 'progress', 'done': False,
                      'stop': None, 'parked': None},
             'action': 'walk', 'visited_tiles': 900,
-            'pin': {'kind': 'catch', 'label': 'Catch Pikachu', 'parked': {'kind': 'no_route', 'detail': 'no route found lately'}},
+            'queue': {'version': 1, 'requests': [{'id': 'a', 'label': 'Hunt a Pikachu', 'state': 'ready', 'why': None}], 'ended': []},
             # The party slot in training, which the Stats page marks, and the level it trains to.
             'trainee': 0, 'trainee_goal': 30,
             'history': [{'title': 'Left Pallet Town', 'frame': 1}] * 20, 'readiness': {'level': 12},

@@ -10,6 +10,7 @@ from pokecore.shortcuts import (BuyItem, ChangeBox, ChooseMove, DayCare, Deposit
 
 from ..ground_items import goal_ball
 from ..runtime.policy import Action, Policy
+from ..runtime.requests import releases
 from ..planning.ledger import box_wanted
 from pokecore.textmatch import ScreenText
 from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
@@ -27,6 +28,7 @@ from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import still
 from . import training
+from .requests import keeps_form, moon_stone_plan
 from ..runtime.battle_still import BattleStill
 from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
@@ -212,10 +214,11 @@ class StrategicPolicy(Policy):
         self.interactions = {}
         self.interaction_count = 0
         self.collection = Collection()
+        self.collection.requests = lambda: self.requests
         # The best fighter level that lost to each boss. Store.attach keeps it in the adventure's store.
         self.losses = Losses()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
-        self.collection.release_requests = lambda: self.release_requests() if hasattr(self, 'release_requests') else {}
+        self.collection.release_requests = lambda: releases(self)
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
         self.collection.floor_refused = lambda floor: self.floor_refused(floor) if hasattr(self, 'floor_refused') else None
         # A string seed, so a run with no seed still replays the same choices.
@@ -390,28 +393,31 @@ class StrategicPolicy(Policy):
     def describe(self):
         return f"strategic ({self.mode})"
 
-    @property
-    def pin(self):
-        return self.collection.pin
-
-    def goals(self, snapshot, query=None):
-        if snapshot is None or not snapshot.valid:
-            return [], 'Not available now'
-        return self.collection.goal_list(snapshot, self.nav, self.rng, query)
-
-    def pin_goal(self, snapshot, key):
+    def request_options(self, snapshot, kind, target):
         if snapshot is None or not snapshot.valid:
             raise ValueError('Not available now')
-        return self.collection.set_pin(snapshot, self.nav, self.rng, key)
+        return self.collection.request_options(snapshot, self.nav, kind, target)
 
-    def unpin_goal(self):
-        self.collection.clear_pin()
+    @property
+    def judging_catch(self):
+        return bool((self.collection.project or {}).get('met'))
 
-    def drop_pin(self):
-        return self.collection.drop_pin()
+    def kept_forms(self, s):
+        """The party slots whose Pokémon a request trains with Don't evolve."""
+        return frozenset(i for i, mon in enumerate(s.party) if self.requests and keeps_form(self.requests, asdict(mon)))
 
-    def restore_pin(self, pin):
-        self.collection.pin = pin
+    def _stop_evolution(self, s, scr, mem):
+        """B while a Pokémon that must not evolve does, or None. wWhichPokemon names the one that evolves. The
+        game polls B every few frames of the animation."""
+        if not self.requests or 'EVOLVING' not in ScreenText(scr.text.upper()):
+            return None
+        if mem[W_WHICH_POKEMON] not in self.kept_forms(s):
+            return None
+        self.shortcut.cancel()
+        self.confirming = self.intent = None
+        self.mode = 'stopping an evolution'
+        self.reason = 'A request keeps this Pokémon as it is'
+        return tap('b', 12, 4)
 
     def catalogue(self, snapshot, query=None, limit=catalogue.LIMIT):
         """The goal catalogue. Serving it must write no state and draw on a copy of the RNG."""
@@ -420,7 +426,7 @@ class StrategicPolicy(Policy):
             rows, reason = [], 'Not available now'
         else:
             rows, reason = self.collection.catalogue(snapshot, self.nav, self.rng)
-        return catalogue.body(1, kinds_list, rows, self.collection.pin, reason, query, limit)
+        return catalogue.body(1, kinds_list, rows, reason, query, limit)
 
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4).
@@ -439,10 +445,8 @@ class StrategicPolicy(Policy):
                 "done": False, "stop": None, "parked": None if offer is None else catalogue.why(offer.parked)}
 
     def details(self):
-        pin = self.collection.pin
         return {"collection": self.collection.details(), "objective": self.goal.to_dict(), "goal": self.goal_record(),
                 "action": self.mode, "reason": self.reason,
-                "pin": pin.to_dict() if pin else None,
                 "milestones": self.completed.copy(), "recoveries": self.recoveries,
                 "decisions": self.decisions, "visited_tiles": len(self.nav.visits),
                 "journey": self.journey,
@@ -468,8 +472,6 @@ class StrategicPolicy(Policy):
                 "tm_plan": self.tm_plan}
 
     def load_state_dict(self, data):
-        # A pin never outlives a load, even of a save that cannot be read.
-        self.collection.clear_pin()
         self.tm_plan, self.tm_frame = None, None
         if data.get("version") != 1:
             self.on_restore()
@@ -587,6 +589,11 @@ class StrategicPolicy(Policy):
                                 training_active=(self.goal.key == 'collect_train' and not self.heal.latched
                                                  and not needs_healing(s.party)
                                                  and (bool(s.in_battle) or kind == 'overworld' and pos in self.goal.targets)))
+        worked = self.collection.project
+        self.collection.follow_requests(s, kind == 'overworld')
+        if worked and not self.collection.project:
+            # A stone or a Day Care talk of the dropped project must not go through.
+            self.shortcut.cancel()
         self.pickups.observe(s, self.clock)
         self.catch_watch.observe(s, mem)
         if s.in_battle and s.party and not any(p.hp for p in s.party):
@@ -602,6 +609,9 @@ class StrategicPolicy(Policy):
             self.reason = self.goal.reason
             return tap('a',6,24)
         self.detour.observe(self, s, kind)
+        stopped = self._stop_evolution(s, scr, mem)
+        if stopped is not None:
+            return stopped
         naming_action = self.naming.step(scr, s, mem)
         if naming_action is not None:
             self.mode = "naming"
@@ -697,7 +707,7 @@ class StrategicPolicy(Policy):
             project_goal = self.collection.goal(s)
             if project_goal:
                 choice.offer(project_goal, goal_candidate(project_goal, self.collection, 'collection'), site='project',
-                             pinned=self.collection.pinned())
+                             pinned=self.collection.asks())
         if self.pickups.active and s.map not in LEAGUE:
             choice.offer(self.pickups.goal(self.pickups.active), choice.errand_candidate('collect_pickup', 'pickup'),
                          site='pickup')
@@ -925,7 +935,7 @@ class StrategicPolicy(Policy):
                          training_index=self.collection.trainee(s, project) if project and project['method'] == 'train' else None,
                          kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
                          keeps=self._keeps(s, enemy.species, mem), reserve=self._reserve(s, enemy.species, mem),
-                         pick=mem[W_PLAYER_SELECTED_MOVE])
+                         pick=mem[W_PLAYER_SELECTED_MOVE], prized=bool(self.collection.met))
         self.intent = decide(catch_attempts=self.catch_attempts)
         # The ball limit alone gave the catch up when the same battle with no ball thrown would still try.
         probe = decide(catch_attempts=0) if self.catch_attempts and not self.intent.catch else None
@@ -936,7 +946,8 @@ class StrategicPolicy(Policy):
         self.intent_since = s.frame
         if self.intent.defer:
             self.collection.defer(s, enemy.species)
-            if project and project.get('species') == enemy.species and kinds.rules(project['method']).own_balls:
+            if (project and project.get('species') == enemy.species and not project.get('request')
+                    and kinds.rules(project['method']).own_balls):
                 self.collection.abandon('Leave a catch nobody here can weaken for a new move, member or ball',
                                         stand_down=False)
 
@@ -1084,7 +1095,7 @@ class StrategicPolicy(Policy):
         choice = self.choice
         if choice is None or choice.goal is not self.goal:
             choice = Ballot(self.goal, goal_candidate(self.goal, self.collection),
-                            pinned=self.collection.pinned() and goal_kind(self.goal.key) == 'collection')
+                            pinned=self.collection.asks() and goal_kind(self.goal.key) == 'collection')
         self.choice, self.committing = None, choice
         actions = self._offer_goals(s, choice, in_league)
         if actions:
@@ -1166,7 +1177,8 @@ class StrategicPolicy(Policy):
 
     def _spend_vitamins(self, s):
         """The bag holds 20 kinds of item, so one near that cannot take new ones, Poké Balls included."""
-        candidates = [i for i, p in enumerate(s.party) if p.level < 100] if len(s.items) >= 18 else []
+        kept = self.kept_forms(s)
+        candidates = [i for i, p in enumerate(s.party) if p.level < 100 and i not in kept] if len(s.items) >= 18 else []
         if not candidates:
             return None
         parent = (self.collection.project or {}).get('parent')
@@ -1240,7 +1252,7 @@ class StrategicPolicy(Policy):
                 behind = goal if choice.kind not in ('collection', 'plan') else None
                 choice.offer(collection_goal, candidate, site='collection',
                              commit=partial(self._commit_pick, start, behind),
-                             pinned=self.collection.pinned(inner))
+                             pinned=self.collection.asks(inner))
 
     def _offer_pickup(self, s, choice, in_league):
         goal = choice.goal
@@ -1789,33 +1801,34 @@ class StrategicPolicy(Policy):
 
     def release_pending(self, snapshot):
         """Whether an owner's release request waits for the next PC visit. One that does not name exactly one
-        held Pokémon is dropped."""
-        requests = self.release_requests() if hasattr(self, 'release_requests') else {}
-        if not requests:
+        held Pokémon, or names one in the request queue, is dropped."""
+        asked = self.release_requests() if hasattr(self, 'release_requests') else {}
+        if not asked:
             return False
+        requests = releases(self)
         held = held_requests(snapshot, requests)
-        if hasattr(self, 'prune_release_requests') and held is not None and not set(requests) <= held:
+        if hasattr(self, 'prune_release_requests') and held is not None and not set(asked) <= held:
             requests = self.prune_release_requests(held)
         return bool(requested_slots(snapshot, requests, self._preferences(), self.pc.avoid))
 
     def release_inputs(self):
         """(League reward marks, the owner's release requests, the Favor setting), from the emulator's hooks."""
         return (self.league_marks() if hasattr(self, 'league_marks') else frozenset(),
-                self.release_requests() if hasattr(self, 'release_requests') else {},
+                releases(self),
                 self.pc_favor() if hasattr(self, 'pc_favor') else None)
 
     def _tm_options(self, s, standing):
         """``(supplies, owned, purchase)``, scored again only when something they read changes."""
         from .. import tm_shop, champion_shop
         from .collection import champion
-        project = self.collection.project
+        project, kept = self.collection.project, self.kept_forms(s)
         token = (tuple((individual(p), p.hp > 0, p.status, tuple(p.max_pp)) for p in s.party), s.items, s.money,
                  frozenset(self.shop_offers), standing, self.tm_plan is None, champion(s),
-                 project.get('key') if project else None)
+                 project.get('key') if project else None, kept)
         if token != self.tm_token:
             bag = dict(s.items)
             supplies = [(item, target) for item in (ITEMS['PP_UP'], ITEMS['RARE_CANDY'])
-                        if bag.get(item) and (target := champion_shop.recipient(s, item)) is not None]
+                        if bag.get(item) and (target := champion_shop.recipient(s, item, kept)) is not None]
             # A trainee whose attacks hold too few uses learns the machine that lets it train first
             # (docs/design/finished-adventures.md section 3.1).
             first = self._teach_first(s, project)
@@ -1828,12 +1841,13 @@ class StrategicPolicy(Policy):
 
     def _purchases(self, s, first, bag, standing):
         from .. import tm_shop, champion_shop
+        yield moon_stone_plan(s, self.collection.project)
         if first and not bag.get(first['item']):
             yield first
         # A TM still on the ground is free, so it comes before one the counter sells.
         yield tm_shop.ground(s, self.tm_moves, self.tm_compatible, skip=standing)
         yield tm_shop.choose(s, self.tm_moves, self.tm_compatible, owned=False, skip=standing)
-        yield champion_shop.choose(s, self.shop_offers, skip=standing)
+        yield champion_shop.choose(s, self.shop_offers, skip=standing, kept=self.kept_forms(s))
 
     def _teach_first(self, s, project):
         """The plan for the machine the trainee needs before it can train, with the move slot it replaces as
@@ -1851,8 +1865,12 @@ class StrategicPolicy(Policy):
         return {'item': item, 'target': index, 'signature': tm_shop.signature(s.party[index]), 'forget': slot,
                 'teach_first': True}
 
-    def purchase_candidate(self, plan):
+    def purchase_candidate(self, plan, choice=None):
         """The trip counts twice when it leaves a project under way, for the walk back to it."""
+        if choice is not None and (plan.get('teach_first') or plan.get('asked')):
+            # A TM the trainee needs or a request's stone serves the project under way, so it takes the pick's
+            # tier and value.
+            return choice.errand_candidate(trip_key(plan), 'moves', TM_TRIP_FRAMES)
         interrupt = TM_TRIP_FRAMES if self.collection.project else 0.0
         if plan.get('supply'):
             return Candidate('buy_tm', Tier.FILLER, values.SMALL, TM_TRIP_FRAMES, interrupt_frames=interrupt,
@@ -1964,10 +1982,7 @@ class StrategicPolicy(Policy):
             return choice.offer(self._buy_goal(s, self.tm_plan),
                                 choice.errand_candidate(trip_key(self.tm_plan), 'moves'), site='tm_trip'), None
         if purchase:
-            # A TM the trainee needs serves the project under way, so it takes the pick's tier and value.
-            candidate = (choice.errand_candidate(trip_key(purchase), 'moves', TM_TRIP_FRAMES)
-                         if purchase.get('teach_first') else self.purchase_candidate(purchase))
-            return choice.offer(self._buy_goal(s, purchase), candidate, site='tm',
+            return choice.offer(self._buy_goal(s, purchase), self.purchase_candidate(purchase, choice), site='tm',
                                 commit=partial(self._commit_purchase, purchase, s.frame)), None
         return choice.goal, None
 

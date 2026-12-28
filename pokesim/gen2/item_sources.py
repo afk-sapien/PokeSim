@@ -8,12 +8,12 @@
   Moon Stone under it, once per day.
 * Every game: first prize in the Bug-Catching Contest is a Sun Stone (contest.py).
 """
-from collections import Counter
 from dataclasses import replace
 
 from ..planning.decide import NO_CALL
 from .facts import facts
 from .ledger import make_room
+from .requests import reads, stones, unasked
 from .standdown import exhausted, forget, stand_down, standing_down
 
 # item: (trainer, contact id, route, object script, item flag bit, rematch flag bit, beaten event)
@@ -48,12 +48,13 @@ def wait_key(item):
 
 def item_needs(policy, snapshot):
     """Evolution items the bag is short of, as {item id: missing count}. An item counts by the same rule
-    training.projects uses to spend one."""
+    training.projects uses to spend one, and each evolution a person asked for needs one more."""
     from .collection import peer_store_slots
     demand = getattr(policy, 'demand', None) or {}
     inputs = (getattr(snapshot, 'party', ()), getattr(snapshot, 'stored', ()), getattr(snapshot, 'items', ()),
               getattr(snapshot, 'owned', ()), tuple(sorted(demand.items())),
-              tuple(peer_store_slots(policy, snapshot, trainee=False)) if getattr(snapshot, 'party', ()) else ())
+              tuple(peer_store_slots(policy, snapshot, trainee=False)) if getattr(snapshot, 'party', ()) else (),
+              reads(policy))
     return dict(facts(policy).answer('item needs', inputs, lambda: _item_needs(policy, snapshot, demand)))
 
 
@@ -65,7 +66,7 @@ def _item_needs(policy, snapshot, demand):
     items, owned = tuple(getattr(snapshot, 'items', ())), frozenset(getattr(snapshot, 'owned', ()))
     needed = prerequisites(policy, snapshot) if party or stored else set()
     targets = {}
-    for mon in party + stored:
+    for mon in unasked(policy, party + stored):
         if mon.egg:
             continue
         for evo in data.species[mon.species]['evolutions']:
@@ -78,10 +79,12 @@ def _item_needs(policy, snapshot, demand):
             item = data.items.get(evo['requirements'][0])
             if item is not None:
                 targets.setdefault(item, set()).add(species)
-    bag = Counter()
+    short = stones(policy)
+    short.update({item: len(wanted) for item, wanted in targets.items()})
     for item, count in items:
-        bag[item] += count
-    return {item: len(wanted) - bag[item] for item, wanted in targets.items() if len(wanted) > bag[item]}
+        short[item] -= count
+    # The unary plus keeps the counts above zero.
+    return dict(+short)
 
 
 def _bit(mem, symbol, bit):

@@ -12,7 +12,7 @@ from dataclasses import asdict, is_dataclass
 from .. import config, stall_truth
 from ..checkpoints import fresh_folder, write_bundle
 from ..stalls import BEFORE_STALL_CHECKPOINT
-from .trace import pin_state
+from .trace import queue_state
 
 log = logging.getLogger(__name__)
 KINDS = ('quiet', 'give_up', 'loop', 'gate', 'ladder', 'repeat')
@@ -64,9 +64,9 @@ def _plain(value):
     return asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
 
 
-def reload_detail(host, why, target, pin):
+def reload_detail(host, why, target):
     """What the worker holds as its stuck guard goes back to ``target``. Gen I keeps no tile map, so its screen
-    is None. ``_unstick`` drops the pin before this row, so ``pin`` is the one ``_drop_pin`` returned."""
+    is None."""
     snapshot, policy, frame = host.snapshot, getattr(host, 'policy', None), getattr(host, 'frame', None)
     found = report(host, snapshot, 'reload', why)
     del found['kind']
@@ -88,7 +88,7 @@ def reload_detail(host, why, target, pin):
             'ladder': {'record': getattr(policy, 'ladder_record', None), 'rung': getattr(policy, 'ladder_rung', None),
                        'pick': getattr(policy, 'ladder_pick', None), 'offers': offers},
             'activity': postgame.get('activity') if isinstance(postgame, dict) else None,
-            'pin': pin, 'decisions': getattr(policy, 'decisions', None),
+            'queue': queue_state(policy), 'decisions': getattr(policy, 'decisions', None),
             'failure_streak': getattr(host, 'failure_streak', None),
             'last_battle': _plain(getattr(getattr(host, 'last_battle', None), 'battle', None)),
             'ages': {'progress': age('progress_frame'), 'stuck': age('stuck_frame'), 'battle': age('battle_frame')},
@@ -96,10 +96,10 @@ def reload_detail(host, why, target, pin):
             'recent': None if tracer is None else [list(step) for step in tracer.recent]}
 
 
-def reload_row(host, why, target, pin):
+def reload_row(host, why, target):
     """Call before the load, which replaces what this reads. A failure is logged and never stops the reload."""
     try:
-        detail = reload_detail(host, why, target, pin)
+        detail = reload_detail(host, why, target)
     except Exception:
         log.exception('cannot build the reload row')
         return
@@ -112,7 +112,7 @@ def _segments(tracer, state, manifest, held, policy=None):
     if tracer is None:
         return []
     if tracer.recording:
-        tracer.begin(f'capture-{time.time_ns()}', state, manifest, pin=pin_state(policy))
+        tracer.begin(f'capture-{time.time_ns()}', state, manifest, queue=queue_state(policy))
     return tracer.closed(held)
 
 

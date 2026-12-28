@@ -350,26 +350,6 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
   color: var(--ink);
   cursor: pointer;
 }
-.check input,
-.inline-label input {
-  appearance: none;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  background: var(--well);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--well-inset);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-.check input:checked::after,
-.inline-label input:checked::after {
-  content: "";
-  width: 10px;
-  height: 10px;
-  background: var(--signal);
-}
 .check input:disabled,
 .inline-label input:disabled { opacity: 0.5; cursor: not-allowed; }
 .inline-label small { display: block; font-size: 13px; color: var(--ink-3); }
