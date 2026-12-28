@@ -1,5 +1,6 @@
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 from types import SimpleNamespace
 from xml.etree import ElementTree
 
@@ -47,6 +48,14 @@ def test_every_static_page_closes_what_it_opens(page):
     assert nesting.stray == [] and nesting.open == []
 
 
+def test_no_button_or_link_ends_in_dots():
+    # Dots on a label read as a name that was cut off.
+    static = Path(__file__).parents[1] / 'pokesim/web/static'
+    found = [f'{path.name}: {label}' for path in sorted([*static.glob('*.html'), *static.glob('*.js')])
+             for label in re.findall(r'>([^<>${}]*(?:…|\.\.\.))</(?:a|button|summary)>', path.read_text(encoding='utf-8'))]
+    assert found == []
+
+
 def app(tmp_path, **kwargs):
     shots = tmp_path / 'shots'
     shots.mkdir(exist_ok=True)
@@ -58,7 +67,7 @@ def app(tmp_path, **kwargs):
     return create_app(SimpleNamespace(status=lambda: {}), store, **kwargs)
 
 
-@pytest.mark.parametrize('path', ['/', '/pc', '/pokedex', '/journal', '/trading', '/events/42'])
+@pytest.mark.parametrize('path', ['/', '/pc', '/queue', '/pokedex', '/journal', '/trading', '/events/42'])
 def test_managed_pages_scope_all_game_resources_and_navigation(tmp_path, path):
     client = TestClient(app(tmp_path, base_path='/games/red-two', adventure_id='red-two', adventure_name='Second Red'))
     response = client.get(path)

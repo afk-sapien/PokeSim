@@ -1,7 +1,7 @@
-/* The request queue: its keys, form and state in a Pokémon popup, the line on the Pokédex and PC pages, and
-   "Up next" on the Live page. */
+/* The request queue: its keys, form and state in a Pokémon popup, the line on Live, the Pokédex and the PC, and
+   the Queue page. */
 
-/* ---- the line under a page's header ---- */
+/* ---- the line that leads to the Queue page ---- */
 .queue-line {
   display: flex;
   align-items: center;
@@ -101,15 +101,19 @@
 .queue-used:empty { padding-top: 0; }
 .queue-readouts { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
 
-/* ---- Up next ---- */
-.up-next { scroll-margin-top: var(--rail-h); }
-.up-next > .column-head { position: static; }
+/* ---- the Queue page ---- */
+.up-next { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
+.up-next[hidden], #queue-opening[hidden] { display: none; }
+.up-next .column-head { position: static; }
 #up-next-heading:focus-visible { outline-offset: 4px; }
 .queue-panel > * { padding: var(--s3) var(--s4); }
 .queue-panel > .vh { padding: 0; }
 .queue-panel > :not([hidden]) ~ * { border-top: var(--hair) solid var(--rule-faint); }
-.queue-empty { margin: 0; font: var(--f-body) / 1.5 var(--font-text); color: var(--ink-2); }
-.queue-empty[hidden] { display: none; }
+.queue-empty { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); padding-block: var(--s5); font: var(--f-body) / 1.5 var(--font-text); color: var(--ink-2); }
+.queue-empty p { margin: 0; }
+.queue-empty[hidden], .queue-add[hidden], .queue-more[hidden] { display: none; }
+.queue-more { display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin: 0 auto 0 var(--s3); font: 14px / 1.4 var(--font-text); }
+.queue-add { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 .queue-panel > .queue-list { display: grid; position: relative; margin: 0; padding: 0; list-style: none; }
 .queue-list[hidden] { display: none; }
@@ -141,14 +145,12 @@
 .is-fixed .queue-moves, .is-fixed .queue-grip, .is-fixed .queue-ended .key { display: none; }
 .is-fixed .queue-row { grid-template-columns: 24px minmax(0, 1fr) 280px; padding-left: var(--s4); }
 
-.queue-history[hidden] { display: none; }
-.queue-panel > .queue-history { padding: 0; }
-.queue-history summary { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s4); font: var(--f-label) / 1.4 var(--font-mono); letter-spacing: var(--track-micro); text-transform: uppercase; color: var(--ink-2); cursor: pointer; }
-.queue-history summary::-webkit-details-marker { display: none; }
-.queue-history summary::before { content: "\25B6"; font: 8px / 1 var(--font-panel); }
-.queue-history[open] summary::before { content: "\25BC"; }
-.queue-history ul { margin: 0; padding: 0; list-style: none; }
-.queue-ended { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); border-top: var(--hair) solid var(--rule-faint); }
+/* The running request keeps its place, so its grip and its two arrows only hold the columns. */
+.queue-row[data-state="running"] .queue-grip { visibility: hidden; }
+
+.queue-done { margin: 0; padding: 0; list-style: none; }
+.queue-ended { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); }
+.queue-ended + .queue-ended { border-top: var(--hair) solid var(--rule-faint); }
 .queue-ended .key { font-size: 15px; }
 
 @media (max-width: 860px) {
@@ -194,8 +196,12 @@
   .queue-moves { grid-column: 3; grid-row: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
   .queue-moves .key, .queue-ended .key { min-height: 44px; }
   .is-fixed .queue-row { padding-left: var(--s3); }
-  .queue-history summary { padding: 0 var(--s3); }
   .queue-ended { padding: var(--s3); }
+  .column-head:has(> .queue-more) { flex-wrap: wrap; row-gap: 0; }
+  .queue-more { order: 1; width: 100%; margin: 0; }
+  .queue-more a { display: inline-flex; align-items: center; min-height: 44px; }
+  .queue-add { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .queue-add .key { min-height: 44px; white-space: normal; }
 }
 @media (max-width: 400px) {
   .queue-pair { grid-template-columns: minmax(0, 1fr); }

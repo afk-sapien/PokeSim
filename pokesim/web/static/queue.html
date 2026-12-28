@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="pokesim-base" content="${game_base}">
+<meta name="pokesim-adventure" content="${adventure_id}">
+<meta name="pokesim-sprites" content="${sprite_version}">
+<script src="${game_base}/static/routes.js"></script>
+<script src="${game_base}/static/panel.js?v=panel-4"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#DDDAD0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#20241F" media="(prefers-color-scheme: dark)">
+<meta name="description" content="What the bot hunts, trains and evolves for you, in order.">
+<title>Your requests for the bot. · pokesim</title>
+<link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=queue-2">
+<link rel="stylesheet" href="${game_base}/static/panel-journal.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/queue.css?v=2">
+<link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
+</head>
+<body data-page="queue">
+<a class="skip-link" href="#main">Skip to your requests.</a>
+
+<header class="rail">
+<div class="shell rail-inner">
+<a class="brandplate" href="${brand_href}" aria-label="${brand_label}" title="${brand_label}"><span class="mark" aria-hidden="true"></span><span><span class="wordmark">PokeSim</span><span class="model" id="app-version">${app_version}</span></span></a>
+${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a><a href="${game_base}/pokedex">Pokédex</a><a href="${game_base}/pc">PC</a><a href="${game_base}/queue" aria-current="page">Queue</a><a href="${game_base}/trading">Trading</a><a href="${game_base}/journal">Journal</a><a href="${game_base}/stats">Stats</a></nav>
+<span class="connection" id="connection"><i class="lamp" aria-hidden="true"></i><span id="status">Connecting</span></span>
+</div>
+</header>
+
+<main id="main" class="shell">
+<header class="identity">
+<div class="who"><p class="micro">Your requests for the bot</p><h1>Queue</h1></div>
+<p class="identity-lede">What the bot hunts, trains and evolves for you, in this order.<span id="queue-start" hidden> It starts once it has beaten the Champion.</span></p>
+</header>
+
+<p class="journal-empty" id="queue-opening" role="status">Opening the queue…</p>
+<div class="up-next" id="up-next" hidden>
+<section aria-labelledby="up-next-heading">
+<div class="column-head"><h2 class="legend legend--ink" id="up-next-heading" tabindex="-1">Up next</h2><p class="queue-more" id="queue-more" hidden><a href="${game_base}/pokedex">Hunt from the Pokédex</a><a href="${game_base}/pc">Train or evolve from the PC</a></p><span class="micro" id="queue-count">0 of 20 requests</span></div>
+<div class="panel queue-panel">
+<ol class="queue-list" id="queue-list" aria-label="Requests in order" hidden></ol>
+<div class="queue-empty" id="queue-empty"><p>Nothing is queued, so the bot follows its own plan.</p><div class="queue-add" id="queue-add"><a class="key" href="${game_base}/pokedex">Hunt from the Pokédex</a><a class="key" href="${game_base}/pc">Train or evolve from the PC</a></div></div>
+<p class="queue-error" id="queue-problem" role="alert" hidden></p>
+</div>
+</section>
+<section id="queue-ended" aria-labelledby="queue-ended-heading" hidden>
+<div class="column-head"><h2 class="legend legend--ink" id="queue-ended-heading">Recently ended</h2><span class="micro">Last <span id="queue-ended-count"></span></span></div>
+<ul class="panel queue-done" id="queue-done"></ul>
+</section>
+<p class="vh" id="queue-said" role="status"></p>
+</div>
+</main>
+
+<footer class="plate-foot">
+<div class="shell">
+<p>A small window into a very big adventure.</p>
+<div class="theme" role="group" aria-label="Colour theme"><button data-theme-choice="light" aria-pressed="false">Light</button><button data-theme-choice="auto" aria-pressed="false">Auto</button><button data-theme-choice="dark" aria-pressed="false">Dark</button></div>
+<div class="links"><a href="${game_base}/feed.xml">Atom feed</a><a href="https://github.com/afk-sapien/PokeSim" target="_blank" rel="noreferrer">GitHub</a></div>
+</div>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="${game_base}/static/mon-grid.js?v=release-2"></script>
+<script src="${game_base}/static/queue.js?v=2"></script>
+<script src="${game_base}/static/up-next.js?v=2"></script>
+<script src="${game_base}/static/app.js?v=queue-1"></script>
+</body>
+</html>

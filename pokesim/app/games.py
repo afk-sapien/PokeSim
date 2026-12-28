@@ -28,12 +28,12 @@ LINE_ACTIONS = frozenset({'press', 'take_control', 'resume', 'pause'})
 PRESS_LINE_MAX = 8
 PRESS_WAIT_SECONDS = 2
 CONTROL_WAIT_SECONDS = 10
-GAME_READ_PATHS = {'', 'pokedex', 'team', 'journey', 'pc', 'journal', 'journal/stats', 'stats', 'stats/pokemon', 'stats/items', 'trading',
+GAME_READ_PATHS = {'', 'pokedex', 'team', 'journey', 'pc', 'queue', 'journal', 'journal/stats', 'stats', 'stats/pokemon', 'stats/items', 'trading',
                    'api/pokedex', 'api/pokedex/status', 'api/trading', 'api/interactions',
                    'api/audio', 'api/lease', 'api/state', 'api/events', 'api/progress', 'api/statistics', 'api/statistics/activity', 'api/shiny-log', 'api/states', 'api/queue', 'api/queue/options', 'api/catalogue', 'healthz', 'frame.jpg', 'stream', 'feed.xml', 'item-artwork'}
 
 # Pages a person opens. A stopped adventure answers these with its status page, not raw JSON.
-GAME_PAGES = {'', 'pokedex', 'team', 'journey', 'pc', 'journal', 'journal/stats', 'stats', 'stats/pokemon',
+GAME_PAGES = {'', 'pokedex', 'team', 'journey', 'pc', 'queue', 'journal', 'journal/stats', 'stats', 'stats/pokemon',
               'stats/items', 'trading'}
 LIBRARY_ASSETS = {'routes.js', 'tokens.css', 'panel.css', 'panel.js', 'panel-trading.css',
                   'adventure-trading.js', 'trade-progress.js', 'trade-ui.js', 'trade-tabs.js',

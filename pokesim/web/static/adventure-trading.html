@@ -16,7 +16,7 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=queue-2">
 <link rel="stylesheet" href="${game_base}/static/types.css?v=glow-2">
 <link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=switches-1">
 <link rel="stylesheet" href="${game_base}/static/panel-trading.css?v=switches-1">
@@ -28,7 +28,7 @@
 <header class="rail">
 <div class="shell rail-inner">
 <a class="brandplate" href="${brand_href}" aria-label="${brand_label}" title="${brand_label}"><span class="mark" aria-hidden="true"></span><span><span class="wordmark">PokeSim</span><span class="model" id="app-version">${app_version}</span></span></a>
-${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a><a href="${game_base}/pokedex">Pokédex</a><a href="${game_base}/pc">PC</a><a href="${game_base}/trading" aria-current="page">Trading</a><a href="${game_base}/journal">Journal</a><a href="${game_base}/stats">Stats</a></nav>
+${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a><a href="${game_base}/pokedex">Pokédex</a><a href="${game_base}/pc">PC</a><a href="${game_base}/queue">Queue</a><a href="${game_base}/trading" aria-current="page">Trading</a><a href="${game_base}/journal">Journal</a><a href="${game_base}/stats">Stats</a></nav>
 <span class="connection" id="connection"><i class="lamp" aria-hidden="true"></i><span id="status">Connecting</span></span>
 </div>
 </header>
@@ -96,7 +96,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </footer>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="${game_base}/static/mon-grid.js?v=release-1"></script>
+<script src="${game_base}/static/mon-grid.js?v=release-2"></script>
 <script src="${game_base}/static/trade-ui.js?v=one-page-1"></script>
 <script src="${game_base}/static/adventure-trading.js?v=offers-2"></script>
 <script src="${game_base}/static/trade-tabs.js?v=offers-3"></script>

@@ -301,8 +301,44 @@ GAME_PAGES = [
     ('pc box', '/pc?scope=box&box=1', '#pc-grid .pc-mon'),
     ('pc party', '/pc?scope=party', '#pc-grid .pc-mon'),
     ('pc all', '/pc?scope=all', '#pc-grid .pc-mon'),
+    ('queue', '/queue', '#queue-list .queue-row'),
     ('trading', '/trading', '#make-trade'),
 ]
+
+
+# The bar at its fullest: a released version with its commit, and beside the tabs either the state of the
+# connection or, on Live, the key for a view link and in the worst case both.
+BAR = '''quiet => {
+  document.querySelector('#app-version').textContent = 'v0.17.19 (b10fd52)'
+  document.querySelector('#status').textContent = 'Reconnecting…'
+  document.querySelector('#connection').classList.toggle('is-quiet', quiet)
+  const nav = document.querySelector('nav[aria-label="Main navigation"]')
+  const box = nav.getBoundingClientRect()
+  const inner = nav.parentElement.getBoundingClientRect()
+  return {names: [...nav.children].map(tab => tab.textContent), rows: new Set([...nav.children].map(tab => tab.getBoundingClientRect().y)).size,
+    room: document.documentElement.clientWidth, gutter: innerWidth - document.documentElement.getBoundingClientRect().width,
+    cut: [...nav.children].filter(tab => { const r = tab.getBoundingClientRect(); return r.left < box.left - 0.5 || r.right > box.right + 0.5 })
+      .map(tab => tab.textContent),
+    spills: [...nav.parentElement.children].filter(part => part.getBoundingClientRect().right > inner.right + 0.5).map(part => part.className)}
+}'''
+
+
+@pytest.mark.parametrize('path', ['/', '/pokedex', '/pc', '/queue', '/trading', '/journal', '/stats'])
+def test_every_tab_fits_the_bar(page, adventure, path):
+    url, _ = adventure
+    managed(page, url)
+    visit(page, 1440, 900, f'{url}/games/{FROM}{path}', 'nav[aria-label="Main navigation"]')
+    problems = []
+    for width in (641, 700, 768, 860, 861, 1024, 1100, 1200, 1265, 1280, 1300, 1340, 1359, 1360, 1366, 1440, 1920):
+        page.set_viewport_size({'width': width, 'height': 900})
+        for quiet in (True, False) if path == '/' else (False,):
+            bar = page.evaluate(BAR, quiet)
+            assert bar['names'] == ['Live', 'Pokédex', 'PC', 'Queue', 'Trading', 'Journal', 'Stats']
+            # The room a real scrollbar takes is part of the test.
+            assert bar['gutter'] >= 10
+            if bar['cut'] or bar['spills'] or bar['rows'] != 1:
+                problems.append((width, quiet, bar['cut'], bar['spills'], bar['rows']))
+    assert problems == []
 
 
 @pytest.mark.parametrize('name,path,ready', GAME_PAGES, ids=[row[0] for row in GAME_PAGES])
