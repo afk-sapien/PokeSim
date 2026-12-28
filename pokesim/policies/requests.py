@@ -12,7 +12,7 @@ from ..planning import cost, values
 from ..planning.arbiter import Candidate, Tier
 from ..planning.conditions import Can, Item, Requirements, feasible
 from ..planning.ledger import MONEY, Need
-from ..planning.queue import ANY, DVS, EVOLVE, HUNT, SHINY, STUCK, TRAIN
+from ..planning.queue import ANY, DVS, EVOLVE, HOUR, HOURS, HUNT, SHINY, STUCK, TRAIN
 from ..pokemon import dv_rating
 from ..ram import DEX_NAMES
 from ..strategy_data import ITEMS, WORLD
@@ -179,7 +179,8 @@ def stuck(collection, key):
 
 def project(request, method, **fields):
     """The project of ``request`` with ``fields``, under a key of its own."""
-    found = {'method': method, 'request': request.id, 'limit': request.budget, **fields}
+    # Only the queue ends a request for its time, so a hunt with no limit just needs a long one here.
+    found = {'method': method, 'request': request.id, 'limit': (request.hours or HOURS[1]) * HOUR, **fields}
     return {**found, 'key': kinds.rules(method).key(found) + MARK + request.id}
 
 

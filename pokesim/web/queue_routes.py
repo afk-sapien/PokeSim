@@ -17,7 +17,8 @@ from .serving import view_only
 
 GONE = 'This Pokémon left the collection. Refresh and try again.'
 IN_TRADE = 'This Pokémon is held for a trade. Wait until the trade is over.'
-RATINGS = {2: '2★ DVs or better', 3: '3★ DVs or better', 4: 'perfect DVs'}
+RELEASING = 'Set for release. Cancel the release first.'
+RATINGS = {2:'2★ DVs or better', 3: '3★ DVs or better', 4: 'perfect DVs'}
 # The phases before a trade is held. After them trade_hold names it.
 PREPARING = {'travelling', 'storage', 'rendezvous'}
 # A pace is read over at least this long and at most this long.
@@ -183,14 +184,14 @@ BUILD = {record.HUNT: hunt, record.TRAIN: train, record.EVOLVE: evolve}
 def limits(edit):
     """The hours and encounters asked for. Bad ones are refused before the game is asked."""
     low, high = record.HOURS
-    # A training or an evolution takes the time it takes, so only the most counts for it.
-    usual = high if edit.kind != record.HUNT else (record.SHINY_HOURS if edit.target.get('success') == record.SHINY
-                                                   else record.DEFAULT_HOURS)
-    hours, encounters = edit.hours if edit.hours is not None else usual, edit.encounters
-    if type(hours) is not int or not low <= hours <= high:
-        raise HTTPException(400, f'Choose from {low} to {high} game hours')
-    if encounters is not None and edit.kind != record.HUNT:
-        raise HTTPException(400, 'Only a hunt can stop after a number of encounters')
+    hours, encounters = edit.hours, edit.encounters
+    if edit.kind != record.HUNT:
+        if encounters is not None:
+            raise HTTPException(400, 'Only a hunt can stop after a number of encounters')
+        # It takes the time it takes, so no one chooses.
+        return {'hours': record.HELD_HOURS, 'encounters': None}
+    if hours is not None and (type(hours) is not int or not low <= hours <= high):
+        raise HTTPException(400, f'Choose from {low} to {high} game hours, or none')
     if encounters is not None and (type(encounters) is not int or not 1 <= encounters <= 10 ** 6):
         raise HTTPException(400, 'Encounters must be a positive number')
     return {'hours': hours, 'encounters': encounters}
@@ -202,13 +203,16 @@ def added(game, edit, bounds):
     need(preferences.blocked(mon) if mon else '')
     if mon is not None and trading(game.store, mon):
         raise ValueError(IN_TRADE)
+    if mon is not None and any(preferences.answers(mon, key) for key in game.store.release_requests()):
+        raise ValueError(RELEASING)
     found = game.emu.policy.request_options(game.emu.snapshot, edit.kind, asked)
     if not found['offered']:
         raise ValueError(found.get('why') or 'The bot cannot do this for this Pokémon')
     need(found.get('why'))
     label, target = BUILD[edit.kind](found, asked, edit.target)
     return {'op': 'add', 'version': edit.version,
-            'request': {'id': secrets.token_hex(4), 'kind': edit.kind, 'target': target, 'label': label, **bounds}}
+            'request': {'id': secrets.token_hex(4), 'kind': edit.kind, 'target': target, 'label': label, **bounds,
+                        'level': mon['level'] if mon else None}}
 
 
 def change_of(game, edit):

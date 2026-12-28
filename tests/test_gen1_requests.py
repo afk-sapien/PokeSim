@@ -162,7 +162,7 @@ def test_a_load_keeps_the_queue_and_a_project_whose_request_is_gone_ends():
     c.paused = None
     c.load(saved)
     assert c.paused['project']['key'] == own
-    asked.loaded(None, 0)
+    asked.loaded(None)
     assert len(asked) == 1 and c.project['request'] == 'h' and asked.running is None
     step(c, s)
     assert asked.running == 'h'
@@ -355,11 +355,12 @@ def test_reading_the_options_changes_nothing():
         policy.request_options(None, q.HUNT, {'species': RATTATA})
 
 
-def test_a_long_hunt_ends_by_its_request_and_never_by_the_project_budget():
+@pytest.mark.parametrize('hours, budget', [(72, 72), (None, 999)])
+def test_a_long_hunt_ends_by_its_request_and_never_by_the_project_budget(hours, budget):
     c, s, nav = postgame()
-    ask(c, hunt(hours=72))
+    ask(c, hunt(hours=hours))
     draw(c, s, nav)
-    assert project_budget(c.project) == 72 * q.HOUR
+    assert project_budget(c.project) == budget * q.HOUR
     c.remaining = -1
     step(c, replace(s, frame=60))
     assert c.project is not None

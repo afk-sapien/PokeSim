@@ -10,6 +10,7 @@ from pokecore.shortcuts import (BuyItem, ChangeBox, ChooseMove, DayCare, Deposit
 
 from ..ground_items import goal_ball
 from ..runtime.policy import Action, Policy
+from ..runtime.requests import releases
 from ..planning.ledger import box_wanted
 from pokecore.textmatch import ScreenText
 from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
@@ -217,7 +218,7 @@ class StrategicPolicy(Policy):
         # The best fighter level that lost to each boss. Store.attach keeps it in the adventure's store.
         self.losses = Losses()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
-        self.collection.release_requests = lambda: self.release_requests() if hasattr(self, 'release_requests') else {}
+        self.collection.release_requests = lambda: releases(self)
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
         self.collection.floor_refused = lambda floor: self.floor_refused(floor) if hasattr(self, 'floor_refused') else None
         # A string seed, so a run with no seed still replays the same choices.
@@ -1792,19 +1793,20 @@ class StrategicPolicy(Policy):
 
     def release_pending(self, snapshot):
         """Whether an owner's release request waits for the next PC visit. One that does not name exactly one
-        held Pokémon is dropped."""
-        requests = self.release_requests() if hasattr(self, 'release_requests') else {}
-        if not requests:
+        held Pokémon, or names one in the request queue, is dropped."""
+        asked = self.release_requests() if hasattr(self, 'release_requests') else {}
+        if not asked:
             return False
+        requests = releases(self)
         held = held_requests(snapshot, requests)
-        if hasattr(self, 'prune_release_requests') and held is not None and not set(requests) <= held:
+        if hasattr(self, 'prune_release_requests') and held is not None and not set(asked) <= held:
             requests = self.prune_release_requests(held)
         return bool(requested_slots(snapshot, requests, self._preferences(), self.pc.avoid))
 
     def release_inputs(self):
         """(League reward marks, the owner's release requests, the Favor setting), from the emulator's hooks."""
         return (self.league_marks() if hasattr(self, 'league_marks') else frozenset(),
-                self.release_requests() if hasattr(self, 'release_requests') else {},
+                releases(self),
                 self.pc_favor() if hasattr(self, 'pc_favor') else None)
 
     def _tm_options(self, s, standing):

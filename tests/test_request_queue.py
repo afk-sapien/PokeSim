@@ -80,8 +80,8 @@ def test_what_ended_is_listed_newest_first_and_only_the_last_ten():
 def test_a_reload_to_before_it_was_done_brings_it_back_to_its_place_with_what_it_spent():
     queue = q.charge(filled(hunt('a', 1), hunt('b', 2), hunt('c', 3)), 'b', 500, 4)
     queue = q.end(queue, 'b', q.DONE, 1000)
-    assert q.rewound(queue, 1000, 1200) == queue
-    back = q.rewound(queue, 900, 1200)
+    assert q.rewound(queue, 1000) == queue
+    back = q.rewound(queue, 900)
     assert ids(back) == ['a', 'b', 'c'] and not back.ended
     assert (back.requests[1].spent, back.requests[1].seen) == (500, 4)
 
@@ -89,11 +89,19 @@ def test_a_reload_to_before_it_was_done_brings_it_back_to_its_place_with_what_it
 def test_a_reload_brings_back_no_limit_no_cancel_and_nothing_of_a_former_game():
     queue = filled(hunt('a', 1), hunt('b', 2), hunt('c', 3))
     queue = q.cancel(q.end(queue, 'a', q.SPENT, 1000), 'b', 1000)
-    assert q.rewound(queue, 900, 1200) == queue
-    done = q.end(queue, 'c', q.DONE, 5000)
-    assert q.rewound(done, 100, 1200) == done
+    assert q.rewound(queue, 900) == queue
+    done = q.settled(q.end(queue, 'c', q.DONE, 5000))
+    assert ids(done) == [] and [row.request.id for row in done.ended] == ['c', 'b', 'a']
+    assert q.rewound(done, 0) == done
 
 
 def test_a_reload_does_not_bring_back_what_was_asked_for_again():
     queue = q.add(q.end(filled(hunt('a', 1)), 'a', q.DONE, 1000), hunt('b', 1))
-    assert q.rewound(queue, 900, 1200) == queue
+    assert q.rewound(queue, 900) == queue
+
+
+def test_no_hours_means_no_limit():
+    queue = q.charge(filled(hunt(hours=None), hunt('b', 2, hours=None, encounters=3)), 'a', 10 ** 9, 10 ** 6)
+    assert not queue.requests[0].out and not queue.requests[1].out
+    assert q.charge(queue, 'b', seen=3).requests[1].out
+    assert q.Queue.from_dict(queue.to_dict()) == queue

@@ -103,7 +103,7 @@ class HeadlessRun(runtime_trace.QueueHost):
             self.pb.button_release(button)
         # The load discards in-flight actions, as in the application.
         self.policy.load_state_dict(metadata.get('policy_state', {}))
-        self.policy.requests.loaded(None if first else metadata.get('frame'), self.frame)
+        self.policy.requests.loaded(None if first else metadata.get('frame'))
         if reseed:
             self.policy.rng.seed(self.seed)
         self.adapter.after_load(self, metadata, first)

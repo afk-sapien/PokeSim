@@ -135,11 +135,10 @@ class EmulatorBase(trace.QueueHost):
         return self.policy.catalogue(self.snapshot, query, limit)
 
     def _queue_loaded(self, metadata):
-        """Hand the request queue the clock of the save just loaded. Call it before the PlayClock takes the
-        save's frames."""
+        """Hand the request queue the clock of the save just loaded."""
         requests = getattr(self.policy, 'requests', None)
         if requests is not None:
-            requests.loaded(((metadata or {}).get('play_clock') or {}).get('frames'), self.play_clock.frames)
+            requests.loaded(((metadata or {}).get('play_clock') or {}).get('frames'))
 
     def _queue_events(self):
         """The journal entries of the requests that ended since the last call."""
@@ -342,6 +341,8 @@ class EmulatorBase(trace.QueueHost):
                 before()
             self._flush_before_restart()
             restart(self, self.generation, self._new_game(), self._start_new_game)
+            if (requests := getattr(self.policy, 'requests', None)) is not None:
+                requests.new_game()
             self.replacements += 1
             return None
         path = self.store.state_path(arg)

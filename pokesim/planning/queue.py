@@ -5,14 +5,15 @@ functions here are pure. ``runtime/requests.py`` runs them for a live game.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 
 KEY = 'request-queue-v1'
 LIMIT = 20
 DONE_KEPT = 10
 HOUR = 60 * 3600
-HOURS = 1, 72
-DEFAULT_HOURS, SHINY_HOURS = 2, 24
+# What a person may set for a hunt, and what a training or an evolution gets.
+HOURS = 1, 999
+DEFAULT_HOURS, HELD_HOURS = 2, 72
 
 HUNT, TRAIN, EVOLVE = 'hunt', 'train', 'evolve'
 ANY, SHINY, DVS = 'any', 'shiny', 'dvs'
@@ -43,11 +44,14 @@ class Request:
     target: dict
     # What the pages and the journal call it, such as "Hunt a shiny Pikachu".
     label: str = ''
-    hours: int = DEFAULT_HOURS
+    # Game hours and wild Pokémon of the species that end it, or None for no limit.
+    hours: int | None = DEFAULT_HOURS
     encounters: int | None = None
     # Play clock frames it ran and wild Pokémon of the species it met.
     spent: int = 0
     seen: int = 0
+    # The level the Pokémon of a training or an evolution had when the bot last looked.
+    level: int | None = None
 
     @property
     def subject(self):
@@ -55,22 +59,18 @@ class Request:
         return self.kind, self.target['species'] if self.kind == HUNT else self.target['key']
 
     @property
-    def budget(self):
-        return self.hours * HOUR
-
-    @property
     def out(self):
         """Whether a limit is reached."""
-        return self.spent >= self.budget or self.encounters is not None and self.seen >= self.encounters
+        return (self.hours is not None and self.spent >= self.hours * HOUR
+                or self.encounters is not None and self.seen >= self.encounters)
 
     def to_dict(self):
-        return {'id': self.id, 'kind': self.kind, 'target': dict(self.target), 'label': self.label,
-                'hours': self.hours, 'encounters': self.encounters, 'spent': self.spent, 'seen': self.seen}
+        return {**asdict(self), 'target': dict(self.target)}
 
     @classmethod
     def from_dict(cls, data):
         return cls(data['id'], data['kind'], dict(data['target']), data.get('label', ''), data['hours'],
-                   data.get('encounters'), data.get('spent', 0), data.get('seen', 0))
+                   data.get('encounters'), data.get('spent', 0), data.get('seen', 0), data.get('level'))
 
 
 @dataclass(frozen=True)
@@ -163,11 +163,22 @@ def charge(queue, wanted, frames=0, seen=0):
     return replace(queue, requests=(*queue.requests[:place], row, *queue.requests[place + 1:]))
 
 
-def rewound(queue, saved, now):
+def reached(queue, wanted, level):
+    place, row = queue.find(wanted)
+    return replace(queue, requests=(*queue.requests[:place], replace(row, level=level), *queue.requests[place + 1:]))
+
+
+def settled(queue):
+    """The queue at the start of a new game, whose clock begins again. No load of one brings back what the
+    former game ended."""
+    return replace(queue, ended=tuple(replace(row, at=0) for row in queue.ended))
+
+
+def rewound(queue, saved):
     """The queue after a load of a save made at play clock ``saved``. A request done since then is not done in
     the loaded game, so it goes back to its place. A limit reached or a cancel stands, and so does what each
-    request spent. ``now`` is the clock before the load, which leaves out requests a former game ended."""
-    undone = [row for row in queue.ended if row.how == DONE and saved < row.at <= now]
+    request spent."""
+    undone = [row for row in queue.ended if row.how == DONE and saved < row.at]
     requests = list(queue.requests)
     back = []
     for row in undone:

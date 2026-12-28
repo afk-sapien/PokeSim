@@ -5,7 +5,7 @@ import pytest
 
 from pokesim.planning import queue as record
 from pokesim.runtime import trace
-from pokesim.runtime.requests import GAP, Requests
+from pokesim.runtime.requests import GAP, Requests, releases
 from pokesim.store import Store
 
 
@@ -90,10 +90,57 @@ def test_a_reload_stops_the_run_and_brings_back_what_it_undid():
     run(requests, 1000, 2000)
     requests.finish('a')
     requests.run('b')
-    requests.loaded(1500, 2000)
+    requests.loaded(1500)
     assert [row.id for row in requests] == ['a', 'b'] and requests.running is None
-    requests.loaded(None, 2000)
+    requests.loaded(None)
     assert len(requests) == 2
+
+
+def test_a_worker_that_died_before_the_next_save_brings_a_finished_request_back(store):
+    requests = add(Requests(store), hunt())
+    requests.loaded(1000)
+    requests.run('a')
+    run(requests, 1000, 2000)
+    requests.finish('a')
+    again = Requests(store)
+    again.loaded(1000)
+    assert [row.id for row in again] == ['a'] and not again.queue.ended
+
+
+def test_a_request_finished_right_after_a_load_is_brought_back_too(store):
+    requests = add(Requests(store), hunt())
+    requests.loaded(1000)
+    requests.finish('a')
+    assert requests.queue.ended[0].at == 1000
+
+
+def test_a_new_game_keeps_the_queue_and_never_brings_back_what_the_old_one_finished(store):
+    requests = add(Requests(store), hunt(), hunt('b', 7))
+    requests.run('a')
+    run(requests, 1000, 2000)
+    requests.finish('a')
+    requests.run('b')
+    requests.new_game()
+    assert requests.running is None and [row.id for row in requests] == ['b']
+    again = Requests(store)
+    again.loaded(0)
+    assert [row.id for row in again] == ['b'] and [row.request.id for row in again.queue.ended] == ['a']
+
+
+def test_a_release_asked_for_before_the_request_does_not_go_on():
+    requests = add(Requests(), {'id': 't', 'kind': 'train', 'label': 'T', 'hours': 72,
+                                'target': {'key': '0001-aaaa-25', 'level': 50, 'evolve': True}})
+    policy = SimpleNamespace(requests=requests, release_requests=lambda: {'0001-aaaa-25': 'release', '0002-bbbb-7': 'release'})
+    assert releases(policy) == {'0002-bbbb-7': 'release'}
+    assert releases(SimpleNamespace()) == {}
+
+
+def test_a_training_keeps_the_level_it_reached(store):
+    requests = add(Requests(store), {'id': 't', 'kind': 'train', 'label': 'T', 'hours': 72, 'level': 46,
+                                     'target': {'key': '0001-aaaa-25', 'level': 50, 'evolve': True}})
+    requests.reached('t', 47)
+    requests.flush()
+    assert Requests(store).view()['requests'][0]['level'] == 47
 
 
 def test_a_queue_replays_from_its_script(tmp_path):

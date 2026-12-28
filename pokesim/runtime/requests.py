@@ -20,6 +20,18 @@ def queued(policy, mon):
     return bool(requests is not None and mon and requests.protects(mon))
 
 
+def releases(policy):
+    """The owner's release requests, less those for a Pokémon in the request queue. Each is a trade key with
+    what the owner confirmed."""
+    asked = policy.release_requests() if hasattr(policy, 'release_requests') else {}
+    requests = queue_of(policy)
+    if not asked or requests is None or not requests.keys:
+        return asked
+    from ..trade.preferences import base
+    kept = set(map(base, requests.keys))
+    return {key: value for key, value in asked.items() if base(key) not in kept}
+
+
 class Requests:
     """A policy calls ``run`` when it takes up a request or leaves one, ``wait`` for each it cannot run,
     ``saw`` for each wild Pokémon a hunt asked for and ``finish`` once a request's goal is reached. The host
@@ -87,6 +99,12 @@ class Requests:
             self.queue = record.charge(self.queue, self.running, seen=1)
             self._unsaved = True
 
+    def reached(self, wanted, level):
+        """The Pokémon of a training or an evolution is at ``level``."""
+        if self.queue.find(wanted)[1].level != level:
+            self.queue = record.reached(self.queue, wanted, level)
+            self._unsaved = True
+
     def finish(self, wanted, key=None):
         """The request reached its goal. ``key`` is the trade key of the Pokémon a hunt caught, which is set to
         Never trade so that nothing releases or trades it."""
@@ -109,13 +127,19 @@ class Requests:
         if not busy and self.active.out:
             self._end(row.id, record.SPENT)
 
-    def loaded(self, saved, now):
-        """After a load of a save made at play clock ``saved``, or None when it names none."""
-        self.running, self._clock = None, None
+    def loaded(self, saved):
+        """After a load of a save made at play clock ``saved``, or None when it names none. The first load of a
+        worker counts too, since the one before may have died after its last save."""
+        self.running, self._clock = None, saved
         self.waits.clear()
-        queue = self.queue if saved is None else record.rewound(self.queue, saved, now)
+        queue = self.queue if saved is None else record.rewound(self.queue, saved)
         if queue is not self.queue:
             self._take(queue)
+
+    def new_game(self):
+        """The adventure starts again from power-on and goes on with the same queue."""
+        self.loaded(None)
+        self._take(record.settled(self.queue))
 
     def flush(self):
         if self._unsaved and self.store:

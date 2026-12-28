@@ -7,7 +7,8 @@ from hashlib import blake2b
 
 from pokecore.identity import family
 
-from ..trade.preferences import base, identity, signature
+from ..runtime.requests import releases
+from ..trade.preferences import identity, signature
 from .facts import facts
 from .requests import families as families_asked
 
@@ -217,13 +218,6 @@ def team_keys(party):
                      if not getattr(mon, 'egg', False) and len(getattr(mon, 'dvs', ())) == 5)
 
 
-def owner_requests(policy):
-    """The owner's release requests, less those for a Pokémon in the request queue."""
-    asked = policy.release_requests() if hasattr(policy, 'release_requests') else {}
-    kept = families_asked(policy)
-    return {key: value for key, value in asked.items() if base(key) not in kept}
-
-
 def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset(), extra=(), last=None):
     """``rated`` with a running policy's own inputs.
 
@@ -235,7 +229,7 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
     stock.update(keep)
     owners = policy.release_owners() if hasattr(policy, 'release_owners') else None
     marks = frozenset(policy.league_marks() if hasattr(policy, 'league_marks') else ()) | marks
-    requested = owner_requests(policy)
+    requested = releases(policy)
     favor = policy.pc_favor() if hasattr(policy, 'pc_favor') else None
     names = {sid: row.get('name', '?') for sid, row in getattr(policy.data, 'species', {}).items()}
     if preferences is None:
@@ -400,7 +394,7 @@ def pending(policy, snapshot):
     asked = policy.release_requests() if hasattr(policy, 'release_requests') else {}
     if not asked:
         return False
-    held = set(named_requests([*snapshot.party, *snapshot.stored], owner_requests(policy)).values())
+    held = set(named_requests([*snapshot.party, *snapshot.stored], releases(policy)).values())
     if hasattr(policy, 'prune_release_requests') and not set(asked) <= held:
         if not policy.prune_release_requests(held):
             return False

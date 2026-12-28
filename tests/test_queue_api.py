@@ -91,12 +91,12 @@ def test_an_empty_queue_reads_as_editable_and_empty(client):
 
 @pytest.mark.parametrize('target,hours,label', [
     ({'success': 'any'}, 2, 'Hunt a Pikachu'),
-    ({'success': 'shiny'}, 24, 'Hunt a shiny Pikachu'),
+    ({'success': 'shiny'}, None, 'Hunt a shiny Pikachu'),
     ({'success': 'dvs', 'rating': 3}, 2, 'Hunt a Pikachu with 3★ DVs or better'),
-    ({'success': 'dvs', 'rating': 4}, 2, 'Hunt a Pikachu with perfect DVs'),
-    ({'success': 'any', 'place': 'grass:83'}, 2, 'Hunt a Pikachu (Power Plant, grass)')])
-def test_a_hunt_gets_its_label_and_its_default_hours(client, host, target, hours, label):
-    view = add(client, target={'species': 25, **target}).json()
+    ({'success': 'dvs', 'rating': 4}, 999, 'Hunt a Pikachu with perfect DVs'),
+    ({'success': 'any', 'place': 'grass:83'}, 1, 'Hunt a Pikachu (Power Plant, grass)')])
+def test_a_hunt_gets_its_label_and_the_hours_asked_for(client, host, target, hours, label):
+    view = add(client, target={'species': 25, **target}, hours=hours).json()
     [row] = view['requests']
     assert (row['label'], row['hours'], row['encounters'], row['state']) == (label, hours, None, 'ready')
     assert row['target'] == {'species': 25, 'success': target['success'], 'rating': target.get('rating'),
@@ -116,8 +116,9 @@ def test_training_and_evolving_name_the_pokemon_by_its_key_without_a_stamp(clien
     view = add(client, 'evolve', {'key': party, 'position': 1, 'into': 134}).json()
     train, evolve = view['requests']
     assert train['label'] == 'Train Eevee to level 50 without evolving'
-    # Neither has a limit to choose, so each gets the most.
+    # Neither has a limit to choose.
     assert train['hours'] == evolve['hours'] == 72
+    assert train['level'] == evolve['level'] == 34
     assert train['target'] == {'key': preferences.tagged(stored), 'level': 50, 'evolve': False}
     assert evolve['label'] == 'Evolve Eevee into Vaporeon'
     assert evolve['target'] == {'key': preferences.tagged(party), 'into': 134, 'item': 32}
@@ -133,11 +134,11 @@ def test_a_pokemon_that_cannot_evolve_needs_no_promise_about_it(client, host):
 
 def test_an_ended_request_can_be_added_again_as_it_was(client, host):
     stored = keys(host)[1]
-    first = add(client, 'train', {'key': stored, 'level': 50, 'evolve': False}, hours=9).json()['requests'][0]
+    first = add(client, 'train', {'key': stored, 'level': 50, 'evolve': False}).json()['requests'][0]
     view = client.post('/api/queue', json={'op': 'cancel', 'version': 1, 'id': first['id']}).json()
     ended = view['ended'][0]
     assert ended['how'] == 'cancel' and ended['at'] == 5000
-    again = add(client, 'train', ended['request']['target'], hours=9).json()['requests'][0]
+    again = add(client, 'train', ended['request']['target']).json()['requests'][0]
     assert {**again, 'id': ''} == {**first, 'id': ''}
 
 
@@ -157,10 +158,20 @@ def test_an_add_the_bot_does_not_offer_is_refused_with_the_reason(client, host, 
     assert not host.policy.requests
 
 
-@pytest.mark.parametrize('fields', [{'hours': 0}, {'hours': 73}, {'hours': 2.5}, {'hours': '3'}, {'hours': True}])
-def test_hours_go_from_1_to_72(client, host, fields):
-    assert reason(add(client, **fields), 400) == 'Choose from 1 to 72 game hours'
+@pytest.mark.parametrize('fields', [{'hours': 0}, {'hours': 1000}, {'hours': 2.5}, {'hours': '3'}, {'hours': True}])
+def test_hours_go_from_1_to_999(client, host, fields):
+    assert reason(add(client, **fields), 400) == 'Choose from 1 to 999 game hours, or none'
     assert not host.policy.asked
+
+
+@pytest.mark.parametrize('kind,wanted', [('train', {'level': 50}), ('evolve', {'into': 134})])
+def test_a_pokemon_set_for_release_is_refused_until_that_is_cancelled(client, host, kind, wanted):
+    stored = keys(host)[1]
+    host.store.set_release_request(stored, 'release')
+    assert reason(add(client, kind, {'key': stored, **wanted})) == queue_routes.RELEASING
+    assert not host.policy.requests
+    host.store.set_release_request(stored, '')
+    assert add(client, kind, {'key': stored, **wanted}).status_code == 200
 
 
 @pytest.mark.parametrize('encounters', [0, -5, 1.5, 'many', True])
