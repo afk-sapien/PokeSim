@@ -68,6 +68,8 @@ def check_columns(page, width):
     stat_box = page.locator('.stat', has=seen).bounding_box()
     assert stat_box['x'] <= seen_box['x'] and seen_box['x'] + seen_box['width'] <= stat_box['x'] + stat_box['width'] + 0.5, width
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), width
+    name, card = page.locator('#party .name').first.bounding_box(), page.locator('#party > li').first.bounding_box()
+    assert name['y'] - card['y'] >= 6, f'{width}: the name touches the edge of its card'
 
 
 def check_partner_details(page, emu, width, hp):
