@@ -162,28 +162,23 @@ def _frame(store, db):
 
 
 def _traded_mon(side):
-    """Name, species and level from one side of a swap, or None when an old record lacks them."""
+    """Name, species, level and trainer from one Gen I side of a swap, or None when an old record lacks them."""
     if not isinstance(side, dict) or not side.get('struct'):
         return None
+    from pokecore.gen1 import PARTY_STRUCT
     from ..ram import SPECIES_NAMES, decode_text
-    from ..trade import boxes
     try:
         struct = bytes.fromhex(side['struct'])
-        nickname = decode_text(bytes.fromhex(side['nickname'])) if side.get('nickname') else ''
+        nickname, trainer = (decode_text(bytes.fromhex(side.get(key) or '')) for key in ('nickname', 'trainer'))
     except ValueError:
         return None
-    if len(struct) < boxes.BOX_STRUCT:
+    if len(struct) != PARTY_STRUCT:
         return None
-    species = struct[boxes.SPECIES]
+    species = struct[0]
     name = SPECIES_NAMES.get(species, f'species {species}')
-    trainer = ''
-    if side.get('ot_name'):
-        try:
-            trainer = decode_text(bytes.fromhex(side['ot_name']))
-        except ValueError:
-            trainer = ''
+    # Byte 3 is the level it had in its last box.
     return {'species': species, 'name': name.title(), 'nick': nickname or name.title(),
-            'level': struct[boxes.LEVEL], 'trainer': trainer}
+            'level': struct[33], 'trainer': trainer}
 
 
 def arrived(mon, data, describe):
