@@ -430,6 +430,7 @@ class Navigator:
             key = (source, direction)
             self.failures[key] = self.failures.get(key, 0) + 1
             if self.failures[key] >= 2:
+                del self.failures[key]
                 self.blocked[key] = frame + 600
                 self.path.clear()
             self.attempt = None

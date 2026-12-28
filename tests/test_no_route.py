@@ -115,7 +115,7 @@ def test_a_gen1_step_tried_while_a_trainer_engages_is_not_a_failed_step():
             policy.step(PolicyContext(replace(where, frame=frame + 30), 0, memory))
         return policy.nav.failures.get((here, 'left')), (here, 'left') in policy.nav.blocked
 
-    assert tried(False) == (2, True)
+    assert tried(False) == (None, True)
     assert tried(True) == (None, False)
 
 
@@ -141,9 +141,9 @@ def test_a_gen1_step_tried_while_a_scene_ignores_the_d_pad_is_not_a_failed_step(
         return policy.nav.failures.get((here, 'up')), (here, 'up') in policy.nav.blocked
 
     # 0xFF ignores every button. 0x03 ignores only A and B, which does not hold the player.
-    assert tried(0) == (2, True)
+    assert tried(0) == (None, True)
     assert tried(0xFF) == (None, False)
-    assert tried(0x03) == (2, True)
+    assert tried(0x03) == (None, True)
 
 
 def test_the_champion_ceremony_is_the_game_s_walk_and_keeps_the_won_rematch():

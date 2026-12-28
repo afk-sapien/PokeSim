@@ -187,7 +187,7 @@ def test_a_step_a_trainer_interrupts_still_shows_the_way_is_open():
 def test_an_interrupted_step_opens_a_block_it_walked_through():
     nav = Navigator()
     pad, step = (MAPS['SILPH_CO_5F'], 9, 15), ((MAPS['SILPH_CO_5F'], 9, 15), 'down')
-    nav.blocked[step], nav.failures[step] = 600, 2
+    nav.blocked[step], nav.failures[step] = 600, 1
     nav.issued(pad, 'down', 20)
     nav.observe((MAPS['SILPH_CO_5F'], 9, 16), 40, interrupted=True)
     assert step not in nav.blocked and step not in nav.failures
@@ -201,8 +201,21 @@ def test_an_interrupted_step_opens_a_block_it_walked_through():
 ])
 def test_an_interrupted_step_that_did_not_go_its_way_keeps_the_count(after):
     nav, step = landed_twice(after)
-    assert nav.failures[step] == 2
     assert nav.blocked[step] == 9620
+
+
+def test_a_miss_after_a_block_ran_out_starts_a_new_count():
+    """The way down from the Silph Co. 5F pad closed again after one missed press, for 600 frames each time."""
+    nav = Navigator()
+    pad, step = (MAPS['SILPH_CO_5F'], 9, 15), ((MAPS['SILPH_CO_5F'], 9, 15), 'down')
+
+    def miss(frame):
+        nav.issued(pad, 'down', frame)
+        nav.observe(pad, frame + 20)
+        return nav.blocked.get(step, 0) > frame + 20
+
+    assert [miss(100), miss(120)] == [False, True]
+    assert [miss(9000), miss(9020)] == [False, True]
 
 
 def test_route_from_bedroom_through_doors_to_oak_and_mart():
