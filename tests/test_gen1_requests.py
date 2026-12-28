@@ -135,7 +135,7 @@ def test_a_stuck_request_waits_with_why_and_is_tried_again_after_the_stand_down(
     key = c.project_key
     c.abandon('The run was stationary too long')
     draw(c, s, nav)
-    assert asked.waits['h'] == 'The run was stationary too long, so it waits before the next try'
+    assert asked.waits['h'] == 'It got stuck and is tried again later'
     assert asked.running is None and len(asked) == 1 and 'request' not in (c.project or {})
     c.clock = c.director.monitor.stood_down()[key] + 10 ** 7
     draw(c, s, nav)

@@ -10,12 +10,12 @@ from collections import Counter
 from pokecore.gen1_battle_power import dv_rating
 
 from ..planning import decide
-from ..planning.queue import AFTER_CHAMPION, ANY, EVOLVE, HUNT, SHINY, TRAIN
+from ..planning.queue import AFTER_CHAMPION, ANY, EVOLVE, HUNT, SHINY, STUCK, TRAIN
 from ..runtime.policy import Action
 from ..stalls import ended
 from ..trade.preferences import answers, assign, base, tagged
 from .facts import facts
-from .places import STUCK, best, blocked, success_key
+from .places import best, blocked, success_key
 from .standdown import egg_key, rung_key, stand_down, standing_down, train_key
 
 TOWER = 'The Battle Tower challenge finishes first'

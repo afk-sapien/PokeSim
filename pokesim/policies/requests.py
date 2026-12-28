@@ -12,7 +12,7 @@ from ..planning import cost, values
 from ..planning.arbiter import Candidate, Tier
 from ..planning.conditions import Can, Item, Requirements, feasible
 from ..planning.ledger import MONEY, Need
-from ..planning.queue import ANY, DVS, EVOLVE, HUNT, SHINY, TRAIN
+from ..planning.queue import ANY, DVS, EVOLVE, HUNT, SHINY, STUCK, TRAIN
 from ..pokemon import dv_rating
 from ..ram import DEX_NAMES
 from ..strategy_data import ITEMS, WORLD
@@ -174,11 +174,7 @@ class Places:
 
 def stuck(collection, key):
     """Why the project ``key`` waits after it got stuck, or None."""
-    if not collection.director.waiting(key, collection.clock):
-        return None
-    reason = next((row['reason'] for row in reversed(collection.director.outcomes) if row['key'] == key),
-                  'It got stuck')
-    return f'{reason}, so it waits before the next try'
+    return STUCK if collection.director.waiting(key, collection.clock) else None
 
 
 def project(request, method, **fields):

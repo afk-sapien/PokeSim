@@ -31,13 +31,16 @@
   const timeUsed = row => row.kind === 'hunt' ? `${spent(row.spent)} of ${row.hours} h` : row.spent ? `${spent(row.spent)} used` : ''
   const seenSoFar = row => row.kind !== 'hunt' ? '' : `${row.seen.toLocaleString('en-US')}${row.encounters ? ` of ${row.encounters.toLocaleString('en-US')}` : ''} seen`
 
-  // The line before the button. frames is the game time it takes on average, or null, and each is the game
-  // time to one wild encounter.
+  function unknown(hunting, closed) {
+    if (closed) return 'No place can be searched right now. The hunt waits until one can.'
+    return hunting ? 'The odds are not known, so nobody can say how long it takes.' : 'How long it takes is not known.'
+  }
+  // The line before the button. frames is the game time it takes on average, or null, each is the game time to
+  // one wild encounter, and closed says that no place can be searched now.
   function expectation({kind = 'hunt', frames, each, hours, encounters, speed, closed}) {
     if (!(Number.isInteger(hours) && hours >= FEWEST_HOURS && hours <= MOST_HOURS)) return `Choose from ${FEWEST_HOURS} to ${MOST_HOURS} game hours.`
     const hunting = kind === 'hunt'
-    if (closed) return 'No place can be searched right now. The hunt waits until one can.'
-    if (!frames) return hunting ? 'The odds are not known, so nobody can say how long it takes.' : 'How long it takes is not known.'
+    if (!frames) return unknown(hunting, closed)
     const time = game => lasting(game / 60 / (speed || 1))
     const about = speed ? `About ${time(frames)} at the current speed on average.` : `About ${time(frames)} of game time on average.`
     const end = hunting ? 'it will probably end without one' : 'it will probably end before it is done'

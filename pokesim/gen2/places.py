@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pokecore.dvs import dv_probabilities
 
 from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_CATCH, FRAMES_PER_TILE, GEN2_PACE
+from ..planning.queue import STUCK
 from .navigation import can_cut, can_surf
 
 TIMES = {'morning': 'in the morning', 'day': 'by day', 'night': 'at night'}
@@ -21,7 +22,6 @@ NEEDS = {'old rod': 'Needs an Old Rod', 'good rod': 'Needs a Good Rod', 'super r
 NO_PUZZLE = 'Needs a solved Ruins of Alph puzzle'
 NO_PLACE = 'It does not live at that place'
 NOT_WILD = 'It has no place in the wild in this game'
-STUCK = 'It got stuck and is tried again later'
 # The lowest DV total of each star count (pokecore dv_rating), as DVs that add up to it.
 STARS = {2: (0, 12, 12, 14, 0), 3: (10, 15, 10, 15, 10), 4: (15, 15, 15, 15, 15)}
 # The share of wild copies each success takes.

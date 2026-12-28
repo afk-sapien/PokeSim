@@ -20,6 +20,7 @@ WILD = 'wild'
 
 DONE, SPENT, CANCELLED = 'done', 'limit', 'cancel'
 AFTER_CHAMPION = 'After the Champion'
+STUCK = 'It got stuck and is tried again later'
 
 FULL = f'The queue holds {LIMIT} requests. Remove one first.'
 TWICE = 'Already in the queue'

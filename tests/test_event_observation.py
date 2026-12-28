@@ -13,6 +13,7 @@ from test_events import snap
 def observer(monkeypatch):
     emu = Emulator.__new__(Emulator)
     emu.pb = Mock()
+    emu.policy = None
     emu.play_clock = Mock(frames=0)
     emu.supervisor = Supervisor()
     emu._enforce_options = Mock()
