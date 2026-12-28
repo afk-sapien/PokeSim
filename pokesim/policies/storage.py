@@ -65,6 +65,8 @@ class StorageController:
         roles = {project['trainee_key']} if isinstance(project.get('trainee_key'), str) else set()
         if snapshot is not None and hasattr(collection, 'trade_gives'):
             roles |= collection.trade_gives(snapshot)
+        if hasattr(collection, 'asked_keys'):
+            roles |= collection.asked_keys()
         return (stock, roles, collection.gift_species() if hasattr(collection, 'gift_species') else frozenset(),
                 collection.demand() if collection else {})
 
