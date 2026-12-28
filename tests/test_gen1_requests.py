@@ -277,7 +277,8 @@ def test_shiny_and_perfect_need_the_setting_or_a_rod():
     c, s, nav = postgame()
     options = c.request_options(s, nav, q.HUNT, {'species': RATTATA})
     assert options['offered'] and options['why'] is None and options['name'] == 'Rattata'
-    assert all(SETTING in options['success'][want] for want in ('shiny', 'dvs4'))
+    # The form names both in one note.
+    assert SETTING in options['success']['shiny'] and options['success']['shiny'] == options['success']['dvs4']
     assert options['success']['dvs2'] is options['success']['dvs3'] is None
     for place in options['places']:
         assert set(place['blocked']) == {'shiny', 'dvs4'} and place['frames']['dvs2'] is None

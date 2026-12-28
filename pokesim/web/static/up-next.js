@@ -12,8 +12,6 @@
   const done = $('#queue-done')
   // What the list shows, which is ahead of the server while an edit is on its way.
   let queue = null
-  // The bot's own plan, for when no request runs.
-  let plan = ''
   let drag = null
   // Edits on their way. The list shows what a person did until they are answered.
   let waiting = 0
@@ -89,20 +87,16 @@
     mark(node.querySelector('button'), 'aria-label', `Add again: ${request.label}`)
   }
 
-  function drawNow() {
-    const running = queue.requests.find(row => row.state === 'running')
-    const text = running ? esc(running.label) : esc(plan || 'The bot follows its own plan')
-    put($('#queue-now'), `<i class="lamp"${running ? ' data-on="ok"' : ''} aria-hidden="true"></i><span>${text}</span>`)
-    put($('#queue-whose'), running ? 'From the queue' : 'The bot’s own plan')
-  }
-
   function draw() {
     if (drag || waiting || !current()) return
     queue = current()
     const {requests, ended, editable} = queue
     panel.classList.toggle('is-fixed', !editable)
     put($('#queue-count'), `${requests.length} of ${LIMIT} requests`)
-    drawNow()
+    // The Plan card says what the bot does on its own.
+    const running = requests.find(row => row.state === 'running')
+    hide($('#queue-now'), !running)
+    put($('#queue-now .queue-label span'), esc(running?.label || ''))
     keep(list, requests, row => row.id, makeRow, drawRow)
     hide(list, !requests.length)
     const empty = $('#queue-empty')
@@ -159,10 +153,12 @@
 
   // ---- drag ----
 
-  // Where the row would land, from the rows' places at the start.
+  // Where the row would land, from the rows' places at the start. Its leading edge passes a row at the middle
+  // of that row, since rows differ in height.
   const landing = ({from, boxes, offset}) => {
-    const middle = boxes[from].top + boxes[from].height / 2 + offset
-    return boxes.filter((box, index) => index !== from && box.top + box.height / 2 < middle).length
+    const top = boxes[from].top + offset
+    const bottom = top + boxes[from].height
+    return boxes.filter((box, index) => index !== from && box.top + box.height / 2 < (index > from ? bottom : top)).length
   }
 
   function start(event) {
@@ -235,9 +231,8 @@
   listen(draw)
 
   // app.js sends each state it reads. asked is when it asked for it.
-  document.addEventListener('pokesim:state', ({detail: {state, objective, asked}}) => {
+  document.addEventListener('pokesim:state', ({detail: {state, asked}}) => {
     const view = state.strategy?.queue
-    plan = objective?.title || ''
     const first = panel.hidden && view
     hide(panel, !view)
     if (view) take(view, asked)

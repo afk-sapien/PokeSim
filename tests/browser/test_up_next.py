@@ -93,8 +93,8 @@ def test_the_rows_say_what_each_request_does(page, live):
     url, _ = live
     open_live(page, url)
     expect(page.locator('#queue-count')).to_have_text('4 of 20 requests')
-    expect(page.locator('#queue-now')).to_have_text('Hunt a shiny Pikachu')
-    expect(page.locator('#queue-whose')).to_have_text('From the queue')
+    expect(page.locator('#queue-now .queue-label')).to_have_text('Hunt a shiny Pikachu')
+    expect(page.locator('#queue-now .queue-whose')).to_have_text('From the queue')
     status = page.locator('.queue-row .queue-status')
     expect(status).to_have_text(['Running', 'Waiting: Needs a Super Rod first', 'Waiting its turn', 'Waiting its turn'])
     expect(page.locator('.queue-row .queue-note')).to_have_text([
@@ -194,6 +194,20 @@ def test_a_row_is_dragged_with_the_mouse_and_the_poll_waits(page, live):
     assert ids(emu) == order(page) == ['b', 'c', 'a', 'd']
 
 
+@pytest.mark.parametrize('ident,other,place', [('b', 'd', 4), ('b', 'a', 1), ('a', 'd', 4), ('d', 'a', 1)])
+def test_a_row_of_any_height_reaches_both_ends(page, live, ident, other, place):
+    url, _ = live
+    open_live(page, url, 320, 1100)
+    page.locator('#queue-list').scroll_into_view_if_needed()
+    x, y = grip(page, ident)
+    box = page.locator(f'[data-id="{other}"]').bounding_box()
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, box['y'] + (2 if place == 1 else box['height'] - 2), steps=8)
+    page.mouse.up()
+    expect(page.locator('#queue-said')).to_contain_text(f'moved to {place} of 4')
+
+
 def test_a_row_is_dragged_by_touch_without_scrolling_the_page(browser, live):
     url, emu = live
     context = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
@@ -268,7 +282,8 @@ def test_an_empty_queue_is_one_line_that_says_where_to_add(page, game, width, he
     theme(page, look)
     expect(page.locator('#queue-empty')).to_have_text(
         'Nothing is queued. Pick a Pokémon in the Pokédex to hunt it, or in the PC to train or evolve it.')
-    expect(page.locator('#queue-now')).to_have_text('The bot follows its own plan')
+    # The Plan card says what the bot does.
+    expect(page.locator('#queue-now')).to_be_hidden()
     assert not boxes(page, '#queue-list') and not boxes(page, '#queue-ended')
     assert page.evaluate(CUT, '#up-next') == []
     picture(page, 'up-next-empty')

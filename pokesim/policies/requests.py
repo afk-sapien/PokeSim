@@ -33,7 +33,7 @@ RATED = {2: (0, 8, 8, 10, 12), 3: (6, 14, 15, 13, 12), PERFECT: (15,) * 5}
 SHINY_CHANCE = 8 / 65536
 CHANCES = {ANY: 1.0, SHINY: SHINY_CHANCE,
            **{f'{DVS}{stars}': dv_probabilities(dvs)['at_least_probability'] for stars, dvs in RATED.items()}}
-UNFAIR = {SHINY: 'shiny', f'{DVS}{PERFECT}': 'perfect'}
+UNFAIR = dict.fromkeys((SHINY, f'{DVS}{PERFECT}'), 'Never shiny or perfect here while the setting "Fair wild DVs" is off')
 # Frames to use a stone from the bag, and to buy one once at the counter.
 STONE_FRAMES = 3000
 # Frames before a request that waits is weighed again.
@@ -115,9 +115,7 @@ def unfair(fair, method):
     """Why ``method`` gives no copy of some successes. A walked battle draws its DVs right after the encounter
     check, which leaves them correlated. Every rod ends in RodResponse, which plays the fishing animation for
     over 100 frames before the battle, and each frame draws new random bytes."""
-    if fair or method == 'fish':
-        return {}
-    return {wanted: f'Never {word} here while the setting "Fair wild DVs" is off' for wanted, word in UNFAIR.items()}
+    return {} if fair or method == 'fish' else UNFAIR
 
 
 class Places:

@@ -33,9 +33,10 @@
 
   // The line before the button. frames is the game time it takes on average, or null, and each is the game
   // time to one wild encounter.
-  function expectation({kind = 'hunt', frames, each, hours, encounters, speed}) {
+  function expectation({kind = 'hunt', frames, each, hours, encounters, speed, closed}) {
     if (!(Number.isInteger(hours) && hours >= FEWEST_HOURS && hours <= MOST_HOURS)) return `Choose from ${FEWEST_HOURS} to ${MOST_HOURS} game hours.`
     const hunting = kind === 'hunt'
+    if (closed) return 'No place can be searched right now. The hunt waits until one can.'
     if (!frames) return hunting ? 'The odds are not known, so nobody can say how long it takes.' : 'How long it takes is not known.'
     const time = game => lasting(game / 60 / (speed || 1))
     const about = speed ? `About ${time(frames)} at the current speed on average.` : `About ${time(frames)} of game time on average.`
@@ -113,10 +114,13 @@
   const RATINGS = [[2, '2★ or better'], [3, '3★ or better'], [4, '4★ perfect']]
   const NAMES = {shiny: 'Shiny', dvs2: '2★', dvs3: '3★', dvs4: '4★'}
 
-  // One line per reason, with every choice it blocks. The setting is not on this page, so say where it is.
-  function reasons(success) {
+  const noRating = success => RATINGS.every(([rating]) => success[`dvs${rating}`])
+  // One line per reason, with every choice it blocks. A single rating is named once a person looks at the
+  // ratings. The setting is not on this page, so say where it is.
+  function reasons(success, wanted) {
     const by = new Map()
-    for (const [name, why] of Object.entries(success || {})) if (why) by.set(why, [...(by.get(why) || []), NAMES[name] || name])
+    const rated = wanted.startsWith('dvs') || noRating(success)
+    for (const [name, why] of Object.entries(success)) if (why && (rated || !name.startsWith('dvs'))) by.set(why, [...(by.get(why) || []), NAMES[name] || name])
     return [...by].map(([why, names]) => `<p class="queue-reason"><strong>${esc(names.join(', '))}</strong> ${esc(why.replace(/\.$/, ''))}.${/fair wild dvs/i.test(why) ? ' Change it in this adventure’s settings in the Library.' : ''}</p>`).join('')
   }
 
@@ -134,7 +138,7 @@
       const first = RATINGS.find(([rating]) => !blocked[`dvs${rating}`])?.[0]
       return group('success', 'What counts', press('success', 'any', 'Any catch', true) + press('success', 'shiny', 'Shiny', false, blocked.shiny) + press('success', 'dvs', 'DV rating', false, !first))
         + group('rating', 'DV rating', RATINGS.map(([rating, text]) => press('rating', rating, text, rating === first, blocked[`dvs${rating}`])).join(''), ' hidden')
-        + reasons(blocked)
+        + '<div class="queue-reasons"></div>'
         + field('Place', select('place', placeOptions(options.places || [], 'any')))
         + LIMITS
     },
@@ -165,7 +169,7 @@
       const row = place ? options.places.find(each => each.key === place) : best(options.places || [], wanted)
       const target = {success: wanted.startsWith('dvs') ? 'dvs' : wanted, place: place || null}
       if (target.success === 'dvs') target.rating = Number(pressed(form, 'rating'))
-      return {target, frames: row?.frames?.[wanted], each: row?.frames?.any}
+      return {target, frames: row?.frames?.[wanted], each: row?.frames?.any, closed: !row}
     },
     train(form, options) {
       const level = Number(form.elements.level.value)
@@ -319,6 +323,7 @@
       if (kind === 'hunt') {
         const wanted = wantedOf(form)
         form.querySelector('[data-part="rating"]').hidden = !wanted.startsWith('dvs')
+        form.querySelector('.queue-reasons').innerHTML = reasons(options.success || {}, wanted)
         const place = form.elements.place
         const kept = place.value
         if (event?.target !== place) {

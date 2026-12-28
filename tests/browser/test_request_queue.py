@@ -409,9 +409,10 @@ def test_a_blocked_choice_says_why_and_where_the_setting_is(page, adventure, wid
     dex(page, url)
     key(page, 'Hunt').click()
     assert page.get_by_role('button', name='Shiny', exact=True).is_disabled()
-    expect(page.locator('.queue-reason')).to_have_text(
-        f'Shiny, 4★ {SHINY_OFF}. Change it in this adventure’s settings in the Library.')
+    where = 'Change it in this adventure’s settings in the Library.'
+    expect(page.locator('.queue-reason')).to_have_text(f'Shiny {SHINY_OFF}. {where}')
     page.get_by_role('button', name='DV rating', exact=True).click()
+    expect(page.locator('.queue-reason')).to_have_text(f'Shiny, 4★ {SHINY_OFF}. {where}')
     assert page.get_by_role('button', name='4★ perfect').is_disabled()
     assert page.evaluate(CUT, '#dex-request') == []
     picture(page, 'hunt-blocked')

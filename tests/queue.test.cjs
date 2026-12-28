@@ -38,6 +38,7 @@ test('unknown odds are not guessed', () => {
   const {expectation} = load().queue
   assert.equal(expectation({frames: null, hours: 24, speed: 1}), 'The odds are not known, so nobody can say how long it takes.')
   assert.equal(expectation({kind: 'evolve', hours: 24, speed: 1}), 'How long it takes is not known.')
+  assert.equal(expectation({closed: true, hours: 24, speed: 1}), 'No place can be searched right now. The hunt waits until one can.')
 })
 
 test('a limit well under the expected time is said in the same line', () => {
