@@ -118,7 +118,7 @@
 /* Above the link's cover for its tooltip. Clipped sideways only, since accents and the hover underline
    reach past the line's height. */
 .card-name { position: relative; z-index: 1; display: block; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
-/* Hours, speed, CPU and memory, each over its button. At 414px a column holds 100,000 or 999 MiB. */
+/* Hours, speed, CPU and memory, each over its button. At 414px a column holds 999 MiB. */
 .card-strip {
   display: grid;
   margin-top: auto;

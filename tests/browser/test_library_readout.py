@@ -15,9 +15,9 @@ CARDS = [
     ('Running', 'running', 9412, False, {'cpu_percent': 47.1, 'memory_bytes': 251 * MIB, 'observed_speed': 4.0}),
     (LONG, 'running', 100000, True,
      {'cpu_percent': 143.2, 'memory_bytes': 999 * MIB, 'observed_speed': 1234.4}),
-    ('Full', 'running', 100000, True, {'cpu_percent': 143.2, 'memory_bytes': 1024 * MIB, 'observed_speed': 293.4}),
+    ('Full', 'running', 123456, False, {'cpu_percent': 143.2, 'memory_bytes': 1024 * MIB, 'observed_speed': 293.4}),
     ('Measuring', 'running', 12, False, {'cpu_percent': None, 'memory_bytes': None, 'observed_speed': None}),
-    ('Stopped', 'stopped', 46003, False, None),
+    ('Stopped', 'stopped', 99999, False, None),
     ('Unread', 'running', None, False, {'cpu_percent': 0.4, 'memory_bytes': 160 * MIB, 'observed_speed': 0.4}),
 ]
 
@@ -75,10 +75,14 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
         expect(running.locator('dd.readout')).to_have_text(['9,412', '4.0×', '47.1%', '251 MiB'])
         expect(large.locator('dt')).to_have_text(['Hours played, at least', 'Speed', 'CPU', 'Memory'])
         expect(large.locator('dt [title="At least 100,000 hours played"]')).to_have_count(1)
-        expect(large.locator('dd.readout')).to_have_text(['100,000', '1,234×', '143.2%', '999 MiB'])
-        expect(full.locator('dd.readout')).to_have_text(['100,000', '293×', '143.2%', '1.0 GiB'])
+        # From 100,000 hours on, thousands to look at and the whole number for a screen reader.
+        expect(large.locator('dd.readout')).to_have_text(['100.0K100,000', '1,234×', '143.2%', '999 MiB'])
+        expect(large.locator('dd [aria-hidden="true"]')).to_have_text('100.0K')
+        expect(large.locator('.card-played dd .unit')).to_have_text('K')
+        expect(full.locator('dt [title="123,456 hours played"]')).to_have_count(1)
+        expect(full.locator('dd.readout')).to_have_text(['123.4K123,456', '293×', '143.2%', '1.0 GiB'])
         expect(measuring.locator('dd.readout')).to_have_text(['12', '—', '—', '—'])
-        expect(stopped.locator('dd.readout')).to_have_text(['46,003', '—', '—', '—'])
+        expect(stopped.locator('dd.readout')).to_have_text(['99,999', '—', '—', '—'])
         expect(unread.locator('dd.readout')).to_have_text(['—', '0.4×', '0.4%', '160 MiB'])
 
         # Ten cells each. CPU is full at one core and memory at 1 GiB, and any use at all lights one cell.
@@ -362,7 +366,7 @@ def test_an_archived_card_shows_its_hours_alone(page, tmp_path, monkeypatch):
         expect(page.locator('.adventure-card')).to_have_count(2)
         expect(strip(page, 'Stopped').locator('dt')).to_have_text(['Hours played'])
         expect(strip(page, 'Stopped').locator('dt .vh')).to_have_text(' played')
-        expect(strip(page, 'Stopped').locator('dd.readout')).to_have_text(['46,003'])
+        expect(strip(page, 'Stopped').locator('dd.readout')).to_have_text(['99,999'])
         expect(strip(page, 'Unread')).to_have_count(0)
         page.set_viewport_size({'width': 320, 'height': 1000})
         assert strip(page, 'Stopped').evaluate('strip => getComputedStyle(strip, "::before").content') == 'none'

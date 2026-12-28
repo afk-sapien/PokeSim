@@ -91,9 +91,12 @@
     const {played_hours: hours, played_at_least: atLeast} = game.summary?.collection || {}
     const known = Number.isInteger(hours)
     if (game.archived && !known) return ''
-    const count = known ? hours.toLocaleString() : '—'
-    const [title, unseen] = known && atLeast ? [`At least ${count} hours played`, ' played, at least'] : ['Hours played', ' played']
-    return `<dl class="card-strip" aria-live="off"><div class="card-played"><dt class="micro"><span title="${title}">Hours<span class="vh">${unseen}</span></span></dt><dd class="readout">${count}</dd></div>${game.archived ? '' : Object.entries(RESOURCES).map(resourceCell).join('')}</dl>`
+    const full = known ? hours.toLocaleString() : '—'
+    // Six digits would touch the speed beside them.
+    const short = known && hours >= 100000
+    const count = short ? `<span aria-hidden="true">${(Math.floor(hours / 100) / 10).toFixed(1)}<span class="unit">K</span></span><span class="vh">${full}</span>` : full
+    const title = known && (short || atLeast) ? `${atLeast ? 'At least ' : ''}${full} hours played` : 'Hours played'
+    return `<dl class="card-strip" aria-live="off"><div class="card-played"><dt class="micro"><span title="${title}">Hours<span class="vh"> played${known && atLeast ? ', at least' : ''}</span></span></dt><dd class="readout">${count}</dd></div>${game.archived ? '' : Object.entries(RESOURCES).map(resourceCell).join('')}</dl>`
   }
   function offScreenLabel(game) {
     if (game.archived) return 'Archived'
