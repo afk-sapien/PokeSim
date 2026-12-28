@@ -249,8 +249,7 @@ def unpack(raw, app='PokeSim'):
                            and PurePosixPath(entry.filename).suffix.lower() in {'.gb', '.gbc'}]
                 if len(entries) != 1 or entries[0].file_size > MAX_ROM_BYTES:
                     raise ValueError('Choose a ZIP containing exactly one supported cartridge')
-                # `read()` would inflate the whole entry before it checks the size the header
-                # claims, so a small forged upload could fill memory. A bounded read stops there.
+                # The header can claim a false size, so bound what is really inflated.
                 with archive.open(entries[0]) as entry:
                     raw = entry.read(MAX_ROM_BYTES + 1)
                 if len(raw) > MAX_ROM_BYTES:
