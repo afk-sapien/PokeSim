@@ -73,8 +73,10 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
         expect(unseen).to_have_text(' played')
         assert unseen.bounding_box()['width'] <= 1 and unseen.bounding_box()['height'] <= 1
         expect(running.locator('dd.readout')).to_have_text(['9,412', '4.0×', '47.1%', '251 MiB'])
-        expect(large.locator('dd.readout')).to_have_text(['100,000+', '1,234×', '143.2%', '999 MiB'])
-        expect(full.locator('dd.readout')).to_have_text(['100,000+', '293×', '143.2%', '1.0 GiB'])
+        expect(large.locator('dt')).to_have_text(['Hours played, at least', 'Speed', 'CPU', 'Memory'])
+        expect(large.locator('dt [title="At least 100,000 hours played"]')).to_have_count(1)
+        expect(large.locator('dd.readout')).to_have_text(['100,000', '1,234×', '143.2%', '999 MiB'])
+        expect(full.locator('dd.readout')).to_have_text(['100,000', '293×', '143.2%', '1.0 GiB'])
         expect(measuring.locator('dd.readout')).to_have_text(['12', '—', '—', '—'])
         expect(stopped.locator('dd.readout')).to_have_text(['46,003', '—', '—', '—'])
         expect(unread.locator('dd.readout')).to_have_text(['—', '0.4×', '0.4%', '160 MiB'])
@@ -130,21 +132,37 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             assert hours == speed and cpu == memory and (hours == cpu if across else hours < cpu), cells
         assert len(set(cells[0]['edges'])) == (4 if across else 2), cells
 
+        for card in page.locator('.adventure-card').all():
+            shape = card.evaluate("""card => {
+                const span = element => {
+                    const {left, width} = element.getBoundingClientRect()
+                    return [left, width]
+                }
+                return {cells: [...card.querySelectorAll('.card-strip > div')].map(span),
+                        keys: [...card.querySelectorAll('.card-open > *')].map(span),
+                        meters: [...card.querySelectorAll('.card-strip .meter')].map(span)}
+            }""")
+            widths = [width for _, width in shape['cells']]
+            assert len(widths) == 4 and widths == pytest.approx([widths[0]] * 4, abs=0.1), shape
+            assert [width for _, width in shape['meters']] == pytest.approx([widths[0]] * 2, abs=0.1), shape
+            if across:
+                for cell, key in zip(shape['cells'], shape['keys'], strict=True):
+                    assert cell == pytest.approx(key, abs=0.1), shape
+
         rules = page.locator('.card-strip').first.evaluate("""strip => {
             const place = element => element.getBoundingClientRect()
-            const [hours, speed, cpu, memory] = strip.children
-            const text = cell => place(cell.querySelector('dt'))
-            return {over: [text(hours).top - place(strip).top, text(cpu).top - (place(hours).bottom - 1)],
-                    beside: [[hours, speed], [cpu, memory], [speed, cpu]].map(([one, two]) =>
-                        [place(two).left - text(one).right, text(two).left - place(two).left - 1])}
+            const [hours, speed, cpu] = strip.children
+            const line = getComputedStyle(strip, '::before')
+            return {over: [place(hours).top - place(strip).top, place(cpu).top - place(hours).bottom],
+                    line: [line.content, parseFloat(line.width)], width: place(strip).width}
         }""")
         assert rules['over'][0] == pytest.approx(13, abs=0.1)
+        assert rules['line'][0] == ('none' if across else '""')
         if not across:
-            assert rules['over'][1] == pytest.approx(13, abs=0.1)
-        for beside in rules['beside'] if across else rules['beside'][:2]:
-            assert beside == pytest.approx([8, 8], abs=0.1)
+            # One unbroken line under hours and speed, with the same space over and under it.
+            assert rules['over'][1] == pytest.approx(25, abs=0.1)
+            assert rules['line'][1] == pytest.approx(rules['width'], abs=0.1)
 
-        # Text stays 8px clear of the rule beside it. Only 1,234×, which is rare, may come within 3px.
         spill = page.locator('.card-strip dt, .card-strip dd.readout').evaluate_all('''values => values.map(value => {
             const text = document.createRange()
             text.selectNodeContents(value)
@@ -152,7 +170,7 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             if (unseen) text.setEndBefore(unseen)
             const {right} = text.getBoundingClientRect()
             return {text: value.textContent, over: right - value.getBoundingClientRect().right}
-        }).filter(({text, over}) => over > (text === '1,234×' ? 5 : 0))''')
+        }).filter(({over}) => over > 0)''')
         assert spill == []
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
@@ -347,5 +365,4 @@ def test_an_archived_card_shows_its_hours_alone(page, tmp_path, monkeypatch):
         expect(strip(page, 'Stopped').locator('dd.readout')).to_have_text(['46,003'])
         expect(strip(page, 'Unread')).to_have_count(0)
         page.set_viewport_size({'width': 320, 'height': 1000})
-        assert strip(page, 'Stopped').locator('.card-played').evaluate(
-            'cell => [getComputedStyle(cell).borderBottomWidth, getComputedStyle(cell).borderRightWidth]') == ['0px', '0px']
+        assert strip(page, 'Stopped').evaluate('strip => getComputedStyle(strip, "::before").content') == 'none'

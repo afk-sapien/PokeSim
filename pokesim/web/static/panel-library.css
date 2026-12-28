@@ -118,27 +118,23 @@
 /* Above the link's cover for its tooltip. Clipped sideways only, since accents and the hover underline
    reach past the line's height. */
 .card-name { position: relative; z-index: 1; display: block; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
-/* Hours, speed, CPU and memory. The columns are shares of the card, so no cell moves with its value.
-   At 414px they hold 100,000+, 293×, 143.2% and 999 MiB. */
+/* Hours, speed, CPU and memory, each over its button. At 414px a column holds 100,000 or 999 MiB. */
 .card-strip {
   display: grid;
   margin-top: auto;
-  grid-template-columns: minmax(0, 106.8fr) minmax(0, 86.7fr) minmax(0, 91fr) minmax(0, 95.5fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: var(--s2);
   border-top: var(--hair) solid var(--rule-faint);
   padding-top: var(--s3);
 }
-.card-strip > div { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s2); min-width: 0; padding-inline: var(--s2); }
-.card-strip > div:first-child { padding-left: 0; }
-.card-strip > div:last-child { padding-right: 0; }
-.card-strip > div + div { border-left: var(--hair) solid var(--rule-faint); }
+.card-strip > div { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s2); min-width: 0; }
 .card-strip .micro { white-space: nowrap; }
 .card-strip .readout { font-size: var(--f-legend); }
 /* The width is inside the borders, up to 2px each when zoomed out, so a 416px card keeps its four columns. */
 @container card (width < 412px) {
   .card-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--s3); }
-  .card-strip > div:nth-child(-n+2):not(:only-child) { padding-bottom: var(--s3); border-bottom: var(--hair) solid var(--rule-faint); }
-  .card-strip > div:nth-child(2) { padding-right: 0; }
-  .card-strip > div:nth-child(3) { padding-left: 0; border-left: 0; }
+  /* A row of its own, so the line runs unbroken over the gap between the columns. */
+  .card-strip:has(.card-usage)::before { content: ""; grid-area: 2 / 1 / auto / -1; border-top: var(--hair) solid var(--rule-faint); }
 }
 /* The name is the card's one link, stretched over the whole card. */
 .adventure-card { position: relative; }

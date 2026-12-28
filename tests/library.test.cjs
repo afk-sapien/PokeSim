@@ -112,8 +112,9 @@ test('adventure cards show the hours played and CPU and memory, and no other rea
   const cards = []
   view.element('#adventure-list').insertAdjacentHTML = (_, html) => { cards.push(html) }
   await settle()
-  const hours = html => html.match(/<div class="card-played"><dt class="micro"><span title="Hours played">Hours<span class="vh"> played<\/span><\/span><\/dt><dd class="readout">([^<]*)<\/dd>/)?.[1]
-  assert.deepEqual(cards.map(hours), ['9,412', '1,234+', '1', '—'])
+  const hours = html => html.match(/<div class="card-played"><dt class="micro"><span title="([^"]*)">Hours<span class="vh">([^<]*)<\/span><\/span><\/dt><dd class="readout">([^<]*)<\/dd>/)?.slice(1)
+  assert.deepEqual(cards.map(hours), [['Hours played', ' played', '9,412'],
+    ['At least 1,234 hours played', ' played, at least', '1,234'], ['Hours played', ' played', '1'], ['Hours played', ' played', '—']])
   assert.match(cards[3], new RegExp(`<div class="card-message"><p class="card-note">${waiting}</p></div></div><div class="card-body">`))
   assert.doesNotMatch(cards[1], new RegExp(waiting))
   assert.doesNotMatch(cards.join(''), /Recent activity|Route 24|registered|League win|Adventure in progress|waiting here/)
