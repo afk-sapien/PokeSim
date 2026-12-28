@@ -1,5 +1,6 @@
 import pytest
 
+from pokesim.gen2.timecapsule_conversion import convert
 from pokesim.gen2.trading import display
 from pokesim.runtime.participant import Participant, _trade_story, _traded_mon
 from pokesim.ram import SPECIES_NAMES
@@ -12,11 +13,10 @@ def species_id(name):
 
 
 def side(name, level, nick, trainer):
-    struct = bytearray(boxes.BOX_STRUCT)
-    struct[boxes.SPECIES] = species_id(name)
-    struct[boxes.LEVEL] = level
-    return {'struct': bytes(struct).hex(), 'nickname': boxes.encode_text(nick).hex(),
-            'ot_name': boxes.encode_text(trainer).hex()}
+    """A row of pokecore.trade.party. The level a party member had in its last box is left over from then."""
+    struct = bytearray(44)
+    struct[boxes.SPECIES], struct[boxes.LEVEL], struct[33] = species_id(name), 2, level
+    return hexed({'struct': bytes(struct), 'nickname': boxes.encode_text(nick), 'trainer': boxes.encode_text(trainer)})
 
 
 def test_the_entry_names_both_pokemon_and_the_trainer_on_the_other_end():
@@ -36,8 +36,6 @@ def test_a_gen1_pokemon_that_evolves_on_arrival_is_journaled_as_what_arrived(nic
     participant = Participant.__new__(Participant)
     record = {'outgoing': side('WEEDLE', 13, 'CRUMBOSS', 'ZIGGY')}
     incoming = side('MACHOKE', 30, nick, 'BLUE')
-    # The game sends the 44 byte party struct.
-    incoming['struct'] = incoming['struct'].ljust(88, '0')
     evidence = {'incoming_species': species_id('MACHOKE'), 'received_species': species_id('MACHAMP'),
                 'default_name_evolved': renamed}
     participant.incoming_record(record, {'incoming': incoming, 'result': {'evidence': evidence}})
@@ -46,6 +44,16 @@ def test_a_gen1_pokemon_that_evolves_on_arrival_is_journaled_as_what_arrived(nic
     assert title == f'Traded CRUMBOSS for {arrived}'
     assert f'{arrived} the Machamp at level 30 came back' in body
     assert (detail['received']['dex'], detail['received']['name']) == (68, 'Machamp')
+
+
+def test_a_pokemon_from_the_time_capsule_is_journaled_with_its_level_and_trainer(real_data):
+    struct = bytearray(48)
+    struct[0], struct[31] = 19, 23
+    row = {'struct': bytes(struct), 'nickname': boxes.encode_text('BORKUS'), 'trainer': boxes.encode_text('GOLD')}
+    incoming = hexed(convert(row, 1, real_data))
+    _, body, detail = _trade_story({'outgoing': side('WEEDLE', 13, 'CRUMBOSS', 'ZIGGY'), 'incoming': incoming})
+    assert 'BORKUS the Rattata at level 23 came back, first trained by GOLD' in body
+    assert (detail['received']['level'], detail['peer']) == (23, 'GOLD')
 
 
 @pytest.mark.parametrize('nick, renamed, arrived', [('MACHOKE', True, 'MACHAMP'), ('BRICK', False, 'BRICK')])
