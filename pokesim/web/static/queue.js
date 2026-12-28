@@ -28,7 +28,7 @@
     return [hours ? `${hours} h` : '', minutes % 60 || !hours ? `${minutes % 60} m` : ''].filter(Boolean).join(' ')
   }
   // Only a hunt has a limit a person chose.
-  const timeUsed = row => row.kind === 'hunt' ? `${spent(row.spent)} of ${row.hours} h` : `${spent(row.spent)} used`
+  const timeUsed = row => row.kind === 'hunt' ? `${spent(row.spent)} of ${row.hours} h` : row.spent ? `${spent(row.spent)} used` : ''
   const seenSoFar = row => row.kind !== 'hunt' ? '' : `${row.seen.toLocaleString('en-US')}${row.encounters ? ` of ${row.encounters.toLocaleString('en-US')}` : ''} seen`
 
   // The line before the button. frames is the game time it takes on average, or null, and each is the game
@@ -342,6 +342,8 @@
       if (!line) return
       line.textContent = message
       line.hidden = !message
+      const expect = view.querySelector('.queue-expect')
+      if (message && expect?.textContent === `${message}.`) expect.textContent = ''
       if (message) line.scrollIntoView({block: 'nearest'})
     }
 

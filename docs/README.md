@@ -47,7 +47,7 @@ Each design's status line says what is built. Its "Today" describes main when it
 - [Adventure state store](design/adventure-state-store.md): built. One owner of each adventure's database, a schema version and atomic restart resets.
 - [pokecore state layer](design/pokecore-state-layer.md): built. One typed state layer in pokecore for both generations, Gen I boxes and names in pokecore, and a guard against raw RAM reads.
 - [Decide pipeline](design/decide-pipeline.md): built. One decision pipeline in both generations, where every source offers to the arbiter and an outside director is one more source.
-- [Typed goals](design/typed-goals.md): built. One record per goal in both generations, the goal catalogue and the manager's pin.
+- [Typed goals](design/typed-goals.md): built. One record per goal in both generations, and the goal catalogue.
 - [One bot, two adapters](design/one-bot.md): built. One policy protocol and one runtime loop for both generations, with a game adapter that only headless runs use today.
 - [Request queue](design/goal-queue.md): built. A saved, ordered list of what people asked the bot to hunt, train or evolve.
 - [Nuzlocke mode](design/nuzlocke.md): proposed, not built. A per-adventure challenge mode where a Pokémon that faints is dead for good.

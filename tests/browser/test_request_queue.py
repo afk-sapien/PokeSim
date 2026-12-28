@@ -426,6 +426,8 @@ def test_a_refused_add_shows_its_reason_and_keeps_the_form(page, adventure, expe
     expected_errors(*refused('/api/queue', 400))
     page.get_by_role('button', name='Add to queue').click()
     expect(page.locator('#dex-request .queue-error')).to_have_text('Choose from 1 to 72 game hours')
+    # The same sentence is not said twice.
+    expect(page.locator('#queue-expect')).to_have_text('')
     expect(page.get_by_label('Stop after')).to_have_value('80')
     picture(page, 'hunt-refused')
     page.get_by_label('Stop after').fill('8')

@@ -519,8 +519,7 @@ def catalogue_title(project, title, owned):
     if project.get('dv_hunt'):
         return f'Better {who} (DV hunt)'
     if dex(sid) not in owned:
-        verb = 'Catch' if method in CATCH_MODES else 'Trade for' if method == 'trade' else 'Get'
-        return f'{verb} {who} (missing entry)'
+        return f'{MISSING_VERBS.get(method, "Get")} {who} (missing entry)'
     if project.get('needed_capture'):
         return f'Catch another {who} (partner needed)'
     return f'Get another {who}'
@@ -532,6 +531,7 @@ def storage_exchange_possible(s):
 
 
 CATCH_MODES = ('grass', 'surf', 'fish', 'safari', 'static')
+MISSING_VERBS = {**dict.fromkeys(CATCH_MODES, 'Catch'), 'trade': 'Trade for'}
 BALL_ITEMS = tuple(ITEMS[n] for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL', 'MASTER_BALL'))
 # The battle keeps the Master Ball for a legendary, so it counts for no other catch.
 SPARE_BALL = Can('throw')

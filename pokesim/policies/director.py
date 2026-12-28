@@ -92,8 +92,7 @@ class AdventureDirector:
     def select(candidates, projects, pinned=None):
         """The project the utility arbiter picks from ``candidates``, or None.
 
-        ``projects`` maps each candidate's key to its project. ``pinned`` is the key a manager set as the next
-        activity.
+        ``projects`` maps each candidate's key to its project. ``pinned`` is the key of a person's request.
         """
         pick = arbiter.choose(candidates, pinned=pinned)
         return None if pick is None else projects[pick.key]

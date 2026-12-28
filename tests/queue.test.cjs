@@ -74,6 +74,7 @@ test('a training has no limit to fill a meter with', () => {
   const {meter, timeUsed, seenSoFar} = load().queue
   const row = {kind: 'train', spent: 3 * HOUR, hours: 72, seen: 0}
   assert.deepEqual([meter(row), timeUsed(row), seenSoFar(row)], ['', '3 h used', ''])
+  assert.equal(timeUsed({...row, spent: 0}), '')
 })
 
 test('an edit names the version seen and an add is sent again to a newer queue', async () => {

@@ -121,8 +121,8 @@ class Sites:
 class Ballot:
     """The offers of one overworld decision, which ``decide`` picks from. ``goal`` is the one that runs now.
 
-    ``pinned`` is the key of the offer a manager pinned (planning/pin.py), which ranks after upkeep and
-    before every other source's goals.
+    ``pinned`` is the key of a person's request (planning/queue.py), which ranks after upkeep and before
+    every other source's goals.
     """
 
     def __init__(self, offers=(), pinned=None):

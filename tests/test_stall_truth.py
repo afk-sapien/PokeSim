@@ -354,7 +354,7 @@ def test_a_reload_row_that_cannot_be_built_never_reaches_the_caller(tmp_path, ca
     from pokesim.runtime import capture
     store = Store(tmp_path)
     try:
-        capture.reload_row(SimpleNamespace(store=store, snapshot=SimpleNamespace(), policy=None), 'stuck', None, None)
+        capture.reload_row(SimpleNamespace(store=store, snapshot=SimpleNamespace(), policy=None), 'stuck', None)
         assert truth(store) == [] and 'reload row' in caplog.text
     finally:
         store.close()
