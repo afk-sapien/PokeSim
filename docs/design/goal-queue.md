@@ -39,6 +39,8 @@ The last ten that ended stay under Recently done, each with Add again. A finishe
 
 A Pokémon in a request is not released, traded away, bred or left at the Day Care, and Trading refuses it. The Pokémon a hunt caught is set to Never trade, the setting a person can see and change on the PC page. Two Pokémon the game cannot tell apart cannot be asked for.
 
+An older release request for a queued Pokémon is dropped, and one set for release cannot be asked for until that is cancelled. The bot's own training, evolution or Day Care errand on a queued Pokémon ends, also while the request waits, so it never changes the Pokémon first.
+
 ## 5. What the pages ask the policy
 
 `Policy.request_options` answers what can be asked of a species or a held Pokémon, why something cannot be, and the mean number of frames it takes. It draws no random number and changes nothing in the run. The server checks every new request against the same answer.
@@ -53,7 +55,7 @@ Gold, Silver and Crystal get a stone from gifts, phone calls, the Bug Contest or
 
 The store keeps the queue under `request-queue-v1`, outside the save. A restart of the worker, a new version, a reload and a new game keep it. A person's edit is saved at once and what a request spent at each autosave.
 
-A reload to before a request was done brings it back to its place, since the loaded game has not done it. The save's play clock against the clock at its end decides that. A limit reached and a cancel stand.
+A reload to before a request was done, also after a crash before the next autosave, brings it back to its place, since the loaded game has not done it. The save's play clock against the clock at its end decides that. A limit reached and a cancel stand.
 
 An edit is a trace input with source `queue`, on disk before the policy reads it. What play does to the queue is a `queue_outcome` after the step that changed it. A segment's header carries the queue unless it is empty, and `trace.queue_script` turns both into the script a headless run plays back.
 
