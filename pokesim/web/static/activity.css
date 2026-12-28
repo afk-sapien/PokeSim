@@ -9,11 +9,6 @@
 .ledger-tools input, .ledger-tools select { min-height: 44px }
 .ledger-tools input, .ledger-tools select { max-width: 100% }
 .ledger-tools input, .ledger-tools select { padding: var(--s2) var(--s3) }
-.ledger-tools input, .ledger-tools select { background-color: var(--well) }
-.ledger-tools input, .ledger-tools select { border: var(--hair) solid var(--rule) }
-.ledger-tools input, .ledger-tools select { border-radius: 0 }
-.ledger-tools input, .ledger-tools select { box-shadow: var(--well-inset) }
-.ledger-tools input, .ledger-tools select { color: var(--ink) }
 .ledger-tools input, .ledger-tools select { font: 15px / 1.3 var(--font-text) }
 .ledger-tools select { appearance: none }
 .ledger-tools select { padding-right: var(--s6) }

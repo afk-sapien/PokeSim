@@ -8,7 +8,7 @@ from dataclasses import replace
 
 from pokecore.identity import family_key, is_legacy, legacy
 
-from .menus import ChangeBox, Release, Storage
+from .menus import ChangeBox, Storage
 from .standdown import exhausted, forget, pc_key, stand_down, standing_down, team_key
 
 # Consecutive PC visits with nothing left to do before an assembly stands down.
@@ -115,15 +115,12 @@ def arrive(policy, snapshot):
         if snapshot.box_counts[snapshot.active_box] < 20:
             policy.menu = Storage('DEPOSIT', extra, len(snapshot.party))
         else:
-            box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
-            spare = policy.release_target(snapshot) if box is None else None
-            if box is not None:
-                policy.menu = ChangeBox(box)
-            elif spare is not None:
-                policy.menu = (ChangeBox(spare.box) if spare.box != snapshot.active_box
-                               else Release(spare.box, spare.position, [spare.species, spare.trainer_id, list(spare.dvs)]))
-            else:
+            # The ledger loads Gen I game data, which a Gen II only library does not have.
+            from .ledger import free_slot_task
+            task = free_slot_task(policy, snapshot)
+            if task is None:
                 return blocked(policy)
+            policy.menu = task
     else:
         return blocked(policy)
     exhausted(policy, pc_key(policy.collection['activity_team']), BLOCKED_LIMIT, events=('press',))

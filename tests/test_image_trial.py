@@ -165,8 +165,8 @@ def test_the_trial_stops_before_it_starts_when_a_game_lacks_the_data_the_candida
 
 def test_a_run_missing_game_data_never_starts_the_container(tmp_path, monkeypatch):
     commands = []
-    monkeypatch.setattr(image_trial, '_under_heavy_gate', lambda args: None)
-    monkeypatch.setattr(image_trial, 'git', lambda *args: 'a' * 40 + '\n')
+    monkeypatch.setattr(image_trial, 'under_heavy_gate', lambda script, argv: None)
+    monkeypatch.setattr(image_trial, 'full_sha', lambda ref: 'a' * 40)
     monkeypatch.setattr(image_trial, 'image_tag', lambda sha: ('pokesim:0.7.0-local-aaaaaaa', '0.7.0', '7'))
     monkeypatch.setattr(image_trial, 'build', lambda *args: 'sha256:built')
     monkeypatch.setattr(image_trial, 'extract', lambda *args: {'url': 'https://app.example', 'wanted': 7})
@@ -187,8 +187,8 @@ def stopped_trial(tmp_path, monkeypatch, containers=''):
     """Run a trial up to its game data check, with docker faked."""
     commands = []
     monkeypatch.setenv('LIVE_SOAK_ROOT', str(tmp_path / 'soak'))
-    monkeypatch.setattr(image_trial, '_under_heavy_gate', lambda args: None)
-    monkeypatch.setattr(image_trial, 'git', lambda *args: 'a' * 40 + '\n')
+    monkeypatch.setattr(image_trial, 'under_heavy_gate', lambda script, argv: None)
+    monkeypatch.setattr(image_trial, 'full_sha', lambda ref: 'a' * 40)
     monkeypatch.setattr(image_trial, 'image_tag', lambda sha: ('pokesim:0.7.0-local-aaaaaaa', '0.7.0', '7'))
     monkeypatch.setattr(image_trial, 'build', lambda *args: 'sha256:built')
     monkeypatch.setattr(image_trial, 'extract', lambda *args: {'url': 'https://app.example', 'wanted': 7})
@@ -286,7 +286,7 @@ def test_a_commit_with_the_tree_of_one_that_played_takes_over_its_trial(tmp_path
     checked(reports, **{'seconds': 1800, 'work': '/work', **fields})
     merged, tag = 'b' * 40, 'pokesim:0.7.0-local-bbbbbbb'
     monkeypatch.setattr(live_soak, 'git_tree', lambda commit: 'one tree')
-    monkeypatch.setattr(image_trial, 'git', lambda *args: merged + '\n')
+    monkeypatch.setattr(image_trial, 'full_sha', lambda ref: merged)
     monkeypatch.setattr(image_trial, 'image_tag', lambda sha: (tag, '0.7.0', '7'))
     monkeypatch.setattr(image_trial, 'build', lambda *args: 'sha256:built')
     monkeypatch.setattr(image_trial, 'run', lambda args: 7)
@@ -297,8 +297,8 @@ def test_a_commit_with_the_tree_of_one_that_played_takes_over_its_trial(tmp_path
 
 
 def test_a_changed_compose_file_is_the_one_the_trial_runs_and_names(tmp_path, reports, monkeypatch):
-    monkeypatch.setattr(image_trial, '_under_heavy_gate', lambda args: None)
-    monkeypatch.setattr(image_trial, 'git', lambda *args: SHA + '\n')
+    monkeypatch.setattr(image_trial, 'under_heavy_gate', lambda script, argv: None)
+    monkeypatch.setattr(image_trial, 'full_sha', lambda ref: SHA)
     monkeypatch.setattr(image_trial, 'image_tag', lambda sha: ('pokesim:0.7.0-local-aaaaaaa', '0.7.0', '7'))
     monkeypatch.setattr(image_trial, 'build', lambda *args: 'sha256:built')
     monkeypatch.setattr(image_trial, 'install_game_data', lambda *args: {'schema': 7, 'copied': [], 'missing': []})

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.cartridges import CARTRIDGES
+from pokecore.cartridges import CARTRIDGES
 from tools import fresh_pass
 
 pytestmark = pytest.mark.linux_host
@@ -18,7 +18,7 @@ def passing(tmp_path, monkeypatch):
     roms.mkdir()
     files = {cartridge.sha1: roms / f'{cartridge.version}.gb' for cartridge in CARTRIDGES}
     monkeypatch.setattr(fresh_pass.stage_ladder, '_cartridges', lambda folder: files)
-    monkeypatch.setenv(fresh_pass.HELD, '1')
+    monkeypatch.setenv(fresh_pass.stage_ladder.GATE_HELD,'1')
     monkeypatch.setenv('POKESIM_GEN1_VARIANT', 'yellow')
     commands = {}
 

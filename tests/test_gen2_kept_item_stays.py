@@ -1,7 +1,7 @@
 """A Pokémon holding an item the save must keep leaves by no path until the item is off (ledger.kept_item).
 
-The paths are an automatic Cable Club trade (its offer and its walk), a manual trade, a Cable Club
-session, the Time Capsule and every release. A manual trade the owner chose takes the item off and goes on.
+The paths are an automatic Cable Club trade (its offer and its walk), a manual trade, the
+Time Capsule and every release. A manual trade the owner chose takes the item off and goes on.
 """
 import ast
 from pathlib import Path
@@ -190,10 +190,7 @@ def test_a_full_bag_stop_tells_the_owner_to_free_a_bag_slot(real_data, monkeypat
     share = real_data.items['EXP_SHARE']
     species = plain_species(real_data)
     party = (mon(species), mon(species, share))
-    if kind == 'cable_session':
-        controller = preparing(real_data, monkeypatch, party, 0, manual=True, session=True, trade_key=None)
-    else:
-        controller = preparing(real_data, monkeypatch, party, 1, manual=True)
+    controller = preparing(real_data, monkeypatch, party, 1, manual=True)
     full = tuple((item, 1) for item, attributes in sorted(real_data.item_attributes.items())
                  if attributes.get('pocket') == 'ITEM' and item != share)[:20]
     controller.step(state(real_data, party=party, bag=full, map=real_data.map_ids['VIOLET_POKECENTER_1F']))
@@ -214,34 +211,6 @@ def test_a_time_capsule_trade_takes_off_even_the_item_a_trade_would_spend(real_d
     # A Cable Club trade spends it on the evolution, so that walk goes on with the item held.
     cable = preparing(real_data, monkeypatch, party, 1, manual=True)
     assert cable.advance(snapshot).button == 'down' and cable.menu is None
-
-
-def test_a_cable_club_session_takes_kept_items_off_every_party_member(real_data, monkeypatch):
-    share = real_data.items['EXP_SHARE']
-    species = plain_species(real_data)
-    party = (mon(species), mon(species), mon(species, share))
-    controller = preparing(real_data, monkeypatch, party, 0, manual=True, session=True, trade_key=None)
-    snapshot = state(real_data, party=party, map=real_data.map_ids['VIOLET_POKECENTER_1F'])
-    controller.advance(snapshot)
-    assert isinstance(controller.menu, Take) and controller.menu.slot == 2
-
-
-def test_a_session_counts_a_copy_on_another_member_as_leaving(real_data, monkeypatch):
-    # The owner may send both holders in two exchanges, so neither copy stays in the save.
-    share = real_data.items['EXP_SHARE']
-    species = plain_species(real_data)
-    party = (mon(species), mon(species, share), mon(species, share))
-    controller = preparing(real_data, monkeypatch, party, 0, manual=True, session=True, trade_key=None)
-    snapshot = state(real_data, party=party, map=real_data.map_ids['VIOLET_POKECENTER_1F'])
-    controller.advance(snapshot)
-    assert isinstance(controller.menu, Take) and controller.menu.slot == 1
-    controller.menu = None
-    off = state(real_data, party=(party[0], mon(species), party[2]), bag=((share, 1),), map=snapshot.map)
-    assert controller.advance(off).button == 'down' and controller.menu is None
-    # A copy on a boxed Pokémon stays home, so both holders may go as they are.
-    home = preparing(real_data, monkeypatch, party, 0, manual=True, session=True, trade_key=None)
-    boxed = state(real_data, party=party, stored=(mon(species, share, box=0, position=0),), map=snapshot.map)
-    assert home.advance(boxed).button == 'down' and home.menu is None
 
 
 def rated(record, score):
@@ -273,11 +242,14 @@ def test_no_release_takes_a_pokemon_holding_a_kept_item(real_data, monkeypatch):
 # 'ready'. Each names the check that guards it, and a new place fails here until it is listed with one.
 ROOT = Path(__file__).resolve().parents[1] / 'pokesim'
 LEAVES = {
-    ('gen2/teams.py', 'arrive', 'Release'): 'policy menu',
-    ('gen2/training.py', 'arrive', 'Release'): 'policy menu',
+    ('gen2/teams.py', 'arrive', 'free_slot_task'): 'policy menu',
+    ('gen2/training.py', 'arrive', 'free_slot_task'): 'policy menu',
     ('gen2/ledger.py', 'unequip_step', 'Release'): 'policy menu',
-    ('gen2/ledger.py', 'release_step', 'Release'): 'policy menu',
-    ('gen2/preparation.py', 'Preparation.make_room', 'Release'): 'make room',
+    ('gen2/ledger.py', 'release_step', 'release_task'): 'policy menu',
+    ('gen2/preparation.py', 'Preparation.make_room', 'release_task'): 'make room',
+    # Both only build the task. Each caller is listed with its own check.
+    ('gen2/ledger.py', 'release_task', 'Release'): 'no press',
+    ('gen2/ledger.py', 'free_slot_task', 'release_task'): 'no press',
     ('gen2/menus.py', 'Release.build', 'ReleasePokemon'): 'policy menu',
     ('gen2/npc_trades.py', 'arrive', 'Trade'): 'npc trade',
     ('gen2/preparation.py', 'Preparation.advance', 'ready'): 'preparation',
@@ -326,7 +298,7 @@ def leaves():
             if isinstance(node, ast.Call):
                 func = node.func
                 called = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ''
-                if called in ('Release', 'ReleasePokemon', 'Trade'):
+                if called in ('Release', 'ReleasePokemon', 'Trade', 'release_task', 'free_slot_task'):
                     found.add((name, scope, called))
                 if any(word.arg == 'phase' and getattr(word.value, 'value', None) == 'ready' for word in node.keywords):
                     found.add((name, scope, 'ready'))

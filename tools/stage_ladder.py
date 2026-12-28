@@ -32,7 +32,7 @@ holds, the way pokecore's own ladder test does, and pokecore.save_summary names 
 
 ``gate`` plays 108000 frames (30 game minutes) from every rung under ROOT, or the rung's own count in
 GATE_RUNG_FRAMES (895680 for the early postgame Red rung), with the replay audit, once on
-each of the goal seeds 7, 8 and 9, ten runs at once at niceness 10, and takes the load gate's heavy lock
+each of the goal seeds 7, 8 and 9, several runs at once at niceness 10, and takes the load gate's heavy lock
 first. A randomized ladder plays on its own share code. Goals are reseeded as in
 ``python -m pokesim.replay audit run --reseed-goals``, so two code versions meet the same rolls on each seed.
 A run ends at its first stall, nothing achieved for 20 game minutes, one battle running 20 game minutes
@@ -126,7 +126,7 @@ REPLAY_GAME_MINUTES = 120
 REPLAY_QUIET_MINUTES = 90
 # The most worker processes one heavy run may hold on the test machine.
 GATE_JOBS = 6
-# Set for a gate that already holds the load gate's heavy lock.
+# Set for a gate or fresh pass that already holds the load gate's heavy lock.
 GATE_HELD = 'POKESIM_LADDER_GATE_HELD'
 GATE_BASELINE = ROOT / 'tools' / 'ladder' / 'gate-baseline.json'
 # A baseline more than this many commits touching the play code behind main stops the gate, so a rung that
@@ -823,12 +823,18 @@ def _paired_lines(name, verdict, points=GATE_PAIRED_POINTS):
     return lines
 
 
+def under_heavy_gate(script, argv):
+    """Run the script again under the heavy load gate and return its exit code, or None once it holds the gate.
+    tools/live_soak.py has its own, since it imports fcntl, which Windows lacks, and this module loads there."""
+    if os.environ.get(GATE_HELD) == '1':
+        return None
+    command = ['sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, str(Path(script).resolve()), *argv]
+    return subprocess.run(command, env=dict(os.environ, **{GATE_HELD: '1'}), check=False).returncode
+
+
 def gate(args):
-    if os.environ.get(GATE_HELD) != '1':
-        # The heavy lock of the shared load gate, so no test or other batch runs beside the gate.
-        command = ['sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, str(Path(__file__).resolve()),
-                   *args.argv]
-        return subprocess.run(command, env=dict(os.environ, **{GATE_HELD: '1'}), check=False).returncode
+    if (code := under_heavy_gate(__file__, args.argv)) is not None:
+        return code
     baseline_path = args.baseline or GATE_BASELINE
     stored = json.loads(baseline_path.read_text(encoding='utf-8')) if baseline_path.exists() else None
     if stored is not None and stored['frames'] != args.frames and not args.write_baseline:

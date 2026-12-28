@@ -65,7 +65,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if __package__ in (None, ''):
     sys.path.insert(0, str(ROOT))   # run as a script, so the tools package below resolves
 from tools.live_soak import (  # noqa: E402
-    MARKER, OWNER, hold, lock_alone, reports_dir as soak_reports, same_tree_report, soak_root)
+    MARKER, OWNER, full_sha, hold, lock_alone, read_report, reports_dir as soak_reports, same_tree_report, soak_root,
+    under_heavy_gate)
 
 PROJECT = 'pokesim-trial'
 MIN_SECONDS = 10 * 60
@@ -281,21 +282,12 @@ def probe(container):
     return {**look, **json.loads(done.stdout.strip().splitlines()[-1])}
 
 
-def _under_heavy_gate(args):
-    """Run this command again under the heavy load gate and return its exit code, or None once it holds the gate."""
-    if os.environ.get('POKESIM_LOAD_GATE_HEAVY') == '1':
-        return None
-    command = ['sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, str(Path(__file__).resolve()),
-               *args.argv]
-    return subprocess.run(command, check=False).returncode
-
-
 def took_over(args):
     """Build the commit and give it the fresh passing report of a commit with the same git tree. False when there
     is none, so the commit plays its own trial."""
-    sha = git('rev-parse', '--verify', f'{args.candidate}^{{commit}}').strip()
+    sha = full_sha(args.candidate)
     twin = same_tree_report(reports_dir(), sha)
-    report = _read(reports_dir() / f'{twin}.json') if twin else None
+    report = read_report(reports_dir() / f'{twin}.json') if twin else None
     if (not report or time.time() - float(report.get('finished') or 0) > MAX_AGE_SECONDS
             or report.get('seconds', 0) < args.minutes * 60):
         return False
@@ -309,10 +301,9 @@ def took_over(args):
 
 
 def run(args):
-    gated = _under_heavy_gate(args)
-    if gated is not None:
-        return gated
-    sha = git('rev-parse', '--verify', f'{args.candidate}^{{commit}}').strip()
+    if (code := under_heavy_gate(__file__, args.argv)) is not None:
+        return code
+    sha = full_sha(args.candidate)
     backup, work = args.backup.resolve(), args.work.resolve()
     # A folder with a commit file is a failed trial's, which the next trial empties. Any other stays, a soak
     # folder (which has a commit file and owner.json) included.
@@ -406,12 +397,9 @@ def run(args):
 
 def check(args):
     path = reports_dir() / f'{args.sha}.json'
-    try:
-        report = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        report = None
+    report = read_report(path)
     short = args.sha[:7]
-    if not isinstance(report, dict) or report.get('commit') != args.sha:
+    if report is None or report.get('commit') != args.sha:
         print(f'image trial: no report for {short} in {path.parent}', file=sys.stderr)
         return 1
     if report.get('passed') is not True:
@@ -435,22 +423,14 @@ def check(args):
     return 0
 
 
-def _read(path):
-    try:
-        report = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return None
-    return report if isinstance(report, dict) else None
-
-
 def smoke_report(sha):
     """The smoke report tools/live_soak.py check passed the commit on: its own, or a twin's with its git tree."""
     smokes = soak_reports() / 'smoke'
-    own = _read(smokes / f'{sha}.json')
+    own = read_report(smokes / f'{sha}.json')
     if own and own.get('commit') == sha and own.get('passed') is True:
         return own
     twin = same_tree_report(smokes, sha)
-    return _read(smokes / f'{twin}.json') if twin else None
+    return read_report(smokes / f'{twin}.json') if twin else None
 
 
 def _owner(path):
@@ -470,7 +450,7 @@ def remove_as_root(tag, path):
 def clean(args):
     """Remove the smoke and image trial work folders the commit's reports name. A folder stays unless its commit
     file names the commit of the report that points at it, since a later run can reuse the path."""
-    trial = _read(reports_dir() / f'{args.sha}.json')
+    trial = read_report(reports_dir() / f'{args.sha}.json')
     kept = 0
     for name, article, report in (
             ('smoke', 'a', smoke_report(args.sha)),

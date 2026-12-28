@@ -6,11 +6,8 @@ the order of that table changes behaviour.
 """
 from __future__ import annotations
 
-from dataclasses import replace
-
 from ..planning import arbiter, decide, values
 from ..planning.arbiter import Candidate
-from ..planning.decide import Offer
 
 # The frames of a short errand. One cutting into another under way pays them again.
 ERRAND_FRAMES = 3000
@@ -19,8 +16,7 @@ ERRANDS = frozenset(('heal', 'party', 'moves', 'supplies', 'pickup', 'passage', 
 # Goals that pick the party members they need, so no party upgrade cuts into them.
 OWNS_PARTY = frozenset(('collection', 'catch', 'plan'))
 
-# (site, source, need it serves) in the order the step offers them.
-SITES = (
+SITES = decide.Sites((
     ('base', 'story', ''),             # The story goal, the plan placeholder or the current goal.
     ('boss', 'boss', 'trained'),       # Training for the next boss.
     ('project', 'collection', ''),     # The collection project under way.
@@ -41,44 +37,20 @@ SITES = (
     ('passage', 'passage', ''),        # Leaving the League side of Victory Road.
     ('elevator', 'elevator', ''),      # Riding a lift.
     ('ceremony', 'ceremony', ''),      # The Hall of Fame after the Champion falls.
-)
-
-# Sites whose goal is under way, and sites the game forces by map.
-HOLDS = frozenset({'pickup', 'tm_trip'})
-FORCED = frozenset({'passage', 'elevator', 'ceremony'})
+), holds={'pickup', 'tm_trip'}, forced={'passage', 'elevator', 'ceremony'})
+offer = SITES.offer
 
 
-NEEDS = decide.needs(SITES)
-SOURCES = {site: source for site, source, _ in SITES}
-SERVES = {site: serves for site, _, serves in SITES}
-
-
-def offer(site, goal, candidate, source=None, commit=None):
-    return Offer(source or SOURCES.get(site, 'legacy'), goal, candidate, needs=NEEDS.get(site, ()),
-                 serves=SERVES.get(site, ''), hold=site in HOLDS, forced=site in FORCED, commit=commit)
-
-
-class Ballot:
-    """The offers of one Gen I overworld decision, which ``decide.decide`` picks from.
+class Ballot(decide.Ballot):
+    """The offers of one Gen I overworld decision.
 
     ``goal`` and ``pick`` are the decision over the offers so far. Only the offer that runs when the step ends
     runs its ``commit``, which holds its writes. While the pick is an errand, a plain goal of another kind is
     left out.
-
-    ``pinned`` is the key of the offer a manager pinned (planning/pin.py), which ranks after upkeep and
-    before every other source's goals.
     """
 
     def __init__(self, goal, candidate, site='base', source='current', pinned=False):
-        self.offers = [offer(site, goal, candidate, source)]
-        self.pinned = candidate.key if pinned else None
-        self._decision = None
-
-    @property
-    def decision(self):
-        if self._decision is None:
-            self._decision = decide.decide(self.offers, self.pinned)
-        return self._decision
+        super().__init__([offer(site, goal, candidate, source)], candidate.key if pinned else None)
 
     @property
     def running(self):
@@ -126,17 +98,9 @@ class Ballot:
         offered = offer(site, goal, candidate, source, commit)
         if (offered.serves or offered.hold or offered.forced or not self.errand
                 or candidate.key == self.pick.key or candidate.goal == self.kind):
-            self.offers.append(offered)
             if pinned:
                 self.pinned = candidate.key
-            self._decision = None
-        return self.goal
-
-    def resume(self, picked):
-        """Offer ``picked``, the errand an earlier decision picked, again and return the goal that runs now. Its
-        writes already ran, so it carries none."""
-        self.offers.append(replace(picked, hold=True, commit=None))
-        self._decision = None
+            return self._add(offered)
         return self.goal
 
     def commit(self):

@@ -4,7 +4,7 @@ from dataclasses import replace
 from .flash import dark
 from .ledger import make_room
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
-from .release import STONE_SHOW_CLAIM, claim, unclaim
+from .release import STONE_SHOW_CLAIM, claim, free_box, unclaim
 from .standdown import exhausted, setup_key, stand_down, standing_down
 from . import kinds
 from .field_keep import fetched
@@ -764,7 +764,7 @@ def arrive(policy, snapshot):
     elif policy.goal.key != 'collection_gift_room':
         return None
     if snapshot.box_counts[snapshot.active_box] >= 20:
-        box = next((index for index, count in enumerate(snapshot.box_counts) if count < 20), None)
+        box = free_box(snapshot)
         if box is None:
             return 'b'
         task = ChangeBox(box)

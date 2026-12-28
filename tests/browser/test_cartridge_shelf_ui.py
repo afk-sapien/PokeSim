@@ -3,7 +3,7 @@ import hashlib
 
 import pytest
 
-from pokesim import cartridges
+from pokecore import cartridges
 from pokesim.app.manager import Manager, create_app
 from pokesim.app.registry import identifier
 from conftest import refused, resize, serve

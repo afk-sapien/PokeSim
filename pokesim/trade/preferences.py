@@ -200,6 +200,30 @@ def sendable(rows, slot, key):
     return not listed[slot]['trade_ambiguous'] if stamped(key) else bool(interchangeable(listed, key))
 
 
+def only_match(matches, key, copies, slot, *, unclear):
+    """The Pokémon a trade preparation sends for ``key``, out of ``matches``: (location, index, ..., listed row)
+    for each that answers, party first. Raises ValueError, with ``unclear`` when the key names no single one.
+
+    Interchangeable twins share a twin key, so any of them may go. A PC transfer in flight shows a Pokémon
+    twice or not at all for a few frames, and ``copies``, how many answered when the preparation began, keeps
+    such a frame from passing for twins. ``slot`` is the party slot of a copy picked by a stamped key, whose
+    stats change on the way, so ``matches`` then holds the answers to the key without its stamp.
+    """
+    if slot is not None:
+        matches = [match for match in matches if match[:2] == ('party', slot)]
+        if not matches:
+            raise ValueError('The selected Pokémon left its party slot')
+    rows = [match[-1] for match in matches]
+    twins = isinstance(key, str) and TWIN in key
+    # A key from before a twin was stamped names copies that are no longer interchangeable.
+    if (not rows or len(rows) > 1 and (not twins or any(row['trade_ambiguous'] or row['trade_key'] != key for row in rows))
+            or slot is None and copies is not None and len(rows) != copies or rows[0].get('egg')):
+        raise ValueError(unclear)
+    if rows[0]['trade_locked']:
+        raise ValueError('The selected Pokémon is protected or withdrawn')
+    return matches[0]
+
+
 def answering(key, roots, listed):
     """The indices of the held Pokémon a release request's key names.
 

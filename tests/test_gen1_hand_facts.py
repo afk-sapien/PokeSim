@@ -91,7 +91,7 @@ def label(script, name):
 
     name is a global label, or Global.local for a local label under it.
     """
-    lines = tool._code(script.read_text(encoding='utf-8')).splitlines()
+    lines = tool.uncommented(script.read_text(encoding='utf-8')).splitlines()
     head, _, local = name.partition('.')
     start = next(i for i, line in enumerate(lines) if re.fullmatch(rf'{head}::?', line))
     end = next((i for i in range(start + 1, len(lines)) if re.match(r'[A-Za-z_]\w*::?(\s|$)', lines[i])),
@@ -121,7 +121,7 @@ def compared(scope, coord):
 def test_each_hand_row_matches_its_script(row, name, env, revision):
     src = pinned(name, env, revision)
     script = Path(src) / 'scripts' / f'{row.source[0]}.asm'
-    assert tool._map_name(src, script) == row.map
+    assert tool.gen1_map_name(src, script) == row.map
     scope, after = label(script, row.source[1])
     if row.tiles is not None:
         coords = listed(after) or itertools.product(compared(scope, 'wXCoord'), compared(scope, 'wYCoord'))
@@ -133,7 +133,7 @@ def test_each_hand_row_matches_its_script(row, name, env, revision):
         assert set(holes) == {tile for other in HAND if (other.map, other.kind) == (row.map, 'hole') for tile in other.tiles}
     if row.to:
         assert re.search(rf'\bld a, {row.to[0]}\b', text)
-        warps = tool._read(src, 'data/maps/special_warps.asm')
+        warps = tool.read(src, 'data/maps/special_warps.asm')
         keys = re.findall(r'\bdb (\w+),\s*(\d+)', warps.partition('DungeonWarpList:')[2].partition('db -1')[0])
         landings = re.findall(r'\bfly_warp\s+(\w+),\s*(\d+),\s*(\d+)', warps.partition('DungeonWarpData:')[2])
         ends = dict(zip(keys, landings))

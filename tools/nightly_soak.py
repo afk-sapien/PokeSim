@@ -30,7 +30,6 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME_HOUR = 216_000        # frames, at 60 a second
-SEED = 12345
 # Game hours per real hour of each game's slowest fixture with all fixtures playing at once, as measured on
 # the test machine.
 RATES = {'red': 90.7, 'blue': 95.0, 'yellow': 92.7, 'gold': 70.1, 'silver': 73.1, 'crystal': 75.0}
@@ -373,26 +372,12 @@ def keep(states, frame, target):
 
 
 def prepare(fixture, work):
-    from pokesim.cartridges import identify
-    from pokesim.runtime import SimulationSettings
-    meta = json.loads((fixture / 'fixture.json').read_text(encoding='utf-8'))
-    data = work / 'adventure'
-    shutil.copytree(fixture / 'adventure', data)
-    cartridge = identify((fixture / 'rom.gb').read_bytes())
-    game_data = fixture / 'game-data'
-    if cartridge is not None and cartridge.generation == 2:
-        # The fixtures' own Gen II data can be too old to pass verification, so the suite's replaces it.
-        source = os.environ.get('GEN2_DATA_DIR')
-        if not source:
-            raise RuntimeError('a Gen II fixture needs GEN2_DATA_DIR')
-        game_data = work / 'game-data'
-        shutil.copytree(fixture / 'game-data', game_data)
-        shutil.rmtree(game_data / 'gen2', ignore_errors=True)
-        shutil.copytree(Path(source) / 'gen2', game_data / 'gen2')
-    settings = SimulationSettings.from_dict({
-        **meta['settings'], 'rom_path': str(fixture / 'rom.gb'), 'data_dir': str(data),
-        'game_data_dir': str(game_data), 'speed': 0, 'ntfy_url': '', 'ntfy_token': '', 'seed': SEED})
-    return settings, data, cartridge
+    from pokesim.replay.profile_simulation import open_fixture
+    gen2_data = os.environ.get('GEN2_DATA_DIR')
+    settings, cartridge = open_fixture(fixture, work, gen2_data)
+    if cartridge is not None and cartridge.generation == 2 and not gen2_data:
+        raise RuntimeError('a Gen II fixture needs GEN2_DATA_DIR')
+    return settings, cartridge
 
 
 def child(args):
@@ -405,7 +390,8 @@ def child(args):
     started = time.monotonic()
     try:
         from pokesim.runtime import SimulationRuntime
-        settings, data, cartridge = prepare(fixture, work)
+        settings, cartridge = prepare(fixture, work)
+        data = work / 'adventure'
         first = last_row(data / 'pokesim.sqlite')
         runtime = SimulationRuntime(settings)
         runtime.start()

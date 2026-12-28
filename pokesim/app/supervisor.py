@@ -425,6 +425,13 @@ class Supervisor:
             self.assets.prepare(report)
         self.assets.install_portraits(Path(settings['rom_path']).read_bytes())
 
+    def show_next_retry(self, aid, delay):
+        try:
+            summary = {**(self.registry.adventure(aid).get('summary') or {}), 'next_retry': time.time() + delay}
+            self.registry.update(aid, summary=summary)
+        except KeyError:
+            pass
+
     def schedule_setup_retry(self, aid, error, manual=False):
         if manual:
             self.setup_retries.pop(aid, None)
@@ -435,11 +442,7 @@ class Supervisor:
         if attempts < SETUP_RETRIES:
             delay = SETUP_DELAYS[attempts]
             self.setup_retries[aid] = (time.monotonic() + delay, attempts + 1)
-            try:
-                summary = {**(self.registry.adventure(aid).get('summary') or {}), 'next_retry': time.time() + delay}
-                self.registry.update(aid, summary=summary)
-            except KeyError:
-                pass
+            self.show_next_retry(aid, delay)
         else:
             self.setup_retries.pop(aid, None)
 
@@ -472,11 +475,7 @@ class Supervisor:
             delay = restart_delay(made)
             self.restarts[aid] = [made + 1, time.monotonic() + delay, why]
         log.warning('Adventure %s restarts in %d seconds because %s, restart %d in a row', aid, delay, why, made + 1)
-        try:
-            summary = {**(self.registry.adventure(aid).get('summary') or {}), 'next_retry': time.time() + delay}
-            self.registry.update(aid, summary=summary)
-        except KeyError:
-            pass
+        self.show_next_retry(aid, delay)
 
     def run_restarts(self):
         """The count stays until `healthy` clears it, so a worker that keeps exiting waits longer each time."""

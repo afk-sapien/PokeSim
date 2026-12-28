@@ -53,12 +53,15 @@ class GameTables:
         self.type_names = {value: pretty(name.removesuffix('_TYPE')) for name, value in self.types.items()}
 
     def text(self, raw):
-        return ''.join(self.charmap.get(value, '') for value in bytes(raw).split(bytes([0x50]), 1)[0]).strip()
+        return _text(raw, self.charmap)
 
 
 def decode_text(raw, version='crystal'):
-    table = default_charmap(version)
-    return ''.join(table.get(value, '') for value in bytes(raw).split(bytes([0x50]), 1)[0]).strip()
+    return _text(raw, default_charmap(version))
+
+
+def _text(raw, charmap):
+    return ''.join(charmap.get(value, '') for value in bytes(raw).split(bytes([0x50]), 1)[0]).strip()
 
 
 # CUT, FLY, SURF, STRENGTH, WHIRLPOOL, WATERFALL, FLASH. Only the Move Deleter can remove them.

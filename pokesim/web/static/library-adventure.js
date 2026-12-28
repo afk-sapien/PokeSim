@@ -42,15 +42,7 @@
   }
   async function downloadSave(game) {
     notice(`Preparing ${game.name}'s save…`)
-    const response = await api(`${gameUrl(game.id)}api/export-save`, {method: 'POST', download: true})
-    const url = URL.createObjectURL(await response.blob())
-    const link = document.createElement('a')
-    link.href = url
-    link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'pokesim.sav'
-    document.body.append(link)
-    link.click()
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 60000)
+    await Panel.downloadSave(await api(`${gameUrl(game.id)}api/export-save`, {method: 'POST', download: true}))
     notice('Save downloaded. Load it with the matching game ROM in your emulator.')
   }
   function openDelete(game) {

@@ -5,7 +5,7 @@ Species are keyed by dex number. Map IDs are ``group * 256 + number``.
 from __future__ import annotations
 
 from ..gen2.tables import decode_text
-from .gen1 import banked, class_spans, machines, word
+from .gen1 import banked, class_spans, learnset, machines, slots_at as pairs, word
 
 RECORD = 32
 NAME_LENGTH = 10
@@ -38,16 +38,7 @@ def evos_moves(rom, offset):
             offset += 3
         else:
             raise ValueError(f'Unknown evolution method {method} at {offset:#x}')
-    offset += 1
-    learnset = []
-    while rom[offset] != 0:
-        learnset.append([rom[offset], rom[offset + 1]])
-        offset += 2
-    return evolutions, learnset
-
-
-def pairs(rom, offset, count):
-    return [[rom[offset + 2 * slot], rom[offset + 2 * slot + 1]] for slot in range(count)]
+    return evolutions, learnset(rom, offset + 1)
 
 
 def encounter_sites(rom, layout):

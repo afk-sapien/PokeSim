@@ -8,7 +8,7 @@ from pokecore.gen2.state import sliding
 
 from ...runtime.policy import Action, Hold
 from ..menus import Register, registered
-from ..navigation import DIRS, HeldWalk
+from ..navigation import DIRS, HeldWalk, can_cut, can_surf
 from .reads import Reads
 from .state import STUCK_WAITS, Goal
 
@@ -155,7 +155,7 @@ class NavigationPart:
         A player in no region counts as joined. In a ledge jump the coordinates read the wall tile jumped
         over until the player lands.
         """
-        cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
+        cut = can_cut(snapshot)
         regions = self.nav.regions
         if not regions.memberships(snapshot.map, (snapshot.x, snapshot.y), cut, surf, arrive=True):
             return True
@@ -197,7 +197,7 @@ class NavigationPart:
         reads = getattr(self, 'reads', None)
         if reads is None or reads.memory is not memory:
             reads = Reads(memory, self.data.game)
-        surf = bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
+        surf = can_surf(snapshot)
         dx, dy = DIRS[path[0]]
         nx, ny = snapshot.x + dx, snapshot.y + dy
         cut_tree = (0 <= nx < entry['width'] and 0 <= ny < entry['height']

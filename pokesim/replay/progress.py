@@ -547,15 +547,36 @@ def stall_watch(kept=None):
                       config.STALL_ALERT_REPEAT_HOURS).restore(kept)
 
 
-class OldChecks:
-    """StallWatch, LoopGuard and the watchdog for one worker run. A replay sees no hunt's budget, so every
-    frame counts and its quiet is an upper bound on the worker's."""
+class Checks:
+    """The flags of one worker run. A replay sees no hunt's budget, so every frame counts and its quiet is an
+    upper bound on the worker's."""
+
+    def __init__(self, kept):
+        self.stall = stall_watch(kept)
+        self.loop = self.quiet = False
+
+    def flags(self, ts, frame, loop):
+        """The flags of this tick. The loop guard and the watchdog flag only the tick they turn on."""
+        flags = []
+        if loop and not self.loop:
+            flags.append(Flag(ts, frame, 'loopguard'))
+        self.loop = loop
+        if self.stall.check(frame, ts) is not None:
+            flags.append(Flag(ts, frame, 'stallwatch', self.stall.frame))
+        quiet = self.stall.alerting(frame)
+        if quiet and not self.quiet:
+            flags.append(Flag(ts, frame, 'watchdog', self.stall.frame))
+        self.quiet = quiet
+        return flags
+
+
+class OldChecks(Checks):
+    """StallWatch, LoopGuard and the watchdog."""
 
     def __init__(self, gen2, journal, status, clock, kept=None):
+        super().__init__(kept)
         self.gen2, self.journal, self.status, self.clock = gen2, journal, status, clock
-        self.stall = stall_watch(kept)
         self.guard = LoopGuard(lambda: clock[0])
-        self.loop, self.quiet = None, False
 
     def entry(self, entry, frame):
         if entry.type in NEW_HIGH:
@@ -575,18 +596,7 @@ class OldChecks:
             self.stall.progress(frame, ts)
 
     def tick(self, ts, frame):
-        flags = []
-        reason = self.guard.looping(self.journal)
-        if reason and not self.loop:
-            flags.append(Flag(ts, frame, 'loopguard'))
-        self.loop = reason
-        if self.stall.check(frame, ts) is not None:
-            flags.append(Flag(ts, frame, 'stallwatch', self.stall.frame))
-        quiet = self.stall.alerting(frame)
-        if quiet and not self.quiet:
-            flags.append(Flag(ts, frame, 'watchdog', self.stall.frame))
-        self.quiet = quiet
-        return flags
+        return self.flags(ts, frame, self.guard.looping(self.journal))
 
 
 def loss_key(map_name):
@@ -599,14 +609,13 @@ def loss_key(map_name):
     return name if name.endswith(' Gym') else None
 
 
-class NewChecks:
+class NewChecks(Checks):
     """The same three checks reading progress_events rows, plus the loss loop check (stalls.LossLoop) on the
     journal's blackouts in a boss's room."""
 
     def __init__(self, status, losses, kept=None):
+        super().__init__(kept)
         self.status = status
-        self.stall = stall_watch(kept)
-        self.loop, self.quiet = None, False
         # The loss loop's counts outlive a worker restart.
         self.losses, self.pending = losses, []
 
@@ -619,22 +628,12 @@ class NewChecks:
             self.pending.append(Flag(entry.ts, frame, 'lossloop'))
 
     def tick(self, ts, frame):
-        flags, self.pending = self.pending, []
+        losses, self.pending = self.pending, []
         received, released = Counter(), Counter()
         for kind, key in self.status.cycle:
             (received if kind == 'receive' else released)[key] += 1
         churn = max((min(count, received[key]) for key, count in released.items()), default=0)
-        reason = churn >= LOOP_LIMIT
-        if reason and not self.loop:
-            flags.append(Flag(ts, frame, 'loopguard'))
-        self.loop = reason
-        if self.stall.check(frame, ts) is not None:
-            flags.append(Flag(ts, frame, 'stallwatch', self.stall.frame))
-        quiet = self.stall.alerting(frame)
-        if quiet and not self.quiet:
-            flags.append(Flag(ts, frame, 'watchdog', self.stall.frame))
-        self.quiet = quiet
-        return flags
+        return losses + self.flags(ts, frame, churn >= LOOP_LIMIT)
 
 
 class Replayed(Journal):

@@ -139,40 +139,12 @@ main.shell { padding-bottom: var(--s7); }
   gap: var(--s2) var(--s4);
   padding: var(--s2) var(--s4);
   border-top: var(--hair) solid var(--rule-faint);
-  font: var(--f-micro) / 1.4 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-3);
 }
 
 @container (max-width: 479px) {
   .swap { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
   .swap-arrow { width: 32px; height: 32px; margin-left: 41px; transform: rotate(90deg); }
 }
-
-/* ---- attempts that did not complete ------------------------------------- */
-.attempts {
-  background: var(--panel-2);
-  border: var(--hair) solid var(--rule);
-}
-.attempts > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  min-height: 40px;
-  padding: 0 var(--s3);
-  font: var(--f-micro) / 1.4 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
-  cursor: pointer;
-  list-style: none;
-}
-.attempts > summary::-webkit-details-marker { display: none; }
-.attempts > summary::before { content: "\25B6"; font: 8px / 1 var(--font-panel); color: var(--ink-3); }
-.attempts[open] > summary::before { content: "\25BC"; }
-.attempts > summary:hover { color: var(--ink); }
-.attempts > .deal-list { padding: var(--s3); border-top: var(--hair) solid var(--rule-faint); }
 
 /* ---- small screens ------------------------------------------------------ */
 @media (max-width: 640px) {
@@ -411,14 +383,8 @@ main.shell { padding-bottom: var(--s7); }
   max-width: none;
   height: min(860px, calc(100dvh - 2 * var(--s5)));
   max-height: none;
-  padding: 0;
-  background: var(--panel);
-  color: var(--ink);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--key-inset), 6px 6px 0 var(--bevel-lo);
 }
 .pick-dialog[open] { display: flex; flex-direction: column; }
-.pick-dialog::backdrop { background: rgba(10, 12, 10, 0.55); }
 .pick-dialog-head {
   display: flex;
   align-items: center;

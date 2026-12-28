@@ -110,7 +110,7 @@ def test_the_table_is_what_the_tool_generates_from_the_pinned_source(name, env, 
     src = checkout(name, env)
     if src is None:
         pytest.skip(f'no {name} checkout, set {env} or fill .reference/{name}')
-    if tool.source(src)[1] != revision:
+    if tool.gen1_source(src)[1] != revision:
         pytest.skip(f'{name} checkout is not at the pinned commit')
     table = TABLE.read_text(encoding='utf-8')
     # Red and Yellow agree on every gate.

@@ -5,10 +5,9 @@ A party row is ``{'struct': bytes, 'nickname': bytes, 'trainer': bytes}`` with
 """
 from __future__ import annotations
 
-import hashlib
-import json
-
+from .gen1 import individual_data
 from .gen1_cable import checked
+from .identity import pokemon_identity
 from .timecapsule import DRAGON_SCALE, EVERSTONE, KINGS_ROCK, METAL_COAT, TRADE_FRIENDSHIP, UP_GRADE, individual
 
 # Internal species IDs of Kadabra, Machoke, Graveler and Haunter.
@@ -18,10 +17,6 @@ GEN2_PLAIN_EVOLUTIONS = {64: 65, 67: 68, 75: 76, 93: 94}
 GEN2_ITEM_EVOLUTIONS = {(61, KINGS_ROCK): 186, (79, KINGS_ROCK): 199, (95, METAL_COAT): 208,
                         (123, METAL_COAT): 212, (117, DRAGON_SCALE): 230, (137, UP_GRADE): 233}
 GEN1_ROW = (('struct', 'wPartyMons', 44), ('nickname', 'wPartyMonNicks', 11), ('trainer', 'wPartyMonOT', 11))
-
-
-def _sha256(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def gen1_party(memory, symbols):
@@ -40,18 +35,14 @@ def gen1_party(memory, symbols):
 
 def gen1_individual_key(row) -> str:
     """An identity that survives evolution and a move to another slot."""
-    raw = row['struct']
-    attack, defense = raw[27] >> 4, raw[27] & 15
-    speed, special = raw[28] >> 4, raw[28] & 15
-    hp = ((attack & 1) << 3) | ((defense & 1) << 2) | ((speed & 1) << 1) | (special & 1)
-    identity = [int.from_bytes(raw[12:14], 'big'), [hp, attack, defense, speed, special]]
-    return _sha256(json.dumps(identity).encode())[:24]
+    mon = individual_data(row['struct'])
+    return pokemon_identity(mon['trainer_id'], mon['dvs'])
 
 
 def gen2_individual_key(row) -> str:
     raw = row['struct']
     dvs, _ = individual(raw)
-    return _sha256(json.dumps([int.from_bytes(raw[6:8], 'big'), list(dvs)]).encode())[:24]
+    return pokemon_identity(int.from_bytes(raw[6:8], 'big'), dvs)
 
 
 def boxed_inventory(memory, symbols):

@@ -6,7 +6,7 @@ from itertools import combinations
 from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, egg_lines, free_slots, offspring
 
 from .menus import ChangeBox, DayCare, Storage, block_key
-from .release import BREED_CLAIM, claim, hatch_worth, keeps_hatch
+from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch
 from .field_keep import fetched, field_keep
 from ..planning.ledger import FIELD_MOVES
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
@@ -451,7 +451,7 @@ def hatch_arrive(policy, snapshot):
         return 'a'
     spares = hatch_spares(policy, snapshot)
     if snapshot.box_counts[snapshot.active_box] >= 20:
-        box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
+        box = free_box(snapshot)
         if box is None or not spares:
             stand_down(policy, HATCH_KEY)
             return 'b'
@@ -491,7 +491,7 @@ def arrive(policy, snapshot):
     if key == 'collection_breed_pc':
         if len(snapshot.party) == 6:
             if snapshot.box_counts[snapshot.active_box] >= 20:
-                box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
+                box = free_box(snapshot)
                 if box is not None:
                     policy.menu = ChangeBox(box)
                     return 'a'

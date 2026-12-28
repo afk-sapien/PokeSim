@@ -1,17 +1,15 @@
 """Verified Gen II paired sessions on disposable cartridge copies."""
-from dataclasses import asdict
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 
 from pokecore.identity import same
-from ..interactions.cable import checked, sha256
+from ..interactions.cable import checked
 from ..trade.preferences import base, sendable
 from .views import mon_view
-from ..interactions.link_worker import _write
-from ..interactions.preview import publish as publish_preview
+from ..interactions.link_worker import _write, publish_manifest, verified_manifest, write_side
+from ..interactions.preview import publish_screen
 from .cable import CableSide
 from .cable_driver import CableDriver
 from .cable_metadata import ADAPTER_ID, BUILDS
@@ -19,6 +17,16 @@ from pokecore.gen2.clock import stop_with_clock
 from .cable_verification import continue_save, individual_key, party, verify_exchange
 from .data import GameData
 from pokecore.gen2.ram import read_snapshot
+
+
+def listed(snapshot):
+    """The party, then the boxed Pokémon, as the collection page lists them."""
+    return [mon_view(mon, egg_view=True) for mon in snapshot.party + snapshot.stored]
+
+
+def write_failure(out, error, sides):
+    _write(out / 'failure.json', json.dumps({'status': 'failed', 'error': str(error),
+           'sides': {side.spec.adventure_id: dict(side.counts) for side in sides}}).encode())
 
 
 def run_session(plan, output_dir, progress=None, cancelled=None):
@@ -51,19 +59,15 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
                         'The selected individual is ambiguous in the prepared party')
             else:
                 # Twins are told apart by nickname, and interchangeable twins may go either way.
-                rows = [mon_view(mon, egg_view=True) for mon in snapshot.party + snapshot.stored]
-                checked(sendable(rows, side.spec.party_slot, side.spec.selected_key),
+                checked(sendable(listed(snapshot), side.spec.party_slot, side.spec.selected_key),
                         'The selected individual is ambiguous in the prepared party')
             side.attach(index + 1)
         def preview(value):
-            for index, side in enumerate(sides):
-                prefix = 'left' if index == 0 else 'right'
-                output = io.BytesIO()
-                side.pb.screen.image.convert('RGB').save(output, format='JPEG', quality=80)
-                publish_preview(out, prefix, output.getvalue())
+            for prefix, side in zip(('left', 'right'), sides):
+                picture = publish_screen(out, prefix, side.pb)
                 snapshot = read_snapshot(side.pb.memory, side.data, side.frame)
                 value['sides'][side.spec.adventure_id].update(side=prefix, map=snapshot.map, x=snapshot.x,
-                    y=snapshot.y, preview_path=str((out / f'{prefix}.jpg').resolve()))
+                    y=snapshot.y, preview_path=picture)
             if progress:
                 progress(value)
         CableDriver(sides, plan, preview, cancelled).run()
@@ -95,31 +99,16 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
             finally:
                 restarted.stop(save=False)
             prefix = 'left' if index == 0 else 'right'
-            state_path, save_path = out / f'{prefix}.state', out / f'{prefix}.sav'
-            _write(state_path, state)
-            _write(save_path, save)
-            _write(out / f'{prefix}.rtc', clock_stream.getvalue())
             evidence.update(cartridge_restart=True, checkpoint_restart=True, transport=dict(side.counts))
-            results[side.spec.adventure_id] = {
-                'adventure_id': side.spec.adventure_id, 'side': prefix, 'version': side.build['version'],
-                'rom_sha1': side.rom_sha1, 'source': side.input_hashes,
-                'selected_key': individual_key(before[index][side.spec.party_slot]),
-                'state_path': str(state_path.resolve()), 'cartridge_save_path': str(save_path.resolve()),
-                'checkpoint_sha256': sha256(state), 'cartridge_sha256': sha256(save), 'evidence': evidence}
-        canonical = json.dumps(asdict(plan), sort_keys=True, separators=(',', ':')).encode()
-        manifest = {'schema_version': 1, 'status': 'verified', 'adapter_id': ADAPTER_ID,
-                    'interaction_id': plan.interaction_id, 'attempt_id': plan.attempt_id,
-                    'plan_sha256': sha256(canonical), 'participants': results,
-                    'return_method': 'cartridge_soft_reset_continue'}
+            results[side.spec.adventure_id] = write_side(
+                out, prefix, side, individual_key(before[index][side.spec.party_slot]), state, save, evidence)
+            _write(out / f'{prefix}.rtc', clock_stream.getvalue())
+        manifest = verified_manifest(plan, ADAPTER_ID, results)
         checked(cancelled is None or not cancelled.is_set(), 'Cable session cancelled before publication')
-        _write(out / 'manifest.pending', json.dumps(manifest, indent=2, sort_keys=True).encode())
-        os.replace(out / 'manifest.pending', out / 'manifest.json')
-        from ..platform_io import sync_directory
-        sync_directory(out)
+        publish_manifest(out, json.dumps(manifest, indent=2, sort_keys=True))
         return manifest
     except BaseException as error:
-        _write(out / 'failure.json', json.dumps({'status': 'failed', 'error': str(error),
-               'sides': {side.spec.adventure_id: dict(side.counts) for side in sides}}).encode())
+        write_failure(out, error, sides)
         raise
     finally:
         for side in sides:

@@ -49,16 +49,20 @@ def evos_moves(rom, offset):
             offset += 3
         else:
             raise ValueError(f'Unknown evolution method {method} at {offset:#x}')
-    offset += 1
-    learnset = []
+    return evolutions, learnset(rom, offset + 1)
+
+
+def learnset(rom, offset):
+    """[level, move] rows up to the 0 that ends them."""
+    rows = []
     while rom[offset] != 0:
-        learnset.append([rom[offset], rom[offset + 1]])
+        rows.append([rom[offset], rom[offset + 1]])
         offset += 2
-    return evolutions, learnset
+    return rows
 
 
 def slots(rom, offset):
-    return [[rom[offset + 2 * slot], rom[offset + 2 * slot + 1]] for slot in range(SLOTS)]
+    return slots_at(rom, offset, SLOTS)
 
 
 def encounter_sites(rom, pointers):
@@ -129,7 +133,7 @@ def fishing(rom, layout):
 
 
 def slots_at(rom, offset, count):
-    return [(rom[offset + 2 * n], rom[offset + 2 * n + 1]) for n in range(count)]
+    return [[rom[offset + 2 * n], rom[offset + 2 * n + 1]] for n in range(count)]
 
 
 def party_sites(rom, offset, end):

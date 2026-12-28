@@ -54,6 +54,7 @@ from .game_data import load
 from dataclasses import dataclass, fields, replace
 from functools import cache
 from pokecore.formulas import day_care_fee, level_at
+from pokecore.gen1_battle_power import Battler
 from pokecore.storage import (box_banks, decode_box, read_box_counts as read_box_counts, read_box_records,
                               read_daycare, work_ram)
 from pokecore.gen1 import (BIT_TRANSFORMED, W_DAY_CARE_IN_USE, W_DAY_CARE_MON, W_ENEMY_BATTLE_STATUS3,
@@ -81,20 +82,7 @@ HALL_OF_FAME_MAP = TABLES["hall_of_fame_map"]
 
 
 @dataclass(frozen=True)
-class PartyMon:
-    species: int
-    hp: int
-    max_hp: int
-    level: int
-    nick: str
-    status: int = 0
-    types: tuple[int, ...] = ()
-    moves: tuple[int, ...] = ()
-    pp: tuple[int, ...] = ()
-    attack: int = 1
-    defense: int = 1
-    speed: int = 1
-    special: int = 1
+class PartyMon(Battler):
     experience: int = 0
     max_pp: tuple[int, ...] = ()
     dvs: tuple[int, ...] = ()

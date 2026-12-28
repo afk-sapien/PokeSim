@@ -86,19 +86,51 @@ def status(store):
                 'current': value.get('current', {}), 'history': rows}
 
 
-class StatisticsTracker:
-    def __init__(self, store):
-        self.store = store
+class Tracker:
+    """The counters and collection gauges of one adventure, kept the same way in both generations."""
+
+    def __init__(self, store, generation=1):
         from .adventure_records import RecordTracker
-        self.records = RecordTracker(store)
-        self.value = store.get(KEY) or {'started_at': None, 'current': {}, 'counters': dict.fromkeys(COUNTERS, 0)}
-        self.previous = None
-        self.enemy = None
-        self.gauges = {key: self.value['current'][key] for key in GAUGES if key in self.value['current']} or None
-        self.candidate = None
-        self.last_collection = self.last_flush = 0
         from .money_flow import MoneyFlow
+        self.store = store
+        self.records = RecordTracker(store, generation=generation)
         self.money = MoneyFlow()
+        self.value = store.get(KEY) or {'started_at': None, 'current': {}, 'counters': dict.fromkeys(COUNTERS, 0)}
+        current = self.value.get('current') or {}
+        self.gauges = {key: current[key] for key in GAUGES if key in current} or None
+        self.previous = self.candidate = None
+        self.last_collection = self.last_flush = 0
+
+    def read_gauges(self, snapshot, collection, now):
+        """Read the gauges with ``collection`` when they are due. Returns whether a flush is due."""
+        if now - self.last_collection >= INTERVAL or self.gauges is None:
+            # Two matching observations avoid reporting a half-written PC transfer.
+            candidate = collection(snapshot)
+            if candidate == self.candidate:
+                self.gauges = candidate
+                self.last_collection = now
+            self.candidate = candidate
+        return self.gauges is not None and now - self.last_flush >= INTERVAL
+
+    def save(self, value, captures, now, course):
+        """Store ``value`` with a history row. The tracker keeps its old value when the store refuses."""
+        current = {**value['counters'], **(self.gauges or {}),
+                   'recorded_hours': round(value['counters']['active_frames'] / 216000, 3), 'captures': captures}
+        with self.store.transaction() as db:
+            current['marathons'] = marathons(db, course)
+            value.setdefault('baseline', {'ts': now, **current})
+            value.update(current=current, updated_at=now)
+            tracking.add_history(db, now, current)
+            compact(db, value, now)
+            kv.put(db, KEY, value)
+        self.value = value
+        self.last_flush = now
+
+
+class StatisticsTracker(Tracker):
+    def __init__(self, store):
+        super().__init__(store)
+        self.enemy = None
 
     def reset_baseline(self):
         self.previous = self.enemy = self.candidate = None
@@ -145,14 +177,7 @@ class StatisticsTracker:
                 if continuous and self.enemy and self.enemy[0] == token:
                     counters['damage_dealt'] += max(0, self.enemy[1] - hp)
         self.previous, self.enemy = snapshot, enemy
-        if now - self.last_collection >= INTERVAL or self.gauges is None:
-            # Two matching observations avoid reporting a half-written PC transfer.
-            candidate = collection(snapshot)
-            if candidate == self.candidate:
-                self.gauges = candidate
-                self.last_collection = now
-            self.candidate = candidate
-        if self.gauges is not None and now - self.last_flush >= INTERVAL:
+        if self.read_gauges(snapshot, collection, now):
             self.flush(now=now)
 
     def flush(self, *, now=None):
@@ -166,18 +191,7 @@ class StatisticsTracker:
         previous = value.get('capture_baseline', 0)
         value['captures'] = value.get('captures', 0) + (total - previous if total >= previous else total)
         value['capture_baseline'] = total
-        current = {**value['counters'], **(self.gauges or {}),
-                   'recorded_hours': round(value['counters']['active_frames'] / 216000, 3),
-                   'captures': value['captures'] if captures['available'] else None}
-        with self.store.transaction() as db:
-            current['marathons'] = marathons(db)
-            value.setdefault('baseline', {'ts': now, **current})
-            value.update(current=current, updated_at=now)
-            tracking.add_history(db, now, current)
-            compact(db, value, now)
-            kv.put(db, KEY, value)
-        self.value = value
-        self.last_flush = now
+        self.save(value, value['captures'] if captures['available'] else None, now, 'Kanto Marathon')
 
 
 def change(end, start, index):

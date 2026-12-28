@@ -69,6 +69,25 @@ def capture(source, output, rom, game_data):
     print(json.dumps({key: value for key, value in record.items() if key != 'settings'}, indent=2))
 
 
+def open_fixture(fixture, work, gen2_data=None):
+    """(settings, cartridge) that play a copy of the fixture's adventure in ``work``/adventure. A Gen II game reads
+    ``gen2_data`` when given, since a fixture's own stops verifying once the data's schema or source moves on."""
+    from pokesim.cartridges import identify
+    from pokesim.runtime import SimulationSettings
+    meta = json.loads((fixture / 'fixture.json').read_text(encoding='utf-8'))
+    cartridge = identify((fixture / 'rom.gb').read_bytes())
+    shutil.copytree(fixture / 'adventure', work / 'adventure')
+    game_data = fixture / 'game-data'
+    if gen2_data and cartridge is not None and cartridge.generation == 2:
+        game_data = work / 'game-data'
+        shutil.copytree(fixture / 'game-data', game_data, ignore=shutil.ignore_patterns('gen2'))
+        shutil.copytree(Path(gen2_data) / 'gen2', game_data / 'gen2')
+    settings = SimulationSettings.from_dict({
+        **meta['settings'], 'rom_path': str(fixture / 'rom.gb'), 'data_dir': str(work / 'adventure'),
+        'game_data_dir': str(game_data), 'speed': 0, 'ntfy_url': '', 'ntfy_token': '', 'seed': 12345})
+    return settings, cartridge
+
+
 def run(args):
     fixture = args.fixture.resolve()
     output = args.output.resolve()
@@ -77,23 +96,10 @@ def run(args):
     if args.cpu is not None:
         os.sched_setaffinity(0, {args.cpu})
     import psutil
-    from pokesim.runtime import SimulationRuntime, SimulationSettings
+    from pokesim.runtime import SimulationRuntime
     with tempfile.TemporaryDirectory(prefix='simulation-', dir=output) as temporary:
-        data = Path(temporary) / 'adventure'
-        shutil.copytree(fixture / 'adventure', data)
-        game_data = fixture / 'game-data'
-        if args.gen2_data:
-            # A fixture's own Gen II data stops verifying once the data's schema or source moves on.
-            game_data = Path(temporary) / 'game-data'
-            shutil.copytree(fixture / 'game-data', game_data, ignore=shutil.ignore_patterns('gen2'))
-            shutil.copytree(args.gen2_data / 'gen2', game_data / 'gen2')
-        settings = SimulationSettings.from_dict({**meta['settings'],
-            'rom_path': str(fixture / 'rom.gb'), 'data_dir': str(data),
-            'game_data_dir': str(game_data), 'speed': 0,
-            'ntfy_url': '', 'ntfy_token': '', 'seed': 12345})
+        settings, cartridge = open_fixture(fixture, Path(temporary), args.gen2_data)
         settings.install()
-        from pokesim.cartridges import identify
-        cartridge = identify((fixture / 'rom.gb').read_bytes())
         if cartridge is not None and cartridge.generation == 2:
             from pokesim.gen2.emulator import Emulator
             from pokesim.gen2.policy import Policy as StrategicPolicy

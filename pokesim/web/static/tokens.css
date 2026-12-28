@@ -102,6 +102,7 @@
 }
 
 /* ---- dark ----
+   panel.js picks it, also for the Auto theme on a dark system.
    The tightest pairs: ink-3 on panel-2 4.95:1, rule on panel 3.51:1. */
 [data-theme="dark"] {
   color-scheme: dark;
@@ -143,40 +144,4 @@
   --plate: #8F8C84;
   --plate-ink: #191C1A;
   --plate-grid: rgba(0, 0, 0, 0.22);
-}
-
-@media (prefers-color-scheme: dark) {
-  [data-theme="auto"] {
-    color-scheme: dark;
-    --chassis: #0A0C0A;
-    --panel: #171A18;
-    --panel-2: #20241F;
-    --well: #050605;
-    --bezel: #000000;
-    --ink: #DEE1D8;
-    --ink-2: #AEB2A9;
-    --ink-3: #8D9289;
-    --signal: #F0913F;
-    --signal-lamp: #F0913F;
-    --ok: #72C983;
-    --ok-lamp: #72C983;
-    --warn: #DDB350;
-    --warn-lamp: #DDB350;
-    --crit: #F0776A;
-    --crit-lamp: #F0776A;
-    --link: #7DBFDE;
-    --rule: #6C7169;
-    --rule-faint: #31352F;
-    --cell-off: #2B2F2A;
-    --meter-off: var(--cell-off);
-    --bevel-hi: rgba(224, 232, 216, 0.07);
-    --bevel-lo: rgba(0, 0, 0, 0.75);
-    --wash: rgba(240, 145, 63, 0.14);
-    --focus: #F0913F;
-    --focus-halo: #0A0C0A;
-    --stipple: rgba(224, 232, 216, 0.10);
-    --plate: #8F8C84;
-    --plate-ink: #191C1A;
-    --plate-grid: rgba(0, 0, 0, 0.22);
-  }
 }

@@ -14,6 +14,8 @@ LEVEL_100 = 0.5
 QUALITY = 0.5
 # Filler such as a rematch the purse does not need, a marathon, exploring or a shiny search.
 SMALL = 0.05
+# Self-destructing and one-hit knockout moves, as each generation names their effects.
+NO_PP_UP = frozenset({'EXPLODE_EFFECT', 'OHKO_EFFECT', 'EFFECT_SELFDESTRUCT', 'EFFECT_OHKO'})
 # Wall clock. Tests set their own.
 clock = time.time
 DAY = 86400
@@ -92,6 +94,20 @@ def rematch(short, gain=SMALL):
 def move_gain(before, after):
     """A move taught to a partner, from its battle power at level 100 without and with the move."""
     return LEVEL_100 * max(0, after - before) / max(1, before)
+
+
+def pp_up_slot(mon, moves):
+    """The slot of the strong, low-PP move a PP Up helps most, or None. ``moves`` is the game's move table."""
+    options = []
+    for slot, mid in enumerate(mon.moves):
+        move = moves.get(mid, {})
+        base = move.get('pp', 0)
+        maximum = mon.max_pp[slot] if slot < len(mon.max_pp) else 0
+        if (mon.level >= 60 and mon.hp > 0 and not mon.status and 0 < base <= 20
+                and move.get('power', 0) >= 60 and move.get('effect') not in NO_PP_UP
+                and base <= maximum < base + 3 * (base // 5)):
+            options.append((move['power'], -base, -slot))
+    return -max(options)[2] if options else None
 
 
 def level_step(level, target):

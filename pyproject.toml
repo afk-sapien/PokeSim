@@ -114,7 +114,6 @@ forbidden_modules = ["pokesim.web", "pokesim.app"]
 allow_indirect_imports = true
 # Today's upward imports. This list only shrinks, and tools/code_checks.py fails on a new line.
 ignored_imports = [
-  "pokesim.gen2.timecapsule_worker -> pokesim.web.pokedex",
   "pokesim.gen2.trading -> pokesim.app.registry",
   "pokesim.interactions.link_worker -> pokesim.web.pokedex",
   "pokesim.policies.team -> pokesim.web.pokedex",

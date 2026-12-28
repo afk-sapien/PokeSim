@@ -10,6 +10,7 @@ import zipfile
 from urllib.request import urlopen
 
 import certifi
+from pokecore.cartridges import CARTRIDGES
 
 from . import game_data
 from .downloads import check_whole, retrying
@@ -28,12 +29,7 @@ def reference(variant):
 
 MAX_ARCHIVE = 16 * 1024 * 1024
 MAX_ROM = 4 * 1024 * 1024
-ROM_NAMES = {
-    'ea9bcae617fdf159b045185467ae58b2e4a48b9a': 'Pokémon Red',
-    'd7037c83e1ae5b39bde3c30787637ba1d4c48ce2': 'Pokémon Blue (experimental)',
-}
-from .cartridges import CARTRIDGES
-ROM_NAMES.update({cartridge.sha1: cartridge.title for cartridge in CARTRIDGES if cartridge.generation == 2 or cartridge.version == 'yellow'})
+ROM_NAMES = {cartridge.sha1: cartridge.title for cartridge in CARTRIDGES}
 
 
 def user_directory():

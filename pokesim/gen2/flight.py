@@ -9,9 +9,18 @@ from pokecore.gen2.maps import OUTSIDE, flyer
 
 from ..policies.flight import pick
 from .menus import Fly
+from .navigation import can_cut, can_surf
 
 MINIMUM_HOPS = 6
 FLIGHT_HOPS = 4
+
+
+def survey(policy, snapshot, mem):
+    """(visited Fly points as bits, the goal's tile as the targets, Cut, Surf), with this map's regions up to date."""
+    regions = policy.nav.regions
+    regions.observe(snapshot.map, policy.nav.collision(snapshot, mem.memory))
+    visited = int.from_bytes(mem.read('wVisitedSpawns', 4), 'little')
+    return visited, [(policy.goal.x, policy.goal.y)], can_cut(snapshot), can_surf(snapshot)
 
 
 def shortcut(policy, snapshot, mem, destination):
@@ -20,11 +29,7 @@ def shortcut(policy, snapshot, mem, destination):
     slot = flyer(snapshot)
     if current['environment'] not in OUTSIDE or slot is None:
         return None
-    visited = int.from_bytes(mem.read('wVisitedSpawns', 4), 'little')
-    targets = [(policy.goal.x, policy.goal.y)]
-    cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
-    surf = bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
-    nav.regions.observe(snapshot.map, nav.collision(snapshot, mem.memory))
+    visited, targets, cut, surf = survey(policy, snapshot, mem)
     region = tuple(sorted(nav.regions.memberships(snapshot.map, (snapshot.x, snapshot.y), cut, surf)))
     if not region:
         # Halfway over a ledge the player is reported on the blocked tile it hops across, which no region holds.
@@ -92,11 +97,7 @@ def outside(policy, snapshot, mem, destination):
     data, nav = policy.data, policy.nav
     if flyer(snapshot) is None:
         return None
-    visited = int.from_bytes(mem.read('wVisitedSpawns', 4), 'little')
-    targets = [(policy.goal.x, policy.goal.y)]
-    cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
-    surf = bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
-    nav.regions.observe(snapshot.map, nav.collision(snapshot, mem.memory))
+    visited, targets, cut, surf = survey(policy, snapshot, mem)
     starts = tuple((snapshot.map, region) for region in
                    sorted(nav.regions.memberships(snapshot.map, (snapshot.x, snapshot.y), cut, surf, arrive=True)))
     token = (starts, destination, tuple(targets), visited, hash(snapshot.event_flags), cut, surf)

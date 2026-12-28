@@ -58,7 +58,7 @@ def test_scrolled_content_never_shows_between_the_rail_and_what_is_pinned_under_
     def with_breadcrumb(route):
         # A Library adventure page opens its rail with the breadcrumb, which this server omits.
         body = route.fetch().text().replace('<nav aria-label="Main navigation">',
-            '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Library</a>'
+            '<nav class="breadcrumb" aria-label="Breadcrumb">'
             '<span class="adventure-switch"><select aria-label="Switch adventure"><option>Red</option>'
             '</select></span></nav><nav aria-label="Main navigation">', 1)
         route.fulfill(body=body, content_type='text/html')

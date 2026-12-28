@@ -134,7 +134,7 @@ def test_no_cable_does_not_trade(cartridge_plan):
     sides = [CableSide(cartridge_plan.left), CableSide(cartridge_plan.right)]
     try:
         sides[0].peer, sides[1].peer = sides[1], sides[0]
-        before = [party(side.pb, side.sym) for side in sides]
+        before = [party(side.pb.memory, side.sym) for side in sides]
         for i, side in enumerate(sides):
             side.attach(i + 1, enabled=False)
         driver = CableDriver(sides, replace(cartridge_plan, max_steps=200))
@@ -143,7 +143,7 @@ def test_no_cable_does_not_trade(cartridge_plan):
             driver.exchange()
         for side, original in zip(sides, before):
             assert not side.counts['TradeCenter_Trade']
-            assert party(side.pb, side.sym) == original
+            assert party(side.pb.memory, side.sym) == original
     finally:
         for side in sides:
             side.stop()
@@ -212,7 +212,7 @@ def test_selected_keys_bind_real_sources(cartridge_plan, tmp_path):
     for spec in (cartridge_plan.left, cartridge_plan.right):
         side = CableSide(spec)
         try:
-            selected = party(side.pb, side.sym)[spec.party_slot]
+            selected = party(side.pb.memory, side.sym)[spec.party_slot]
             specs.append(replace(spec, selected_key=individual_key(selected)))
         finally:
             side.stop()

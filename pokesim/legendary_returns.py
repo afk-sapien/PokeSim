@@ -23,15 +23,9 @@ def interval():
 
 def status(store):
     walking = store.read(STEPS) or {}
-    value = store.read(KEY) or {}
-    every = interval()
-    total = walking.get('total', 0)
     ready, _ = claims(store)
-    remaining = max(0, value.get('next_at', every) - total) if every else None
-    return {'enabled': bool(every), 'available': walking.get('available', False),
-            'steps': total, 'interval': every, 'progress': max(0, every - remaining) if every else 0,
-            'remaining': remaining,
-            'cycles': value.get('cycle', 0), 'started_at': walking.get('started_at'),
+    return {**return_claims.legendary_progress(walking, store.read(KEY) or {}, interval()),
+            'available': walking.get('available', False),
             'ready': [dex for dex, _, _, _ in ENCOUNTERS if dex in ready]}
 
 
@@ -92,34 +86,21 @@ def eligible(snapshot, found):
 def observe(store, snapshot, memory):
     """Open one claim per milestone and reconcile spent claims after restores."""
     from .progress_events import frame
-    every = interval()
     if not snapshot.valid or not snapshot.started:
         return [], False
     steps = store.read(STEPS) or {}
     if not steps.get('available'):
         return [], False
     total = steps.get('total', 0)
-    saved = store.read(KEY)
-    value = dict(saved or {'cycle': 0, 'interval': every, 'next_at': every})
-    updated = saved is None
-    if not every:
-        if value['interval'] != 0 or saved is None:
-            value.update(interval=0, next_at=0)
-            store.set(KEY, value)
+    saved, clock = return_claims.legendary_clock(store, KEY, total, interval())
+    if clock is None:
         return [], False
-    if value['interval'] != every:
-        value.update(interval=every, next_at=total + every)
-        updated = True
     events, changed, now = [], False, frame(store)
     with store.transaction() as db:
         found = return_claims.kept_rows(store)
-        if total >= value['next_at']:
-            passed = 1 + (total - value['next_at']) // every
-            value['cycle'] += passed
-            value['next_at'] += passed * every
+        if return_claims.pass_milestones(clock, total):
             return_claims.earn(db, eligible(snapshot, found), now)
             found = return_claims.rows(db)
-            updated = True
         if not snapshot.in_battle and not snapshot.textbox and not snapshot.start_menu:
             for dex, room, obj, flag in ENCOUNTERS:
                 row = found.get(dex)
@@ -135,6 +116,6 @@ def observe(store, snapshot, memory):
                 elif row['state'] in (ledger.CONSUMED, ledger.DECLINED):
                     # An older checkpoint cannot reopen a claim that was already caught or declined.
                     changed |= encounter_flags(memory, room, obj, flag, hidden=True)
-        if updated:
-            kv.put(db, KEY, value)
+        if clock != saved:
+            kv.put(db, KEY, clock)
     return events, changed

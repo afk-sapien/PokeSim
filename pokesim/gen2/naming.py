@@ -15,10 +15,9 @@ MAX_STEPS = 600
 
 def decline(snapshot):
     """B answers NO at a nickname prompt when nicknames are off or the pool is empty."""
-    from .menus import menu_label
+    from .menus import asks_yes_no
     rows = snapshot.tiles
-    yes = next((i for i, row in enumerate(rows[:12]) if menu_label(row) == 'YES'), None)
-    if yes is None or yes + 1 >= 12 or menu_label(rows[yes + 1]) != 'NO' or '▶' not in rows[yes] + rows[yes + 1]:
+    if not asks_yes_no(rows):
         return None
     if 'NICKNAME' not in ''.join(' '.join(rows[12:]).upper().split()) or configured_pool():
         return None

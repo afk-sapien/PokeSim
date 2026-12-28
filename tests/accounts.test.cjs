@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const test = require('node:test')
 const vm = require('node:vm')
-const source = fs.readFileSync('pokesim/web/static/accounts.js', 'utf8')
+const source = ['library-core', 'accounts'].map(name => fs.readFileSync(`pokesim/web/static/${name}.js`, 'utf8')).join(';\n')
 const settle = async () => {
   for (const tick of [1, 2, 3, 4, 5, 6]) await new Promise(resolve => setImmediate(resolve))
 }
@@ -29,7 +29,7 @@ function accounts(respond) {
     return elements.get(selector)
   }
   const document = {
-    querySelector: $, createElement: node, getElementById: () => null, addEventListener() {},
+    body: {dataset: {}}, querySelector: $, querySelectorAll: () => [], createElement: node, getElementById: () => null, addEventListener() {},
     pokesimSession: {auth: 'accounts', user: {id: 'owner'}, role: 'member', csrf_token: 'csrf', methods: {}},
   }
   const context = vm.createContext({document, fetch: async (path, options = {}) => {

@@ -9,6 +9,7 @@ from ..audio import enable_checkpoint_sound
 
 
 from pokecore.gen1_cable import CableEndpoint, CableError as CableError, checked
+from pokecore.gen1_link_metadata import changed_sites
 
 
 def sha256(data):
@@ -33,11 +34,8 @@ class CableSide(CableEndpoint):
         checked(self.rom_sha1 in builds, 'Unsupported ROM for cable adapter')
         self.build = builds[self.rom_sha1]
         self.sym = self.build['symbols']
-        for name, expected in self.build['signatures'].items():
-            bank, address = self.sym[name]
-            offset = bank * 0x4000 + address % 0x4000
-            checked(self.rom_bytes[offset:offset + 8].hex() == expected,
-                    f'Unsupported instruction signature: {name}')
+        changed = changed_sites(self.rom_bytes, self.build)
+        checked(not changed, f'Unsupported instruction signature: {", ".join(changed)}')
         state = Path(spec.checkpoint_path).read_bytes()
         save = Path(spec.cartridge_save_path).read_bytes() if spec.cartridge_save_path else b''
         self.input_hashes = {'checkpoint_sha256': sha256(state),

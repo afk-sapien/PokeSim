@@ -145,6 +145,21 @@ def together(function, items):
         return list(pool.map(function, items))
 
 
+SELECTION = {'left_id', 'right_id', 'left_key', 'right_key'}
+
+
+def selected_sides(data, bad_key):
+    """The two adventures and trade keys a request names, or Conflict, with ``bad_key`` for an unusable key."""
+    for name in ('left_id', 'right_id'):
+        validate_id(data[name])
+    for name in ('left_key', 'right_key'):
+        if not isinstance(data[name], str) or not 1 <= len(data[name]) <= 256:
+            raise Conflict(bad_key)
+    if data['left_id'] == data['right_id']:
+        raise Conflict('Choose two different adventures')
+    return {name: data[name] for name in sorted(SELECTION)}
+
+
 def pair_key(left_id, right_id, give, take):
     """The same either way round."""
     return frozenset((left_id, right_id)), frozenset((give.get('dex'), take.get('dex')))
@@ -158,7 +173,7 @@ def arrived(mon):
 def recent_pairs(history, now):
     pairs = set()
     for row in history:
-        if row['phase'] != 'completed' or row['decision'] != 'COMMIT' or now - row['updated_at'] >= PAIR_COOLDOWN_SECONDS:
+        if not _traded(row) or now - row['updated_at'] >= PAIR_COOLDOWN_SECONDS:
             continue
         participants = row['plan']['participants']
         display = (row.get('result') or {}).get('display', {})
@@ -180,6 +195,26 @@ def _failure_kind(error):
     return re.sub(r'[0-9a-f]{32}', '', error or '').strip()
 
 
+def _newest_first(history):
+    return sorted(history, key=lambda row: row['updated_at'], reverse=True)
+
+
+def _traded(row):
+    return row['phase'] == 'completed' and row['decision'] == 'COMMIT'
+
+
+def _waits(runs, now):
+    """{key: until} of each run of failures, a ``count`` and its ``latest`` time, that still keeps its key waiting."""
+    out = {}
+    for key, run in runs.items():
+        if run['count'] >= FAILURE_BACKOFF_AFTER:
+            until = run['latest'] + min(FAILURE_BACKOFF_SECONDS * 2 ** (run['count'] - FAILURE_BACKOFF_AFTER),
+                                        FAILURE_BACKOFF_MAX)
+            if until > now:
+                out[key] = until
+    return out
+
+
 def failure_backoff(history, now=None):
     """Pokémon automatic trading leaves out for now, as {(adventure, legacy key): until}.
 
@@ -188,10 +223,10 @@ def failure_backoff(history, now=None):
     """
     now = time.time() if now is None else now
     runs, closed = {}, set()
-    for row in sorted(history, key=lambda item: item['updated_at'], reverse=True):
+    for row in _newest_first(history):
         plan = row['plan']
         sides = [(plan.get(side + '_id'), legacy(plan.get(side + '_key'))) for side in ('left', 'right')]
-        if row['phase'] == 'completed' and row['decision'] == 'COMMIT':
+        if _traded(row):
             closed.update(sides + [(aid, WHOLE_GAME) for aid, _ in sides])
             continue
         error = row.get('error') or ''
@@ -210,14 +245,7 @@ def failure_backoff(history, now=None):
                 run['count'] += 1
             else:
                 closed.add(side)
-    out = {}
-    for side, run in runs.items():
-        if run['count'] >= FAILURE_BACKOFF_AFTER:
-            until = run['latest'] + min(FAILURE_BACKOFF_SECONDS * 2 ** (run['count'] - FAILURE_BACKOFF_AFTER),
-                                        FAILURE_BACKOFF_MAX)
-            if until > now:
-                out[side] = until
-    return out
+    return _waits(runs, now)
 
 
 SESSION_SILENT = 'Cable Club session stopped responding'
@@ -233,12 +261,12 @@ def pair_backoff(history, now=None):
     """
     now = time.time() if now is None else now
     runs, closed = {}, set()
-    for row in sorted(history, key=lambda item: item['updated_at'], reverse=True):
+    for row in _newest_first(history):
         plan = row['plan']
         pair = frozenset((plan.get('left_id'), plan.get('right_id')))
         if pair in closed or None in pair:
             continue
-        if row['phase'] == 'completed' and row['decision'] == 'COMMIT':
+        if _traded(row):
             closed.add(pair)
             continue
         error = row.get('error') or ''
@@ -246,14 +274,7 @@ def pair_backoff(history, now=None):
             continue
         run = runs.setdefault(pair, {'count': 0, 'latest': row['updated_at']})
         run['count'] += 1
-    out = {}
-    for pair, run in runs.items():
-        if run['count'] >= FAILURE_BACKOFF_AFTER:
-            until = run['latest'] + min(FAILURE_BACKOFF_SECONDS * 2 ** (run['count'] - FAILURE_BACKOFF_AFTER),
-                                        FAILURE_BACKOFF_MAX)
-            if until > now:
-                out[pair] = until
-    return out
+    return _waits(runs, now)
 
 
 def stalled(game):
@@ -269,9 +290,9 @@ def travel_failures(history, now=None):
     """
     now = time.time() if now is None else now
     out, traded = set(), set()
-    for row in sorted(history, key=lambda item: item['updated_at'], reverse=True):
+    for row in _newest_first(history):
         plan = row['plan']
-        if row['phase'] == 'completed' and row['decision'] == 'COMMIT':
+        if _traded(row):
             traded.update((plan.get('left_id'), plan.get('right_id')))
             continue
         error = row.get('error') or ''
@@ -321,8 +342,8 @@ class TradePass:
     def _recent_species(self):
         """{(adventure, dex number): count} over each adventure's last eight trades."""
         species, trades = Counter(), Counter()
-        for row in sorted(self.history, key=lambda item: item['updated_at'], reverse=True):
-            if row['phase'] != 'completed' or row['decision'] != 'COMMIT':
+        for row in _newest_first(self.history):
+            if not _traded(row):
                 continue
             plan = row['plan']
             display = (row.get('result') or {}).get('display', {})
@@ -633,7 +654,7 @@ class Coordinator:
     def _attention(self, rows):
         failures = []
         for row in rows:
-            if row['phase'] == 'completed' and row['decision'] == 'COMMIT':
+            if _traded(row):
                 break
             if row['phase'] == 'aborted':
                 failures.append(row)
@@ -716,7 +737,7 @@ class Coordinator:
                 'auto_enabled': trade_settings.get(self.registry, aid)['enabled'],
                 'recent_failures': [public(row) for row in [r for r in rows if r['phase'] == 'aborted'][:5]],
                 'history': [public(row) for row in [r for r in rows
-                            if r['phase'] == 'completed' and r['decision'] == 'COMMIT'][:20]]}
+                            if _traded(r)][:20]]}
 
     def _queued_for(self, aid, names):
         waiting = [entry for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING]
@@ -789,19 +810,11 @@ class Coordinator:
         had automatic trading with other people on then. A change since refuses the exchange.
         """
         from .ownership import owned_by
-        required = {'left_id', 'right_id', 'left_key', 'right_key'}
-        if not isinstance(data, dict) or not required <= set(data) or set(data) - required - {'request_id', 'manual'}:
+        if not isinstance(data, dict) or not SELECTION <= set(data) or set(data) - SELECTION - {'request_id', 'manual'}:
             raise Conflict('Choose two adventures and their Pokémon')
         manual = data.get('manual') is True
         tid = validate_id(data.get('request_id') or identifier())
-        selection = {name: data[name] for name in required}
-        for name in ('left_id', 'right_id'):
-            validate_id(selection[name])
-        for name in ('left_key', 'right_key'):
-            if not isinstance(selection[name], str) or not 1 <= len(selection[name]) <= 256:
-                raise Conflict('Select an eligible individual Pokémon')
-        if selection['left_id'] == selection['right_id']:
-            raise Conflict('Choose two different adventures')
+        selection = selected_sides(data, bad_key='Select an eligible individual Pokémon')
         # A worker can take up to 55 seconds to answer, and adventure starts need the maintenance lock, so
         # inventories are read with no lock held. Everything is checked again under the locks before the
         # exchange is recorded.
@@ -1595,22 +1608,14 @@ class Coordinator:
             threading.Thread(target=self.drain_manual, daemon=True, name='manual-trade').start()
 
     def enqueue_manual(self, data):
-        names = ('left_id', 'right_id', 'left_key', 'right_key')
-        if not isinstance(data, dict) or not set(names) <= set(data) or set(data) - set(names) - {'request_id', 'names'}:
+        if not isinstance(data, dict) or not SELECTION <= set(data) or set(data) - SELECTION - {'request_id', 'names'}:
             raise Conflict('Choose two adventures and a Pokémon from each')
         # Kept to say which Pokémon left, if one does.
         chosen = data.get('names') or {}
         names_shown = {side: chosen[side][:64] for side in ('left', 'right')
                        if isinstance(chosen, dict) and isinstance(chosen.get(side), str) and chosen[side]}
         mid = validate_id(data.get('request_id') or identifier())
-        selection = {name: data[name] for name in names}
-        for name in ('left_id', 'right_id'):
-            validate_id(selection[name])
-        for name in ('left_key', 'right_key'):
-            if not isinstance(selection[name], str) or not 1 <= len(selection[name]) <= 256:
-                raise Conflict('Choose a Pokémon on each side')
-        if selection['left_id'] == selection['right_id']:
-            raise Conflict('Choose two different adventures')
+        selection = selected_sides(data, bad_key='Choose a Pokémon on each side')
         owners = {}
         for aid in (selection['left_id'], selection['right_id']):
             game = self.registry.adventure(aid)
@@ -1669,7 +1674,7 @@ class Coordinator:
                 if not self._manual_claim(head['id']):
                     continue    # Cancelled after it was read, so it stays cancelled.
                 try:
-                    row = self.propose({name: head[name] for name in ('left_id', 'right_id', 'left_key', 'right_key')}
+                    row = self.propose({name: head[name] for name in SELECTION}
                                        | {'request_id': head['id'], 'manual': True}, owners=head.get('owners'))
                 except Waiting:
                     self._manual_requeue(head['id'])

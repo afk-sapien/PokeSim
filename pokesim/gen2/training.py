@@ -2,14 +2,16 @@
 from dataclasses import replace
 import json
 
-from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss, block_key
+from .menus import ChangeBox, Give, PutAway, Remedy, Storage, StoreOne, Take, Toss, block_key
+from .navigation import can_cut, can_surf
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 from ..planning.stance import TRAIN
 from ..progress_events import Choice
 from ..stalls import ended
 from .facts import facts
-from .ledger import LEAD_LAG, fight_room, fighter, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
+from .ledger import (LEAD_LAG, fight_room, fighter, fits, free_slot_task, kept_item, make_room, members_room, quantity,
+                     room, tidy_goal)
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, kind_key, lead_key, monitor, project_scope,
                         rung_key, site_key, spend, stand_down, standing_down, train_key)
 from . import kinds
@@ -84,8 +86,7 @@ def walk_points(policy, snapshot, mid):
         return []
     regions = policy.nav.regions
     # The same Cut and Surf test as the walk itself, or the walk finds no route to the tile picked here.
-    cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
-    surf = bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
+    cut, surf = can_cut(snapshot), can_surf(snapshot)
     if regions.between(snapshot, cut, surf):
         # In a ledge jump nothing can be judged until the player lands, so every tile counts for now.
         return points
@@ -760,23 +761,17 @@ def arrive(policy, snapshot):
             return 'b'
         if len(snapshot.party) == 6:
             if snapshot.box_counts[snapshot.active_box] >= 20:
-                box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
-                spare = policy.release_target(snapshot) if box is None else None
-                if box is not None:
-                    policy.menu = ChangeBox(box)
-                elif spare is not None:
-                    policy.menu = (ChangeBox(spare.box) if spare.box != snapshot.active_box
-                                   else Release(spare.box, spare.position, [spare.species, spare.trainer_id, list(spare.dvs)]))
-                elif egg_trip:
+                task = free_slot_task(policy, snapshot)
+                if task is not None:
+                    policy.menu = task
+                    return 'a'
+                if egg_trip:
                     stand_down(policy, egg_key(project))
-                    state.pop('share_holder', None)
-                    return 'b'
                 else:
                     stand_down(policy, train_key(project['identity']))
                     state['training'] = None
-                    state.pop('share_holder', None)
-                    return 'b'
-                return 'a'
+                state.pop('share_holder', None)
+                return 'b'
             from .breeding import hatch_store, put_away_rank
             from .field_keep import fetched
             # An egg only hatches in the party, so it goes back last. The trainee stays too, or fetching its Exp.

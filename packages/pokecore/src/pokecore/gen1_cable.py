@@ -18,6 +18,15 @@ class CableEndpoint:
     # The party slot this side offers, and the name its counters are reported under.
     party_slot = 0
     label = None
+    # The link code's sites and RAM names, which differ per generation.
+    connect_site = 'CableClubNPC.establishConnectionLoop'
+    nybble_site = 'Serial_SyncAndExchangeNybble'
+    byte_source = 'hSerialSendData'
+    nybble_source = 'wSerialExchangeNybbleSendData'
+    byte_result = 'hSerialReceiveData'
+    nybble_results = ('wSerialSyncAndExchangeNybbleReceiveData', 'wSerialExchangeNybbleReceiveData')
+    counted_sites = ('CableClub_DoBattleOrTrade', 'TradeCenter_SelectMon', 'TradeCenter_Trade',
+                     'TradeCenter_Trade.tradeCompleted', 'SavePartyAndDexData', 'ReturnToCableClubRoom')
 
     def __init__(self, emulator, symbols, max_queue=4):
         if type(max_queue) is not int or max_queue < 1:
@@ -58,12 +67,10 @@ class CableEndpoint:
             def connect(_):
                 self.counts['connect'] += 1
                 self.put_transport('hSerialConnectionStatus', role)
-            self.hook('CableClubNPC.establishConnectionLoop', connect)
-            self.hook('Serial_ExchangeByte', lambda _: self.exchange('byte', 'hSerialSendData'))
-            self.hook('Serial_SyncAndExchangeNybble',
-                      lambda _: self.exchange('nybble', 'wSerialExchangeNybbleSendData'))
-        for key in ('CableClub_DoBattleOrTrade', 'TradeCenter_SelectMon', 'TradeCenter_Trade',
-                    'TradeCenter_Trade.tradeCompleted', 'SavePartyAndDexData', 'ReturnToCableClubRoom'):
+            self.hook(self.connect_site, connect)
+            self.hook('Serial_ExchangeByte', lambda _: self.exchange('byte', self.byte_source))
+            self.hook(self.nybble_site, lambda _: self.exchange('nybble', self.nybble_source))
+        for key in self.counted_sites:
             self.hook(key, lambda _, key=key: self.counts.update([key]))
 
     def exchange(self, kind, source):
@@ -75,9 +82,9 @@ class CableEndpoint:
             queue.append(self.get(source))
             self.pending = kind
         checked(self.pending == kind, 'Cable exchange ordering mismatch')
+        rf = self.pb.register_file
+        checked(0xc000 <= rf.SP < 0xfffe, 'Invalid cable return stack')
         if not self.inbox[kind]:
-            rf = self.pb.register_file
-            checked(0xc000 <= rf.SP < 0xfffe, 'Invalid cable return stack')
             self.parked = (rf.PC, rf.SP, self.pb.memory[0xffff])
             self.pb.memory[0xffff] = 0
             rf.PC = 0x3ff0
@@ -86,13 +93,11 @@ class CableEndpoint:
         self.pending = None
         self.counts[kind + '_exchanged'] += 1
         if kind == 'nybble':
-            self.put_transport('wSerialSyncAndExchangeNybbleReceiveData', value)
-            self.put_transport('wSerialExchangeNybbleReceiveData', value)
+            for key in self.nybble_results:
+                self.put_transport(key, value)
         else:
-            self.put_transport('hSerialReceiveData', value)
+            self.put_transport(self.byte_result, value)
             self.put_transport('hSerialReceivedNewData', 0)
-        rf = self.pb.register_file
-        checked(0xc000 <= rf.SP < 0xfffe, 'Invalid cable return stack')
         target = self.pb.memory[rf.SP] | self.pb.memory[rf.SP + 1] << 8
         checked(0 < target < 0x8000 and target != 0x3ff0, 'Invalid cable return address')
         rf.A = value

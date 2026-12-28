@@ -13,6 +13,18 @@ from .state import journal
 log = logging.getLogger(__name__)
 
 
+def boot(rom, factory):
+    if factory is None:
+        from pokecore.emulator import Emulator as factory
+    return factory(str(rom), ram_file=io.BytesIO(bytes(32768)), window='null', sound_emulated=False, log_level='ERROR')
+
+
+def load(pb, path):
+    with open_state(path) as stream:
+        pb.load_state(stream)
+    return read_snapshot(pb.memory, 0)
+
+
 def recover(store, rom, *, factory=None):
     """Uses a separate emulator, never ticked, and writes no cartridge save."""
     with store.reading() as db:
@@ -26,14 +38,8 @@ def recover(store, rom, *, factory=None):
         try:
             latest = store.latest_state()
             if latest is not None:
-                if factory is None:
-                    from pokecore.emulator import Emulator as CoreEmulator
-                    factory = CoreEmulator
-                pb = factory(str(rom), ram_file=io.BytesIO(bytes(32768)),
-                             window='null', sound_emulated=False, log_level='ERROR')
-                with open_state(latest) as stream:
-                    pb.load_state(stream)
-                current = read_snapshot(pb.memory, 0)
+                pb = boot(rom, factory)
+                current = load(pb, latest)
                 if current.valid:
                     with store.transaction() as db:
                         value = league.read(db)
@@ -52,14 +58,8 @@ def recover(store, rom, *, factory=None):
                 continue
             try:
                 if pb is None:
-                    if factory is None:
-                        from pokecore.emulator import Emulator as CoreEmulator
-                        factory = CoreEmulator
-                    pb = factory(str(rom), ram_file=io.BytesIO(bytes(32768)),
-                                 window='null', sound_emulated=False, log_level='ERROR')
-                with open_state(path) as stream:
-                    pb.load_state(stream)
-                snapshot = read_snapshot(pb.memory, 0)
+                    pb = boot(rom, factory)
+                snapshot = load(pb, path)
                 if not snapshot.valid or snapshot.map != league.HALL_OF_FAME_MAP:
                     raise ValueError('Saved event is not a Hall of Fame party')
                 with store.transaction() as db:

@@ -16,6 +16,7 @@ from fastapi import HTTPException, Request
 from ..checkpoints import CheckpointStore
 from pokecore.identity import legacy, same
 from ..app.registry import digest, validate_id
+from ..trade import SEALED
 from ..trade.preferences import answers, base, find, tagged
 from ..state import journal, kv, ledgers
 from . import trace
@@ -394,7 +395,7 @@ class Participant:
         rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
         gives = given(rated) if isinstance(rated, (list, tuple)) else None
         inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives)
-        from .preparation import SEALED, sealed
+        from .preparation import sealed
         from ..pc_list import guarded
         from .policy import stack_pointer
         sp = stack_pointer(getattr(self.emu, 'pb', None))
@@ -496,58 +497,68 @@ class Participant:
         collection = getattr(self.emu.policy, 'collection', None)
         return bool(collection is not None and collection.demand())
 
-    def prepare(self, data):
+    def reserve(self, data, **fields):
+        """The saved record of this exchange, new with ``fields`` when it has none yet."""
         tid = validate_id(data['id'])
-        plan_digest = data['plan_digest']
-        selected = data['selected_key']
+        plan_digest, selected = data['plan_digest'], data['selected_key']
         record = self.store.get(PREFIX + tid)
         if record:
             if record['plan_digest'] != plan_digest or record['selected_key'] != selected:
                 raise ValueError('Interaction parameters changed')
-            if record['phase'] != 'preparing':
-                return record
-        else:
-            if data.get('manual'):
-                self.manual_choice(selected)
-            elif find(self.inventory()['offers'], selected) is None:
-                raise ValueError('The selected Pokémon is not an eligible boxed offer')
-            if any(row['phase'] not in {'aborted', 'released'} for row in _records(self.store)):
-                raise ValueError('Another interaction already reserves this adventure')
-            record = _save(self.store, {'id': tid, 'phase': 'preparing', 'decision': None,
-                'plan_digest': plan_digest, 'selected_key': selected,
-                'was_paused': self.emu.paused, 'was_manual': self.emu.manual_mode,
-                'time_capsule': bool(data.get('time_capsule')), 'manual': bool(data.get('manual'))})
-        from .preparation import begin
-        prepared = begin(self.emu, selected, tid, manual=record.get('manual', False), **keeps(data))
+            return record
+        if data.get('manual'):
+            self.manual_choice(selected)
+        elif find(self.inventory()['offers'], selected) is None:
+            raise ValueError('The selected Pokémon is not an eligible boxed offer')
+        if any(row['phase'] not in {'aborted', 'released'} for row in _records(self.store)):
+            raise ValueError('Another interaction already reserves this adventure')
+        return _save(self.store, {'id': tid, 'phase': 'preparing', 'decision': None,
+            'plan_digest': plan_digest, 'selected_key': selected, **fields,
+            'was_paused': self.emu.paused, 'was_manual': self.emu.manual_mode,
+            'time_capsule': bool(data.get('time_capsule')), 'manual': bool(data.get('manual'))})
+
+    def prepared_source(self, tid, prepared):
+        """The checkpoint a finished preparation left, or None while it is under way."""
         if prepared.get('phase') == 'failed':
             raise ValueError(prepared.get('error', 'Trade preparation failed'))
         if prepared.get('phase') != 'ready':
-            return {**record, 'preparation': prepared}
+            return None
         hold = self.store.get('trade_hold')
         if not hold or hold['id'] != tid or not hold.get('source'):
             raise ValueError('The prepared source checkpoint is missing')
-        source = self.store.state_path(hold['source'])
-        metadata = self.store.checkpoint_metadata(source)
+        return self.store.state_path(hold['source'])
+
+    def copy_source(self, tid, source):
+        """Copy the checkpoint into the exchange's folder. Returns its path and SHA-256."""
         raw = source.read_bytes()
         directory = self.root / tid
         directory.mkdir(exist_ok=True)
         path = directory / 'source.state'
         CheckpointStore.atomic_write(path, raw)
+        return path, hashlib.sha256(raw).hexdigest()
+
+    def prepare(self, data):
+        record = self.reserve(data)
+        if record['phase'] != 'preparing':
+            return record
+        tid, selected = record['id'], record['selected_key']
+        from .preparation import begin
+        prepared = begin(self.emu, selected, tid, manual=record.get('manual', False), **keeps(data))
+        source = self.prepared_source(tid, prepared)
+        if source is None:
+            return {**record, 'preparation': prepared}
+        metadata = self.store.checkpoint_metadata(source)
+        path, checksum = self.copy_source(tid, source)
         from ..interactions.cable_metadata import BUILDS
-        from ..interactions.verification import party
-        from ..trade.preferences import identity
-        from ..ram import individual_data
-        build = BUILDS[self.emu.rom_sha1]
-        symbols = build['symbols']
-        rows = party(self.emu.pb, symbols)
+        from ..interactions.verification import individual_key, party
+        symbols = BUILDS[self.emu.rom_sha1]['symbols']
         slot = prepared['party_slot']
-        row = rows[slot]
-        chosen = {**individual_data(row['struct']), 'species': row['struct'][0]}
+        row = party(self.emu.pb.memory, symbols)[slot]
         from pokecore.centers import safe_center
         from ..ram import read_snapshot
         snapshot = read_snapshot(self.emu.pb.memory, self.emu.frame)
         # The struct bytes give only the family key. The nickname tells a twin apart.
-        if (not same(identity(chosen), base(selected)) or slot >= len(snapshot.party)
+        if (not same(individual_key(row), base(selected)) or slot >= len(snapshot.party)
                 or not answers(asdict(snapshot.party[slot]), tagged(selected))):
             raise ValueError('Prepared party member does not match the selected individual')
         if not safe_center(snapshot, snapshot.map, self.emu.pb.memory):
@@ -557,7 +568,7 @@ class Participant:
                       source={'adventure_id': self.bootstrap.adventure_id,
                               'rom_path': self.runtime.settings.rom_path,
                               'checkpoint_path': str(path), 'cartridge_save_path': None,
-                              'checkpoint_sha256': hashlib.sha256(raw).hexdigest(),
+                              'checkpoint_sha256': checksum,
                               'party_slot': slot, 'selected_key': selected},
                       outgoing={key: value.hex() for key, value in row.items()})
         from ..league_partners import export
@@ -638,7 +649,7 @@ class Participant:
         pb.set_emulation_speed(0)
         try:
             pb.load_state(io.BytesIO(_artifact(record['source']['checkpoint_path'], record['source']['checkpoint_sha256'])))
-            before, boxes = party(pb, symbols), boxed_inventory(pb, symbols)
+            before, boxes = party(pb.memory, symbols), boxed_inventory(pb.memory, symbols)
             from ..ram import read_snapshot
             from pokecore.centers import safe_center
             source = read_snapshot(pb.memory, 0)

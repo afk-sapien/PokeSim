@@ -18,7 +18,7 @@ from ..screen import Screen
 from ..shortcuts import ShortcutRunner, gen1_ui
 from pokecore.identity import dex_of, is_legacy, legacy, same
 from ..trade import PREPARATION_FRAMES
-from ..trade.preferences import KEEP, TWIN, answers, apply, base, identity, merged, stamped, tagged
+from ..trade.preferences import KEEP, answers, apply, base, identity, merged, only_match, stamped, tagged
 from ..web.pokedex import live_status
 
 KEY = 'interaction_preparation'
@@ -29,9 +29,6 @@ PC = (CENTER, 13, 4)
 FIELD_MOVES = (15, 19, 57, 70)
 # Field moves the game brings back from the PC, cheapest to lose first.
 RECOVERABLE = (15, 70, 57)
-
-
-SEALED = 'The party and every PC box are full and no spare duplicate can be released, so no boxed Pokémon can join the party for a trade'
 
 
 def sealed(snapshot, preferences, partners=frozenset(), sp=None):
@@ -60,28 +57,9 @@ def answering(snapshot, preferences, key):
 
 
 def selection(snapshot, preferences, key, copies=None, slot=None):
-    """The slot of the Pokémon a trade key names, a party copy first.
-
-    Interchangeable twins share a twin key, so any of them may go. A PC transfer in flight shows a Pokémon
-    twice or not at all for a few frames, and ``copies``, how many answered when the preparation began, keeps
-    such a frame from passing for twins. ``slot`` is the party slot of a copy picked by a stamped key, whose
-    stats change as it is played, so it is matched by family key and nickname.
-    """
-    if slot is not None:
-        matches = [match for match in answering(snapshot, preferences, tagged(key)) if match[:2] == ('party', slot)]
-        if not matches:
-            raise ValueError('The selected Pokémon left its party slot')
-    else:
-        matches = answering(snapshot, preferences, key)
-    twins = isinstance(key, str) and TWIN in key
-    # A key from before a twin was stamped names copies that are no longer interchangeable.
-    if (not matches or len(matches) > 1 and (not twins or any(row['trade_ambiguous'] or row['trade_key'] != key
-                                                              for _, _, row in matches))
-            or slot is None and copies is not None and len(matches) != copies):
-        raise ValueError('The selected Pokémon cannot be identified uniquely')
-    if matches[0][2]['trade_locked']:
-        raise ValueError('The selected Pokémon is protected or withdrawn')
-    return matches[0]
+    """The Pokémon a trade key names, as answering lists it. ``copies`` and ``slot`` are only_match's."""
+    return only_match(answering(snapshot, preferences, key if slot is None else tagged(key)), key, copies, slot,
+                      unclear='The selected Pokémon cannot be identified uniquely')
 
 
 def begin(emu, trade_key, transaction_id, max_frames=PREPARATION_FRAMES, manual=False, protect=(), wished=()):

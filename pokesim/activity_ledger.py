@@ -178,26 +178,40 @@ def counting_since(db, metadata):
     return started if first is not None and first < started - 60 else None
 
 
+def recorded(db):
+    """(metadata, counts, trade records) of the adventure."""
+    from .trade_statistics import KEY as trade_key
+    metadata = kv.get(db, KEY)
+    metadata['counting_since'] = counting_since(db, metadata)
+    return metadata, tracking.activity_counts(db), kv.get(db, trade_key)
+
+
+def counter(metadata, counts):
+    """A lookup in ``counts`` that gives None for an adventure that is not counted."""
+    if metadata['started_at'] is None:
+        return lambda kind, subject: None
+    return lambda kind, subject: counts.get((kind, subject), 0)
+
+
+def bag_quantities(game):
+    bag = Counter()
+    for item in game.get('items', []):
+        bag[item['id']] += item['qty']
+    return bag
+
+
 def status(store, game=None):
     from .catches import status as catches
-    from .trade_statistics import KEY as trade_key
     game = game or {}
     with store.reading() as db:
-        metadata = kv.get(db, KEY)
-        metadata['counting_since'] = counting_since(db, metadata)
-        counts = tracking.activity_counts(db)
-        trades = kv.get(db, trade_key)
+        metadata, counts, trades = recorded(db)
     captures = catches(store)
     held = Counter()
     for mon in [*game.get('party', []), *(game.get('storage') or {}).get('pokemon', [])]:
         dex = SPECIES.get(mon.get('species'), {}).get('dex')
         if dex:
             held[dex] += 1
-    bag = Counter()
-    for item in game.get('items', []):
-        bag[item['id']] += item['qty']
-    def count(kind, subject):
-        return counts.get((kind, subject), 0) if metadata['started_at'] is not None else None
+    bag, count = bag_quantities(game), counter(metadata, counts)
     return {**metadata, 'trade_records': trades, 'captures_since': captures['started_at'],
             'captures_available': captures['available'],
             'pokemon': [rated({'id': dex, 'name': name, 'wild': count('wild', dex),
@@ -214,27 +228,19 @@ def status(store, game=None):
 
 def gen2_status(data, game=None, store=None):
     from .gen2.activity import consumable, real_items
+    game = game or {}
     metadata, counts, trades, captures = {'started_at': None, 'available': False}, {}, {}, {}
     if store is not None:
         from .gen2.tracking import CAPTURES
-        from .trade_statistics import KEY as trade_key
         with store.reading() as db:
-            metadata = kv.get(db, KEY)
-            metadata['counting_since'] = counting_since(db, metadata)
-            counts = tracking.activity_counts(db)
-            trades = kv.get(db, trade_key)
+            metadata, counts, trades = recorded(db)
             captures = kv.get(db, CAPTURES, {})
     held = Counter()
-    for mon in [*(game or {}).get('party', []), *((game or {}).get('storage') or {}).get('pokemon', [])]:
+    for mon in [*game.get('party', []), *(game.get('storage') or {}).get('pokemon', [])]:
         if not mon.get('egg') and 1 <= (mon.get('dex') or 0) <= 251:
             held[mon['dex']] += 1
-    bag = Counter()
-    for item in (game or {}).get('items', []):
-        bag[item['id']] += item['qty']
+    bag, count = bag_quantities(game), counter(metadata, counts)
     names = {entry['dex']: entry['name'] for entry in data.species.values() if 1 <= entry.get('dex', 0) <= 251}
-
-    def count(kind, subject):
-        return counts.get((kind, subject), 0) if metadata['started_at'] is not None else None
     return {'counting_since': None, **metadata, 'generation': 2, 'trade_records': trades,
             'captures_since': captures.get('started_at') if not captures.get('complete_history') else None,
             'captures_available': metadata['started_at'] is not None,

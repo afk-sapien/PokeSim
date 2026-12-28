@@ -23,3 +23,9 @@ def decide(name, site, cases):
     flag = deciding[0]
     rest = {other: False for other in flags}
     return flag, outcome({**rest, flag: True}), outcome({**rest, flag: False})
+
+
+def swap_line(name, x, y, flag, *blocks):
+    """The generated line of one swap, whose blocks are those once the flag is set and until then."""
+    once, until = ('None' if block is None else f'0x{block:02X}' for block in blocks)
+    return f'    ({name!r}, {x}, {y}, {flag!r}, {once}, {until}),'

@@ -1,8 +1,17 @@
 """The live picture a link worker shows of each side while a trade runs."""
 from __future__ import annotations
 
+import io
 import os
 from pathlib import Path
+
+
+def publish_screen(directory, prefix, pb):
+    """Publish the screen of ``pb``. Returns the picture's path."""
+    image = io.BytesIO()
+    pb.screen.image.convert('RGB').save(image, format='JPEG', quality=80)
+    publish(directory, prefix, image.getvalue())
+    return str((Path(directory) / f'{prefix}.jpg').resolve())
 
 
 def publish(directory, prefix, data):

@@ -46,7 +46,8 @@ class Assets:
 
     def add_cartridge(self, raw, slot=None, owner=LIBRARY_OWNER):
         """`slot` is only the shelf slot the admin aimed at. The hash decides where the cartridge goes."""
-        from ..cartridges import SLOT_TITLES, identify, unsupported_message
+        from pokecore.cartridges import SLOT_TITLES, unsupported_message
+        from ..cartridges import identify
         from .validation import unpack
         if slot is not None and slot not in SLOT_TITLES:
             raise Conflict('Unknown cartridge slot')
@@ -94,7 +95,7 @@ class Assets:
 
     def cartridge_slots(self, owner=None):
         """One entry per shelf slot. With `owner`, only that person's adventures are named."""
-        from ..cartridges import CARTRIDGES, SLOT_GENERATIONS, SLOT_TITLES, SLOTS, supported_versions
+        from pokecore.cartridges import CARTRIDGES, SLOT_GENERATIONS, SLOT_TITLES, SLOTS, supported_versions
         supported = set(supported_versions())
         starters = {cartridge.version: list(cartridge.starters) for cartridge in CARTRIDGES}
         rows = self.registry.roms()
@@ -131,7 +132,7 @@ class Assets:
         return slots
 
     def remove_cartridge(self, version):
-        from ..cartridges import SLOT_TITLES
+        from pokecore.cartridges import SLOT_TITLES
         title = SLOT_TITLES.get(version, f'Pokémon {version.capitalize()}')
         with self.registry.lock:
             ids = [row['id'] for row in self.registry.roms() if row['version'] == version]

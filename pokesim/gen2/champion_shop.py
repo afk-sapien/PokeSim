@@ -6,6 +6,7 @@ to the clerk's BUY list, through the StoreStock hooks, so the purchase runs the 
 PP Up is priced but not planned: Core does not recognise the Gen II "raise PP of which move" list.
 """
 from ..planning.ledger import FIELD_MOVES
+from ..planning.values import pp_up_slot
 from .marathon import racing
 from .standdown import stand_down, standing_down
 
@@ -259,20 +260,6 @@ def _best(data, snapshot, items):
     return {'item': -item, 'target': -index, 'signature': signature(mon), 'replace': replace, 'quantity': 1}
 
 
-def pp_slot(data, mon):
-    """The strong, low-PP move a PP Up helps most, or None."""
-    options = []
-    for slot, mid in enumerate(mon.moves):
-        move = data.moves.get(mid, {})
-        base = move.get('pp', 0)
-        maximum = mon.max_pp[slot] if slot < len(mon.max_pp) else 0
-        if (mon.level >= 60 and mon.hp > 0 and not mon.status and 0 < base <= 20
-                and move.get('power', 0) >= 60 and move.get('effect') not in ('EFFECT_SELFDESTRUCT', 'EFFECT_OHKO')
-                and base <= maximum < base + 3 * (base // 5)):
-            options.append((move['power'], -base, -slot))
-    return -max(options)[2] if options else None
-
-
 def owned_anywhere(data, snapshot, item):
     return (dict(snapshot.items).get(item, 0) > 0
             or any(getattr(mon, 'held_item', 0) == item for mon in (*snapshot.party, *snapshot.stored)))
@@ -282,7 +269,7 @@ def recipient(data, snapshot, name):
     """The party slot a supply is for, or None when no partner needs it."""
     party = [(index, mon) for index, mon in enumerate(snapshot.party) if not mon.egg]
     if name == 'PP_UP':
-        candidates = [index for index, mon in party if pp_slot(data, mon) is not None]
+        candidates = [index for index, mon in party if pp_up_slot(mon, data.moves) is not None]
     elif name == 'RARE_CANDY':
         candidates = [index for index, mon in party if 30 <= mon.level < 100 and mon.hp > 0]
     elif name in HELD:
@@ -343,7 +330,7 @@ def valid_plan(data, snapshot, plan, offers, *, training=False):
             return False
     elif name in OFFERS and item not in offers:
         return False
-    elif name == 'PP_UP' and pp_slot(data, mon) is None:
+    elif name == 'PP_UP' and pp_up_slot(mon, data.moves) is None:
         return False
     elif name == 'RARE_CANDY' and not 30 <= mon.level < 100:
         return False

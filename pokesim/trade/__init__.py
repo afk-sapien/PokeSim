@@ -6,6 +6,7 @@ PREPARE_SECONDS = 900
 # A preparation's own deadline, in game frames so that a replay ends where the run did. 100 seconds shorter,
 # so at normal speed or faster it fails with its own reason before the coordinator stops waiting.
 PREPARATION_FRAMES = (PREPARE_SECONDS - 100) * 60
+SEALED = 'The party and every PC box are full and no spare duplicate can be released, so no boxed Pokémon can join the party for a trade'
 
 
 def __getattr__(name):
