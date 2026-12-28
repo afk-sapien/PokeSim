@@ -23,8 +23,7 @@ from .supervisor import AdventureRunning
 log = logging.getLogger(__name__)
 # An open screen stream checks this often that its viewer may still watch.
 STREAM_RECHECK_SECONDS = 5
-# The control requests that wait in an adventure's press line, how many presses may wait, and
-# how long a press, or Take Control, Resume or Pause, may wait before it is dropped.
+# The control requests that wait in an adventure's press line. One that waits too long is dropped.
 LINE_ACTIONS = frozenset({'press', 'take_control', 'resume', 'pause'})
 PRESS_LINE_MAX = 8
 PRESS_WAIT_SECONDS = 2
@@ -46,7 +45,7 @@ WORKER_HEADERS = {'content-type', 'cache-control', 'location', 'content-disposit
 
 
 def public_game_path(method, path):
-    """Allow public routes before HTTP client URL normalization can change them."""
+    """Checked before the HTTP client's URL normalization can change the path."""
     if method == 'POST':
         return path in {'api/control', 'api/lease', 'api/trading/preferences', 'api/pc/release', 'api/pc/favor',
                         'api/export-save'}
@@ -61,12 +60,8 @@ def public_game_path(method, path):
 
 
 def read_preview(path):
-    """Read a trade preview whole, or None once the trade has cleaned it up.
-
-    Link workers replace the preview ten times a second and the coordinator removes the
-    folder when the trade ends, so the size has to come from the bytes actually read.
-    A FileResponse sizes the file before opening it and can promise more than it sends.
-    """
+    """The file is replaced ten times a second and removed when the trade ends. A FileResponse sizes a file
+    before opening it, so it could promise more than it sends."""
     try:
         return Path(path).read_bytes()
     except OSError:
@@ -74,7 +69,7 @@ def read_preview(path):
 
 
 def action_of(data):
-    """The action a control or lease request names. It is looked up in tables, so only text or none passes."""
+    """The action is looked up in tables, so only text or none passes."""
     action = data.get('action')
     if action is not None and not isinstance(action, str):
         raise HTTPException(400, 'Send the action as text')
@@ -90,7 +85,6 @@ def line_action(body):
 
 
 def starting(path):
-    """The page of an adventure that is on its way up. Anything but a page is refused."""
     retry = {'Retry-After': '2'}
     if path in GAME_PAGES:
         return HTMLResponse('<!doctype html><title>PokeSim</title><p>This adventure is starting. Reload in a moment.</p>',
@@ -99,7 +93,7 @@ def starting(path):
 
 
 def not_running(path, viewer, adventure, download):
-    """The page of an adventure with neither a worker nor a save to show. Anything but a page is refused."""
+    """An adventure with neither a worker nor a save to show."""
     if path in GAME_PAGES and viewer:
         return HTMLResponse('<!doctype html><title>PokeSim</title><p>This adventure is not running right now.</p>', status_code=409)
     if path in GAME_PAGES:
@@ -115,17 +109,14 @@ class Games:
 
     def __init__(self, app, manager, stopping):
         self.app, self.manager, self.stopping = app, manager, stopping
-        # Each adventure's line: its lock, how many requests are in it, how many of those are presses,
-        # and who has a Take Control in it.
+        # {adventure: [lock, requests in line, presses in line, who has a Take Control in line]}
         self.press_lines = app.state.press_lines = {}
 
     def access(self, aid, path, request, viewer, body):
         """Whether this person may make this game request, and the adventure role the worker sees.
 
-        A watcher gets the view-only game. A player or manager gets the game with only the
-        controls their role allows. A share link counts only under /view/, which is also the
-        only path its cookie is sent to. Control presses also need the control lease. The rights
-        are read again here, after the body arrived, so a change while it streamed counts.
+        A share link counts only under /view/. The rights are read again here, after the body arrived, so a
+        change while it streamed counts.
         """
         actor = self.manager.actor(request)
         if not viewer:
@@ -148,7 +139,6 @@ class Games:
         if not can(actor, action, adventure):
             raise HTTPException(403, 'Your role on this adventure does not allow this')
         if control in policy.LEASE_ACTIONS and not self.manager.leases.holds(aid, actor):
-            # Only the holder takes a place in the press line. Its press is checked again at the front.
             raise HTTPException(409, 'Ask for control first. Someone else may hold it.')
         if control in policy.LEASE_ACTIONS or control in {'resume', 'pause'}:
             # The lease it goes with is read at the front of the press line (see lease_access).
@@ -166,11 +156,9 @@ class Games:
         return adventure
 
     def lease_access(self, aid, request):
-        """The lease a control request goes with, read at the front of the press line, so a change
-        while it waited counts."""
+        """Read at the front of the press line, rights included, so a change while the request waited counts."""
         manager = self.manager
         _, _, control = request.state.lease_control
-        # The wait for the front can take seconds, so the rights are read again here too.
         actor = manager.actor(request)
         actor = policy.Actor(actor.user, actor.grants)
         try:
@@ -191,12 +179,10 @@ class Games:
         if control == 'resume' and not (manager.leases.holds(aid, actor) or can(actor, 'adventure.manage', adventure)):
             raise HTTPException(403, 'Only the person in control or a manager can resume the autopilot')
         if control in {'resume', 'pause'}:
-            # The autopilot takes over again, or the manager stopped it, so nobody holds control.
             # Only the lease held now ends (see end_lease).
             request.state.ends_lease = (control, manager.leases.current(aid))
 
     def lease_route(self, aid, request, body):
-        """The control lease of one adventure: GET reads it, POST acts on it."""
         from .lease import END_CHOICES, LeaseRefused
         manager = self.manager
         # Read again now that the body arrived, like access.
@@ -228,7 +214,7 @@ class Games:
             raise HTTPException(409, str(error)) from None
 
     def still_allowed(self, request, aid):
-        """Re-run the watch check for an open stream: a revoked grant, link or session closes it."""
+        """For an open stream: a revoked grant, link or session closes it."""
         if self.manager.auth_mode != 'accounts':
             return True
         actor = self.manager.actor(request)
@@ -258,8 +244,7 @@ class Games:
             viewer = role == 'viewer'
         action = line_action(body) if request.method == 'POST' and path == 'api/control' else None
         if action:
-            # Presses, Take Control, Resume and Pause go to the worker one at a time and in the
-            # order they arrived, so a Resume never overtakes a press. The line is an asyncio
+            # One at a time and in order, so a Resume never overtakes a press. The line is an asyncio
             # lock, so a queued press holds no thread while it waits.
             lease_control = getattr(request.state, 'lease_control', None)
             async with self.press_line(aid, request, action, lease_control[0].id if lease_control else None):
@@ -271,8 +256,7 @@ class Games:
     @asynccontextmanager
     async def press_line(self, aid, request, action, user_id=None):
         line = self.press_lines.setdefault(aid, [asyncio.Lock(), 0, 0, set()])
-        # Only presses are capped, and only presses count toward it. Each person has one Take
-        # Control in line at a time. Resume and Pause always join, still in order.
+        # Resume and Pause always join the line.
         pressing = action == 'press'
         taking = action == 'take_control' and user_id is not None
         if pressing and line[2] >= PRESS_LINE_MAX:
@@ -283,13 +267,11 @@ class Games:
         line[2] += pressing
         if taking:
             line[3].add(user_id)
-        # The wait is timed on the lease clock, which is the monotonic clock outside tests.
         clock = self.manager.leases.clock
         joined = clock()
         try:
             async with line[0]:
-                # A request that waited behind a stalled worker, or whose page went away, would only
-                # change the game late, so it is dropped instead.
+                # A stale request would only change the game late.
                 if await request.is_disconnected():
                     raise HTTPException(409, 'The page that sent this press closed')
                 if clock() - joined > (PRESS_WAIT_SECONDS if pressing else CONTROL_WAIT_SECONDS):
@@ -307,11 +289,9 @@ class Games:
     async def forward(self, aid, path, request, viewer, body, role):
         """Answer from the Library where it can, and from the adventure's worker otherwise.
 
-        Everything here that reads the registry, the coordinator or the disk runs in a worker
-        thread. This handler shares one event loop with every page of every adventure, so a
-        blocking call here (a registry lock held across a commit, a slow trade history) would
-        stall the whole library, not just this request. Starlette's request pool, not the
-        default executor: background trades hold default-executor threads for minutes.
+        Every read of the registry, the coordinator or the disk must run in a worker thread: a blocking call
+        here stalls every page of the library. Use Starlette's request pool, not the default executor, whose
+        threads background trades hold for minutes.
         """
         if path == 'api/lease':
             return await run_in_threadpool(self.lease_route, aid, request, body)
@@ -335,7 +315,7 @@ class Games:
         return await self.worker_answer(aid, path, request, viewer, body, role, child)
 
     async def library_answer(self, aid, path, request, viewer, role, adventure):
-        """What the Library itself serves inside a game: the trading page, item artwork and shared files."""
+        """What the Library itself serves inside a game, or None."""
         manager = self.manager
         reading = request.method in {'GET', 'HEAD'}
         if path == 'trading' and reading:
@@ -346,7 +326,7 @@ class Games:
         if path == 'api/interactions' and reading:
             return JSONResponse(await run_in_threadpool(manager.coordinator.adventure_status, aid,
                                                         role not in {'manager', 'owner'}))
-        # Item artwork is a library setting, served here too so a view link never needs /api/v1/.
+        # Served here too so a view link never needs /api/v1/.
         if path == 'item-artwork':
             status = await run_in_threadpool(manager.assets.item_artwork.status)
             return JSONResponse({'active': status['active'], 'revision': status['revision']})
@@ -363,7 +343,7 @@ class Games:
         return None
 
     async def portrait(self, aid, path, request):
-        """The Library's portrait for a sprite address, or None and the address to ask the worker for."""
+        """(the Library's portrait or None, the address to ask the worker for)."""
         sprite = re.fullmatch(r'sprites/(shiny/)?([0-9]{1,3})\.png', path)
         if not sprite or request.method not in {'GET', 'HEAD'}:
             return None, path
@@ -372,25 +352,20 @@ class Games:
             raise HTTPException(404)
         image = await run_in_threadpool(self.manager.assets.sprite_path, aid, dex, bool(sprite[1]))
         if image is None and sprite[1]:
-            # No shiny artwork (Generation I, or a cartridge that could not be read): the
-            # normal portrait stands in.
             image = await run_in_threadpool(self.manager.assets.sprite_path, aid, dex)
             path = f'sprites/{dex}.png'
         return None if image is None else FileResponse(image, media_type='image/png'), path
 
     async def while_stopped(self, aid, path, request, viewer, adventure):
-        """For an adventure that is not running: a finished answer, or the read only view of its newest
-        save to ask. Both are None while it runs."""
+        """(a finished answer, the read only view of its newest save to ask). Both are None while it runs."""
         view = None
         download = request.method == 'POST' and path == 'api/export-save'
         if (adventure['state'] in {'stopped', 'failed'} and not adventure['archived']
                 and (request.method in {'GET', 'HEAD'} or download)):
-            # A stopped adventure is shown, and its save downloaded, read only from its newest save.
             try:
                 view = await run_in_threadpool(self.manager.supervisor.viewer, aid)
             except AdventureRunning:
-                # The registry still says stopped while a start brings the worker up. The page
-                # asks again once the adventure reports running.
+                # The registry still says stopped while a start brings the worker up.
                 log.info('Adventure %s is starting, so it has no stopped view', aid)
                 return starting(path), None
             except (RuntimeError, OSError, KeyError):
@@ -400,7 +375,6 @@ class Games:
         return None, view
 
     async def trade_preview(self, aid, path, request):
-        """The screen of the trade this adventure is in, or None when it is in none."""
         manager = self.manager
         active = next((row for row in await run_in_threadpool(manager.registry.transactions, True)
                        if aid in row['plan']['participants'] and row['decision'] is None), None)
@@ -436,7 +410,6 @@ class Games:
             return
 
     async def worker_answer(self, aid, path, request, viewer, body, role, child):
-        """Send the request to the adventure's worker and pass its answer on."""
         if self.app.state.children is None:
             self.app.state.children = httpx.AsyncClient(
                 trust_env=False, timeout=httpx.Timeout(20, read=30),
@@ -448,7 +421,6 @@ class Games:
         if request.headers.get('content-type'):
             headers['Content-Type'] = request.headers['content-type']
         if path == 'api/pokedex' and request.headers.get('if-none-match'):
-            # The species reference only changes with the cartridge, so browsers revalidate it.
             headers['If-None-Match'] = request.headers['if-none-match']
         ends_lease = getattr(request.state, 'ends_lease', None)
         generation = getattr(request.state, 'lease_generation', None)
@@ -456,9 +428,8 @@ class Games:
             headers[LEASE_HEADER] = str(generation)
 
         async def send():
-            # No await between this check and the send. A handover starts its generation on another
-            # thread, so a press that passes here during one was sent by the holder, and the worker
-            # drops it if the take_control got there first.
+            # Keep no await between this check and the send. A press that still passes during a handover is
+            # dropped by the worker if the take_control got there first.
             if generation is not None and self.manager.leases.generation(aid) != generation:
                 return None
             return await client.send(client.build_request(
@@ -483,9 +454,7 @@ class Games:
                                  headers=safe_headers)
 
     def end_lease(self, aid, action, current):
-        """Resume or Pause ends the lease read for it and becomes what the worker should do. The
-        library sends it, and the sweep sends it again until the worker answers. Should the
-        worker refuse it, the lease comes back as it was."""
+        """Resume or Pause ends the lease read for it. Should the worker refuse, the lease comes back."""
         desired = self.manager.leases.choose(aid, action, current)
         if desired is None:
             return None
@@ -502,8 +471,7 @@ class Games:
                              'generation': desired.generation}, status_code=202)
 
     async def stamped_page(self, aid, response):
-        """The adventure renders its pages without knowing which portraits the library
-        serves for it, so the library stamps them here. Pages are a few kilobytes."""
+        """The worker does not know which portraits the library serves for it, so their stamp is added here."""
         try:
             page = await response.aread()
         finally:
@@ -511,19 +479,18 @@ class Games:
         stamp = await run_in_threadpool(self.manager.assets.sprite_version, aid)
         meta = SPRITE_META % stamp
         if self.manager.leases.enforced:
-            # The page asks the library who holds control only when there is a lease to ask about.
             meta += LEASE_META
         page = page.replace((SPRITE_META % SPRITE_VERSION).encode(), meta.encode(), 1)
         return Response(page, status_code=200, media_type=response.headers['content-type'])
 
     async def relay(self, aid, path, request, response):
-        """The worker's answer, decoded here rather than forwarded raw: `content-encoding` is not one of
-        WORKER_HEADERS, so a compressed answer would otherwise reach the browser as undeclared gzip."""
+        """Decoded, not forwarded raw: `content-encoding` is not one of WORKER_HEADERS, so a compressed answer
+        would reach the browser as undeclared gzip."""
         checked = time.monotonic()
         try:
             async for chunk in response.aiter_bytes():
-                # The server waits for open requests before any game saves, and a screen never
-                # ends by itself. A finite reply, such as a save export, still finishes whole.
+                # At shutdown the server waits for open requests before any game saves, and a screen never
+                # ends by itself.
                 if path == 'stream' and self.stopping():
                     return
                 if path == 'stream' and time.monotonic() - checked >= STREAM_RECHECK_SECONDS:
@@ -538,7 +505,7 @@ class Games:
 def install(app, manager, stopping):
     game = Games(app, manager, stopping)
 
-    # A view link: the same game pages, watched without controls. Expose only /view/ to share.
+    # A view link: the same game pages without controls.
     @app.api_route('/view/{aid}/{path:path}', methods=['GET', 'HEAD'])
     async def view(aid: str, path: str, request: Request):
         if not viewer_allows(request.method, path):

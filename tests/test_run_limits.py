@@ -1,9 +1,5 @@
-"""A test run ends by itself when it stalls, runs too long or loses a worker, and says what it was running.
-
-Each case runs pytest in a fresh process on a small test file with this repository's pytest settings and the
-limits plugin (tools/run_limits.py), and checks the run ends long before its test would, or that a long setup
-does not end it.
-"""
+"""Each case runs pytest in a fresh process on a small test file with this repository's pytest settings and the
+limits plugin (tools/run_limits.py)."""
 import os
 from pathlib import Path
 import re
@@ -61,8 +57,8 @@ def test_a_run_that_stalls_ends_in_one_process_too(tmp_path):
 
 
 def test_a_run_past_its_time_limit_ends(tmp_path):
-    # The wall clock starts at configure, so it also ends a run hung in collection. On a slow runner it can fire
-    # during collection too (the macOS Intel job of run 50289115481), so only what holds in any phase is checked.
+    # The wall clock starts at configure, so on a slow runner it can fire during collection, and only what holds in
+    # any phase is checked.
     code, output, seconds = run(tmp_path, WAITS, '-n', '0', '--stall-minutes', '0', '--wall-minutes', '0.1')
     assert code == pytest.ExitCode.INTERRUPTED, output[-3000:]
     assert 'run limits: the run passed its 0.1 minute limit, so the run ends here' in output, output[-3000:]
@@ -70,8 +66,7 @@ def test_a_run_past_its_time_limit_ends(tmp_path):
 
 
 def test_a_hung_test_fails_alone_at_its_own_time_limit(tmp_path):
-    # One hung test held the whole run until the stall limit ended it. Each test now has a time limit of its own,
-    # shrunk here to 2 seconds, and the tests after it on the same worker still run.
+    # Each test has a time limit of its own, shrunk here to 2 seconds.
     settings = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
     assert settings['tool']['pytest']['ini_options']['timeout'] > 0
     hangs = f'import time\n{BEFORE}def test_hangs():\n    time.sleep(300)\n{AFTER}'
@@ -111,8 +106,7 @@ def test_a_long_setup_does_not_end_the_run(tmp_path, workers):
 
 @pytest.mark.parametrize('workers', ('0', '1'))
 def test_replays_finishing_inside_one_setup_keep_the_run_going(tmp_path, workers):
-    # Every private replay plays in one fixture's setup, so a slow night had no finished test for 15 minutes
-    # and the run ended although it was still working. One that stops finishing replays still ends the run.
+    # Every private replay plays in one fixture's setup, so no test finishes for a long time while the run works.
     batch = ("import time\n\nimport pytest\n\nfrom tools import run_limits\n\n@pytest.fixture(scope='module')\n"
              'def replays():\n    for _ in range(12):\n        time.sleep(1)\n        run_limits.progress()\n{hang}\n'
              'def test_replay(replays):\n    pass\n')
@@ -127,8 +121,7 @@ def test_replays_finishing_inside_one_setup_keep_the_run_going(tmp_path, workers
 
 @pytest.mark.parametrize('workers', ('0', '2'))
 def test_a_slow_collection_does_not_end_the_run(tmp_path, workers):
-    # The stall clock started when pytest did, so a runner slower to collect than the stall limit ended the run
-    # before its first test (PR 940's macOS Intel job). The clock now starts when collection ends.
+    # The stall clock starts when collection ends, so a slow runner may take longer than the limit to collect.
     slow = 'import time\n\ntime.sleep(10)\n\ndef test_quick():\n    pass\n'
     code, output, _ = run(tmp_path, slow, '-n', workers, '--stall-minutes', '0.1')
     assert code == pytest.ExitCode.OK, output[-3000:]

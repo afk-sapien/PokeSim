@@ -1,9 +1,6 @@
-"""Cable endpoints and Center checks on real cartridges.
-
-Collected only when POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) or
+"""Collected only when POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) or
 POKESIM_CORE_GEN2_ROMS (gold.gbc, silver.gbc, crystal.gbc) names a folder of ROMs.
-No two-cartridge saves are committed, so these cases check the attachment, the
-parking padding and the driver's first decisions on a new game, not a whole trade.
+No two-cartridge saves are committed, so no case plays a whole trade.
 """
 import hashlib
 import os

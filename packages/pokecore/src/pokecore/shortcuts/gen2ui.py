@@ -1,9 +1,7 @@
-"""Read-only screen reading for Gold, Silver and Crystal.
+"""Screen reading for Gold, Silver and Crystal.
 
-The classifier reads the 20x18 tilemap and a few menu bytes through Core's Gen 2
-memory map, always through an explicit WRAM bank. Map tiles in the overworld
-decode as random letters, so text is only trusted inside menu frames, the text
-box, or at the fixed places each menu draws it.
+Map tiles in the overworld decode as random letters, so text is only trusted inside
+menu frames, the text box, or at the fixed places each menu draws it.
 """
 from __future__ import annotations
 
@@ -18,8 +16,8 @@ from ..gen2.tables import GameTables
 from ..textmatch import has_word
 from .screens import MAIN_MENU_WORDS, normalize, pregame_menu, stack_words
 
-# Menu and battle symbols the shortcuts read, as (Gold and Silver, Crystal) addresses from the pret
-# symbol files. Bank 1 holds 0xD000 to 0xDFFF, everything else is bank 0.
+# (Gold and Silver, Crystal) addresses from the pret symbol files. Bank 1 holds 0xD000 to 0xDFFF,
+# everything else is bank 0.
 UI_SYMBOLS = {
     'wMenuScrollPosition': (0xCFD4, 0xD0E4),
     'w2DMenuNumRows': (0xCEDA, 0xCFA3),
@@ -48,12 +46,10 @@ UI_SYMBOLS = {
 LCDC = 0xFF40
 # hMapAnims is 1 while the overworld animates. The intro, title and main menu never set it.
 H_MAP_ANIMS = {'gold': 0xFFE0, 'silver': 0xFFE0, 'crystal': 0xFFDE}
-# Tiles.
 BOX_TL, BOX_H, BOX_TR, BOX_V, BOX_BL, BOX_BR = 0x79, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E
 CURSOR, IDLE_CURSOR, MORE = 0xED, 0xEC, 0xEE
 TIMES = 0xF1
 DIGITS = range(0xF6, 0x100)
-# Battle menu cursor tiles and their labels.
 BATTLE_MENU = {(9, 14): 'FIGHT', (15, 14): 'PKMN', (9, 16): 'PACK', (15, 16): 'RUN'}
 _EXPAND = {'<PK>': 'PK', '<MN>': 'MN', '<PO>': 'PO', '<KE>': 'Ké', '<DOT>': '.', '<PKMN>': 'PKMN', '#': 'POKé',
            '<PC>': 'PC', '<TM>': 'TM', '<TRAINER>': 'TRAINER', '<ROCKET>': 'ROCKET'}
@@ -71,7 +67,7 @@ def tables(version):
 
 @lru_cache(maxsize=3)
 def _glyphs(version):
-    """Each tile's text by tile number, as one character and with its letters spelled out."""
+    """Two tables by tile number: one character each, and with letters spelled out."""
     single, wide = [' '] * 256, [' '] * 256
     for tile, value in charmap(version).items():
         wide[tile] = _EXPAND.get(value, value if not value.startswith('<') else ' ')
@@ -122,23 +118,18 @@ def rows_of(view):
 
 
 def tile_text(view, x0, x1, y):
-    """Text of tiles x0..x1-1 on row y, with PK MN, POKé and contractions spelled out."""
+    """Tiles x0..x1-1 of row y, with PK MN, POKé and contractions spelled out."""
     wide = _glyphs(view.version)[1]
     return ''.join([wide[tile] for tile in view.tiles[y * 20 + x0:y * 20 + x1]])
 
 
 def text_box(view):
-    """The bottom text box joined with spaces, or '' when no text box is framed there.
-
-    The standard box spans rows 12 to 17. The party prompt box starts at row 14 and
-    Bill's PC prints in a one-line box on rows 15 to 17. The mart money box or a
-    YES/NO box can overlap a corner, so rows without both side bars are skipped.
-    """
+    """The lines of :func:`text_box_lines` joined with spaces."""
     return ' '.join(text_box_lines(view))
 
 
 def text_box_top(view):
-    """The top row of the bottom text box, as ``text_box`` finds it, or None with no box."""
+    """The top row of the bottom text box: 12, 14 for a party prompt, 15 for Bill's PC, or None."""
     if view.tile(0, 17) != BOX_BL:
         return None
     return next((y for y in (12, 14, 15) if view.tile(0, y) in (BOX_TL, BOX_V)
@@ -146,7 +137,10 @@ def text_box_top(view):
 
 
 def text_box_lines(view):
-    """The non-blank lines of the bottom text box, as ``text_box`` finds it, or [] with no box."""
+    """The non-blank lines of the bottom text box, or [] with no box.
+
+    A money or YES/NO box can overlap a corner, so rows without both side bars are skipped.
+    """
     top = text_box_top(view)
     if top is None:
         return []
@@ -161,7 +155,7 @@ def cursors(view, tile=CURSOR):
 
 
 def box_around(view, x, y):
-    """The menu frame around (x, y) as (left, top, right, bottom), or None when unframed."""
+    """(left, top, right, bottom) of the menu frame, or None."""
     left = next((col for col in range(x - 1, -1, -1) if view.tile(col, y) == BOX_V), None)
     if left is None:
         return None
@@ -314,7 +308,7 @@ def read_party(memory, version):
 
 
 def read_pockets(memory, version):
-    """Pack pockets and the item PC as lists of (item ID, quantity), in on-screen order."""
+    """{pocket or item PC: [(item ID, quantity)]}, in on-screen order."""
     from ..gen2.state import read_items
     from .items import gen2_tm_item
     items = read_items(memory, version)
@@ -324,26 +318,25 @@ def read_pockets(memory, version):
 
 
 def read_bag(memory, version):
-    """Every pack entry as (item ID, quantity), pocket after pocket."""
+    """[(item ID, quantity)], pocket after pocket."""
     pockets = read_pockets(memory, version)
     return [entry for name in POCKETS for entry in pockets[name]]
 
 
 def box_count(memory, version):
-    """Pokemon in the active PC box."""
+    """Of the active PC box."""
     from ..gen2.state import read_box_counts
     counts, active = read_box_counts(memory, version)
     return counts[active]
 
 
 def box_mons(memory, version):
-    """Pokemon in the active PC box as decoded structs."""
+    """Decoded structs of the active PC box."""
     from ..gen2.state import read_box_structs
     return read_box_structs(memory, version)
 
 
 def holds_mail(mon):
-    """True when the Pokemon holds a mail item."""
     from .items import item_kind
     return bool(mon.get('held_item')) and item_kind(mon['held_item'], 'crystal').kind == 'mail'
 
@@ -381,9 +374,8 @@ def cont_wait(memory, sp):
 
     ``memory`` is raw emulator memory and ``sp`` the CPU stack pointer. Box nicknames
     print without CorrectNickErrors, so a traded <CONT> (0x55), <PARA> (0x51) or
-    <PROMPT> (0x58) stops the Bill's PC list mid-draw. PromptButton is found from
-    _ContText, and every home bank call to it is a continue-only text wait. Only live
-    stack words are read. False when the routine is not found.
+    <PROMPT> (0x58) stops the Bill's PC list mid-draw. Every home bank call to
+    PromptButton is a continue-only text wait.
     """
     if not 0xC000 <= sp < 0xE000:
         return False
@@ -409,13 +401,12 @@ def fly_destination(view):
 
 
 def menu_label(row):
-    """The label of one menu row (a ``rows_of`` string): frame bars, a leading kana
-    column, the pack image beside TM and HM rows, item numbers and cursors removed."""
+    """The label of one ``rows_of`` row, without frame, cursor, item number, a leading kana
+    column or the pack image in columns 0 to 4 beside TM and HM rows."""
     if row.count('│') >= 2:
         row = row.rsplit('│', 2)[-2]
     if any('\u3040' <= char <= '\u30ff' for char in row[:5]):
         row = row[5:]
-    # The pack image occupies columns 0 through 4 beside TM and HM rows.
     if re.match(r'(?:H\d|\d{2})[\s▶▷]', row[5:]):
         row = row[5:]
     return re.sub(r'^[\s│▷▶]*(?:H?\d+[\s▷▶]*)?', '', row).strip(' │')
@@ -439,9 +430,8 @@ def choose(rows, label, *, exact=False):
 def close_pc(rows, text):
     """The button that leaves a Pokémon Center PC whose list (BILL's PC ... TURN OFF) is on screen.
 
-    ``text`` is the screen text. The list stays drawn under messages such as "BILL's PC
-    accessed." and those hold the cursor until they are dismissed. Moving toward TURN OFF
-    works only while the list asks "Access whose PC?". Otherwise B dismisses the message.
+    The list stays drawn under messages such as "BILL's PC accessed.", which hold the cursor
+    until B dismisses them.
     """
     if 'whose PC' in text:
         return choose(rows, 'TURN OFF') or 'b'

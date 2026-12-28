@@ -1,11 +1,7 @@
-"""The goal watch holds the goal the run charges.
+"""The goal watch must hold the goal the search read charges.
 
 A better-DV or shiny search is suspended while other work holds the plan (policy.story), and the Pokédex hunt
-keeps its target meanwhile. The search read charges the running goal (collection.observe_search, through
-postgame.running_search), and the goal watch takes the running goal for the no-progress guards
-(standdown.goal_key and standdown.hunt, through kinds.running). With a search suspended on one map and the
-target hunted on another, the watch held the search, so the frames charged to the hunt spared nothing
-(invariants.spare) and the battles on the hunt's map never kept it healthy (progress_events.encounter).
+keeps its target meanwhile, so the two can stand on different maps.
 """
 from types import SimpleNamespace
 
@@ -24,7 +20,6 @@ SEARCH_MAP, TARGET_MAP = 5, 50
 
 @pytest.fixture(autouse=True)
 def rows(monkeypatch):
-    """The progress rows the goal watch writes, kept in a list in place of the database."""
     written = []
     monkeypatch.setattr(progress_events, 'write', lambda store, kind, **fields: written.append((kind, fields)))
     monkeypatch.setattr(progress_events.GoalWatch, 'flush', lambda self, store: self.pending.clear())
@@ -39,7 +34,6 @@ def policy():
 
 
 def search(kind, **run):
-    """A better-DV or shiny search for Pidgey on SEARCH_MAP."""
     return {'kind': kind, 'species': 16, 'row': {'map': SEARCH_MAP, 'method': 'grass', 'species': 16, 'chance': 30,
                                                  'time': 'any'},
             'started': 0, 'shinies': 0, 'caught': 0, 'encounters': 0, 'maps': 0, 'expected': search_expected(30), **run}
@@ -66,8 +60,6 @@ def decide(owner, host, store, here, frames=60):
 
 @pytest.mark.parametrize('kind', ['shiny', 'quality'])
 def test_a_suspended_search_is_never_the_goal_watchs_key(kind):
-    """The watch takes what the read charges: the kept target's key, species and map, not the suspended
-    search's."""
     owner = policy()
     owner.collection['postgame'] = {'activity': search(kind, suspended=True)}
     row, activity = postgame.running_search(owner)
@@ -77,9 +69,6 @@ def test_a_suspended_search_is_never_the_goal_watchs_key(kind):
 
 
 def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_suspended():
-    """End to end: a shiny search suspended on its map and the target hunted on another. The hunt's charge
-    goes to the key the watch holds, so a healthy hunt spares its frames, and a battle on the hunt's own map
-    is its last battle."""
     owner = policy()
     owner.collection['postgame'] = {'activity': search('shiny', suspended=True)}
     host, store = worker()
@@ -97,10 +86,7 @@ def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_
 
 @pytest.mark.parametrize('kind', ['shiny', 'marathon', 'train', 'league'])
 def test_every_activity_resumes_only_through_its_own_step(monkeypatch, kind):
-    """policy.story suspends every activity at the start of a decision. Only the search's goal took it up
-    again, so a Marathon or postgame training activity stayed suspended for good once read through
-    kinds.running. postgame.step resumes any kind whose own step gives a goal, and leaves it suspended when
-    the step gives none."""
+    """policy.story suspends every activity at the start of a decision."""
     from pokesim.gen2 import kinds
     owner = policy()
     record = kinds.start(kinds.activity({'kind': kind}), {**search(kind), 'suspended': True})
@@ -119,8 +105,7 @@ def test_every_activity_resumes_only_through_its_own_step(monkeypatch, kind):
 
 
 def test_a_search_that_holds_the_plan_is_the_watchs_key_on_its_own_map():
-    """A shiny search that holds the plan is charged and watched on its own map, any wild battle there its
-    target met, though the Pokédex hunt keeps its target."""
+    """Any wild battle on a shiny search's map counts as its target met."""
     owner = policy()
     owner.collection['postgame'] = {'activity': search('shiny')}
     host, store = worker()

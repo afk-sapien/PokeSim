@@ -9,15 +9,15 @@ from fastapi.responses import Response, StreamingResponse
 
 from .. import config
 
-# The longest an open screen stream stays silent. The library's proxy gives up on a child after 30.
+# The library's proxy gives up on a silent stream after 30.
 STREAM_KEEPALIVE_SECONDS = 10
 
 
 class FrameBell:
     """Wakes each open screen stream as soon as the game publishes a frame.
 
-    One thread waits on the emulator's frame condition while a stream is open and ends after the last
-    one closes. An emulator without that condition never rings, and its streams poll as before."""
+    One thread waits on the emulator's frame condition while a stream is open. An emulator without that
+    condition never rings, and its streams poll."""
 
     def __init__(self, emu):
         cond = getattr(emu, 'frame_cond', None)
@@ -73,15 +73,14 @@ async def screen_parts(emu, frame_bell, boundary):
             yield part(data)
         while True:
             emu.watch()     # keep frames being produced for as long as this stream is open
-            # A paused game draws nothing new. Sending its frame again now and then keeps the
-            # library's proxy and any reverse proxy from closing a quiet stream.
+            # A paused game draws nothing new. Sending its frame again keeps proxies from closing the stream.
             if emu.frame_seq != seq or clock() - sent >= STREAM_KEEPALIVE_SECONDS:
                 seq, sent = emu.frame_seq, clock()
                 if emu.frame_image:
                     yield part(emu.frame_image)
             bell.clear()
             if emu.frame_seq == seq:
-                # A new frame goes out at once. The poll stays as the fallback and the keepalive.
+                # The timeout is the fallback poll and the keepalive.
                 try:
                     await asyncio.wait_for(bell.wait(), delay)
                 except TimeoutError:
@@ -98,8 +97,7 @@ def install(app, game):
         from ..audio import MAX_SPEED, SAMPLE_RATE
         state, sequence, pcm, speed, dropped = emu.audio_packet(after)
         if speed > MAX_SPEED:
-            # Too fast to hear. The page mutes and the wire stays quiet, and the cut frames
-            # count as dropped so no audio goes missing without a trace.
+            # Too fast to hear, so nothing is sent and the cut frames count as dropped.
             pcm = b''
             if after >= 0:
                 dropped = max(dropped, sequence - after)

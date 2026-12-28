@@ -15,11 +15,10 @@ FROZEN = 'Settings are frozen until the trade is resolved'
 
 
 def problems_for(manager, actor, rows):
-    """The watchdog's problems `actor` may read. `rows` are the adventures they can see."""
+    """`rows` are the adventures `actor` can see."""
     attention = manager.watchdog.public()
     if actor.admin:
         return attention
-    # Library problems are for admins. A member sees those of adventures they can watch.
     shown = {row['id'] for row in rows}
     return {**attention, 'problems': [problem for problem in attention['problems'] if problem['adventure_id'] in shown]}
 
@@ -110,7 +109,7 @@ def install_reads(app, manager):
 
 def install_cartridges(app, manager, access):
     def shelf(request):
-        """Whose adventures the Library shelf lists: a member's own under accounts, otherwise everyone's."""
+        """The owner whose adventures the shelf lists. None means everyone's."""
         return access.owner_of(request) if manager.auth_mode == 'accounts' and not request.state.actor.admin else None
 
     @app.get('/api/v1/assets')
@@ -135,14 +134,13 @@ def install_cartridges(app, manager, access):
 
     @app.post('/api/v1/assets/rom')
     async def add_rom(request: Request):
-        # Kept for scripts and older pages: the cartridge row, as before, plus where it went.
+        # Scripts read the cartridge row here.
         result = await add_cartridge(request)
         return {**result['rom'], 'title': result['title'], 'message': result['message']}
 
     @app.get('/api/v1/cartridges')
     def cartridges(request: Request):
         from ..cartridges import supported_names
-        # The new adventure form reads its cartridges here, and with them the server's default for animations.
         return {'slots': manager.assets.cartridge_slots(shelf(request)), 'supported': supported_names(),
                 'battle_animations': config.BATTLE_ANIMATIONS}
 
@@ -159,7 +157,6 @@ def install_cartridges(app, manager, access):
 
 
 def install_lifecycle(app, manager, access):
-    """Create, start and stop."""
     owner_of, save = access.owner_of, access.save
 
     @app.post('/api/v1/adventures')
@@ -167,7 +164,6 @@ def install_lifecycle(app, manager, access):
         manager.check_available()
         data = await json_body(request)
         settings = new_settings(manager, data)
-        # The registry refuses a ROM that is not on the Library shelf.
         return await run_in_threadpool(save, request, lambda: manager.registry.create(
             data.get('name', ''), data.get('rom_id', ''), settings, data.get('request_id', identifier()), owner=owner_of(request)))
 
@@ -188,7 +184,7 @@ def install_lifecycle(app, manager, access):
             return accepted
 
         def admit():
-            # One start at a time passes the cap check, so two starts cannot both take the last place.
+            # So two starts cannot both take the last place.
             with manager.cap_lock:
                 return save(request, write)
         if await run_in_threadpool(admit):
@@ -202,7 +198,7 @@ def install_lifecycle(app, manager, access):
         data = await json_body(request)
 
         def write():
-            """Ask for the stop, and say whether to carry it out now."""
+            """Returns whether to carry the stop out now."""
             accepted = manager.registry.request_lifecycle(aid, 'stop', data.get('request_id', identifier()),
                                                           owner=owner_of(request))
             waits = accepted and manager.coordinator.reserved(aid)
@@ -215,7 +211,6 @@ def install_lifecycle(app, manager, access):
 
 
 def install_removal(app, manager, access):
-    """Delete and archive."""
     save = access.save
 
     @app.delete('/api/v1/adventures/{aid}')
@@ -242,7 +237,6 @@ def install_removal(app, manager, access):
 
 
 def install_edits(app, manager, access):
-    """Change an adventure's name, place and settings."""
     save = access.save
 
     @app.patch('/api/v1/adventures/{aid}')
@@ -269,7 +263,6 @@ def install_edits(app, manager, access):
         return result
 
     def save_settings(request, aid, changes):
-        """Save already checked ``changes`` to the settings of an adventure no trade holds."""
         def write():
             adventure = manager.registry.adventure(aid)
             if manager.coordinator.reserved(aid):

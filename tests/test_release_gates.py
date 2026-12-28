@@ -1,4 +1,3 @@
-"""The publish gate must accept only complete, successful runs and stay in step with the workflows."""
 import base64
 from datetime import datetime, timedelta, timezone
 import io
@@ -50,7 +49,7 @@ def test_unfinished_runs_are_waited_for_not_passed():
 SWITCH = re.compile(r"^\$\{\{ fromJSON\((?P<arms>.+)\) \}\}$")
 ARM = re.compile(r"(?:\((?P<when>.+?)\) && )?'(?P<list>\[[^']*\])'(?: \|\| |$)")
 CLAUSE = re.compile(r"^github\.(?P<key>\w+) == '(?P<value>[^']*)'$")
-# What starts each kind of run: the event, its ref and whether a pull request is a draft.
+# Kind of run: (event, ref, whether the pull request is a draft).
 RUNS = {
     'nightly': ('schedule', 'refs/heads/main', False),
     'manual': ('workflow_dispatch', 'refs/heads/test/some-branch', False),
@@ -89,7 +88,7 @@ def axis(value, run):
 
 
 def workflow_job_names(workflow, run='nightly'):
-    """The job names GitHub reports for one kind of run of a workflow file, with every matrix combination expanded."""
+    """The job names GitHub reports for one kind of run, with every matrix combination expanded."""
     import itertools
     names = []
     for key, job in load_workflow(workflow)['jobs'].items():
@@ -112,7 +111,6 @@ def workflow_job_names(workflow, run='nightly'):
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
 def test_required_jobs_are_exactly_the_jobs_of_the_workflow(workflow):
-    """Every job, every matrix shard (Windows included), is required, and nothing is required that does not exist."""
     assert sorted(release.REQUIRED[workflow]) == sorted(workflow_job_names(workflow))
 
 
@@ -121,16 +119,13 @@ FAST = {
                'browser (1/4)', 'browser (2/4)', 'browser (3/4)', 'browser (4/4)', 'container (amd64)', 'ci gate'],
     'python-install.yml': ['changes', 'native tests (ubuntu-22.04, 1/1)', 'install (ubuntu-22.04)', 'acceleration', 'install gate'],
 }
-# Out of draft, a pull request also runs the native tests on Intel macOS, the runner that failed on every
-# macOS or Windows break main found in December 2026.
+# Out of draft, a pull request also runs the native tests on Intel macOS, which catches most platform breaks.
 READY = {**FAST, 'python-install.yml': FAST['python-install.yml'] + ['native tests (macos-15-intel, 1/2)',
                                                                      'native tests (macos-15-intel, 2/2)']}
 
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
 def test_drafts_and_feature_pushes_run_one_platform_and_keep_the_required_gate(workflow):
-    """A draft pull request or a feature branch push runs Linux x86 and Python 3.12 only, and still reports the
-    gate the ruleset requires."""
     for run in ('draft', 'feature'):
         assert sorted(workflow_job_names(workflow, run)) == sorted(FAST[workflow])
     assert set(FAST[workflow]) <= set(release.REQUIRED[workflow])
@@ -144,16 +139,14 @@ def test_a_pull_request_out_of_draft_adds_only_the_intel_macos_native_tests(work
 
 
 def test_a_draft_leaving_draft_starts_the_intel_macos_job():
-    """The default pull_request types skip ready_for_review, so without it a draft that leaves draft keeps its
-    Linux only run until the next push."""
+    """The default pull_request types skip ready_for_review."""
     on = load_workflow('python-install.yml').get('on', load_workflow('python-install.yml').get(True))
     assert set(on['pull_request']['types']) == {'opened', 'synchronize', 'reopened', 'ready_for_review'}
 
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
 def test_the_full_matrix_runs_nightly_and_by_hand_and_never_on_a_tag(workflow):
-    """A tag names a main commit whose runs already passed the gate, so a tag run only repeated them, at
-    about 328 runner minutes a week."""
+    """A tag names a main commit whose runs already passed the gate."""
     assert workflow_job_names(workflow, 'manual') == workflow_job_names(workflow, 'nightly')
     on = load_workflow(workflow).get('on', load_workflow(workflow).get(True))
     assert 'main' in on['push']['branches'] and 'tags' not in on['push']
@@ -162,8 +155,7 @@ def test_the_full_matrix_runs_nightly_and_by_hand_and_never_on_a_tag(workflow):
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
 def test_a_push_to_main_runs_every_job_but_apple_silicon(workflow):
-    """A platform failure shows on the main commit that caused it. GitHub often has no Apple Silicon runner
-    free, so those jobs run at night and by hand, and the gate asks a public release for them."""
+    """GitHub often has no Apple Silicon runner free, so only a public release waits for those jobs."""
     skipped = {'python-install.yml': ['native tests (macos-15, 1/1)', 'install (macos-15)']}
     assert release.NOT_ON_PUSH == skipped
     assert sorted(workflow_job_names(workflow, 'main') + skipped.get(workflow, [])) == sorted(release.REQUIRED[workflow])
@@ -171,7 +163,7 @@ def test_a_push_to_main_runs_every_job_but_apple_silicon(workflow):
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
 def test_only_a_pull_request_run_is_ever_cancelled(workflow):
-    """Push, tag and nightly runs are evidence for one exact commit, so each has its own group and finishes."""
+    """Push and nightly runs are evidence for one exact commit, so each must finish."""
     concurrency = load_workflow(workflow)['concurrency']
     assert concurrency['cancel-in-progress'] == "${{ github.event_name == 'pull_request' }}"
     assert "github.event_name == 'pull_request' && github.ref || github.sha" in concurrency['group']
@@ -283,7 +275,7 @@ def test_shards_cover_the_suite_exactly_once(monkeypatch):
 
 
 def test_shards_balance_by_recorded_time_and_guess_new_modules(tmp_path, monkeypatch):
-    """One slow module gets a shard to itself, and a module with no record counts the median time per test."""
+    """A module with no record counts the median time per test."""
     conftest = root_conftest()
     durations = tmp_path / 'durations.json'
     durations.write_text(json.dumps({'modules': {
@@ -377,9 +369,8 @@ CURRENT = (ROOT / 'tools/release.py').read_text(encoding='utf-8')
 
 
 class GitHub:
-    """A fake GitHub: every workflow run of the commit whatever the query asks, their jobs, the compare status,
-    one release, job logs and each commit's tools/release.py, by default this one. It records the reruns
-    asked for."""
+    """A fake GitHub. It returns every workflow run of the commit whatever the query asks, and each commit's
+    tools/release.py is this one by default."""
 
     def __init__(self, monkeypatch, runs, jobs, compare='identical', logs=None):
         self.runs, self.jobs, self.compare, self.logs = runs, jobs, compare, logs or {}
@@ -431,8 +422,7 @@ def test_push_mode_counts_only_the_commits_push_runs_on_main(monkeypatch):
 
 
 def test_an_older_commit_is_judged_by_the_jobs_its_own_workflow_files_had(monkeypatch):
-    """A rollback goes to a commit from before a job was added, so its run can never hold that job. The
-    commit's own list says which jobs it had, and its tests kept that list in step with its workflow files."""
+    """A rollback can go to a commit from before a job was added, so its run can never hold that job."""
     older = [item for item in complete('ci.yml') if item['name'] not in ('changes', 'web')]
     older[0]['steps'] = complete('ci.yml')[0]['steps']
     github = GitHub(monkeypatch, [run_of(4)], {4: older})
@@ -462,15 +452,13 @@ def test_pull_request_mode_counts_its_own_runs_and_needs_only_the_gate_job(monke
     github = GitHub(monkeypatch, [run_of(5, event='pull_request', branch='batch-six/pipeline')], {5: fast, 6: fast[:-1]})
     assert gate(pull_request=True).workflow('ci.yml')[0] == 'ok'
     assert gate().workflow('ci.yml')[0] == 'wait'
-    # A main push run with only the short matrix lacks required jobs.
     github.runs = [run_of(6)]
     assert gate().workflow('ci.yml')[0] == 'stop'
     assert gate(pull_request=True).workflow('ci.yml')[0] == 'wait'
 
 
 def test_a_draft_run_never_counts_once_the_pull_request_has_a_later_run(monkeypatch):
-    """#988 ran Python install twice on one head: as a draft, without the Intel macOS tests, and again in full
-    once it left draft. The merge gate took the draft run while the full one was still going."""
+    """One head can have two runs: a draft run without the Intel macOS tests, and a full run once it left draft."""
     draft, full = 51311933166, 51314650932
     short = [job(name) for name in ('changes', 'install (ubuntu-22.04)', 'native tests (ubuntu-22.04, 1/1)',
                                     'acceleration', 'install gate')]
@@ -486,15 +474,13 @@ def test_a_draft_run_never_counts_once_the_pull_request_has_a_later_run(monkeypa
     assert ask.workflow('python-install.yml')[:2] == ('wait', f'run {full} attempt 1 in_progress')
     github.runs = [install(draft), install(full)]
     assert ask.workflow('python-install.yml')[:2] == ('ok', f'run {full} attempt 1: 7 jobs succeeded')
-    # A later run that failed is not passed over for the draft run either.
     github.jobs[full] = short[:-1] + [ran_and_failed('native tests (macos-15-intel, 1/2)', 8), ran_and_failed('install gate', 9)]
     github.logs = {8: ['FAILED tests/test_x.py::test_y']}
     assert ask.workflow('python-install.yml')[0] == 'stop'
 
 
 def test_a_full_run_that_starts_after_the_draft_run_passed_is_awaited(monkeypatch, capsys):
-    """The draft's Python install run is green while CI is still going. The pull request leaves draft, a full
-    install run starts, and then CI ends. The gate must ask Python install again before it passes."""
+    """The draft's install run is green while CI is still going, and the full install run starts before CI ends."""
     monkeypatch.setenv('GH_TOKEN', 'unused')
 
     def ci(status):
@@ -565,7 +551,7 @@ def test_the_gate_job_takes_a_skipped_job_only_for_a_web_only_change(workflow, r
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
 def test_a_web_only_main_commit_passes_only_with_the_commit_before_it(monkeypatch, workflow):
-    """Its run skipped the Python suite and the platforms, so a full run of the code it kept must have passed."""
+    """A web-only run skips the Python suite and the platforms."""
     before = {**run_of(10, workflow), 'head_sha': PARENT}
     github = GitHub(monkeypatch, [run_of(11, workflow)], {10: complete(workflow), 11: web_only_run(workflow)})
     github.parents = {SHA: PARENT}
@@ -588,7 +574,6 @@ def test_a_web_only_run_with_a_failed_missing_or_other_skipped_job_does_not_pass
         assert release.judge(workflow, rest)[0] == 'fail', jobs[index]['name']
         for conclusion in ('skipped', 'failure'):
             assert release.judge(workflow, [*rest, {**jobs[index], 'conclusion': conclusion}])[0] == 'fail'
-    # Some skipped and some not is no web-only run.
     assert release.judge(workflow, [{**item, 'conclusion': 'success'} if item is jobs[-1] else item
                                     for item in jobs])[0] == 'fail'
 
@@ -602,7 +587,6 @@ def test_a_runner_fault_is_rerun_once_and_stops_the_gate_if_it_stays(monkeypatch
     assert github.reruns == []
     once = gate(pull_request=True, rerun=True)
     assert once.workflow('python-install.yml')[0] == 'wait'
-    # Until the rerun shows as a new attempt, the gate waits and asks for nothing more.
     assert once.workflow('python-install.yml')[0] == 'wait'
     assert github.reruns == [7]
     github.runs = [run_of(7, 'python-install.yml', 'pull_request', 'fix', attempt=2)]
@@ -612,7 +596,6 @@ def test_a_runner_fault_is_rerun_once_and_stops_the_gate_if_it_stays(monkeypatch
 
 
 def swap(workflow, replacement):
-    """A complete run of the workflow with one job replaced by another of the same name."""
     return [replacement if item['name'] == replacement['name'] else item for item in complete(workflow)]
 
 
@@ -645,7 +628,6 @@ def test_an_ordinary_deploy_passes_without_a_macos_or_windows_job_that_got_no_ru
     GitHub(monkeypatch, [run_of(7, 'python-install.yml', attempt=3)], {7: jobs})
     deploy = deploy_gate()
     assert deploy[0] == 'ok' and MAC in deploy[1]
-    # Every other use of the gate, a public release among them, still needs the job.
     assert gate().workflow('python-install.yml')[0] == 'stop'
     assert release.judge('python-install.yml', jobs)[0] == 'fault'
 
@@ -682,7 +664,6 @@ def test_an_ordinary_deploy_refuses_a_job_with_no_runner_that_failed_in_an_earli
     github.earlier[7] = installs(off_linux({**ran_and_failed(MAC, 11), 'conclusion': conclusion}))
     state, reason, _ = deploy_gate()
     assert state == 'stop' and MAC in reason
-    # An earlier attempt that got no runner either, or a failure of another job that then passed, is no failure of it.
     github.earlier[7] = installs(off_linux(no_runner(MAC)), off_linux(ran_and_failed(INTEL, 12), 'macos-15-intel'))
     assert deploy_gate()[0] == 'ok'
 
@@ -700,7 +681,6 @@ def test_an_ordinary_deploy_refuses_a_job_with_no_runner_that_failed_in_a_nightl
     GitHub(monkeypatch, [run_of(8, 'python-install.yml', attempt=2), run_of(9, 'python-install.yml', event)], jobs,
            logs={11: ['FAILED it']})
     assert deploy_gate()[0] == 'stop'
-    # Such a run is still no evidence that the job passed.
     jobs[9] = complete('python-install.yml')
     jobs[8] = installs(off_linux(ran_and_failed(MAC, 11)))
     assert deploy_gate()[0] == 'stop'
@@ -766,7 +746,6 @@ def test_an_ordinary_deploy_does_not_wait_for_macos_or_windows_jobs(monkeypatch,
     # The gate job that sums up the others does not bring the wait back when GitHub lists it early.
     github.jobs[7].append(unfinished('install gate', 'ubuntu-latest'))
     assert deploy_gate()[0] == 'ok'
-    # Every other use of the gate, a public release among them, waits.
     assert gate().workflow('python-install.yml')[0] == 'wait'
 
 
@@ -794,7 +773,6 @@ def test_an_ordinary_deploy_does_not_pass_a_macos_job_that_already_failed(monkey
     assert deploy_gate()[0] == 'wait'
     github.jobs[7] = installing(other)
     assert deploy_gate()[0] == 'ok'
-    # The same holds for a failure in another run of the commit.
     github.runs.append(run_of(8, 'python-install.yml', 'schedule'))
     github.jobs[8] = installs(off_linux(ran_and_failed(INTEL, 12), 'macos-15-intel'))
     assert deploy_gate()[0] == 'wait'
@@ -813,7 +791,7 @@ def test_an_ordinary_deploy_never_passes_a_ci_run_still_going(monkeypatch):
 
 
 def test_an_ordinary_deploy_asks_again_about_a_macos_job_while_it_waits_for_ci(monkeypatch, capsys):
-    """Python install passes with a macOS job left while CI goes on. The job fails before CI ends."""
+    """The macOS job fails before CI ends."""
     github = going_run(monkeypatch, unfinished(MAC, 'macos-15'))
     github.runs.append(run_of(6, status='in_progress'))
     github.jobs[6] = [unfinished('web', 'ubuntu-latest') if item['name'] == 'web' else item for item in complete('ci.yml')]
@@ -838,7 +816,6 @@ def test_an_ordinary_deploy_waits_for_another_run_only_until_it_lists_its_jobs(m
     github.runs.append(run_of(9, 'python-install.yml', event, status='queued'))
     github.jobs[9] = []
     assert deploy_gate()[0] == 'wait'
-    # Two runs that both have only macOS jobs left do not bring the wait back.
     github.jobs[9] = installing(unfinished(MAC, 'macos-15'), unfinished(INTEL, 'macos-15-intel'))
     assert deploy_gate()[0] == 'ok'
 
@@ -980,7 +957,7 @@ def pushed():
 
 
 def ask_gate(monkeypatch, capsys, *extra, rounds=()):
-    """Run check-gates on the commit, with one step of ``rounds`` at each wait. Return its exit and its output."""
+    """Run check-gates with one step of ``rounds`` at each wait. Returns (exit, output)."""
     steps = iter(rounds)
     monkeypatch.setenv('GH_TOKEN', 'unused')
     monkeypatch.setattr(release.time, 'sleep', lambda seconds: next(steps)())
@@ -1091,7 +1068,7 @@ def test_a_push_run_still_needs_every_job_a_push_starts(monkeypatch):
 
 
 def test_a_commit_from_before_the_move_is_judged_by_its_push_run_alone(monkeypatch, capsys):
-    """A rollback goes to a commit whose push run held the Apple Silicon jobs, so it needs them there."""
+    """An older commit's push run held the Apple Silicon jobs, so it needs them there."""
     github = on_main(monkeypatch)
     github.tools[SHA] = f'REQUIRED = {release.REQUIRED}\nREQUIRED_STEPS = {release.REQUIRED_STEPS}\n'
     assert gate().workflow('python-install.yml')[:2] == (
@@ -1113,6 +1090,5 @@ def test_without_gh_token_the_gate_uses_the_gh_login(monkeypatch):
 
 
 def test_python_install_workflow_has_no_unused_reusable_entry():
-    """Nothing calls it as a reusable workflow, so it always checks out the ref that triggered it."""
     text = (ROOT / '.github/workflows/python-install.yml').read_text(encoding='utf-8')
     assert 'workflow_call' not in text and 'inputs.ref' not in text

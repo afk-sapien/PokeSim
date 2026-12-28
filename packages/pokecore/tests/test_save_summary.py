@@ -1,4 +1,3 @@
-"""Save summaries from synthetic SRAM images, so no save or game table is committed."""
 import json
 
 import pytest

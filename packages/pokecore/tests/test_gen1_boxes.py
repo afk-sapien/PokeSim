@@ -1,5 +1,3 @@
-"""Gen I box counts and raw records, from WRAM for the active box and cartridge RAM for the rest,
-and the Pokémon the Day Care holds."""
 import pytest
 
 from pokecore.gen1 import (BOX_DATA_SIZE, BOX_MONS_OFFSET, BOX_NICKS_OFFSET, S_BOXES, W_BOX_COUNT,
@@ -92,8 +90,7 @@ def test_yellow_reads_shifted_wram_and_the_same_cartridge_banks():
 
 @pytest.mark.parametrize('version, shift', [('red', 0), ('blue', 0), ('yellow', 1)])
 def test_day_care_reads_the_held_pokemon_only_while_in_use(version, shift):
-    # Yellow keeps the Day Care one byte below Red and Blue, as the pret symbol files pinned in
-    # tests/test_gen1_symbols.py record.
+    # Yellow keeps the Day Care one byte below Red and Blue.
     memory = bytearray(65536)
     assert read_daycare(memory, version=version) is None
     block = bytearray(33)

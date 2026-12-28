@@ -1,20 +1,9 @@
-"""Limited TMs and Champion supplies at the Goldenrod Dept. Store.
+"""Limited TMs and Champion supplies at the Goldenrod Dept. Store: TMs on 5F, supplies on 4F.
 
-The Gen II port of the Red, Blue and Yellow TM shop and Champion shop. Like Gen I, it opens to every
-Champion and does not wait for the "Extra store items" setting. After the Hall of Fame,
-the 5F TM clerks also sell the one-time TMs a partner would learn for a real gain, and the 4F
-clerk sells Champion supplies. Prices and the walking caps match Gen I: a Master Ball or five Rare
-Candies once per 1,000,000 steps each, and the policy keeps ₽20,000 for ordinary supplies.
+It opens to every Champion, whatever the "Extra store items" setting. Only the one planned item is added
+to the clerk's BUY list, through the StoreStock hooks, so the purchase runs the cartridge's own menus.
 
-Only the one item the policy plans to buy is added to the clerk's BUY list, through the same
-StoreStock hooks as the extra evolution items, so the purchase runs the cartridge's own menus and
-TakeMoney. The cartridge is never changed. A one-time TM still lying in a ball on the ground is free,
-so it comes before one the clerks sell, and the walk picks the ball up as Gen I does. A TM is taught
-at once, Rare Candies are used on the partner they were bought for, Leftovers or a Lucky Egg is
-given to a partner with empty hands, and Elixirs restore moves out of PP in the Pokémon League.
-
-PP Up is priced but not planned yet: Core does not recognise the Gen II "raise PP of which move"
-list, so the item could not be used after buying it.
+PP Up is priced but not planned: Core does not recognise the Gen II "raise PP of which move" list.
 """
 from ..planning.ledger import FIELD_MOVES
 from .marathon import racing
@@ -22,7 +11,9 @@ from .standdown import stand_down, standing_down
 
 KEY = 'gen2-champion-shop-v1'
 PLAN = 'champion_shop'
+# Steps between two purchases of a capped offer.
 INTERVAL = 1_000_000
+# Money kept for ordinary supplies.
 RESERVE = 20000
 MIN_LEVEL = 50
 # Cartridge marts (Goldenrod 5F and Celadon 3F) and Game Corner prizes sell these again and again.
@@ -37,14 +28,12 @@ OFFERS = {'MASTER_BALL': 1, 'RARE_CANDY': 5}
 NAMES = {'PP_UP': 'PP Up', 'RARE_CANDY': 'Rare Candy', 'MASTER_BALL': 'Master Ball', 'ELIXER': 'Elixir',
          'MAX_ELIXER': 'Max Elixir', 'LEFTOVERS': 'Leftovers', 'LUCKY_EGG': 'Lucky Egg'}
 HELD = ('LEFTOVERS', 'LUCKY_EGG')
-# On a training walk the partner leading the walk spends these, and the walk heals at the Center for nothing,
-# so the plan offers them only while no training project is active (valid_plan).
+# Not bought during training, whose walk heals at the Center for nothing (valid_plan).
 PP_MEDICINE = ('MAX_ELIXER', 'ELIXER')
-# Capped walking offers come first, as in Gen I. PP Up waits for Core to drive the Gen II move list.
 ORDER = ('MASTER_BALL', 'RARE_CANDY', 'LEFTOVERS', 'LUCKY_EGG', 'MAX_ELIXER', 'ELIXER')
 TM_MARTS = tuple(f'MART_GOLDENROD_5F_{index}' for index in range(1, 5))
 SUPPLY_MART = 'MART_GOLDENROD_4F'
-# Pocket slots, leaving one for story items and pickups as in Gen I.
+# Pocket slots, leaving one for story items and pickups.
 POCKET_ROOM = {'ITEM': 19, 'BALL': 11}
 CHECK_DECISIONS = 2000
 PLAN_DECISIONS = 8000
@@ -73,10 +62,10 @@ def limited_tms(data):
 
 
 def ground_balls(data):
-    """Each ball on the ground that holds a one-time TM, as (map constant, object script, event flag,
-    item), from the map data. The flag names the move, as EVENT_ROUTE_27_TM_SOLARBEAM does. The
-    Bug-Catching Contest's copy of the National Park holds the park's own ball under the same flag, so
-    it is left out."""
+    """Each ball on the ground that holds a one-time TM, as (map constant, object script, event flag, item).
+
+    The flag names the move, as EVENT_ROUTE_27_TM_SOLARBEAM does. The Bug-Catching Contest's copy of the
+    National Park repeats the park's own ball under the same flag."""
     cached = getattr(data, '_ground_tms', None)
     if cached is None:
         items = {move: item for item, move in limited_tms(data).items()}
@@ -98,8 +87,7 @@ def ground_balls(data):
 
 
 def on_ground(snapshot, place):
-    """Whether the ball at ``place``, a plan's ``ground`` (map constant, object script, event flag), is
-    still there: picking it up sets its flag."""
+    """Whether the ball at ``place`` (map constant, object script, event flag) is still there."""
     return not snapshot.event(place[2])
 
 
@@ -141,8 +129,6 @@ def label(data, item):
     return f'TM{tm_number(data, item):02d} {move}'
 
 
-# Walking offers -------------------------------------------------------------------------------
-
 def observe(store, snapshot, walking):
     """Start the walking countdowns the first time the run is seen as Champion."""
     if (snapshot.valid and snapshot.started and champion(snapshot)
@@ -173,7 +159,7 @@ def ready(store, data, walking=None):
 
 
 def consume(store, data, item, walking):
-    """Renew a capped offer after its purchase landed. Returns False for an uncapped item."""
+    """Restart a capped offer's countdown after its purchase. False for an uncapped item."""
     name = supply_name(data, item)
     value = store.get(KEY)
     if name not in OFFERS or not value or name not in value:
@@ -197,8 +183,6 @@ def catalogue(data, plan, offers):
     return {mart: {item: price} for mart in marts}
 
 
-# Choosing what to buy ---------------------------------------------------------------------------
-
 def signature(mon):
     return [mon.species, mon.trainer_id, list(mon.dvs), mon.nick]
 
@@ -211,7 +195,7 @@ def _power(data, mon, moves, level=None):
 
 
 def upgrade(data, mon, item):
-    """The move a TM replaces and the Battle Power it adds at level 100, or None for no real gain."""
+    """{'gain': Battle Power added at level 100, 'replace': move or None}, or None for no real gain."""
     move = limited_tms(data).get(item)
     if (move is None or mon.egg or mon.level < MIN_LEVEL or mon.hp <= 0 or mon.status
             or move in mon.moves or move not in data.species[mon.species]['machines']):
@@ -232,7 +216,6 @@ def upgrade(data, mon, item):
         changed = [known for known in changed if known]
         after = _power(data, mon, changed, 100)
         now = _power(data, mon, changed)
-        # The partner must improve now and at level 100.
         if after is None or now is None or now <= current:
             continue
         if best is None or after > best[0]:
@@ -252,8 +235,7 @@ def best_tm(data, snapshot, *, owned):
 
 
 def ground_tm(data, snapshot):
-    """Plan the largest gain from a one-time TM a ball on the ground still holds, as ``best_tm`` plans a
-    purchase, with the ball's ``ground`` place. The TM is free, so the purse does not limit it."""
+    """Plan the largest gain from a one-time TM still on the ground, which is free."""
     if not champion(snapshot):
         return None
     bag = dict(snapshot.items)
@@ -264,8 +246,6 @@ def ground_tm(data, snapshot):
 
 
 def _best(data, snapshot, items):
-    """The plan for the largest level 100 Battle Power gain one of ``items`` gives a partner, the cheaper
-    TM first on a tie, or None."""
     options = []
     for item in items:
         for index, mon in enumerate(snapshot.party):
@@ -326,8 +306,7 @@ def room(data, snapshot, item):
 
 
 def wants_item_entry(data, snapshot, plan):
-    """Whether a held plan still needs a new items-pocket entry: its item is not bought, not in the bag
-    and not a TM, and it goes in the items pocket."""
+    """Whether a held plan still needs a new items-pocket entry."""
     if not plan or plan.get('bought'):
         return False
     item = plan['item']
@@ -351,8 +330,7 @@ def best_supply(data, snapshot, offers, *, training=False):
 
 
 def valid_plan(data, snapshot, plan, offers, *, training=False):
-    """Whether a purchase plan still makes sense before the item is bought. ``training`` says a training
-    project is active, and then no PP medicine is bought (PP_MEDICINE)."""
+    """Whether a purchase plan still makes sense before the item is bought."""
     item, target = plan['item'], plan['target']
     price = offer_price(data, item)
     if (price is None or not champion(snapshot) or not 0 <= target < len(snapshot.party)
@@ -373,19 +351,15 @@ def valid_plan(data, snapshot, plan, offers, *, training=False):
         return False
     elif recipient(data, snapshot, name) is None:
         return False
-    # A ball on the ground costs nothing, so it only has to be there still.
     paid = on_ground(snapshot, plan['ground']) if plan.get('ground') else snapshot.money >= price + RESERVE
     return (not dict(snapshot.items).get(item) and room(data, snapshot, item)
             and paid and plan.get('quantity') == quantity(data, item))
 
 
 def choose(data, snapshot, offers, *, training=False):
-    # A TM still on the ground is free, so it comes before one the counter sells.
     return (ground_tm(data, snapshot) or best_tm(data, snapshot, owned=False)
             or best_supply(data, snapshot, offers, training=training))
 
-
-# The errand -------------------------------------------------------------------------------------
 
 def plan_key(item):
     return f'champion_shop:{item}'
@@ -400,8 +374,6 @@ def _shop(data, mart):
 
 
 def journey(policy, snapshot, Goal):
-    """Walk to the ball that holds the planned TM, or to the Goldenrod clerk who sells the planned TM
-    or supply."""
     state = policy.collection
     if not champion(snapshot):
         state.pop(PLAN, None)
@@ -411,8 +383,8 @@ def journey(policy, snapshot, Goal):
     training = bool(state.get('training'))
     plan = state.get(PLAN)
     if plan and not plan.get('bought') and standing_down(policy, plan_key(plan['item'])):
-        # A load brought back a plan that stood down after its save. The retry tables outlive the load
-        # (supervision.Tables.adopt), so the item waits out its backoff, as a new plan does.
+        # A load can bring back a plan that stood down after its save. The retry tables outlive the load
+        # (supervision.Tables.adopt).
         state.pop(PLAN, None)
         plan = None
     if plan and not plan.get('bought'):
@@ -429,21 +401,19 @@ def journey(policy, snapshot, Goal):
         return None
     if plan is None:
         from .training import handing_over
-        # A purchase would take the bag entry that the Take of the trainee's item needs, and the Take would wait for
-        # a trip to the PC to put an item away. The Take and the give go first.
+        # A purchase could fill the bag entry that the Take of the trainee's item needs.
         if policy.decisions < state.get('champion_check', 0) or handing_over(policy, snapshot):
             return None
         state['champion_check'] = policy.decisions + CHECK_DECISIONS
         plan = choose(data, snapshot, offers, training=training)
         if plan is None or standing_down(policy, plan_key(plan['item'])):
             return None
-        # A ball keeps and a race clock runs, so a race past its starting line finishes first.
         if plan.get('ground') and racing(policy):
             return None
         plan.update(started=policy.decisions, tries=0, initial=dict(snapshot.items).get(plan['item'], 0))
         state[PLAN] = plan
     if plan.get('ground'):
-        # The walk's own press at a reached person goal picks the ball up, and arrive leaves it alone.
+        # The walk's own press at a reached person goal picks the ball up.
         place, script, _ = plan['ground']
         return policy.person(snapshot, 'collection_fetch_tm', f'Collect {label(data, plan["item"])}', place, script)
     marts = TM_MARTS if plan['item'] in limited_tms(data) else (SUPPLY_MART,)
@@ -465,7 +435,6 @@ def arrive(policy, snapshot):
         return 'b'
     plan['tries'] += 1
     if plan['tries'] > PLAN_TRIES:
-        # The clerk was reached but the purchase never landed: stop instead of talking forever.
         stand_down(policy, plan_key(plan['item']))
         policy.collection.pop(PLAN, None)
         return 'b'
@@ -518,11 +487,10 @@ def _use(policy, snapshot, data, state, bag, Give, Teach, UseOn):
                 slot = recipient_for_held(data, snapshot, name)
             task = Give(plan['item'], slot) if slot is not None else None
             if task is None or policy.allowed(task, snapshot):
-                # A Give the game refused recently keeps the plan, so the item goes to the same partner later.
+                # A Give the game refused recently keeps the plan for later.
                 state.pop(PLAN, None)
             return task
         if name is not None and name != 'RARE_CANDY':
-            # Balls and Elixirs stay in the bag for later use.
             state.pop(PLAN, None)
     return None
 

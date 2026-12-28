@@ -161,7 +161,6 @@ def test_the_day_care_copy_is_drawn_on_the_pc_and_held_in_the_pokedex_but_never_
     emu.status.return_value = {'game': game, 'strategy': {}}
     emu.pc_values.return_value = ({}, False)
     view = lambda name: client.get('/api/pokedex/status', params={'view': name}).json()
-    # It is never offered for trade or release while it is inside.
     assert view('pc')['daycare']['nick'] == 'WALKER'
     assert not {'pc_value', 'trade_key', 'release_requested'} & set(view('pc')['daycare'])
     assert set(view('dex')['daycare']) <= set(HOLDER_FIELDS)

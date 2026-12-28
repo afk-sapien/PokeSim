@@ -10,10 +10,9 @@
   const owner = String(PokeSim.base || '').startsWith('/games/') && typeof PokeSim.api === 'function'
   const query = new URLSearchParams(location.search)
 
-  // Tabs under the switches: Make a trade, History and, with accounts, Offers. The hash (#make, #history, #offers) keeps the choice.
+  // The hash (#make, #history, #offers) keeps the chosen tab.
   const tabs = [...document.querySelectorAll('.trade-tabs [role="tab"]')]
   const TABS = {make: 'make', trade: 'make', current: 'make', auto: 'make', history: 'history', offers: 'offers'}
-  // A section inside a tab. Picking it shows its tab, then scrolls to it.
   const SECTIONS = {current: '#current-exchange-section'}
   function show(name, {focus = false, hash = true} = {}) {
     // A tab the page leaves out, such as Offers without accounts, opens Make a trade.
@@ -47,14 +46,13 @@
   globalThis.addEventListener?.('hashchange', () => { const name = location.hash.slice(1)
     if (TABS[name]) show(name, {hash: false}) })
 
-  // Pokémon cards: the same grid, filters and detail popup as the PC page (mon-grid.js).
   const Grid = globalThis.MonGrid
   for (const holder of document.querySelectorAll('[data-mon-toolbar]')) {
     if (Grid) holder.outerHTML = Grid.toolbar(holder.dataset.monToolbar)
   }
   const fit = root => globalThis.Panel?.fitSprites?.(root)
-  // Full PC records, by trade key, so cards show types, DVs, moves and stats. Cards never show the
-  // PC values, and those wait on the game, so each path asks for the records without them.
+  // Full PC records, by trade key. The PC values wait on the game and cards never show them, so each
+  // path asks for the records without them.
   async function records(path, viaApi) {
     try {
       const response = viaApi ? await PokeSim.api(path, {cache: 'no-store'}) : await PokeSim.fetch(path, {cache: 'no-store'})
@@ -76,7 +74,6 @@
     })
     return ownRecordsRead
   }
-  // One card's data: the PC record when there is one, else the row the trade API sent.
   function entry(row, found) {
     const record = found?.map?.get(row.key)
     const party = row.location === 'party' || !row.box
@@ -90,7 +87,6 @@
     return {...mon, box, position, key: row.key, row,
       slot: `${box === 0 ? 'Party' : `Box ${box}`}${position ? `, slot ${position}` : ''}`}
   }
-  // The trade setting of one of this adventure's Pokémon, as automatic trading reads it.
   function ownSetting(mon) {
     const offer = globalThis.TradeUI?.find?.(mon.key || mon.trade_key)
     if (offer) return offer.shiny || offer.perfect_dvs ? 'protected' : offer.setting || 'auto'
@@ -109,7 +105,6 @@
     fit(el)
   }
 
-  // Trade: a game to trade with, then a Pokémon in each slot, picked in a modal grid.
   const pick = {mine: [], cards: [], mon: null, games: [], game: null, theirs: [], theirCards: [], their: null, limits: null,
     busy: false, mineBusy: '', viewerOnly: false, refused: false, asked: null, gamesAsked: null, theirRecords: null, theirReason: '', side: null}
   const note = (selector, text) => { const el = $(selector)
@@ -117,7 +112,7 @@
     el.textContent = text || ''
     el.hidden = !text }
   const VIEW_ONLY = 'This adventure is view-only, so it cannot trade'
-  // The library refuses a player or a watcher who opens the trade picker. They see who trades instead.
+  // The library refuses a player or a watcher who opens the trade picker.
   const NOT_MANAGER = 'Trades for this adventure are made by the people who manage it.'
   const mineBlocked = mon => mon.row?.blocked || (pick.viewerOnly ? VIEW_ONLY : '')
   const theirsBlocked = mon => mon.row?.blocked || ''
@@ -134,7 +129,6 @@
   const mineCard = () => pick.mon && (pick.cards.find(card => card.key === pick.mon.key) || entry(pick.mon, ownRecords))
   const theirCard = () => pick.their && (pick.theirCards.find(card => card.key === pick.their.key) || entry(pick.their, pick.theirRecords))
 
-  // A slot is an empty Choose card until a Pokémon fills it, then a compact card that opens its detail.
   function slot(side) {
     const el = $(side === 'mine' ? '#slot-send' : '#slot-get')
     if (!el) return
@@ -153,8 +147,7 @@
       label: `chosen ${what}. Opens its details`, blocked: side === 'mine' ? mineBlocked(card) : theirsBlocked(card), locked: setting === 'keep'})}</div><button type="button" class="key pick-change" data-slot="${side}">Change</button>`
     fit(el)
   }
-  // The Trade key works only with both slots filled and a pair that is allowed. Otherwise it says why.
-  // A game someone else owns gets an offer instead, and the Pokémon to get may be left for them to pick.
+  // A game someone else owns gets an offer, and the Pokémon to get may be left for them to pick.
   function summary() {
     slot('mine')
     slot('theirs')
@@ -163,7 +156,6 @@
     const offering = Boolean(game?.offer)
     button.textContent = offering ? 'Send offer' : 'Trade'
     const blocked = (pick.mon && mineBlocked(pick.mon)) || (pick.their && theirsBlocked(pick.their)) || ''
-    // The next step shows beside the Trade key. A real blocker or a wait shows above it.
     let next = ''
     let reason = ''
     if (!owner) reason = 'Trades are picked from the owner’s page.'
@@ -177,7 +169,7 @@
     else if (!pick.limits || pick.limits.from?.key !== pick.mon.key || pick.limits.to?.adventure_id !== pick.game) next = 'Checking this trade…'
     else if (!pick.limits.starts_now) reason = VIEW_ONLY
     const ready = !reason && !next && !pick.busy
-    // A game busy with another trade can still be picked. The trade waits in line for it.
+    // A trade with a busy game waits in line for it.
     const waits = (game?.busy || pick.limits?.busy || pick.mineBusy) && 'Busy with a trade. Your trade will wait in line.'
     const asks = offering && !reason && `${game.owner_name || 'Its owner'} answers this offer${pick.their ? '' : ' and picks the Pokémon you get'}.`
     note('#pick-summary', reason || asks || waits || '')
@@ -215,11 +207,9 @@
       summary()
       return
     }
-    // The trade settings fill in each card's stamp when they arrive.
     if (!globalThis.TradeUI?.status?.()) globalThis.TradeUI?.refresh?.()
     loadGames()
     try {
-      // Both requests start together. Neither waits for the other.
       const [data, found] = await Promise.all([
         PokeSim.api(`${OFFERS}/pokemon?adventure_id=${encodeURIComponent(aid)}`, {cache: 'no-store'})
           .then(response => json(response, 'Could not read this adventure’s Pokémon.')),
@@ -244,7 +234,6 @@
       summary()
     }
   }
-  // The games to trade with. Once a Pokémon is chosen to send, each game is checked against it.
   async function loadGames() {
     if (!owner || pick.refused) return
     const key = pick.mon?.key
@@ -273,7 +262,6 @@
     note('#pick-note', '')
     renderMine()
     loadGames()
-    // The Pokémon to get is checked again against the new one to send.
     if (pick.game) loadTheirs()
     summary()
   }
@@ -298,7 +286,6 @@
     const stale = () => pick.asked !== ask || pick.game !== id || pick.mon?.key !== key
     pick.theirReason = ''
     if (!pick.theirs.length) $('#pick-theirs').innerHTML = '<p class="dex-empty">Reading their Pokémon…</p>'
-    // Their full PC records arrive on their own. The cards fill in when they do.
     if (!pick.theirRecords) records(`/games/${encodeURIComponent(id)}/api/pokedex/status?view=pc&values=0`, true).then(found => {
       if (pick.game !== id || !found) return
       pick.theirRecords = found
@@ -315,7 +302,6 @@
       pick.limits = key ? data : null
       pick.theirs = data.pokemon || []
       pick.theirReason = key ? '' : data.reason || ''
-      // A Pokémon chosen to get that left, or that this pair cannot trade, is let go with the reason.
       if (pick.their) {
         const again = pick.theirs.find(row => row.key === pick.their.key)
         if (!again) {
@@ -378,7 +364,6 @@
     }
   }
 
-  // The picker: the shared grid with search, filters and sort, in a modal that scrolls inside.
   const picker = $('#pick-dialog')
   function openPicker(side) {
     if (!picker || !owner) return
@@ -395,7 +380,6 @@
     if (side === 'mine') renderMine()
     else renderTheirs()
     if (!picker.open) picker.showModal?.()
-    // Focus lands on the search box so typing filters straight away.
     $(`#pick-${side}-pane input`)?.focus()
   }
   function pickCard(side, key) {
@@ -427,7 +411,7 @@
       pick.giving = null
     })
   }
-  // Accepting an offer that asks for nothing: the same picker, over this adventure's Pokémon.
+  // Accepting an offer that asks for nothing.
   function pickToGive(done) {
     if (!picker || !owner) return
     openPicker('mine')
@@ -435,7 +419,7 @@
     $('#pick-dialog-title').textContent = 'Choose a Pokémon to give'
   }
 
-  // The detail popup: the PC page's detail. A lock shows as a stamp; it changes on the PC page.
+  // A lock shows as a stamp here and changes only on the PC page.
   const dialog = $('#trade-detail')
   let open = null
   function detailTop(card, side) {
@@ -495,7 +479,6 @@
   $('#pick-reset')?.addEventListener('click', () => { note('#pick-note', '')
     reset() })
 
-  // Automatic trading: the on or off switch in the status box.
   let auto = null
   let autoBusy = false
   let autoLoading = false
@@ -505,7 +488,7 @@
     switcher.setAttribute('aria-checked', String(auto.enabled))
     switcher.disabled = auto.viewer_only || autoBusy || auto.can_change === false
     $('#auto-switch-state').textContent = auto.enabled ? 'On' : 'Off'
-    // Taking offers and trading with other people are the owner's choice, so only the owner sees them.
+    // Taking offers and trading with other people are the owner's choice.
     for (const other of document.querySelectorAll('.auto-switch[data-setting]')) {
       const on = Boolean(auto[other.dataset.setting])
       other.hidden = !auto.can_change
@@ -530,7 +513,6 @@
       renderAuto()
     }
   }
-  // The settings are read when the page opens. Only an overlapping read is skipped.
   async function loadAuto() {
     globalThis.TradeUI?.refresh?.()
     if (!owner) {
@@ -559,7 +541,6 @@
       if (auto) saveAuto({[other.dataset.setting]: !auto[other.dataset.setting]})
     })
   }
-  // Fresh trade settings update the picker's lock icons.
   globalThis.TradeUI?.subscribe?.(() => {
     if (pick.cards.length) renderMine()
     if (pick.mon) slot('mine')

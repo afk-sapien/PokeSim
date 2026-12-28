@@ -1,4 +1,3 @@
-"""Read visible English Red/Blue menu choices without selecting a policy."""
 from .gen1 import read_party
 from .gen1_ui import party_names_drawn
 
@@ -9,7 +8,6 @@ def menu_options(memory, screen, kind=None, *, party_reader=read_party):
     if cursor is None:
         return []
     # The party cursor sits on the HP row, beneath the Pokemon's name.
-    # Require the visible names to match the owned party before labeling slots.
     party = party_reader(memory)
     if (party and cursor[0] == 0 and memory[0xCC24] == 1
             and memory[0xCC28] + 1 == len(party)

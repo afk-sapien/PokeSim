@@ -1,4 +1,3 @@
-"""The precondition check: conditions, their enablers and ``feasible``, built from past stuck runs."""
 from dataclasses import dataclass, field
 
 from pokesim.planning.conditions import (FEASIBLE, AnyOf, Badge, Event, Feasibility, Item, Reach, Requirements,
@@ -57,7 +56,6 @@ def test_conditions_compare_by_value_whatever_their_enabler():
 
 
 def test_a_cycling_road_gate_without_a_bicycle_is_closed_and_names_the_errand():
-    # #153: a run with no Bicycle paced the Route 18 gate until the explore project timed out.
     bike = Item('BICYCLE', enable=lambda world: 'get_bicycle')
     gate = Goal('route_18_gate', Requirements((bike,)))
     answer = feasible(gate, World())
@@ -70,12 +68,11 @@ def test_any_drink_opens_the_saffron_gates():
     assert not drink.holds(World())
     assert drink.enabler(World()) == 'buy_drink'
     assert drink.holds(World(items={'SODA_POP'})) and drink.holds(World(events={'saffron_open'}))
-    # Its own enabler goes before those of its options.
     assert AnyOf((Item('LEMONADE', enable=lambda world: 'buy_drink'),), enable=lambda world: 'vending').enabler(World()) == 'vending'
 
 
 def test_route_23_lists_every_missing_badge_in_order():
-    # A run with six badges argued with the Volcano Badge guard. Each guard checks one badge.
+    # Each guard checks one badge. The run lacks the Volcano Badge, bit 64.
     guards = tuple(Badge(bit, enable=lambda world, bit=bit: f'gym_{bit}') for bit in (2, 4, 8, 16, 32, 64, 128))
     world = World(badges={2, 4, 8, 16, 32, 128})
     answer = feasible(Requirements(guards), world)
@@ -84,20 +81,17 @@ def test_route_23_lists_every_missing_badge_in_order():
 
 
 def test_a_catch_wait_with_full_boxes_falls_short_on_the_ledger():
-    # #147: a Lapras wait with 14 full boxes and nothing to release held back the League.
     lapras = Goal('wait:LAPRAS', Requirements((), Need(box_slots=1)))
     ledger = books({BOX: 0})
     answer = feasible(lapras, World(), ledger)
     assert not answer.ok and answer.missing == () and dict(answer.shortfall.missing) == {BOX: 1}
     assert 'wait:LAPRAS' not in ledger.reservations
-    # With room the slot is held for the goal under its key, so the next catch sees one fewer.
     ledger = books({BOX: 1})
     assert feasible(lapras, World(), ledger).ok and ledger.reservations['wait:LAPRAS'] == Need(box_slots=1)
     assert not feasible(Goal('catch:DRATINI', Requirements((), Need(box_slots=1))), World(), ledger).ok
 
 
 def test_a_legendary_needs_its_balls_and_a_ball_slot_together():
-    # #148: Red skipped the three legendary birds with no bag slot for Ultra Balls.
     ultra = Item('ULTRA_BALL', enable=lambda world: 'buy_ultra_balls')
     bird = Goal('legendary:ZAPDOS', Requirements((ultra, Reach('POWER_PLANT')), Need(pocket_slots={'items': 1})))
     answer = feasible(bird, World(), books({'items': 0}))
@@ -126,7 +120,7 @@ def test_requirements_come_from_a_method_a_list_or_nothing():
 
     assert requirements(Listing(), world) == Requirements((Badge(2),))
     assert feasible(Listing(), World(badges={2})).ok
-    # Without a ledger a need is not checked, as for a goal planned before the ledger is read.
+    # A goal can be planned before the ledger is read.
     assert feasible(Goal('room', Requirements((), Need(box_slots=1))), world).ok
 
 

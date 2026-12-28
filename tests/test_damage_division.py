@@ -1,4 +1,4 @@
-"""Avoid the cartridge's zero-defense damage calculation freeze."""
+"""The cartridge's damage calculation freezes on a defense of zero."""
 from dataclasses import replace
 
 import pytest

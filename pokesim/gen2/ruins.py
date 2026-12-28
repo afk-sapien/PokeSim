@@ -6,7 +6,6 @@ __all__ = ['CELLS', 'DESTINATIONS', 'PUZZLES', 'control', 'journey', 'puzzle_but
 
 
 def control(snapshot, mem):
-    """Core's board solver (``pokecore.gen2.puzzles.control``) for the current map."""
     return puzzles.control(mem.memory, snapshot.data.game, snapshot.data.maps[snapshot.map]['constant'])
 
 

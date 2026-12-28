@@ -32,11 +32,8 @@ def _evolution_wait(species, current_level, moves, child_species):
 
 
 def hm_upgrade(snapshot):
-    """Improve an empty slot with a reusable battle HM, without spending TMs.
-
-    Returns the gain, the party slot, the HM item, the move and the partner's score without the move,
-    or None when no HM would help.
-    """
+    """(gain, party slot, HM item, move, the partner's score without it) for a battle HM in an empty slot, or None
+    when no HM would help."""
     candidates = []
     bag = dict(snapshot.items)
     for index, mon in enumerate(snapshot.party):

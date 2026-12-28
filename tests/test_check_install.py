@@ -7,11 +7,8 @@ import pytest
 
 from tools import check_install
 
-# A launcher whose request ends in a server error, as a broken dependency release makes a fresh install
-# do: it writes manager.json like the real one, answers 500, logs the exception's traceback and exits.
-# It answers one request, so a smoke that waits on a 500 finds the process gone and fails with the log
-# instead of this message. A plain TCPServer, since HTTPServer looks up the host's name when it starts,
-# which stalls on macOS.
+# A launcher that writes manager.json like the real one, answers one request with a 500, logs the traceback and
+# exits. A plain TCPServer, since HTTPServer looks up the host's name when it starts, which stalls on macOS.
 BROKEN = textwrap.dedent('''
     import json, socketserver, sys, traceback
     from http.server import BaseHTTPRequestHandler

@@ -1,11 +1,3 @@
-"""A hunt's pick line and its end line name its encounter method, so the hosted log gives each method's pace
-from its own hunts (values.PICK_LINE, progress_events.END_LINE).
-
-On Dec 15 a hunt's pace was priced per method (planning.cost.GEN2_PACE), from three Gold rod hunts and two
-grass hunts. The hosted pick line named no method, so no more could be counted per method. The pick line now
-names it, and a hunt that ends writes one line with its method, its frames, its wild battles on its map and
-the frames from the first of them to the last.
-"""
 import logging
 from types import SimpleNamespace
 
@@ -20,7 +12,6 @@ from test_hunt_gap import RARE, hunter
 
 @pytest.fixture(autouse=True)
 def rows(monkeypatch):
-    """No database: the goal watch's rows and encounter counts are dropped."""
     monkeypatch.setattr(progress_events, 'write', lambda store, kind, **fields: None)
     monkeypatch.setattr(progress_events.GoalWatch, 'flush', lambda self, store: self.pending.clear())
 
@@ -58,7 +49,6 @@ def test_a_gen1_hunt_names_its_rod_as_gen2_does(project, method):
 
 
 def run(owner, store, host, frames, met):
-    """Decide each 60 frames on the hunt's map for ``frames`` frames, with a wild battle each ``met`` frames."""
     here = SimpleNamespace(map=RARE['map'], in_battle=0)
     start = host.play_clock.frames
     while host.play_clock.frames - start < frames:
@@ -76,7 +66,6 @@ def test_a_gen2_hunt_that_ends_writes_its_method_frames_and_battles(caplog):
         decide(owner, host, store, here, frames=0)
         run(owner, store, host, 30_000, 3_000)
         assert messages(caplog, 'A hunt ended: ') == []
-        # The next pick hunts another species, so the rod hunt ends at this decision.
         owner.collection['target'] = {**RARE, 'species': 129}
         decide(owner, host, store, here)
     assert messages(caplog, 'A hunt ended: ') == [
@@ -84,7 +73,6 @@ def test_a_gen2_hunt_that_ends_writes_its_method_frames_and_battles(caplog):
 
 
 def test_a_new_method_at_the_same_map_ends_the_hunt(caplog):
-    """The same species and map by another method is another pace, so its battles start a hunt of their own."""
     owner = hunter({**RARE, 'method': 'surf'})
     host, store = worker()
     here = SimpleNamespace(map=RARE['map'], in_battle=0)

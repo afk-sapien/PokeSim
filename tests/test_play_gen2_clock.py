@@ -1,4 +1,3 @@
-"""play-gen2 freezes the cartridge clock at a fixed instant, so two runs of one seed match byte for byte."""
 import json
 import os
 from pathlib import Path
@@ -30,7 +29,6 @@ def play(tmp_path):
 def test_two_fresh_runs_end_in_the_same_state(play):
     first, second = play('first', '--frames', str(FRAMES)), play('second', '--frames', str(FRAMES))
     assert (first / 'final.state').read_bytes() == (second / 'final.state').read_bytes()
-    # The clock stays frozen where the fresh run started it.
     assert json.loads((first / 'final.clock.json').read_text(encoding='utf-8'))['clock'] == FIXED_CLOCK_EPOCH
 
 

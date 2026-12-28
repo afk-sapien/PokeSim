@@ -73,9 +73,7 @@ def test_wrong_instruction_is_rejected(tracking):
 
 
 def test_a_step_that_changes_nothing_reads_the_claims_again_only_after_a_write(tracking):
-    """observe runs on every step and reads the claims first thing in its transaction. Until something
-    writes, that read is the one kept from the step before, and a milestone's read after its own write
-    still sees the claim it opened."""
+    """observe runs on every step. A milestone's read after its own write must still see the claim it opened."""
     store, steps = tracking
     s, memory = failed(150, owned=frozenset({150}), map=MAPS['PALLET_TOWN'])
     walk(steps, 99)
@@ -109,7 +107,7 @@ def test_milestone_reopens_only_encounter_bits_and_catch_consumes_once(tracking,
     tracker.record('capture', dex)
     assert catch_status(store)['total'] == 1
     assert claims(store) == (set(), {dex})
-    # Restoring encounter flags from before the catch does not earn another claim.
+    # The encounter flags go back to before the catch.
     memory[:] = bytes(len(memory))
     events, changed = observe(store, s, memory)
     assert changed and not events
@@ -123,9 +121,8 @@ def test_milestone_reopens_only_encounter_bits_and_catch_consumes_once(tracking,
 
 @pytest.mark.parametrize('dex', [144, 150])
 def test_a_scenario_return_survives_the_store_observe_and_a_reload(tracking, tmp_path, monkeypatch, dex):
-    """A scenario's returned edit set the collection's returns, and the next store observe read them back from
-    the run's empty claims ledger, so a replayed trip back ended at once. The edit opens the claims in the run's
-    own ledger, which delivers them as an adventure's does, and a reload to the checkpoint opens them again."""
+    """The store observe reads the returns back from the run's claims ledger, so a scenario's returned edit must
+    open the claims there too."""
     import hashlib
     import json
     from pokesim import scenarios
@@ -252,7 +249,7 @@ def test_refused_legendary_return_closes_until_the_next_milestone(tracking, monk
     c.choose(replace(plan, frame=240), nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
     assert not any(p.get('legendary_return') for projects in offered for p in projects.values())
     assert not (c.project or {}).get('legendary_return')
-    # The declined encounter is hidden again, and the #217 retry timers leave it hidden however long the wait.
+    # The declined encounter is hidden again, and the retry timers leave it hidden.
     assert observe(store, s, memory) == ([], True)
     hidden = bytes(memory)
     recovery = LegendaryRecovery({'pending': {'150': 0}, 'attempts': {'150': 1}})
@@ -272,7 +269,7 @@ def test_returned_owned_legendary_uses_protected_capture_routine(dex):
     enemy = mon(species=sid(dex), level=70, hp=200, max_hp=200)
     s = state(owned=frozenset({dex}), party=(me,), in_battle=1,
               items=((ITEMS['ULTRA_BALL'], 20),))
-    # A Tackle whose critical at the top roll leaves it standing risks nothing, so it comes before a ball.
+    # Even a top roll critical Tackle leaves it standing.
     assert choose_battle(s, me, enemy, 0, repeat_species=sid(dex)).kind == 'fight'
     assert choose_battle(replace(s, items=()), me, enemy, 0, repeat_species=sid(dex)).kind == 'run'
     assert choose_battle(s, me, enemy, 0, repeat_species=sid(dex), catch_attempts=50).kind == 'run'
@@ -367,7 +364,6 @@ def test_a_restart_lets_the_new_games_legendaries_wait_at_home(tracking):
     assert claims(store) == (set(), {150})
     store.restart(1, {})
     assert claims(store) == (set(), set())
-    # The last game's caught Mewtwo no longer hides the new game's from Cerulean Cave.
     fresh = bytearray(len(memory))
     assert observe(store, replace(s, owned=frozenset()), fresh) == ([], False)
     assert fresh == bytes(len(memory))

@@ -22,8 +22,7 @@ REWIND_BARRIERS = (('trade_barrier', 'trade_id', 'This save predates the latest 
 def rewind_refusal(store, state_name):
     """Why this save cannot be loaded, or None. The emulator enforces the same barriers.
 
-    A damaged save is refused here too, before the game keeps the present and records the owner's
-    give-up for a rewind that cannot run.
+    A damaged save must be refused here, before the owner's give-up is recorded for a rewind that cannot run.
     """
     try:
         metadata = store.checkpoint_metadata(store.state_path(state_name)) or {}
@@ -37,7 +36,7 @@ def rewind_refusal(store, state_name):
 
 
 def without_stored_pokemon(status):
-    """Live state without the boxed Pokémon list, the bulk of the payload. Box counts stay."""
+    """The boxed Pokémon list is the bulk of the payload. Box counts stay."""
     game = status.get('game') if isinstance(status, dict) else None
     storage = game.get('storage') if isinstance(game, dict) else None
     if not isinstance(storage, dict) or 'pokemon' not in storage:
@@ -45,13 +44,11 @@ def without_stored_pokemon(status):
     return {**status, 'game': {**game, 'storage': {key: value for key, value in storage.items() if key != 'pokemon'}}}
 
 
-# The plan fields the Live and Stats pages draw. The rest of the plan, the Red, Blue and Yellow collection
-# list above all, is for the Pokédex, the bots and tools, which read the default view.
+# The plan fields the Live and Stats pages draw.
 LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin', 'trainee', 'trainee_goal')
 
 
 def live_view(status):
-    """Live state for the live page, which reads it every 2 seconds: the plan trimmed to what it draws."""
     strategy = status.get('strategy') if isinstance(status, dict) else None
     if not isinstance(strategy, dict):
         return status
@@ -63,9 +60,7 @@ def live_view(status):
 
 
 def status_summary(status):
-    """What the supervisor and backups read: playback, health and pace, with no game data. The worker
-    judges its own progress (StallWatch) and sends the quiet time in ``progress``, so the library
-    watchdog keeps no fingerprint of the game. It reads only whether every box is full."""
+    """What the supervisor, the watchdog and backups read."""
     if not isinstance(status, dict):
         return status
     game = status.get('game') or {}
@@ -88,7 +83,7 @@ def collection_figures(game, current):
 
 
 def party_reader(game):
-    """What adds the stats a partner's popup draws, for this game's generation."""
+    """The function that adds the stats a partner's popup draws."""
     if not game.gen2:
         from .pokedex import live_party
         return live_party
@@ -114,7 +109,7 @@ def install_state(app, game):
             return status
         game = status.get('game')
         if isinstance(game, dict) and isinstance(game.get('party'), list):
-            # A partner's popup draws from this record until the PC's own arrives, so it carries the same stats.
+            # A partner's popup draws from this record until the PC's own arrives.
             status = {**status, 'game': {**game, 'party': live_party(game['party'])}}
         return {**status, 'viewer_only': view_only(), 'role': ROLE.get()}
 

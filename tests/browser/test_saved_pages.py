@@ -42,11 +42,10 @@ def test_reloaded_pc_paints_the_saved_copy_then_refreshes(page, game):
 
     held = hold(page, STATUS)
     page.goto(url + '/pc?box=party')
-    # The saved PC shows while the server has not answered yet, marked as updating.
     expect(page.locator('#pc-grid .pc-mon').first).to_have_attribute('aria-label', first)
     expect(page.locator('#status')).to_have_text('Updating…')
     assert held
-    # Saved data is for looking only: its detail offers no Trade… key.
+    # Saved data is for looking only.
     page.locator('#pc-grid .pc-mon').first.click()
     expect(page.locator('#pc-detail')).to_be_visible()
     expect(page.locator('#pc-trade-action .pc-trade-link')).to_have_count(0)

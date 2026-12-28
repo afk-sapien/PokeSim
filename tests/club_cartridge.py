@@ -1,10 +1,8 @@
 """A small Game Boy cartridge of our own that can carry a whole Cable Club trade.
 
-No game cartridge may go to GitHub, so a trade there needs a stand-in. This one is written here from nothing: one
-Pokémon Center with a PC and a Cable Club attendant, a save, Continue and a soft reset. It keeps its trainer in the
-memory layout PokeSim reads and prints the menu words PokeSim looks for. It draws nothing on the screen.
-
-``build(version)`` gives the cartridge of 'red' or 'blue' as bytes. The two trainers hold different spares.
+No game cartridge may go to GitHub, so a trade there needs a stand-in: one Pokémon Center with a PC and a Cable
+Club attendant, a save, Continue and a soft reset. It keeps its trainer in the memory layout PokeSim reads and
+prints the menu words PokeSim looks for. It draws nothing on the screen.
 """
 import re
 
@@ -61,7 +59,6 @@ def encoded(line):
     """The opcode of one instruction, what its operand is ('n', 'w', 'r' or '') and the operand's text."""
     if line in OPCODES:
         return OPCODES[line], '', ''
-    # The operand is the last part, with or without brackets around it.
     for pattern in (r'^(.*\()([^()]+)(\).*)$', r'^(.*[ ,])([^ ,]+)()$'):
         if found := re.match(pattern, line):
             before, value, after = found.groups()
@@ -1042,7 +1039,7 @@ def build(version):
     rom[0x8000:0x8000 + len(memory)] = memory
     names = {'HELD': 0x80, 'NEW': 0x81, 'NEXT_X': 0xc700, 'NEXT_Y': 0xc701, 'SEATED': 0xc702, 'CHOSEN': 0xc703,
              'BUFFER': 0xc710, 'ITEM': 0xcc26, 'LINK': SYMBOLS['wLinkState'][1], 'floor': 0x3000, 'known': 0x3100}
-    # The routines the cable session watches sit where it looks for them. Each returns at once.
+    # The routines the cable session watches. Each returns at once.
     for symbol in ('CableClubNPC.establishConnectionLoop', 'Serial_ExchangeByte', 'Serial_SyncAndExchangeNybble',
                    'CableClub_DoBattleOrTrade', 'TradeCenter_SelectMon', 'TradeCenter_Trade',
                    'TradeCenter_Trade.tradeCompleted', 'SavePartyAndDexData', 'ReturnToCableClubRoom'):

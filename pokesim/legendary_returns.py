@@ -1,8 +1,4 @@
-"""Durable walking milestones and repeat legendary encounter claims.
-
-The kv value keeps the walking clock: the milestones passed and the step count of the next one.
-Each return is a ``legendary`` row in the claims ledger (return_claims).
-"""
+"""Walking milestones that bring legendaries back, each a ``legendary`` row in return_claims."""
 import time
 from pokecore.resets import Flag, update_flags
 
@@ -41,8 +37,7 @@ def status(store):
 
 class StepTracker:
     def __init__(self, store, rom_sha1, clock=time.monotonic):
-        """``clock`` reads the seconds that pace the flushes. A headless run counts them on its own
-        frames, so a rerun flushes on the same steps."""
+        """``clock`` paces the flushes, in seconds. A headless run counts its own frames, so a rerun is the same."""
         self.store = store
         self.rom_sha1 = rom_sha1
         self.supported = rom_sha1 in TRACKED
@@ -52,7 +47,6 @@ class StepTracker:
         self.flush(force=True)
 
     def read(self):
-        """Take the walked steps the store holds, at the start or after a load put a save's rows in it."""
         self.value = self.store.get(STEPS) or {'total': 0, 'started_at': time.time()}
         self.value['available'] = self.supported
 
@@ -65,7 +59,7 @@ class StepTracker:
         pb.hook_register(0, address, self.completed, pb)
 
     def completed(self, pb):
-        # This instruction runs once per completed, nonscripted walking tile.
+        # The hooked instruction runs once per completed, nonscripted walking tile.
         from .progress_events import stepped
         self.value['total'] += 1
         stepped(self.store)
@@ -92,7 +86,6 @@ def encounter_flags(memory, room, obj, flag, *, hidden):
 
 
 def eligible(snapshot, found):
-    """The legendaries a walking milestone brings back in this game: the owned ones and those with a claim in ``found``."""
     return [dex for dex, _, _, _ in ENCOUNTERS if dex in snapshot.owned or dex in found]
 
 

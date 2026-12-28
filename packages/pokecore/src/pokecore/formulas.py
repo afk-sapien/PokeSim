@@ -1,8 +1,7 @@
-"""Game formulas shared by Red, Blue, Yellow, Gold, Silver and Crystal.
+"""Formulas both generations share.
 
-The experience curves are the same in both generations. ``growth`` is the curve's name
-without the GROWTH_ prefix: 'FAST', 'MEDIUM_FAST', 'MEDIUM_SLOW' or 'SLOW'. Any other
-value, including None, reads as MEDIUM_FAST, the cube curve.
+``growth`` is 'FAST', 'MEDIUM_FAST', 'MEDIUM_SLOW' or 'SLOW'. Any other value, including
+None, reads as MEDIUM_FAST.
 """
 from bisect import bisect_right
 from functools import cache
@@ -21,7 +20,6 @@ def experience_at(level, growth):
 
 
 def experience_progress(total, level, growth):
-    """Progress through ``level``: its start and the next level's, what remains and a percent."""
     start = experience_at(level, growth)
     end = experience_at(min(100, level + 1), growth)
     return {'total': total, 'level_start': start, 'next_level': end,
@@ -35,14 +33,9 @@ def _curve(growth):
 
 
 def level_at(experience, growth):
-    """The highest level from 1 to 100 that ``experience`` reaches, as the cartridge works it out."""
     return max(1, bisect_right(_curve(growth), experience))
 
 
 def day_care_fee(start_level, experience, growth):
-    """What the Day Care asks to return a Pokémon left at ``start_level`` that now has ``experience``.
-
-    100, plus 100 for each level its experience has reached past ``start_level``, counted up to
-    level 100. Both generations charge it.
-    """
+    """The price to take back a Pokémon left at ``start_level``: 100, plus 100 per level gained."""
     return (max(level_at(experience, growth), start_level) - start_level + 1) * 100

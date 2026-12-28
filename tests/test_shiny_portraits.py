@@ -1,4 +1,3 @@
-"""Shiny Pokémon show their shiny portrait, drawn from the cartridge's own shiny palette."""
 import hashlib
 import io
 import os
@@ -69,7 +68,7 @@ def test_gen2_shiny_route_draws_the_shiny_palette(manager, version):
     (folder / '130.png').write_bytes(portrait(raw, GameData.load(Path(data), version), 130))
     with TestClient(create_app(manager)) as client:
         normal = client.get(f'/games/{row["id"]}/sprites/130.png?v=rom-portraits-1')
-        # Portraits extracted before shiny ones existed are drawn on first request.
+        # A shiny portrait missing from an older extraction is drawn on first request.
         shiny = client.get(f'/games/{row["id"]}/sprites/shiny/130.png?v=rom-portraits-1')
     assert normal.status_code == shiny.status_code == 200
     assert shiny.headers['content-type'] == 'image/png'

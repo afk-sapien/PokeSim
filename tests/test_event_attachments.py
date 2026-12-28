@@ -169,7 +169,7 @@ def test_thousands_of_rematches_keep_each_first_and_the_newest_thousand(store):
               milestone(store, 'evolve', 'Pidgey evolved into Pidgeotto', priority=4)]
     rematches = [store.add_event(Event('trainer', 'Defeated Will', priority=4), snap(), b'png', None)
                  for _ in range(3001)]
-    # Each autosave clears one round, so the first pass over a long journal never holds the game for long.
+    # Each autosave clears one round, so a long journal never holds the game for long.
     assert [store.prune_milestone_shots(1000) for _ in range(5)] == [ATTACHMENT_ROUND] * 4 + [0]
     assert all(shot_kept(store, eid) for eid in firsts)
     assert shot_kept(store, rematches[0]), 'the first win over Will keeps its screenshot'
@@ -180,7 +180,6 @@ def test_thousands_of_rematches_keep_each_first_and_the_newest_thousand(store):
 
 
 def gen1_evolution(nick):
-    """Red, Blue and Yellow's entry for a Bulbasaur named ``nick`` evolving into Ivysaur."""
     before = snap(party=(PartyMon(0x99, 30, 30, 16, nick),))
     after = snap(party=(PartyMon(0x09, 35, 35, 16, nick),), owned=frozenset({1, 2}), seen=frozenset({1, 2}))
     [event] = diff(before, after, RunMemory(seen_maps={1}))
@@ -188,7 +187,6 @@ def gen1_evolution(nick):
 
 
 def gen2_evolution(nick):
-    """Gold, Silver and Crystal's entry for a Pikachu named ``nick`` evolving into Raichu."""
     before, after = (SimpleNamespace(**{**vars(member(species, 30)), 'nick': nick}) for species in (PIKACHU, RAICHU))
     [event] = gen2_journal.party_events(gen2_snap(party=(before,)), gen2_snap(party=(after,)), FAMILIES, Gen2Event)
     return event
@@ -204,8 +202,7 @@ def test_evolutions_of_one_species_pair_under_different_nicknames_are_one_kind(s
 
 
 def test_an_evolution_written_before_species_pairs_keeps_the_kind_its_title_gave_it(store):
-    # Older entries name the Pokémon in the title and carry no pair, so each stays the first of its own
-    # kind and the first autosave after an upgrade clears none of their screenshots.
+    # Entries of older versions name the Pokémon in the title and carry no pair, so each is the first of its kind.
     old = [store.add_event(Event('evolve', f'{nick} evolved into Ivysaur!', priority=4), snap(), b'png', None)
            for nick in ('SPROUT', 'LEAF', 'BUDDY')]
     assert store.prune_milestone_shots(1) == 0
@@ -229,8 +226,7 @@ def test_zero_keeps_every_milestone_screenshot(store):
 
 
 def test_retention_deletes_old_routine_entries_and_keeps_old_milestones(store):
-    """EVENT_RETENTION_DAYS ends old routine entries. A milestone keeps its entry, screenshot and save,
-    which prune_milestone_saves and prune_milestone_shots already bound."""
+    """prune_milestone_saves and prune_milestone_shots bound the milestones' files instead."""
     badge = store.add_event(Event('badge', 'Earned the Zephyr Badge', priority=5), snap(), b'png', b'state', MANIFEST)
     old = routine(store)
     recent = routine(store)
@@ -246,8 +242,7 @@ PRUNE_INDEXES = ('events_attachments', 'events_shots', 'events_states')
 
 
 def journal(store):
-    """Routine entries with both files or a screenshot only, firsts, repeats, League wins, and an
-    evolution whose first entry has no save, each pass with more than it keeps."""
+    """More of each kind of entry than its pass keeps, and an evolution whose first entry has no save."""
     for number in range(6):
         routine(store, f'Arrived at Route {number}')
         store.add_event(Event('faint', 'Pidgey fainted', priority=1), snap(), b'png', None)
@@ -320,8 +315,6 @@ def test_the_autosave_trims_repeat_milestone_screenshots(monkeypatch):
 
 
 def test_a_journal_save_is_compressed_and_written_once_with_its_manifest(store, monkeypatch):
-    """add_event wrote the gzipped save, then the emulator compressed it again and wrote it over that file
-    with its manifest."""
     import gzip
     compressed, written = [], []
     real_compress, real_write = gzip.compress, type(store.dir).write_bytes

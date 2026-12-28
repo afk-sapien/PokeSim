@@ -1,10 +1,6 @@
-"""ROM-read game data on real cartridges.
-
-Collected only when POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) or POKESIM_CORE_GEN2_ROMS
+"""Collected only when POKESIM_CORE_ROMS (red.gb, blue.gb, yellow.gb) or POKESIM_CORE_GEN2_ROMS
 (gold.gbc, silver.gbc, crystal.gbc) names a folder of ROMs. The digests cover every table
-``romdata.load`` reads. Each table was checked entry by entry against the pret disassemblies
-(trainer parties, wild encounters, evolutions, learnsets, base stats, TM and HM lists), and
-the rod tables were checked against pret's map lists and fish data.
+``romdata.load`` reads, checked entry by entry against the pret disassemblies.
 """
 import hashlib
 import os
@@ -155,9 +151,8 @@ def test_patched_cartridge_reads_back_as_the_effective_data(version):
     assert romdata.patch_rom(patched, version=version) == patched
 
 
-# Route 22's rival battle picks the rival's party with pret's Route22GetRivalTrainerNoByStarterScript,
-# which scans a (starter, trainer number) table for wRivalStarter with no end check. Its two tables
-# and the trainer numbers they hold for the three starters.
+# Route22GetRivalTrainerNoByStarterScript scans a (starter, trainer number) table for wRivalStarter
+# with no end check. Its two tables and the trainer numbers they hold for the three starters.
 ROUTE_22_SCAN = rom_offset(0x14, 0x4ED6)
 ROUTE_22_TABLES = {rom_offset(0x14, 0x4FAF): (4, 5, 6), rom_offset(0x14, 0x50D9): (10, 11, 12)}
 

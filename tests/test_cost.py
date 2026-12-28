@@ -1,4 +1,3 @@
-"""The shared cost model gives Gold, Silver and Crystal the same search costs they had before it moved."""
 import itertools
 
 import pytest
@@ -8,7 +7,7 @@ from pokesim.planning import cost
 
 
 def former_search_expected(chance, maps=0, odds=1.0):
-    """gen2/standdown.py search_expected before it moved to planning/cost.py."""
+    """The Gen II search cost, written out: 150 frames a map and 75 a battle."""
     battles = 1 / (min(100, max(1, chance)) / 100 * odds)
     return maps * 150 + battles * 75
 
@@ -68,8 +67,7 @@ def test_a_gen1_wild_battle_is_priced_by_how_it_was_met():
 
 
 def test_a_gen1_hunts_pace_is_the_frames_from_one_wild_battle_on_its_map_to_the_next():
-    """The gap test's pace (progress_events.GoalWatch.healthy): one battle and the steps or casts until the
-    next of any species, so how rarely the map gives the target prices nothing into it."""
+    """The gap test's pace (progress_events.GoalWatch.healthy) counts battles of any species."""
     class Odds:
         def encounter(self, method, map_id, species):
             return (20 if species else 0), 8
@@ -104,7 +102,7 @@ def test_gen1_odds_come_from_the_cartridge(version):
     assert odds.encounter('surf', MAPS['ROUTE_1'], sid[16]) == (0, None)
     # Every Old Rod bite is a Magikarp.
     assert odds.cast('OLD_ROD', MAPS['ROUTE_1'], sid[129]) == (100.0, 1.0)
-    # Another version's tables are refused rather than read at the wrong addresses.
+    # Another version's tables sit at other addresses.
     other = 'yellow' if version != 'yellow' else 'red'
     assert cost.wild_odds(rom, other) is None
 
@@ -114,7 +112,7 @@ def test_a_cartridge_that_is_not_a_pokemon_game_gives_unpriced_odds(monkeypatch,
     from pokesim import randomized
     monkeypatch.delenv(randomized.ENV, raising=False)
     monkeypatch.setattr(cost, '_WARNED', set())
-    # Core refuses the demo ROM before reading it, so the planner falls back to unpriced costs.
+    # Core refuses the demo ROM before reading it.
     rom = emulator.demo_rom()
     with caplog.at_level('WARNING', logger=cost.__name__):
         assert cost.wild_odds(rom, 'red') is None

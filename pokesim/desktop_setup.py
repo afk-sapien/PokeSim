@@ -21,7 +21,7 @@ YELLOW_REFERENCE_SHA256 = 'a0c61786468d7fc7998f6a108166fbd1cef63e6732c194f56d991
 
 
 def reference(variant):
-    """The pret repository name, download URL and archive digest for a Gen 1 variant."""
+    """(pret repository name, download URL, archive SHA-256)."""
     if variant == 'yellow':
         return 'pokeyellow', YELLOW_REFERENCE_URL, YELLOW_REFERENCE_SHA256
     return 'pokered', REFERENCE_URL, REFERENCE_SHA256
@@ -107,7 +107,6 @@ def ensure_game_data(destination, report, cancelled, archive_path=None, variant=
     else:
         report('Downloading Pokémon Yellow reference data (about 2 MB)…' if variant == 'yellow'
                else 'Downloading reference data (about 2 MB)…')
-        # A cancel ends the wait between two attempts.
         raw = retrying(lambda: download(variant, cancelled), 'Pokémon Yellow' if variant == 'yellow' else 'Pokémon',
                        report, cancelled.wait)
     if cancelled.is_set():

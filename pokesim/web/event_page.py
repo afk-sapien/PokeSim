@@ -4,9 +4,8 @@ from html import escape
 from .feed import iso_timestamp
 from .pages import render_game_page
 
-# The priority scale in events.py (URGENT 5 down to MINIMAL 1), as words. Minimal entries stay off the feed
-# and notifications. The numbers are written out because events.py loads Gen I data, and a Gen II-only worker
-# imports this page without it.
+# The priority scale in events.py, as words. Not imported, because events.py loads Gen I data, which a Gen II
+# only worker does not have.
 IMPORTANCE = {5: 'Urgent', 4: 'High', 3: 'Normal', 2: 'Low', 1: 'Journal only'}
 
 
@@ -22,7 +21,6 @@ def render_event(event: dict, *, can_rewind: bool, base_path='', adventure_id=''
         playtime = escape(str(event['playtime'] or ''), quote=True)
         rewind = (f'<button id="rewind" type="button" aria-haspopup="dialog" data-state="{state}" data-playtime="{playtime}">'
                   'Rewind the live game to this moment</button>')
-        # An in-page question rather than confirm(): it says what is lost, and Cancel holds focus.
         rewind_dialog = (
             '<dialog id="rewind-dialog" class="confirm-sheet" aria-labelledby="rewind-dialog-title" '
             'aria-describedby="rewind-dialog-loss"><form method="dialog">'

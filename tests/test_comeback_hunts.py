@@ -1,8 +1,6 @@
 """A Gen I species past its SEARCH_BUDGET searches for a better copy comes back as one bounded hunt, the
-comeback, only in place of a League lap at the money cap: while a perfect wild copy would still be kept, while
-its price per frame beats the lap's measured gain, and while its chance of a better copy inside its bound is
-above PASS_FLOOR. Its bound runs from its start, and a dry one gives the next draw back to the lap. With nothing
-at all on offer the hunts are judged on their own instead (Collection.last_resort), so a finished adventure hunts.
+comeback, only in place of a League lap at the money cap. With nothing at all on offer the hunts are judged on
+their own instead (Collection.last_resort).
 """
 import json
 import math
@@ -35,7 +33,6 @@ def postgame(party):
 
 
 def draw(party, searches, skipped=None):
-    """The offers draw for a postgame ``party`` whose species were each searched ``searches`` times."""
     snapshot = postgame(party)
     c = Collection()
     c.quality_searches = {str(member.species): searches for member in party}
@@ -47,7 +44,6 @@ def draw(party, searches, skipped=None):
 
 
 def hunts(party, searches, skipped=None):
-    """The draw's better-copy hunts for the species in ``party``, each searched ``searches`` times."""
     species = {member.species for member in party}
     projects = draw(party, searches, skipped)[1]
     return [project for project in projects.values() if project.get('dv_hunt') and project['species'] in species]
@@ -93,7 +89,6 @@ def test_a_comeback_is_kept_only_above_the_lap_bar_and_the_floor():
     kept = c.passing_hunts(priced, projects, travel, tails, gain=0, refused=refused)
     assert [option.key for option in kept] == ['lap', 'likely'] and refused == {'unlikely': UNLIKELY}
     assert likely['comeback_budget'] == bound
-    # A lap whose experience buys more per frame than the comeback's price keeps the draw.
     refused = {}
     assert [option.key for option in c.passing_hunts(priced, projects, travel, tails, gain=100,
                                                      refused=refused)] == ['lap']
@@ -101,8 +96,7 @@ def test_a_comeback_is_kept_only_above_the_lap_bar_and_the_floor():
 
 
 def test_a_comeback_whose_species_has_no_dv_tail_is_left_out():
-    # With no tail for the species, as when the rating tables cannot be read or no held copy has DVs to
-    # rate, a met copy's chance has no price, so the lap keeps the draw.
+    # A species has no tail when the rating tables cannot be read or no held copy has DVs to rate.
     lap = {'key': 'lap', 'method': 'rematch', 'league_gain': 0.05}
     unrated = comeback('unrated', 16)
     projects = {project['key']: project for project in (lap, unrated)}
@@ -122,10 +116,9 @@ def test_a_comeback_takes_only_the_lap_turn_and_never_right_after_a_dry_one():
     options = [lap, first, second]
     assert comeback_turn(options, projects, {}, 0, False) == [first, second]
     assert comeback_turn(options, projects, {}, 0, True) == [lap]
-    # A pick the lap would not have been keeps the draw without them.
     step = Candidate('step', Tier.UPGRADE, 0.5, 9000)
     assert comeback_turn(options + [step], projects, {}, 0, False) == [lap, step]
-    # A comeback whose last run was dry sits out a marathon INTERVAL, as cooled filler does.
+    # A comeback whose last run was dry sits out a marathon INTERVAL.
     assert comeback_turn(options, projects, {'first': 100}, 200, False) == [second]
     assert comeback_turn(options, projects, {'first': 100}, 100 + marathon.INTERVAL, False) == [first, second]
 
@@ -183,8 +176,7 @@ COMMON = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp
 
 
 def finished_run(party=(COMMON,)):
-    """A finished adventure's collection, its snapshot and its navigator: the purse at the cap, every event done,
-    the marathon run and every species searched, so its draw holds nothing but comebacks and no lap."""
+    """The purse at the cap, every event done, the marathon run and every species searched."""
     done = flags(*(event for event in EVENTS if event != 'EVENT_GAVE_FOSSIL_TO_LAB'))
     snapshot = replace(postgame(party), money=999999, event_flags=done)
     c = Collection()
@@ -207,8 +199,7 @@ def finished_draw(c, snapshot, nav):
 
 
 def test_a_finished_adventure_with_no_lap_on_offer_hunts():
-    # A finished Red idled 1,280,112 of 2,000,007 frames: every hunt waited for a League lap, and no lap was offered
-    # with nobody left to train.
+    # With nobody left to train no League lap is offered, so a hunt must not wait for one.
     c, snapshot, nav = finished_run()
     options, projects, skipped = finished_draw(c, snapshot, nav)
     assert c.finished
@@ -267,7 +258,7 @@ def test_a_hunt_under_the_floor_runs_only_when_nothing_else_is_left_best_chance_
     options, refused = alone(projects, tails)
     assert [option.key for option in options] == ['likely'] and refused == {'rare': UNLIKELY, 'rarer': UNLIKELY}
     assert projects['likely']['last_resort'] == ALONE
-    # The likely one is dry, so the best chance under the floor runs, then the next, then none until a cooldown ends.
+    # The likely one is dry.
     options, refused = alone(projects, tails, {'likely': 0}, 1)
     assert [option.key for option in options] == ['rare'] and refused == {'likely': COOLING, 'rarer': UNLIKELY}
     assert projects['rare']['last_resort'] == UNDER_FLOOR and projects['rare']['comeback_budget'] > 0
@@ -333,7 +324,7 @@ def test_the_marathon_comes_early_only_when_no_hunt_is_left():
 
 
 def test_an_early_marathon_that_gained_nothing_sits_out_like_the_hunts():
-    # A finished race stands nothing down, so only the cooldown keeps it from running again at once.
+    # A finished race stands nothing down.
     c, snapshot, nav = finished_run()
     _, projects, _ = finished_draw(c, snapshot, nav)
     c.director.completed.update({str(n): 1 for n in range(4)})
@@ -369,14 +360,12 @@ def test_a_last_resort_pick_logs_why_and_the_floor_counts_nothing_against_it(cap
 
 
 def started(picked):
-    """Start the pick's project, as the policy does once the goal the pick gave takes the turn."""
     goal, inner, start = picked
     if start is not None:
         start()
 
 
 def drawn(c, project):
-    """``c``'s pick from a draw that offers only ``project``, ten tiles away."""
     projects = {project['key']: project}
     priced = [candidate(project, 10, {}, False, frozenset())]
     c.offers = lambda *args, **kw: (priced, projects, {project['key']: 10}, {})
@@ -393,13 +382,13 @@ def test_a_comeback_is_bound_from_its_start_and_a_dry_one_ends_when_another_proj
     c.clock = 5000
     back = comeback('back', 113)
     started(drawn(c, back))
-    # The walk in counts against the bound, so it starts with the project.
+    # The walk in counts against the bound.
     assert c.project['comeback_start'] == 5000 and c.dry_comeback
     c.project = None
     other = {'key': 'other', 'method': 'grass', 'map': MAPS['ROUTE_1'], 'species': sid(16)}
     picked = drawn(c, other)
     assert picked is not None and picked[2] is not None
-    # Another goal may take the turn from the pick, so the lap keeps its turn until the other project starts.
+    # Another goal may still take the turn from the pick.
     assert c.dry_comeback
     started(picked)
     assert 'comeback_start' not in c.project and not c.dry_comeback

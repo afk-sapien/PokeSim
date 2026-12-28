@@ -21,7 +21,7 @@ def frozen_party(*others):
 
 @NEVER
 def test_a_last_partner_whose_turn_never_comes_revives_the_strongest_fainted_partner(status, pick):
-    # Lance's Aerodactyl had only Normal attacks against a frozen Gengar: neither side could end it.
+    # A foe with only Normal attacks, as Lance's Aerodactyl, never ends the battle against a frozen Ghost.
     party = (mon(status=status, hp=12), mon(hp=0, level=30), mon(hp=0, level=57))
     state = snap(party=party, in_battle=2, items=((ITEMS['POKE_BALL'], 8), (ITEMS['REVIVE'], 5)))
     decision = choose_battle(state, party[0], mon(level=60), 0, can_switch=False, pick=pick)
@@ -37,10 +37,8 @@ def test_a_battler_whose_turn_never_comes_hands_over_to_any_partner_who_can_act(
 
 
 def test_a_sleeper_held_by_the_pick_byte_leaves_and_any_other_sleeper_fights():
-    # Blue on Route 7, training: a wild foe's Wrap left CANNOT_MOVE in the pick byte, then its Sleep Powder
-    # put the battler to sleep. Sleep stayed at 7 for about 200 turns, each losing 1 HP to Wrap, and the
-    # live timeout reloaded the battle three times. No switch writes the byte, so a sleeping partner
-    # would stay asleep too.
+    # A foe's Wrap leaves CANNOT_MOVE in the pick byte, then its Sleep Powder lands. No switch writes the byte,
+    # so a sleeping partner would stay asleep too.
     from pokesim.planning.stance import TRAIN
     party = (mon(status=7, hp=40, max_hp=40), mon(hp=40, status=2), mon(hp=0))
     state = snap(party=party, in_battle=1, items=((ITEMS['POKE_BALL'], 5),))
@@ -119,7 +117,6 @@ def test_a_league_attempt_is_checkpointed_on_entry_and_restarted_when_a_battle_r
     restored = []
 
     def restore(paths):
-        # As the real one does, return the save that loaded.
         restored.append(paths[0].name)
         return paths[0]
 
@@ -164,8 +161,7 @@ def test_a_party_that_cannot_act_hands_over_to_someone_the_foe_will_knock_out(st
 
 
 def test_a_hopeless_battle_still_says_so_once_its_move_is_under_way():
-    # The emulator asks hopeless_battle after the policy has started the move, and a fresh decision
-    # that only named the move made it wait out the battle timeout against Lance's Dragonair.
+    # The emulator asks hopeless_battle after the policy has started the move.
     from pokesim.policies.strategic import StrategicPolicy
     from shortcut_fakes import PRESS, Recorder
     muk = mon(status=FROZEN, types=(3, 3))

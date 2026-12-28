@@ -1,4 +1,3 @@
-"""The Gen II map facts are generated from the disassemblies, and they swap the same blocks as before."""
 import importlib.util
 import itertools
 import os
@@ -20,7 +19,7 @@ _spec.loader.exec_module(tool)
 SOURCES = [('pokecrystal', 'POKECRYSTAL_SOURCE', PINS['crystal'][1]),
            ('pokegold', 'POKEGOLD_SOURCE', PINS['gold'][1])]
 
-# The tables pokecore.gen2.maps held by hand before the facts: flag, map and the blocks set while the flag is.
+# Handwritten reference table: flag, map and the blocks (x, y, block) set while the flag is.
 FORMER_CHANGES = (
     ('EVENT_LANCES_ROOM_ENTRANCE_CLOSED', 'LANCES_ROOM', ((4, 22, 0x34),)),
     ('EVENT_LANCES_ROOM_EXIT_OPEN', 'LANCES_ROOM', ((4, 0, 0x0B),)),
@@ -48,13 +47,11 @@ FORMER = FORMER_CHANGES + FORMER_LEAGUE + tuple(
     (f'EVENT_DOOR_{i}_OPEN', 'GOLDENROD_UNDERGROUND_SWITCH_ROOM_ENTRANCES', blocks)
     for i, blocks in enumerate(FORMER_DOORS, 1))
 FORMER_CARPETS = {0x70: 'down', 0x76: 'left', 0x78: 'up', 0x7E: 'right'}
-# The basement door. The hand table set block 0x2E with the key, which the map file already draws, so the
-# door read as open before the key. The callback draws the wall block 0x3D until the key is used.
+# The map file draws the open basement door (0x2E). The callback draws the wall block 0x3D until the key is used.
 BASEMENT = ('GOLDENROD_UNDERGROUND', 18, 6, 'EVENT_USED_BASEMENT_KEY')
 
 
 def former_changes(data, snapshot, live=None):
-    """event_changes as it was before the facts, for the swapped maps only."""
     live = live or {}
     edits = {}
     for event, name, blocks in FORMER:
@@ -142,7 +139,6 @@ def test_the_loaded_map_is_left_to_its_live_blocks(data):
 
 
 def reading(data, name, events=()):
-    """A look at the game on map ``name`` with ``events`` set."""
     flags = bytearray(max(data.events.values()) // 8 + 1)
     for event in events:
         flags[data.events[event] // 8] |= 1 << data.events[event] % 8
@@ -232,7 +228,6 @@ def test_every_allowed_swap_has_a_reason():
 
 
 def test_both_generations_decide_a_swap_with_one_flag_rule():
-    # Each tool once kept its own copy of the truth table, free to drift from the other.
     spec = importlib.util.spec_from_file_location('gen1_map_facts_tool', ROOT / 'tools' / 'gen1_map_facts.py')
     gen1 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gen1)

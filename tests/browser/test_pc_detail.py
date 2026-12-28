@@ -42,8 +42,7 @@ def check_fits(page, dialog='#pc-detail', footer='#pc-trade-action'):
     assert dialog.locator('.pc-move, .pc-facts > div, .pc-sum, .pc-card').evaluate_all(
         'nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    # Each move reads as two clean lines: name beside its type, then kind, power and accuracy beside PP.
-    # No printed header row can split across lines.
+    # A move is two lines: name beside its type, then kind, power and accuracy beside PP.
     assert dialog.locator('.pc-move-head').count() == 0
     assert dialog.locator('.pc-move').evaluate_all('''nodes => nodes.every(node => {
       const top = selector => Math.round(node.querySelector(selector).getBoundingClientRect().top)
@@ -52,14 +51,12 @@ def check_fits(page, dialog='#pc-detail', footer='#pc-trade-action'):
       return Math.abs(mid('.pc-move-name') - mid('.pc-move-type')) <= 4 && new Set(specs).size === 1
         && Math.abs(mid('.pc-move-specs') - mid('.pc-move-ppcell')) <= 4 && top('.pc-move-specs') > top('.pc-move-name')
     })''')
-    # The footer keys sit on one row and every label fits its key.
     keys = dialog.locator(f'{footer} .key')
     if keys.count():
         # The smallest phones (under 360 pixels) may wrap them.
         if page.viewport_size['width'] > 360:
             assert len(set(keys.evaluate_all('nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top))'))) == 1
         assert keys.evaluate_all('nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)')
-    # The summary cells line up: every meter starts and ends with its neighbours in the same row.
     cells = dialog.locator('.pc-sum').evaluate_all(
         'nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)] })')
     rows = {}
@@ -103,7 +100,6 @@ def test_gen1_detail_shows_moves_condition_and_power(page, game, width, height):
     expect(body.locator('.pc-gauges [role="meter"]')).to_have_count(2)
     expect(body.locator('.pc-gauges')).to_contain_text('12/30')
     expect(body).to_contain_text('Poisoned')
-    # Record and history clutter is gone; Stat Power reads current against its ceiling.
     expect(body.locator('.pc-facts')).to_have_count(0)
     for text in ('Original trainer', 'ID 00100', 'Friendship', 'Potential Stat Power', 'Record'):
         expect(body).not_to_contain_text(text)
@@ -118,7 +114,7 @@ def test_gen1_detail_shows_moves_condition_and_power(page, game, width, height):
     page.locator('.pc-mon').first.click()
     expect(body.locator('.pc-move:not(.pc-move-head)')).to_have_count(2)
     expect(body.locator('.pc-move:not(.pc-move-head)').first).to_contain_text('Tackle')
-    # Stored Gen I moves carry no PP: the column keeps its place with a dash.
+    # Stored Gen I moves carry no PP.
     expect(body.locator('.pc-move:not(.pc-move-head) .pc-move-pp')).to_have_text(['—', '—'])
     check_fits(page)
 
@@ -136,12 +132,10 @@ def test_gen2_detail_shows_hidden_power_power_and_eggs(page, game, width, height
     expect(moves.nth(1)).to_contain_text('PP 0/10')
     expect(moves.nth(2)).to_contain_text('Fire')
     expect(moves.nth(2).locator('.pc-move-pow')).to_have_text('64')
-    # One Stat Power reading, current against max, and no record block.
     expect(body.locator('.pc-readouts')).to_contain_text('742 / 1,640')
     expect(body.locator('.pc-readouts')).to_contain_text('3,120')
     for text in ('Friendship', 'ID 04321', 'Olivine City', 'Elite Four', 'Potential Stat Power', 'Higher roll'):
         expect(body).not_to_contain_text(text)
-    # An unlocked Pokémon has no trade stamp, and the popup offers the lock key instead.
     expect(body.locator('.pc-detail-head .trade-tag')).to_have_count(0)
     expect(body.get_by_role('button', name='Tradeable')).to_have_attribute('data-locked', 'false')
     expect(body.locator('.pc-detail-head')).to_contain_text('Pokérus cured')
@@ -151,7 +145,6 @@ def test_gen2_detail_shows_hidden_power_power_and_eggs(page, game, width, height
     expect(body).to_contain_text('Paralyzed')
     expect(body).to_contain_text('Holding Leftovers')
     if width >= 1280:
-        # The whole popup fits one desktop screen.
         assert page.locator('#pc-detail').evaluate('(node) => node.scrollHeight <= node.clientHeight')
     expect(body.locator('.individual-stats tbody tr')).to_have_count(6)
     check_fits(page)
@@ -175,11 +168,9 @@ def test_view_switch_sits_in_the_filter_bar_without_wrapping(page, game, width):
     expect(page.locator('.pc-summary .view-switch')).to_have_count(0)
     tops = lambda selector: page.locator(selector).evaluate_all(
         'nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top))')
-    # Stored and new catches share one row, and both view keys share one line.
     assert len(set(tops('.pc-summary .stat'))) == 1
     assert len(set(tops('.view-switch button'))) == 1
     if width >= 1280:
-        # Desktop keeps the switch, search, filters and count on one line.
         labels = tops('.pc-toolbar > .field:not([hidden]) .micro')
         assert max(labels) - min(labels) <= 2
     page.locator('#pc-boxes-view').click()
@@ -215,7 +206,6 @@ def test_box_list_scrolls_with_the_page(page, game, width, height):
     page.goto(url + '/pc')
     sidebar = page.locator('#pc-sidebar')
     expect(sidebar).to_be_visible()
-    # The party and box list never carries a scroll bar of its own, even on a short window.
     assert sidebar.evaluate('node => node.scrollHeight <= node.clientHeight && getComputedStyle(node).overflowY == "visible"')
 
 
@@ -243,7 +233,6 @@ def test_detail_variants_keep_their_shape(page, game, width, height):
     page.goto(url + '/pc?box=party')
     page.locator('.pc-mon').first.click()
     body = page.locator('#pc-detail-body')
-    # One move fills one line and three blank slots keep the card's height.
     expect(body.locator('.pc-move')).to_have_count(1)
     expect(body.locator('.pc-move-blank')).to_have_count(3)
     expect(body.locator('.pc-card-moves .pc-card-head')).to_contain_text('1 of 4')
@@ -251,16 +240,13 @@ def test_detail_variants_keep_their_shape(page, game, width, height):
     expect(body.locator('.pc-detail-line')).to_have_text('Starmie, Level 100')
     expect(body.locator('.pc-gauges .value[title="Max level"]')).to_have_text('MAX')
     expect(body.locator('.pc-readouts')).to_contain_text('742 (max)')
-    # Healthy is not stamped; only a condition worth noticing is.
     expect(body.locator('.pc-status')).to_have_count(0)
     # The ten-letter name stays on one line.
     name = body.locator('#pc-detail-name')
     assert name.evaluate('(node) => node.getBoundingClientRect().height < 40')
-    # Every stamp in the head is the same height.
     assert len(set(body.locator('.pc-detail-tags .tag, .pc-detail-tags .dv-badge').evaluate_all(
         'nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height))'))) == 1
     if width >= 1280:
-        # Moves and Stats stand side by side at the same height.
         boxes = body.locator('.pc-card').evaluate_all(
             'nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)] })')
         assert len(boxes) == 2 and boxes[0] == boxes[1]

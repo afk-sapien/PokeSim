@@ -110,8 +110,6 @@ def test_collection_requests_work_for_one_or_multiple_adventures(setup):
 
 
 def test_a_game_left_out_of_automatic_trades_asks_nothing_of_the_others(setup):
-    """Live, a postgame Gold run spent two game hours catching the same species for a stuck Red whose
-    trades all ran out their travel deadline, and each copy left in a trade with another game."""
     c = setup.coordinator
     left, right = setup.data['left_id'], setup.data['right_id']
     c._refresh_collection_demand([
@@ -120,7 +118,6 @@ def test_a_game_left_out_of_automatic_trades_asks_nothing_of_the_others(setup):
         {right})
     assert setup.peers[left].collection_requests == {}
     assert setup.peers[left].collection_payload['supply'] == []
-    # It is still asked to collect for the others.
     assert setup.peers[right].collection_requests == {'70': 1}
     assert setup.peers[right].collection_payload['supply'] == [69]
 
@@ -138,8 +135,7 @@ def test_a_game_whose_trades_keep_running_out_of_travel_time_drops_out_of_the_de
 
 
 def test_a_pass_asks_every_adventure_at_the_same_time(setup):
-    """A worker answers between two steps of its game, so each request first waits for the step under way.
-    Measured with 8 adventures, asking them one after another spent 5.6 s of a 7.4 s pass on those waits."""
+    """A worker answers between two steps of its game, so each request first waits for the step under way."""
     together = {operation: threading.Barrier(len(setup.peers), timeout=5) for operation in ('inventory', 'collection_demand')}
     for peer in setup.peers.values():
         # Neither offers anything, so the pass picks no trade.
@@ -197,7 +193,7 @@ def test_same_request_is_idempotent_and_different_selection_is_rejected(setup):
 
 
 def test_a_trade_waits_for_a_grant_under_way(setup):
-    """A grant holds the adventure's turn while the worker takes control. The trade sees its lease."""
+    """A grant holds the adventure's turn while the worker takes control."""
     from pokesim.app.coordinator import Waiting
     from pokesim.app.lease import Leases
     leases = setup.manager.leases = Leases(setup.manager)
@@ -219,8 +215,7 @@ def test_a_trade_waits_for_a_grant_under_way(setup):
 
 
 def test_a_hand_picked_trade_never_waits_on_a_worker_under_its_locks(setup):
-    """The trade ends the lease and the worker hears in the background, so a hung worker holds
-    up neither maintenance nor the trade."""
+    """A hung worker may hold up neither maintenance nor the trade."""
     from pokesim.app.lease import Lease, Leases
     leases = setup.manager.leases = Leases(setup.manager)
     aid, asked, answer = setup.data['left_id'], threading.Event(), threading.Event()
@@ -252,8 +247,7 @@ def test_a_hand_picked_trade_never_waits_on_a_worker_under_its_locks(setup):
 
 
 def test_a_hand_picked_trade_prepares_once_the_worker_left_manual_control(setup):
-    """The trade ended the lease under its locks. Preparing waits, with no lock held, for the
-    worker to run the end of manual control, since a game under it cannot prepare."""
+    """A game under manual control cannot prepare, and the wait for its end holds no lock."""
     from pokesim.app.lease import Lease, Leases
     leases = setup.manager.leases = Leases(setup.manager)
     aid, answer, reached = setup.data['left_id'], threading.Event(), threading.Event()
@@ -290,8 +284,7 @@ def test_a_hand_picked_trade_prepares_once_the_worker_left_manual_control(setup)
 
 
 def test_a_cancel_ends_the_wait_for_a_worker_to_leave_manual_control(setup):
-    """The worker never runs the end of manual control. A Cancel stops the trade waiting for it,
-    so it waits neither for the 15 minute preparation limit nor for the trade lock."""
+    """The Cancel waits neither for the 15 minute preparation limit nor for the trade lock."""
     from pokesim.app.lease import Lease, Leases
     leases = setup.manager.leases = Leases(setup.manager)
     aid, answer, waiting = setup.data['left_id'], threading.Event(), threading.Event()
@@ -328,8 +321,7 @@ def test_a_cancel_ends_the_wait_for_a_worker_to_leave_manual_control(setup):
 
 
 def test_a_trade_that_stops_the_adventure_leaves_no_pause_for_its_next_run(setup):
-    """The owner stopped the adventure during the trade, after the trade ended a lease into
-    a Pause. The trade stops it, and the next Start hears nothing from that run."""
+    """The trade ended a lease into a Pause, and the owner stopped the adventure during the trade."""
     from pokesim.app.lease import Desired, Leases
     leases = setup.manager.leases = Leases(setup.manager)
     aid = setup.data['left_id']
@@ -342,8 +334,6 @@ def test_a_trade_that_stops_the_adventure_leaves_no_pause_for_its_next_run(setup
 
 
 def test_a_stop_that_fails_after_a_trade_leaves_no_pause_for_the_next_run(setup):
-    """The trade ended a lease into a Pause and the owner stopped the adventure. The stop
-    after the trade fails, and the next Start still hears nothing from that run."""
     from pokesim.app.lease import Desired, Leases
     leases = setup.manager.leases = Leases(setup.manager)
     aid = setup.data['left_id']
@@ -360,8 +350,7 @@ def test_a_stop_that_fails_after_a_trade_leaves_no_pause_for_the_next_run(setup)
 
 
 def test_a_stop_that_fails_after_a_trade_still_stops_the_other_adventure(setup):
-    """Both owners stopped their adventure during the trade. The first stop fails, and the
-    finished trade still stops the second, stays final and keeps no error of its own."""
+    """Both owners stopped their adventure during the trade."""
     left, right = setup.data['left_id'], setup.data['right_id']
     row = setup.coordinator.propose(setup.data)
     stop = setup.supervisor.stop
@@ -382,8 +371,7 @@ def test_a_stop_that_fails_after_a_trade_still_stops_the_other_adventure(setup):
 
 
 def test_a_start_just_before_the_stop_after_a_trade_keeps_the_adventure_running(setup):
-    """The owner stopped the adventure during the trade, then started it again just as the
-    trade went to stop it. The Start wins, and the adventure stays wanted running."""
+    """The owner stopped the adventure during the trade, then started it just as the trade went to stop it."""
     from pokesim.app.supervisor import Supervisor as Real
     aid = setup.data['left_id']
     real = Real(setup.registry, None, 'http://127.0.0.1:1')
@@ -515,8 +503,6 @@ def test_scheduler_uses_useful_eligible_offers_and_cooldown(setup):
 
 
 def test_scheduler_leaves_out_a_stalled_game_until_it_makes_progress_again(setup, monkeypatch):
-    """Live, a game stuck in a battle that never ended was picked for three trades in under an
-    hour, and each one ran out its travel deadline. Its partner waited for nothing each time."""
     import pokesim.app.coordinator as coordinator
     monkeypatch.setattr(coordinator, 'COOLDOWN_SECONDS', 0)
     c, left = setup.coordinator, setup.data['left_id']
@@ -534,8 +520,7 @@ def test_scheduler_leaves_out_a_stalled_game_until_it_makes_progress_again(setup
 
 
 def test_a_stalled_game_that_can_still_travel_keeps_trading(setup):
-    """Red, Blue and Yellow have no waiting state, so a game whose next Pokédex entry needs a
-    trade can show as stalled. Leaving it out on the flag alone would never trade it."""
+    """Gen I has no waiting state, so a game whose next Pokédex entry needs a trade can show as stalled."""
     setup.registry.update(setup.data['left_id'], summary={'stalled': True})
     assert setup.coordinator.schedule_once()['phase'] == 'completed'
 
@@ -629,7 +614,7 @@ def test_preparation_failure_has_a_specific_explanation_in_both_views(setup, err
 
 
 def test_an_unreadable_prepare_answer_names_its_adventure(setup):
-    """Regression: a JSONDecodeError could not be rebuilt from a message, so the label became a TypeError."""
+    """A JSONDecodeError cannot be rebuilt from a message alone."""
     c, right = setup.coordinator, setup.data['right_id']
     original = setup.peers[right].request
 
@@ -644,8 +629,6 @@ def test_an_unreadable_prepare_answer_names_its_adventure(setup):
 
 
 def test_a_full_pc_names_its_game_and_stops_automatic_retries(setup, monkeypatch):
-    """Regression: Gold's party and PC were full, so each trade Crystal was offered with it failed
-    while the banner only said that "an adventure" needed a free PC slot and would try again."""
     import pokesim.app.coordinator as coordinator
     monkeypatch.setattr(coordinator, 'COOLDOWN_SECONDS', 0)
     c, left, right = setup.coordinator, setup.data['left_id'], setup.data['right_id']
@@ -670,7 +653,6 @@ def test_a_full_pc_names_its_game_and_stops_automatic_retries(setup, monkeypatch
     old = c.propose({**setup.data, 'request_id': identifier()})
     setup.registry.update_transaction(old['id'], phase='aborted', decision='ABORT', error=error)
     assert c.status()['attention']['reason'].startswith('An adventure has a full PC')
-    # The full game reports it has no room, so it is left out, and that names it in the banner too.
     setup.peers[right].trade_blocked = 'The party and every PC box are full'
     calls = len(setup.peers[right].calls)
     assert c.schedule_once() is None
@@ -679,7 +661,6 @@ def test_a_full_pc_names_its_game_and_stops_automatic_retries(setup, monkeypatch
     assert c.status()['attention']['message'].endswith(
         'Chaotic Escape (Red) has a full PC and no spare duplicate it can safely release to make room for this trade. '
         'It is left out of automatic trades until its PC has room.')
-    # Once it has room again, the next automatic trade goes ahead.
     setup.peers[right].trade_blocked = ''
     assert c.schedule_once()['phase'] == 'completed'
     assert c.status()['attention'] is None
@@ -740,9 +721,8 @@ def test_automatic_scheduler_skips_ineligible_adventures(setup, change):
 
 
 def test_scheduler_skips_a_last_copy_that_lost_its_point_before_the_exchange(setup, caplog):
-    # Scored, the left game's last copy is a new entry for the right game. By the time the exchange
-    # reads both again, the right game has caught one, so the exchange refuses the pick. Live, this
-    # failed the whole pass with an error alert on the main page.
+    # Between the scoring and the exchange's own read, the right game catches the species, so the exchange
+    # refuses the pick.
     left, right = (setup.peers[setup.data[side]] for side in ('left_id', 'right_id'))
     left.offer = {'last_copy': True}
     reads = right.request
@@ -792,8 +772,7 @@ def test_scheduler_preserves_quality_benefits_without_new_dex_entries():
 
 
 def test_a_rating_builds_rows_only_for_the_offers_species_line(monkeypatch):
-    """The coordinator rates every offer against every linked adventure, so a rating builds the PC rows
-    of the offer's species and its later stages only. A deep Red holds 246 Pokémon."""
+    """The coordinator rates every offer against every linked adventure, and a deep Red holds 246 Pokémon."""
     from pokesim.trade import worth
     stored = [{'dex': 129, 'level': 5, 'box': 1, 'position': position} for position in range(1, 21)]
     inventory = {'owned': [25, 26, 129], 'version': 'red', 'party': [{'dex': 25, 'level': 10}],
@@ -805,9 +784,7 @@ def test_a_rating_builds_rows_only_for_the_offers_species_line(monkeypatch):
 
 
 def test_gen2_experience_progress_rates_like_its_total():
-    """Gold, Silver and Crystal payloads carry each Pokémon's experience as pokecore's progress dict, in
-    the party, the boxes and the offers. Live, the first trade pass rated an offer against one and
-    raised TypeError, since pcvalue.rate keys its rows by Entry."""
+    """Gen II payloads carry each Pokémon's experience as pokecore's progress dict, which cannot be hashed."""
     from pokecore.formulas import experience_progress
     from pokesim.trade.worth import entries, gain, spares
 
@@ -868,12 +845,8 @@ finally:
 
 @pytest.mark.parametrize('cartridge', [False, True], ids=['no cartridge', 'red cartridge'])
 def test_the_app_process_rates_red_offers_with_the_game_data_it_keeps(tmp_path, cartridge):
-    """The image runs the app with DATA_DIR set to its data folder and no GAME_DATA_DIR, and keeps the
-    Gen I tables in that folder's assets. Live, the first Red or Blue offer the trade pass rated
-    looked for them in DATA_DIR/game-data, which does not exist there, and every pass failed.
-
-    The image also sets ROM_PATH to a cartridge it does not hold. A trial of the image found the first
-    rating logged an error and rated no PC, so the app now reads the library's own cartridge."""
+    """The image sets DATA_DIR but no GAME_DATA_DIR, and keeps the Gen I tables in that folder's assets, not in
+    DATA_DIR/game-data. It also sets ROM_PATH to a cartridge it does not hold."""
     import subprocess
     import sys
     from pathlib import Path
@@ -1037,11 +1010,7 @@ def test_historical_trade_without_details_does_not_guess_from_current_inventory(
 
 
 def test_resolved_interaction_directories_are_pruned_but_unresolved_ones_are_kept(setup):
-    """Each attempt keeps two save states, two cartridge saves and two screenshots.
-
-    Nothing reads them once the exchange is resolved, and every backup copies the whole
-    tree, so a library that has traded for months otherwise carries all of it forever.
-    """
+    """Nothing reads an attempt's files once the exchange is resolved, and every backup copies the whole tree."""
     root = setup.manager.root / 'interactions'
     for index in range(25):
         attempt = root / f'old-{index:02d}' / 'attempts' / 'a'
@@ -1065,7 +1034,6 @@ def test_resolved_interaction_directories_are_pruned_but_unresolved_ones_are_kep
 
 
 def test_pruning_keeps_everything_when_retention_is_zero(setup):
-    """Zero means unlimited here, the same as it does for autosaves and stall bundles."""
     root = setup.manager.root / 'interactions'
     for index in range(3):
         (root / f'old-{index}').mkdir(parents=True)
@@ -1074,12 +1042,8 @@ def test_pruning_keeps_everything_when_retention_is_zero(setup):
 
 
 def test_a_failing_recovery_backs_off_instead_of_retrying_every_thirty_seconds(setup):
-    """A recovery that cannot succeed used to be re-driven twice a minute forever.
-
-    Each pass calls supervisor.start(recovery=True), so the churn also restarts a worker
-    the operator had stopped. Retries still never give up — a committed exchange has to be
-    finished on both sides — they just stop consuming the machine while they wait.
-    """
+    """Each pass calls supervisor.start(recovery=True), which also restarts a worker the operator stopped.
+    Retries never give up, since a committed exchange has to be finished on both sides."""
     coordinator = setup.coordinator
     tid = 'c' * 32
     assert coordinator.recovery_delay(tid) == 30
@@ -1215,8 +1179,7 @@ def test_collection_demand_names_the_missing_species_a_peer_offers(setup):
 @pytest.mark.parametrize('mine, supply', [([], []), ([False], []), ([False, True], [121])],
                          ids=['nothing', 'only Johto', 'one Kanto'])
 def test_an_offer_the_receiver_can_give_nothing_back_for_is_no_supply(setup, mine, supply):
-    """A trade needs a Pokémon from each side. A Gold run whose spare Pokémon are all from Johto has
-    nothing a Gen I game can take, so the Starmie it waited for instead of a Water Stone never came."""
+    """A trade needs a Pokémon from each side, and a Gen I game can take none from Johto."""
     left, right = setup.data['left_id'], setup.data['right_id']
     setup.coordinator._refresh_collection_demand([
         (left, {'cartridge_generation': 2, 'dex_total': 251, 'time_capsule_ready': True,
@@ -1228,8 +1191,7 @@ def test_an_offer_the_receiver_can_give_nothing_back_for_is_no_supply(setup, min
 
 
 def test_an_offer_no_automatic_trade_may_bring_is_no_supply(setup):
-    """A Gold run waiting on another owner's Starmie stopped buying its Water Stone, yet without
-    consent from both owners the two are never paired, so the Starmie never came either."""
+    """Games of two owners are never paired without consent from both."""
     c, registry = setup.coordinator, setup.registry
     left, right = setup.data['left_id'], setup.data['right_id']
     setup.peers[left].owned = [dex for dex in range(1, 152) if dex != 121]
@@ -1242,7 +1204,6 @@ def test_an_offer_no_automatic_trade_may_bring_is_no_supply(setup):
         trade_settings.update(registry, aid, across_owners=True)
     assert c.schedule_once()['phase'] == 'completed'
     assert setup.peers[left].collection_payload['supply'] == [121]
-    # Nor does a game whose automatic trading is off.
     trade_settings.update(registry, right, enabled=False)
     c.schedule_once()
     assert setup.peers[left].collection_payload['supply'] == []
@@ -1250,8 +1211,7 @@ def test_an_offer_no_automatic_trade_may_bring_is_no_supply(setup):
 
 @pytest.mark.parametrize('barred', ['shiny', 'failing', 'vanished', 'chosen'])
 def test_a_pokemon_automatic_trading_leaves_out_is_no_supply(setup, barred):
-    """A Gen II store purchase waits while a linked game offers the species it would buy, so a
-    Pokémon no automatic trade will bring must not hold it back."""
+    """A Gen II store purchase waits while a linked game offers the species it would buy."""
     c, registry = setup.coordinator, setup.registry
     left, right = setup.data['left_id'], setup.data['right_id']
     assert c.schedule_once()['phase'] == 'completed'
@@ -1271,7 +1231,6 @@ def test_a_pokemon_automatic_trading_leaves_out_is_no_supply(setup, barred):
             {'from_id': right, 'from_key': '1', 'to_id': left, 'to_key': None}]
     assert c.schedule_once() is None
     assert setup.peers[left].collection_payload['supply'] == []
-    # The game is still asked to collect what the other misses.
     assert '2' in setup.peers[right].collection_requests
 
 
@@ -1316,7 +1275,6 @@ def test_manual_trade_ignores_offers_locks_and_last_copies(setup):
 
 
 def test_a_queued_trade_that_leaves_the_queue_mid_read_still_reports(setup, monkeypatch):
-    """The status read the queue twice, so a trade that started in between raised ValueError."""
     c = setup.coordinator
     entry = c.enqueue_manual(manual_request(setup))
     read = c._manual_entries
@@ -1424,7 +1382,6 @@ def test_cancelling_manual_trades_before_commit(setup):
     c._manual_update(starting['id'], state='starting', cancel_requested=True)
     assert c.manual_status(starting['id'])['cancellable'] is False
     c._manual_update(starting['id'], state='queued')    # A restart puts it back in line with the request kept.
-    # Its turn comes, and the cancel asked for is kept: nothing is recorded or sent.
     assert c.drain_manual() is None
     status = c.manual_status(starting['id'])
     assert status['state'] == 'cancelled' and status['error'] == 'Cancelled by the owner'
@@ -1477,7 +1434,6 @@ def test_a_waiting_chosen_trade_comes_before_automatic_trades_for_its_adventures
     monkeypatch.setattr(peer, 'request', holding)
     monkeypatch.setattr(c, '_kick_manual', lambda: None)    # Only the scheduler drives the queue here.
     entry = c.enqueue_manual(manual_request(setup))
-    # The two other games still trade with each other. Neither game in the chosen trade is used.
     row = c.schedule_once()
     assert row['phase'] == 'completed' and row['plan'].get('manual') is None
     assert set(row['plan']['participants']) == set(others)
@@ -1505,7 +1461,7 @@ def test_a_hand_picked_trade_needs_both_adventures_running(setup):
 
 
 def test_gen2_trade_displays_read_species_data_once(setup, monkeypatch):
-    """Loading a Gen II bundle parses and checksums about 3 MB; the trading page polls every few seconds."""
+    """Loading a Gen II bundle parses and checksums about 3 MB, and the trading page polls every few seconds."""
     from pokesim.gen2.data import GameData
     (setup.manager.root / 'gen2' / 'crystal').mkdir(parents=True)
     loads = []
@@ -1564,7 +1520,6 @@ def test_the_scheduler_logs_a_count_of_its_passes_every_five_minutes(setup, capl
 
 
 def test_finished_trade_visits_are_read_once_and_each_new_trade_adds_its_own(setup):
-    """The scheduler asks for every finished trade's visits on each pass, and the history only grows."""
     c, registry, left, right = setup.coordinator, setup.registry, setup.data['left_id'], setup.data['right_id']
     assert not registry.completed_trade_visits()
     c.enqueue_manual(setup.data)

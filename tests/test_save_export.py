@@ -1,4 +1,3 @@
-"""Exports use a private clone and reject unsafe or unverified results."""
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -64,7 +63,6 @@ def test_export_failure_never_returns_save_bytes(export_client, monkeypatch):
 
 @pytest.fixture
 def stopped_client(tmp_path, monkeypatch):
-    """A stopped adventure's read-only page, with three saves and no running game."""
     shots = tmp_path / 'shots'
     shots.mkdir()
     saves = []
@@ -97,7 +95,6 @@ def test_a_stopped_adventure_exports_its_newest_save_made_while_walking(stopped_
     assert response.status_code == 200 and len(response.content) == 32768
     assert tried == [b'battle', b'walking']
     assert stopped_client.emu.pb.method_calls == []
-    # Nothing else may change a stopped adventure.
     assert stopped_client.post('/api/control', json={'action': 'pause'}).status_code == 409
 
 
@@ -171,7 +168,7 @@ def test_missing_core_capability_is_not_reported_as_busy(tmp_path, monkeypatch, 
 
 
 def test_core_capability_error_is_a_runtime_error_but_not_busy():
-    """Core 0.2 raises a RuntimeError subclass. It must not fall into the busy 503 branch."""
+    """A plain RuntimeError is answered as busy, with a 503."""
     from pokesim.capability import CAPABILITY_ERRORS
     from pokecore.errors import CoreCapabilityError as CoreError
     assert issubclass(CoreError, RuntimeError) and not issubclass(CoreError, NotImplementedError)

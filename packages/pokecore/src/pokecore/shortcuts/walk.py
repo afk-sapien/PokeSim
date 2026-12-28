@@ -1,11 +1,3 @@
-"""Walk up to N tiles in one direction, on all six games. One input per ``step``, no memory writes.
-
-``Walk`` taps the direction once per tile and checks the player's map and
-coordinates after each tap. A tap that only turns the player is followed by one
-more tap. It stops early when the player does not move (a wall, a person, a
-ledge from below), when a battle starts, when the map changes, or when text or
-a menu opens. The caller picks the direction. There is no route finding.
-"""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -15,7 +7,7 @@ from .dialogue import controls_locked
 from .machine import Abort, Done, Shortcut, StopReason
 
 DIRECTIONS = ('up', 'down', 'left', 'right')
-# Facing values (direction >> 2) in Gen 1 sprite data and Gen 2 wPlayerDirection.
+# By direction >> 2, in Gen 1 sprite data and Gen 2 wPlayerDirection.
 FACING = ('down', 'up', 'left', 'right')
 W_PLAYER_FACING = W_FACING
 MAX_TILES = 64
@@ -29,10 +21,9 @@ _SAID = {StopReason.BLOCKED: 'then could not move further', StopReason.BATTLE: '
 class Walk(Shortcut):
     """Walk ``tiles`` tiles (1 to 64) toward ``direction`` ('up', 'down', 'left' or 'right').
 
-    Starts on the overworld outside battle with no text or menu open. The result
+    Stops early at an obstacle, a battle, a map change, text or a menu. The result
     details hold ``direction``, ``requested``, ``tiles_moved``, ``start``, ``end``
-    (each ``{'map', 'x', 'y'}``) and ``facing``. ``completed`` means the player
-    moved at least ``tiles`` tiles. A ledge hop counts two tiles.
+    (each ``{'map', 'x', 'y'}``) and ``facing``. A ledge hop counts two tiles.
     """
 
     kind = 'walk'
@@ -50,7 +41,6 @@ class Walk(Shortcut):
         self.start = None
         self.moved = 0
 
-    # Reads -------------------------------------------------------------------
     def position(self, obs=None):
         """(map, x, y). Gen 2 maps are (group, number)."""
         memory = (obs or self.obs).memory
@@ -79,7 +69,6 @@ class Walk(Shortcut):
             return StopReason.DIALOGUE
         return None
 
-    # Machine -----------------------------------------------------------------
     def result_fields(self):
         return {'direction': self.direction, 'requested': self.tiles, 'tiles_moved': self.moved}
 
@@ -102,13 +91,13 @@ class Walk(Shortcut):
             yield self.direction
             reason = self.interruption()
             if reason is None and self.position() == before and self.facing() != facing:
-                # That tap turned the player. The next one steps.
+                # That tap only turned the player.
                 yield self.direction
                 reason = self.interruption()
             if reason is None and self.position() == before:
                 reason = yield from self.watch(before)
             if reason is None and self.position() == before:
-                # A tap that lands while the last step still animates is dropped. Try once more.
+                # A tap that lands while the last step still animates is dropped.
                 yield self.direction
                 reason = self.interruption()
                 if reason is None and self.position() == before:
@@ -128,7 +117,7 @@ class Walk(Shortcut):
         return (yield from self.end(self.interruption() or StopReason.COMPLETED))
 
     def watch(self, before, limit=None):
-        """Wait while nothing visible happens. Returns an interruption, or None once the player moves or rests."""
+        """Returns an interruption, or None once the player moves or rests."""
         for _ in range(limit or self.patience):
             yield None
             reason = self.interruption()
@@ -156,11 +145,11 @@ class Walk(Shortcut):
     def end(self, reason):
         settled = True
         if reason == StopReason.BATTLE:
-            # Let the battle transition finish, so the next command starts on a drawn screen.
+            # The next command needs a drawn screen.
             settled = yield from self.until(lambda obs: obs.screen not in ('transition', 'unknown'), limit=40,
                                             press_text=False)
         elif reason == StopReason.MAP_CHANGE:
-            # Let the fade finish and the new map's entry script hand back the controls (or print its text).
+            # The new map's entry script may hold the controls or print text.
             settled = yield from self.until(
                 lambda obs: obs.screen not in ('transition', 'unknown')
                 and (obs.screen != 'overworld' or not controls_locked(obs, self.gen)), limit=60, press_text=False)

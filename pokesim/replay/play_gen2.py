@@ -20,8 +20,8 @@ def resume_clock(pb, state):
     """Freeze a loaded state's clock where the run that saved it stopped.
 
     A raw state keeps only the clock's zero point, so each state this tool writes has a sibling
-    .clock.json with the frozen instant. A state without one resumes at the host clock, as the
-    managed runtime opens it, because Gen II reads a clock earlier than its saved time as a reset.
+    .clock.json with the frozen instant. A state without one resumes at the host clock, because
+    Gen II reads a clock earlier than its saved time as a reset.
     """
     record = state.with_suffix('.clock.json')
     at = json.loads(record.read_text(encoding='utf-8'))['clock'] if record.exists() else time.time()
@@ -175,8 +175,7 @@ def main(argv=None, prog=None):
             config.EXTRA_STORE_ITEMS = True
             StoreStock(data).attach(pb)
     pb.set_emulation_speed(0)
-    # A fresh cartridge freezes at one fixed instant reading zero elapsed time, so two runs with
-    # the same seed end in the same final.state.
+    # One fixed instant, so two runs with the same seed end in the same final.state.
     lock_clock(pb, not args.real_clock, at=FIXED_CLOCK_EPOCH, rebase=True)
     from pokesim.gen2.legendary import Recovery
     recovery = Recovery()

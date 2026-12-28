@@ -1,9 +1,4 @@
-"""A status a cure in the bag clears is treated where the party stands in Gold, Silver and Crystal.
-
-Any status leaves the walk no HP budget (ledger.battle_room), so a poison at 140 of 150 HP sent the run
-to a Pokémon Center. Outside the League the run used no cure in the field, and the shop never stocked
-one. Red, Blue and Yellow had the same gap in their own code (tests/test_field_cure.py).
-"""
+"""A status a cure in the bag clears is treated where the party stands in Gold, Silver and Crystal."""
 import random
 from dataclasses import replace
 
@@ -70,11 +65,10 @@ def preparing(data, monkeypatch):
 
 
 def test_a_trade_uses_the_cure_in_the_bag_and_walks_on(data, monkeypatch):
-    # The nurse is not offered for a status the bag cures, and the preparation asked for her and failed the trade.
     from pokesim.gen2.menus import Remedy
     control = preparing(data, monkeypatch)
     sick = snapshot(data, 'ROUTE_34', [('ANTIDOTE', 1)])
-    # The lead's strong attacks are spent, and its partner still has all of its own.
+    # Only the lead's attacks are spent.
     sick = replace(sick, party=(replace(sick.party[0], pp=(0,) * 4), sick.party[1]))
     control.advance(sick)
     assert control.menu == Remedy(data.items['ANTIDOTE'], 0, 1)
@@ -135,9 +129,7 @@ def test_a_mart_adds_cures_to_a_bag_without_any(data, monkeypatch):
 
 
 def test_a_cure_leaves_free_the_entry_a_champion_plan_needs(data, monkeypatch):
-    # A Champion with 18 items-pocket entries walking to buy a Max Elixir bought an Antidote at a mart on
-    # the way. The Elixir then had no room under champion_shop.POCKET_ROOM, so the plan and its walk
-    # were dropped.
+    # At 18 entries a cure would take the room the planned item needs (champion_shop.POCKET_ROOM).
     from pokesim.gen2 import champion_shop, ledger
     policy = policy_with_center(data, monkeypatch)
     mart = next(entry['constant'] for entry in data.maps.values()
@@ -167,7 +159,6 @@ def test_a_cure_leaves_free_the_entry_a_champion_plan_needs(data, monkeypatch):
 
 def test_a_mart_counter_with_no_clerk_adds_no_cures(data, monkeypatch):
     # Mahogany Mart's second counter sells Antidotes, and its clerk is away until the hideout is cleared.
-    # A Silver run walking through to the hideout went on a restock trip to Ecruteak for cures alone.
     from pokesim.gen2 import ledger
     policy = policy_with_center(data, monkeypatch)
 

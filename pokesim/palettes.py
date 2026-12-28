@@ -1,7 +1,5 @@
-"""Whole-screen DMG colors that preserve existing checkpoint hardware mode.
+"""Whole-screen DMG colors: the background colors of the twelve GBC startup choices.
 
-The twelve presets use the background colors of the GBC startup choices.
-Sprite-specific GBC palettes require separate renderer support.
 Color data: https://github.com/LIJI32/SameBoy/blob/master/BootROMs/cgb_boot.asm
 """
 
@@ -47,5 +45,4 @@ LOOKUPS = {name: _lookup(colors) for name, colors in PALETTES.items()}
 
 
 def recolor(image, palette):
-    """Map the emulator's fixed grayscale output without touching game state."""
     return image if palette == 'original' else image.point(LOOKUPS[palette])

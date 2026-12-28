@@ -1,4 +1,3 @@
-"""The copies one adventure offers, with optional last-copy sharing for new Pokédex entries."""
 from ..shiny import is_shiny
 from ..milestones import is_perfect
 from ..trade.preferences import name as setting_name
@@ -8,9 +7,7 @@ EVOLVES = {sid: row['species'] for sid, rows in EVOS.items() for row in rows if 
 
 
 def offers(inv, allow_last_copies):
-    """Boxed copies this run can trade away: its spares, which include the copies kept for a peer
-    that lacks the species (trade/worth.py), the last copy of a species when ``allow_last_copies``,
-    and copies set to Prefer to trade while another copy stays behind."""
+    """Boxed copies this run can trade away. The spares include copies kept for a peer without the species (trade/worth.py)."""
     held = inv.held
     slots = inv.spare_slots
     return inv.spares + tuple(copy for copy in inv.tradeable
@@ -20,7 +17,6 @@ def offers(inv, allow_last_copies):
 
 
 def listings(inv, allow_last_copies=False):
-    """Every party and boxed Pokémon with its trade setting, for the Trading page's per-Pokémon list."""
     rows = []
     for mon in inv.stored:
         rows.append({**mon.as_side(), 'shiny': is_shiny(mon.as_side()), 'perfect_dvs': is_perfect(mon.as_side()),

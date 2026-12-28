@@ -1,7 +1,5 @@
-// The PC detail popup for one party member, opened from the Live page.
-// It draws with the same MonGrid renderer as the PC page. The full record (DVs, stat
-// experience, the lock) comes from the PC's party view, fetched when the popup opens and
-// again whenever the Live page sees that partner change.
+// The PC detail popup for one party member, opened from the Live page. The full record (DVs, stat
+// experience, the lock) comes from the PC's party view.
 (() => {
   const $ = selector => document.querySelector(selector)
   const fit = root => globalThis.Panel?.fitSprites?.(root)
@@ -32,7 +30,6 @@
     if (focused) $('#mon-detail-body .lock-toggle')?.focus()
   }
 
-  // Fetch the party as the PC sees it and draw the open partner from it.
   async function load() {
     if (!open) return
     const ticket = ++run
@@ -44,7 +41,7 @@
       viewerOnly = status.viewer_only === true
       const party = status.party || []
       const found = party.find(mon => mon.slot === open.slot) || party[open.slot - 1]
-      // It moved or left the party since the Live page drew it: the popup no longer fits it.
+      // It moved or left the party since the Live page drew it.
       if (!same(found)) return dialog().close()
       record = placed(found)
       fresh = true
@@ -54,7 +51,7 @@
     draw()
   }
 
-  // Open the popup for party slot index (from 0), drawing the Live record until the full one arrives.
+  // index counts party slots from 0. The Live record shows until the full one arrives.
   // opener returns the element that gets focus back when the popup closes.
   function show(index, live, opener) {
     if (!live) return
@@ -68,7 +65,7 @@
     load()
   }
 
-  // The Live page calls this with each fresh party. A change to the open partner fetches it again.
+  // The Live page calls this with each fresh party.
   function update(party) {
     if (!open || !dialog()?.open) return
     const live = party[open.slot - 1]
@@ -86,7 +83,6 @@
     const locked = MonGrid.isLocked(mon)
     const state = locked ? 'auto' : 'keep'
     const before = {trade_setting: mon.trade_setting, trade_locked: mon.trade_locked}
-    // Show the new state straight away. A refused change puts the old one back.
     locking = {key, note: ''}
     record = {...mon, trade_setting: state, trade_locked: state === 'keep'}
     draw()
@@ -119,7 +115,7 @@
       const button = event.target.closest?.('.lock-toggle')
       if (button) toggle(button)
     })
-    // A click on the backdrop closes it, as on the PC page.
+    // A click on the backdrop has the dialog itself as its target.
     box.addEventListener('click', event => {
       if (event.target !== box) return
       const rect = box.getBoundingClientRect()

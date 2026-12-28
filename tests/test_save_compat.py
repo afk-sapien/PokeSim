@@ -44,7 +44,6 @@ def _reference():
 
 
 def _cartridge(game, tmp_path):
-    """The cartridge and game data folder a case runs with, or a skip naming what is missing."""
     if game == 'red':
         rom = Path(os.environ.get('ROM_PATH', 'roms/pokered.gb'))
         if not rom.is_file():
@@ -88,10 +87,7 @@ def _adventure(tmp_path, folder, rom, state=None):
 
 
 def _resume(tmp_path, adventure, manifest, rom, data_dir, *, frames=600):
-    """Open the stopped adventure, start it, play and save, then open the save this release wrote.
-
-    Returns what the subprocess learned about the newest save: its manifest and CPU clock.
-    """
+    """Resume, play and save, then open that save. Returns the newest save's manifest and CPU clock."""
     report = tmp_path / 'report.json'
     code = f"""
 import gzip, json, struct, time
@@ -165,8 +161,8 @@ def test_a_save_from_an_earlier_release_resumes_and_saves_again(tmp_path, name):
 def _move_clocks(raw, target):
     """Move every absolute clock of a Game Boy state by the same amount, so the CPU's reads target.
 
-    This is the state a long run at high speed reaches. The sound clocks follow the CPU only while
-    sound runs, which a checkpoint written with sound off shows by their distance from it.
+    The sound clocks follow the CPU only while sound runs, so in a checkpoint written with sound off
+    they are far from it.
     """
     def read(at, kind='<q'):
         return struct.unpack_from(kind, raw, at)[0]

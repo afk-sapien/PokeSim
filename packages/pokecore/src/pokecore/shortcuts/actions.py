@@ -1,9 +1,4 @@
-"""Action shortcuts for Red, Blue, Yellow, Gold, Silver and Crystal.
-
-Each class is a :class:`Shortcut`: build it with the request, then call
-``step(memory, ui)`` once per input, or pass it to ``run`` with a ControllerPort.
-Party slots, move slots and box positions are zero based.
-"""
+"""Action shortcuts. Party slots, move slots and box positions are zero based."""
 from __future__ import annotations
 
 from ..gen1 import (BIT_STRENGTH_ACTIVE, W_BADGES, W_CUR_MAP, W_CURRENT_BOX, W_MAP_PAL_OFFSET, W_PLAYER_SELECTED_MOVE,
@@ -17,10 +12,9 @@ from .machine import NO_RESPONSE, Abort, Choose, Done, Shortcut, StopReason
 from .screens import fly_destination, menu_rows, normalize
 
 BICYCLE, POKE_FLUTE, ITEMFINDER, COIN_CASE = 0x06, 0x49, 0x47, 0x45
-# Gen 2 item IDs with effects the shortcuts watch for.
 GEN2_BICYCLE, GEN2_ITEMFINDER = 0x07, 0x37
 GEN2_POCKET_NUMBER = {'items': 0, 'balls': 1, 'key': 2, 'tms_hms': 3}
-# wPlayerState values while surfing (Gen 2).
+# wPlayerState values.
 GEN2_SURFING = (4, 8)
 W_PLAYER_MON_NUMBER = 0xCC2F
 W_ITEM_QUANTITY = 0xCF96
@@ -48,7 +42,6 @@ def _count(value, name='quantity', high=99):
 
 BAG_SLOTS = 20
 PC_ITEM_SLOTS = 50
-# Gen 2 pocket capacities (items, balls, key items) and the item PC.
 GEN2_POCKET_SLOTS = {'items': 20, 'balls': 12, 'key': 25, 'tms_hms': 57}
 GEN2_PC_ITEM_SLOTS = 50
 
@@ -59,7 +52,6 @@ class GameShortcut(Shortcut):
     def validate(self, obs):
         self.check(obs)
 
-    # Memory, by generation ----------------------------------------------------
     def battle_mode(self, obs=None):
         """0 outside battle, 1 in a wild battle, 2 in a trainer battle."""
         obs = obs or self.obs
@@ -144,8 +136,7 @@ class GameShortcut(Shortcut):
     def commit_wait(self, stay, limit=120, patience=12):
         """After the committing press, pass text and prompts until the effect is seen.
 
-        Leaving for a screen outside ``stay``, a refusal message, or ``patience``
-        idle steps on a ``stay`` screen ends the flow without a second attempt.
+        ``patience`` is the idle steps allowed on a ``stay`` screen. There is no second attempt.
         """
         self.committed = True
         idle = 0
@@ -176,7 +167,7 @@ class GameShortcut(Shortcut):
         raise Abort(NO_RESPONSE)
 
     def open_bag(self, item=None):
-        """Open the bag. In Gen 2, also turn to the pocket that holds ``item``."""
+        """In Gen 2, also turn to the pocket that holds ``item``."""
         if self.obs.battle:
             yield from self.to_battle_menu()
             yield from self.choose('ITEM', then=('bag',))
@@ -187,7 +178,6 @@ class GameShortcut(Shortcut):
             yield from self.turn_pocket(item)
 
     def turn_pocket(self, item):
-        """Gen 2: press left or right until the pack shows the pocket that holds ``item``."""
         target = GEN2_POCKET_NUMBER[gen2_pocket(item, self.version)]
         for _ in range(8):
             if not (yield from self.until_screen('bag', limit=20, press_text=False)):
@@ -204,8 +194,8 @@ class GameShortcut(Shortcut):
 
     def open_party(self):
         if self.obs.battle:
-            # After a faint the party screen can open under "Which PKMN?" text. B there
-            # only bounces back to that text, so wait for the screen to finish drawing.
+            # After a faint the party screen can open under "Which PKMN?" text, where B
+            # only bounces back to that text.
             for _ in range(40):
                 if self.obs.screen not in ('dialogue', 'transition'):
                     break
@@ -239,11 +229,7 @@ class GameShortcut(Shortcut):
         raise Abort('Requested item disappeared. Stopped.')
 
     def set_quantity(self, quantity, top=None):
-        """In a quantity box, press up or down until the amount is ``quantity``, then A.
-
-        ``top`` is the box maximum. The box wraps from 1 to ``top``, so a large amount
-        is reached by pressing down when that is shorter.
-        """
+        """``top`` is the box maximum. The box wraps from 1 to ``top``."""
         stuck = 0
         for _ in range(240):
             if self.obs.screen != 'quantity':
@@ -343,8 +329,7 @@ class UseItem(GameShortcut):
         if kind.wild_only and self.battle_mode(obs) != 1:
             raise Abort('This item works only in wild battles. No input sent.', cleanup=False)
         party = self.party()
-        # Both generations refuse a ball only when the party and the box are both full (pokered's ItemUseBall,
-        # pokecrystal's PokeBallEffect). With room in the party the catch joins it.
+        # The game refuses a ball only when the party and the box are both full.
         if kind.kind == 'ball' and self.current_box_count(obs) >= 20 and len(party) >= 6:
             raise Abort('The current PC box is full, so the game refuses balls. No input sent.', cleanup=False)
         if self.target is not None:
@@ -421,10 +406,8 @@ class UseItem(GameShortcut):
         super().no_effect()
 
     def cast_wait(self):
-        """Screens a targetless item rests on before its effect shows, and how long it may rest.
-
-        A rod closes the bag and casts on the overworld. Its message prints only after the cast,
-        about two seconds later on Gen 2.
+        """``commit_wait`` arguments. A rod casts on the overworld, and on Gen 2 its message
+        comes about two seconds later.
         """
         if self.item_info.kind == 'fishing':
             return {'stay': ('bag', 'item_action', 'overworld'), 'patience': 90}
@@ -445,7 +428,6 @@ class UseItem(GameShortcut):
         self.committed = kind.target == 'none' and (self.obs.battle or self.item_id == BICYCLE)
         yield from self.pick_list(self.bag_index(self.item_id))
         if self.item_id != BICYCLE:
-            # Outside battle the bag asks USE or TOSS. Battle goes straight on.
             yield from self.until_screen('item_action', 'item_target', 'party', 'dialogue', 'yes_no', limit=8,
                                          press_text=False)
             if self.obs.screen == 'item_action':
@@ -561,8 +543,6 @@ class SwitchPokemon(GameShortcut):
 
 
 class ReorderParty(GameShortcut):
-    """Swap two party members outside battle with the party menu's SWITCH."""
-
     kind = 'reorder_party'
     label = 'reorder_party'
 
@@ -610,10 +590,9 @@ class ReorderParty(GameShortcut):
 class ChooseMove(GameShortcut):
     """Pick a move from FIGHT in battle. Done when the turn starts.
 
-    FIGHT can start the turn without the move list: when no move has PP (Struggle),
-    and when the battler is locked into its turn (asleep, frozen, trapped, charging,
-    thrashing or biding). Then the result is completed with ``forced`` set to
-    ``'struggle'`` or ``'locked'``, since the turn the caller asked for started.
+    FIGHT starts the turn without the move list when no move has PP, and when the
+    battler is asleep, frozen, trapped, charging, thrashing or biding. The result is
+    then completed with ``forced`` set to ``'struggle'`` or ``'locked'``.
     """
 
     kind = 'choose_move'
@@ -681,11 +660,10 @@ class ChooseMove(GameShortcut):
             for _ in range(40):
                 if self.obs.screen == 'move_menu':
                     break
-                # Battle text off the battle menu means FIGHT started the turn by itself.
                 away = away + 1 if self.obs.screen != 'battle_menu' and self.obs.text.strip() else 0
                 saw_turn_text = saw_turn_text or away > 0
-                # A short automatic turn may return before four observations.
-                # A blocking label selector may consume the entire brief turn.
+                # A short automatic turn may be over before four observations, or before
+                # a blocking label selector returns.
                 battler_changed = before_battler is not None and self.battler(self.obs) != before_battler
                 returned_from_turn = (saw_turn_text or battler_changed) and self.obs.screen == 'battle_menu'
                 if away >= self.FORCED_AFTER or returned_from_turn:
@@ -694,7 +672,7 @@ class ChooseMove(GameShortcut):
                     settled = yield from self.settle()
                     if self.obs.screen != 'move_menu':
                         return self.success(settled)
-                    # The move list opened late after all.
+                    # The move list opened late.
                     self.committed = False
                     del self.details['forced']
                     break
@@ -738,7 +716,7 @@ class RunAway(GameShortcut):
         yield from self.commit_wait(stay=('battle_menu',), limit=40)
 
 
-# Text that shows a Gen 2 field move took effect.
+# Normalized text of a move that took effect.
 GEN2_FIELD_MARKERS = {'CUT': 'USEDCUT', 'FLASH': 'BLINDINGFLASH', 'WHIRLPOOL': 'USEDWHIRLPOOL',
                       'WATERFALL': 'USEDWATERFALL', 'ROCKSMASH': 'USEDROCKSMASH', 'HEADBUTT': 'DIDAHEADBUTT'}
 
@@ -850,8 +828,6 @@ class FieldMove(GameShortcut):
 
 
 class TossItem(GameShortcut):
-    """Toss ``quantity`` of an item from the bag outside battle."""
-
     kind = 'toss_item'
     label = 'toss_item'
 
@@ -896,7 +872,7 @@ class TossItem(GameShortcut):
 
 
 class MartTrade(GameShortcut):
-    """Buy or sell at a Poke Mart. Starts and ends at the BUY/SELL/QUIT menu."""
+    """Starts and ends at the BUY/SELL/QUIT menu."""
 
     default_steps = 900
 
@@ -1010,9 +986,8 @@ class PCShortcut(GameShortcut):
         for _ in range(40):
             if self.obs.screen == self.submenu:
                 return
-            # Gen 1 leaves the PC menu visible behind this acknowledgment.
-            # A port without stack readiness therefore still classifies it as PC.
-            # BILL's PC waits after each of its two lines.
+            # Gen 1 leaves the PC menu visible behind this acknowledgment, so it still
+            # reads as the PC. BILL's PC waits after each of its two lines.
             if (self.gen == 1 and self.obs.screen == 'pc'
                     and normalize(self.obs.text).endswith(('ACCESSEDMYPC', 'ACCESSEDITEMSTORAGESYSTEM',
                                                            'ACCESSEDBILLSPC', 'ACCESSEDSOMEONESPC',
@@ -1316,11 +1291,7 @@ class HeldItemShortcut(GameShortcut):
 
 
 class GiveItem(HeldItemShortcut):
-    """Gen 2: give a bag item to a party member to hold, from the pack's GIVE.
-
-    When the Pokemon already holds an item, pass ``swap=True`` to trade it back
-    into the bag. Otherwise the shortcut refuses before any input.
-    """
+    """Gen 2 only. ``swap=True`` returns an item already held to the bag."""
 
     kind = 'give_item'
     label = 'give_item'
@@ -1389,7 +1360,7 @@ class GiveItem(HeldItemShortcut):
 
 
 class TakeItem(HeldItemShortcut):
-    """Gen 2: take a party member's held item back into the bag, from the party menu's ITEM."""
+    """Gen 2 only."""
 
     kind = 'take_item'
     label = 'take_item'
@@ -1428,8 +1399,7 @@ class TakeItem(HeldItemShortcut):
 
 
 class RegisterItem(GameShortcut):
-    """Gen 2: register a key item to SELECT, from the pack's SEL. SELECT on the overworld then uses it,
-    and gets on or off the Bicycle with no message."""
+    """Gen 2 only: register a key item to SELECT, which gets on or off the Bicycle with no message."""
 
     kind = 'register_item'
     label = 'register_item'
@@ -1476,7 +1446,6 @@ class RegisterItem(GameShortcut):
         yield from self.commit_wait(stay=('bag', 'item_action'))
 
 
-# Markers of the level-up and TM learn prompts.
 LEARN_MARKERS = ('TRYINGTOLEARN', 'DELETEANOLDER', 'ANOLDERMOVE', 'MAKEROOMFOR', 'CANTLEARNMORE',
                  'ABANDONLEARNING', 'STOPLEARNING', 'WHICHMOVESHOULD', 'SHOULDBEFORGOTTEN')
 
@@ -1484,11 +1453,9 @@ LEARN_MARKERS = ('TRYINGTOLEARN', 'DELETEANOLDER', 'ANOLDERMOVE', 'MAKEROOMFOR',
 class LearnMove(GameShortcut):
     """Answer a learn-a-new-move prompt that is already on screen.
 
-    ``forget`` is the move slot (0 to 3) to replace, or ``'keep'`` to keep the
-    current moves. Start at the "trying to learn" text, the delete-an-older-move
-    YES/NO or the move list. The learner is the party Pokemon the game is
-    teaching (Gen 1 wWhichPokemon, Gen 2 wCurPartyMon). HM moves cannot be
-    replaced, so asking for an HM slot is refused before any input.
+    ``forget`` is the move slot (0 to 3) to replace, or ``'keep'``. Start at the
+    "trying to learn" text, the delete-an-older-move YES/NO or the move list.
+    HM moves cannot be replaced.
     """
 
     kind = 'learn_move'
@@ -1582,7 +1549,7 @@ class LearnMove(GameShortcut):
 
 
 class ChangeBox(PCShortcut):
-    """Make ``box`` (0 based) the current box through BILL's PC. Changing a box saves the game.
+    """Make ``box`` (0 based) the current box. This saves the game.
 
     Start at the PC menu or BILL's PC. Gen 1 has 12 boxes, Gen 2 has 14.
     """
@@ -1625,7 +1592,6 @@ class ChangeBox(PCShortcut):
 
     def box_cursor(self, obs):
         if self.gen == 2:
-            # The box list keeps the highlighted box number (1 based) in wMenuSelection.
             return obs.memory.byte('wMenuSelection') - 1
         return obs.memory[0xCC26]
 
@@ -1670,11 +1636,7 @@ class ChangeBox(PCShortcut):
 
 
 class DeleteMove(GameShortcut):
-    """Gen 2: have the Move Deleter make party ``slot`` forget move ``move_slot`` (both 0 based).
-
-    Start at the Move Deleter's greeting or the first YES/NO, after talking to him.
-    The Move Deleter also deletes HM moves.
-    """
+    """Gen 2 only. Start at the Move Deleter's greeting or first YES/NO. He also deletes HM moves."""
 
     kind = 'delete_move'
     label = 'delete_move'
@@ -1768,11 +1730,11 @@ RADIO_CARD = 3
 
 
 class Radio(GameShortcut):
-    """Gen 2: tune the Pokégear radio to ``station`` (a wRadioTuningKnob position) and listen.
+    """Gen 2 only: tune the Pokégear radio to ``station``, a wRadioTuningKnob position.
 
-    Starts in the overworld or the start menu and returns to the overworld. The default is
-    the Poké Flute channel, which wakes a sleeping Pokémon next to the player. ``music`` is
-    the wMapMusic value that proves the station plays, or None to accept the tuned knob.
+    The default is the Poké Flute channel, which wakes a sleeping Pokémon next to the player.
+    ``music`` is the wMapMusic value that proves the station plays, or None to accept the
+    tuned knob.
     """
 
     kind = 'tune_radio'
@@ -1837,7 +1799,7 @@ class Radio(GameShortcut):
         else:
             raise Abort(NO_RESPONSE)
         self.tuned = True
-        # Listen. The music changes once the station's opening plays.
+        # The music changes once the station's opening plays.
         for _ in range(60):
             yield None
         self.no_effect()
@@ -1849,9 +1811,7 @@ class DayCare(GameShortcut):
     Gen 2 has two places: ``parent`` 0 is wBreedMon1 (the Day-Care Man) and 1 is wBreedMon2
     (the Day-Care Lady). Gen 1 has one, place 0, whose Day-Care Man takes neither the last
     party Pokémon nor one that knows an HM move. Start at that person's greeting or first
-    YES/NO, after talking to them. Every YES/NO is answered YES, and a purse short of the fee
-    is the game's refusal. Both directions are confirmed by species, trainer ID, DVs and
-    nickname, so a look-alike from the same trainer never counts.
+    YES/NO. Every YES/NO is answered YES.
     """
 
     kind = 'day_care'
@@ -1948,10 +1908,10 @@ class DayCare(GameShortcut):
 
 
 class ShowPartner(GameShortcut):
-    """Gen 2: show party ``slot`` (0 based) to a person who asks to see a Pokémon.
+    """Gen 2 only: show party ``slot`` (0 based) to a person who asks to see a Pokémon.
 
-    Start at the person's greeting or first YES/NO, after talking to them. Success is the
-    event flag ``event`` (an index into wEventFlags) turning on. Every YES/NO is answered YES.
+    Start at the person's greeting or first YES/NO. Every YES/NO is answered YES. Success is
+    the event flag ``event`` (an index into wEventFlags) turning on.
     """
 
     kind = 'show_partner'

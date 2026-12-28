@@ -10,9 +10,8 @@ from ..screen import W_PLAYER_MON_NUMBER
 
 
 def turn_key(snapshot, mem):
-    """What a turn changes, from the battle structs the battle decision reads (battle.read_battler) and the bag:
-    each side's species, HP, status and PP, the player's party slot, and the bag, so a ball thrown or an item used
-    is a turn even when the foe's move changes nothing."""
+    """What a turn changes: each side's species, HP, status and PP, the player's party slot, and the bag, so an
+    item used is a turn even when the foe's move changes nothing."""
     sides = tuple(bytes(mem[base:base + 29]) for base in (W_BATTLE_MON, W_ENEMY_MON))
     return (mem[W_PLAYER_MON_NUMBER], snapshot.items,
             *((side[0], side[1:3], side[4], side[25:29]) for side in sides))
@@ -44,8 +43,7 @@ def escalate(policy, s, mem, stage):
         # The Old Man's catch, the Safari Zone and Yellow's first Pikachu battle have no run or switch to take.
         return None
     if stage == 'run':
-        # A wild battle the game lets the player leave, not a trainer's, and never from a foe a catch rule wants
-        # (CatchWatch.wanted): a lost shiny or legendary is gone, and more time in a stuck battle is not.
+        # Never run from a foe a catch rule wants: a lost shiny or legendary is gone for good.
         return policy._run(s) if s.in_battle == 1 and not policy.catch_watch.wanted else None
     active = mem[W_PLAYER_MON_NUMBER]
     slot = next((index for index, member in enumerate(s.party) if index != active and member.hp), None)

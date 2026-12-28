@@ -1,4 +1,3 @@
-"""Report rows in the replay audit: one goal key can cover many hunts, so each hunt kind and target gets its own row."""
 import json
 import os
 from pathlib import Path
@@ -112,7 +111,6 @@ def test_a_pc_swap_that_brings_the_trainee_into_the_party_is_progress_for_its_pr
     venusaur, mankey = _mon('Venusaur'), _mon('Mankey', dvs=(9, 9, 9, 9))
     before, after = _snapshot([venusaur], [mankey]), _snapshot([mankey], [venusaur])
     assert [event.kind for event in _goal_events('collection_train_pc', before, after)] == ['trainee']
-    # The same swap means nothing to other goals, and a party that only reorders gains nothing.
     assert _goal_events('collection_hunt', before, after) == []
     assert _goal_events('collection_train_pc', before, _snapshot([venusaur], [mankey])) == []
     # A full box can cut the goal short after the deposit, and that half of the swap counts too.
@@ -122,9 +120,7 @@ def test_a_pc_swap_that_brings_the_trainee_into_the_party_is_progress_for_its_pr
 
 
 def test_experience_moves_and_heals_compare_each_party_pokemon_with_itself():
-    """The experience, taught move and heal reads paired party slots. A lead swap put each Pokémon against
-    another, so the trainee's gain went unread, and two of one species in swapped slots read one's experience,
-    moves or HP as the other's gain. Each Pokémon is compared with itself, as the level event does."""
+    """A lead swap puts another Pokémon in the slot, so slots cannot be compared."""
     def mon(dvs, **extra):
         row = _mon('Mankey', dvs=dvs)
         vars(row).update({'moves': (10,), 'hp': 10, 'status': 0, 'pp': (5,), **extra})
@@ -140,10 +136,8 @@ def test_experience_moves_and_heals_compare_each_party_pokemon_with_itself():
 
 
 def test_identical_copies_pair_up_so_one_copys_gain_is_never_hidden_by_the_other():
-    """Copies with the same trainer, DVs and species are one group (progress._kept), and the group's moves were
-    read as a union and its HP and experience as sums. A move taught to one copy that the other knew read as
-    nothing, and one copy's loss hid another's heal. The group's members pair up now, and a gain counts when
-    every pairing shows it, so a swap of identical copies still reads as nothing."""
+    """Copies with the same trainer, DVs and species cannot be told apart, so a gain counts when every pairing of
+    them shows it."""
     def mon(**extra):
         row = _mon('Mankey')
         vars(row).update({'moves': (10,), 'hp': 10, 'status': 0, 'pp': (5,), **extra})
@@ -171,8 +165,8 @@ def _egg(species, dvs):
 
 
 def _hatch_trip():
-    """A Gold hatch trip with a full party: the read the span opened on, the read after the Pokémon that
-    hatched went to the box, and the read after a stored egg came into the party."""
+    """Reads of a hatch trip with a full party: (at the span's start, after the hatched Pokémon went to the box, after a
+    stored egg came into the party)."""
     team = [_mon(species) for species in ('Typhlosion', 'Pidgeot', 'Golem', 'Lapras')]
     hatched, carried, stored = _mon('Togepi', dvs=(7, 7, 7, 7)), _egg('Togepi', (8, 8, 8, 8)), _egg('Togepi', (9, 9, 9, 9))
     opened = _snapshot(team + [hatched, carried], [stored])
@@ -182,12 +176,9 @@ def _hatch_trip():
 
 
 def test_a_hatch_trip_that_brings_a_stored_egg_into_the_slot_a_party_pokemon_left_is_progress():
-    # A Gold run past the League hatched an egg with a full party. The trip after it sent the Pokémon that
-    # hatched to the box and brought the next stored egg into the party, and all 8,298 frames read as wasted.
     opened, deposited, withdrawn = _hatch_trip()
     assert [(event.kind, event.detail) for event in
             _goal_events('collection_hatch_pc', deposited, withdrawn, opened=opened)] == [('egg', 1)]
-    # The same swap means nothing to other goals, and a read that cannot be read gains nothing.
     assert _goal_events('collection_hunt', deposited, withdrawn, opened=opened) == []
     withdrawn.valid = False
     assert _goal_events('collection_hatch_pc', deposited, withdrawn, opened=opened) == []
@@ -199,7 +190,7 @@ def test_a_deposit_alone_or_a_withdrawal_alone_on_a_hatch_trip_gains_nothing():
     assert _goal_events('collection_hatch_pc', opened, deposited, opened=opened) == []
     # A withdrawal into a slot that was free when the span opened grows the party.
     assert _goal_events('collection_hatch_pc', deposited, withdrawn, opened=deposited) == []
-    # A stored Pokémon that is no egg, such as the holder of the trainee's item, is no egg brought to hatch.
+    # The stored Pokémon that holds the trainee's item is no egg.
     holder = _mon('Chansey', dvs=(6, 6, 6, 6))
     boxed = _snapshot(deposited.party, deposited.stored + [holder])
     brought = _snapshot(deposited.party + [holder], deposited.stored)
@@ -239,7 +230,6 @@ def test_a_pc_swap_that_brings_a_field_move_partner_into_the_party_is_progress_f
     before, after = _snapshot([pikachu, golem], [pidgeot]), _snapshot([pikachu, pidgeot], [golem])
     assert [event.kind for event in _goal_events('party_fly', before, after)] == ['trainee']
     assert [event.kind for event in _goal_events('party_surf', before, after)] == ['trainee']
-    # A visit that withdraws nothing gains nothing.
     assert _goal_events('party_fly', before, before) == []
 
 
@@ -250,13 +240,12 @@ def test_a_pc_visit_that_changes_the_current_box_is_progress():
     full.active_box, changed.active_box = 0, 1
     assert [(event.kind, event.detail) for event in _goal_events('collection_box', full, changed)] == [('box', 1)]
     assert _goal_events('collection_box', full, full) == []
-    # A snapshot that cannot be read gains nothing, whatever its box reads.
     changed.valid = False
     assert _goal_events('collection_box', full, changed) == []
 
 
 def test_a_restock_that_sells_from_the_bag_is_support_and_one_that_changes_nothing_is_waste():
-    # A Yellow run picked up the Silph Scope with 20 entries and sold one at the Lavender Mart.
+    # A Gen I bag holds 20 entries.
     full = _snapshot([_mon('Pikachu')], [])
     full.items, full.money = tuple((item, 1) for item in range(20)), 12234
     sold = _snapshot([_mon('Pikachu')], [])
@@ -267,7 +256,6 @@ def test_a_restock_that_sells_from_the_bag_is_support_and_one_that_changes_nothi
     paid.items, paid.money = full.items, 13234
     assert [event.kind for event in _goal_events('restock', full, paid)] == ['sold']
     assert [event.kind for event in _goal_events('restock', paid, sold)] == ['sold']
-    # A trip that leaves the bag and the purse as they were stays wasted, and other goals gain no sale.
     assert _goal_events('restock', full, full) == []
     assert _goal_events('fuji', full, sold) == []
     sold.valid = False
@@ -275,7 +263,7 @@ def test_a_restock_that_sells_from_the_bag_is_support_and_one_that_changes_nothi
 
 
 def test_a_gen2_sale_for_ball_money_is_support_and_one_that_changes_nothing_is_waste():
-    # A Silver run with no ball and too little cash for one sold an item before it went to buy balls.
+    # No ball, and too little cash for one.
     broke = _snapshot([_mon('Totodile')], [])
     broke.items, broke.money = ((1, 3), (2, 1)), 120
     sold = _snapshot([_mon('Totodile')], [])
@@ -287,13 +275,11 @@ def test_a_gen2_sale_for_ball_money_is_support_and_one_that_changes_nothing_is_w
 
 
 def test_a_deposit_that_makes_room_for_a_gift_is_progress_and_a_visit_that_deposits_nothing_is_waste():
-    # Red's postgame caught a better Dugtrio copy, and the Eevee gift waited on a deposit.
     dugtrio = _mon('Dugtrio')
     party = [_mon(species) for species in ('Mew', 'Rhydon', 'Lapras', 'Nidoking', 'Dragonair')]
     full, deposited = _snapshot(party + [dugtrio], []), _snapshot(party, [dugtrio])
     assert [(event.kind, event.detail) for event in _goal_events('party_collection_space', full, deposited)] \
         == [('deposit', 1)]
-    # A visit that moves no one stays wasted, a withdrawal is no deposit, and other goals gain nothing.
     assert _goal_events('party_collection_space', full, full) == []
     assert _goal_events('party_collection_space', deposited, full) == []
     assert _goal_events('collect_gift', full, deposited) == []
@@ -310,14 +296,12 @@ def test_a_battle_fought_under_any_goal_counts_its_experience():
 
 
 def test_a_taught_move_is_progress_and_a_lesson_that_changes_no_move_is_waste():
-    # A Yellow run taught HM03 to Lapras at the Fuchsia Pokémon Center. The HM stays in the bag.
+    # The HM stays in the bag, so only the moves change.
     before, after = _snapshot([_mon('Lapras')], []), _snapshot([_mon('Lapras')], [])
     before.party[0].moves, after.party[0].moves = (55, 34, 0, 0), (55, 34, 57, 0)
     assert [(event.kind, event.detail) for event in _goal_events('teach_surf', before, after)] == [('move', 1)]
-    # A move that takes the place of another counts too.
     after.party[0].moves = (57, 34, 0, 0)
     assert [(event.kind, event.detail) for event in _goal_events('teach_surf', before, after)] == [('move', 1)]
-    # Moves in a new order, or a new party member in the slot, are no lesson.
     after.party[0].moves = (34, 55, 0, 0)
     assert _goal_events('teach_surf', before, after) == []
     other = _snapshot([_mon('Seel')], [])
@@ -338,10 +322,8 @@ def test_a_heal_that_restores_the_party_is_support_and_one_with_nothing_to_resto
     assert [event.kind for event in _goal_events('heal', hurt, _snapshot([_hurt(hp=40)], []))] == ['healed']
     assert [event.kind for event in _goal_events('heal', _snapshot([_hurt(status=8)], []), hurt)] == ['healed']
     assert [event.kind for event in _goal_events('heal', hurt, _snapshot([_hurt(pp=(35, 0, 0, 0))], []))] == ['healed']
-    # A heal trip that loops or repeats leaves the party as it was, as in the Ice Path loop of #254.
     assert _goal_events('heal', hurt, _snapshot([_hurt()], [])) == []
     assert _goal_events('heal', hurt, _snapshot([_hurt(hp=9)], [])) == []
-    # Only the heal is credited, not another goal the party happened to recover under.
     assert _goal_events('surf', hurt, _snapshot([_hurt(hp=40)], [])) == []
 
 
@@ -358,9 +340,9 @@ def _goal(key):
 
 
 def _audit(monkeypatch, out, steps, completed=None, held=None, seeds=None):
-    """The run file ``out`` of the audit loop over ``steps``, each a goal key and the read that step leaves.
-    ``completed`` holds the policy's story milestones after each step, ``held`` the pick behind a held label
-    after each step or None, and ``seeds``, when given, collects the frame and the goal key of each reseed."""
+    """The run file ``out`` of the audit loop over ``steps``, each (goal key, the read that step leaves). ``completed``
+    holds the story milestones after each step, ``held`` the pick behind a held label or None, and ``seeds``
+    collects (frame, goal key) of each reseed."""
     from pokesim.invariants import Invariants
     from pokesim.replay import rung
     reads = [_walk()] + [after for _, after in steps]
@@ -386,9 +368,8 @@ def _audit(monkeypatch, out, steps, completed=None, held=None, seeds=None):
 
 
 def test_identical_play_scores_identical_with_or_without_a_held_label(monkeypatch, tmp_path):
-    # A Gen I development excursion can stay the label on the steps between decisions, where a tree without
-    # the hold shows the pick behind it. The play is the same, so the gate must score it the same: the frames,
-    # the row and the random numbers of a held step go under the pick, as the tree without the hold files them.
+    # A Gen I development excursion can stay the label on the steps between decisions. The play is the same as in a
+    # tree without the hold, so the gate must score it the same, under the pick behind the label.
     steps = [('lapras', _walk()), ('train_partner', _walk()), ('train_partner', _walk()),
              ('train_partner', _walk()), ('lapras', _walk())]
     without = [('lapras', _walk()), ('train_partner', _walk()), ('lapras', _walk()),
@@ -401,21 +382,18 @@ def test_identical_play_scores_identical_with_or_without_a_held_label(monkeypatc
     assert _spans(held) == _spans(plain)
     assert held['wasted'] == plain['wasted']
     assert held['frames_by_goal'] == plain['frames_by_goal']
-    # Without a held label the gate files each step under its goal, as before.
     labels = []
     _audit(monkeypatch, tmp_path / 'label.json', steps, seeds=labels)
     assert labels == [(100, 'lapras'), (200, 'train_partner'), (500, 'lapras')]
 
 
 def test_a_battle_on_an_errands_way_does_not_cut_the_errand_short(monkeypatch, tmp_path):
-    # A Yellow restock after Surf met Safari Zone battles on the walk to the Fuchsia Mart. Each battle ran
-    # under the pick behind the errand, and every walk before one was read as wasted.
+    # A wild battle met on an errand runs under the pick behind the errand.
     battle, won = _walk(in_battle=1), _walk(experience=8100)
     trip = [('restock', _walk()), ('restock', battle), ('party_surf', battle), ('party_surf', won),
             ('restock', won), ('restock', _walk(experience=8100, items=((17, 5),))), ('story', won), ('story', won)]
     result = _audit(monkeypatch, tmp_path / 'trip.json', trip)
     assert result['wasted'] == {} and result['spans'] == {'restock': 1, 'party_surf': 1}
-    # A battle after which the run turns to another goal still leaves the walk before it wasted.
     turned = [('restock', _walk()), ('restock', battle), ('party_surf', battle), ('party_surf', won),
               ('story', won), ('story', won)]
     result = _audit(monkeypatch, tmp_path / 'turned.json', turned)
@@ -423,10 +401,8 @@ def test_a_battle_on_an_errands_way_does_not_cut_the_errand_short(monkeypatch, t
 
 
 def test_a_run_counts_only_the_story_milestones_it_earned_after_its_first_goal(monkeypatch, tmp_path):
-    # The gate ranks a rung by the milestones it earned. The save already holds the ones before its first
-    # goal, so those are not counted, and a contest, a tower visit or the Bicycle loan is no story.
-    # Red, Blue and Yellow start on a boot goal and read the milestones on the next decision. The gate's
-    # first run counted every badge in the save as earned.
+    # Red, Blue and Yellow start on a boot goal and read the milestones on the next decision, so the ones the save
+    # already holds appear only then.
     held = {'starter': True, 'parcel': True, 'boulder': True, 'cascade': False, 'thunder': False}
     cascade = {**held, 'cascade': True}
     steps = [('boot', _walk()), ('story', _walk()), ('story', _walk()), ('story', _walk())]
@@ -434,8 +410,6 @@ def test_a_run_counts_only_the_story_milestones_it_earned_after_its_first_goal(m
     result = _audit(monkeypatch, tmp_path / 'story.json', steps, completed)
     assert result['story'] == ['cascade', 'thunder']
     assert _audit(monkeypatch, tmp_path / 'none.json', steps)['story'] == []
-    # Each milestone keeps the frame into the run where the policy first held it, for the paired first-hit
-    # report of docs/design/waste-measure.md.
     assert result['story_frames'] == {'cascade': 300, 'thunder': 400}
 
 
@@ -444,8 +418,7 @@ def _spans(result):
 
 
 def test_the_run_file_keeps_every_span_in_order_with_how_it_closed(monkeypatch, tmp_path):
-    # The design note's bounded join reads each span's start, frames, events and close. A return to the
-    # paused errand closes the battle's span, and the span still open at the end stays unjudged.
+    # A return to the paused errand closes the battle's span, and the span still open at the end stays unjudged.
     battle, won = _walk(in_battle=1), _walk(experience=8100)
     trip = [('restock', _walk()), ('restock', battle), ('party_surf', battle), ('party_surf', won),
             ('restock', won), ('restock', _walk(experience=8100, items=((17, 5),))), ('story', won), ('story', won)]
@@ -470,9 +443,8 @@ def test_a_switch_in_battle_with_the_slot_taken_closes_the_span_and_the_paused_o
 
 
 def test_a_span_whose_own_objective_goes_done_inside_it_is_found(monkeypatch, tmp_path):
-    # Ruling A of docs/design/waste-measure.md: the lift ride to the hideout's fourth floor reaches its story
-    # step with no goal event, and every such ride read as wasted. A span that opens with its objective
-    # already done credits nothing, so standing in place earns nothing.
+    # The lift ride to the hideout's fourth floor reaches its story step with no goal event. A span that opens with
+    # its objective already done credits nothing, so standing in place earns nothing.
     from pokesim.replay import waste
     monkeypatch.setattr(waste.story, 'rows', lambda generation, game, key: {'lift': ({'done_when': {'at': []}},)}[key])
     monkeypatch.setattr(waste, 'met', lambda generation, need, snapshot, cards=None: getattr(snapshot, 'there', False))
@@ -481,7 +453,7 @@ def test_a_span_whose_own_objective_goes_done_inside_it_is_found(monkeypatch, tm
     ride = _audit(monkeypatch, tmp_path / 'ride.json', [('lift', _walk()), ('lift', there), ('story', there),
                                                         ('story', there)])
     assert ride['wasted'] == {} and ride['spans'] == {'lift': 1}
-    # The span keeps its events alone as progressed, so the rule before can be read back from the run file.
+    # ``progressed`` counts only the span's own events.
     assert [(span['row'], span['progressed'], span['done']) for span in ride['span_list']] == \
         [('lift', False, 200), ('story', False, None)]
     stand = _audit(monkeypatch, tmp_path / 'stand.json', [('story', there), ('lift', there), ('lift', there),
@@ -490,15 +462,12 @@ def test_a_span_whose_own_objective_goes_done_inside_it_is_found(monkeypatch, tm
 
 
 def test_a_new_pokegear_card_is_progress_and_one_already_held_is_not():
-    # The story fetches the Radio Card before the S.S. Aqua. Only wPokegearFlags holds it, and all 5,544
-    # frames of a Gold run's Radio Card span read as wasted.
+    # Only wPokegearFlags holds the Radio Card.
     before, after = _snapshot([_mon('Cyndaquil')], []), _snapshot([_mon('Cyndaquil')], [])
     assert [(event.kind, event.detail) for event in _goal_events('radio_card', before, after, (0x81, 0x83))] \
         == [('card', 2)]
-    # The Kanto expansion after Misty counts the same way.
     assert [(event.kind, event.detail) for event in _goal_events('expansion', before, after, (0x83, 0x8B))] \
         == [('card', 8)]
-    # A card held already, a read that failed and a run with no Pokégear gain nothing.
     assert _goal_events('radio_card', before, after, (0x83, 0x83)) == []
     assert _goal_events('radio_card', before, after, (0x81, None)) == []
     assert _goal_events('radio_card', before, after) == []
@@ -528,7 +497,7 @@ def test_the_gate_reads_the_pokegear_cards_only_where_a_pokegear_exists():
     gold = SimpleNamespace(generation=2, pb=SimpleNamespace(memory=Ram()),
                            adapter=SimpleNamespace(data=SimpleNamespace(symbols={'wPokegearFlags': (1, 0xD67C)})))
     assert _cards(gold) == 0x83
-    # Red, Blue and Yellow have no Pokégear, and a read that fails gives no cards.
+    # Red, Blue and Yellow have no Pokégear.
     assert _cards(SimpleNamespace(generation=1)) is None
     gold.adapter.data.symbols = {}
     assert _cards(gold) is None

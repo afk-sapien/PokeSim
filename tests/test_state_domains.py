@@ -1,10 +1,7 @@
 """Every kv key the package uses is declared once in pokesim/state/domains.py, with its life.
 
-The scan reads each key where it is used: the first argument of a store's ``get``, ``read``
-and ``set``, the key argument of the helpers in pokesim/state/kv.py, and the key placeholders and quoted keys of SQL
-on the kv table. A name is followed to its string
-through local assignments, loops over literal tuples, module constants, imports and subscripts of
-literal tables. A parameter is followed to the arguments of the calls in its own module.
+The scan reads each key where it is used, by a store, by pokesim/state/kv.py or in SQL on the kv table. A
+name is followed to its string, and a parameter to the arguments of the calls in its own module.
 """
 import ast
 from pathlib import Path
@@ -15,7 +12,7 @@ import pytest
 from pokesim.state import claims, domains, schema
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
-# The store's own get, read and set, and the kv helpers, take any key. The calls to them are where the keys are named.
+# These take any key. The calls to them are where the keys are named.
 KV_HELPERS = ('get', 'exists', 'put', 'update', 'add', 'delete', 'text', 'put_text', 'starting')
 GENERIC = {('pokesim.store', name) for name in ('get', 'read', 'set')} | {
     ('pokesim.state.kv', name) for name in KV_HELPERS}
@@ -44,7 +41,7 @@ def sql(node):
 
 
 def own(scope):
-    """The nodes of a function body, without the bodies of the functions and classes inside it."""
+    """The nodes of a function body, without those of the functions and classes inside it."""
     pending = list(scope.body) if isinstance(scope.body, list) else [scope.body]
     while pending:
         node = pending.pop()
@@ -136,7 +133,6 @@ class Module:
         return [(self, node)]
 
     def members(self, node):
-        """The members of each literal sequence a node can stand for."""
         found = []
         for module, value in self.values(node):
             if not isinstance(value, (ast.Tuple, ast.List, ast.Set)):
@@ -166,11 +162,7 @@ class Module:
                 and bool(node.args) and bool(re.match(r'\s*SELECT\s+k\b.*\bFROM\s+kv\b', sql(node.args[0]), re.I | re.S)))
 
     def bindings(self, scope, name):
-        """What a function binds a name to, as (module, node) pairs, or None when it does not bind it.
-
-        An assignment binds the value, and a tuple target the member at the name's position. A loop
-        binds the members of the literal sequence it runs over.
-        """
+        """What a function binds a name to, as (module, node) pairs, or None when it does not bind it."""
         values = None
 
         def position(target):
@@ -204,7 +196,6 @@ class Module:
         return values
 
     def declarations(self, node):
-        """Whether a node is the domain declarations or a call that picks from them."""
         if isinstance(node, ast.Call):
             node = node.func
         if isinstance(node, ast.Attribute):
@@ -386,7 +377,6 @@ def test_every_declared_key_is_still_used(scanned):
 
 
 def test_the_declared_tables_are_the_schema_tables():
-    # Version 2 adds the claims ledger after the first tables.
     tables = {re.search(r'EXISTS (\w+)', statement).group(1) for statement in (*schema.TABLES, claims.TABLE)}
     assert set(domains.TABLES) | {'kv'} == tables
 
@@ -408,7 +398,7 @@ def test_the_lives_are_what_each_restart_does():
     def keys(life, generation):
         return {domain.key for domain in domains.DOMAINS if domain.life == life and generation in domain.generations
                 and domain.kind != domains.TABLE}
-    # Section 4 of docs/design/adventure-state-store.md, as ruled in section 8.
+    # Sections 4 and 8 of docs/design/adventure-state-store.md.
     both = {'custom-reward-pending-v1', 'league-rewards-v1', 'play_clock', 'capture-statistics-v1',
             'pokedex-milestones-v1', 'adventure-records-v1', 'trade_offer:',
             'goal-time-v1', 'goal-watch-flags-v1', 'adventure-seed-v1', 'supervisor-ladder-v1',

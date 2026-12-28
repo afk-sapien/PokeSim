@@ -8,7 +8,6 @@ from pokesim.runtime.ledger import KEEP_MONS
 from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, KEY, LEAGUE_RESTARTS, MAX_RELOADS, RELOAD,
                                          STALL_RELOADS, Supervisor)
 
-# The bests after one look at one badge, one Pokémon owned, three areas and 1,000 experience.
 BESTS = {'badges': 1, 'owned': 1, 'areas': 3, 'experience': 1000, 'wins': 0}
 
 
@@ -30,7 +29,6 @@ class Kv:
 
 
 def ladder(reloads=0, exhausted=False, store=None):
-    """A supervisor part way up the ladder, for the emulator tests."""
     supervisor = Supervisor(store)
     supervisor.reloads, supervisor.exhausted = reloads, exhausted
     return supervisor
@@ -97,7 +95,6 @@ def test_the_third_league_restart_without_a_new_hall_of_fame_entry_calls_the_run
     supervisor = Supervisor()
     assert [supervisor.restarted_league(0) for _ in range(LEAGUE_RESTARTS)] == [False] * (LEAGUE_RESTARTS - 1) + [True]
     assert not supervisor.restarted_league(0)
-    # A new entry starts the count again.
     assert [supervisor.restarted_league(1) for _ in range(LEAGUE_RESTARTS)] == [False] * (LEAGUE_RESTARTS - 1) + [True]
 
 
@@ -105,7 +102,7 @@ def test_a_league_restart_the_ladder_would_report_calls_the_run_off_first():
     supervisor = ladder(STALL_RELOADS)
     assert supervisor.call_off_league(0, lambda: True)
     assert (supervisor.reloads, supervisor.stalled, supervisor.league) == (0, False, (0, 0))
-    # A first League run has nothing to call off, so the ladder stays where it is and reports.
+    # A first League run has nothing to call off.
     supervisor = ladder(STALL_RELOADS)
     assert not supervisor.call_off_league(0, lambda: False)
     assert (supervisor.stalled, supervisor.league) == (True, (0, 1))
@@ -123,7 +120,7 @@ def test_the_counts_survive_a_worker_restart():
     first.restarted_league(0)
     again = Supervisor(store)
     assert (again.reloads, again.stalled, again.league) == (STALL_RELOADS, True, (0, 1))
-    # The Chuck shape: reloads that each reset an in-memory count still reach the last rung.
+    # Reloads that each reset an in-memory count still reach the last rung.
     for _ in range(MAX_RELOADS - STALL_RELOADS):
         Supervisor(store).climb('no progress', never)
     assert Supervisor(store).climb('no progress', lambda: False).kind == HOLD
@@ -162,7 +159,6 @@ def seen(*party, badges=1, flags=b'\x01', owned=(1,)):
 
 def test_only_a_new_high_is_progress_and_the_replay_after_a_reload_is_not():
     supervisor = ladder()
-    # The first look only sets the bests.
     assert not supervisor.progressed(seen(pokemon(900)), 3, 0)
     assert supervisor.progressed(seen(pokemon(1000)), 3, 0)
     supervisor.climb('no progress', never)
@@ -172,7 +168,6 @@ def test_only_a_new_high_is_progress_and_the_replay_after_a_reload_is_not():
     assert supervisor.reloads == 1
     assert supervisor.progressed(seen(pokemon(1000), badges=3), 3, 0)
     assert supervisor.reloads == 0
-    # A new area or a League win counts, as each part of the score does.
     assert supervisor.progressed(seen(pokemon(1000), badges=3), 4, 0)
     assert supervisor.progressed(seen(pokemon(1000), badges=3), 4, 1)
 
@@ -229,7 +224,6 @@ def test_a_boss_attempt_holds_the_ladder_and_a_loss_puts_it_back():
     assert supervisor.progressed(seen(pokemon(1000)), 3, 0) and supervisor.reloads == 0
     supervisor.watch_boss(True, True)
     assert supervisor.reloads == 2 and supervisor.held is None
-    # A won attempt keeps its progress.
     supervisor.watch_boss(True, False)
     supervisor.progressed(seen(pokemon(2000)), 3, 0)
     supervisor.watch_boss(False, False)
@@ -241,19 +235,16 @@ def test_a_boss_attempt_holds_the_ladder_and_a_loss_puts_it_back():
 def test_loads_of_one_save_count_until_durable_progress():
     supervisor = Supervisor()
     assert [supervisor.reloaded('auto-1') for _ in range(3)] == [1, 2, 3]
-    # Another save starts the count again.
     assert supervisor.reloaded('auto-2') == 1
-    # The first look only sets the bests, and experience is no durable progress.
+    # Experience is no durable progress.
     supervisor.progressed(seen(pokemon(900)), 3, 0)
     assert supervisor.progressed(seen(pokemon(1000)), 3, 0)
     assert supervisor.reloaded('auto-2') == 2
-    # A badge is, and it ends the streak.
     supervisor.progressed(seen(pokemon(1000), badges=3), 3, 0)
     assert supervisor.streak is None and supervisor.reloaded('auto-2') == 1
 
 
 def stalled_twice(supervisor, save='auto-1'):
-    """Two no-progress reloads that each loaded ``save``."""
     for _ in range(supervision.REPEAT_LOADS):
         assert supervisor.climb('no progress', never, target=lambda: save).kind == RELOAD
         supervisor.reloaded(save)
@@ -262,14 +253,13 @@ def stalled_twice(supervisor, save='auto-1'):
 def test_a_third_load_of_the_same_save_gives_up_and_shows_the_help_request_until_the_stand_down_ends():
     supervisor, gave_up = Supervisor(), []
     stalled_twice(supervisor, 'auto-2')
-    # A reload to another save loads as before.
     assert supervisor.climb('no progress', never, target=lambda: 'auto-1').kind == RELOAD
     supervisor.reloaded('auto-1')
     assert supervisor.climb('no progress', never, target=lambda: 'auto-1').kind == RELOAD
     supervisor.reloaded('auto-1')
     rung = supervisor.climb('no progress', lambda: gave_up.append(1) or 5000, target=lambda: 'auto-1')
     assert (rung.kind, gave_up, supervisor.reloads, supervisor.stalled) == (GIVE_UP, [1], 0, False)
-    # Play goes on, and the status asks for help until the wide stand-down ends on the PlayClock.
+    # The status asks for help until the wide stand-down ends on the PlayClock.
     assert supervisor.stuck(None, 4999) and not supervisor.stuck(None, 5000)
     assert supervisor.help_request(None, 4999)['reason'] == supervision.STOPPED
     assert supervisor.help_request(None, 5000) is None
@@ -280,8 +270,7 @@ def test_a_third_load_of_the_same_save_gives_up_and_shows_the_help_request_until
 
 
 def test_a_reload_aimed_at_a_save_that_falls_back_gives_up_at_the_third_load_too():
-    """A save that fails to load passes the reload on to the next one. The streak counts the save that loaded,
-    and a third reload aimed the same way would load it again, so it gives up the same way."""
+    """A save that fails to load passes the reload on to the next one. The streak counts the save that loaded."""
     supervisor = Supervisor()
     for _ in range(supervision.REPEAT_LOADS):
         assert supervisor.climb('no progress', never, target=lambda: 'auto-2').kind == RELOAD
@@ -294,7 +283,6 @@ def test_a_third_load_with_nothing_to_give_up_holds_and_a_battle_or_league_reloa
     stalled_twice(supervisor)
     rung = supervisor.climb('no progress', lambda: False, target=lambda: 'auto-1')
     assert (rung.kind, rung.first, supervisor.stalled) == (HOLD, True, True)
-    # A give-up that says only that it gave up shows nothing after it.
     supervisor = Supervisor()
     stalled_twice(supervisor)
     assert supervisor.climb('no progress', lambda: True, target=lambda: 'auto-1').kind == GIVE_UP
@@ -312,6 +300,5 @@ def test_the_streak_and_its_stand_down_survive_a_worker_restart():
     stalled_twice(supervisor)
     supervisor.climb('no progress', lambda: 5000, target=lambda: 'auto-1')
     again = Supervisor(store)
-    # The give-up starts the count again, and its stand-down's end stays.
     assert again.streak == {'save': 'auto-1', 'aim': 'auto-1', 'loads': 0, 'until': 5000}
     assert again.stuck(None, 4999)

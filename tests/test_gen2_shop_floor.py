@@ -1,8 +1,7 @@
 """The shop refills the balls below ten once Red is beaten, while a hunt still starts with five.
 
-Six shinies emptied the bag, and three of them were met with 5, 7 and 9 balls, all late in the game. A refill from
-five balls or more is taken only after Red, when the money buys ten more, outside a hunt that is under way, and after
-everything else the shop restocks.
+A refill from five balls or more is taken only after Red, when the money buys ten more, outside a hunt that is under
+way, and after everything else the shop restocks.
 """
 from types import SimpleNamespace
 
@@ -17,7 +16,7 @@ PIDGEY = 16
 
 @pytest.fixture
 def town(real_data, monkeypatch):
-    """A run in Ecruteak City with Red beaten, nine balls and one mart in reach that sells Poké Balls."""
+    """Ecruteak City with Red beaten, nine balls and one mart in reach that sells Poké Balls."""
     policy = Policy(real_data)
     policy.completed['red'] = True
     ids, items = real_data.map_ids, real_data.items
@@ -40,7 +39,7 @@ def town(real_data, monkeypatch):
         snapshot.money = snapshot.money if money is None else money
 
     def trip():
-        """What the shop would buy now as (ball, amount), or None. The offer is taken, as the ballot does."""
+        """What the shop would buy now as (ball, amount), or None. Takes the offer, as the ballot does."""
         goal, commit = policy.shop.offer(policy, snapshot)
         if goal is None:
             return None
@@ -63,7 +62,6 @@ def test_the_shop_refills_below_ten_balls(town, balls, amount):
 @pytest.mark.parametrize('balls, amount', [(0, 20), (4, 20), (5, None), (9, None), (10, None)])
 @pytest.mark.parametrize('champion', [False, True])
 def test_before_red_the_shop_refills_only_below_five_balls(town, balls, amount, champion):
-    """The refill at five balls ran in the story too, where a new game left for a shop right after its first five."""
     del town.policy.completed['red']
     if champion:
         town.policy.completed['champion'] = True
@@ -83,13 +81,11 @@ def test_a_hunt_still_starts_with_five_balls(town):
 def test_a_refill_the_money_cannot_pay_for_waits_until_the_bag_is_under_five(town, money, amount):
     town.hold(9, money)
     assert town.trip() == (None if amount is None else (town.poke, amount))
-    # Under five balls any ball is still worth the trip.
     town.hold(4, money)
     assert town.trip() == (town.poke, min(20, money // 200))
 
 
 def test_no_refill_leads_to_the_next(town):
-    """Every buy from five balls or more ends above the floor, whatever the money, so no trip follows a trip."""
     for balls in range(5, 10):
         for money in range(0, 6000, 100):
             town.policy.shop.drop()
@@ -113,7 +109,7 @@ def test_the_best_ball_the_money_buys_ten_of_is_the_one_bought(town, real_data):
     assert town.trip() == (great, 10)
     town.hold(9, 12400)
     assert town.trip() == (town.ultra, 10)
-    # Under five balls the best ball the money buys one of stays the pick.
+    # Under five balls the pick is the best ball the money buys one of.
     town.hold(4, 5000)
     assert town.trip()[0] == town.ultra
 
@@ -149,7 +145,6 @@ def test_the_stock_for_a_legendary_is_the_same_as_before(town):
         assert ('balls', ledger.ball_names(town.snapshot), 40) in ledger.supplies(town.policy, town.snapshot)
     town.hold(20)
     assert 'balls' not in [row[0] for row in ledger.supplies(town.policy, town.snapshot)]
-    # Its stock is bought with whatever the money buys, as before.
     town.hold(9, 600)
     assert town.trip() == (town.poke, 3)
 
@@ -182,7 +177,6 @@ def test_an_early_refill_leaves_the_hold_of_the_breeding_funds(town, monkeypatch
     town.hold(9, 5400)
     assert town.trip() == (town.poke, 12)
     assert not town.policy.shop.held
-    # The trip under five balls is then still offered, as it was before.
     town.hold(4, 3400)
     assert town.trip() == (town.poke, 2)
     assert town.policy.shop.held

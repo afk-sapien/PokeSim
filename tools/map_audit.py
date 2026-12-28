@@ -9,7 +9,7 @@ link it counts must join ground a player can reach on both sides, or one gate ro
 one map into the other.
 
 Check C covers warps and carpets. A warp must name a real map and warp number, and land on ground.
-A carpet with no warp on it is plain ground (#244), so a walk must cross it and step off it in its
+A carpet with no warp on it is plain ground, so a walk must cross it and step off it in its
 own direction.
 
 Check D covers crossings. A walk crosses a map from the map before it to the map after it only
@@ -23,7 +23,7 @@ reachable from the row before, and after each badge a Pokémon Center must be re
 town and route the story walked. Gold, Silver and Crystal run it with the other checks. Gen I runs it
 with --gen1, for the variant the process loads. In Gold, Silver and Crystal it also checks that the
 Fly points the policy may pick from a town or route are the ones the cartridge's Fly map lists there,
-which are only those of the region the player stands in (#124).
+which are only those of the region the player stands in.
 
 Each finding that is true of the games today is on ALLOWED with the reason it is there. The audit
 fails on a finding that is not on ALLOWED, and on a row of ALLOWED that no longer matches a
@@ -54,10 +54,8 @@ BETA = 'An unused map the game never loads.'
 MOBILE = 'A Mobile Adapter room. The bot never makes a mobile link.'
 TOWER = 'A scripted ride carries the player through the Battle Tower elevator, so no walk lands in it.'
 
-# Every finding true of the games today, as {finding: (games, reason)}. Removing a row needs the fix
-# that clears its finding. No seam is on it: the walk router skips the links Route 44 and Blackthorn
-# City, the two halves of Route 10 and Azalea Town and Route 34 share, so a walk goes through Ice
-# Path, Rock Tunnel and Ilex Forest.
+# {finding: (games, reason)}. No seam is on it, since the walk router skips links whose two sides do not
+# meet, such as Route 44 to Blackthorn City, and walks through Ice Path instead.
 ALLOWED = {
     ('warp', 'GOLDENROD_DEPT_STORE_ELEVATOR', 1, 'dynamic'): (EVERY, ELEVATOR),
     ('warp', 'GOLDENROD_DEPT_STORE_ELEVATOR', 2, 'dynamic'): (EVERY, ELEVATOR),
@@ -90,16 +88,11 @@ ALLOWED = {
 
 
 def allowed(game):
-    """The allow list for one game, as {finding: reason}."""
     return {key: reason for key, (games, reason) in ALLOWED.items() if game in games}
 
 
 def check_seams(data, regions, navigator, names, walk=True):
-    """Check B: links the walk router counts whose two sides do not meet on ground a player reaches.
-
-    ``walk=False`` checks every link the plain router counts, as the walk router did before it
-    skipped the seams.
-    """
+    """Check B. ``walk=False`` checks every link the plain router counts, seams included."""
     counted = {(mid, kind, destination) for mid in data.maps
                for destination, _, kind in navigator.steps(mid, walk) if kind != 'warp'}
     return {('seam', names[mid], direction, names[other], kind): SEAMS[kind]
@@ -108,7 +101,7 @@ def check_seams(data, regions, navigator, names, walk=True):
 
 
 def check_warps(data, regions, names):
-    """Check C, warps: each one names a real map and warp number, and lands on ground."""
+    """Check C, warps."""
     found = {}
     for mid, entry in data.maps.items():
         for number, warp in enumerate(entry['warps'], 1):
@@ -137,11 +130,7 @@ def stand(mid, point):
 
 
 def check_carpets(data, regions, navigator, names):
-    """Check C, carpets: each carpet with no warp is ground a walk crosses and steps off.
-
-    The carpets are listed from ``data``. ``regions`` and ``navigator`` may read another view of
-    it, which is how the test rebuilds the facts from before #244.
-    """
+    """Check C, carpets. In tests ``regions`` and ``navigator`` may read another view of ``data``."""
     found = {}
     for mid, entry in data.maps.items():
         width, height = entry['width'], entry['height']
@@ -174,13 +163,12 @@ HMS = {'cut': (2, 15), 'surf': (8, 57)}
 
 
 def player(mid, moves):
-    """A player on mid who can use ``moves``, with the badge and a party member for each."""
     party = (SimpleNamespace(moves=tuple(HMS[move][1] for move in moves)),)
     return SimpleNamespace(map=mid, badges=sum(HMS[move][0] for move in moves), party=party)
 
 
 def check_crossings(data, navigator, names):
-    """Check D: a walk takes no crossing the player's field moves do not join."""
+    """Check D."""
     needs = walk_crossings(data)
     found = {}
     for previous, _, following in needs:
@@ -196,11 +184,10 @@ def check_crossings(data, navigator, names):
 
 
 def gen1_state(rows, done):
-    """The Red, Blue or Yellow game a player holds once the story rows in ``done`` are done.
+    """The game a player holds once the story rows in ``done`` are done.
 
     Every object the game can hide is hidden, except one that a row not done yet names in its
-    done_when, such as the Snorlax on Route 12. So check E checks walls, warps, gates and lifts,
-    not the people a script moves.
+    done_when, such as the Snorlax on Route 12. So check E does not check the people a script moves.
     """
     from pokesim.ram import PartyMon
     from pokesim.strategy_data import DATA, EVENTS, ITEMS, MAPS
@@ -241,7 +228,6 @@ def fill_choices(text):
 
 
 def gen1_goal(row):
-    """The goal a Gen I story row asks for, with an empty title."""
     from pokesim.policies.progression import GYMS, at, object_goal
     if row.get('gym'):
         _, key, _, gym, trainer, *_ = next(gym for gym in GYMS if gym[1] == row['key'])
@@ -252,7 +238,7 @@ def gen1_goal(row):
 
 
 def where(row):
-    """A short name for a story row, which tells apart the rows one key holds."""
+    """Tells apart the story rows that share a key."""
     if row.get('gym'):
         return 'gym'
     if 'points' in row:
@@ -264,7 +250,7 @@ def where(row):
 STORY_LIMIT = 400000
 
 
-# The species check E's Gen I player owns: ten, as Oak's aide on Route 2 asks before giving HM05.
+# Oak's aide on Route 2 wants ten owned species before giving HM05.
 GEN1_OWNED = frozenset(range(1, 11))
 
 
@@ -275,12 +261,10 @@ def gen1_snapshot(position, state):
                     player_name='RED', rival_name='BLUE', playtime=(0, 0, 0), textbox=False, start_menu=False, **state)
 
 
-# The tilesets of Kanto's towns and routes.
 OUTDOOR = frozenset({'OVERWORLD', 'PLATEAU'})
 
 
 def check_centers_gen1(navigator, snapshot, walked, badge, names):
-    """After a badge, a Pokémon Center is reachable from each town and route the story walked."""
     from pokesim.policies.progression import healing_goal
     nav = navigator()
     nav.update_story(snapshot)
@@ -293,11 +277,8 @@ def check_centers_gen1(navigator, snapshot, walked, badge, names):
 
 
 def check_story_gen1(navigator=None, rows=None):
-    """Check E for Red, Blue or Yellow, whichever Gen I data this process loaded.
+    """Check E for the Gen I variant this process loaded.
 
-    Each story row's place must be reachable from the place of the row before, with the game the
-    rows before it leave. The story code must offer each row in turn, at the row's own place. After
-    each badge, a Pokémon Center must be reachable from every town and route the story walked.
     ``navigator`` and ``rows`` replace the Navigator class and the manifest rows, for tests.
     """
     from pokesim import story
@@ -344,8 +325,7 @@ def check_story_gen1(navigator=None, rows=None):
     return found
 
 
-# The starter check E plays in Gold, Silver and Crystal, and the partner beside it. The partner can learn
-# Surf, Whirlpool and Waterfall, so the story never sends the run to find one that can.
+# The partner can learn Surf, Whirlpool and Waterfall, so the story never sends the run to find one that can.
 GEN2_STARTER = 'totodile'
 GEN2_STARTERS = ('cyndaquil', 'totodile', 'chikorita')
 GEN2_PARTNER = 'GYARADOS'
@@ -354,11 +334,7 @@ GEN2_BAG = (('FULL_RESTORE', 12),)
 
 
 def gen2_state(data, done):
-    """The Gold, Silver or Crystal game a player holds once the story rows in ``done`` are done.
-
-    Every row sets its done_when flags and clears its "clear" flags, on top of the flags the start
-    row of gen2.json sets. Badges, Pokégear cards, Hall of Fame entries and field moves add up.
-    """
+    """The game a player holds once the story rows in ``done`` are done."""
     from pokesim import story
     flags = bytearray(max(data.events.values()) // 8 + 1)
 
@@ -387,10 +363,6 @@ def gen2_state(data, done):
 
 
 def gen2_snapshot(data, position, state, frame=0):
-    """A Gen II snapshot at ``position`` holding ``state``, with the starter and its partner in the party.
-
-    The starter knows the field moves the story taught so far.
-    """
     from pokecore.gen2.ram import Mon, Snapshot
 
     def mon(name, moves):
@@ -415,7 +387,7 @@ def gen2_snapshot(data, position, state, frame=0):
 
 
 class Gen2Memory:
-    """The bytes the Gen II story code reads from memory: the Pokégear cards."""
+    """The Gen II story code reads only the Pokégear cards from memory."""
     memory = None
 
     def __init__(self, pokegear):
@@ -426,7 +398,7 @@ class Gen2Memory:
 
 
 def gen2_goal(policy, snapshot, row):
-    """The goal a Gen II story row asks for, with an empty title. A row of points asks for its first."""
+    """A row of points asks for its first."""
     if 'points' in row:
         x, y, face = row['points'][0]
         row = dict(row, x=x, y=y, face=face)
@@ -439,12 +411,11 @@ def gen2_place(goal):
 
 
 def ground(regions, mid, region, cut, surf):
-    """A tile of ``region`` on map ``mid``, which stands for the region once the labels change."""
+    """A tile that stands for ``region`` once the labels change."""
     return min(point for point, label in regions.regions(mid, cut, surf).items() if label == region)
 
 
 def check_centers_gen2(data, regions, snapshot, walked, badge, names):
-    """After a badge, a Pokémon Center is reachable from each town and route the story walked."""
     from collections import deque
     from pokesim.gen2.navigation import field_moves
     moves = field_moves(snapshot)
@@ -467,13 +438,12 @@ def check_centers_gen2(data, regions, snapshot, walked, badge, names):
 
 
 def check_flight(data, names, destinations=None):
-    """The Fly points the policy may pick from each town and route are the ones the Fly map lists (#124).
+    """The Fly points the policy may pick from each town and route are the ones the Fly map lists.
 
     The cartridge picks Kanto's map when the landmark of the player's map is Pallet Town's or later
-    and the Indigo Plateau spawn on Route 23 is visited, and Johto's map otherwise, so no flight
-    crosses between the regions. The check runs with every spawn visited, then with every spawn but
-    Indigo Plateau's, as on Route 26 and 27 before the first League visit. ``destinations``
-    replaces the policy's list, for tests.
+    and the Indigo Plateau spawn on Route 23 is visited, and Johto's map otherwise. The run without
+    Indigo Plateau is Route 26 and 27 before the first League visit. ``destinations`` replaces the
+    policy's list, for tests.
     """
     from pokecore.gen2.maps import OUTSIDE
     from pokesim.gen2 import flight
@@ -505,11 +475,8 @@ def check_flight(data, names, destinations=None):
 def check_story_gen2(data, rows=None):
     """Check E for one of Gold, Silver and Crystal.
 
-    Each story row's place must be reachable from the place of the row before, with the game the
-    rows before it leave. The story code must offer each row in turn, at the row's own place. After
-    each badge, a Pokémon Center must be reachable from every town and route the story walked. A
-    row for another starter is checked with a policy that chose it, and the walk goes on without it.
-    ``rows`` replaces the manifest rows, for tests.
+    A row for another starter is checked with a policy that chose it, and the walk goes on without
+    it. ``rows`` replaces the manifest rows, for tests.
     """
     from pokesim import story
     from pokesim.gen2.navigation import field_moves
@@ -570,12 +537,10 @@ def observe_gen2(data, regions, snapshot):
         regions.observe_solids(mid, ice_solids(data, away, mid))
 
 
-# The environments of Johto's and Kanto's towns and routes.
 OUTDOOR_GEN2 = frozenset({'TOWN', 'ROUTE'})
 
 
 def audit(data):
-    """Every finding for one game, as {finding: detail}."""
     names = {mid: entry['constant'] for mid, entry in data.maps.items()}
     regions, navigator = Regions(data), Navigator(data)
     return {**check_seams(data, regions, navigator, names), **check_warps(data, regions, names),
@@ -584,7 +549,7 @@ def audit(data):
 
 
 def problems(game, findings, allow=None):
-    """Findings the allow list does not cover, and allow rows that match no finding."""
+    """Returns ({finding: detail} the allow list does not cover, [allow rows that match no finding])."""
     allow = allowed(game) if allow is None else allow
     new = {key: detail for key, detail in findings.items() if key not in allow}
     stale = sorted(key for key in allow if key not in findings)

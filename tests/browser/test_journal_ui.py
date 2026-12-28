@@ -40,7 +40,6 @@ def test_a_gen_ii_registration_reads_as_a_pokedex_entry(page, game):
     expect(cards.locator('.event-label')).to_have_text(['Caught', 'Pokédex entry', 'Caught'])
 
 
-# The test refuses the journal's refreshes until it asks again.
 @pytest.mark.expected_errors(*refused('/api/events', 503))
 def test_a_failed_refresh_keeps_the_entries_with_a_stale_note_and_retry(page, game):
     url, store, emu, _ = game
@@ -55,7 +54,6 @@ def test_a_failed_refresh_keeps_the_entries_with_a_stale_note_and_retry(page, ga
     expect(stale).to_be_visible()
     expect(stale).to_contain_text('could not refresh')
     expect(cards).to_have_count(1)
-    # Another try that works brings the new entry in and clears the note.
     page.unroute('**/api/events?*')
     store.add_event(Event('badge', 'Beat Brock! Got the Boulder Badge', priority=5), emu.snapshot, None, None)
     page.get_by_role('button', name='Try again').click()

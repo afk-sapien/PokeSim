@@ -13,14 +13,13 @@ MILESTONES = (
     ('level100', 'First level 100'), ('shiny', 'First shiny acquired'),
     ('perfect', 'First perfect acquired'),
 )
-# Gold, Silver and Crystal: sixteen badges across two regions and a 251-species Pokédex.
 MILESTONES_GEN2 = (
     ('first_badge', 'First badge'), ('all_badges', 'All sixteen badges'),
     ('champion', 'First Champion victory'), ('pokedex', 'All 251 registered'),
     ('level100', 'First level 100'), ('shiny', 'First shiny acquired'),
     ('perfect', 'First perfect acquired'),
 )
-# (badges, Pokédex size) that complete a generation's badge and registration goals.
+# generation: (badges, Pokédex size)
 TARGETS = {1: (8, 151), 2: (16, 251)}
 
 
@@ -37,8 +36,7 @@ def status(store, generation=1):
 
 
 def fresh(now=None):
-    """The records of a new game, which has achieved nothing yet. A restart writes it, so the tracker
-    never fills a new game's records from the old game's progress rows."""
+    """A restart writes this, so a new game's records are never filled from the old game's progress rows."""
     return {'records': {}, 'baseline_pending': False, 'started_at': now or time.time()}
 
 
@@ -51,7 +49,7 @@ class RecordTracker:
         self.value = store.get(KEY)
         if self.value is None:
             records = {}
-            # Dates in legacy progress are observations, not proof of the first achievement time.
+            # Dates in old progress rows are observations, not the time of the achievement.
             thresholds = {'first_badge': ('badges', 1), 'all_badges': ('badges', badges),
                           'champion': ('league', 1), 'pokedex': ('owned', dex),
                           'level100': ('level100', 1), 'perfect': ('perfect', 1)}
@@ -95,7 +93,7 @@ class RecordTracker:
             self.value = value
 
     def conditions(self, snapshot):
-        """Whether each milestone currently holds, in milestone order."""
+        """One truth value per milestone, in milestone order."""
         if self.generation == 2:
             goals = self.store.read(GEN2_GOALS) or {}
             rows = [mon for mon in tuple(snapshot.party) + tuple(snapshot.stored) if not mon.egg]

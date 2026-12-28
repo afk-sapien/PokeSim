@@ -1,4 +1,3 @@
-"""Day Care helpers keep single source families breeding. The species table here is synthetic."""
 import itertools
 import random
 from types import SimpleNamespace
@@ -31,7 +30,7 @@ SPECIES = {
     29: row(['MONSTER', 'GROUND'], (30, 'level')), 30: row(['NONE'], (31, 'item')), 31: row(['NONE']),
     32: row(['MONSTER', 'GROUND'], (33, 'level')), 33: row(['MONSTER', 'GROUND'], (34, 'item')),
     34: row(['MONSTER', 'GROUND']),
-    # A legendary has no egg group, and nothing offers it twice.
+    # A legendary has no egg group.
     249: row(['NONE']),
     # Two species that evolve into the same one: the first in species order is the pre-evolution.
     250: row(['FAIRY'], (252, 'level')), 251: row(['FAIRY'], (252, 'level')), 252: row(['FAIRY']),
@@ -66,7 +65,7 @@ def test_gift_and_static_families_have_no_wild_source():
     single = single_source(DATA)
     assert {133, 134, 135, 136, 196, 197, 236, 106, 107, 237, 175, 176, 143, 131} <= set(single)
     assert single[196] == single[133] and 236 in single[237]
-    # Ditto, Pikachu, either Nidoran and a family with one wild member are wild, and a legendary cannot breed.
+    # All but the legendary have a wild member in the family.
     assert not {132, 25, 172, 29, 31, 32, 249, 251, 252} & set(single)
 
 
@@ -90,7 +89,7 @@ def test_a_boxed_egg_marks_its_whole_family():
     carried = snapshot((), party=(mon(172, egg=True),))
     assert egg_lines(DATA, carried) == frozenset({172, 25, 26})
     assert egg_lines(DATA, snapshot((mon(196),))) == frozenset()
-    # A species missing from the table still counts itself.
+    # 999 is missing from the table.
     assert egg_lines(DATA, snapshot((mon(999, egg=True),))) == frozenset({999})
 
 
@@ -108,7 +107,7 @@ def test_cable_demand_for_a_later_stage_breeds_another_baby():
     # Another Eevee in the box can already become the requested Espeon.
     assert not descendants_wanted(DATA, snapshot((espeon, ditto, mon(133))), {196: 1}, 133)
     assert descendants_wanted(DATA, snapshot((espeon, ditto, mon(133))), {196: 2}, 133)
-    # Stones are scarce, so a Jolteon request does not breed, and nothing wanted means nothing bred.
+    # Stones are scarce, so a Jolteon request does not breed.
     assert not descendants_wanted(DATA, held, {135: 1}, 133)
     assert not descendants_wanted(DATA, held, {}, 133)
     hitmonlee = mon(106)
@@ -118,7 +117,7 @@ def test_cable_demand_for_a_later_stage_breeds_another_baby():
 
 
 def offspring_0_6_0(data, first, second):
-    """Core 0.6.0's offspring, kept verbatim with its linear scan for the pre-evolution."""
+    """A reference copy with a linear scan for the pre-evolution."""
     if first.egg or second.egg or first.species == second.species == DITTO:
         return set()
     groups = [set(data.species[mon.species]['egg_groups']) for mon in (first, second)]

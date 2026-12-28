@@ -28,14 +28,13 @@ def test_partner_past_the_cap_stands_the_challenge_down(crystal, monkeypatch):
     from pokesim.gen2.policy import Goal, Policy
     policy = Policy(crystal, seed=1, starter='cyndaquil')
     policy.memory = None
-    # The live Crystal stall: chosen for level 20 at 16 to 18, two partners trained to 21 at Silver Cave.
     team = [mon(1, 21), mon(2, 20), mon(3, 21)]
     original = [key(mon(9, 100))]
     policy.collection['tower'] = {'team': [key(row) for row in team], 'original': original, 'cap': 20,
                                   'entered': False, 'returning': False, 'trained': True,
                                   'preparation_center': True, 'previous_training': None}
     level_menu = SimpleNamespace(byte=lambda name: {'wBattleTowerRoomMenuJumptableIndex': 2, 'wcd4f': 2}[name])
-    # At the level question the receptionist would only answer "A party POKéMON tops this level."
+    # The receptionist would only answer "A party POKéMON tops this level."
     assert tower.control(policy, screen(crystal, team, 'What level do you want to challenge? L:20'), level_menu) == 'b'
     prompt = screen(crystal, team, 'Cancel your BATTLE ROOM challenge? YES NO', ['│ YES│', '│▶NO │'])
     assert tower.control(policy, prompt, level_menu) == 'up'

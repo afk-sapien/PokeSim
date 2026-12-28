@@ -1,13 +1,6 @@
-"""Money earned and spent, by where it came from or went, for both generations.
-
-Each change in the purse between two continuous observations is counted once. A rise during a
-battle is prize money, Pay Day included. Any other rise is a sale, a gift or a withdrawal. A drop
-soon after the whole party fainted is the blackout penalty. Any other drop is a shop or a fee.
-The counts live with the adventure statistics, so they start when this version first runs.
-"""
+"""Money earned and spent by source. The kind of each purse change is inferred, as neither game records it."""
 from .state import kv
 
-# The adventure statistics record both generations keep.
 KEY = 'adventure-statistics-v1'
 SOURCES = ('battles', 'other', 'shops', 'blackouts')
 EARNED, SPENT = ('battles', 'other'), ('shops', 'blackouts')
@@ -23,7 +16,7 @@ class MoneyFlow:
         self.fainted = None
 
     def observe(self, value, before, after, now):
-        """Count into the statistics ``value``. ``before`` and ``after`` are continuous observations."""
+        """``before`` and ``after`` must be continuous observations, with no reload between them."""
         flow = value.get('money')
         if flow is None:
             flow = value['money'] = {'since': now, **dict.fromkeys(SOURCES, 0)}
@@ -48,7 +41,6 @@ def status(store):
     earned, spent = sum(flow[key] for key in EARNED), sum(flow[key] for key in SPENT)
     started = value.get('started_at')
     return {'available': True, 'since': flow['since'],
-            # Counting began with the statistics, so nothing before it was missed.
             'complete_history': started is not None and flow['since'] - started < 60,
             'earned': earned, 'spent': spent, 'net': earned - spent,
             'sources': {key: flow[key] for key in SOURCES}}

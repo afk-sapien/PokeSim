@@ -1,7 +1,5 @@
 """Bank-aware, read-only observation for Generation II cartridges.
 
-Ported from PokeSim's pokesim/gen2/ram.py. Field shapes, values and reprs match it, except that
-PokeSim's egg view (an egg shown with no species) is opt-in here through ``to_dict(egg_view=True)``.
 ``data`` is any object shaped like :class:`pokecore.gen2.tables.GameTables`.
 """
 from __future__ import annotations
@@ -61,7 +59,7 @@ class Memory:
 
 
 _BOXES = tuple(f'sBox{box}' for box in range(1, 15))
-# Every field a decode reads, with its size in bytes.
+# Sizes in bytes.
 _FIELDS = {
     'wPartyCount': 1, 'wPartySpecies': 6, 'wPartyMons': 288, 'wPartyMonNicknames': 66,
     'wCurBox': 1, **dict.fromkeys(('sBox', *_BOXES), 1102),
@@ -81,7 +79,7 @@ _FIELDS = {
 
 @lru_cache(maxsize=4)
 def _layout(data):
-    """The bank blocks that hold the fields, each with its fields' names and what cuts them from its bytes.
+    """(bank block, its fields' names, what cuts them from its bytes) of each block that holds fields.
 
     A symbol table may lack a field. One that crosses its block is a block of its own.
     """
@@ -94,12 +92,11 @@ def _layout(data):
             if address + size > start + length:
                 start, length = address, size
             blocks.setdefault((bank, start, length), {})[name] = slice(address - start, address - start + size)
-    # The empty slice at the end keeps the cut of a lone field a row of one.
+    # The empty slice at the end makes itemgetter return a tuple for a lone field too.
     return tuple((block, tuple(places), itemgetter(*places.values(), slice(0))) for block, places in blocks.items())
 
 
 def _fields(memory, data):
-    """The bytes of every field by name, cut from one copy of each bank block."""
     mem = Memory(memory, data)
     fields = {}
     for block, names, cut in _layout(data):
@@ -110,7 +107,6 @@ def _fields(memory, data):
 
 @lru_cache(maxsize=4)
 def _glyphs(data):
-    """The character of each of the 256 tiles, a space for one that is not one character."""
     return ''.join(value if len(value := data.charmap.get(tile, ' ')) == 1 else ' ' for tile in range(256))
 
 
@@ -164,7 +160,7 @@ class Mon:
     data: object = field(default=None, repr=False, compare=False)
     pokerus: int = 0
     caught: int = 0
-    # The nickname as stored. A traded name can hold control codes, such as <CONT> (0x55), that ``nick`` drops.
+    # A traded name can hold control codes, such as <CONT> (0x55), that ``nick`` drops.
     nick_bytes: bytes = field(default=b'', repr=False)
 
     @property
@@ -190,11 +186,11 @@ class Mon:
 
     @property
     def dex(self):
-        """The national Pokédex number, which Gold, Silver and Crystal store as the species."""
+        """Gen II stores the national Pokédex number as the species."""
         return self.species
 
     def to_dict(self, egg_view=False):
-        """The view of this Pokémon. ``egg_view`` hides the species of an unhatched egg, as the game does."""
+        """``egg_view`` hides the species of an unhatched egg, as the game does."""
         species = self.data.species.get(self.species, {})
         details = []
         for index, move in enumerate(self.moves):
@@ -228,8 +224,7 @@ class Mon:
             # Until it hatches, the friendship byte counts egg cycles; each takes 256 steps.
             result['egg_cycles'] = self.friendship
             if egg_view:
-                # The cartridge keeps the species inside an unhatched egg, but nothing in the game shows it.
-                # The view gets an egg with no Pokédex number, portrait or types. The species stays for identity checks.
+                # ``species`` stays for identity checks.
                 result.update(dex=None, name='Egg', types=[], type_names=[])
         return result
 
@@ -238,7 +233,7 @@ TIMES_OF_DAY = {1: 'Morning', 2: 'Day', 3: 'Night'}
 
 
 def landmark_name(data, landmark):
-    """A landmark takes the name of its town or route map, else its first map without the floor."""
+    """The name of the landmark's town or route map, else of its first map without the floor."""
     names = getattr(data, '_landmark_names', None)
     if names is None:
         names = {}
@@ -268,11 +263,7 @@ def caught_details(word, data):
 
 
 def max_pp(base, pp_ups):
-    """Maximum PP of a move with ``base`` PP after ``pp_ups`` PP Ups.
-
-    Each PP Up adds a fifth of the base, at most 7, as pokecrystal's ComputeMaxPP does,
-    so a 40 PP move reaches 47, 54 and 61.
-    """
+    """Each PP Up adds a fifth of the base, at most 7, as pokecrystal's ComputeMaxPP does."""
     return base + min(7, base // 5) * pp_ups
 
 
@@ -336,12 +327,10 @@ class Snapshot:
     step_count: int = 0
     happiness_cycle: int = 0
     enemy_shiny: bool | None = False
-    # World facts the policy reads each tick. They stay out of equality, so two snapshots of the
-    # same game state still compare equal while the music or a script flag changes. bug_contest is
-    # wStatusFlags2 bit 2, script_running is wScriptRunning, wild_pending is the species a script
-    # set up in wTempWildMonSpecies, strength is wBikeFlags bit 0, flash is wStatusFlags bit 2 (Flash
-    # lights a dark cave, and it stays lit on the next cave floor), and map_width is 0 while a map
-    # has not loaded. farfetchd_position is Crystal's Ilex Forest Farfetch'd, None in Gold and Silver.
+    # Out of equality, so snapshots compare equal while the music or a script flag changes.
+    # wild_pending is the species a script set up. flash stays set on the next cave floor.
+    # map_width is 0 while a map has not loaded. farfetchd_position is Crystal's Ilex Forest
+    # Farfetch'd, None in Gold and Silver.
     bug_contest: bool = field(default=False, compare=False)
     script_running: bool = field(default=False, compare=False)
     wild_pending: int = field(default=0, compare=False)
@@ -384,7 +373,6 @@ class Snapshot:
         return bool(self.event_flags[index // 8] & (1 << (index % 8)))
 
     def to_dict(self, egg_view=False):
-        """The view of the game state. ``egg_view`` is passed to every Pokémon's ``to_dict``."""
         return {'generation': 2, 'version': self.data.game, 'dex_total': 251, 'badge_total': 16,
                 'frame': self.frame, 'map': self.map, 'map_group': self.map >> 8, 'map_number': self.map & 255,
                 'map_name': self.map_name, 'x': self.x, 'y': self.y, 'player_name': self.player_name,
@@ -429,7 +417,7 @@ def _box(raw, box, data):
 
 
 def _storage(raws, data, region):
-    """Every box's count, and all stored Pokémon in one row. An unchanged box keeps its Pokémon."""
+    """(every box's count, all stored Pokémon in one row)."""
     boxes = [region(f'box{box}', raw, data, lambda: _box(raw, box, data)) for box, raw in enumerate(raws)]
     counts = tuple(count for count, _ in boxes)
     return region('box counts', counts, data, lambda: counts), tuple(mon for _, mons in boxes for mon in mons)
@@ -490,11 +478,10 @@ def _screen(raw, battle, data):
 
 
 def _enemy_shiny(fields, battle):
-    """Whether a wild opponent is shiny, or None when the symbol table cannot tell."""
+    """None when the symbol table cannot tell."""
     if battle != 1:
         return False
     # A wild Ditto that Transformed shows its target's DVs. Its own are kept in the backup.
-    # A custom symbol table without the Transform symbols falls back to the shown DVs.
     if 'wEnemyBackupDVs' in fields and fields.get('wEnemySubStatus5', b'\0')[0] & 8:
         return shiny_bytes(fields['wEnemyBackupDVs'])
     shown = fields.get('wEnemyMonDVs')
@@ -505,8 +492,7 @@ def read_snapshot(memory, data, frame=0, *, cache=True):
     """Decode the observable game state. ``cache`` reuses decoded regions whose bytes are unchanged.
 
     Snapshot emulator memory (memory_snapshot) also keeps the decoded snapshot until the machine
-    next changes, so asking again for the same frame and tables decodes once. Any tick, load or
-    write decodes again. The snapshot is frozen, so sharing it is safe.
+    next changes.
     """
     memo = getattr(memory, 'snapshot_memo', None) if cache else None
     if memo is None:

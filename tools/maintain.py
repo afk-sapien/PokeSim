@@ -24,8 +24,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pokesim.platform_io import sync_directory
 
 
-# compress-backups: losslessly compress legacy PokeSim cold backups after byte-for-byte verification.
-
 RELEASE_DIRECTORY = re.compile(r'^\d{8}T\d{6}Z-rc\d+(?:-final)?$')
 
 
@@ -100,13 +98,10 @@ def compress_backups(args):
             print(json.dumps(row), flush=True)
 
 
-# Duplicate trimming for a backed-up, stopped adventure checkpoint. No command line.
-
 def plan_removals(snapshot, preferences, protected=(), keep=3, threshold=5):
-    """Trim large groups, retaining top quality, best DVs, and protected copies.
+    """The boxed copies to remove from each species with more than ``threshold`` of them.
 
     Box coordinates match Snapshot and are zero based. Party members never leave.
-    Groups of five or fewer remain untouched, even when keep is three.
     """
     from pokesim.duplicates import quality
     from pokesim.trade.preferences import identity
@@ -132,9 +127,9 @@ def plan_removals(snapshot, preferences, protected=(), keep=3, threshold=5):
 
 
 def compact_boxes(memory, removals):
-    """Remove planned slots and preserve every retained record byte for byte.
+    """Remove the planned slots, moving records only within their own box.
 
-    Validate the entire selection before writing. Only compact within each box.
+    The whole selection is checked before the first write.
     """
     from pokesim.trade.boxes import BoxView, LIST_TERMINATOR, OFF_COUNT, OFF_SPECIES_LIST, read_slot, write_slot
     selected = {(mon['box'] + 1, mon['position'] + 1) for mon in removals}

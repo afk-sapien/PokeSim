@@ -1,9 +1,5 @@
-"""A restock for 0 medicine ends at an ordinary mart, and no restock crosses Victory Road to shop.
-
-A Red run reached Viridian with 20 bag entries and no medicine. It sold a TM, bought 2 Antidotes into the
-freed entry and left with 19, so no ordinary mart could sell it a restore. Only the Indigo Plateau lobby,
-whose limit is 20, could, and the run walked Victory Road to it for 30 minutes.
-"""
+"""With 19 bag entries no ordinary mart sells a restore. Only the Indigo Plateau lobby, whose limit is 20, does, and
+no restock may cross Victory Road to shop."""
 from dataclasses import replace
 
 from pokesim.policies.progression import Goal
@@ -49,8 +45,7 @@ def test_a_viridian_restock_with_no_medicine_and_19_entries_goes_to_a_restore_ma
 
 
 def test_a_trip_that_picked_viridian_mart_ends_there():
-    # The bag came in full, so the trip picked the nearest counter to sell at. Once it sold, Viridian
-    # Mart had nothing left for the bag, and the trip ended there rather than walking on to Pewter.
+    # The bag comes in full, so the trip first picks the nearest counter to sell at.
     came = viridian(CAME)
     shop = ShoppingController()
     assert shop.plan(came, GOAL, None, **OPTIONS, reach=reach(came)).goal.targets == (counter(MAPS['VIRIDIAN_MART']),)
@@ -78,14 +73,12 @@ def test_a_bag_with_no_room_sells_its_cure_for_a_first_restore():
     assert shop.step(mart('PEWTER_MART', locked), GOAL.key, None).request == ('sell', ITEMS['ANTIDOTE'], 2)
     sold = mart('PEWTER_MART', locked[:-1])
     assert shop.step(sold, GOAL.key, None).request == ('buy', ITEMS['POTION'], 3)
-    # With the restore held the cure is not bought back, and a mart with no restore sells nothing.
     assert shop.step(mart('PEWTER_MART', locked[:-1] + ((ITEMS['POTION'], 3),)), GOAL.key, None).request is None
     assert shop.step(mart('VIRIDIAN_MART', locked), GOAL.key, None).request is None
 
 
 def test_a_hunt_with_no_ball_and_no_room_restocks_at_an_ordinary_mart_and_sells_its_revive():
-    # A Red Clefairy hunt threw its last ball in Mt. Moon with 19 entries and nothing the ledger sells.
-    # Only the lobby could add a ball, and the trip would cross Victory Road to shop.
+    # 19 entries, none of which the ledger sells, so only the lobby could add a ball.
     names = ('S_S_TICKET', 'HM01', 'HM05', 'LIFT_KEY', 'SILPH_SCOPE', 'POKE_FLUTE', 'CARD_KEY', 'HM03', 'HM04',
              'SECRET_KEY', 'OLD_ROD', 'SUPER_ROD', 'GOOD_ROD', 'MOON_STONE', 'REVIVE', 'MASTER_BALL', 'MAX_ELIXER',
              'ELIXER', 'MAX_POTION')
@@ -102,9 +95,8 @@ def test_a_hunt_with_no_ball_and_no_room_restocks_at_an_ordinary_mart_and_sells_
 
 
 def test_a_restock_for_medicine_alone_walks_to_no_mart_that_has_no_restore_for_the_bag():
-    # A Blue run after the League stood in Pewter City with 14 Ultra Balls, no medicine and 19 entries
-    # the ledger sells none of, so no ordinary mart had room for a restore. The trip walked to Cinnabar
-    # Mart for one Ultra Ball, 14 to the 15 a restock buys, in 19,952 frames.
+    # 19 entries, none of which the ledger sells, so no ordinary mart has room for a restore. A restock buys Ultra
+    # Balls up to 15, and one ball short of that is not worth the walk to Cinnabar Mart.
     names = ('S_S_TICKET', 'HM01', 'LIFT_KEY', 'SILPH_SCOPE', 'POKE_FLUTE', 'CARD_KEY', 'HM03', 'HM04', 'SECRET_KEY',
              'TOWN_MAP', 'OLD_ROD', 'SUPER_ROD', 'GOOD_ROD', 'COIN_CASE', 'MOON_STONE', 'HM05')
     bag = tuple((ITEMS[name], 1) for name in names) + (

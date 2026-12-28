@@ -1,4 +1,4 @@
-"""Read-only expectations for the retail Time Capsule party conversion."""
+"""The party struct the cartridge's Time Capsule conversion should produce (44 bytes in Gen I, 48 in Gen II)."""
 from ..interactions.cable import checked
 from pokecore.gen2.ram import calculated_stats, individual
 

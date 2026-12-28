@@ -1,4 +1,3 @@
-"""Directed Cable Club travel uses reachable routes and tolerates short input stalls."""
 from dataclasses import replace
 from unittest.mock import Mock
 

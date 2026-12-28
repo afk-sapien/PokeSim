@@ -1,4 +1,3 @@
-"""Gen 2 NPC trades and the data-driven Pokédex status table."""
 from types import SimpleNamespace
 
 import pytest
@@ -35,7 +34,7 @@ def mon(species, *, level=10, box=None, position=None, held=0, moves=(33,), gend
 
 
 def dvs(attack, defense, speed, special):
-    """Five DVs with the HP DV the game derives, so the copy has a trade key."""
+    """The game derives the HP DV from the other four."""
     hp = (attack & 1) << 3 | (defense & 1) << 2 | (speed & 1) << 1 | special & 1
     return hp, attack, defense, speed, special
 
@@ -96,7 +95,6 @@ def test_journey_and_arrival_never_give_a_copy_the_owner_or_a_plan_keeps(monkeyp
         policy = kyle_policy()
         policy.collection['breeding'] = {'parents': [[bellsprout.trainer_id, list(bellsprout.dvs)]]}
     assert npc_trades.journey(policy, snapshot, mem, goal) is None
-    # A trade goal set before the copy was kept stops at the partner instead of handing it over.
     policy.goal, policy.collection['npc_trade'] = SimpleNamespace(key='collection_npc_trade'), KYLE.index
     assert npc_trades.arrive(policy, snapshot) == 'b'
 
@@ -117,8 +115,7 @@ def test_trade_requests_ask_for_another_copy_when_the_held_one_is_kept(monkeypat
 
 @pytest.mark.xfail(strict=True, reason='Astra 5: a guarded-only copy blocks the NPC trade request hunt and catch; next batch')
 def test_a_request_for_another_copy_opens_the_hunt_and_the_catch_when_the_only_copy_is_kept(real_data, monkeypatch):
-    # The trade refuses the only held copy (a shiny here), so it asks for another catch. That ask lands in
-    # the collection's prerequisites, and the Pokédex hunt and the wild battle must both act on it.
+    # The only held copy is a shiny, which the trade refuses.
     from battle_fakes import fight
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Policy
@@ -184,7 +181,6 @@ def test_a_copy_the_trade_rule_keeps_covers_no_request_for_the_one_handed_over()
     assert not worth_trading(policy, snapshot, KYLE)
     snapshot.stored += (mon(69, box=0, position=1, dvs=dvs(6, 6, 7, 8)),)
     assert worth_trading(policy, snapshot, KYLE)
-    # Set to Never trade, the other plain copy can no longer be sent either. The answer reads the settings again.
     policy.trade_preferences = lambda: {_keys(plain)[0]: {'state': npc_trades.KEEP}}
     assert not worth_trading(policy, snapshot, KYLE)
 
@@ -223,10 +219,7 @@ def test_the_only_copy_gives_its_held_item_up_before_the_trade(data, monkeypatch
 @pytest.mark.parametrize('cut', [False, True], ids=['in one go', 'cut into'])
 def test_a_wanted_trade_and_a_hatching_trip_never_swap_a_member_back_and_forth(data, monkeypatch, cut, start, egg_holder,
                                                                                fielders, eggs):
-    """A wanted trade with its partner in the PC and useful eggs in the box both want a slot of a full party.
-
-    Hatching took the slot the trade had just freed for the holder of the trainee's Lucky Egg, and the trade
-    stored that holder again for its partner, without end. The slot is the partner's now (partner_waits)."""
+    """The trade's partner and the holder of the trainee's Lucky Egg both want one slot of a full party."""
     import test_gen2_trainee_egg as trainee
     from test_gen2_less_waiting import stub_activities
     from pokesim.gen2 import breeding, collection
@@ -278,10 +271,8 @@ def test_journey_scans_the_party_and_boxes_again_only_when_they_change(monkeypat
     snapshot = SimpleNamespace(party=(mon(155), mon(69)), stored=(), owned=frozenset(), event=no_hms)
     mem, goal = SimpleNamespace(memory=b''), lambda key, *rest: key
     assert npc_trades.journey(policy, snapshot, mem, goal) == 'collection_npc_trade'
-    # Mike and Kyle are each searched once, then answered from the facts.
     assert len(scanned) == 4
     assert npc_trades.journey(policy, snapshot, mem, goal) == 'collection_npc_trade' and len(scanned) == 4
-    # A Drowzee in a box makes Mike's trade the errand.
     snapshot.stored = (mon(96, box=0, position=0),)
     assert npc_trades.journey(policy, snapshot, mem, goal).key == 'collection_npc_trade_pc'
     assert policy.collection['npc_trade'] == 0 and len(scanned) == 7
@@ -358,7 +349,6 @@ def test_a_trade_under_way_backs_out_when_its_copy_is_kept_before_the_pick(kept_
     else:
         policy.collection['breeding'] = {'parents': [[bellsprout.trainer_id, list(bellsprout.dvs)]]}
     presses = [policy.menu_step(pick, Mem(cursor=2)) for _ in range(10)]
-    # B leaves the party list and then the conversation, and the task ends.
     assert set(presses[:presses.index(None)]) == {'b'}
 
 

@@ -1,4 +1,3 @@
-"""Individual victories survive moves, rewinds, and repeat cable exchanges."""
 from dataclasses import replace
 
 import pytest
@@ -130,8 +129,7 @@ def test_committed_trade_recovery_imports_counts_once(tmp_path):
 
 
 def test_the_second_league_battler_does_not_depend_on_party_order():
-    # Muk and Charizard were both level 54. Moving Lapras to the lead changed which of them counted as
-    # the strongest, so the partner to train changed too, and Lapras and Muk traded the lead forever.
+    # Muk and Charizard tie on level, so an order dependent pick would trade the lead forever.
     from itertools import permutations
     from pokesim.planning.league import partner
     from pokesim.policies.progression import BOSS_TABLE
@@ -322,7 +320,6 @@ PARTY = (mon(), replace(mon(), nick='OTHER'), TWIN, replace(mon(), species=59), 
 
 
 def stored(path, variant):
-    """A store after two wins, one with twins, changed to one equivalence case."""
     from dataclasses import asdict
     store = Store(path)
     legacy = {'origin': ORIGIN, 'victories': ['league:1'], 'partners': {}}
@@ -342,7 +339,7 @@ def stored(path, variant):
 
 
 class Scan:
-    """The reference: one scan over every record per lookup, as totals did before the shared count."""
+    """The reference: one scan over every record per lookup."""
 
     def __init__(self, value):
         self.value = value
@@ -369,7 +366,6 @@ def test_shared_legacy_key_count_matches_a_scan_per_row(tmp_path, monkeypatch, v
 
 
 def test_one_pass_over_records_matches_one_resolve_per_group(tmp_path):
-    """resolve used to scan the records once per group, so one call per group is the reference."""
     from copy import deepcopy
     from dataclasses import asdict
     store = stored(tmp_path, 'legacy')

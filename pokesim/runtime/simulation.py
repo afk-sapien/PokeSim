@@ -40,8 +40,8 @@ class SimulationRuntime:
     def __init__(self, settings, *, managed=True, frozen=False):
         self.settings = settings
         self.managed = managed
-        # A frozen runtime shows a stopped adventure's newest save. It never runs or writes, so it
-        # takes no ownership lock and the adventure can start while one is open.
+        # A frozen runtime shows a stopped adventure's newest save. It never runs or writes, so it takes no
+        # ownership lock.
         self.frozen = frozen
         self.store = None
         self.emulator = None
@@ -94,7 +94,6 @@ class SimulationRuntime:
         return self
 
     def _sender(self):
-        """What sends this adventure's notifications, or None when nothing does."""
         from ..notify import LiveNtfy, Ntfy
         if self.frozen or not (self.managed or self.settings.ntfy_url):
             return None

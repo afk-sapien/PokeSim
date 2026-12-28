@@ -1,4 +1,3 @@
-"""The Gen I overworld decision weighs its goal sources on the decide pipeline instead of key-prefix exclusion lists."""
 from pokesim.planning import decide, values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.policies.collection import Collection

@@ -1,4 +1,4 @@
-"""A Gen II catch asks the ledger for room, and finds none exactly when the former full-storage check did."""
+"""A Gen II catch has no room exactly when the party and every box are full and no spare can go."""
 import itertools
 from types import SimpleNamespace
 
@@ -7,7 +7,6 @@ from pokesim.planning.ledger import Need
 
 
 def former_no_room(snapshot, target):
-    """policy.no_room, which clock_wait asked before the ledger did."""
     can_catch = len(snapshot.party) < 6 or snapshot.box_counts[snapshot.active_box] < 20
     return not can_catch and all(count >= 20 for count in snapshot.box_counts) and target is None
 

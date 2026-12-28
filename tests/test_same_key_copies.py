@@ -1,9 +1,7 @@
 """Copies of one Pokémon that share a key: one trainer, the same four DVs and one family.
 
-Red, Blue and Yellow make wild DVs from correlated bytes, so such copies are common: the hosted Gen I runs held
-16 same-key groups in December 2026. The credit tables kept one best per key, so a copy below its stronger twin
-trained for nothing and the stall alert fired. The trainee pick offered every tied copy, so two copies of one
-Pokémon took turns training (docs/design/achievement-credit.md section 9).
+Red, Blue and Yellow make wild DVs from correlated bytes, so such copies are common
+(docs/design/achievement-credit.md section 9).
 """
 import random
 from dataclasses import replace
@@ -22,12 +20,11 @@ SLOWBRO = 0x08
 
 
 def party(level, nick='PIDGEY'):
-    """Trainer 1's Pidgey with DVs 1/2/3/4 in the party, with 1,000 experience a level."""
     return PartyMon(PIDGEY, 50, 50, level, nick, experience=level * 1000, dvs=(1, 2, 3, 4), trainer_id=1)
 
 
 def boxed(level, box=1, position=0, nick='PIDGEY'):
-    """The same Pidgey in a box, or at the Day Care with ``box`` None."""
+    """``box`` None is the Day Care."""
     return StoredMon(box, position, PIDGEY, level, nick, (33, 0, 0, 0), level * 1000, (1, 2, 3, 4), (0,) * 5, 1)
 
 
@@ -35,8 +32,6 @@ LEVELS, TRAINED = pokemon_key(party(1)), mon_key(party(1))
 
 
 class Run:
-    """One run's bests, read every ``step`` frames."""
-
     def __init__(self, store=None):
         self.kept, self.frame = Achievements(store), 0
 
@@ -47,7 +42,6 @@ class Run:
 
 
 def test_a_copy_below_its_twin_counts_its_own_levels():
-    """Either copy past its own place counts, and the copy that stays counts once its stronger twin leaves."""
     run = Run()
     run.look([party(50), party(30)])
     assert 'level' in run.look([party(50), party(31)])
@@ -60,8 +54,6 @@ def test_a_copy_below_its_twin_counts_its_own_levels():
 
 
 def test_a_copy_a_reload_brings_back_earns_nothing():
-    """A reload to before a release seeds the returned copy at its level, and the copy that stayed keeps its best,
-    so training it again up to that best counts nothing."""
     run = Run()
     run.look([party(50), party(30)])
     run.look([party(30)])
@@ -77,8 +69,7 @@ def test_a_copy_a_reload_brings_back_earns_nothing():
 
 
 def test_a_copy_read_twice_or_not_at_all_for_a_moment_changes_nothing():
-    """A Gen I PC move can show a copy twice, or not at all, for up to 47 frames (torn party read). Taken at once,
-    either would set the copy below its own best again, and a replay would count."""
+    """A Gen I PC move can show a copy twice, or not at all, for up to 47 frames."""
     run = Run()
     run.look([party(50), party(40)])
     for level in range(41, 46):
@@ -96,8 +87,7 @@ def test_a_copy_read_twice_or_not_at_all_for_a_moment_changes_nothing():
 
 
 def test_a_boxed_or_day_care_copy_holds_a_place_and_earns_nothing():
-    """Day Care levels come from walking, so only a party copy earns credit. A copy elsewhere still takes its place
-    among the bests, so a party copy below it counts its own levels."""
+    """Day Care levels come from walking, so only a party copy earns credit."""
     run = Run()
     run.look([party(30)], [boxed(50)], boxed(40, box=None))
     for level in range(41, 46):
@@ -114,8 +104,7 @@ def test_a_boxed_or_day_care_copy_holds_a_place_and_earns_nothing():
 
 
 def test_a_copy_left_below_its_best_counts_once_when_its_twin_goes():
-    """The weak case: a load leaves the party copy below its best, and then its equal twin is released. The list
-    keeps the twin's best, so the copy's replay counts once. A second load counts nothing."""
+    """The list keeps the released twin's best, so the copy's replay counts once and a second load counts nothing."""
     run = Run()
     run.look([party(50)], [boxed(45)])
     run.kept.restored()
@@ -129,9 +118,7 @@ def test_a_copy_left_below_its_best_counts_once_when_its_twin_goes():
 
 
 def test_a_deploy_seeds_the_places_below_the_one_best_kept():
-    """The hosted Yellow group: one copy in the party at level 39, two in the boxes at 40 and 38. The store kept one
-    best, 40, from when the boxed copy trained in the party. The other places seed in silence, and the party copy
-    reaching 40 counts."""
+    """An older store keeps one best per key. The other places seed in silence."""
     store = Kv({BEST_KEY: {'bests': {'badges': 0, 'owned': 1, 'areas': 1, 'experience': 39000, 'wins': 0},
                            'trained': {TRAINED: 40000}, 'eggs': {}, 'levels': {LEVELS: 40}, 'held': None,
                            'copies': []}})
@@ -145,8 +132,7 @@ def test_a_deploy_seeds_the_places_below_the_one_best_kept():
 
 
 def offered(party_copies, stored, level=48):
-    """The (box, nickname) of each Slowbro copy the plan offers to train. Each copy is trainer 1's Slowbro with DVs
-    of 5, so every copy has one key. Party copies are at level 48, boxed ones at ``level``."""
+    """The (box, nickname) of each Slowbro copy the plan offers to train. ``level`` is for the boxed copies."""
     p, s = collection_with_full_box(party_size=2)
     lead = mon(level=100, hp=100, max_hp=100, defense=100, trainer_id=1, dvs=(9,) * 5)
     members = [mon(species=SLOWBRO, level=48, nick=nick, experience=experience, trainer_id=1, dvs=(5,) * 5,
@@ -173,8 +159,7 @@ def offered(party_copies, stored, level=48):
 
 
 def test_only_the_leading_copy_of_one_pokemon_trains():
-    """Copies of one Pokémon tie on potential, so each passed the best-copy gate and they took turns training. Only
-    the first trains, by experience, then the party before the boxes, then the slot or the box and its slot."""
+    """The order is by experience, then the party before the boxes, then the slot or the box and its slot."""
     assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 112000)]) == {(1, 'SLOWB')}
     assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 110000)]) == {(None, 'SLOWA')}
     assert offered([('SLOWA', 110000), ('SLOWB', 110000)], []) == {(None, 'SLOWA')}
@@ -183,7 +168,6 @@ def test_only_the_leading_copy_of_one_pokemon_trains():
 
 
 def test_a_twin_of_a_level_100_copy_does_not_train():
-    """The copy with the most experience leads its key even at level 100, where it trains no further, so its twins do
-    not train either: the level 100 credit is already earned."""
+    """The level 100 credit of the key is already earned."""
     assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 970299)], level=99) == {(1, 'SLOWB')}
     assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 1000000)], level=100) == set()

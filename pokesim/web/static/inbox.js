@@ -1,6 +1,4 @@
-// Your inbox: trade offers and answers, finished trades, control requests and new shares.
-// Shown only to someone logged in to an account. The Library's adventure list carries the
-// unread count, so this file adds no polling of its own and fetches items only when opened.
+// Your inbox, with accounts. The Library's adventure list carries the unread count, so it does not poll.
 (() => {
   const $ = selector => document.querySelector(selector)
   const toggle = $('#inbox-open')
@@ -31,7 +29,7 @@
     readAll.disabled = unread === 0
   }
 
-  // Only PokeSim paths become links. The server refuses anything else, and this keeps it so.
+  // Only PokeSim paths become links. The server refuses anything else too.
   const safeLink = link => typeof link === 'string' && link.startsWith('/') && !link.startsWith('//') && !link.includes('\\')
 
   function when(seconds) {
@@ -117,8 +115,7 @@
     if (!panel.hidden && !panel.contains(event.target) && !toggle.contains(event.target)) close(false)
   })
 
-  // The session can arrive before this deferred script runs, and then the event has passed, so the
-  // session library.js kept is used instead.
+  // The session can arrive before this deferred script runs, and then the event has already passed.
   const begin = given => {
     const session = given || {}
     csrf = session.csrf_token || ''
@@ -126,7 +123,6 @@
   }
   if (document.pokesimSession) begin(document.pokesimSession)
   else document.addEventListener('pokesim:session', event => begin(event.detail), {once: true})
-  // library.js hands over the unread count with every adventure list it reads.
   document.addEventListener('pokesim:inbox', event => {
     if (!toggle.hidden && event.detail) showCount(event.detail.unread)
   })

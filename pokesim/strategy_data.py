@@ -13,7 +13,7 @@ MATCHUPS = {(a, b): factor for a, b, factor in DATA["matchups"]}
 
 
 def normalize_toggle_objects(rows):
-    """Keep the unused cartridge entry so every subsequent flag keeps its real bit."""
+    """Add the unused cartridge entry older bundles omit, so every later flag keeps its real bit."""
     rows = [list(row) for row in rows]
     unused = [MAPS['UNUSED_MAP_F4'], 1]
     if unused not in rows:
@@ -22,8 +22,6 @@ def normalize_toggle_objects(rows):
     return rows
 
 
-# Older verified bundles omitted the numeric object ID in UNUSED_MAP_F4.
-# Normalize in memory so upgrades also fix existing installations without rewriting bundles.
 DATA['toggle_objects'] = normalize_toggle_objects(DATA['toggle_objects'])
 
 

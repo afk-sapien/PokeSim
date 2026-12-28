@@ -1,14 +1,13 @@
-// Adaptive jitter buffer for live sound. Pure logic with no browser objects, so it runs under Node.
-// All times are seconds on the audio clock. Audio arrives in packets of known media duration.
-// The buffer decides when a packet should start, how fast it should play and how much of its
-// head to skip, so that the queued audio ("lead") holds a target that grows after underruns.
+// Adaptive jitter buffer for live sound. No browser objects, so it runs under Node.
+// All times are seconds on the audio clock. The lead is the queued audio, and it holds a target that
+// grows after underruns.
 (function (root) {
-  // `restart` is how much audio a dropout waits for before sound resumes. The rest of the target
-  // is then rebuilt by playing slightly slow, so a short dropout is never a long silence.
+  // `restart` is how much audio a dropout waits for before sound resumes. Playing slightly slow
+  // rebuilds the rest of the target.
   const MODES = {
-    // Watching: a deep buffer, with the screen delayed by the same lead so picture and sound match.
+    // The screen is delayed by the same lead, so picture and sound match.
     cached: {base: 1, max: 3, excess: 0.6, poll: 0.15, restart: 0.4},
-    // Playing by hand: button presses must feel immediate.
+    // Button presses must feel immediate.
     manual: {base: 0.1, max: 0.3, excess: 0.08, poll: 0.04, restart: 0.05},
   }
   const modeName = mode => Object.hasOwn(MODES, mode) ? mode : 'cached'
@@ -19,7 +18,7 @@
   const STABLE_SECONDS = 10
   const SHRINK_STEP = 0.05
   const TRIM_MAX = 0.02
-  // Below the target the lead is rebuilt a little faster, about 0.7 of a semitone at most.
+  // At most about 0.7 of a semitone while the lead is below its target.
   const REFILL_MAX = 0.04
   const REFILL_GAIN = 0.1
   const TRIM_GAIN = 0.05
@@ -36,9 +35,8 @@
   const SNAP_TOLERANCE = 0.02
   const PROBLEM_SECONDS = 10
 
-  // Pick the playback rate for a measured pace. The rate only moves when the pace leaves a
-  // 2% band, and common paces land exactly on 1x, 2x and so on, so a noisy measurement never
-  // wobbles the pitch. Returns null when the pace is too fast (or unusable) to be worth hearing.
+  // The rate only moves when the pace leaves a 2% band, so a noisy measurement never wobbles the
+  // pitch. Null when the pace is too fast or unusable.
   function chooseRate(speed, current) {
     if (!Number.isFinite(speed) || speed < MIN_SPEED || speed > MAX_SPEED) return null
     if (current && Math.abs(speed / current - 1) <= SNAP_TOLERANCE) return current
@@ -70,11 +68,10 @@
       get rate() { return state.rate },
       get pollInterval() { return config().poll },
       lead(now) { return Math.max(0, state.next - now) },
-      // How far behind the live edge the newest packet plays: the lead it joined the queue with.
+      // How far behind the live edge the newest packet plays.
       get latency() { return state.primed ? state.latency : 0 },
       get primed() { return state.primed },
       get lastUnderrun() { return state.lastUnderrun },
-      // True while the connection is recently unreliable even with a nearly full buffer.
       problem(now) {
         return now - state.lastUnderrun < PROBLEM_SECONDS && state.targets[state.mode] >= config().max * 0.9
       },
@@ -92,11 +89,10 @@
         state.rebuffering = false
         state.trim = 0
       },
-      // Offer a packet that lasts `duration` of game audio. `speed` is the pace the server reports.
-      // Held audio stays with the caller, who offers the combined duration next time.
-      // Returns {type: 'mute'|'hold'|'play', ...}. A play plan says when to start, the
-      // playback rate, how many seconds of game audio to drop from the head, and whether
-      // the join needs a fade because audio was skipped.
+      // Offer a packet of `duration` seconds of game audio at the server's pace `speed`.
+      // Returns {type: 'mute'|'hold'|'play', ...}. The caller keeps held audio and offers the
+      // combined duration next time. A play plan has the start, the rate, the seconds of game audio
+      // to drop from the head, and whether the join needs a fade.
       accept(now, duration, speed) {
         const base = chooseRate(speed, state.rate)
         if (base === null) {
@@ -107,7 +103,6 @@
         if (state.rate !== base) state.rate = base
         const cfg = config()
         let target = state.targets[state.mode]
-        // Slowly give the buffer back while the connection stays calm.
         if (state.primed && now - Math.max(state.lastUnderrun, state.lastChange) > STABLE_SECONDS && target > cfg.base) {
           target = Math.max(cfg.base, target - SHRINK_STEP)
           state.targets[state.mode] = target
@@ -118,9 +113,7 @@
         let rebuffered = false
         let flush = false
         if (state.primed && state.next - now - target > cfg.excess) {
-          // The queue itself is far ahead of the target, more than one packet can correct,
-          // for instance on taking control.
-          // Cut the queue with a fade and rejoin at the target.
+          // The queue is further ahead than one packet can correct, for instance on taking control.
           state.primed = false
           state.quick = true
           state.stats.flushes += 1
@@ -141,8 +134,7 @@
           state.quick = true
         }
         if (!state.primed) {
-          // Only the first start waits for the whole target. Afterwards sound resumes quickly
-          // and the trim below rebuilds the rest without another silence.
+          // Only the first start waits for the whole target. Later the trim below rebuilds the rest.
           if (wall + EPSILON < (state.quick ? Math.min(target, cfg.restart) : target)) {
             state.stats.holds += 1
             return {type: 'hold', target, flush}
@@ -180,7 +172,6 @@
         // The calm spell that shrinks the target starts only once the lead has been rebuilt.
         if (error < -TRIM_DEADBAND) state.lastChange = now
         if (error > cfg.excess) {
-          // Far ahead of the target: skip forward rather than draining slowly or clearing.
           const dropped = Math.min(error, wall - MIN_KEEP)
           if (dropped > 0) {
             skip = dropped * base
@@ -190,7 +181,6 @@
             error -= dropped
           }
         }
-        // Hold the target with a tiny, smoothed speed change, never a hard jump.
         const wanted = Math.abs(error) < TRIM_DEADBAND ? 0
           : error < 0 ? Math.max(error * REFILL_GAIN, -REFILL_MAX) : Math.min(error * TRIM_GAIN, TRIM_MAX)
         state.trim += (wanted - state.trim) * TRIM_SMOOTHING

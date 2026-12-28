@@ -54,7 +54,7 @@ def test_ladders_on_a_map_edge_still_warp_when_stepped_on():
 def test_a_route_gate_door_warps_only_while_facing_its_carpet():
     # Outdoors, a warp square whose own tile is not a door warps only while the player faces a carpet
     # tile. Route 7's east gate is entered walking left from (19, 10). The map file also lists (18, 9),
-    # which faces no carpet, and a route that walked onto it paced there without entering.
+    # which faces no carpet.
     m = MAPS['ROUTE_7']
     nav = Navigator()
     warps = {tuple(warp[:2]): warp for warp in WORLD[m]['warps']}

@@ -5,19 +5,14 @@ from functools import cached_property
 
 from pokecore.state import BattleMon, read_battle, read_battlers, read_ui
 
-# A side whose battle structure is still empty, as the cartridge clears it before a Pokémon is sent out.
+# A side whose battle structure is empty. The cartridge clears it before a Pokémon is sent out.
 NO_MON = BattleMon(species=0, dex=None, nick='', level=0, hp=0, status=0, types=(0, 0), moves=(0, 0, 0, 0),
                    pp=(0, 0, 0, 0), stats=(0, 0, 0, 0, 0, 0), dvs=(0, 0, 0, 0, 0), held_item=0, transformed=False,
                    shown_dvs=bytes(2), disabled_move=None, last_move=0, holds_foe=False)
 
 
 class Reads:
-    """pokecore's battle and screen state of one decision's memory, each read once, when first asked.
-
-    The policy reads the game only through these within a decision, and nothing in a decision
-    writes memory, so one read stands for every use. ``player`` and ``enemy`` are the sides' battlers,
-    or :data:`NO_MON` while a side's structure is empty.
-    """
+    """One decision's battle and screen state, each read once. Nothing in a decision writes memory."""
 
     def __init__(self, memory, game):
         self.memory, self.game = memory, game
@@ -40,11 +35,8 @@ class Reads:
 
 
 class Battlers:
-    """Both sides' battlers as the structures stand whatever the battle mode says, read when first asked.
-
-    The emulator asks between presses, from live memory, where the battle mode may already be cleared
-    while the structures still hold the battle.
-    """
+    """Both sides' battlers whatever the battle mode says. Between presses the mode may already be cleared while
+    the structures still hold the battle."""
 
     def __init__(self, memory, game):
         self.memory, self.game = memory, game

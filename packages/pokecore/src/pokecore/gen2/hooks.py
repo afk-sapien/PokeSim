@@ -1,24 +1,18 @@
-"""Gold, Silver and Crystal ROM code addresses for emulator hooks, each verified on the cartridge.
+"""Gold, Silver and Crystal ROM code addresses for emulator hooks.
 
-Every finder takes the emulator's ``memory`` (read as ``memory[bank, start:stop]``) and the
-consumer's game tables ``data``, and returns the (bank, address) to pass to ``hook_register``.
-A finder raises ValueError when the bytes there are not the instructions it expects, so a
-hook is never placed in the middle of other code. What a hook does when it fires stays with
-the consumer.
-
-ROM labels are read from ``data.symbols`` first, then from :data:`LABELS`, which holds the
-labels these finders need from the pinned pret symbol files. Core's memory map carries RAM only.
+Every finder returns the (bank, address) to pass to ``hook_register``, and raises ValueError
+when the cartridge does not hold the instructions it expects there. ROM labels come from
+``data.symbols`` first, then from :data:`LABELS`.
 """
 from __future__ import annotations
 
-# Capture completion: the two places the game finishes adding a caught Pokémon to the party or
-# a box. These are local labels, so they are fixed addresses with their first 8 bytes.
+# Where the game finishes adding a caught Pokémon to the party or a box: (bank, address, first 8 bytes).
 HOOKS = {
     'gold': ((3, 27495, '21496ecd5e0ffa04'), (3, 27600, 'cdf13021496ecd5e')),
     'silver': ((3, 27493, '21476ecd5e0ffa04'), (3, 27598, 'cdf13021476ecd5e')),
     'crystal': ((3, 27384, '21f56dcd5710fa08'), (3, 27495, 'cde12f21f56dcd57')),
 }
-# The first 8 bytes of CountStep, which runs once for every completed step.
+# The first 8 bytes of CountStep.
 STEP_SIGNATURES = {'gold': 'fa42d0a7204a3e24', 'silver': 'fa42d0a7204a3e24', 'crystal': 'fadcc2a7204a3e24'}
 
 _GOLD = {
@@ -42,7 +36,6 @@ LABELS = {
 
 
 def label(data, name):
-    """(bank, address) of ``name`` from ``data.symbols``, else from :data:`LABELS`. KeyError if neither has it."""
     if name in data.symbols:
         return tuple(data.symbols[name])
     return LABELS[data.game][name]
@@ -61,7 +54,6 @@ def _word(value):
 
 
 def capture_hooks(memory, data):
-    """The (bank, address) of each capture completion in :data:`HOOKS`, verified on the cartridge."""
     for bank, address, signature in HOOKS[data.game]:
         if _code(memory, bank, address, 8).hex() != signature:
             raise ValueError('The Gen II capture completion signature does not match the cartridge')
@@ -69,10 +61,9 @@ def capture_hooks(memory, data):
 
 
 def encounter_hook(memory, data):
-    """(bank, address) of BattleStartMessage.wild, where every wild battle checks for a shiny.
+    """BattleStartMessage.wild, where every wild battle checks for a shiny.
 
-    The local label is not in the symbol table, so it is found from the ``jr z`` that the routine
-    opens with and both instruction sequences are verified on the cartridge.
+    The local label is not in the symbol table, so it is found from the routine's opening ``jr z``.
     """
     bank, address = label(data, 'BattleStartMessage')
     _, mode = label(data, 'wBattleMode')
@@ -87,10 +78,9 @@ def encounter_hook(memory, data):
 
 
 def contest_hook(memory, data):
-    """(bank, address) of BugContest_SetCaughtContestMon.firstcatch, where a contest catch is kept.
+    """BugContest_SetCaughtContestMon.firstcatch, reached by a first catch or an accepted swap.
 
     A Bug-Catching Contest catch skips the party and box code, so the capture hooks never see it.
-    It reaches ``.firstcatch`` as the first catch or once a swap for the held Pokémon is accepted.
     """
     bank, address = label(data, 'BugContest_SetCaughtContestMon')
     _, held = label(data, 'wContestMon')
@@ -104,11 +94,7 @@ def contest_hook(memory, data):
 
 
 def hatch_hook(memory, data):
-    """(bank, address) of HatchEggs, which hatches every party Egg whose cycles have run out.
-
-    Every Egg reaches it, the Odd Egg and the gift Eggs included. The opening that sets up its
-    party loop is verified on the cartridge.
-    """
+    """HatchEggs, which hatches every party Egg whose cycles have run out, gift Eggs included."""
     bank, address = label(data, 'HatchEggs')
     species, happiness, slot = (_word(label(data, name)[1]) for name in ('wPartySpecies', 'wPartyMon1Happiness',
                                                                           'wCurPartyMon'))
@@ -119,10 +105,7 @@ def hatch_hook(memory, data):
 
 
 def step_hook(memory, data):
-    """(bank, address) of CountStep, which runs once for every step the player completes.
-
-    It also runs during link sessions. A consumer counting walked steps checks ``wLinkMode``.
-    """
+    """CountStep, which runs once for every completed step, also during link sessions (``wLinkMode``)."""
     bank, address = label(data, 'CountStep')
     if _code(memory, bank, address, 8).hex() != STEP_SIGNATURES[data.game]:
         raise ValueError('The Gen II walking instruction signature does not match the cartridge')
@@ -130,15 +113,14 @@ def step_hook(memory, data):
 
 
 def mart_hooks(memory, data):
-    """Verified (bank, address) of the Poké Mart BUY menu code, by role.
+    """(bank, address) of the Poké Mart BUY menu code, by role.
 
     - ``opened``: BuyMenu, as a BUY list opens
     - ``priced``: in SelectQuantityToBuy, right after GetItemPrice leaves the unit price in ``de``
     - ``subtotal``: BuySell_DisplaySubtotal, before it shows the total in ``hMoneyTemp``
     - ``bought``: in BuyMenuLoop, once ReceiveItem has put the item in the bag
 
-    Returns {} when BuyMenu or SelectQuantityToBuy is unknown. ``subtotal`` and ``bought`` are
-    left out unless BuySell_DisplaySubtotal, BuyMenuLoop, hProduct and hMoneyTemp are all known.
+    Roles whose labels are unknown are left out.
     """
     if not _has(data, 'BuyMenu') or not _has(data, 'SelectQuantityToBuy'):
         return {}
@@ -166,6 +148,6 @@ def mart_hooks(memory, data):
 
 
 def bcd(value):
-    """``value`` (0 to 999999) as the game's 3-byte big-endian BCD, as money and prices are stored."""
+    """``value`` (0 to 999999) as 3-byte big-endian BCD, as the game stores money and prices."""
     digits = f'{value:06d}'
     return [int(digits[i]) << 4 | int(digits[i + 1]) for i in range(0, 6, 2)]

@@ -1,4 +1,3 @@
-"""Bounded virtual cable transport for two isolated, verified cartridge instances."""
 from __future__ import annotations
 
 import hashlib
@@ -17,8 +16,6 @@ def sha256(data):
 
 
 class CableSide(CableEndpoint):
-    """Own an emulator, independent cartridge RAM, and one bounded cable endpoint."""
-
     @property
     def label(self):
         return self.spec.adventure_id

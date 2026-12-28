@@ -1,9 +1,4 @@
-"""Whole-word keyword search for decoded screen text.
-
-Nicknames and item names can contain menu words (PROTOTYPE has TYPE, MOSQUITO has QUIT),
-so a keyword counts only when it is not embedded in a longer run of letters. The rule
-does not depend on the generation, so Gen 1 and Gen 2 screen readers share this copy.
-"""
+"""Whole-word search, because nicknames can contain menu words (PROTOTYPE has TYPE, MOSQUITO has QUIT)."""
 import re
 
 _BOUNDARY = {}
@@ -19,7 +14,6 @@ def _pattern(key):
 
 
 def has_word(text, key):
-    """True when key occurs in text and is not embedded in a longer word."""
     return key in text and _pattern(key).search(text) is not None
 
 

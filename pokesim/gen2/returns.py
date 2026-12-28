@@ -1,11 +1,9 @@
 """Walking returns for Gen II's one-time legendaries, overworld encounters, gifts and trades.
 
-Gen II hides an overworld object while its event flag is set and reloads that state when a map
-loads, so clearing a flag away from the map brings the encounter back on the next visit. A gift
-giver checks its GOT flag and a trader its wTradeFlags bit the same way.
-The legendaries' returns are ``legendary`` rows in the claims ledger (return_claims), and the kv
-value under KEY keeps only the walking clock. The other returns are ``event`` rows, and the kv value
-under EVENTS keeps each one's walking clock and the count at the venue.
+Gen II hides an overworld object while its event flag is set and reads the flag when a map loads, so a flag
+must be cleared away from the map to bring the encounter back on the next visit. A gift giver checks its GOT
+flag and a trader its wTradeFlags bit the same way. The claims ledger (return_claims) holds the returns, and
+the kv values under KEY and EVENTS only the walking clocks.
 """
 
 import math
@@ -33,16 +31,14 @@ CELEBI_CLOSED = (('EVENT_GOT_GS_BALL_FROM_GOLDENROD_POKEMON_CENTER', True), ('EV
 CELEBI_ROOMS = ('GOLDENROD_POKECENTER_1F', 'KURTS_HOUSE', 'AZALEA_TOWN', 'ILEX_FOREST')
 SPRITE_SUDOWOODO, SPRITE_TWIN = 0x52, 0x26
 WEIRD_TREE = 4  # SPRITE_WEIRD_TREE - SPRITE_VARS
-# Overworld statics with no other source. The Red Gyarados stays one of a kind.
-# (fought, shown): only the object flag reopens the encounter. The fought flag stays set because the
-# cartridge also uses it for the Victory Road Gate guard and for NPC dialogue.
+# Overworld statics with no other source, with (fought flag, object flag). Only the object flag reopens the
+# encounter. The fought flag stays set because the Victory Road Gate guard and NPC dialogue also read it.
 ACTIVITIES = (('sudowoodo', 'Sudowoodo', 185, 'ROUTE_36', ('EVENT_FOUGHT_SUDOWOODO', 'EVENT_ROUTE_36_SUDOWOODO')),
               ('snorlax', 'Snorlax', 143, 'VERMILION_CITY', ('EVENT_FOUGHT_SNORLAX', 'EVENT_VERMILION_CITY_SNORLAX')))
-# One-time gifts with no other source, as (key, name, room, flag, species that count as the gift).
-# Each giver's script checks only its own GOT flag (pret pokegold and pokecrystal), so clearing it
-# away from the room offers the gift again. Kiyo's beaten flag stays set, so he hands over Tyrogue
-# without another battle. Togepi's egg, Shuckie and Kenya's Spearow are left alone because their
-# givers move on with the story or take the Pokémon back.
+# One-time gifts with no other source, as (key, name, room, flag, species that count as the gift). Each
+# giver's script checks only its own GOT flag. Kiyo's beaten flag stays set, so he needs no second battle.
+# Togepi's egg, Shuckie and Kenya's Spearow are left out because their givers move on with the story or take
+# the Pokémon back.
 GIFTS = (('gift_eevee', 'Eevee gift', 'BILLS_FAMILYS_HOUSE', 'EVENT_GOT_EEVEE', (133,)),
          ('gift_odd_egg', 'Odd Egg gift', 'DAY_CARE', 'EVENT_GOT_ODD_EGG', (172, 173, 174, 236, 238, 239, 240)),
          ('gift_dratini', 'Dratini gift', 'DRAGON_SHRINE', 'EVENT_GOT_DRATINI', (147,)),
@@ -58,7 +54,6 @@ def event_interval():
 
 
 def legends(data):
-    """Dex numbers that can return in this game."""
     rows = [243, 244, 245, 249, 250]
     if data.game == 'crystal' and getattr(config, 'CELEBI_EVENT', False):
         rows.append(251)
@@ -66,7 +61,7 @@ def legends(data):
 
 
 def roamer(memory, data, dex, *, present):
-    """Put a roaming beast back at its starting route, or mark it caught."""
+    """Put a roaming beast back at its starting route, or mark it caught. Returns whether RAM changed."""
     slot, start = ROAMERS[dex]
     name = f'wRoamMon{slot}'
     raw = Memory(memory, data).read(name, 5)
@@ -134,8 +129,8 @@ def safe(snapshot, memory):
 
 
 def inputs(snapshot, memory):
-    """What ``observe`` and ``observe_events`` read beside the store and the walked steps. The cartridge
-    bytes among them are ones no snapshot holds. The species owned matter only on the step a clock is due."""
+    """Everything ``observe`` and ``observe_events`` read beside the store and the walked steps. The species owned
+    are left out, since they matter only on the step a clock is due."""
     data = snapshot.data
     live = Memory(memory, data)
     return (snapshot.valid, snapshot.started, safe(snapshot, memory), snapshot.map, snapshot.hall_of_fame_count,
@@ -146,13 +141,15 @@ def inputs(snapshot, memory):
 
 
 def next_due(store, total):
-    """The first walked step past ``total`` that brings a clock due. One due already waits for the inputs alone."""
+    """The first walked step past ``total`` that brings a clock due. One already due waits for the inputs."""
     clocks = [store.read(KEY) or {}, *(store.read(EVENTS) or {}).get('clocks', {}).values()]
     return min((clock['next_at'] for clock in clocks if clock.get('next_at', 0) > total), default=math.inf)
 
 
 def observe(store, snapshot, memory, walking=None):
-    """Open one claim per walking milestone and keep spent claims closed after restores."""
+    """Open one claim per walking milestone and keep spent claims closed after restores.
+
+    Returns (events, whether RAM changed)."""
     data = snapshot.data
     every = interval()
     steps = walking if walking is not None else store.read(STEPS) or {}
@@ -203,7 +200,7 @@ def observe(store, snapshot, memory, walking=None):
 
 
 def consume(db, dex):
-    """Close a return in the same transaction as its verified capture receipt."""
+    """Close a return. Must run in the same transaction as its capture receipt."""
     return_claims.consume(db, dex)
     for key, _, number, _, _ in ACTIVITIES:
         if number == dex:
@@ -214,11 +211,10 @@ decline, claims = return_claims.decline, return_claims.claims
 
 
 def observe_events(store, snapshot, memory, walking=None, keeps=None):
-    """Reopen Sudowoodo, Snorlax, the one-time gifts and trades after walking, once the Champion has finished the story.
+    """Reopen Sudowoodo, Snorlax, the one-time gifts and trades after walking, once the Champion is beaten.
 
-    ``keeps(dex, gift=False)`` says whether the PC would keep one more copy, a gift's rated as a gift. A
-    return or gift it would release is skipped until the next walking milestone and journaled once, so
-    it is not received to be released.
+    ``keeps(dex, gift=False)`` says whether the PC would keep one more copy. Returns (events, whether RAM
+    changed).
     """
     data = snapshot.data
     steps = walking if walking is not None else store.read(STEPS) or {}
@@ -294,8 +290,8 @@ def observe_events(store, snapshot, memory, walking=None, keeps=None):
 def offers(data):
     """Gifts and NPC trades that walking brings back, as (key, name, room, done bit, counted species).
 
-    The done bit is an event flag name for a gift and a wTradeFlags index for a trade. Only trades
-    whose Pokémon has no other source come back: no wild row for it or anything that evolves into it.
+    The done bit is an event flag name for a gift and a wTradeFlags index for a trade. Only trades whose
+    Pokémon has no other source come back.
     """
     cached = getattr(data, '_event_offers', None)
     if cached is not None:
@@ -340,12 +336,12 @@ def _set(memory, data, bit, value):
 
 
 def population(snapshot, dexes):
-    """Copies of a gift or trade Pokémon held in the party and the boxes, eggs included."""
+    """Copies held in the party and the boxes, eggs included."""
     return sum(mon.species in dexes for mon in (*getattr(snapshot, 'party', ()), *getattr(snapshot, 'stored', ())))
 
 
 def skipped(db, key, state, events, name, dex, keeps, now):
-    """Whether a due return or gift is declined because the PC would release it. Journaled once per run of skips."""
+    """Whether a due return or gift is declined because the PC would release it. A run of skips makes one event."""
     if keeps is None or keeps(dex):
         return False
     if state != ledger.DECLINED:
@@ -358,7 +354,6 @@ def skipped(db, key, state, events, name, dex, keeps, now):
 
 
 def _offer(db, found, clocks, events, snapshot, memory, ok, offer, total, every, now, keeps=None):
-    """Walk one gift or trade's claim from walking to delivered to consumed."""
     key, name, room, bit, dexes = offer
     data = snapshot.data
     done, here = _done(snapshot, memory, data, bit), snapshot.map == data.map_ids[room]

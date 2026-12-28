@@ -1,15 +1,7 @@
 """Record a rung at a commit, and bisect a rung's regression across merged pull requests.
 
-A recorded run is the gate's run of one rung, played by the commit's own ``gate-rung`` in the
-commit's own environment, with a trace recorder attached by ``shim.py``. Runs are kept under
-``<out>/<ladder>-<rung>/<sha12>[-pyboy-own]/<n>/`` and a finished one is used again for the same
-frame budget.
-
-A bisect first records each end twice. The two traces of one end must have the same head, or
-the rung does not replay the same way twice and nothing after that could be trusted. It then
-tests the suspect pull requests in merge order, several at once, and finds the first bad one.
-When that commit's parent is bad too, the cause sits in a commit between the last good suspect
-and that parent, and those commits are searched in turn.
+Runs are kept under ``<out>/<ladder>-<rung>/<sha12>[-pyboy-own]/<n>/``. A bisect first records each end
+twice, since nothing after that could be trusted if the rung does not replay the same way.
 """
 from __future__ import annotations
 
@@ -30,7 +22,7 @@ from .rung import GATE_FRAMES, GATE_QUIET, GATE_WASTE_POINTS
 
 SHIM = Path(__file__).with_name('shim.py')
 RUN_TIMEOUT = 3600
-# Variables that pick a cartridge, a share code or partners, or another environment. The rung sets its own.
+# The rung sets its own.
 DROPPED = ('RANDOMIZER', 'ROM_PATH', 'POKESIM_GEN1_VARIANT', 'AUDIT_PARTNERS', 'VIRTUAL_ENV', 'PYTHONPATH',
            'PYTHONHOME')
 WASTE, STALL, BOTH = 'waste', 'stall', 'both'
@@ -42,7 +34,6 @@ class Options:
     roms: Path
     ladders: Path = ROOT / 'data' / 'ladder'
     data_root: Path | None = None
-    # The data folder the gate reads from the checkout it runs in, such as Gen I game data.
     data_dir: Path = ROOT / 'data'
     cache: Path = DEFAULT_CACHE
     out: Path = ROOT / 'data' / 'ladder' / 'replay'
@@ -113,8 +104,7 @@ def _trace_module():
 
 
 def record(options, rung, sha, n=1, pyboy=None):
-    """Play ``rung`` at commit ``sha`` with a recorder attached. Returns the Run, a finished one if kept
-    with the same frame budget."""
+    """Play ``rung`` at commit ``sha``, or return the kept run with the same frame budget."""
     pyboy = pyboy or options.pyboy
     if pyboy not in (CURRENT, OWN):
         raise ValueError(f'pyboy is {CURRENT} or {OWN}, not {pyboy}')
@@ -157,8 +147,7 @@ def record(options, rung, sha, n=1, pyboy=None):
 
 
 def suspects(good, bad, numbers, root=ROOT):
-    """The first-parent commits after ``good`` up to ``bad`` that merged one of pull requests ``numbers``,
-    as (pull request, commit) in merge order."""
+    """(pull request, commit) for each of ``numbers`` merged after ``good`` up to ``bad``, in merge order."""
     wanted = {int(number) for number in numbers}
     out = []
     for line in git('log', '--first-parent', '--reverse', '--format=%H%x09%s', f'{good}..{bad}', root=root).splitlines():
@@ -170,7 +159,6 @@ def suspects(good, bad, numbers, root=ROOT):
 
 
 def first_parent_range(after, upto, root=ROOT):
-    """The first-parent commits after ``after`` up to and with ``upto``, oldest first."""
     lines = git('log', '--first-parent', '--reverse', '--format=%H', f'{after}..{upto}', root=root).splitlines()
     return [line for line in lines if line]
 
@@ -184,9 +172,8 @@ def _probes(lo, hi, jobs):
 def first_bad(items, is_bad, jobs=1, pool=None):
     """The index of the first bad item, when the item before the first is good and the last is bad.
 
-    Each round tests up to ``jobs`` items spread evenly over the open range, at once. Returns
-    (index, results, inversions) where results maps index to bad and inversions lists good
-    results found after a bad one, which mean the regression comes and goes.
+    Returns (index, results, inversions): results maps index to bad, and inversions lists good results found
+    after a bad one, which mean the regression comes and goes.
     """
     lo, hi = -1, len(items) - 1
     results, inversions = {}, []
@@ -208,9 +195,8 @@ def first_bad(items, is_bad, jobs=1, pool=None):
 def twice(first, second):
     """Whether two runs of one commit played the same way, with why.
 
-    The same head passes. So do two traces with the same records, since a kept run may be in an
-    older trace format, which gives another head. So do two whose records differ only in the time
-    their clock inputs read, since commits before the frame clock work read the wall clock in Gen II.
+    A kept run in an older trace format has another head with the same records, and an older commit reads
+    the wall clock in Gen II, so both of those pass too.
     """
     out = {'same_head': first.ok and second.ok and first.head == second.head}
     if out['same_head']:
@@ -226,7 +212,6 @@ def twice(first, second):
 
 
 def predicate(kind, base, stall_key=None, points=GATE_WASTE_POINTS):
-    """Whether a run is bad against the good end's run ``base``. A failed run is bad under each kind."""
     if kind == WASTE:
         return lambda run: not run.ok or run.waste - base.waste > points
     if kind == STALL:
@@ -253,7 +238,7 @@ class Bisect:
         return self.runs[key]
 
     def self_check(self):
-        """Record each end twice. Returns (passed, details)."""
+        """Returns (passed, details)."""
         pairs = [(sha, n) for sha in (self.good, self.bad) for n in (1, 2)]
         list(self.pool.map(lambda pair: self.run(*pair), pairs))
         details = {}
@@ -265,7 +250,6 @@ class Bisect:
         return passed, details
 
     def search(self, kind):
-        """The first bad commit under predicate ``kind``, with how it was found."""
         base, worst = self.run(self.good), self.run(self.bad)
         is_bad = predicate(kind, base, self.stall_key, self.points)
         found = {'predicate': kind, 'good': base.brief(), 'bad': worst.brief()}
@@ -297,7 +281,7 @@ class Bisect:
         else:
             found['parent']['bad'] = test(parent)
         if found['parent']['bad']:
-            # The cause came in a commit that is not a suspect. Search those, between the last good item and the parent.
+            # The cause came in a commit that is not a suspect.
             between = first_parent_range(last_good, parent, self.options.root)
             index, results, more = first_bad(between, test, self.jobs, self.pool)
             found['between'] = [{'commit': sha, 'bad': results.get(i)} for i, sha in enumerate(between)]
@@ -319,7 +303,6 @@ class Bisect:
 
 def bisect(options, rung, good, bad, numbers, kinds, jobs=4, stall_key=None, self_check=True,
            points=GATE_WASTE_POINTS):
-    """The bisect report of ``rung``: the self check and one search per predicate in ``kinds``."""
     search = Bisect(options, rung, good, bad, numbers, jobs, stall_key, points)
     try:
         report = {'rung': rung, 'good': search.good, 'bad': search.bad, 'pyboy': options.pyboy,

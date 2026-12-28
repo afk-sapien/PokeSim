@@ -1,30 +1,16 @@
 """Extra Goldenrod Dept. Store stock, the "Extra store items" adventure setting.
 
-Gold and Silver have one Leaf, Fire, Water and Thunder Stone each (from Bill's grandfather) and
-one King's Rock, Metal Coat, Dragon Scale and Up-Grade. With the setting on, the store sells them,
-so a spent one-time item no longer blocks a Pokédex entry.
+The games have only a few one-time copies of these evolution items, so a spent one would block a Pokédex entry.
 
-The cartridge is never changed. When a clerk opens the BUY list, StandardMart.Buy has just run
-FarReadMart, which copies the ROM list into wCurMartCount and wCurMartItems and writes each
-price as 3 BCD bytes from wMartItem1BCD on (pret pokegold and pokecrystal, engine/items/mart.asm).
-A hook at BuyMenu appends the extra items to that RAM copy and its prices. The prices sit in a
-WRAM union with the 70 byte wBufferMon, so 14 items (42 bytes) fit, and wCurMartItems holds 14
-items and the end marker. SelectQuantityToBuy takes the charged price from GetItemPrice in D and
-E, so a second hook right after that call charges the store price for an extra item.
+The cartridge is never changed. When a clerk opens the BUY list, FarReadMart has copied the ROM list into
+wCurMartCount and wCurMartItems, with each price as 3 BCD bytes from wMartItem1BCD on (pret
+engine/items/mart.asm). A hook at BuyMenu appends the extra items to that RAM copy. The prices share a WRAM
+union with the 70 byte wBufferMon, and wCurMartItems holds 14 items and the end marker. SelectQuantityToBuy
+takes the charged price from GetItemPrice in D and E, so a hook right after that call charges the store price.
 
-The 4F clerk (vitamins) sells the six stones and the 3F clerk (battle items) the four held items.
-Stones cost 2100 as in Celadon. The held items keep the cartridge's own item price (King's Rock and
-Metal Coat 100, Dragon Scale and Up-Grade 2100).
-
-After the Hall of Fame, the 5F TM clerk and the 4F clerk also sell the planned Champion shop item
-(champion_shop.py), with the setting on or off. GetItemPrice returns a 16 bit price, so a hook at BuySell_DisplaySubtotal
-writes the full subtotal for the 100,000 Master Ball into hProduct, which the routine copies to
-hMoneyTemp for CompareMoney and TakeMoney. A hook in BuyMenuLoop right after ReceiveItem succeeds
-records each landed purchase, so a capped walking offer renews only once it is really bought.
-
-The policy buys one only for a missing, prerequisite or peer-requested species, and only when no
-legitimate source is left: the bag, an unused one-time item the policy collects, a Crystal phone
-trainer, or a peer that offers the species for trade.
+GetItemPrice returns 16 bits, so for the 100,000 Master Ball a hook at BuySell_DisplaySubtotal writes the full
+subtotal into hProduct, which the routine copies to hMoneyTemp for CompareMoney and TakeMoney. A hook right
+after ReceiveItem succeeds records each landed purchase.
 """
 from collections import Counter
 
@@ -36,17 +22,16 @@ from .standdown import stand_down, standing_down
 
 STONES = ('LEAF_STONE', 'FIRE_STONE', 'WATER_STONE', 'THUNDERSTONE', 'MOON_STONE', 'SUN_STONE')
 HELD = ('KINGS_ROCK', 'METAL_COAT', 'DRAGON_SCALE', 'UP_GRADE')
-# Mart constant, ROM label, extra items.
+# (mart constant, ROM label, extra items).
 MARTS = (('MART_GOLDENROD_4F', 'MartGoldenrod4F', STONES), ('MART_GOLDENROD_3F', 'MartGoldenrod3F', HELD))
 STONE_PRICE = 2100
-# Clerks that sell Champion shop items, with their ROM labels.
 CHAMPION_MARTS = (('MART_GOLDENROD_4F', 'MartGoldenrod4F'),
                   *((f'MART_GOLDENROD_5F_{index}', f'MartGoldenrod5F{index}') for index in range(1, 5)))
 MART_ITEMS = 14
 # A purchase that has not landed after this many visits or decisions stands down.
 STORE_TRIES = 3
 STORE_DECISIONS = 8000
-# One-time items the policy itself collects (quests.stones and quests.trade_items).
+# One-time items the policy itself collects. GRANDPA maps a stone to the species shown for it.
 GRANDPA = {'LEAF_STONE': 43, 'WATER_STONE': 120, 'THUNDERSTONE': 172}
 ONE_TIME = {'MOON_STONE': 'EVENT_TOHJO_FALLS_MOON_STONE', 'UP_GRADE': 'EVENT_GOT_UP_GRADE',
             'KINGS_ROCK': 'EVENT_GOT_KINGS_ROCK_IN_SLOWPOKE_WELL',
@@ -71,7 +56,6 @@ def price(data, item):
 
 
 def extras(data, mart):
-    """Extra item ids a mart constant sells while the setting is on."""
     if not enabled():
         return []
     for constant, _, names in MARTS:
@@ -81,7 +65,6 @@ def extras(data, mart):
 
 
 def stock(data, shop):
-    """The items a shop entry sells: its cartridge list, then any extra items."""
     items = list(shop['items'])
     return (items + [item for item in extras(data, shop['mart']) if item not in items])[:MART_ITEMS]
 
@@ -91,7 +74,7 @@ class StoreStock:
 
     def __init__(self, data, champion=None, on_bought=None):
         self.data = data
-        # Told of every landed purchase, from any clerk, for the activity ledger.
+        # Called for every landed purchase, from any clerk.
         self.on_bought = on_bought
         self.marts = {}
         for constant, label in [(constant, label) for constant, label, _ in MARTS] + list(CHAMPION_MARTS):
@@ -188,7 +171,6 @@ class StoreStock:
         self._write(pb, 'hProduct', [total >> 16, total >> 8 & 0xFF, total & 0xFF], offset=1)
 
     def bought(self, pb):
-        """Record a landed purchase of a Champion shop item."""
         if self.on_bought is not None:
             self.on_bought(pb)
         if self.mart(pb) is None:
@@ -201,9 +183,7 @@ class StoreStock:
 def _targets(policy, snapshot):
     """Extra-stock items a held partner needs, as {item: set of species it would become}.
 
-    The funding and store rungs both ask in one decision, so the answer is kept in the facts until the
-    party, a box, the Pokédex, the demand, a linked peer, the prerequisites or the party slots the peer
-    store would box change, as item_sources.item_needs keeps its own. Callers only read it.
+    The answer is kept in the facts and shared, so callers must not change it.
     """
     from .collection import peer_store_slots, prerequisites
     demand = getattr(policy, 'demand', None) or {}
@@ -237,7 +217,6 @@ def _find_targets(policy, snapshot, demand, mons, needed):
             if (species in owned and species not in needed
                     and not requested(policy, snapshot, demand, species, source=mon)):
                 continue
-            # A partner already holding its trade item needs no other.
             if evo['method'] == 'trade' and getattr(mon, 'held_item', 0) == data.items[name]:
                 continue
             targets.setdefault(data.items[name], set()).add(species)
@@ -294,8 +273,7 @@ def store_key(item):
 
 
 def bought(errand, snapshot):
-    """Whether the errand's item count rose since it started, which is its gain. An errand saved before the
-    count was kept has none, so it reads as no gain, as it did."""
+    """Whether the errand's item count rose since it started. An older save's errand has no count."""
     held = errand.get('held')
     return held is not None and dict(snapshot.items).get(errand['item'], 0) > held
 
@@ -308,9 +286,8 @@ def journey(policy, snapshot, Goal):
     data = policy.data
     if errand:
         item, gained = errand['item'], bought(errand, snapshot)
-        # An errand that bought some of its item and then ran out of money made progress. It closes with no
-        # stand-down and comes back when the purse covers one again. One that bought nothing stands down
-        # once its decisions run out.
+        # An errand that bought some of its item and then ran out of money made progress, so it does not stand
+        # down.
         broke = gained and snapshot.money < price(data, item)
         if item not in wanted or broke or policy.decisions - errand['started'] > STORE_DECISIONS:
             if item in wanted and not gained:
@@ -342,7 +319,7 @@ def arrive(policy, snapshot):
         return 'b'
     errand['tries'] += 1
     if errand['tries'] > STORE_TRIES:
-        # The clerk was reached but the purchase never landed: stop instead of talking forever.
+        # The clerk was reached but the purchase never landed.
         stand_down(policy, store_key(errand['item']))
         policy.collection.pop('store', None)
         return 'b'

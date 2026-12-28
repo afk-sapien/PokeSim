@@ -1,8 +1,7 @@
 """Checks from outside the app that refuse a request's values still answer 409, through validation.py.
 
 A plain ValueError that reaches the manager is answered 500 as an unexpected error. So every app
-module takes these checks from pokesim.app.validation, and a check taken straight from its own
-module fails here in CI, named by file and line.
+module takes these checks from pokesim.app.validation.
 """
 import ast
 import io
@@ -95,7 +94,6 @@ def test_the_scan_tells_a_wrapped_check_from_an_unwrapped_one(source, caught):
 
 
 def refusal(check, *args):
-    """The message the outside check refuses these arguments with."""
     with pytest.raises(ValueError) as raised:
         check(*args)
     assert type(raised.value) is ValueError

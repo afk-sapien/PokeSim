@@ -1,6 +1,5 @@
 """A curiosity detour to a townsperson who walks about presses A only while they still stand on the tile it
-faces. In a Yellow run the detour walked to where a townsperson had been, they had walked off, the walking
-partner had stepped onto that tile, and the A opened the partner's text."""
+faces. In Yellow the walking partner can step onto that tile, and the A would open the partner's text."""
 from pokecore.gen1 import W_FACING
 
 from pokesim.policies.navigation import FACING

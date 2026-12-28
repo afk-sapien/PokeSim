@@ -1,4 +1,3 @@
-"""The live smoke suite: it passes on a sound Library, names each failure, and always cleans up."""
 from fastapi.testclient import TestClient
 import pytest
 
@@ -10,7 +9,6 @@ from test_accounts import library  # noqa: F401  (fixture)
 
 @pytest.fixture
 def served(library, monkeypatch):  # noqa: F811
-    """The accounts Library with an admin, its command line token and a cartridge for the admin to add."""
     manager = library.manager
     admin = library.user('admin', 'admin')
     manager.bind_library_owner(admin['id'])
@@ -47,7 +45,6 @@ def test_a_sound_library_passes_and_keeps_no_trace(served):
 
 def test_each_failure_is_one_line_and_cleanup_still_runs(served, monkeypatch):
     before = traces(served.manager)
-    # A broken check lets one member read every adventure.
     for module in ('access', 'games', 'trade_routes'):
         monkeypatch.setattr(f'pokesim.app.{module}.can', lambda actor, action, adventure=None: True)
     report = run(served)
@@ -80,7 +77,7 @@ def test_a_backup_is_made_only_when_asked(served, monkeypatch):
 
 
 def test_the_backup_check_waits_longer_than_a_hosted_backup_takes(served, monkeypatch):
-    # Backups of the hosted library took 203 to 248 s, and the client's 30 s wait gave up on them.
+    # A backup of a large library takes minutes, far past the client's own 30 s wait.
     monkeypatch.setattr('pokesim.app.backup.create_backup', lambda manager: {'ok': True})
     waits = {}
 

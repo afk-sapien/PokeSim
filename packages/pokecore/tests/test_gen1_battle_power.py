@@ -3,7 +3,7 @@ import pytest
 from pokecore import dvs
 from pokecore.gen1_battle_power import BattlePower, Battler, calculated_stat, stat_exp_bonus, stored_strength
 
-# Synthetic tables in the documented shapes. They are not cartridge data.
+# Synthetic, not cartridge data.
 SPECIES = {1: {'stats': [50, 60, 40, 70, 55], 'types': [0, 0]},
            2: {'stats': [80, 40, 90, 30, 70], 'types': [21, 21]}}
 MOVES = {1: {'name': 'TACKLE', 'power': 40, 'type': 0, 'accuracy': 100, 'effect': 'NO_ADDITIONAL_EFFECT'},

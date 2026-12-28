@@ -1,10 +1,7 @@
-"""Filler that yields nothing gives way (docs/design/finished-adventures.md sections 2.a to 2.f): the
-rematch is worth what its experience buys, a dry filler key cools down, a party trainee with no new best
-stops keeping the boxed ones in, and the planner says when an adventure is finished.
+"""Filler that yields nothing gives way (docs/design/finished-adventures.md sections 2.a to 2.f).
 
-tests/filler-draws.json holds the first draw of two adventures at the money cap that looped the rematch,
-d8571b and 97d34c, each run on its own patched cartridge. It keeps the priced options and which trainees
-are boxed, with keys and trainees renamed, and no species, levels, seeds or cartridge bytes.
+tests/filler-draws.json holds the first draw of two adventures at the money cap, d8571b and 97d34c. It keeps
+the priced options and which trainees are boxed, with keys and trainees renamed.
 """
 import json
 import random
@@ -38,8 +35,8 @@ SOAK = 12_960_000
 
 
 def draw(name):
-    """The fixture's priced options, the project of each key and the party trainees as stale_keys takes
-    them, each trainee_key with a stand-in for the Pokémon its level rows name."""
+    """(options, projects by key, party trainees), each trainee_key with a stand-in for the Pokémon its level rows
+    name."""
     options, projects, party = [], {}, []
     for key, tier, value, frames, boxed, trainee in DRAWS[name]['options']:
         method = key.split(':')[0]
@@ -51,7 +48,7 @@ def draw(name):
 
 
 class Drawing:
-    """A policy's collection as a decision's count reads it: the running project, with no hunt."""
+    """A policy's collection as a decision's count reads it."""
     repeats = project = project_key = None
 
     def hunt(self):
@@ -62,8 +59,7 @@ class Drawing:
 
 
 def worker(tmp_path):
-    """A live worker as Emulator wires it, its count attached to the policy (invariants.attach), and
-    how it decides and how its PlayClock moves on."""
+    """A live worker as Emulator wires it, how it decides and how its PlayClock moves on."""
     host = SimpleNamespace(store=Store(tmp_path), policy=SimpleNamespace(collection=Drawing()),
                            play_clock=SimpleNamespace(frames=0), invariants=Invariants(1))
     attach(host, host.policy)
@@ -74,8 +70,7 @@ def worker(tmp_path):
 
 
 class Run(SimpleNamespace):
-    """What a headless run's decisions read: its store, its count and its frame, which stands in for
-    the PlayClock as HeadlessRun's RunClock reads it."""
+    """A headless run, whose frame stands in for the PlayClock as HeadlessRun's RunClock reads it."""
 
     def __init__(self, **fields):
         super().__init__(**fields)
@@ -83,8 +78,7 @@ class Run(SimpleNamespace):
 
 
 def headless(tmp_path, monkeypatch):
-    """A Red run as HeadlessRun and Gen1Adapter wire it, with the policy's cartridge reads stubbed, and
-    how it decides and how its frame moves on."""
+    """A Red run as HeadlessRun and Gen1Adapter wire it, how it decides and how its frame moves on."""
     monkeypatch.setattr(strategic, 'StrategicPolicy', lambda seed: SimpleNamespace(collection=Drawing()))
     monkeypatch.setattr(cost, 'wild_odds', lambda rom, version: None)
     monkeypatch.setattr(tm_shop, 'cartridge_data', lambda raw: ((), ()))
@@ -99,13 +93,11 @@ def headless(tmp_path, monkeypatch):
 
 
 def dry_picks(name, frames, host, step2=True):
-    """Draw from the fixture for ``frames`` with nothing ever progressing, in the worker's order, on
-    ``host`` (worker or headless), and return the keys picked and the pick_repeat report.
+    """Draw for ``frames`` with nothing ever progressing. Returns the keys picked and the pick_repeat report.
 
-    Each decision draws (the collection's pick), then counts and the goal watch notes the running project
-    (invariants.decided). Between two projects one decision runs with none, as after a League run, and the
-    goal watch writes the ended project's goal row there, so the count reads it after the next draw.
-    ``step2`` False draws as main did, with no cooldown and no stale trainees.
+    Between two projects one decision runs with none, as after a League run. The goal watch writes the ended
+    project's goal row there, so the count reads it after the next draw. ``step2`` False draws with no
+    cooldown and no stale trainees.
     """
     options, projects, party = draw(name)
     run, decide, ahead = host
@@ -141,8 +133,7 @@ def rows(store):
 
 @pytest.mark.parametrize('name', sorted(DRAWS))
 def test_a_headless_run_makes_the_workers_picks_and_rows_over_the_captured_draws(tmp_path, monkeypatch, name):
-    """The ladder gate and the stuck replays play headless, so they count what the live worker counts:
-    the same picks, the same pick_repeat and the same progress rows over sixty game hours."""
+    """The ladder gate and the stuck replays play headless, so they must count what the live worker counts."""
     played, live = headless(tmp_path / 'headless', monkeypatch), worker(tmp_path / 'worker')
     run = played[0]
     assert run.policy.collection.repeats is run.invariants.repeats
@@ -170,7 +161,7 @@ def test_on_d8571b_the_party_trainee_trains_before_the_boxed_ones_come_out(tmp_p
     options, projects, party = draw('d8571b')
     picked, _ = dry_picks('d8571b', (REPEAT_LIMIT + 1) * rematch_frames('d8571b'), worker(tmp_path))
     assert party == [('t1', ('trainee', 't1'))] and picked[1] == 'train:1'
-    # train:1 has no new best in REPEAT_LIMIT picks, so the boxed trainees it kept in may come out.
+    # train:1 has no new best in REPEAT_LIMIT picks.
     picked, _ = dry_picks('d8571b', SOAK, worker(tmp_path / 'soak'))
     first = next(number for number, key in enumerate(picked) if projects[key]['box'])
     assert first >= REPEAT_LIMIT
@@ -196,7 +187,6 @@ def test_a_dry_filler_key_sits_out_a_marathon_interval_unless_all_filler_is_cool
     drawn = options((REMATCH, Tier.FILLER, 100), (TRAIN, Tier.FILLER, 300), (MARATHON, Tier.RACE, 200))
     assert [o.key for o in cooled(drawn, {REMATCH: 1000}, 1000)] == [TRAIN, MARATHON]
     assert cooled(drawn, {REMATCH: 1000}, 1000 + marathon.INTERVAL) == drawn
-    # Only filler cools, and when every filler key is cooling the planner picks as it would without.
     assert cooled(drawn, {REMATCH: 0, TRAIN: 0}, 10) == drawn
     assert cooled(drawn, {MARATHON: 0}, 10) == drawn
 
@@ -225,9 +215,9 @@ BULBASAUR = 0x99
 def test_the_rematch_at_the_cap_is_worth_what_its_experience_buys_the_party():
     party = (mon(level=50), mon(level=100))
     c = collection()
-    # Nobody below 100 can attack, so nobody gains anything.
+    # Nobody below 100 can attack.
     assert c.league_gain(state(party=(mon(level=100), mon(level=50, moves=(0, 0, 0, 0))))) == 0
-    # Without the cartridge's League parties the run is filler.
+    # The cartridge's League parties are not known.
     assert c.league_gain(state(party=party)) == values.SMALL
     # The run's experience is shared by both fighters, the one at 100 included.
     c.wild = SimpleNamespace(league_experience=400000)
@@ -268,7 +258,7 @@ def test_a_postgame_draw_with_no_count_attached_says_once_that_its_cooldown_is_u
         c, s, nav = full_postgame()
         c.pick(s, nav, random.Random(3), SimpleNamespace(key='story'))
     assert said_unverified(caplog) == 1
-    # The live worker attaches its count, so it never says it.
+    # The live worker attaches its count.
     monkeypatch.setattr(collection_module, '_UNVERIFIED', [])
     caplog.clear()
     c, s, nav = full_postgame()

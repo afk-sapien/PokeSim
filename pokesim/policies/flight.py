@@ -1,11 +1,7 @@
 """Fly to a visited town when the walk on from its landing beats the walk from here by more than a flight costs.
 
-One comparison, :func:`pick`, serves both generations. Each game brings its own costs and landings. Gen II
-counts region hops between the Fly points its cartridge data lists (pokesim.gen2.flight). Kanto counts
-walking steps from the landing table below.
-
-Kanto flies after the first Hall of Fame only, where nearly all of a run's time goes. A party member that
-knows Fly is taught it by the HM02 fetch (progression.fly_goal), which never puts it on a League battler.
+:func:`pick` serves both generations. Gen II counts region hops (pokesim.gen2.flight), and Kanto counts walking
+steps and flies after the first Hall of Fame only.
 """
 from ..strategy_data import MAPS, WORLD
 
@@ -29,9 +25,8 @@ LANDINGS = {
     MAPS['SAFFRON_CITY']: (9, 30),
 }
 TOWN_NAMES = {MAPS[name]: name for name in MAPS if MAPS[name] in LANDINGS}
-# A flight's menus and animation, in walking steps: the frames from opening the menu to landing over the
-# frames a postgame walk takes per step, the battles met on the way included since a flight skips those too.
-# Both are means measured on two deep Red saves, see the pull request that added Kanto's Fly.
+# A flight's menus and animation, in walking steps: the measured frames from opening the menu to landing over the
+# frames a postgame walk takes per step, battles on the way included since a flight skips those too.
 FLIGHT_FRAMES = 824
 STEP_FRAMES = 34.5
 FLIGHT_STEPS = round(FLIGHT_FRAMES / STEP_FRAMES)
@@ -41,9 +36,8 @@ def pick(walk, rests, minimum, margin):
     """The landing to fly to, or None to walk.
 
     ``walk`` is the walking cost from here, None when no walking route exists. ``rests`` yields
-    (cost, landing) in preference order, with cost None where no route leads on from that landing, and is
-    read only when a flight could pay. A walk under ``minimum`` is never flown. A landing counts when its
-    cost plus ``margin``, the flight's own price, is under ``walk``. The cheapest wins, the first on a tie.
+    (cost, landing) in preference order, with cost None where no route leads on, and is read only when a
+    flight could pay. A walk under ``minimum`` is never flown. ``margin`` is the flight's own price.
     """
     if walk is not None and walk < minimum:
         return None
@@ -60,8 +54,6 @@ def flyer(snapshot):
 
 
 def can_fly(snapshot):
-    """Whether Kanto's Fly is open here: after the first Hall of Fame, with the Thunder Badge, outside, and a
-    party member that knows it."""
     return bool(snapshot.hall_of_fame_count and snapshot.badges & THUNDER_BADGE
                 and WORLD.get(snapshot.map, {}).get('tileset') in OUTSIDE and flyer(snapshot) is not None)
 
@@ -74,9 +66,8 @@ def visited(snapshot):
 def destination(nav, snapshot, targets):
     """The town map ID to fly to on the way to ``targets``, or None to walk.
 
-    The walk here is the navigator's route, and one search from every visited landing at once finds the
-    nearest landing and its remaining walk. That search is kept until the targets, the visited towns, the
-    story flags or the field moves change, since a step taken here changes the walk and not the landings.
+    The search from the landings is cached until its inputs change, since a step taken here changes the walk and
+    not the landings.
     """
     if not targets or not can_fly(snapshot):
         return None

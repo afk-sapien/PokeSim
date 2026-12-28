@@ -1,4 +1,3 @@
-"""A library that only holds Gen II adventures must still be able to start a worker."""
 import os
 import shutil
 import subprocess
@@ -34,7 +33,7 @@ def test_gen2_preparation_also_prepares_gen1_tables_without_a_download(tmp_path,
     reference = _reference(tmp_path)
     registry = SimpleNamespace(root=tmp_path / 'library', roms=lambda: [])
     assets = Assets(registry, game_data_dir=reference)
-    # A Gen II-only library: the folder exists and holds a Gen II bundle but no Gen I pointer.
+    # A Gen II bundle but no Gen I pointer.
     (assets.game_data_dir / 'gen2' / 'gold').mkdir(parents=True)
     (assets.game_data_dir / 'gen2' / 'gold' / 'data.json').write_text('{}', encoding='utf-8')
     monkeypatch.setattr(gen2_data, 'ensure', lambda *args: None)

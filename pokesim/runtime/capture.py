@@ -1,8 +1,7 @@
 """Keep a stall bundle at every trigger: the quiet check, a give-up, a loop, a ladder gate or a ladder stall.
 
-A bundle holds the save kept from before the stall, the trace segments from that save on, the moment
-the stall was noticed and a report. ``python -m pokesim.replay capture`` turns one into a scenario.
-Keeping one never stops the game: a failure is logged. docs/design/replayable-bugs.md section 4.8.
+``python -m pokesim.replay capture`` turns one into a scenario. Keeping one never stops the game: a failure
+is logged.
 """
 from __future__ import annotations
 
@@ -16,7 +15,6 @@ from ..stalls import BEFORE_STALL_CHECKPOINT
 from .trace import pin_state
 
 log = logging.getLogger(__name__)
-# What noticed the stall, as report.json and the progress replay's bundle row name it.
 KINDS = ('quiet', 'give_up', 'loop', 'gate', 'ladder', 'repeat')
 
 
@@ -26,11 +24,8 @@ def before(store):
 
 
 def keep_before(host, path, snapshot):
-    """Keep the autosave at ``path`` as the save from before any stall, when it is the first since progress.
-
-    Autosaves rotate out long before a stall is noticed, so it is kept under its own name. A save inside
-    a battle is never the one kept, since a reload would bring the battle back.
-    """
+    """Keep the first autosave since progress under its own name, since autosaves rotate out long before a
+    stall is noticed. Never one inside a battle, since a reload would bring the battle back."""
     stall = getattr(host, 'stall', None)
     if not (stall and stall.fresh and config.KEEP_STALL_BUNDLES) or snapshot is not None and snapshot.in_battle:
         return
@@ -42,14 +37,12 @@ def keep_before(host, path, snapshot):
 
 
 def prune_trace(host):
-    """Prune the host's trace with its autosaves, holding the segments from the save before a stall."""
     tracer = getattr(host, 'tracer', None)
     if tracer is not None:
         tracer.prune(host.store.autosaves(), hold=before(host.store))
 
 
 def report(host, snapshot, kind, why='', now=None):
-    """What the stall looked like when it was noticed."""
     stall, frame, policy = getattr(host, 'stall', None), getattr(host, 'frame', None), getattr(host, 'policy', None)
     details = policy.details() if hasattr(policy, 'details') else {}
     since = getattr(stall, 'since', None)
@@ -68,15 +61,12 @@ def report(host, snapshot, kind, why='', now=None):
 
 
 def _plain(value):
-    """A dataclass as its fields, anything else as it is."""
     return asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
 
 
 def reload_detail(host, why, target, pin):
-    """What the worker holds as its stuck guard goes back to ``target``, all of it read from memory: the
-    stall's report, the goal, the screen, the menu task, the decision in force, the guard ages and the last
-    few decisions. Red, Blue and Yellow keep no tile map, so their screen is None. ``pin`` is the pin that
-    was in force at the stall (``_drop_pin`` returns it), since ``_unstick`` drops it before this row."""
+    """What the worker holds as its stuck guard goes back to ``target``. Gen I keeps no tile map, so its screen
+    is None. ``_unstick`` drops the pin before this row, so ``pin`` is the one ``_drop_pin`` returned."""
     snapshot, policy, frame = host.snapshot, getattr(host, 'policy', None), getattr(host, 'frame', None)
     found = report(host, snapshot, 'reload', why)
     del found['kind']
@@ -107,9 +97,7 @@ def reload_detail(host, why, target, pin):
 
 
 def reload_row(host, why, target, pin):
-    """Write the stall truth's ``reload`` row as ``_unstick`` goes back to ``target``, before the load
-    replaces what it reads, with ``pin``, the pin in force before ``_unstick`` dropped it. A failure is
-    logged and never stops the reload."""
+    """Call before the load, which replaces what this reads. A failure is logged and never stops the reload."""
     try:
         detail = reload_detail(host, why, target, pin)
     except Exception:
@@ -119,8 +107,8 @@ def reload_row(host, why, target, pin):
 
 
 def _segments(tracer, state, manifest, held, policy=None):
-    """The closed segments a bundle links. A new segment from this moment first closes the open one, so
-    the bundle's trace ends where its noticed state begins. Its header carries ``policy``'s pin."""
+    """The closed segments a bundle links. Starting a new segment closes the open one, so the bundle's trace
+    ends where its noticed state begins."""
     if tracer is None:
         return []
     if tracer.recording:
@@ -129,10 +117,7 @@ def _segments(tracer, state, manifest, held, policy=None):
 
 
 def keep(host, kind, why='', now=None):
-    """Keep a bundle of the stall the running game just noticed, and return its folder.
-
-    It returns None when ``KEEP_STALL_BUNDLES`` is 0, when the host has no store or snapshot, and when
-    writing it fails."""
+    """Returns the bundle's folder, or None when none was kept."""
     store, snapshot = getattr(host, 'store', None), getattr(host, 'snapshot', None)
     if not config.KEEP_STALL_BUNDLES or snapshot is None or not hasattr(store, 'write_stall_bundle'):
         return None
@@ -151,8 +136,8 @@ def keep(host, kind, why='', now=None):
 
 
 def keep_run(run, folder, report, before=None, png=None, compress=False):
-    """Keep a bundle of a headless run's stall in ``folder``, or ``folder-2`` and on when it exists, and
-    return the folder. ``before`` is the save from before the stall."""
+    """Keep a headless run's bundle in ``folder``, or ``folder-2`` and on when it exists. Returns the folder.
+    ``before`` is the save from before the stall."""
     state, manifest = run.state(), run.manifest()
     segments = _segments(getattr(run, 'tracer', None), state, manifest, before, getattr(run, 'policy', None))
     return write_bundle(fresh_folder(folder), state, manifest, report, png, before, segments, compress=compress)

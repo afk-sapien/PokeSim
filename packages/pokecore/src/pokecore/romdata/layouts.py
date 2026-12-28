@@ -1,12 +1,8 @@
-"""Where each table lives in each supported cartridge. Addresses only, no game data.
+"""Where each table lives in each supported cartridge, from the pret symbol files.
 
-Banked addresses are the ``bank:address`` pairs from the pret symbol files for the
-verified retail ROMs (pokered and pokeyellow, pokegold and pokesilver, pokecrystal11).
-The Gen I rod sites are operands inside pret's ItemUse*Rod and ReadSuperRodData code,
-found in the retail ROMs by those routines' bytes.
-Red and Blue share every address below. Starter sites are the bytes that hold a
-starter's species in Oak's or Elm's scripts. The first site of each starter is the one
-that decides which Pokemon the player receives. The others repeat the same species for
+The Gen I rod sites are operands inside pret's ItemUse*Rod and ReadSuperRodData code.
+Starter sites are the bytes that hold a starter's species in Oak's or Elm's scripts. The
+first of each starter decides which Pokemon the player receives. The others repeat it for
 the rival's pick, the picture, the cry, the name, or a table keyed by the rival's starter.
 """
 from __future__ import annotations
@@ -36,13 +32,13 @@ class Layout:
     # Gen I only: the dex order table and Red/Blue's separate Mew record.
     dex_order: int | None = None
     mew_base_stats: int | None = None
-    # Gen I rods: the Old Rod's species byte (its level follows), GoodRodMons, the Super
-    # Rod's map list, and Yellow's first Super Rod slot cutoff (the next two follow 6 bytes apart).
+    # Gen I: the Old Rod's species byte (its level follows), GoodRodMons, the Super Rod's map
+    # list, and Yellow's first Super Rod slot cutoff (the next two follow 6 bytes apart).
     old_rod: int | None = None
     good_rod: int | None = None
     super_rod: int | None = None
     super_rod_odds: int | None = None
-    # Gen II rods: FishGroups, TimeFishGroups, and the map headers that pick a fish group.
+    # Gen II rods. The map headers pick a fish group.
     fish_groups: int | None = None
     fish_group_count: int = 0
     time_fish_groups: int | None = None
@@ -61,8 +57,8 @@ _RED_BLUE = dict(
     wild=(('wild', rom_offset(0x03, 0x4EEB)),),
     trainers=rom_offset(0x0E, 0x5D3B), trainer_classes=47, trainers_end=rom_offset(0x0E, 0x652E),
     # Charmander, Squirtle, Bulbasaur: the ball's own species, the rival's pick at the ball to its left,
-    # then the species keys of Route 22's two rival party tables. Route 22 scans those tables for the
-    # rival's starter with no end check, so a starter missing from them runs the scan off the table.
+    # then the keys of Route 22's two rival party tables. The game scans those with no end check, so a
+    # starter missing from them runs the scan off the table.
     starters=((0x1D10E, 0x1D126, rom_offset(0x14, 0x4FB3), rom_offset(0x14, 0x50DD)),
               (0x1D11F, 0x1D104, rom_offset(0x14, 0x4FAF), rom_offset(0x14, 0x50D9)),
               (0x1D130, 0x1D115, rom_offset(0x14, 0x4FB1), rom_offset(0x14, 0x50DB))),

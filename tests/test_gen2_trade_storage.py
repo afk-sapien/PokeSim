@@ -12,8 +12,7 @@ def member(species, level, *, box=None, position=0):
 
 
 def sealed_snapshot(data, *, box_counts=(20,) * 14):
-    # The live team after a trade sent its Waterfall partner away for a Slugma: nobody left can learn
-    # Waterfall, the team is full and every box is full.
+    # Nobody in the team can learn Waterfall, the team is full and every box is full.
     party = tuple(member(species, level, position=slot) for slot, (species, level) in
                   enumerate([(154, 100), (169, 66), (73, 41), (18, 51), (218, 5), (143, 50)]))
     stored = (member(120, 40, box=3, position=19),)
@@ -23,8 +22,6 @@ def sealed_snapshot(data, *, box_counts=(20,) * 14):
 
 
 def test_a_sealed_pc_does_not_send_the_run_to_deposit_a_field_move_partner(data):
-    """Regression: with no Waterfall partner left after a trade, a full team, 14 full boxes and nothing
-    spare to release, the run stood at the Cherrygrove PC failing to deposit until the watchdog gave up."""
     from pokesim.gen2.policy import Policy
     policy = Policy(data, seed=1, starter='chikorita')
     policy.release_target = lambda snapshot: None
@@ -66,11 +63,7 @@ def unstick_emulator(saves, barrier='trade-2'):
 
 
 def test_unstick_skips_saves_from_before_a_completed_trade():
-    """Regression: the watchdog picked an autosave from before the trade, the load was refused, and
-    every other reload alternated between it and the trade checkpoint until all 12 were spent.
-
-    Each reload goes to the trade checkpoint. A third load of that one save with no progress between would
-    replay the same trouble, so the third reload loads nothing and goes back to no older save."""
+    """Each reload goes to the trade checkpoint. The third would replay the same trouble, so it loads nothing."""
     from pokesim.gen2.emulator import Emulator
     saves = {Path('auto-old'): {'frame': 300000, 'trade_id': 'trade-1', 'settled': True},
              Path('auto-before'): {'frame': 440000, 'trade_id': 'trade-1', 'settled': True},

@@ -1,4 +1,3 @@
-"""Full Gen II storage frees a slot by releasing the lowest-value Pokémon, and waiting on the clock is not a stall."""
 from types import SimpleNamespace
 
 import pytest
@@ -20,7 +19,6 @@ def even(value):
 
 
 def strong(species, position=0, **extra):
-    """A perfect, trained Lv 100 copy that outscores any spare, so it is the best copy."""
     return mon(species, position=position, dvs=(15,) * 5, level=100, stat_exp=(30000,) * 5, **extra)
 
 
@@ -55,13 +53,12 @@ def test_a_party_member_stays_and_a_boxed_upgrade_is_the_best_copy():
 def test_copies_a_plan_needs_go_after_every_spare():
     copies = [mon(16, position=index, dvs=even(2 * index + 2)) for index in range(3)]
     other = [mon(19, position=3, dvs=even(4)), mon(19, position=4, dvs=even(8))]
-    # Two linked adventures miss the species, so it keeps two copies and its spare is wanted in trade.
+    # Two linked adventures miss the species, so it keeps two copies.
     assert spares(snapshot([*copies, *other]), demand={16: 2}) == [other[0], copies[0], copies[1]]
 
 
 def test_breeding_stock_holds_a_role_for_two_copies_only():
     copies = [mon(16, position=index, dvs=even(2 * index + 2)) for index in range(6)]
-    # The two best hold the role and stay, the best of them as the best copy, and the rest are spares.
     assert spares(snapshot(copies), keep={16}) == [copies[0], copies[1], copies[2], copies[3]]
 
 
@@ -78,14 +75,13 @@ def test_valuable_copies_go_last_and_eggs_keep_and_partners_stay():
     preferences = {identity({'trainer_id': 888, 'dvs': (6, 6, 6, 6, 6), 'dex': 16}): {'state': 'locked'}}
     order = spares(snapshot([best, shiny, trained, egg, partner, locked, plain]), preferences=preferences,
                    partners=plan_partners(collection))
-    # The shiny is the best copy and the perfect one the rarest. The trained copy is no more trained
-    # than the perfect one, so it goes, but its training puts it after the plain spare despite its DVs.
+    # The trained copy's training puts it after the plain spare despite its DVs.
     assert order == [plain, trained]
 
 
 def test_a_lookalike_of_a_partner_from_another_family_is_a_spare():
-    # Trainer ID and DVs alone are not unique, so a partner the plan recorded with its species holds only
-    # copies of that species' family. One recorded without it holds any, as older saves did.
+    # Trainer ID and DVs alone are not unique. A partner recorded without its species, as in older saves,
+    # holds a copy of any family.
     ditto, eevee = 132, 133
     twin = mon(eevee, position=1, trainer_id=777, dvs=(5, 5, 5, 5, 5))
     stored = snapshot([strong(eevee), twin])
@@ -118,7 +114,6 @@ def test_the_last_copy_and_party_members_are_never_offered():
 @pytest.mark.parametrize('species', [144, 249])
 def test_a_trained_lv_100_copy_stays_and_a_duplicate_legendary_still_goes(species):
     copies = [mon(species, position=index, dvs=even(2 * index + 2), level=50) for index in range(2)]
-    # The most trained Pidgey, so its training keeps it beside the trained best copy.
     veteran = [strong(16, position=2), mon(16, position=3, level=100, stat_exp=(40000,) * 5)]
     assert spares(snapshot([*copies, *veteran])) == [copies[0]]
 
@@ -133,9 +128,7 @@ def test_a_crystal_gift_or_event_copy_goes_after_a_caught_one(landmark):
 
 
 def test_a_crystal_gift_traded_to_gold_is_held_there_as_a_gift():
-    # trade.worth.arrives_as_gift rates a Crystal gift offered to any Gen II PC as a gift. Gold and Silver
-    # never write the caught word (bytes 29 and 30), so that holds only if the trade keeps the word and a
-    # Gold box read hands it to release.gift.
+    # Gold and Silver never write the caught word (bytes 29 and 30), so the trade and the box read must keep it.
     from pokecore.gen1_cable import CableError
     from pokecore.gen2.ram import _box
     from pokecore.timecapsule import TRADE_FRIENDSHIP
@@ -170,10 +163,7 @@ def test_a_crystal_gift_traded_to_gold_is_held_there_as_a_gift():
 
 @pytest.mark.parametrize('game', ['gold', 'crystal'])
 def test_a_wild_copy_is_rated_as_the_catch_it_becomes(monkeypatch, game):
-    # Crystal's caught data marks a gift (release.gift), while a catch or a hatch carries its map. The battle
-    # rated each wild Crystal copy as a gift, 80 points up, so it ranked above the best held copy and had to
-    # be twice as rare as it. Once caught it ranks by its DVs and replaces the commoner copy for trade, so
-    # the battle ran from a copy the PC would keep. Gold and Silver keep no caught data.
+    # A wild Crystal copy has no caught data yet, which must not read as a gift. Gold and Silver keep none.
     from pokesim.gen2.release import keeps_another, release_rated
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     policy = SimpleNamespace(data=SimpleNamespace(species={147: {'name': 'Dratini'}}, game=game),
@@ -186,7 +176,7 @@ def test_a_wild_copy_is_rated_as_the_catch_it_becomes(monkeypatch, game):
         return SimpleNamespace(**vars(held), owned=frozenset({147}), hall_of_fame_count=1)
 
     assert keeps_another(policy, view(best, trade), 147, dvs=wild)
-    # Caught, with the landmark its catch writes, it is kept for trade and the commoner copy may go.
+    # A catch writes its landmark in the low byte.
     caught = mon(147, position=2, dvs=wild, caught=0x4A00 | 0x12)
     assert [row.status for row in release_rated(policy, view(best, trade, caught))] == ['floor', 'spare', 'kept']
 
@@ -200,7 +190,6 @@ def test_a_pokemon_from_an_unlinked_trainer_goes_after_the_players_own():
     view = snapshot([best, own, partner, foreign])
     assert spares(view, owners=owners(4321, frozenset({13132}))) == [own, partner, foreign]
     assert spares(view, owners=owners(4321, frozenset())) == [own, foreign, partner]
-    # Without a known player id nothing is judged by its trainer.
     assert owners(None, frozenset({13132})) is None
     assert spares(view, owners=None) == [foreign, own, partner]
 
@@ -322,11 +311,9 @@ def test_a_return_the_pc_would_release_is_not_kept(monkeypatch):
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     policy = SimpleNamespace(data=SimpleNamespace(species={185: {'name': 'Sudowoodo'}}, game='gold'), demand={},
                              collection={}, trade_preferences=lambda: {})
-    # Gold received the returning Sudowoodo while it held one, and released it 11 seconds later.
     assert not keeps_another(policy, snapshot([mon(185, dvs=(3,) * 5)]), 185)
     assert keeps_another(policy, snapshot([mon(16)]), 185)
-    # A plan that needs two copies keeps the second while the boxes have room. With them full, the
-    # visit it brings would release a copy again, since nothing else may go.
+    # A plan that needs two copies keeps the second only while the boxes have room.
     policy.demand = {185: 2}
     assert keeps_another(policy, snapshot([mon(185, dvs=(3,) * 5)], boxes=(10,) * 14), 185)
     assert not keeps_another(policy, snapshot([mon(185, dvs=(3,) * 5)]), 185)
@@ -347,17 +334,14 @@ def test_a_copy_for_trade_is_hunted_only_while_no_rated_copy_would_go_for_it(mon
         held = snapshot([mon(79, position=19), *stored], boxes=boxes)
         return SimpleNamespace(**vars(held), owned=frozenset(names), hall_of_fame_count=hall_of_fame_count)
 
-    # A linked adventure misses Pidgey and Slowpoke, so the second Pidgey is kept for trade. With the
-    # boxes full, the visit a catch brings frees eleven slots, and with one spare it takes that Pidgey
-    # too, whose own hunt would open next. So the second Slowpoke is not hunted, though still wanted.
+    # A linked adventure misses Pidgey and Slowpoke. With the boxes full, the visit a catch brings frees
+    # eleven slots, and with one spare it takes the Pidgey kept for trade too.
     full = view([*pidgeys, *rattatas[:2]])
     assert not hunt_keeps(policy, full)(79)
     hunted = hunt_wanted(policy, full)
     assert wanted(policy, full, 79) and not hunted(79)
-    # A missing entry is hunted all the same.
     assert hunted(80)
-    # With eleven rated spares to go first, the battle would run from a Slowpoke commoner than them,
-    # since the visit would release a copy rarer than it (pcvalue.pushes_out). So the hunt waits too.
+    # The visit would release a spare rarer than the Slowpoke (pcvalue.pushes_out), so the battle would run.
     spares_first = view([*pidgeys, *rattatas])
     assert not keeps_another(policy, spares_first, 79, dvs=(0,) * 5)
     assert not hunt_keeps(policy, spares_first)(79) and not hunt_wanted(policy, spares_first)(79)
@@ -366,8 +350,7 @@ def test_a_copy_for_trade_is_hunted_only_while_no_rated_copy_would_go_for_it(mon
     assert hunt_keeps(policy, unrated)(79) and hunt_wanted(policy, unrated)(79)
     roomy = view([*pidgeys, *rattatas[:2]], boxes=(10,) * 14)
     assert hunt_keeps(policy, roomy)(79) and hunt_wanted(policy, roomy)(79)
-    # Before the Hall of Fame the battle takes a copy for trade only when it is rarer than the held one
-    # (pcvalue.STORY_FIRST), so the hunt waits.
+    # Before the Hall of Fame only a rarer copy is taken for trade (pcvalue.STORY_FIRST).
     story = view([*pidgeys, *rattatas[:2]], boxes=(10,) * 14, hall_of_fame_count=0)
     assert not keeps_another(policy, story, 79, dvs=(8,) * 5)
     assert not hunt_keeps(policy, story)(79) and not hunt_wanted(policy, story)(79)
@@ -385,12 +368,9 @@ def test_a_hunt_scan_works_out_the_pc_once_for_every_species_it_asks(monkeypatch
     built, hunt_pc, asked, catch_worth = [], release._hunt_pc, [], release.catch_worth
     monkeypatch.setattr(release, '_hunt_pc', lambda *args: built.append(args) or hunt_pc(*args))
     monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: asked.append(args[2]) or catch_worth(*args, **kwargs))
-    # The peer's Pidgey and Slowpoke ask the worst copy and the prerequisite Spearow the floor's share,
-    # all on the PC inputs worked out at the first ask.
     hunted = collection.hunt_wanted(policy, view)
     answers = [hunted(species) for species in (16, 79, 21, 19)]
     assert sorted(asked) == [16, 21, 79] and len(built) == 1
-    # A lone caller works them out for its own ask, and gets the same answers.
     alone = [release.hunt_keeps(policy, view)(16), release.hunt_keeps(policy, view)(79),
              not collection.hunt_refused(policy, view, 21), False]
     assert answers == alone and len(built) == 4
@@ -409,16 +389,12 @@ def test_a_hunt_scan_adds_each_copy_to_the_rating_it_holds(monkeypatch):
     policy.pc_rated = lambda snapshot, extra=(): asked.append(extra) or release.release_rated(policy, snapshot, extra=extra)
     keeps = release.hunt_keeps(policy, view)
     answers = [keeps(species) for species in names]
-    # Asking for each copy's rating built the whole rating key again.
     assert asked and not any(asked)
     assert answers == [release.catch_worth(policy, view, species, dvs=(0,) * 5).keep for species in names]
 
 
 def test_a_peer_hunt_opens_only_while_its_battle_keeps_the_worst_copy_it_may_meet(monkeypatch):
-    # With six in the party and one free box slot, the visit reserve needs no PC visit, so a room test
-    # opened the hunt. The battle's catch rule keeps only an upgrade in the last slot (pcvalue.reserve_allows),
-    # so it ran from every copy no rarer than the held one. The hunt asks the battle's own rule instead,
-    # with the worst copy it may meet.
+    # Six in the party and one free box slot, which the battle keeps for an upgrade (pcvalue.reserve_allows).
     from pokesim.gen2.collection import hunt_wanted
     from pokesim.gen2.release import keeps_another
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
@@ -440,11 +416,7 @@ def test_a_peer_hunt_opens_only_while_its_battle_keeps_the_worst_copy_it_may_mee
 
 
 def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
-    # A Crystal hunt fished the Dark Cave for a second Dratini, which a linked adventure lacked, and its
-    # battle ran from each Dratini that ranked above the one held without being twice as rare: ranked
-    # first, it had to beat the held copy ("Not rare enough"). The Super Rod was cast 65 times in an hour.
-    # While the PC holds fewer copies than it needs, a copy is kept whatever its rank, so the hunt opens
-    # (collection.peer_wanted) only while its battle keeps what it meets (release.keeps_another).
+    # While the PC holds fewer copies than it needs, a copy is kept whatever its rank.
     from pokesim.gen2.collection import hunt_wanted
     from pokesim.gen2.release import keeps_another
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
@@ -460,12 +432,10 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
     one = view(mon(147))
     assert hunt_wanted(policy, one)(147)
     assert keeps_another(policy, one, 147, dvs=better) and keeps_another(policy, one, 147, dvs=worse)
-    # With the copy for trade held, the hunt closes, and a copy must be twice as rare as the best held.
     two = view(mon(147), mon(147, position=1, dvs=worse))
     assert not hunt_wanted(policy, two)(147)
     assert not keeps_another(policy, two, 147, dvs=better)
-    # A Dratini for each later stage the Pokédex lacks is kept too (pcvalue.family_need), and the hunt
-    # counts them with the same function (pcvalue.copies_needed), so it stays open with two held.
+    # A Dratini for each later stage the Pokédex lacks is kept too (pcvalue.family_need).
     names = {147: ('Dratini', 148), 148: ('Dragonair', 149), 149: ('Dragonite', None)}
     family = SimpleNamespace(data=SimpleNamespace(game='gold', species={
         dex: {'name': name, 'evolutions': [{'species': later}] if later else []} for dex, (name, later) in names.items()}),
@@ -475,10 +445,8 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
 
 
 SPREAD = [even(3), even(6), even(9), even(11), even(13)]
-# A Pidgey the adventure's own plan needs, with no copy held, and the PC each case leaves it. Every box
-# is full but the roomy one's, and the battle keeps a wild Pidgey only as rare as the case allows. Counted
-# over all 65,536 rolls, the rare spares leave 132 kept (0.2%, as a PC like the Crystal hunt's does), the
-# last slot none, the plain spares 59,109 (90%) and the roomy boxes every one.
+# Case: (whether a needed Pidgey is hunted, its PC). Of all 65,536 DV rolls the battle keeps 0.2% with rare
+# spares, none in the last slot, 90% with plain spares and every one with room.
 PREREQUISITE_CASES = {
     'rare spares': (False, lambda: snapshot([mon(19, position=i, dvs=SPREAD[i % 5]) for i in range(12)])),
     'last slot': (False, lambda: snapshot([mon(19)], [mon(19, box=None, position=i, moves=(33,)) for i in range(6)],
@@ -489,7 +457,7 @@ PREREQUISITE_CASES = {
 
 
 def prerequisite_hunt(case):
-    """A Pokédex hunt policy whose plan needs Pidgey and holds none, with the PC the case leaves."""
+    """A policy whose plan needs Pidgey and holds none, and the case's PC."""
     names = {16: 'Pidgey', 19: 'Rattata'}
     rows = [{'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}]
     policy = SimpleNamespace(data=SimpleNamespace(species={dex: {'name': name} for dex, name in names.items()},
@@ -504,10 +472,7 @@ def prerequisite_hunt(case):
 
 @pytest.mark.parametrize('case', list(PREREQUISITE_CASES))
 def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in_a_hundred(monkeypatch, case):
-    # A Crystal hunt for a copy its plan needed went back each decision to a battle that refused every copy
-    # it met, since a catch would push out a rarer copy. The hunt never asked the battle's rule. Whether a
-    # hunt is opened, its price, its block and its drop now read one test, the battle's own rule asked
-    # for the commonest of the rarest 1% of copies.
+    # The hunt asks the battle's own rule for the commonest of the rarest 1% of copies.
     from pokesim.gen2 import collection
     from pokesim.gen2.release import keeps_another
     from pokesim.planning import decide, values
@@ -515,25 +480,21 @@ def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in
     monkeypatch.setattr('pokesim.gen2.ledger.no_ball', lambda policy, snapshot, species: False)
     monkeypatch.setattr('pokesim.gen2.ledger.spare_throw', lambda data, snapshot, species: True)
     policy, view, hunted = prerequisite_hunt(case)
-    # The last slot refuses whatever the roll, and the other cases keep a perfect copy.
     assert keeps_another(policy, view, 16, dvs=(15,) * 5) is (case != 'last slot')
     assert collection.hunt_refused(policy, view, 16) is not hunted
     assert collection.hunt_wanted(policy, view)(16) is hunted
     policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}
-    # A refused hunt is priced at the largest share on the ladder its battle keeps (hunt_share). Neither
-    # refusing PC keeps one copy in 200, so the hunt is worth nothing.
+    # Neither refusing PC keeps one copy in 200, the smallest share on the ladder (hunt_share).
     assert collection.hunt_price(policy, view)[1] == (values.NEW_ENTRY if hunted else 0.0)
     blocked = collection.hunt_blocked(policy, view)
     assert blocked is None if hunted else blocked.kind == decide.NOT_NOW
-    # A missing entry is kept by its own rule whatever the PC holds.
     assert not collection.hunt_refused(policy, SimpleNamespace(**{**vars(view), 'owned': frozenset({19})}), 16)
 
 
 @pytest.mark.parametrize('kept_up_to', [0.1, 0.02, 0.005, 0])
 def test_a_repeat_hunt_is_priced_at_the_largest_share_of_copies_its_battle_keeps(monkeypatch, kept_up_to):
-    # The battle keeps every copy at least as rare as one bar, so the largest share on the ladder it keeps
-    # is a lower bound on the chance a met copy is kept. A Pidgey turns up once in 250 decisions and the
-    # hunt stands down after three times that, so it meets three, and none is held, so the best tail is 1.
+    # A Pidgey turns up once in 250 decisions and the hunt stands down after three times that, so it meets
+    # three. None is held, so the best tail is 1.
     from pokesim.gen2 import collection
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     monkeypatch.setattr('pokesim.gen2.ledger.no_ball', lambda policy, snapshot, species: False)
@@ -546,7 +507,7 @@ def test_a_repeat_hunt_is_priced_at_the_largest_share_of_copies_its_battle_keeps
     chance = kept_up_to
     assert collection.hunt_price(policy, view)[1] == pytest.approx(0.5 * (1 - chance / 2) * (1 - (1 - chance) ** 3))
     assert policy.collection['target']['hunt_chance'] == chance
-    # Under release.REFUSED_BELOW the floor still blocks the hunt.
+    # 0.01 is release.REFUSED_BELOW.
     assert (collection.hunt_blocked(policy, view) is None) is (chance >= 0.01)
 
 
@@ -562,16 +523,12 @@ def test_a_refused_hunt_target_is_dropped_and_stood_down(monkeypatch, case):
     assert collection.pokedex_hunt(policy, view, None, 'day') == ('walk' if hunted else None)
     assert policy.collection['target'] == (target if hunted else None)
     assert standing_down(policy, hunt_key(16)) is not hunted
-    # The next decision does not open it again.
     assert collection.pokedex_hunt(policy, view, None, 'day') == ('walk' if hunted else None)
     assert policy.collection['target'] == (target if hunted else None)
 
 
 def test_a_refused_hunt_starts_once_for_each_pc_change_that_lets_its_catch_pass(monkeypatch):
-    # The refusal is a function of the PC inputs the battle's rule reads, so its stand-down is forgotten
-    # once they change. Inputs that keep changing must not start and drop the hunt at every decision: it
-    # starts once for each change that lets its catch pass, never for a change that leaves it refused,
-    # and a change between two passing PCs does not drop the hunt it runs.
+    # A changed PC lifts the stand-down, but must not start and drop the hunt at every decision.
     from pokesim.gen2 import collection
     from pokesim.gen2.standdown import hunt_key, standing_down
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
@@ -596,7 +553,6 @@ def test_a_refused_hunt_starts_once_for_each_pc_change_that_lets_its_catch_pass(
         drops += before is not None and after is None
         assert (after is not None) is hunted
         if decision and case == order[decision - 1] and not hunted:
-            # Refused again on the same PC: the stand-down holds.
             assert standing_down(policy, hunt_key(16))
     passes = [decision for decision, case in enumerate(order)
               if views[case][1] and (decision == 0 or not views[order[decision - 1]][1])]
@@ -604,9 +560,7 @@ def test_a_refused_hunt_starts_once_for_each_pc_change_that_lets_its_catch_pass(
 
 
 def test_a_pc_change_that_leaves_a_hunt_refused_keeps_its_stand_down(monkeypatch):
-    # A decision that picks another goal keeps the refused hunt's stand-down and not its dropped target. In
-    # a Gold soak each level the trainee gained changed the PC, which lifted the stand-down. The old target
-    # was refused again in the same decision, so one hunt stood down nine times in an hour.
+    # Each level a trainee gains changes the PC.
     from pokesim.gen2 import collection
     from pokesim.gen2.standdown import hunt_key, monitor, standing_down
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
@@ -619,13 +573,11 @@ def test_a_pc_change_that_leaves_a_hunt_refused_keeps_its_stand_down(monkeypatch
         view = prerequisite_hunt(case)[1]
         assert collection.pokedex_hunt(policy, view, None, 'day') is None
         assert monitor(policy).since(hunt_key(16)) == first
-    # A changed PC is asked about once, however many decisions look at it.
     asked, refused = [], collection.hunt_refused
     monkeypatch.setattr(collection, 'hunt_refused', lambda *args: asked.append(args) or refused(*args))
     for _ in range(3):
         collection.lift_refusals(policy, prerequisite_hunt('rare spares')[1])
     assert len(asked) == 1
-    # A PC that lets the catch pass still ends the wait.
     collection.lift_refusals(policy, prerequisite_hunt('roomy')[1])
     assert not standing_down(policy, hunt_key(16))
 
@@ -645,8 +597,7 @@ def test_the_probe_copy_is_the_commonest_of_the_rarest_share_and_never_shiny():
 
 
 def test_trade_demand_collects_enough_spare_copies(monkeypatch):
-    # One linked adventure asking means one copy more than the adventure's own, counted by the PC's
-    # rating (pcvalue.copies_needed) as the hunt above counts it. A missing entry is wanted either way.
+    # One linked adventure asking means one copy more than the adventure's own (pcvalue.copies_needed).
     from pokesim.gen2.collection import wanted
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     policy = SimpleNamespace(data=SimpleNamespace(species={179: {'name': 'Mareep'}}, game='gold'),
@@ -662,7 +613,6 @@ def test_trade_demand_collects_enough_spare_copies(monkeypatch):
 
 
 def test_a_peer_hunt_rates_the_pc_once_while_the_copies_the_pokedex_and_the_demand_hold(monkeypatch):
-    # The hunts ask for each species they weigh, so the shortfall is kept in the facts (peer_wanted).
     from pokesim.gen2 import release
     from pokesim.gen2.collection import peer_wanted
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
@@ -674,16 +624,14 @@ def test_a_peer_hunt_rates_the_pc_once_while_the_copies_the_pokedex_and_the_dema
     one = SimpleNamespace(**vars(held), owned=frozenset({179, 183}), hall_of_fame_count=1)
     assert peer_wanted(policy, one, 179) and not peer_wanted(policy, one, 183) and len(asked) == 1
     assert peer_wanted(policy, SimpleNamespace(**vars(one)), 179) and len(asked) == 1
-    # The demand is a dict the policy edits in place, so the key holds a sorted copy and sees the edit.
+    # The policy edits its demand dict in place.
     policy.demand[183] = 1
     assert peer_wanted(policy, one, 183) and len(asked) == 2
 
 
 def test_a_hunt_for_a_linked_adventure_s_unown_counts_each_letter_apart(monkeypatch):
-    # The release rates each Unown letter apart (pcvalue.group) and keeps the adventure's own copy of
-    # it plus one for each linked adventure that lacks Unown. One A and one B are each their letter's
-    # only copy, so a trade may give neither (pcvalue.gives). Counted over all letters they were the
-    # one more copy the peer needs, so the hunt never opened and the peer never got its Unown.
+    # Each Unown letter is rated apart (pcvalue.group). One A and one B are each their letter's only copy, so
+    # a trade may give neither (pcvalue.gives).
     from pokesim.gen2.collection import hunt_wanted
     from pokesim.gen2.release import keeps_another, release_rated
     from pokesim.pcvalue import gives, group
@@ -701,7 +649,6 @@ def test_a_hunt_for_a_linked_adventure_s_unown_counts_each_letter_apart(monkeypa
     assert not any(gives(row) for row in release_rated(policy, letters))
     assert hunt_wanted(policy, letters)(201)
     assert keeps_another(policy, letters, 201, dvs=second_a) and keeps_another(policy, letters, 201, dvs=b)
-    # A second A is the copy a trade may give, and the hunt closes.
     spare = view(mon(201, dvs=first_a), mon(201, position=1, dvs=b), mon(201, position=2, dvs=second_a))
     assert any(gives(row) for row in release_rated(policy, spare))
     assert not hunt_wanted(policy, spare)(201)
@@ -724,15 +671,11 @@ def test_a_copy_for_trade_counts_the_room_left_once_the_hunt_boxes_the_trainee(m
         held = snapshot(stored + boxed, party, boxes=(20,) * 13 + (20 - free,))
         return SimpleNamespace(**vars(held), owned=frozenset(names), hall_of_fame_count=1)
 
-    # A Gold run withdrew a Kakuna, which a linked adventure asks for, to train it. The slot it left
-    # was the one the visit reserve wanted, so a copy for trade was hunted. The picked hunt dropped the
-    # training and boxed the Kakuna for the peer, and the slot was gone again. Counted after that
-    # boxing, the room is the same with the Kakuna out or in.
+    # A picked hunt drops the training and boxes the trainee a peer asks for, which takes back its slot.
     training = view([lead, mon(14, box=None, **kakuna)], [], free=6)
     assert peer_store_slots(policy, training) == [] and peer_store_slots(policy, training, trainee=False) == [1]
     assert not hunt_keeps(policy, training)(79)
     assert not hunt_keeps(policy, view([lead], [mon(14, position=4, **kakuna)], free=5))(79)
-    # One more free slot is room either way.
     assert hunt_keeps(policy, view([lead, mon(14, box=None, **kakuna)], [], free=7))(79)
     # A trainee no peer asks for stays in the party, so it takes no box slot.
     policy.demand = {16: 1, 79: 1}
@@ -759,15 +702,12 @@ def test_the_worst_copy_test_is_asked_again_only_when_the_rating_or_the_slots_ch
     full = view()
     assert not release.hunt_keeps(policy, full)(79) and not release.hunt_keeps(policy, view())(79)
     assert asked == [79]
-    # Each species is asked once.
     release.hunt_keeps(policy, full)(16)
     release.hunt_keeps(policy, full)(79)
     assert asked == [79, 16]
-    # Free slots and the open box are asked again.
     assert release.hunt_keeps(policy, view(boxes=(10,) * 14))(79) and len(asked) == 3
     release.hunt_keeps(policy, view(active_box=3))(79)
     assert len(asked) == 4
-    # So is a new rating, though the boxes are as they were.
     policy.demand = {79: 1}
     kept = release.release_rated(policy, full)
     release.hunt_keeps(policy, view(active_box=3))(79)
@@ -776,8 +716,7 @@ def test_the_worst_copy_test_is_asked_again_only_when_the_rating_or_the_slots_ch
 
 def test_trade_targets_read_each_data_load_not_the_first_one_with_its_game_name():
     from pokesim.gen2.collection import trade_targets
-    # The test above reads a Crystal stand-in with no evolutions. Keyed by game name, its empty answer
-    # stayed for the real Crystal data, and a later peer-store test failed by test order.
+    # Two data loads share one game name, as a stand-in and the real data do across tests.
     bare = SimpleNamespace(game='crystal', species={64: {'name': 'Kadabra'}})
     full = SimpleNamespace(game='crystal', species={64: {'name': 'Kadabra',
                                                          'evolutions': [{'method': 'trade', 'species': 65}]}})
@@ -796,7 +735,6 @@ def test_a_copy_with_known_dvs_is_kept_only_when_twice_as_rare(monkeypatch):
     view = snapshot([mon(16, dvs=held)])
     assert not keeps_another(policy, view, 16, dvs=rarer)
     assert keeps_another(policy, view, 16, dvs=rarest)
-    # A missing entry and a shiny are always kept.
     assert keeps_another(policy, SimpleNamespace(**vars(view), owned=frozenset()), 16, dvs=even(2))
     assert keeps_another(policy, view, 16, dvs=(0, 2, 10, 10, 10))
     assert not keeps_another(policy, view, 16, dvs=even(2))
@@ -811,7 +749,6 @@ def test_facts_keep_an_answer_until_its_inputs_or_arguments_change():
         return len(asked)
     party = (mon(16),)
     assert store.answer('count', (party,), count) == store.answer('count', (party,), count) == 1
-    # Equal inputs that are new objects answer from the store, and another question keeps its own.
     assert store.answer('count', (tuple(party),), count) == 1
     assert store.answer('other', (party,), count) == 2
     assert store.answer('count', (party,), count, 'one more') == 3
@@ -852,15 +789,13 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
     policy, rarest = Policy(), (0, 0, 9, 14, 15)
     view = snapshot([mon(16, dvs=even(8))])
     policy.pc_rated(view)
-    # Every battle step asks again with the same wild DVs. The PC is rated with the catch once, by adding
-    # its row to the plain rating, and every step still notes the catch on the goal watch.
+    # Every battle step asks again with the same wild DVs.
     assert all(release.keeps_another(policy, view, 16, dvs=rarest) for _ in range(3))
     policy.pc_rated(view)
     assert ratings == [False] and len(added) == 1 and noted == [(16, rarest)] * 3
     release.keeps_another(policy, view, 16, dvs=even(2))
     release.keeps_another(policy, snapshot([mon(16, dvs=even(9))]), 16, dvs=even(2))
     assert ratings == [False, False] and len(added) == 3 and len(noted) == 5
-    # A box that gained one Pokémon rates that species again and keeps the rows of the rest.
     stored = [*view.stored, mon(19, position=1)]
     policy.pc_rated(snapshot(stored))
     scored.clear()
@@ -877,7 +812,6 @@ def test_a_better_dv_hunt_keeps_only_a_copy_the_pc_keeps(monkeypatch):
     view = snapshot([mon(16, dvs=even(6)), mon(19, position=1, dvs=even(2))], boxes=(10,) * 14)
     assert release.keeps_another(policy, view, 16, dvs=even(12))
     assert not release.keeps_another(policy, view, 16, dvs=even(6))
-    # With the boxes full the visit it brings would release the rarer of what is held, not the spare.
     full = snapshot([mon(16, dvs=even(6)), mon(19, position=1, dvs=even(14)), mon(19, position=2, dvs=even(15))])
     assert not release.keeps_another(policy, full, 16, dvs=even(12))
 

@@ -1,4 +1,3 @@
-"""A replay command prints its help on a machine without game data."""
 import os
 from pathlib import Path
 import subprocess

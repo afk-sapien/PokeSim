@@ -1,4 +1,3 @@
-"""Names that show a shiny or perfect Pokémon, and the ordinary names they must leave alone."""
 import hashlib
 import json
 from types import SimpleNamespace
@@ -185,8 +184,6 @@ def test_gen2_a_half_typed_special_name_is_finished_after_a_restart():
     restarted.step(*gen2_screen(PLAIN, 0))
     assert restarted.target == naming.target and marked(naming.target, SHINY)
 
-
-# Rewards that already take a pool name.
 
 def test_a_gen1_reward_shows_it_and_repeats_on_a_retry():
     from pokesim.trade.gifts import gift_slot

@@ -1,4 +1,3 @@
-"""Collection goals survive rewinds without inventing stars or rare individuals."""
 from dataclasses import replace
 import random
 from types import SimpleNamespace
@@ -415,7 +414,6 @@ def test_shiny_collection_persists_evolution_credit_without_counting_wild_sighti
     assert value['held'] == 2
     assert value['acquired'] == 2
     assert value['collection_species'] == [1, 2, 3, 133, 134]
-    # A reload and a later inventory with no shinies retain collection credit.
     tracker = MilestoneTracker(store)
     settle(tracker, snap(party=(partner(25, 5),)))
     value = apply(live_status(snap(party=(partner(25, 5),)).to_dict()), store)['shiny']

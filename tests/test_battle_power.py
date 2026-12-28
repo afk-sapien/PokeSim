@@ -64,7 +64,7 @@ def test_coverage_and_recovery_help_but_duplicate_moves_do_not_stack():
 def test_night_shade_scores_its_level_damage_though_its_data_power_is_0():
     haunter = battler(partner('HAUNTER', level=50, moves=[101, 0, 0, 0]))
     assert moveset_score(haunter, (101,)) > moveset_score(haunter, (122,))
-    # Psywave hits for three quarters of the level on average and misses more, so it adds nothing here.
+    # Psywave (149) hits for three quarters of the level on average and misses more than Night Shade (101).
     assert moveset_score(haunter, (101, 149)) == moveset_score(haunter, (101,))
 
 
@@ -159,7 +159,6 @@ def test_policy_opens_hm_menu_for_specific_partner_and_bounds_retries():
     policy._overworld(s, bytearray(65536))
     assert policy.goal.key == 'teach_battle'
     assert (shortcuts.last.kind, shortcuts.last.item, shortcuts.last.target) == ('use_item', ITEMS['HM03'], 0)
-    # A teach that failed is not tried again for the same partner and moves, however long it waits.
     shortcuts.finish(False, 'refused', policy.clock)
     shortcuts.started.clear()
     policy.goal = Goal('collect_plan', 'Plan', 'Plan')
@@ -167,7 +166,6 @@ def test_policy_opens_hm_menu_for_specific_partner_and_bounds_retries():
     policy._overworld(replace(s, frame=s.frame + 20000), bytearray(65536))
     assert policy.goal.key != 'teach_battle'
     assert not any(getattr(machine, 'item', None) == ITEMS['HM03'] for machine in shortcuts.started)
-    # New moves make it a new teach.
     other = replace(s.party[0], moves=(33, 98, 0, 0), pp=(35, 30, 0, 0))
     policy.goal = Goal('collect_plan', 'Plan', 'Plan')
     policy.clock = s.frame + 20100
@@ -188,7 +186,6 @@ def test_hm_teach_is_worth_the_move_it_gives():
     candidate = policy.teach_candidate(Choice(plan, goal_candidate(plan, policy.collection)), upgrade)
     assert candidate.value == values.move_gain(before, before + gain)
     assert candidate.tier == Tier.FILLER and candidate.interrupt_frames == 0
-    # A project under way pays the teach's frames again.
     policy.collection.project = {'key': 'hunt', 'method': 'wild'}
     story = Goal('story', 'Story', 'Story')
     choice = Choice(story, goal_candidate(story, policy.collection))
@@ -204,14 +201,12 @@ def test_a_small_hm_gain_does_not_cut_into_the_story():
     gain, target, item, move, before = hm_upgrade(s)
     story = Goal('story', 'Story', 'Story')
     choice = Choice(story, goal_candidate(story, policy.collection))
-    # Starmie's Surf more than doubles its damage, so it goes before a story step.
+    # Starmie's Surf more than doubles its damage.
     assert choice.wins(policy.teach_candidate(choice, (gain, target, item, move, before)))
-    # A gain worth a few percent of its power loses to the story step.
     assert not choice.wins(policy.teach_candidate(choice, (before * 0.05, target, item, move, before)))
 
 
-# Species, levels and moves held on a deep Red adventure, with seeded DVs and stat experience, and the Battle
-# Power each had before the per-type outcomes were split out of it.
+# Pokémon of a deep Red adventure: species, level, seeded DVs and stat experience, moves and Battle Power.
 RED_SAMPLE = (
     (130, 30, (12, 10, 0, 15, 11), (2307, 30241, 36109, 64929, 53084), (141, 48, 44, 109), 178),
     (166, 21, (12, 2, 7, 14, 6), (48655, 27247, 37050, 29819, 35595), (33, 39, 158, 0), 185),

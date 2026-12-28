@@ -39,8 +39,7 @@ def test_ghost_species_outside_tower_do_not_trigger_ghost_escape():
     assert choose_battle(s, me, enemy, 0).kind == 'fight'
 
 
-# The party of a Yellow run that ran from the story's ghost for six game hours: its best fighter was a little
-# under two of the ghost's hits.
+# The best fighter's HP is a little under two of the ghost's hits.
 FIGHTER = mon(level=47, hp=91, max_hp=119, types=(0, 0), moves=(33, 0, 0, 0), pp=(35, 0, 0, 0), attack=85, defense=30)
 LEAD = mon(level=29, hp=13, max_hp=81, types=(0, 0), moves=(33, 0, 0, 0), pp=(35, 0, 0, 0), attack=50, defense=30)
 SMALL = mon(level=21, hp=58, max_hp=58, types=(0, 0), moves=(33, 0, 0, 0), pp=(35, 0, 0, 0), attack=30, defense=22)
@@ -106,7 +105,7 @@ def test_only_a_shiny_that_can_be_caught_is_run_from(opponent, started):
 
 @pytest.mark.parametrize('partners', ((), (replace(LEAD, hp=0),) * 5))
 def test_a_last_member_frozen_solid_runs_from_the_ghost_and_goes_to_a_nurse(partners):
-    # In Red and Blue the ghost's only attack is Bone Club, which misses a Flying type, so neither side could win.
+    # In Red and Blue the ghost's only attack is Bone Club, which misses a Flying type.
     frozen = mon(level=40, hp=110, max_hp=110, status=32, types=(0, 2))
     party = (frozen, *partners)
     assert ghost(0, party).kind == 'run'

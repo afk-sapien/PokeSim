@@ -9,7 +9,7 @@ from test_flows import expect
 
 
 @pytest.mark.parametrize('speed', [0.5, 16])
-# Muting cancels the audio poll still waiting, when one is, so the abort may or may not happen.
+# Muting cancels the audio poll when one is still waiting.
 @pytest.mark.allowed_errors(r'^requestfailed \S*/api/audio\S* GET net::ERR_ABORTED')
 def test_sound_requires_a_click_and_stops_on_mute_and_navigation(page, game, speed):
     url, _, _, _ = game
@@ -69,7 +69,7 @@ def test_sound_requires_a_click_and_stops_on_mute_and_navigation(page, game, spe
       return context.state === 'running' && signal.some(value => Math.abs(value) > 0.001)
     }''')
     rate = page.evaluate('window.audioContexts[0].latestSource.playbackRate.value')
-    # Steady pace holds the playback rate, give or take the small trim that keeps the lead.
+    # A small trim of the rate keeps the lead.
     assert rate == pytest.approx(speed, rel=0.025)
     state[0] = 'paused'
     expect(page.locator('#sound-status')).to_have_text('Sound paused')
@@ -122,11 +122,9 @@ def test_sound_lead_follows_control_mode(page, game, mode, seconds, low, high):
     page.route('**/api/audio?*', audio)
     page.goto(url)
     page.locator('#sound').click()
-    # A poll that runs late on a loaded machine drains the queue for a moment, and the buffer
-    # then rebuilds it. Wait for six packets in a row inside the band, not for a packet count.
-    # The bands do not overlap, so settling in one proves the buffer follows that mode. After a
-    # dropout watching resumes at 0.4 seconds and refills at most 4% slow, so it can take about
-    # 20 seconds to get back into its band.
+    # A late poll on a loaded machine drains the queue, so wait for six packets in a row inside the
+    # band. After a dropout watching resumes at 0.4 seconds and refills at most 4% slow, so it can
+    # take about 20 seconds to get back into its band.
     try:
         page.wait_for_function('''([low, high]) => {
           const leads = window.leads.slice(-6)
@@ -160,12 +158,11 @@ def test_watching_delays_the_screen_and_taking_control_removes_the_delay(page, g
     control['mode'] = 'manual'
     page.wait_for_function('() => window.PokeSimAudioSync.delay() === 0', timeout=5000)
     control['mode'] = 'watch'
-    # Handing back grows the delay again without a restart.
     page.wait_for_function('() => window.PokeSimAudioSync.delay() > 0.5', timeout=30000)
     expect(page.locator('#sound-status')).to_be_hidden()
 
 
-# The test refuses every audio request. Turning sound off cancels the request still waiting.
+# Turning sound off cancels the request still waiting.
 @pytest.mark.expected_errors(*refused('/api/audio', 503), r'^requestfailed \S*/api/audio\S* GET net::ERR_ABORTED')
 def test_sound_failure_can_be_retried(page, game):
     url, _, _, _ = game

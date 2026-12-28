@@ -1,5 +1,4 @@
-"""One record per Gen I goal: its rules by kind, its params fixed once it starts, and the same keys,
-categories and saves as before (docs/design/typed-goals.md, slice 1)."""
+"""One record per Gen I goal (docs/design/typed-goals.md, slice 1)."""
 import copy
 import json
 import pickle
@@ -98,7 +97,7 @@ def test_a_goal_saves_and_loads_as_the_same_dict(project):
     assert isinstance(restored.project, GoalRun) and restored.project == saved['project']
     assert restored.project.rules is run.rules
     assert restored.project.spec.kind == run.spec.kind and restored.project.spec.key == run.spec.key
-    # A save turns a tuple into a list, as it did before the kinds.
+    # A save turns a tuple into a list.
     assert dict(restored.project.spec.params) == json.loads(json.dumps(dict(run.spec.params)))
     for twin in (copy.copy(run), copy.deepcopy(run), pickle.loads(pickle.dumps(run))):
         assert isinstance(twin, GoalRun) and twin == run and twin.rules is run.rules and twin.spec == run.spec
@@ -165,7 +164,6 @@ def test_the_monitor_sets_spent_frames_and_reports_its_stand_downs():
     assert list(monitor.rows(STOOD_DOWN)) == ['hunt', 'walk']
     monitor.stand_down('hunt', 80, most=4)
     assert list(monitor.rows(STAND_DOWNS)) == ['walk', 'hunt']
-    # A stand-down that ran out is forgotten, its count kept.
     monitor.expire(20 + 200)
     assert monitor.since('walk') is None and monitor.rows(STAND_DOWNS)['walk'] == 1
     assert monitor.since('hunt') == 80

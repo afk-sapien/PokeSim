@@ -5,7 +5,6 @@ from pokesim.app.manager import Manager, create_app
 from pokesim.app.registry import identifier
 from conftest import serve, serve_screens
 
-# The type and paint of a group's keys, its box, and the box of the column it sits in.
 MEASURE = """(selector) => {
   const group = document.querySelector(selector)
   const keys = [...group.querySelectorAll('button, a')].filter(key => !key.hidden)
@@ -28,19 +27,17 @@ MEASURE = """(selector) => {
 def measure(page, url, selector, theme):
     page.goto(url)
     page.get_by_role('button', name=theme, exact=True).click()
-    # The theme change fades the keys' colours; read them once it has finished.
+    # The theme change fades the keys' colours.
     page.wait_for_function('() => document.fonts.status === "loaded" && !document.getAnimations().some(a => a instanceof CSSTransition)')
     return page.evaluate(MEASURE, selector)
 
 
 def check_switch(seen, journal, width):
-    # The Journal's own component, in its type and its pressed and plain paint.
     assert 'filters' in seen['classes']
     assert seen['type'] == journal['type']
     assert (seen['on'], seen['off']) == (journal['on'], journal['off'])
     assert seen['key']['height'] == journal['key']['height']
     assert seen['odd'] == 0
-    # The same place: against the column's right edge on a laptop, across the column on a phone.
     assert seen['box']['right'] == seen['column']['right']
     if width < 640:
         assert (seen['box']['x'], seen['box']['right']) == (seen['column']['x'], seen['column']['right'])

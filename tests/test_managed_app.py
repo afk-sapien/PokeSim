@@ -24,11 +24,10 @@ def client(tmp_path, monkeypatch):
 
 def test_readiness_names_a_frozen_monitor_and_a_dead_loop(client):
     client, manager = client
-    # Loops that have not started yet are no reason to fail readiness.
     assert client.get('/health/ready').status_code == 200
     monitor = manager.supervisor.monitor
     monitor.thread = SimpleNamespace(is_alive=lambda: True)
-    # A clock that stands still, so a slow request cannot make the age read 201 seconds.
+    # The clock stands still, so a slow request cannot make the age read 201 seconds.
     now = monitor.clock()
     monitor.clock = lambda: now
     monitor.heartbeat = now - 200
@@ -76,9 +75,8 @@ def test_readiness_holds_while_the_monitor_waits_behind_a_long_backup(client):
     client, manager = client
     monitor = manager.supervisor.monitor
     monitor.thread = SimpleNamespace(is_alive=lambda: True)
-    # The monitor's pass waits for the registry's lock. Copying and zipping a library of 5 GB held it
-    # for 146 seconds, and starting its workers again takes about 10 seconds each. The monitor's clock stands still,
-    # so the time the requests take never shows in the age (201 seconds on a slow runner, run 50217549847).
+    # The monitor's pass waits for the registry's lock, which copying and zipping a 5 GB library holds for
+    # minutes. The clock stands still, so the time the requests take never shows in the age.
     now = monitor.clock()
     monitor.clock = lambda: now
     monitor.heartbeat = now - 200
@@ -256,8 +254,7 @@ def test_game_trading_stays_scoped_and_available_when_stopped(client):
     done = transaction(a, b, 'completed', 'COMMIT')
     transaction(a, b, 'aborted', 'ABORT')
     active = transaction(b, c, 'preparing')
-    # Two thousand commits that each wait for the disk took most of this test. The rows are the
-    # same without that wait, and the library waits for the disk again before the pages read them.
+    # Two thousand commits that each wait for the disk would take most of this test.
     registry.db.execute('PRAGMA synchronous=OFF')
     for _ in range(1001):
         transaction(b, c, 'completed', 'COMMIT')
@@ -268,7 +265,6 @@ def test_game_trading_stays_scoped_and_available_when_stopped(client):
     assert 'location' not in response.headers
     assert 'First Red' in response.text
     assert f'href="{base}/trading"' in response.text
-    # The switch, then a Make a trade tab and a History tab. Locks are set on the PC page.
     assert response.text.count('role="tab"') == 2 and 'id="tab-auto"' not in response.text
     assert 'id="tab-make"' in response.text and 'id="tab-history"' in response.text
     assert 'id="auto-switch"' in response.text and 'id="make-trade"' in response.text and 'id="trade-history"' in response.text
@@ -317,11 +313,7 @@ def test_speed_is_independent_and_editable_while_running(client):
 
 
 def test_event_retention_is_configurable_per_adventure():
-    """Every notable event stores a full save state, so the journal grows ~40 MB an hour.
-
-    The setting existed in the runtime and was validated there, but the Library's own
-    whitelist left it out, so a managed adventure could never bound its own history.
-    """
+    """Every notable event stores a full save state, so the journal grows about 40 MB an hour."""
     settings = Manager.validate_adventure_settings({'event_retention_days': 30})
     assert settings['event_retention_days'] == 30
     assert Manager.validate_adventure_settings({'event_retention_days': 0})['event_retention_days'] == 0
@@ -331,7 +323,6 @@ def test_event_retention_is_configurable_per_adventure():
 
 
 def test_runtime_accepts_the_retention_setting_the_library_now_sends(tmp_path):
-    """The supervisor passes adventure settings straight into the worker bootstrap."""
     from pokesim.runtime.settings import SimulationSettings
 
     rom = tmp_path / 'rom.gb'
@@ -461,7 +452,6 @@ def test_play_settings_save_running_or_stopped_and_push_live(client, monkeypatch
     assert stopped.status_code == 200 and stopped.json()['settings']['nicknames'] is False
     assert stopped.json()['play_pending'] is False and pushed == [row['id']]
     manager.registry.transition(row['id'], 'running', 'test setup')
-    # The general settings route still keeps play settings to the play route while running.
     assert client.patch(f"/api/v1/adventures/{row['id']}", headers=headers,
                         json={'settings': {'nicknames': True}}).status_code == 409
     running = client.patch(route, headers=headers, json={'nicknames': True})
@@ -481,7 +471,6 @@ def test_battle_animations_start_from_the_server_default_and_change_live(client,
 
     def create(name, **choices):
         return client.post('/api/v1/adventures', headers=headers, json={'name': name, 'rom_id': 'fixture-rom', **choices})
-    # The new adventure form reads the server's default, and an adventure created without a choice takes it.
     monkeypatch.setattr(config, 'BATTLE_ANIMATIONS', False)
     assert client.get('/api/v1/cartridges', headers=headers).json()['battle_animations'] is False
     quiet = create('Quiet').json()
@@ -492,7 +481,6 @@ def test_battle_animations_start_from_the_server_default_and_change_live(client,
     assert client.get('/api/v1/cartridges', headers=headers).json()['battle_animations'] is True
     assert 'battle_animations' not in create('Default').json()['settings']
     assert create('Odd', battle_animations='off').status_code == 409
-    # A running adventure takes the switch through the play route, and the worker gets it live.
     manager.registry.transition(quiet['id'], 'running', 'test setup')
     route = f"/api/v1/adventures/{quiet['id']}/play"
     assert client.patch(route, headers=headers, json={'battle_animations': 1}).status_code == 409
@@ -513,7 +501,7 @@ def test_a_stored_play_style_is_dropped_and_the_route_takes_only_nicknames(clien
     row = client.post('/api/v1/adventures', headers=headers,
                       json={'name': 'Story run', 'rom_id': 'fixture-rom', 'play_style': 'story'}).json()
     assert 'play_style' not in row['settings']
-    # An adventure saved by a release with play styles loads as every other adventure does.
+    # An older release stored a play style.
     stored = manager.registry.update(row['id'], settings={**row['settings'], 'play_style': 'collector'})
     assert stored['settings'] == row['settings']
     assert 'play_style' not in manager.registry.adventure(row['id'])['settings']
@@ -603,9 +591,7 @@ def test_a_starting_adventure_asks_for_a_retry_without_a_traceback(client, monke
 
 @pytest.mark.parametrize('path', ['stream', 'preview', 'api/export-save'])
 def test_a_stop_ends_open_screens_and_lets_a_download_finish(tmp_path, monkeypatch, path):
-    """uvicorn waits up to 60 s for open requests before any game saves, and a screen never ends by
-    itself, so a stop with a game page open took a minute. Screens end once the server is stopping;
-    a download already under way still arrives whole."""
+    """uvicorn waits up to 60 s for open requests before any game saves, and a screen never ends by itself."""
     import httpx
     manager = Manager(tmp_path, 'http://testserver')
     monkeypatch.setattr(manager, 'start', lambda: None)
@@ -617,7 +603,6 @@ def test_a_stop_ends_open_screens_and_lets_a_download_finish(tmp_path, monkeypat
         monkeypatch.setattr(manager.supervisor, 'child', lambda aid: SimpleNamespace(url='http://worker', token='t'))
 
         async def frames():
-            # The worker sends a frame, the stop comes, and five more follow.
             yield b'--frame\r\n1'
             stop.set()
             for _ in range(5):
@@ -630,15 +615,14 @@ def test_a_stop_ends_open_screens_and_lets_a_download_finish(tmp_path, monkeypat
                                   headers=login(client, manager)).content
             assert body.count(b'--frame') == (1 if path == 'stream' else 6)
             return
-        # A trade's preview comes from its files, so the test sends the stop itself, and only the trade's
-        # decision, made by the backstop, would end a preview that ignores the stop.
+        # A trade's preview comes from its files, so the test sends the stop itself. The backstop's trade
+        # decision ends a preview that ignores the stop.
         manager.registry.create_transaction(tid := identifier(), {'participants': [aid, 'other'],
                                                                   'attempt_id': 'attempt'})
         outputs = tmp_path / 'interactions' / tid / 'attempts' / 'attempt' / 'outputs'
         outputs.mkdir(parents=True)
         (outputs / 'left.jpg').write_bytes(b'jpeg')
-        # The preview reads the trade before each frame, so the stop comes with the first frame. A stop
-        # 0.3 s after the request began came before any frame on a busy machine.
+        # The preview reads the trade before each frame, so the stop comes with the first frame.
         read = manager.registry.transaction
 
         def stop_with_the_first_frame(key):
@@ -714,7 +698,6 @@ def test_palette_changes_live_and_requires_valid_authorized_settings(client, mon
 def test_the_retired_trade_picker_redirects_and_its_admin_api_is_gone(client):
     client, manager = client
     headers = login(client, manager)
-    # The library has no trading page. Old links land on the library itself.
     for old in ('/trade', '/trading', '/trading?view=history'):
         moved = client.get(old, follow_redirects=False)
         assert moved.status_code == 308 and moved.headers['location'] == '/'
@@ -775,8 +758,7 @@ class Watched:
 
 def during_a_backup(client, manager, monkeypatch, *requests, meanwhile=lambda: None):
     """Send ``requests``, each (method, path, body), while another thread holds the registry's lock as a backup
-    does. Once each waits for the lock, ask for another page, run ``meanwhile`` in the thread that holds the
-    lock, and let go. Returns the answers, and fails when the other page had to wait too."""
+    does. ``meanwhile`` runs in that thread before it lets go. Fails when another page had to wait too."""
     import asyncio
     import httpx
     headers, cookies = dict(client.headers) | login(client, manager), dict(client.cookies)
@@ -812,7 +794,7 @@ def during_a_backup(client, manager, monkeypatch, *requests, meanwhile=lambda: N
 
 @pytest.fixture
 def adventure(client, monkeypatch):
-    """The Library's client and manager, and one stopped Red adventure in it. Starts change the registry only."""
+    """One stopped Red adventure in the Library. Starts change the registry only."""
     client, manager = client
     manager.registry.add_rom('fixture-rom', 'sha1', 'red')
     monkeypatch.setattr(manager, 'background', lambda function, *args: None)
@@ -832,7 +814,7 @@ def adventure(client, monkeypatch):
     ('POST', '/api/v1/item-artwork/install', {}),
 ])
 def test_a_write_that_waits_for_a_backup_does_not_stall_the_library(adventure, monkeypatch, method, path, body):
-    """A backup holds the registry's lock until it is done, and may take it just after a request passed the check."""
+    """A backup may take the registry's lock just after a request passed the check for one."""
     # An installed pack is only switched on, which is one saved setting.
     monkeypatch.setattr('pokesim.app.portrait_packs.PortraitPacks.installed', lambda self: True)
     write, = during_a_backup(adventure.client, adventure.manager, monkeypatch, (method, path.format(aid=adventure.id), body))

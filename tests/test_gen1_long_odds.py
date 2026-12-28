@@ -50,7 +50,6 @@ def test_a_long_shot_switches_to_a_member_that_can_weaken_it():
     state, enemy = meeting(114, (LEAD, HELPER))
     decision = decide(state, enemy)
     assert (decision.kind, decision.index, decision.defer) == ('switch', 1, False)
-    # Out in front, the Pidgey weakens it.
     assert choose_battle(state, HELPER, enemy, 1, collect_missing=True).kind == 'fight'
 
 
@@ -71,8 +70,6 @@ def test_a_long_shot_nobody_can_weaken_runs_and_waits_for_a_new_move_member_or_b
 
 
 def test_a_hunt_skips_a_catch_the_battle_would_only_leave():
-    # Gold, Silver and Crystal hunted a target four times over that every battle left at once. Red,
-    # Blue and Yellow ask the same question before the trip.
     from pokesim.policies.battle import leaves_wild
     poke, great = ((ITEMS['POKE_BALL'], 10),), ((ITEMS['GREAT_BALL'], 10),)
     assert leaves_wild((LEAD,), poke, sid(114), 22)
@@ -119,7 +116,6 @@ LOCK_IN_KINDS = one_each({MOVES[mid]['effect'] for mid in LOCK_INS})
 
 
 def chipper(mid):
-    """The Pidgey with move ``mid`` as its only attack."""
     return mon(**{**HELPER.__dict__, 'moves': (mid, 0, 0, 0), 'pp': (10, 0, 0, 0)})
 
 
@@ -134,8 +130,6 @@ def test_a_catch_never_weakens_with_an_attack_that_keeps_hitting(mid):
     # Its first hit alone would leave the target standing at the top roll.
     assert 0 < damage(mid, chipper(mid), enemy, worst=True) < enemy.hp
     assert not gentle_hit(mid, chipper(mid), enemy)
-    # So a partner that knows only this attack is no reason to switch, the long shot waits for a new move,
-    # member or ball, and a hunt asks the same before the trip.
     decision = decide(state, enemy)
     assert (decision.kind, decision.defer) == ('run', True)
     assert leaves_wild((chipper(mid),), ((ITEMS['POKE_BALL'], 10),), sid(114), 22)
@@ -145,15 +139,14 @@ def test_a_catch_never_weakens_with_an_attack_that_keeps_hitting(mid):
 def test_a_battler_out_of_a_lock_in_throws_rather_than_lock_in_again(mid):
     # Rage gives no decision until the battle ends. The battle menu comes back once Thrash or Petal Dance
     # ends, with the target hurt, and every turn of a trapping move, where a throw skips the repeated hit
-    # (core.asm 3086 to 3088). The next decision there throws.
+    # (core.asm 3086 to 3088).
     state, enemy = meeting(114, (chipper(mid),), hp=30)
     assert decide(state, enemy).kind == 'item'
 
 
 @pytest.mark.parametrize('mid', sorted({*LOCK_IN_KINDS, *one_each(RISKY_CHIPS)}))
 def test_a_useful_capture_never_weakens_with_a_risky_attack(mid):
-    # A missing entry met off a Pokédex goal is a useful capture, and its weakening hit refuses the same
-    # attacks a collection target's does.
+    # A missing entry met off a Pokédex goal is a useful capture.
     state, enemy = meeting(114, (chipper(mid),), ball='GREAT_BALL')
     decision = choose_battle(state, state.party[0], enemy, 0, kind=HUNT)
     assert (decision.kind, decision.reason) == ('item', 'Catch the capture as it stands, since every move would knock it out')

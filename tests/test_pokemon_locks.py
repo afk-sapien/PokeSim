@@ -1,4 +1,3 @@
-"""Locks protect the selected individual, including at release confirmation."""
 from dataclasses import asdict
 
 from pokesim.policies.strategic import StrategicPolicy
@@ -38,7 +37,6 @@ def test_lock_during_release_cancels_it():
     choices[identity(asdict(copies[released]))] = {'state': 'locked'}
     assert policy._release_target(s) != (0, released)
     assert policy.release_changed(s) and not policy.shortcut.active
-    # A release prompt the shortcut does not own is always refused.
     confirm = menu({0: 'Once released, BULBASAUR', 1: 'is gone forever. OK?', 12: '  YES', 13: '  NO'},
                    (1, 12), top=(1, 12))
     assert policy._dispatch(s, Screen(confirm), 'yes_no', confirm)[0].button == 'down'
@@ -95,7 +93,6 @@ def test_release_that_already_landed_is_not_cancelled():
     after = snapshot([c for i, c in enumerate(copies) if i != released])
     assert policy._release_target(after) != (0, released)
     assert not policy.release_changed(after) and policy.shortcut.active
-    # A confirmed release cannot be taken back either.
     recorder.last.committed = True
     choices = {identity(asdict(copies[released])): {'state': 'locked'}}
     policy.trade_preferences = lambda: choices

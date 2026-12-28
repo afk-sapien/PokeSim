@@ -1,7 +1,6 @@
 """A status the bag can cure is cured in the field, not walked to a Pokémon Center.
 
-Yellow reached Route 15 with 19 bag entries and no cure, and walked to Fuchsia four times for a poison at
-164 of 169 HP, about 3500 frames a trip. Any status leaves the walk no HP budget (ledger.battle_room).
+Any status leaves the walk no HP budget (ledger.battle_room).
 """
 from dataclasses import replace
 
@@ -53,7 +52,6 @@ def test_the_field_cure_is_the_cheapest_and_keeps_a_full_restore_for_the_league(
     assert field_cure(bag[:1], sick, league=True) == ITEMS['FULL_RESTORE']
     assert field_cure(bag, mon()) is None
     assert field_cure(bag, replace(sick, hp=0)) is None
-    # One cure covers one Pokémon.
     two = (sick, replace(sick, level=20))
     assert needs_healing(two, ((ITEMS['ANTIDOTE'], 1),)) and not needs_healing(two, ((ITEMS['ANTIDOTE'], 2),))
 
@@ -65,7 +63,6 @@ def test_a_mart_with_no_antidote_sells_a_first_cure_into_a_crowded_bag():
     assert len(crowded.items) == 19
     assert shop.item_for(crowded, fuchsia, 'story', None) == ITEMS['FULL_HEAL']
     assert shop._buy_quantity(crowded, fuchsia, 'story', None, ITEMS['FULL_HEAL']) == 2
-    # A Lavender bag buys its Antidote the same way.
     assert shop.item_for(crowded, DATA['marts']['LavenderMart'], 'story', None) == ITEMS['ANTIDOTE']
     # A bag that already holds a cure keeps the 18 entries rule.
     held = poisoned(*KEYS, FINITE_TMS[0], (ITEMS['PARLYZ_HEAL'], 1))
@@ -74,7 +71,6 @@ def test_a_mart_with_no_antidote_sells_a_first_cure_into_a_crowded_bag():
     locked = poisoned(*KEYS, (42, 1), (43, 1))
     assert shop.item_for(locked, fuchsia, 'story', None) is None
     assert shop.item_for(poisoned(*KEYS, (42, 1)), fuchsia, 'story', None) == ITEMS['FULL_HEAL']
-    # Two Antidotes are cure enough, and a full bag takes nothing.
     stocked = poisoned((ITEMS['ANTIDOTE'], 2))
     assert shop.item_for(stocked, fuchsia, 'story', None) is None
     assert shop.item_for(poisoned(*KEYS, *FINITE_TMS, (204, 1)), fuchsia, 'story', None) is None

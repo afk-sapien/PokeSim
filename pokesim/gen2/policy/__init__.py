@@ -38,9 +38,9 @@ from .story import StoryPart
 __all__ = ['Goal', 'Memory', 'Policy', 'SAVE_VERSION', 'SUBSTATUS_TRANSFORMED', 'Saved', 'back_out', 'transformed',
            'update_world']
 
-# Cut, Strength and Whirlpool, the field moves the Move Deleter removes, in the order it picks them.
+# Cut, Strength and Whirlpool, which the Move Deleter removes in this order.
 DELETED = (15, 70, 250)
-# The event that gives each field move's machine, in the order the team learns them.
+# In the order the team learns them.
 HM_EVENTS = {15: 'EVENT_GOT_HM01_CUT', 19: 'EVENT_GOT_HM02_FLY', 57: 'EVENT_GOT_HM03_SURF', 70: 'EVENT_GOT_HM04_STRENGTH',
              250: 'EVENT_GOT_HM06_WHIRLPOOL', 127: 'EVENT_GOT_HM07_WATERFALL', FLASH: 'EVENT_GOT_HM05_FLASH'}
 MENU_MODES = {Buy: 'Buy supplies', Sell: 'Sell a spare item', Storage: 'Manage Pokémon storage',
@@ -53,9 +53,7 @@ MENU_MODES = {Buy: 'Buy supplies', Sell: 'Sell a spare item', Storage: 'Manage P
 
 
 def back_out(policy):
-    """Back out of a screen that stopped changing: B first, then other buttons as well unless the last
-    back-out started a new round of three. Notes the screen and goal for the invariant counters
-    (pokesim.invariants). Returns the recovery level."""
+    """Back out of a screen that stopped changing, with only B on every third recovery. Returns the recovery level."""
     policy.backouts += 1
     goal = policy.goal
     policy.backed_out = (policy.screen(), 'screen unchanged', None if goal is None else goal.key)
@@ -66,7 +64,7 @@ def back_out(policy):
 
 class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPart, ItemPart, BattlePart, protocol.Policy):
     name = 'strategic'
-    # The emulator's progress_events.GoalWatch, where a catch kept for an improve reason is noted.
+    # The emulator sets its progress_events.GoalWatch here.
     goal_watch = None
 
     def __init__(self, data, *, seed=None, starter='random'):
@@ -78,34 +76,30 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.nav = Navigator(data)
         self.decisions = 0
         self.mode = 'opening'
-        # True while the last step backed out of a screen no plan owns. A checkpoint taken then
-        # would bring the run back into that screen, so the emulator skips it.
+        # The last step backed out of a screen no plan owns. The emulator takes no checkpoint then, as it
+        # would bring the run back into that screen.
         self.backing_out = False
         self.goal = None
-        # The heal and supply errands (gen2/errands.py), the one the last errand decision picked, the
-        # step's journey pick, the pick of the step before, and whether this step reached the errand decision.
         from ...planning.errand import Trip
         from ..errands import Heal, Shop
         self.heal, self.shop, self.trip = Heal(), Shop(), Trip()
+        # The step's journey pick, the pick of the step before, and whether this step reached the errand decision.
         self.pick = self.under = None
         self.decided = False
         self.menu = None
         self.talk_key, self.talk_frames = None, 0
-        # The PC chosen last time, kept while it stays among the nearest so equal routes do not flip it.
         self.storage_pick = None
         self.completed = {}
         self.collection = {'target': None}
-        # The best fighter level that lost to each boss. Store.attach keeps it in the adventure's store.
+        # Store.attach replaces these two with the adventure's own.
         from ...planning.losses import Losses
         self.losses = Losses()
-        # The progress monitor's stand-downs and budgets, timed on ``clock``. Store.attach gives the adventure's.
         from ...runtime.supervision import Tables
         self.monitor_tables = Tables(clock=lambda: self.clock)
         # Owned one-time encounters that a walking return brought back for another capture.
         self.returned = set()
         # When each returned legendary's claim was delivered, by dex (return_claims.delivered_at).
         self.returned_at = {}
-        # The party seen at this PC visit, so a member deposited at it is no spare (pcvalue.VisitTeam).
         from ...pcvalue import VisitTeam
         self.visit_team = VisitTeam()
         self.shop_offers = set()
@@ -113,39 +107,33 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.naming = Naming(seed)
         self.learning = False
         self.refusals = {}
-        # Core shortcuts the game refused, by key, with the PlayClock frame they may be tried again, who asked for
-        # each (MenuPart.block), and the block each key's refusal was last counted for (MenuPart.charge). Never saved.
+        # Refused shortcuts by key: the PlayClock frame each may be tried again, who asked (MenuPart.block), and
+        # the block last counted (MenuPart.charge).
         self.blocked = {}
         self.refused_by = {}
         self.counted = {}
-        # The PlayClock frames the last search read charged to the running hunt, for invariants.spare, and the
-        # frame of that read (collection.observe_search). Never saved.
+        # The PlayClock frames the last search read charged to the running hunt, and the frame of that read.
         self.charged = self.search_clock = None
-        # The PlayClock frame of the latest decision, which the decider passes to step. Never saved.
+        # The PlayClock frame of the latest decision.
         self.clock = 0
-        # The emulator replaces this with the store's trade preferences. Locked and offered partners are never released.
+        # The emulator replaces these two with the store's. Locked and offered partners are never released, and
+        # the Pokémon of linked adventures' trainers may be.
         self.trade_preferences = dict
-        # And this with the store's linked adventure trainer ids (trade/partners.py), whose Pokémon may be released.
         self.trade_partners = frozenset
         self.release_cache = (None, None)
-        # Answers derived from the game state, kept until the state they read changes (facts.py). Never saved.
         self.facts = Facts()
         self.refused_in_row = 0
         self.result_ref = None
         self.recoveries = 0
-        # Back-outs of a screen that stopped changing, and the screen, cause and goal of the last one
-        # (pokesim.invariants).
+        # Back-outs of a screen that stopped changing, and the (screen, cause, goal key) of the last one.
         self.backouts, self.backed_out = 0, None
         self.stranded = 0
         self.rescue = deque()
-        # Why the wild shiny in this battle cannot be caught, read by the emulator for its notice.
+        # The emulator reads the next three: why the wild shiny in this battle cannot be caught, whether it can
+        # end the battle itself, and the run presses so far.
         self.shiny_missed = None
-        # Whether the wild shiny of the last decision can end the battle itself, read by the emulator for the
-        # same notice after the decision's reads are gone.
         self.shiny_can_leave = False
-        # Run menu presses so far, read by the emulator to tell a run from a foe that left on its own.
         self.runs = 0
-        # The catch lines of a wild battle (policies/catch_watch.py). Never saved.
         from ...policies.catch_watch import CatchWatch, gen2_balls
         self.catch_watch = CatchWatch(gen2_balls(data.items), lambda snapshot, memory: snapshot.enemy_hp,
                                       lambda species: data.species.get(species, {}).get('name', str(species)),
@@ -155,14 +143,11 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.last_battle = LastBattle()
         # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
         self.boxes_full = False
-        # Run attempts the battle stance made: failed tries in this battle, whether one is under
-        # way, and counts over the whole run that the replay audit reads.
+        # Failed run attempts in this battle, whether one is under way, and counts over the whole run.
         self.flee_tries, self.fleeing = 0, False
         self.flees = Counter()
-        # The PlayClock frame the battle under way began on, and the end frames of the Throw blocks set since,
-        # which count its refusals (battle.throw_refused). Never saved.
+        # The PlayClock frame the battle began on, and the end frames of the Throw blocks set since.
         self.battle_began, self.throw_blocks = 0, set()
-        # The one owner of a battle that is not advancing (runtime/battle_still.py). Never saved.
         from ...runtime.battle_still import BattleStill
         self.battle_still = BattleStill()
         self.failure = None
@@ -172,26 +157,19 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.puzzle_cache = {}
         self.memory = None
         self.sp = None
-        # The battle and screen state of the decision under way, read when first asked. Never saved.
         self.reads = None
-        # The next activity a manager set (planning/pin.py). Never saved.
         self.pin = None
         self.resetting_puzzle = None
-        # The dark map Flash was last offered on (gen2/flash.py). Never saved.
+        # The dark map Flash was last offered on.
         self.flash_map = None
         self.unreachable_waits = 0
-        # The step's decide pipeline offers (gen2/pipeline.py) and the pipeline's pick for the trace.
-        # Never saved.
         self.ballot = None
         self.pipeline_pick = None
-        # The offer the goal ran under when a ballot last chose it, which the goal record reads. Never saved.
+        # The offers ``goal`` and ``pick`` ran under.
         self.goal_offer = None
-        # The offer ``pick`` ran under, so a kept goal is offered again as it was picked. Never saved.
         self.pick_offer = None
-        # When a walk goes on under the plan's last answer (kept_walk.py). Never saved.
         self.kept_walk = KeptWalk()
-        # The source and goal key of the last decision's pick, which tells the stuck guard whether the
-        # goal that stopped is the collection's and can be set aside. Never saved.
+        # The (source, goal key) of the last decision's pick, for the stuck guard.
         self.picked = None
 
     def state_dict(self):
@@ -211,10 +189,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
     def load_state_dict(self, state):
         from ..gamecorner import Coins, Prize, Slots
         from ..npc_trades import Trade
-        # A pin belongs to the moment it was set, so it never outlives a load, even of a save it cannot read.
+        # A pin never outlives a load, even of a save this build cannot read.
         self.pin = None
         self.catch_watch.reset()
-        # A reload may land in another battle, which begins at the next step.
         self.battle_began, self.throw_blocks = None, set()
         saved = Saved.read(state)
         if saved is None:
@@ -223,13 +200,13 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if saved.starter is not None:
             self.starter = saved.starter
         if saved.rng is not None:
-            # Saved as JSON lists, so the tuples the generator wants are rebuilt.
+            # JSON turned the generator's tuples into lists.
             def tuples(value):
                 return tuple(tuples(item) for item in value) if isinstance(value, (list, tuple)) else value
             self.rng.setstate(tuples(saved.rng))
         self.completed = saved.completed
         self.collection = saved.collection
-        # The save's stand-downs only when the run has none, as a reload keeps its own, newer tables.
+        # Adopted only when the run has none, as a reload keeps its own, newer tables.
         if saved.progress_clock is not None:
             self.monitor_tables.adopt(saved.progress, saved.progress_clock)
         from ..standdown import migrate
@@ -258,11 +235,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.on_restore()
 
     def recover(self, level=1):
-        """Drop every half-finished plan and press buttons that back out of unknown screens.
-
-        Level 1 backs out with B. Level 2 mixes in directions and A from a seeded sequence, so a
-        screen that B cannot leave still gets explored, and the same trouble gives the same buttons.
-        """
+        """Drop every half-finished plan and back out of unknown screens: level 1 with B, level 2 with a seeded
+        mix of buttons for a screen B cannot leave."""
         self.recoveries += 1
         drop_menu(self)
         self.interaction = self.pick = None
@@ -280,7 +254,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                                 for button in (rng.choice(('up', 'down', 'left', 'right')), 'b', rng.choice(('a', 'b'))))
 
     def fail(self, reason):
-        """A menu task exceeded its step limit. Reset and let the emulator count the failure."""
         self.failure = reason
         self.recover(1)
 
@@ -289,13 +262,11 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return failure
 
     def screen(self):
-        """The screen the last decision's memory shows, by pokecore's name, or None before the first decision.
-        ``self.memory`` is the host's view of the emulator's memory (``PolicyContext.mem``), not the
-        ``Memory`` wrapper a step builds over it."""
+        """pokecore's name for the current screen, or None before the first decision. ``self.memory`` is
+        ``PolicyContext.mem``, not the ``Memory`` wrapper a step builds over it."""
         return None if self.memory is None else current_screen(self.memory, self.data.game)
 
     def hunt_runs(self):
-        """The goal runs a search read may have charged, as the state holds them now (invariants.live)."""
         from ..kinds import runs
         return runs(self.collection)
 
@@ -305,7 +276,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.nav.objects = objects
 
     def on_restore(self):
-        """Forget what belongs to the play before a load: the goal, how it was picked and a rescue under way."""
         self.new_navigator()
         self.goal = self.under = self.pick = self.goal_offer = self.pick_offer = self.picked = None
         self.ladder_pick = None
@@ -313,8 +283,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.rescue.clear()
 
     def step(self, ctx):
-        """The one action of a decision. ``ctx.sp`` is the CPU stack pointer, which Core's PC lists read
-        to press through a <CONT> name, and ``ctx.clock`` the PlayClock frame the policy's waits count."""
+        """The one action of a decision. ``ctx.sp`` is the CPU stack pointer, which Core's PC lists need to
+        press through a <CONT> name, and ``ctx.clock`` the PlayClock frame."""
         snapshot = ctx.snapshot
         self.clock = ctx.clock
         self.under, self.pick, self.decided = self.pick, None, False
@@ -322,24 +292,19 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         try:
             action = self._step(snapshot, ctx.mem, ctx.sp)
         finally:
-            # The reads belong to this decision's memory, which the emulator changes before the next one.
+            # The emulator changes memory before the next decision.
             self.reads = None
         ballot = self.ballot
         if self.trip.goal is not None and not self.decided and self.goal is self.pick and not snapshot.in_battle:
-            # An errand under way is the goal until the next errand decision ends it. Otherwise each
-            # menu, conversation and team step on the way ran under the journey goal behind it. The step
-            # has already decided under that goal, so menus read the same goal as before. It is offered again
-            # as it was picked, so it is still the enabler of the goal it serves.
+            # An errand under way stays the goal through menus and talks until the next errand decision.
             self.goal = self.trip.resume(ballot)
         if ballot is not None:
-            # Only the offer the step ends with writes, so an offer a later site overrides leaves nothing.
+            # Only the offer the step ends with writes.
             ballot.commit()
             running = self.goal_offer = ballot.running
             self.picked = None if running is None else (running.source, running.key)
             if self.goal is not None:
-                # The trace's decide record names the pick, its source and the rule that made it.
                 self.pipeline_pick = ballot.decision.record()
-        # A journey asked for outside a step weighs on a ballot of its own.
         self.ballot = None
         return [action]
 
@@ -359,7 +324,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return self._overworld(snapshot, memory, mem)
 
     def _observe(self, snapshot, memory):
-        """What each part of the policy learns from a read before anything is pressed."""
         self.shiny_can_leave = self.wild_shiny(snapshot) and self.foe_can_leave(self.reads.battle, self.reads.enemy)
         self.decisions += 1
         from ..release import team_keys
@@ -384,10 +348,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.battle_began = self.clock
 
     def _first_screen(self, snapshot, mem):
-        """The answer to a screen that comes before all play: a question that ends a task, a rescue under way, the
-        puzzle, a name, the credits and the opening."""
+        """The answer to a screen that comes before all play."""
         if asks_to_give_up(self.menu, snapshot):
-            # Before every other press, and as often as the question comes back.
             self.mode, self.backing_out = 'Close a menu', True
             return Action('b', 8, 36)
         if self.rescue:
@@ -427,7 +389,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return None
 
     def _stray_menu(self, snapshot):
-        """The B that closes a menu no task of ours opened."""
+        """The B that closes a menu no task opened."""
         text = snapshot.text
         if self.menu is not None or snapshot.in_battle:
             return None
@@ -441,8 +403,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return None
 
     def _battle_menu(self, snapshot, mem):
-        """The next press of a running battle shortcut. Remedies run in and out of battle, and the others end with
-        the battle."""
+        """The next press of a running battle shortcut. Remedies also run outside battle."""
         if not getattr(self.menu, 'battle', False):
             return None
         button = self.menu_step(snapshot, mem)
@@ -454,7 +415,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return still.watch(self, snapshot, mem, action) if snapshot.in_battle else action
 
     def _overworld(self, snapshot, memory, mem):
-        """The step outside a battle: a menu or a talk to its end, then the team, then the walk to the goal."""
         # Textboxes cover the bottom six rows.
         talking = '┌' in snapshot.tiles[12] or snapshot.script_running
         if not talking:
@@ -468,7 +428,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         action = self._open_menu(snapshot, mem) if self.menu else self._question(snapshot)
         if action:
             return action
-        # Scripted walking is allowed to finish.
         if talking:
             return self._talk(snapshot, mem, starting)
         if self._team_step(snapshot):
@@ -478,13 +437,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
     def _pick_goal(self, snapshot, mem, talking, starting):
         """Set the goal of the step and return the journey goal behind any errand."""
         releasing = self.goal is not None and self.goal.key == 'collection_release'
-        # Each site that sets the goal from here on offers it on the step's ballot, and the goal is the
-        # ballot's pick (gen2/pipeline.py). A site writes its state only when its goal is picked (rule A).
+        # From here on a goal is set only through the ballot. A site writes its state only when its goal is picked (rule A).
         from ..pipeline import Ballot
         self.ballot = ballot = Ballot()
-        # An open menu or a talk runs to its end under the journey goal it began with, and a walk goes on under it
-        # until something the plan reads changes. A release or an in-game trade cannot be undone, so until it is
-        # done the plan is asked on every step and menu_step reads it fresh.
+        # A release or an in-game trade cannot be undone, so until it is done the plan is asked on every step.
         held = self.menu if gives_up(self.menu) else None
         giving_up = held is not None and held.giving_up(snapshot)
         goes_on = not giving_up and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem))
@@ -501,13 +457,12 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if release:
             self.goal = journey_goal = ballot.errand(release, 'release')
         if held is not None:
-            # The plan never replaces a release or trade that is open. It ends or backs out first.
+            # An open release or trade ends or backs out before the plan replaces it.
             self.menu = held
         self.pick, self.pick_offer = self.goal, ballot.running
         return journey_goal
 
     def _open_menu(self, snapshot, mem):
-        """The next press of the running menu task."""
         if isinstance(self.menu, Storage) and (self.menu.box_full or 'BOX is full' in snapshot.text):
             box = next((box for box, count in enumerate(snapshot.box_counts) if count < 20), None)
             if box is not None:
@@ -537,8 +492,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
 
     def _talk(self, snapshot, mem, starting):
         self.mode = 'conversation'
-        # The nurse and every other talk on the way run under the heal, not the journey goal, so one
-        # trip stays one goal and the restore lands inside it.
+        # A talk on the way to the nurse runs under the heal, so one trip stays one goal.
         if not starting and self.errand_allowed(snapshot, mem):
             heal, _ = self.heal.offer(self, snapshot)
             if heal:
@@ -546,7 +500,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return Action('b' if self.talk_progress(snapshot) else self.unknown_yes_no(snapshot) or 'a', 8, 36)
 
     def _start(self, task, snapshot):
-        """Open the menu ``task``. A refused one is retried later rather than holding up the journey."""
         if not task or not self.allowed(task, snapshot):
             return False
         self.menu = task
@@ -577,12 +530,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                     and all(self.data.moves.get(move, {}).get('type', 0) in (0, 22) for move in lead.moves))
 
     def _teach_field_move(self, snapshot):
-        """Teach the next field move no member knows, or set the errand that makes it possible. True when a lesson
-        starts."""
+        """Teach the next field move, or set the errand that makes it possible. True when a lesson starts."""
         if any(self.collection.get(key) for key in ('tower', 'contest', 'time_capsule_restore')):
             return False
-        # The Move Deleter frees a slot only for a move it keeps, so those are taught first and the
-        # freed slot goes to the move it was freed for.
+        # The deletable moves come last, so a freed slot goes to the move it was freed for.
         deleting = 'ice_path' in self.completed
         moves = sorted(HM_EVENTS, key=lambda move: move == FLASH or move in DELETED) if deleting else HM_EVENTS
         ace = ace_slot(snapshot.party, self.move_power)
@@ -591,8 +542,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 continue
             able = [i for i, mon in enumerate(snapshot.party)
                     if not mon.egg and move in self.data.species[mon.species]['machines']]
-            # Flash only lights a cave and is never forgotten once known, so it never takes one of the
-            # ace's battle slots. A later member that can learn it gets it instead.
+            # Flash only lights a cave and is never forgotten, so it never takes one of the ace's slots.
             slot = min((i for i in able if not FIELD_MOVES.issuperset(snapshot.party[i].moves)
                         and (move, i) != (FLASH, ace)),
                        key=lambda i: (i == ace, len(FIELD_MOVES.intersection(snapshot.party[i].moves)), i), default=None)
@@ -604,20 +554,16 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return False
 
     def _make_room(self, snapshot, move, able, deleting):
-        """Set the errand that lets the team learn ``move``: the trip for a partner that can, or the visit to the
-        Move Deleter for a member that can (``able``). True when the later moves wait for it."""
+        """Set the errand that lets the team learn ``move``: a trip for a partner, or the Move Deleter for one of
+        the ``able`` slots. True when the later moves wait for it."""
         if not able and move in FETCHED and not self.no_room(snapshot):
-            # The trip fishes on the shore for this move, and the move it is for is written only when
-            # the trip runs.
             partner = self.partner_goal(snapshot, move, shore=move)
             if partner is not None:
                 def commit():
                     self.partner_move = move
                 self.goal = self.ballot.errand(partner, 'partner', commit=commit)
                 return True
-        # A dark cave is walkable without Flash, so no field move is deleted to make room for it.
-        # Nor is one deleted for a move the deleter would remove next, which only trades one for
-        # the other.
+        # A dark cave is walkable without Flash. Deleting one deletable move for another only trades them.
         if not able or not deleting or move == FLASH or move in DELETED:
             return False
         goal = self.person(snapshot, f'delete_hm_{able[0]}', f'Make room for {self.data.moves[move]["name"]}',
@@ -627,7 +573,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return True
 
     def _pick_errand(self, snapshot, mem, empty):
-        """Put the heal or the shop trip before the goal when one is due. ``empty`` says no ball is left for it."""
+        """Put the heal or the shop trip before the goal when due. ``empty`` says the goal has no ball left."""
         errand, shops, commit = (self._due_errand(snapshot, empty) if self.errand_allowed(snapshot, mem)
                                  else (None, False, None))
         self.trip.end()
@@ -637,10 +583,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 self.trip.start(errand, self.ballot.running)
 
     def _due_errand(self, snapshot, empty):
-        """The heal or the shop trip due now, whether it shops, and what the trip writes once picked."""
+        """The trip due now, whether it shops, and what it writes once picked."""
         heal, _ = self.heal.offer(self, snapshot)
-        # A heal that waits for a route does not hide the shop from an empty hunt. With no trip to be had
-        # it parks (_leave_dead_route), as it does for any other goal.
+        # A heal that waits for a route does not hide the shop from an empty hunt.
         waits = bool(empty and heal) and self.no_route_waiting(heal)
         if (heal and not waits or self.goal.key in
                 {'collection_coin_case', 'collection_coins', 'collection_prize', 'collection_slots'}):
@@ -649,8 +594,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return (heal, False, None) if trip is None else (trip, True, commit)
 
     def _leave_dead_route(self, snapshot, memory, journey_goal):
-        """A goal that found no route lately (no_route): an errand gives way to what the ballot picks without it,
-        and a goal with nothing to run instead looks around rather than walk the same missing route again."""
+        """Leave a goal that found no route lately: an errand gives way, and any other goal looks around."""
         if self.trip.goal is not None and not self.no_route_waiting(journey_goal):
             self.goal = self.ballot.park(self.trip.goal) or journey_goal
             self.trip.end()
@@ -669,10 +613,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return self.nav.toward(snapshot, self.data.map_ids[goal.map_name], [(goal.x, goal.y)], memory, surf=surf)
 
     def _travel(self, snapshot, memory, mem, journey_goal):
-        """Pick the errand on the way, if any, and take the next step to the goal."""
-        # A hunt with no ball it may throw goes on only as a trip to buy balls (collection.Rungs.unarmed).
+        # A hunt with no ball it may throw goes on only as a trip to buy balls.
         hunt = empty_hunt(self, snapshot, self.goal)
-        # A trip for a field-move partner the story needs fishes on when no trip buys balls.
+        # The story needs its field-move partner, so that trip fishes on when no trip buys balls.
         fishing = self.goal.key == 'fish_surf' and no_ball(self, snapshot, None)
         empty = bool(hunt or fishing and self.shop.restocks(self, snapshot))
         self._pick_errand(snapshot, mem, empty)
@@ -682,14 +625,12 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 return action
         self.decided = True
         if hunt and empty_hunt(self, snapshot, self.goal):
-            # No trip buys balls after all, so the hunt does not walk. The next decision reads the note and
-            # runs other work with that work's own writes.
+            # No trip buys balls after all. The next decision reads the note and runs other work.
             from ..collection import note_empty
             note_empty(self, snapshot, self.goal)
             self.mode = 'waiting for balls to hunt with'
             return Action(None, 0, 24)
-        # A marathon runner covers the course on foot, so neither Fly nor Surf shortens a leg. The way
-        # to the starting line is not timed, and from Kanto it needs both.
+        # A marathon is run on foot, but the way to its starting line may Fly and Surf.
         from ..marathon import racing
         running = self.goal.key == 'collection_marathon' and racing(self)
         from ..flight import shortcut
@@ -702,15 +643,14 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                                   stays=empty and bool(hunt or self.goal is self.trip.goal), fishing=fishing)
 
     def _walk_to_goal(self, snapshot, memory, mem, journey_goal, surf, stays, fishing):
-        """The next step to the goal. ``stays`` says a goal with no path here gives way to nothing, and ``fishing``
-        that a trip for a partner fishes with no ball."""
+        """The next step to the goal. ``stays``: a goal with no path does not give way. ``fishing``: a partner
+        trip fishes with no ball."""
         path = self._toward(self.goal, snapshot, memory, surf)
         fallback = (self._toward(journey_goal, snapshot, memory, surf)
                     if path is None and self.goal is not journey_goal else None)
         if fallback is not None:
             if stays:
-                # The hunt with no ball must not walk in the errand's place. The next decision reads the wait: a
-                # heal then no longer hides the shop, and a buy trip lets the hunt stand down.
+                # The hunt with no ball must not walk in the errand's place.
                 return self.no_route(snapshot)
             path = self._give_way(snapshot, memory, journey_goal, fallback, surf)
         waypoint = False
@@ -729,8 +669,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         return self._arrive(snapshot, memory, surf) if path == [] else Action(None, 0, 24)
 
     def _give_way(self, snapshot, memory, journey_goal, fallback, surf):
-        """A side goal that cannot be reached from here must not hide the main objective. It gives way to what the
-        ballot picks without it, and so on down to the journey goal, whose path is ``fallback``."""
+        """Park goals that cannot be reached until one can, down to the journey goal, whose path is ``fallback``."""
         path = None
         while path is None and self.goal is not journey_goal:
             goal = self.ballot.park(self.goal) or journey_goal

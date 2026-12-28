@@ -1,8 +1,7 @@
 """A hunt on the player's own map aims only at tiles the regions join to where the player stands.
 
-On Dec 25 a Gold hunt that entered Victory Road stood on the cave's door at (13, 5) and aimed at (13, 4), the
-floor outside the cave's wall. The step search leaves a door on any side, so it took that floor for one step
-away. The walk itself goes by the regions, found no route and gave the hunt a failed attempt.
+The step search leaves a door on any side, so from Victory Road's door at (13, 5) it takes (13, 4), the floor
+outside the cave's wall, for one step away. The walk itself goes by the regions, which have no route there.
 """
 from types import SimpleNamespace
 

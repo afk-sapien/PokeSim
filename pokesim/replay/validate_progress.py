@@ -18,7 +18,7 @@ from pokesim.yellow import open_emulator
 
 
 def run(rom, checkpoint, frames):
-    # These modules read the game data as they load, so --help works on a machine without game data.
+    # These modules read the game data as they load, so --help must not import them.
     from pokesim.benchmark import policy_fingerprint
     from pokesim.events import RunMemory, diff
     from pokesim.policies.strategic import StrategicPolicy
@@ -33,9 +33,8 @@ def run(rom, checkpoint, frames):
         raise ValueError('ROM or emulator version does not match the checkpoint')
     if metadata['policy'] != 'strategic':
         raise ValueError('This replay requires a strategic checkpoint')
-    # The version and emulator a scripted run picks, which refuses Yellow under Red's game data.
+    # The adapter refuses Yellow under Red's game data.
     cartridge = Gen1Adapter(raw, rom_sha1)
-    # A patched adventure's settings (--adventure) boot its patched bytes, as its worker does.
     pb = open_emulator(rom_stream(rom), default=PyBoy, yellow=cartridge.yellow, window='null', sound_emulated=False)
     check_bytes(metadata, pb.rom_sha256)
     pb.set_emulation_speed(0)

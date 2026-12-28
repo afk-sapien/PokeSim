@@ -1,6 +1,5 @@
-"""Gold, Silver and Crystal log the same two catch lines as Red, Blue and Yellow, through the same watch
-(policies/catch_watch.py): a hunt's own target that the PC refuses, and a wild catch target that leaves
-the battle uncaught when the bag held balls at its start."""
+"""The two Gen II catch lines (policies/catch_watch.py): a hunt's target that the PC refuses, and a wild catch
+target that leaves the battle uncaught when the bag held balls at its start."""
 import logging
 from types import SimpleNamespace
 
@@ -31,7 +30,6 @@ def wild(data, species, owned, balls, hp=60, in_battle=1):
 
 
 def catching(data, balls):
-    """A policy in a wild battle with a species the run lacks, after the battle's first decision."""
     policy = policy_for(data)
     policy.capture_move = lambda *args, **kwargs: None
     mem = plain_memory()
@@ -53,16 +51,13 @@ def test_a_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal_its_species_
     reading(policy, mem)
     with caplog.at_level(logging.INFO, WATCH):
         policy.battle(snapshot, mem)
-        # Each later turn of the battle refuses it again and logs nothing.
         policy.battle(snapshot, mem)
     assert [record.getMessage() for record in caplog.records] == [
         f'A wild hunt target was refused: spare, grass DV hunt, {data.species[PIDGEY]["name"]}, roll 0.0312']
 
 
 def test_a_returned_target_the_pc_refuses_is_counted_until_the_hunt_changes(data, monkeypatch, caplog):
-    # Only a hunt's own target logged its refusal, so a returned or requested copy the keep rule refused left
-    # no line to read its species and roll from. It is counted under the running hunt, none here, and the
-    # count is one line once a hunt starts.
+    # Other refusals are counted under the running hunt, none here, and logged as one line once a hunt starts.
     from pokesim.gen2 import postgame, release
     from pokesim.policies.catch_watch import TALLY_CHECK
     monkeypatch.setattr(release, 'keeps_another', lambda *args, **kwargs: False)
@@ -91,7 +86,6 @@ def test_a_returned_target_the_pc_refuses_is_counted_until_the_hunt_changes(data
 def test_a_catch_target_that_leaves_uncaught_logs_how_it_ended_and_the_balls_left_by_class(data, caplog):
     ultra, level = data.items['ULTRA_BALL'], data.items['LEVEL_BALL']
     policy, mem = catching(data, [(ultra, 20), (level, 1)])
-    # The foe faints at the battle's last step, and the line comes at the first step out of it.
     policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, [(ultra, 19), (level, 1)], hp=0), mem)
     with caplog.at_level(logging.INFO, WATCH):
         line = policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, [(ultra, 19), (level, 1)], in_battle=0), mem)
@@ -113,13 +107,12 @@ def test_a_run_and_the_ball_floor_keep_their_own_end_class(data, monkeypatch):
     from pokesim.gen2.policy import Policy
     balls = [(data.items['ULTRA_BALL'], 20)]
     policy, mem = catching(data, balls)
-    # A run the policy pressed is the battle's last input.
     policy.allowed = lambda task, snapshot: True
     policy.menu_step = lambda snapshot, mem: 'a'
     Policy.battle_task(policy, Flee(), wild(data, SENTRET, {RAIKOU}, balls), mem)
     policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, balls), mem)
     assert ': ran, ' in policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, balls, in_battle=0), mem)
-    # The ball floor (planning/throws.py) gives the catch up, and the battle knocks the foe out after it.
+    # The ball floor (planning/throws.py) gives the catch up.
     policy, mem = catching(data, balls)
     monkeypatch.setattr(ledger, 'spare_throw', lambda *args: False)
     policy.battle(wild(data, SENTRET, {RAIKOU}, balls), mem)
@@ -145,8 +138,7 @@ def test_a_shiny_session_names_its_own_hunt_for_a_shiny_foe_only(data, monkeypat
 
 
 def test_a_blackout_that_shows_only_at_the_first_step_out_logs_nothing(data):
-    # The games clear the battle mode before the party's hit points show the blackout (planning/losses.py),
-    # so the battle's last step can read a standing party and the step out a fainted one.
+    # The games clear the battle mode before the party's hit points show the blackout (planning/losses.py).
     balls = [(data.items['ULTRA_BALL'], 20)]
     policy, mem = catching(data, balls)
     policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, balls), mem)

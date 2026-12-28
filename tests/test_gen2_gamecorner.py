@@ -106,7 +106,6 @@ PHASES = ['bet', 'reel1', 'reel2', 'reel3', 'flash', 'result', 'again']
 
 @pytest.mark.parametrize('phase, reels', [*((phase, 'golem') for phase in PHASES), ('again', 'chansey'), ('again', 'plain')])
 def test_slots_leave_from_every_phase_when_credits_fall_below_the_floor(phase, reels):
-    """The recorded stall was 9899 credits with the reels spinning on Start!, and only B was sent."""
     machine = Machine(9899, phase, reels=reels)
     play(machine, Slots(9999))
     assert machine.phase == 'closed'
@@ -242,7 +241,7 @@ def real_data():
 
 
 def test_real_cartridge_slot_machine_leaves_a_spinning_machine(real_data):
-    """Replay a local savestate of the stall: 9899 credits, reels spinning, exiting already true.
+    """The savestate holds 9899 credits, with the reels spinning and exiting already true.
 
     Savestates of the cartridge are never committed. Set GEN2_CARTRIDGE_DIR and GEN2_SLOTS_STATE (a
     Silver savestate taken at a slot machine) to run it.

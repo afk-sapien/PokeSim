@@ -1,7 +1,7 @@
 """A browser that drops its connection leaves no error in the app, keeps it reachable and does not hold up a quit.
 
-asyncio's default event loop on Windows can fail at all three (issue 960). It raises while it closes such a connection,
-which showed as "Needs attention". A drop before the app accepted the connection closes the app's own port.
+asyncio's default event loop on Windows can fail at all three. It raises while it closes such a connection, and a
+drop before the app accepted the connection closes the app's own port.
 """
 import contextlib
 import os

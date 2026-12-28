@@ -1,4 +1,3 @@
-"""A completed cable trade should say what crossed, not just that something did."""
 import pytest
 
 from pokesim.gen2.trading import display
@@ -64,7 +63,7 @@ def test_a_gen2_pokemon_that_evolves_on_arrival_is_journaled_as_what_arrived(rea
 
 
 def test_a_record_written_before_this_keeps_the_old_wording():
-    """Records staged by an older build have no incoming side, and must still read sensibly."""
+    """Records staged by an older build have no incoming side."""
     title, body, detail = _trade_story({'outgoing': side('WEEDLE', 13, 'CRUMBOSS', 'ZIGGY')})
     assert title == 'Cable Club trade completed'
     assert body == 'Both cartridges completed their exchange and saved the result.'

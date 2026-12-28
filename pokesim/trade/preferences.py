@@ -11,12 +11,10 @@ from pokecore.dvs import is_perfect
 
 PREFIX = 'trade_offer:'
 MIGRATED = 'trade_settings_v1'
-# Marks a row under the older trainer and DV key that only copies the family keys' setting for
-# 0.4.x, which reads nothing else. This release ignores such rows; see sync_legacy.
+# Marks a row under the older trainer and DV key kept only for a rollback to 0.4.x (see sync_legacy).
 MIRROR = 'mirror'
 
-# One trade setting per Pokémon. The stored strings predate the three named
-# settings and stay the same so an older release can still read them.
+# The stored strings must stay the same, so an older release can still read them.
 AUTO = 'auto'
 FIRST = 'offered'
 KEEP = 'locked'
@@ -25,17 +23,15 @@ NAMES = {AUTO: 'auto', FIRST: 'first', KEEP: 'keep'}
 # Older names a client may still send.
 LEGACY = {'offered': FIRST, 'locked': KEEP, 'withdrawn': KEEP, 'unlocked': AUTO}
 
-# Copies that share a trainer, DVs and evolution family ("twins") are told apart by nickname: the
-# trade key adds TWIN and the copy's tag to the family key. Neither game stores anything else that
-# stays the same while a Pokémon is played, so nothing is ever written to the game to mark one.
-# Twins with the same nickname whose stats differ add a third part, their stamp (see stamp). A
-# boxed copy keeps its stats, and a trade follows a picked copy by its party slot once it is held.
+# Copies that share a trainer, DVs and evolution family ("twins") are told apart by nickname, the only other
+# thing the game stores that stays the same in play. Key: family key, TWIN, tag, and for twins with the same
+# nickname and different stats TWIN and a stamp.
 TWIN = '~'
-# The tag of a copy that carries its species' own name, or is an Egg. The game renames such a Pokémon
-# when it evolves or hatches, so the tag must not follow that name.
+# The tag of a copy that carries its species' own name, or is an Egg. The game renames it when it evolves or
+# hatches, so the tag must not follow that name.
 DEFAULT = 'd'
-# Marks the family key row that stands in for the twins' own rows for 0.7.4, which reads no other key:
-# Never trade when any twin is kept, so a rollback keeps every copy. This release ignores such rows.
+# Marks the family key row that stands in for the twins' own rows on a rollback to 0.7.4, which reads no other
+# key: Never trade when any twin is kept. This release ignores such rows.
 TWINS = 'twins'
 # Twins that agree on all of these are interchangeable: a trade may send either one.
 FINGERPRINT = ('dex', 'species', 'nick', 'level', 'experience', 'stat_exp', 'moves', 'max_pp', 'held_item',
@@ -56,11 +52,7 @@ def name(state):
 
 
 def migrate(db):
-    """Fold the older lock and withdraw states into Never trade (stored as locked), once.
-
-    Idempotent: a marker row records the run, and a second run changes nothing
-    even without the marker because only 'withdrawn' rows are rewritten.
-    """
+    """Fold the older lock and withdraw states into Never trade (stored as locked). Safe to run twice."""
     if kv.exists(db, MIGRATED):
         return 0
     changed = 0
@@ -93,7 +85,7 @@ def _letters(text):
 
 
 def _species_name(mon):
-    """The species name a record shows. Red, Blue and Yellow cartridge records carry only the species index."""
+    """Red, Blue and Yellow cartridge records carry only the species index."""
     if mon.get('name'):
         return mon['name']
     from ..ram import SPECIES_NAMES
@@ -112,17 +104,16 @@ def tag(mon):
 
 
 def base(key):
-    """The family key a trade key starts with. A key without a twin tag is its own family key."""
+    """The family key a trade key starts with."""
     return key.split(TWIN, 1)[0] if isinstance(key, str) else key
 
 
 def tagged(key):
-    """A trade key without its stamp: the family key and nickname tag of the copies it names."""
+    """A trade key without its stamp."""
     return TWIN.join(key.split(TWIN)[:2]) if isinstance(key, str) else key
 
 
 def stamped(key):
-    """Whether a trade key names a copy by its stats as well as its nickname."""
     return isinstance(key, str) and key.count(TWIN) == 2
 
 
@@ -131,14 +122,12 @@ def fingerprint(mon):
 
 
 def stamp(mon):
-    """The stats part of a key: 'f' and 8 hex digits of the SHA-256 of the fingerprint, which every
-    process and release gives alike."""
+    """The stats part of a key. Every process and release must give the same one."""
     return 'f' + hashlib.sha256(json.dumps(fingerprint(mon)).encode()).hexdigest()[:8]
 
 
 def answers(mon, key):
-    """Whether a held Pokémon is one the key names. A twin key names the copies with its nickname tag,
-    and a stamped key only those whose stats give its stamp too."""
+    """Whether a held Pokémon is one the key names."""
     if isinstance(key, str) and TWIN in key:
         root, mark, *stats = key.split(TWIN)
         return identity(mon) == root and tag(mon) == mark and (not stats or stats == [stamp(mon)])
@@ -155,11 +144,10 @@ def find(rows, wanted, field='trade_key'):
 
 
 def assign(rows):
-    """Set each row's trade_key and trade_ambiguous in place, as apply lists them.
+    """Set each row's trade_key and trade_ambiguous in place.
 
-    A Pokémon alone in its family group keeps the family key. Twins get a twin key each. Twins that
-    share a nickname share the key too when they are interchangeable. When their stats differ, each
-    adds its stamp, and copies are ambiguous only if two different sets of stats give one stamp.
+    Interchangeable twins share a key. Copies are ambiguous only if two different sets of stats give one
+    stamp.
     """
     groups = defaultdict(list)
     for mon in rows:
@@ -190,8 +178,7 @@ def assign(rows):
 def interchangeable(rows, key):
     """The rows a trade key names when they are one Pokémon or interchangeable twins, else [].
 
-    ``rows`` carry the keys assign gives. A twin key may name several copies. Any other key must
-    name exactly one.
+    ``rows`` carry the keys assign gives.
     """
     found = [mon for mon in rows if answers(mon, key)]
     if not found or any(mon.get('trade_ambiguous') for mon in found):
@@ -202,11 +189,9 @@ def interchangeable(rows, key):
 
 
 def sendable(rows, slot, key):
-    """Whether party row ``slot`` may go for the trade key: it answers to the key, and the key names it
-    alone or interchangeable twins. ``rows`` hold the party first, then the boxed Pokémon.
+    """Whether party row ``slot`` may go for the trade key. ``rows`` hold the party first, then the boxes.
 
-    The preparation followed a copy picked by a stamped key to its party slot, and its stats change as
-    it is played, so the slot need only hold an unambiguous copy with that family key and nickname.
+    A held copy's stats change as it is played, so its stamp is not compared.
     """
     listed = [dict(row) for row in rows]
     assign(listed)
@@ -218,8 +203,7 @@ def sendable(rows, slot, key):
 def answering(key, roots, listed):
     """The indices of the held Pokémon a release request's key names.
 
-    ``roots`` are their family keys, party first, and ``listed(index)`` gives one as the PC page lists
-    it, which a twin key's nickname tag and stamp are read from. Only a twin family's copies are listed.
+    ``roots`` are their family keys, party first, and ``listed(index)`` gives one as the PC page lists it.
     """
     if not isinstance(key, str):
         return []
@@ -231,9 +215,7 @@ def answering(key, roots, listed):
 def picked(requests, roots, listed):
     """{index: key} for each release request whose key names exactly one held Pokémon (answering).
 
-    A key that several copies answer names none: a family key saved before twins were told apart, or
-    the key of twins alike in every stat. Such a request takes no Pokémon and is dropped, so it never
-    widens to the other copies.
+    A key that several copies answer names none, so a release never widens to the other copies.
     """
     named = {}
     for key in requests:
@@ -246,8 +228,7 @@ def picked(requests, roots, listed):
 def legacy_lock(preferences, mon):
     """Whether a lock still stored under this Pokémon's older trainer and DV key answers to it.
 
-    The upgrade leaves such a key where it is when it fits two species or the collection could not
-    be read yet. A lock fails safe, so it keeps every Pokémon it could mean.
+    A lock fails safe, so it keeps every Pokémon it could mean.
     """
     old = signature(mon)
     return bool(old) and (preferences.get(old) or {}).get('state') in ('locked', 'withdrawn')
@@ -267,11 +248,9 @@ def _value(raw):
 def sync_legacy(db, old, force=False):
     """Keep the older trainer and DV row in step with the family keys that start with it.
 
-    0.4.x looks a setting up only under the older key, so a rollback without a backup would drop
-    every Never trade lock moved to a family key and could then trade or release a locked Pokémon.
-    The older row therefore stays as a copy: Never trade when any family key with that signature
-    is locked (a lock fails safe), otherwise the one setting they share, and removed when there is
-    none. A row an older release wrote itself is left alone unless ``force`` is set.
+    0.4.x reads only the older key, so after a rollback without this copy it could trade or release a locked
+    Pokémon. The copy is Never trade when any family key with that signature is locked, otherwise the one
+    setting they share. A row an older release wrote itself is left alone unless ``force`` is set.
     """
     if not old or not individual.is_legacy(old):
         return
@@ -293,14 +272,12 @@ def sync_legacy(db, old, force=False):
 
 
 def upgrade(db, mons):
-    """Move trade settings stored under an older trainer and DV key to the family key, once.
+    """Move trade settings stored under an older trainer and DV key to the family key.
 
-    A setting moves only when exactly one held Pokémon answers to its old key. One that now fits
-    two different species stays where it is and applies to neither. The older row stays behind as
-    a copy for a rollback to 0.4.x (see sync_legacy). Returns False when the collection is not
-    fully readable yet, so the caller tries again later.
+    A setting whose old key fits two different species stays where it is. Returns False when the collection
+    is not fully readable yet, so the caller tries again later.
     """
-    # Family keys hold a dash after the trainer and DV signature. These rows are under the older key alone.
+    # Only family keys hold a dash.
     rows = [(k, raw) for k, raw in kv.starting(db, PREFIX)
             if '-' not in k[len(PREFIX):] and not is_mirror(_value(raw))]
     if not rows:
@@ -344,8 +321,7 @@ def blocked(mon):
 def protected(state, dvs, shiny=False):
     """Why the owner or the collection keeps a Pokémon out of every automatic trade, or ''.
 
-    ``state`` is the Pokémon's trade setting, ``dvs`` its five DVs and ``shiny`` a listing's own shiny
-    mark. The managed trades (gen2.trading) and the Gen II NPC trades (gen2.npc_trades) both ask it.
+    ``dvs`` are its five DVs and ``shiny`` a listing's own shiny mark.
     """
     if state == KEEP:
         return 'Set to Never trade by you'
@@ -355,7 +331,7 @@ def protected(state, dvs, shiny=False):
     if is_perfect(row):
         return 'Perfect DV partner preserved for the collection'
     if shiny or is_shiny(row):
-        # Built-in automatic rule: shinies never travel automatically, even when set to Prefer to trade.
+        # Even when set to Prefer to trade.
         return 'Shiny partner preserved for the collection'
     return ''
 
@@ -408,11 +384,10 @@ def _twin_rows(preferences):
 def _group_states(members, own_rows, saved):
     """The saved state of each copy in one family group, in order.
 
-    A twin's own row wins. A family key row counts for a copy alone in its group, as in 0.7.4. Among
-    twins it names the copy it saved the nickname of, and every copy when it saved none. Never trade
-    on a twin that is not held now, being in the Day-Care or renamed, keeps every copy without a row
-    of its own, since it could be any of them. A Never trade under the family key that 0.7.4 wrote
-    after a rollback keeps the copies it names over their own rows.
+    A twin's own row wins, except over a Never trade 0.7.4 wrote under the family key after a rollback.
+    Among twins a family key row names the copy it saved the nickname of, or every copy when it saved none.
+    Never trade on a twin not held now (in the Day-Care or renamed) keeps every copy without a row of its
+    own, since it could be any of them.
     """
     marks = [tag(mon) for mon in members]
     held = set(marks)
@@ -441,9 +416,8 @@ def _group_states(members, own_rows, saved):
 def apply(payload, preferences):
     """Copy a snapshot and attach preferences only to identifiable partners.
 
-    Neither generation has a unique individual ID. Pokémon that share a trainer, DVs and evolution
-    family are told apart by nickname (assign). Twins that share a nickname too suspend offers
-    instead of letting a selection drift to another partner, unless they are interchangeable.
+    Neither generation has a unique individual ID. Twins that cannot be told apart suspend offers, so a
+    selection never drifts to another partner, unless they are interchangeable.
     """
     party = [dict(mon) for mon in payload.get('party', ())]
     storage = payload.get('storage')
@@ -467,8 +441,7 @@ RANK = {AUTO: 0, FIRST: 1, KEEP: 2}
 def merged(preferences):
     """Settings for code that looks a Pokémon up by its family key alone, as policies do.
 
-    A twin's own setting counts for every copy: Never trade on one keeps them all from a release or a
-    training swap, then Prefer to trade. The twin rows stay, for code that reads them by twin key.
+    A twin's own setting counts for every copy, the strongest first: Never trade, then Prefer to trade.
     """
     out = dict(preferences)
     for root, rows in _twin_rows(preferences).items():
@@ -481,10 +454,9 @@ def merged(preferences):
 def changes(preferences, rows, key, value):
     """The rows update writes, {key: row or None to remove}, for a new setting on one copy.
 
-    A copy alone in its family group keeps its setting under the family key, as 0.7.4 does. Once twins
-    are held, each keeps its own row under its twin key. A family key row saved by 0.7.4 then moves to
-    the copy whose nickname it saved, and one that saved none keeps a Never trade on every other copy.
-    The family key row becomes the TWINS stand-in for 0.7.4.
+    A copy alone in its family group uses the family key, and twins use their twin keys. A family key row then
+    moves to the copy whose nickname it saved, or keeps a Never trade on every other copy when it saved none,
+    and becomes the TWINS stand-in.
     """
     root = base(key)
     group = [mon for mon in rows if identity(mon) == root]
@@ -500,7 +472,7 @@ def changes(preferences, rows, key, value):
         if named not in current:
             current[named] = saved
         elif _state(saved) == KEEP:
-            # A Never trade 0.7.4 wrote after a rollback wins, as upgrade decides.
+            # A Never trade 0.7.4 wrote after a rollback wins.
             current[named] = {**current[named], 'state': KEEP}
     elif saved is not None and _state(saved) == KEEP:
         for mon in group:

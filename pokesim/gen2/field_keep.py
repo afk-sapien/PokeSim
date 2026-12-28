@@ -1,27 +1,25 @@
 """Which party member stays out of the PC for the field moves it covers.
 
-Every errand that sends a party member to the PC, or away in an in-game trade, ranks the party with this one
-rule. A member it puts away for an owned Surf, Whirlpool or Waterfall that no one else knows or can learn
-makes the policy's HM loop fetch a partner for that move straight back (policy/__init__.py, story.partner_goal),
-and the errand that put it away then puts the partner away again.
+Every errand that sends a party member away must rank the party with this one rule. Putting away the only one
+for an owned HM makes the policy fetch a partner straight back (story.partner_goal), and the two take turns
+forever.
 """
 from ..planning.ledger import FIELD_MOVES
 
-# The HMs the policy fetches a party member for when no member knows or can learn them, with their events.
+# The HM moves the policy fetches a party member for: Surf, Whirlpool and Waterfall.
 FETCHED = {57: 'EVENT_GOT_HM03_SURF', 250: 'EVENT_GOT_HM06_WHIRLPOOL', 127: 'EVENT_GOT_HM07_WATERFALL'}
 
 
 def fetched(snapshot):
-    """The fetched HMs the player owns, which the policy keeps a party member for."""
+    """The FETCHED moves whose HM the player owns."""
     return frozenset(move for move, event in FETCHED.items() if snapshot.event(event))
 
 
 def field_keep(data, party, mon, owned):
     """How strongly ``mon`` stays in ``party`` for its field moves, lowest first, as (fetched, sole).
 
-    ``fetched`` is whether ``mon`` alone among the hatched members knows or can learn a move in ``owned``
-    (from fetched), so putting it away sends the policy for a partner. ``sole`` counts the field moves only it
-    knows. An egg uses no field move and covers none, so it is (False, 0).
+    ``fetched`` is whether only ``mon`` knows or can learn a move in ``owned``. ``sole`` counts the field moves
+    only it knows.
     """
     if mon.egg:
         return False, 0

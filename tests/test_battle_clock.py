@@ -30,9 +30,7 @@ def test_a_throw_restarts_the_clock_once_for_each_ball_carried():
     assert clock.look(wild(2), 950, count) == 500
     assert clock.look(wild(1), 1000, count) == 1000
     assert clock.look(wild(0), 1200, count) == 1200
-    # With the bag empty nothing restarts it again, and the timeout runs out as before.
     assert clock.look(wild(0), 5000, count) == 1200
-    # A snapshot that does not read as a running game changes nothing.
     assert clock.look(SimpleNamespace(valid=False, in_battle=0), 5100, count) == 1200
     # A trainer battle or the overworld starts the count over, and the next battle's first look only sets it.
     assert clock.look(wild(5, in_battle=2), 6000, count) is None
@@ -103,6 +101,6 @@ def test_the_scenario_replays_restart_their_battle_clock_on_a_throw_too():
     assert gen2.battle_clock(gen2_wild(20), None, 100) == 100
     assert gen2.battle_clock(gen2_wild(19), 100, 500) == 500
     assert gen2.battle_clock(gen2_wild(19), 500, 900) == 500
-    # A reload resets the watch, so the restored bag is not counted as balls picked back up.
+    # A reload can put balls back in the bag.
     gen2.reset()
     assert gen2.battle_clock(gen2_wild(20), None, 1000) == 1000

@@ -1,8 +1,4 @@
-"""Slice R4 of docs/design/adventure-state-store.md: the modules no earlier slice named keep no SQL of their own.
-
-The progress history, the trade settings and the walking returns of both generations pass their handle to
-pokesim/state/kv.py, pokesim/state/tracking.py and pokesim/state/journal.py.
-"""
+"""No module outside pokesim/state keeps SQL of its own (docs/design/adventure-state-store.md)."""
 import ast
 from contextlib import closing
 from pathlib import Path
@@ -15,7 +11,6 @@ from pokesim.store import Store
 from pokesim.trade import preferences
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
-# The slices R1 to R4 in one scan. ``self.lock`` is a class's own thread lock in the modules of R3.
 TRACKERS = ('shiny.py', 'catches.py', 'statistics.py', 'milestones.py', 'adventure_counters.py',
             'catch_rates.py', 'adventure_records.py', 'money_flow.py', 'gen2/tracking.py', 'gen2/statistics.py')
 LEDGERS = ('runtime/participant.py', 'rewards.py', 'runtime/reward_delivery.py', 'runtime/tm_purchase.py',
@@ -68,7 +63,6 @@ def test_a_prefix_scan_matches_the_prefix_exactly(store):
 
 
 def test_an_upgrade_moves_an_unreadable_setting_as_it_was_stored(store):
-    # A Red, Blue or Yellow Pikachu, as tests/test_trade_identity.py builds one.
     mon = {'species': 84, 'name': 'Pikachu', 'trainer_id': 4321, 'dvs': [7, 9, 3, 12, 6]}
     old, new = preferences.PREFIX + preferences.signature(mon), preferences.PREFIX + preferences.identity(mon)
     with store.transaction() as db:

@@ -1,4 +1,3 @@
-"""Small Gen II cartridge tables, in-game trade flags, the contest judge and the Ruins boards."""
 import random
 from collections import defaultdict
 from types import SimpleNamespace

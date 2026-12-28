@@ -1,11 +1,8 @@
 """Checkouts and environments for older commits, kept in a cache folder.
 
-A commit's checkout is ``git archive`` of it under ``trees/<sha>``. Its environment is synced
-from that checkout's own lock under ``envs/<key>``, where the key covers the lock, the pokecore
-member's tree when the commit has one, and the pyboy-rs choice. Commits that share all three
-share one environment. The pyboy-rs choice is ``current``, the wheel the running checkout's
-lock names for this machine, or ``own``, the one the commit's lock names. Holding one pyboy-rs
-across a bisect keeps an emulator change out of the search.
+Checkouts go under ``trees/<sha>`` and environments under ``envs/<key>``. The pyboy-rs choice is
+``current``, the wheel the running checkout's lock names, or ``own``, the one the commit's lock names.
+Holding one pyboy-rs across a bisect keeps an emulator change out of the search.
 """
 from __future__ import annotations
 
@@ -33,7 +30,6 @@ def git(*args, root=ROOT):
 
 
 def resolve(ref, root=ROOT):
-    """The full commit id of ``ref``."""
     return git('rev-parse', '--verify', f'{ref}^{{commit}}', root=root)
 
 
@@ -56,7 +52,6 @@ def _locked(cache, name):
 
 
 def tree(sha, cache=DEFAULT_CACHE, root=ROOT):
-    """The checkout of commit ``sha``, extracted once."""
     target = Path(cache) / 'trees' / sha
     if (target / READY).exists():
         return target
@@ -104,12 +99,11 @@ def wheel_for_machine(lock, package='pyboy-rs'):
 
 
 def current_pyboy(root=ROOT):
-    """The pyboy-rs wheel the running checkout's lock names for this machine."""
     return wheel_for_machine(tomllib.loads((Path(root) / 'uv.lock').read_text(encoding='utf-8')))
 
 
 def env_key(lock, core_tree, pyboy):
-    """The cache key of an environment: the lock's bytes, the pokecore tree id or None, the pyboy choice."""
+    """``lock`` is the lock file's bytes, and ``core_tree`` the pokecore tree id or None."""
     parts = [hashlib.sha256(lock).hexdigest(), core_tree or '-', pyboy]
     return hashlib.sha256('\n'.join(parts).encode()).hexdigest()[:20]
 
@@ -122,10 +116,7 @@ def _core_tree(sha, root):
 
 
 def environment(sha, checkout, pyboy=CURRENT, cache=DEFAULT_CACHE, root=ROOT, log=print):
-    """The environment for commit ``sha`` whose checkout is ``checkout``, synced once.
-
-    Returns (folder, pyboy-rs version installed in it).
-    """
+    """Returns (folder, pyboy-rs version installed in it)."""
     lock = (Path(checkout) / 'uv.lock').read_bytes()
     wheel = None
     if pyboy == CURRENT:

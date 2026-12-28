@@ -5,11 +5,9 @@
 # The app serves DEPLOY_DIR/pages/<the commit its image was built from>/static (docs/operations.md), which
 # tools/deploy_host.sh fills from the image. The commit must be on a remote branch, and nothing but
 # pokesim/web/static may differ between the container's commit and it, and no font (tools/web_only.py app).
-# The changed stylesheets and scripts are linted first. Assets go before pages, each by a rename, and files
-# the commit lacks go last. Then every changed file and every asset stamp on the first page must come back
-# from the app with the new bytes, or the old pages go back. The copy before the push stays in previous/, and --undo swaps the two.
-# No game stops, and no saved data is touched, so there is no backup. CI and the merge follow the push. When
-# CI fails, undo or push a fix. A push takes the deploy's lock, so the two never run together.
+# When the app does not serve the new bytes, the old pages go back. The copy before the push stays in
+# previous/, and --undo swaps the two. CI and the merge follow the push. When CI fails, undo or push a fix.
+# A push takes the deploy's lock, so the two never run together.
 set -eu
 HOST=${DEPLOY_HOST:?set DEPLOY_HOST to the SSH alias of the Docker host}
 DIR=${DEPLOY_DIR:?set DEPLOY_DIR to the app folder on the host}
@@ -37,9 +35,8 @@ site=$(sed -n 's/^PUBLIC_URL=//p' .env | sed 's|^[a-z]*://||; s|/.*||')
 cd "pages/$APP"
 get() { curl -fsS --max-time 10 ${site:+-H "Host: $site"} "http://$address$1"; }
 
-# Copies what differs in $1 over the served files, assets before pages, and names each on its output.
-# A page is read by its modified time, so each file gets a new one. Then the served files $1 lacks go, and
-# are named too.
+# Makes the served files those of $1, assets before pages, and names each changed or removed one on its output.
+# The app reads a page again only when its modified time changes, so each file gets a new one.
 apply() {
   (cd "$1/static" && find . -type f | sed 's|^\./||' | LC_ALL=C sort) > files.tmp
   { grep -v '\.html$' files.tmp || true; grep '\.html$' files.tmp || true; } | while read -r file; do
@@ -51,10 +48,8 @@ apply() {
     [ -f "$1/static/$file" ] || { rm "static/$file" && echo "$file"; } || return 1
   done < files.tmp && rm files.tmp && cp "$1/commit" commit.tmp && mv -f commit.tmp commit
 }
-# Every changed file comes back with its new bytes, and so does every stamp on the page a visitor gets first.
-# That is the Library, or with accounts the sign-in page, which the Library answers a redirect to. The
-# redirect names the public address, so the page is read at its own. A font keeps the mark written in the
-# page, which is no hash, and no push changes one.
+# With accounts the Library redirects to the sign-in page at the public address, so that page is read at its own
+# path. A font's mark in the page is no hash, and no push changes a font.
 served() {
   while read -r file; do
     [ -f "static/$file" ] || continue
@@ -77,7 +72,7 @@ if [ "$SHA" = --undo ]; then
 else
   rm -rf incoming
   mkdir -p incoming/static
-  # A tar cut between two files unpacks with no error, so its checksum says whether all of it came.
+  # A tar cut between two files unpacks with no error.
   cat > incoming/static.tar
   [ "$(sha256sum < incoming/static.tar | cut -c1-64)" = "$SUM" ] || refuse "the pages did not arrive whole"
   tar -xmf incoming/static.tar -C incoming/static

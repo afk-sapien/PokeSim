@@ -1,19 +1,14 @@
 """Run the local checks a pull request needs before it merges, post the result on its commit, and merge it.
 
-CI cannot run them, since the ladder gate, the private stuck-scenario replays and the slow set need the
-cartridges and private saves on this machine. Push the branch first, then from its clean checkout run
+CI has no cartridges or private saves. Push the branch first, then from its clean checkout run
   uv run --locked --extra dev python tools/preflight.py <cartridge folder> [--slow-only] [--no-post]
-It plays `tools/stage_ladder.py gate` (about 10 minutes), every replay under the heavy load gate (about 7
-minutes) and the tests marked slow under the same lock (about a minute), and posts the `preflight` commit
-status on HEAD. A replay named in the scenarios folder's known-failures.txt, or in a scenarios/index.toml row
-that expects stuck, that fails is the known baseline. A gate failure, any other failed, raised or skipped
-replay, or a slow set with a failure or no test passed, fails the preflight. `--slow-only` plays only the
-slow set, for a storage, UI, tooling or docs change. `--same-play` is for a refactor of play code. It first plays
-the SAME_PLAY rungs at the commit the branch starts from and at HEAD (about 4 minutes), and any difference in what
-the bot saw, decided or pressed fails it. Then it plays all of the above, and every number of the ladder gate must
-equal that commit's. The result also goes to the data folder's
-preflight/<commit>.json. Gold, Silver and Crystal need GEN2_DATA_DIR, or the script prepares that data in
-.release-local/gen2-data.
+It plays `tools/stage_ladder.py gate`, every private replay and the tests marked slow, and posts the
+`preflight` commit status on HEAD. A failed replay that known_replays() names is the known baseline. Any
+other failed, raised or skipped replay fails the preflight. `--slow-only` plays only the slow set, for a
+storage, UI, tooling or docs change. `--same-play` is for a refactor of play code. It also plays the
+SAME_PLAY rungs at the commit the branch starts from and at HEAD, and any difference in what the bot saw,
+decided or pressed, or in a number of the ladder gate, fails it. The result also goes to the data folder's
+preflight/<commit>.json. Without GEN2_DATA_DIR the script prepares that data in .release-local/gen2-data.
 
   uv run --locked --extra dev python tools/preflight.py merge <pull request> [--body TEXT]
 squash-merges the pull request's head only when that head's report passed with a passing slow set and its
@@ -41,12 +36,11 @@ GATE_TIMEOUT = '30m'
 REFACTOR_GATE_TIMEOUT = '60m'
 REPLAY_MINUTES = 40
 SLOW_TIMEOUT = '20m'
-# Free memory in MB each part waits for in the load gate. The peaks were 1,035 MB for the gate, 2,954 MB for the replays
-# and 2,271 MB for a refactor's rungs and slow set.
+# Free memory in MB each part waits for in the load gate, above its measured peak.
 GATE_MEMORY = '2000'
 REPLAY_MEMORY = '4000'
-# What a refactor plays before and after: the story and the postgame of both generations, on all six games. With both heal
-# lines 5 points higher, only blue/badges_4 and yellow/badges_4 of 15 Gen I rungs played differently.
+# The story and the postgame of both generations, on all six games. blue/badges_4 and yellow/badges_4 are the
+# Gen I rungs that show a small change of the heal lines.
 SAME_PLAY = ('red/badges_2', 'blue/badges_4', 'yellow/badges_4', 'gold/badges_4', 'silver/badges_6', 'red-deep/post_game',
              'yellow-deep/post_game', 'gold-deep/post_game', 'crystal-deep/post_game')
 SAME_PLAY_MEMORY = '3000'
@@ -73,14 +67,13 @@ def head(root=ROOT):
 
 
 def known_failures(path):
-    """The scenario names in a known-failures file, without blank lines and # comments."""
     if not path.exists():
         return set()
     return {line.split('#', 1)[0].strip() for line in path.read_text(encoding='utf-8').splitlines()} - {''}
 
 
 def expected_stuck(index=INDEX):
-    """The scenarios the tracked index expects to stay stuck, since their stall is still open."""
+    """The scenarios the tracked index expects to stay stuck. Their stall is still open."""
     if not index.exists():
         return set()
     rows = tomllib.loads(index.read_text(encoding='utf-8')).get('scenario', [])
@@ -88,13 +81,12 @@ def expected_stuck(index=INDEX):
 
 
 def known_replays():
-    """The replays whose failure is the known baseline: the names in the scenarios folder's
-    known-failures.txt and the index rows that expect stuck. tools/nightly_tests.sh reads the same set."""
+    """The replays whose failure is the known baseline. tools/nightly_tests.sh reads the same set."""
     return known_failures(scenarios_dir() / 'known-failures.txt') | expected_stuck()
 
 
 def junit_cases(junit):
-    """Each test case in a pytest JUnit report with whether it passed, failed or was skipped."""
+    """(case, 'passed', 'failed' or 'skipped') for each test case in a pytest JUnit report."""
     if not Path(junit).exists():
         return
     for case in ET.parse(junit).getroot().iter('testcase'):
@@ -108,19 +100,19 @@ def junit_cases(junit):
 
 
 def replay_outcomes(junit):
-    """Each replay's scenario and whether it passed, failed or was skipped, from a pytest JUnit report."""
+    """{scenario: outcome}"""
     return {case.get('name')[len(REPLAY) + 1:-1]: outcome for case, outcome in junit_cases(junit)
             if case.get('name', '').startswith(f'{REPLAY}[') and case.get('name').endswith(']')}
 
 
 def slow_outcomes(junit):
-    """Each slow test, as module::name, and whether it passed, failed or was skipped."""
+    """{module::name: outcome}"""
     return {f'{case.get("classname")}::{case.get("name")}': outcome for case, outcome in junit_cases(junit)}
 
 
 def slow_problems(slow):
-    """What keeps a slow set result from passing: it did not run, a test failed, none passed, or pytest
-    stopped. ``slow`` is the run's exit and each test's outcome, or None."""
+    """What keeps a slow set result from passing. ``slow`` holds the run's exit and each test's outcome,
+    or is None when it did not run."""
     if slow is None:
         return ['the slow set did not run']
     failed = sorted(name for name, seen in slow['tests'].items() if seen == 'failed')
@@ -135,7 +127,7 @@ def slow_problems(slow):
 
 def with_until(folder, names):
     """How many of the replayed scenarios name an until, the event they were captured for. The rest pass
-    on any achievement within their quiet window, which can be routine play rather than their purpose."""
+    on any achievement within their quiet window, which can be routine play."""
     untils = {}
     for path in Path(folder).glob('**/scenario.json'):
         try:
@@ -147,7 +139,7 @@ def with_until(folder, names):
 
 
 def baseline_due():
-    """The line that asks for a fresh gate baseline, from two commits before the gate stops on its age, or None."""
+    """A line that asks for a fresh gate baseline two commits before the gate stops on its age, or None."""
     sys.path.insert(0, str(ROOT))   # run as a script, so the tools package below resolves
     from tools import stage_ladder
     age, limit = stage_ladder.baseline_age(stage_ladder.GATE_BASELINE), stage_ladder.GATE_BASELINE_AGE
@@ -158,7 +150,7 @@ def baseline_due():
 
 
 def same_play_problems(same):
-    """What keeps a refactor from passing. ``same`` is each rung's exit from `diverge --require-same`."""
+    """``same`` is each rung's exit from `diverge --require-same`: 0 the same play, 1 not."""
     parted = [rung for rung, code in same.items() if code == 1]
     broken = [f'{rung} (exit {code})' for rung, code in same.items() if code not in (0, 1)]
     return ([f'the play changed on {", ".join(parted)}'] if parted else []) + (
@@ -166,10 +158,9 @@ def same_play_problems(same):
 
 
 def judge(gate_code, pytest_code, outcomes, known, slow, untils=None, same=None):
-    """The problems that fail the preflight, the known failures that now pass, and a summary for the status.
-    A ``gate_code`` of None is a slow only run, which plays neither the gate nor the replays. ``slow`` is the
-    slow set's exit and each test's outcome. ``untils`` is how many of the replays name an until, which a
-    passing summary states. ``same`` is what `run_same_play` found, for a refactor."""
+    """(problems that fail the preflight, known failures that now pass, summary for the status).
+    A ``gate_code`` of None is a slow only run, which plays neither the gate nor the replays. ``slow`` is
+    as in `slow_problems`, ``untils`` from `with_until` and ``same`` from `run_same_play`."""
     problems = same_play_problems(same or {})
     by = {outcome: sorted(name for name, seen in outcomes.items() if seen == outcome)
           for outcome in ('passed', 'failed', 'skipped')}
@@ -202,7 +193,6 @@ def judge(gate_code, pytest_code, outcomes, known, slow, untils=None, same=None)
 
 
 def post(sha, state, description):
-    """Sets the preflight status on ``sha`` with the signed-in gh account."""
     subprocess.run(['gh', 'api', '-X', 'POST', f'repos/{{owner}}/{{repo}}/statuses/{sha}', '-f', f'state={state}',
                     '-f', f'context={CONTEXT}', '-f', f'description={description[:140]}'],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
@@ -214,8 +204,7 @@ def pushed(sha):
 
 
 def environment(roms):
-    """The environment both checks run in, with Gen II game data prepared when none is set. The helper
-    checks the data a run before left and prepares it again when it is stale or broken."""
+    """The environment of the checks. The Gen II helper also replaces stale or broken data a run before left."""
     env = dict(os.environ, DATA_DIR=str(data_dir()), GEN2_CARTRIDGE_DIR=str(roms))
     if not env.get('GEN2_DATA_DIR'):
         prepared = ROOT / '.release-local' / 'gen2-data'
@@ -226,8 +215,8 @@ def environment(roms):
 
 
 def run_gate(roms, env, parent=None):
-    """Plays the ladder gate, which takes the heavy load gate itself, and returns its exit code. With a ``parent``
-    every number must equal that commit's, whose gate plays first when it left no report."""
+    """The ladder gate takes the heavy load gate itself. With a ``parent`` every number must equal that
+    commit's, whose gate plays first when it left no report."""
     env = {'POKESIM_LOAD_GATE_MEMORY': GATE_MEMORY, **env}
     command = ['timeout', REFACTOR_GATE_TIMEOUT if parent else GATE_TIMEOUT, sys.executable,
                str(ROOT / 'tools' / 'stage_ladder.py'), 'gate', str(roms), str(data_dir() / 'ladder'),
@@ -245,7 +234,7 @@ def start_of_branch(sha):
 
 
 def run_same_play(roms, env, base, sha):
-    """Plays each SAME_PLAY rung at both commits under the heavy load gate. Returns each rung's exit code."""
+    """Plays each SAME_PLAY rung at both commits. Returns {rung: exit code}."""
     env = {'POKESIM_LOAD_GATE_MEMORY': SAME_PLAY_MEMORY, **env}
     found = {}
     for rung in SAME_PLAY:
@@ -256,12 +245,10 @@ def run_same_play(roms, env, base, sha):
 
 
 def run_replays(env, junit):
-    """Replays every private scenario in one pytest run under the heavy load gate and returns its exit code."""
     env = {'POKESIM_LOAD_GATE_MEMORY': REPLAY_MEMORY, **env, 'POKESIM_SCENARIO_TESTS': '1',
            'POKESIM_SCENARIOS': str(scenarios_dir())}
-    # The replay pool ends a hung replay after 20 minutes and names it, so the run's stall limit sits above that
-    # in place of its 15 minute default, and 5 minutes under the timeout. A hang of the pool itself then prints
-    # its stacks before the timeout ends the run.
+    # The replay pool ends a hung replay after 20 minutes and names it, so the stall limit sits above that. It
+    # sits 5 minutes under the timeout, so a hang of the pool itself still prints its stacks.
     command = ['timeout', f'{REPLAY_MINUTES}m', 'sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable,
                '-m', 'pytest', '-q', '-rfs', '-n', '0', '-p', 'no:cacheprovider', '--stall-minutes',
                str(REPLAY_MINUTES - 5), f'--junitxml={junit}', f'tests/test_scenarios.py::{REPLAY}']
@@ -269,8 +256,8 @@ def run_replays(env, junit):
 
 
 def run_slow(roms, env, junit):
-    """Runs the tests marked slow, which CI never runs, with every cartridge under the heavy load gate, and
-    returns the exit code. The replays' environment leaves the Gen I cartridges out, so this run adds them."""
+    """Runs the tests marked slow, which CI never runs. The replays' environment has no Gen I cartridges, so
+    this run adds them."""
     env = dict(env, POKESIM_SLOW_TESTS='1', **{name: str(Path(roms) / file) for name, file in CARTRIDGES.items()})
     env.pop('POKESIM_SCENARIO_TESTS', None)
     command = ['timeout', SLOW_TIMEOUT, 'sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable,
@@ -280,15 +267,14 @@ def run_slow(roms, env, junit):
 
 
 def pull_request(number):
-    """The pull request's head commit, title and description, from gh."""
     shown = subprocess.run(['gh', 'pr', 'view', str(number), '--json', 'headRefOid,title,body'], cwd=ROOT,
                            check=True, capture_output=True, text=True).stdout
     return json.loads(shown)
 
 
 def web_only(number, sha):
-    """Whether a pull request changes only what CI's web checks cover. As in CI, the commit it starts from
-    holds the rule, so a change cannot loosen it for itself, and one from before the rule never passes."""
+    """Whether a pull request changes only what CI's web checks cover. The rule is read from the commit it
+    starts from, so a change cannot loosen it for itself."""
     def git(*args):
         return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
 
@@ -300,7 +286,6 @@ def web_only(number, sha):
 
 
 def check_report(sha):
-    """Refuses a head without a passing report with a passing slow set."""
     path = data_dir() / 'preflight' / f'{sha}.json'
     if not path.exists():
         raise SystemExit(f'no preflight report for {sha[:7]}, so run tools/preflight.py on that head first')
@@ -321,17 +306,15 @@ def merge(argv):
     args = parser.parse_args(argv)
     pull = pull_request(args.number)
     sha = pull['headRefOid']
-    # The slow set plays Python that no page can break.
     if not web_only(args.number, sha):
         check_report(sha)
-    # The same gate as tag, publish and deploy, on the pull request's own runs. A job that got no runner is
-    # rerun once; a job that ran and failed stops it at once with its failed line.
+    # A job that got no runner is rerun once. A job that ran and failed stops the gate at once.
     gate = [sys.executable, str(ROOT / 'tools' / 'release.py'), 'check-gates', '--repo', REPO,
             '--event', 'pull_request', '--sha', sha, '--rerun']
     if subprocess.run(gate, cwd=ROOT, check=False).returncode:
         raise SystemExit(f'the CI gate on {sha[:7]} did not pass, so it is not merged')
     body = pull['body'] if args.body is None else args.body
-    # An explicit body also keeps gh from writing the commit list with a Co-authored-by line.
+    # Without an explicit body gh writes the commit list with a Co-authored-by line.
     subprocess.run(['gh', 'pr', 'merge', str(args.number), '--squash', '--match-head-commit', sha,
                     '--subject', f'{pull["title"]} (#{args.number})', '--body', body], cwd=ROOT, check=True)
     return 0

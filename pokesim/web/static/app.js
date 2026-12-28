@@ -1,8 +1,8 @@
 if (location.pathname === PokeSim.url('/') && location.hash === '#journal') location.replace(PokeSim.url('/journal'))
 const $ = (selector) => document.querySelector(selector)
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&': '&amp', '<': '&lt', '>': '&gt', '"': '&quot', "'": '&#39'}[char] + String.fromCharCode(59)))
-// The live page draws its state every 2 seconds. Writing a value an element already shows still
-// costs the browser a mutation and a style pass, and markup also rebuilds its nodes, so skip it.
+// The page draws its state every 2 seconds. Writing an unchanged value still costs a mutation and a
+// style pass, and markup rebuilds its nodes.
 const drawn = new WeakMap()
 function put(element, property, value) {
   if (!element) return
@@ -22,8 +22,7 @@ function set(selector, property, value) {
 const fmt = (value) => Number(value || 0).toLocaleString()
 const BADGES = ['Boulder', 'Cascade', 'Thunder', 'Rainbow', 'Soul', 'Marsh', 'Volcano', 'Earth']
 const LEADERS = ['Brock', 'Misty', 'Lt. Surge', 'Erika', 'Koga', 'Sabrina', 'Blaine', 'Giovanni']
-// A cable trade leaves no screenshot behind, so the card drew a placeholder glyph and said
-// nothing about the swap. Draw the two Pokemon instead, with the trainer on the other end.
+// A cable trade leaves no screenshot, so its card draws the two Pokémon.
 function tradeArt(event) {
   let detail
   try { detail = event.detail ? JSON.parse(event.detail) : null } catch (_) { return '' }
@@ -39,9 +38,8 @@ function tradeArt(event) {
     + `</span>`
 }
 
-// The planner passes through a gap between projects, and a decision tick can land on a League map
-// or the ceremony, so the raw objective flickers several times a minute. Hold the last real one:
-// a gap is not a new plan, and a title has to persist to replace the headline.
+// The raw objective flickers several times a minute: the planner passes through a gap between projects,
+// and a decision tick can land on a League map or the ceremony. A title has to persist to be shown.
 // The walk between projects keeps the gap's id, and its steps left tell it apart.
 const PLANNING = 'collect_plan'
 const isGap = objective => objective?.id === PLANNING && objective.steps == null
@@ -50,9 +48,8 @@ let currentSpeed = 1
 let shownObjective = null
 let pendingObjective = null
 let pendingSightings = 0
-// Both generations name the goal that runs now in strategy.goal. A worker from before it names the goal
-// by key and label in Gold, Silver and Crystal, and by id and title in Red, Blue and Yellow. The id stays
-// the objective's, so the planning gap reads the same in both.
+// An older worker sends no strategy.goal. It names the goal by key and label in Gold, Silver and Crystal,
+// and by id and title in Red, Blue and Yellow.
 function objectiveOf(strategy) {
   const objective = strategy?.objective
   const goal = strategy?.goal
@@ -87,11 +84,11 @@ let paused = false
 let manualMode = false
 // A Pause, Resume or Take Control the library took but the game has not run yet.
 let pendingControl = null
-// The library's generation for that Pause or Resume, so the page sees when another change replaced it.
+// The library's generation number of that change. Any other number means another change replaced it.
 let pendingGeneration = null
 const PENDING = {pause: 'Pausing once the game can', resume: 'Resuming once the game can', take_control: 'Taking control once the game can'}
-// A control answers once the game finishes its current step, often half a second later. Until then its
-// button says what it is doing, and the state redraws in between leave that label alone.
+// A control answers once the game finishes its current step, often half a second later. State redraws
+// in between leave the button's working label alone.
 const WORKING = {'Take control': 'Taking control…', 'Take control back': 'Taking control…', 'Ask for control': 'Asking…',
   'Let AI play': 'Handing back…', 'Stop playing': 'Stopping…', 'Leave the line': 'Leaving the line…',
   Pause: 'Pausing…', Resume: 'Resuming…', 'Save now': 'Saving…'}
@@ -114,13 +111,12 @@ function stopWorking(button) {
   const busy = working.get(button)
   if (!busy) return
   working.delete(button)
-  // Take control and Pause then show the state the game answered with.
   if (button.textContent === busy.text) button.textContent = busy.label
   renderLease()
   renderPause()
 }
 let stoppedNow = false
-// This person's role on the adventure. Without accounts everyone is the owner.
+// Without accounts everyone is the owner.
 let role = 'owner'
 let lease = null
 let leaseEnforced = false
@@ -130,7 +126,7 @@ let currentParty = []
 let eventFilter = 'highlights'
 const EVENT_PAGE = 8
 let eventRows = []
-// How many entries the viewer has loaded: the first page plus one more for each Load more.
+// How many entries the viewer has loaded, a page more for each Load more.
 let eventWindow = EVENT_PAGE
 let eventGeneration = 0
 let eventBusy = false
@@ -162,7 +158,7 @@ async function post(action, value) {
 // With accounts, one person at a time plays by hand. The library keeps that control lease.
 const holding = () => !leaseEnforced || Boolean(lease?.you_hold)
 const canPress = () => !viewerOnly && role !== 'viewer' && holding()
-// Why the library took this page out of the line for control, which it says once.
+// The library says only once why it took this page out of the line for control.
 const LEFT_LINE = {
   quiet: 'You left the line for control because this page was hidden too long. Ask again to wait.',
   refused: 'The person playing turned down your request for control.',
@@ -171,7 +167,7 @@ const LEFT_LINE = {
 }
 
 async function refreshLease() {
-  // A standalone game, or a library without accounts, has no lease. The library stamps the page when it has one.
+  // A standalone game, or a library without accounts, has no lease.
   if (!PokeSim.base || !document.querySelector('meta[name="pokesim-lease"]')) return
   try {
     const response = await PokeSim.fetch('/api/lease', {cache: 'no-store'})
@@ -212,7 +208,6 @@ function renderLease() {
   const box = $('#lease')
   const status = leaseEnforced ? lease : null
   const manages = role === 'manager' || role === 'owner'
-  // The box speaks only while someone plays by hand or waits to. What happens when control ends is in Settings.
   put(box, 'hidden', !status || stoppedNow || !(status.holder || status.queued || status.idle_warning || status.queue?.length))
   $('.controller')?.querySelectorAll('[data-b]').forEach((button) => put(button, 'disabled', !holding()))
   const take = $('#take-control')
@@ -258,7 +253,7 @@ async function control(button, action, value, message) {
   try {
     const reply = await post(action, value)
     if (reply?.applied === false && reply.detail) {
-      // The library sends it again until the game runs it, so the page says it is on its way.
+      // The library sends it again until the game runs it.
       pendingControl = PENDING[action] ? action : null
       pendingGeneration = Number.isInteger(reply.generation) ? reply.generation : null
       toast(reply.detail)
@@ -284,12 +279,10 @@ function renderParty(party) {
   if (signature === partySignature || $('#party').contains(document.activeElement)) return
   partySignature = signature
   set('#party-count', 'textContent', `${party.length} / 6`)
-  // party.js draws the cards Live and Stats share.
   $('#party').innerHTML = PartyCards.html(party)
   if (party.length) fitSprites($('#party'))
 }
 
-// Portrait scaling is shared; see panel.js.
 const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 
 async function refreshState() {
@@ -300,7 +293,7 @@ async function refreshState() {
     if (!response.ok) throw new Error('Unavailable')
     const state = await response.json()
     if ($('#connection').classList.contains('is-offline')) window.pokesimScreen?.reconnect()
-    // A stopped adventure shows its last save read only, so it takes no controls either.
+    // A stopped adventure shows its last save, read only.
     const stopped = Boolean(state.stopped)
     stoppedNow = stopped
     role = ['viewer', 'player', 'manager', 'owner'].includes(state.role) ? state.role : 'owner'
@@ -328,7 +321,6 @@ async function refreshState() {
     }
     manualMode = state.manual_mode
     $('.game-card')?.classList.toggle('is-manual', manualMode)
-    // The status lamp under the screen follows the game: lit while it runs, amber while it is paused.
     $('.game-card')?.classList.toggle('is-paused', Boolean(paused) && !manualMode)
     set('#control-mode', 'textContent', stopped ? 'Stopped. Showing the last save' : manualMode ? 'You’re playing. AI paused' : paused ? 'Game paused' : 'AI is playing')
     renderLease()
@@ -341,7 +333,7 @@ async function refreshState() {
     $('#pause')?.classList.toggle('is-pending', pendingControl === 'pause' || pendingControl === 'resume')
     $('#connection').classList.toggle('is-paused', paused)
     $('#connection').classList.remove('is-offline')
-    // The live page says what is playing once, under the screen. The rail speaks there only when the connection drops.
+    // On the live page the rail speaks only when the connection drops.
     $('#connection').classList.toggle('is-quiet', Boolean($('#control-mode')))
     const playback = stopped ? 'Stopped' : manualMode ? 'In control' : paused ? 'Paused' : 'Running'
     set('#status', 'textContent', playback)
@@ -365,12 +357,10 @@ async function refreshState() {
     set('#strategy-panel', 'hidden', !objective)
     renderIntent(strategy || {})
     const steady = steadyObjective(objective)
-    // The reason the Live page shows under the goal, or nothing when it only repeats the goal.
     let shownReason = ''
     if (steady) {
       set('#objective', 'textContent', steady.title)
-      // The reason often repeats the objective word for word, which read as a
-      // second copy of the heading. Show it only when it adds something.
+      // The reason often repeats the objective word for word.
       if (!planning) {
         const reason = String(strategy?.reason || '').trim()
         const plain = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
@@ -379,12 +369,12 @@ async function refreshState() {
         set('#decision', 'textContent', shownReason)
         set('#decision', 'hidden', repeats)
       }
-      // Actions are internal names like "shortcut: choose_move", so they read as words, and a comma keeps them apart from the tile count.
+      // Actions are internal names like "shortcut: choose_move".
       const action = (strategy?.action || '').replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase())
       set('#action-tag', 'textContent', action)
       set('#progress', 'textContent', `${action ? ', ' : ''}${fmt(strategy?.visited_tiles)} tiles explored`)
     }
-    // Other pages, like Stats, show the same goal from this answer instead of asking again.
+    // The Stats page listens for this instead of asking again.
     if (typeof CustomEvent === 'function') {
       document.dispatchEvent?.(new CustomEvent('pokesim:state', {detail: {state, objective: steady, reason: shownReason, playback, planning}}))
     }
@@ -397,8 +387,7 @@ async function refreshState() {
     set('#playtime', 'textContent', time.split(':').slice(0, 2).map((v) => v.padStart(2, '0')).join(':') + (clock?.lower_bound ? '+' : ''))
     set('#playtime', 'title', clock?.lower_bound ? 'At least this much simulated playtime. The cartridge had already reached its limit when app tracking began.' : 'Simulated playtime tracked by the app. Pauses and server downtime are excluded.')
     set('#clock-note', 'textContent', clock?.lower_bound ? 'Earlier time hit the game limit' : '')
-    // Gold, Silver and Crystal keep a cartridge clock that decides what appears and when. It runs on
-    // game time, so it moves at the simulation's speed. Gen I has none and the slot stays hidden.
+    // The clock of Gold, Silver and Crystal runs on game time, so it moves at the simulation's speed. Gen I has none.
     const cartridge = state.clock
     set('#game-clock', 'hidden', !cartridge)
     if (cartridge) {
@@ -407,7 +396,7 @@ async function refreshState() {
       set('#game-clock-day', 'textContent', day)
       set('#game-clock-time', 'textContent', shown)
       set('#game-clock-period', 'textContent', cartridge.period || '')
-      // A phone shows the game's own short words (MORN, DAY, NITE) so the place name keeps its room.
+      // A phone shows the game's own short words (MORN, DAY, NITE).
       const period = $('#game-clock-period')
       const short = ({ Morning: 'Morn', Night: 'Nite' })[cartridge.period] || cartridge.period || ''
       if (period && period.dataset.short !== short) period.dataset.short = short
@@ -415,7 +404,7 @@ async function refreshState() {
     }
     set('#trainer-name', 'textContent', game.player_name || 'A new trainer')
     set('#randomizer-code', 'hidden', !state.randomizer)
-    // Only the Live page has the share code. Other pages skip it rather than stop here.
+    // Only the Live page has the share code.
     if (state.randomizer && !$('#randomizer-code')?.dataset.copied) set('#randomizer-code', 'textContent', state.randomizer.code)
     set('#trainer-rival', 'textContent', game.rival_name ? `Trainer, rival ${game.rival_name}` : 'Trainer, a new story begins')
     set('#dex-count', 'innerHTML', `${fmt(game.owned)}<span class="unit">/${game.dex_total || 151}</span>`)
@@ -441,21 +430,17 @@ async function refreshState() {
 
 const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', release: 'Released', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
 // Gold, Silver and Crystal log every new owned entry as a catch titled "… joined the Pokédex",
-// whether a catch, a gift, a trade, a hatch or an evolution brought it, so only a confirmed
-// catch reads as Caught.
+// also for a gift, a trade, a hatch or an evolution.
 const eventLabel = (event) => event.type === 'catch' && / joined the Pokédex$/.test(event.title) ? 'Pokédex entry' : EVENT_LABELS[event.type] || 'Journal'
-// The team filter: every entry about who travels, joins, grows or leaves.
+// The team filter
 const TEAM_TYPES = 'catch,obtain,trade,hatch,evolve,level,day_care,release'
-// Each entry's lamp says what kind of moment it was, so the log can be skimmed by colour
-// as well as read: milestones in signal, the team in green, a blackout in red.
 const EVENT_LAMPS = {badge: 'signal', champion: 'signal', catch: 'ok', obtain: 'ok', trade: 'ok', evolve: 'ok', level: 'ok', day_care: 'ok', blackout: 'crit', trainer: 'warn'}
 function renderEvents() {
   // The journal reads again every 15 seconds. Unchanged entries keep their nodes and loaded pictures.
   put($('#events'), 'innerHTML', eventRows.map((event) => {
     const date = new Date(event.ts * 1000)
     const lamp = EVENT_LAMPS[event.type] ? ` data-on="${EVENT_LAMPS[event.type]}"` : ''
-    // A catch, hatch or evolution is usually logged mid-cutscene, while the screen is black or
-    // showing a dialog, so the Pokemon it is about says more than its screenshot does.
+    // A catch, hatch or evolution is usually logged mid-cutscene, with a black screen or a dialog.
     const species = event.species_dex
       ? `<span class="species-art"><img loading="lazy" src="${PokeSim.sprite(event.species_dex)}" alt="" width="56" height="56"></span>`
       : ''
@@ -485,8 +470,8 @@ async function refreshEvents(append = false) {
     if (!response.ok) throw new Error('Could not open the journal')
     const rows = await response.json()
     if (generation !== eventGeneration) return
-    // A full newest page that ends above every shown entry may have skipped some between them, and
-    // Load more only reads below the oldest shown, so the journal starts again from that page.
+    // A full newest page that ends above every shown entry may have skipped some, and Load more only
+    // reads below the oldest shown, so the journal starts again from that page.
     const restart = !append && (!eventRows.length || rows.length === EVENT_PAGE && rows.at(-1).id > eventRows[0].id)
     if (append) eventRows = [...eventRows, ...rows.filter((row) => !eventRows.some((existing) => existing.id === row.id))]
     else if (restart) eventRows = rows
@@ -504,7 +489,6 @@ async function refreshEvents(append = false) {
     set('#journal-stale', 'hidden', true)
   } catch (_) {
     if (!eventRows.length) $('#events').innerHTML = '<p class="journal-empty">The journal is taking a moment. We’ll try again shortly.</p>'
-    // Entries already on screen stay, with a word that they may be behind and a way to ask again.
     else if (generation === eventGeneration) set('#journal-stale', 'hidden', false)
   } finally {
     eventBusy = false
@@ -524,9 +508,8 @@ $('#lease-queue')?.addEventListener('click', (event) => {
   const button = event.target.closest('[data-lease-action]')
   if (button) leaseAction(button, button.dataset.leaseAction, button.dataset.user)
 })
-// The library ends a lease whose page goes quiet, and drops a quiet page from the queue, so a
-// holding or waiting page checks in. Browsers slow a hidden tab's timers, so a page that comes
-// back into view checks in at once and hears whether it is still in line.
+// The library ends the lease of a page that goes quiet and drops it from the queue. Browsers slow a
+// hidden tab's timers, so a page that comes back into view checks in at once.
 function heartbeat() {
   if (!leaseEnforced || !(lease?.you_hold || lease?.queued)) return
   PokeSim.fetch('/api/lease', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({action: 'heartbeat'})})
@@ -593,7 +576,6 @@ if ($('#copy-view-link')) $('#copy-view-link').onclick = async (event) => {
   const link = new URL(button.dataset.viewLink, location.origin).href
   try {
     await navigator.clipboard.writeText(link)
-    // A small "Copied" note under the rail key, also read out as a status.
     const note = button.querySelector('.rail-key-note')
     button.dataset.copied = ''
     if (note) note.textContent = 'Copied'
@@ -712,8 +694,7 @@ async function manualPress(button) {
     return false }
 }
 let lastKeyPress = 0
-// Keys play only while the screen or the gamepad has focus, or the screen fills the display,
-// so arrows and Shift still scroll the page and extend a selection everywhere else.
+// Everywhere else arrows and Shift still scroll the page and extend a selection.
 const keysPlay = (target) => Boolean(target.closest?.('#screen, #manual-controls')) || document.fullscreenElement === $('#screen')
 window.addEventListener('keydown', (event) => {
   if (!canPress() || !$('#screen') || globalThis.PartyPopup?.isOpen()) return
@@ -732,13 +713,11 @@ setInterval(() => { if (!document.hidden) refreshState() }, 2000)
 setInterval(() => { if (!document.hidden) refreshEvents() }, 15000)
 
 function renderIntent(strategy) {
-  // Side by side in the plan row, a next step identical to the current one just reads as an echo.
   const next = strategy.next?.title
   const repeated = Boolean(next) && next === (shownObjective?.title || strategy.objective?.title)
   set('#next-objective', 'textContent', repeated ? 'Finish the plan first' : next || 'Continue the journey')
 }
 
-// A party member opens the same detail popup as the PC page (party-popup.js).
 $('#party')?.addEventListener('click', (event) => {
   const button = event.target.closest('[data-partner]')
   if (!button) return

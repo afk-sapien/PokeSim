@@ -1,16 +1,10 @@
 """Replay journal history through today's stall checks and the typed progress model side by side.
 
-docs/design/goal-system.md, section 12. The input is a read-only copy of an adventures folder,
-never a live data folder. Every database opens read-only. The tool reads the journal, the capture
-receipts, the progress, progress_events and statistics tables, kv and the stall bundle reports. It
-never reads save state and never writes into its input. An adventure replays the progress_events rows
-the writers stored when its window holds any, and rows rebuilt from the journal otherwise.
-Its quiet checks count raw frames since the last progress, as the frames a healthy hunt was spared
-are kept only as one running total in save state, which this tool never reads.
-
-A third model, LedgerChecks, runs the progress ledger of runtime/ledger.py over the same history
-(docs/design/progress-and-recovery.md, section 5.2), and the stall_truth rows join the ground truth.
-The report counts what section 5.4 asks for beside the old checks.
+The input is a read-only copy of an adventures folder, never a live data folder. The tool never reads
+save state and never writes into its input. Its quiet checks count raw frames since the last progress,
+so a healthy hunt counts as quiet. A third model runs the progress ledger of runtime/ledger.py over the
+same history. See docs/design/goal-system.md, section 12, and docs/design/progress-and-recovery.md,
+section 5.
 
     python -m pokesim.replay progress run STORES_DIR [STORES_DIR ...] --days 14 --out REPORT_JSON [--labels LABELS_JSON] [--churn-n 10] [--rows stored|reclassified|rebuilt]
     python -m pokesim.replay progress report REPORT_JSON
@@ -44,49 +38,42 @@ from pokesim.stalls import (ALERT_GAME_MINUTES, FRAMES_PER_GAME_MINUTE, GEN1_HEL
                             REAL_PROGRESS, LossLoop, LoopGuard, StallWatch, _RECEIVED, _RELEASED, species_key)
 
 GEN2 = frozenset({'gold', 'silver', 'crystal'})
-# The stall clock moves on a new high in badges, event flags, Pokédex entries, areas, experience or
-# League wins (Supervisor.progressed, from _note_progress in both emulators). The journal shows these
-# entries for them, and a rise in owned comes from the progress table.
+# The journal entries that stand for a new high of the live stall clock. A rise in owned comes from the
+# progress table.
 NEW_HIGH = frozenset({'badge', 'champion', 'map', 'level', 'trainer', 'hatch', 'item'})
-# The guard checks run about once a minute.
-TICK = 60
-# A gap with no journal entry, receipt or statistics bucket this long means the worker was stopped.
+TICK = 60  # Seconds between guard checks.
+# A gap in seconds with no journal entry, receipt or statistics bucket this long means the worker was stopped.
 GAP = 75 * 60
-# Replay starts this long before the window, so the checks are warm when it opens.
+# Seconds the replay starts before the window, so the checks are warm when it opens.
 WARMUP = 86400
-# Checkpoints per course, as each course's description says.
+# Checkpoints per course.
 COURSES = {'Kanto': 11, 'Johto': 10}
 MARATHON = re.compile(r'^(Kanto|Johto) Marathon (is on!|finished!|called off)')
 GAME_HOURS = re.compile(r'^Stuck\? (\d+) game hours without progress')
 REAL_MINUTES = re.compile(r'after (\d+) real minutes')
-# The reload report's title, and the one Gold, Silver and Crystal wrote at the second reload before one
-# reload ladder served every game.
+# The reload report's title, and the one older Gen II journals hold.
 RELOADED = (STALL_TITLE, 'Stuck? The adventure had to reload twice')
 GAVE_UP = re.compile(r'^Gave up on ')
 HATCHED = re.compile(r'^(.+?) hatched from its Egg')
 PLAYTIME = re.compile(r'^(\d+):(\d\d):(\d\d)$')
-# The League's rooms in both generations, and Red's room at Mt. Silver, as the journal names them.
 LEAGUE_ROOM = re.compile(r"^(Lorelei|Bruno|Agatha|Lance|Will|Koga|Karen|Champion)'s Room$")
 RED_ROOM = 'Silver Cave Room 3'
-# A badge entry's title names the badge: "Beat Brock! Got the Boulder Badge" or "Earned the Rising Badge".
+# "Beat Brock! Got the Boulder Badge" or "Earned the Rising Badge".
 BADGE = re.compile(r'the (\w+) Badge')
-# The badge bits in order: Kanto's are bits 0 to 7 in Red, Blue and Yellow and bits 8 to 15 after
-# Johto's in Gold, Silver and Crystal.
+# The badge bits in order: Kanto's are bits 0 to 7 in Gen I, and bits 8 to 15 after Johto's in Gen II.
 KANTO_BADGES = ('boulder', 'cascade', 'thunder', 'rainbow', 'soul', 'marsh', 'volcano', 'earth')
 JOHTO_BADGES = ('zephyr', 'hive', 'plain', 'fog', 'mineral', 'storm', 'glacier', 'rising')
 GREW = re.compile(r'^(.+?) grew to level (\d+)')
 
 Entry = namedtuple('Entry', 'id ts type title body map playtime')
-# A stall_truth row, its detail_json read.
 Truth = namedtuple('Truth', 'id frame ts kind source detail')
-# The row kinds that change how many Pokémon a run holds.
 HELD = {'catch': 1, 'receive': 1, 'release': -1}
 
 
 @dataclass(frozen=True)
 class Row:
-    """A rebuilt progress_events row. ``key`` is a receive or release row's species, or 'level' for a
-    level gain, and ``ident`` a stored row's goal, species, identity and score."""
+    """A progress_events row. ``key`` is a receive or release row's species, or 'level' for a level gain, and
+    ``ident`` a stored row's goal, species, identity and score."""
     ts: float
     frame: float
     kind: str
@@ -110,16 +97,16 @@ class Flag:
     ts: float
     frame: float
     check: str
-    # The frame of the last progress before a quiet check's flag, which starts its quiet stretch, or None.
+    # The frame of the last progress before a quiet check's flag.
     since: float | None = None
-    # The ledger's rung for a ledger flag, or None.
+    # Only a ledger flag has one.
     rung: int | None = None
 
 
 @dataclass
 class Alarm:
-    """What a reader would see: the first flag, and the frames from the start of its quiet stretch, or
-    the flag itself, to the last flag that joined it. ``top`` is the highest rung of its ledger flags."""
+    """What a reader would see, from the frame its quiet stretch started to the last flag that joined it.
+    ``top`` is the highest rung of its ledger flags."""
     first: Flag
     start: float
     end: float
@@ -137,9 +124,8 @@ class Adventure:
     stats: list
     bundles: list
     shadow_rows: int = 0
-    # The progress_events rows the writers stored: (ts, frame, kind, species, net, rewound, goal, identity, score).
+    # (ts, frame, kind, species, net, rewound, goal, identity, score) of each progress_events row.
     stored: list = field(default_factory=list)
-    # The stall_truth rows, oldest first, and how many encounter_counts rows the store holds.
     truth: list = field(default_factory=list)
     encounter_rows: int = 0
 
@@ -149,13 +135,11 @@ class Adventure:
 
 
 def connect(path):
-    """Open the app database read-only, so a replay can never change its input. An adventure's own
-    database opens with ``state.connect``, which also checks its schema version."""
+    """Open the app database read-only, so a replay can never change its input."""
     return sqlite3.connect(f'file:{quote(str(path))}?mode=ro', uri=True)
 
 
 def load(folder):
-    """Read one adventure folder."""
     folder = Path(folder)
     meta = json.loads((folder / 'adventure.json').read_text(encoding='utf-8')) if (folder / 'adventure.json').exists() else {}
     db = state.connect(folder / 'pokesim.sqlite', read_only=True)
@@ -232,7 +216,6 @@ class Axis:
         return f0 + (f1 - f0) * (ts - t0) / (t1 - t0) if t1 > t0 else f1
 
     def when(self, frame):
-        """The wall time of ``frame``, the inverse of a call."""
         if not self.frames:
             return frame / 60
         i = bisect_right(self.frames, frame)
@@ -286,14 +269,11 @@ def constant(name):
 
 
 class Readiness:
-    """The band a level gain is judged by (planning/readiness.band), rebuilt from the journal.
-
-    The badges and Hall of Fame entries come from the journal, a loss from a blackout in a boss's room
-    and the party's best level from the gains seen so far. The tracker also stands in for the
-    supervisor's losses, so a loss raises the next boss's target once, as it does live."""
+    """The band a level gain is judged by (planning/readiness.band), rebuilt from the journal. It also stands
+    in for the supervisor's losses."""
 
     def __init__(self, gen2):
-        # The tables read the game data as they load, so --help works on a machine without it.
+        # The tables read the game data as they load, so --help must not import them.
         self.badges = self.hall_of_fame = self.top = 0
         self.lost, self.best = set(), {}
         if gen2:
@@ -327,8 +307,8 @@ class Readiness:
                                party=(SimpleNamespace(level=self.top, egg=False),))
 
     def gain(self, who, level, key=None, species=None):
-        """``improve`` when ``who`` reaches a new best ``level`` inside the band, else ``level``, as
-        progress_events.gained classes it. ``key`` is the running goal and ``species`` a Pokédex number."""
+        """The gain's row kind, as progress_events.gained classes it. ``key`` is the running goal and
+        ``species`` a Pokédex number."""
         self.top = max(self.top, level)
         best = self.best.get(who)
         if best is not None and level <= best:
@@ -339,13 +319,8 @@ class Readiness:
 
 
 def rebuild(adventure, axis):
-    """The progress_events rows the new writers would have written, from the journal, receipts and progress table.
-
-    Catches come from the receipts and receives, releases and the STORY kinds from the journal. A new
-    owned entry is a dex row, and a new level 100, perfect or shiny Pokémon is an improve row. A
-    finished marathon gets one checkpoint row per checkpoint, spread evenly over the race. A level gain
-    is an improve row when its Pokémon reaches a new best level inside the band (Readiness).
-    """
+    """The progress_events rows the writers would have written, from the journal, receipts and progress table.
+    A finished marathon's checkpoints are spread evenly over the race."""
     rows = []
 
     def add(ts, kind, key='', net=None):
@@ -367,7 +342,7 @@ def rebuild(adventure, axis):
         elif entry.type == 'map':
             add(entry.ts, 'area')
         elif entry.type == 'item':
-            # Only the first of an item is needed. A repeat is a purchase or a pickup of a spare.
+            # A repeat is a purchase or a pickup of a spare.
             add(entry.ts, 'item', net=entry.title not in items)
             items.add(entry.title)
         elif entry.type == 'trainer' and entry.title not in trainers:
@@ -413,12 +388,10 @@ def rebuild(adventure, axis):
 
 
 def stored_rows(adventure, axis):
-    """The progress_events rows the writers stored, in place of the rebuilt ones.
+    """The progress_events rows the writers stored. A level gain keeps its level as its score.
 
-    On a statistics axis each row keeps its own PlayClock frame, the clock that axis reads. A row with
-    no frame, or any row on another axis, is placed at its wall time. Receive and release rows key the
-    loop check by dex number, and a level gain, which keeps its level as its score, is keyed 'level'. A
-    row a reload undid (rewound) counts no net progress."""
+    A row keeps its own PlayClock frame only on a statistics axis, which reads that clock. A row a reload
+    undid (rewound) counts no net progress."""
     own = axis.name == 'statistics'
 
     def key(kind, species, level):
@@ -433,11 +406,7 @@ def stored_rows(adventure, axis):
 
 
 def reclassified(adventure, axis):
-    """The stored rows with each level gain classed again by today's band (planning/readiness.band).
-
-    A gain row keeps its goal, species, identity and level, and becomes ``improve`` when the Pokémon
-    reaches a new best level inside the band, else ``level``. The band reads the badges, Hall of Fame
-    entries and losses from the journal up to the row, and the best level any gain row reached."""
+    """The stored rows with each level gain classed again by today's band (planning/readiness.band)."""
     tracker, entries, at, rows = Readiness(adventure.gen2), adventure.events, 0, []
     for ts, frame, kind, species, net, rewound, goal, identity, level in sorted(adventure.stored, key=lambda r: r[0]):
         while at < len(entries) and entries[at].ts <= ts:
@@ -451,13 +420,10 @@ def reclassified(adventure, axis):
 
 
 def ground_truth(adventure, axis, labels=()):
-    """True stalls from the stall alerts and bundles, reload reports, give-ups, stall_truth rows and labels,
-    merged into episodes.
+    """True stalls from every source, merged into episodes.
 
-    A bundle row's stall starts its quiet game minutes before the row, and a help row's two stuck spells
-    of STUCK_RELOAD_SECONDS before it, as a reload report's does. That limit is game seconds, so the spells
-    step back along the axis's frames, not wall time. A restart row is no stall: a boot or a supervisor
-    restart says the worker was down, and an owner's ends a healthy stretch (healthy)."""
+    A help row or reload report comes after two stuck spells of STUCK_RELOAD_SECONDS. That limit is game
+    seconds, so the spells step back along the axis's frames, not wall time. A restart row is no stall."""
     items, used = [], set()
     spells = 2 * config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND
     for entry in adventure.events:
@@ -473,7 +439,6 @@ def ground_truth(adventure, axis, labels=()):
             items.append(Episode(entry.ts - wall * 60, axis(entry.ts) - game * FRAMES_PER_GAME_MINUTE, entry.ts,
                                  axis(entry.ts), ['bundle' if bundle else 'stall alert']))
         elif entry.title in RELOADED or GAVE_UP.match(entry.title):
-            # At least two reloads came first, each after a stuck spell of STUCK_RELOAD_SECONDS.
             ended = axis(entry.ts)
             items.append(Episode(axis.when(ended - spells), ended - spells, entry.ts, ended,
                                  ['reload report' if entry.title in RELOADED else 'give-up']))
@@ -505,14 +470,12 @@ def ground_truth(adventure, axis, labels=()):
 
 
 def truth_frame(row, axis):
-    """A stall_truth row's frame: its own PlayClock frame on a statistics axis, the clock that axis reads,
-    and its wall time placed on the axis otherwise."""
+    """A stall_truth row's frame. Only a statistics axis reads the row's own PlayClock."""
     return float(row.frame) if axis.name == 'statistics' and row.frame is not None else axis(row.ts)
 
 
 def owner_new_game(row):
-    """True for an owner's new game, which empties the kept ledger with the old game (Store.restart). A
-    rewind keeps it."""
+    """An owner's new game empties the kept ledger (Store.restart). A rewind keeps it."""
     return row.kind == 'restart' and row.source == 'owner' and row.detail.get('action') == 'new_game'
 
 
@@ -544,12 +507,11 @@ def segments(adventure, gap=GAP):
 
 
 class Journal:
-    """An in-memory journal that LoopGuard reads as it would the store, filled as the replay goes."""
+    """An in-memory journal that LoopGuard reads as it would the store."""
     KINDS = frozenset((*REAL_PROGRESS, 'release', 'obtain'))
 
     def __init__(self):
         self.lock = threading.Lock()
-        # The adventure schema itself, so LoopGuard reads the tables it reads in a worker.
         self.db = state.connect(':memory:', check_same_thread=False)
 
     def add(self, entry):
@@ -573,29 +535,25 @@ class Status:
 
     def __init__(self):
         self.place = None
-        # Receives and releases since the newest net row, for the new loop check.
+        # Receives and releases since the newest net row.
         self.cycle = deque(maxlen=LOOP_EVENTS)
         self.catches = 0
-        # Pokémon held, counted from 0 by the catch, receive and release rows and the trades, for the ledger.
-        self.held = 0
+        self.held = 0  # Pokémon held, counted from 0 at the start of the history.
 
 
 def stall_watch(kept=None):
-    """A worker run's StallWatch on the configured lines, going on with the stretch ``kept`` from the run
-    before (StallWatch.state_dict), as a live worker restart does (progress_events.worker_watch)."""
+    """A worker run's StallWatch, going on with the stretch ``kept`` from the run before."""
     return StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                       config.STALL_ALERT_REPEAT_HOURS).restore(kept)
 
 
 class OldChecks:
-    """StallWatch, LoopGuard and the watchdog as they decide on main, for one worker run. The watchdog alerts
-    on the worker's own quiet stretch (StallWatch.alerting). A replay sees no hunt's budget, so nothing is
-    exempt and every frame counts, which makes its quiet an upper bound on the worker's."""
+    """StallWatch, LoopGuard and the watchdog for one worker run. A replay sees no hunt's budget, so every
+    frame counts and its quiet is an upper bound on the worker's."""
 
     def __init__(self, gen2, journal, status, clock, kept=None):
         self.gen2, self.journal, self.status, self.clock = gen2, journal, status, clock
         self.stall = stall_watch(kept)
-        # The loop guard counts game frames, so ``clock`` holds the frame on the replay axis.
         self.guard = LoopGuard(lambda: clock[0])
         self.loop, self.quiet = None, False
 
@@ -604,7 +562,6 @@ class OldChecks:
             self.stall.progress(frame, entry.ts)
 
     def receipt(self, ts, frame):
-        # Gen I also counts any rise in the Pokémon held, until GEN1_HELD_RISE goes.
         if not self.gen2 and GEN1_HELD_RISE:
             self.stall.progress(frame, ts)
 
@@ -633,8 +590,7 @@ class OldChecks:
 
 
 def loss_key(map_name):
-    """The boss a blackout on ``map_name`` lost to, as Supervisor.lost names it, or None: 'league' for
-    any League room, 'red' at Mt. Silver and the gym's own name for a gym."""
+    """The boss a blackout on ``map_name`` lost to, as Supervisor.lost names it, or None."""
     name = map_name or ''
     if LEAGUE_ROOM.match(name):
         return 'league'
@@ -644,14 +600,14 @@ def loss_key(map_name):
 
 
 class NewChecks:
-    """The same three checks reading only net rows, and receive and release rows for the loop, plus
-    the loss loop check (stalls.LossLoop) on the journal's blackouts in a boss's room."""
+    """The same three checks reading progress_events rows, plus the loss loop check (stalls.LossLoop) on the
+    journal's blackouts in a boss's room."""
 
     def __init__(self, status, losses, kept=None):
         self.status = status
         self.stall = stall_watch(kept)
         self.loop, self.quiet = None, False
-        # The loss loop's counts outlive a worker restart, as the supervisor keeps them in the store.
+        # The loss loop's counts outlive a worker restart.
         self.losses, self.pending = losses, []
 
     def row(self, row):
@@ -682,8 +638,7 @@ class NewChecks:
 
 
 class Replayed(Journal):
-    """The adventure store the progress ledger reads and writes in a replay: its kept values, the PlayClock
-    frame on the replay axis, and the adventure schema in memory for the rows it reads and writes."""
+    """An in-memory stand-in for the adventure store the progress ledger reads and writes."""
 
     def __init__(self, clock):
         super().__init__()
@@ -696,11 +651,10 @@ class Replayed(Journal):
         return self.kept.get(key, default)
 
     def set(self, key, value):
-        # As JSON, the way the store keeps it, so a restart reads back what a live one would.
+        # Through JSON, so a restart reads back what a live one would.
         self.kept[key] = json.loads(json.dumps(value))
 
     def note(self, row):
-        """Write a net checkpoint or improve row, which the ledger reads and dedupes itself."""
         self.written += 1
         with self.transaction() as db:
             progress_events.record(db, row.kind, frame=round(row.frame), goal=row.ident or f'replay-{self.written}',
@@ -716,13 +670,9 @@ class Replayed(Journal):
 class LedgerChecks:
     """The progress ledger of runtime/ledger.py, fed what the replay can see.
 
-    New areas, badges, Pokédex entries, event rows and League wins are its new bests, and a hatch always
-    ends a stretch. A journal level-up past a Pokémon's best level when ``levels`` is on, and a new most
-    Pokémon held when ``held`` is on, end one as the live worker's Achievements say
-    (runtime/achievement.py). Net checkpoint and improve rows go in its store for it to read. Any other
-    entry, receipt or row is activity, and so is a new map. The old LoopGuard's flag is a loop hold. One
-    instance spans the replay, and ``restart`` starts a worker, which reads the kept stretch and bests
-    back from ``store`` as a live worker does."""
+    ``levels`` counts a level-up past a Pokémon's best level as a new best, and ``held`` a new most Pokémon
+    held. One instance spans the replay, and ``restart`` starts a worker, which reads its kept stretch and
+    bests back from ``store``."""
 
     def __init__(self, held, store, status, levels=True):
         self.held, self.store, self.status, self.levels = held, store, status, levels
@@ -735,7 +685,6 @@ class LedgerChecks:
         self.at = (self.ledger.since, self.ledger.began, self.ledger.rung)
 
     def new_game(self, ts):
-        """An owner's new game ends the stretch with the old game and empties the kept ledger."""
         if self.at[0] is not None:
             self.stretches.append({'since': self.at[0], 'began': self.at[1], 'ended': self.store.clock(),
                                    'ended_by': 'new_game', 'rung': self.at[2], 'ts': ts})
@@ -763,8 +712,8 @@ class LedgerChecks:
         self.at = (ledger.since, ledger.began, ledger.rung)
 
     def _look(self, ts, party=(), gains=()):
-        """One decision's read. ``gains`` are the durable reasons the journal shows and no snapshot does.
-        The replay keeps no areas or League wins count, as the net rows carry those."""
+        """One decision's read. ``gains`` are the durable reasons the journal shows and no snapshot does."""
+        # The areas and League wins counts stay 0, since the net rows carry those.
         snapshot = SimpleNamespace(party=list(party), map=self.status.place, x=None, y=None, in_battle=None)
         reasons = self.achievements.observe(snapshot, 0, 0, self.status.held if self.held else None)
         self._call(ts, 'look', snapshot, [*gains, *durable(reasons)])
@@ -795,8 +744,7 @@ class LedgerChecks:
             self._look(ts)
 
     def tick(self, ts, frame, flags):
-        """One decision's read at ``frame``, then a loop hold for each of the old LoopGuard's ``flags``.
-        Returns the ledger's flags since the last tick."""
+        """``flags`` are the old checks' flags. Returns the ledger's flags since the last tick."""
         self._look(ts)
         for flag in flags:
             if flag.check == 'loopguard':
@@ -805,7 +753,6 @@ class LedgerChecks:
         return found
 
     def result(self, start, end):
-        """The flags, climbs, held stretches and ended stretches in the window, and whether the ledger failed."""
         climbs = [c for c in self.climbs if start <= c['ts'] <= end]
         return {'flags': [f for f in self.flags if start <= f.ts <= end], 'climbs': climbs,
                 'held': [(c['frame'], c['since']) for c in climbs if c['rung'] == LAST_RUNG],
@@ -813,7 +760,6 @@ class LedgerChecks:
 
 
 def ledger_variants(adventure, status, clock):
-    """The ledger as it runs, without the best-level count, and in Red, Blue and Yellow without the held rise."""
     held = not adventure.gen2 and GEN1_HELD_RISE
     variants = {'ledger': (held, True), 'ledger_no_levels': (held, False)}
     if held:
@@ -822,8 +768,7 @@ def ledger_variants(adventure, status, clock):
 
 
 def replay(adventure, axis, rows, start, end, churn_n=10):
-    """Run the three models over the same history. Returns the old flags, the new flags, the churn flags
-    and each ledger variant's result (LedgerChecks.result)."""
+    """(old flags, new flags, churn flags, {ledger variant: LedgerChecks.result}) over the same history."""
     stream = ([(e.ts, 0, 'entry', e) for e in adventure.events]
               + [(r[0], 1, 'receipt', r) for r in adventure.receipts]
               + [(p[0], 2, 'progress', p) for p in adventure.progress]
@@ -864,7 +809,6 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
                     for checks in ledgers.values():
                         checks.receipt(ts)
             elif kind == 'new_game':
-                # The owner's restart empties the kept stretch with the old game.
                 kept.clear()
                 for checks in (old, new):
                     if checks:
@@ -924,9 +868,8 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
 def alarms(flags):
     """The alarms a reader would see, whichever check raised them.
 
-    The quiet checks' flags in one quiet stretch, which share the frame of its last progress, make one
-    alarm, so the repeat alert six hours on and the watchdog beside it do not count as more stalls.
-    Any other flag joins the alarm before it when within a game hour of its end."""
+    The quiet checks' flags in one quiet stretch share its ``since`` frame and make one alarm. Any other flag
+    joins the alarm before it when within a game hour of its end."""
     kept, stretches = [], {}
     for flag in sorted(flags, key=lambda f: f.frame):
         alarm = stretches.get(flag.since) if flag.since is not None else None
@@ -948,13 +891,12 @@ def false_alarm(alarm, episodes):
 
 
 def by_top_rung(episodes, flags, start, end):
-    """The false alarms ``score`` counts in the window, by the highest rung each reached."""
+    """How many false alarms in the window reached each highest rung."""
     raised = alarms([f for f in flags if start <= f.ts <= end])
     return dict(sorted(Counter(str(a.top) for a in raised if false_alarm(a, episodes)).items()))
 
 
 def score(episodes, flags, start, end):
-    """Caught, missed and false alarms for one model, with the time to detect each caught stall."""
     window = [e for e in episodes if start <= e.end_ts <= end]
     flags = [f for f in flags if start <= f.ts <= end]
     frames, minutes, caught = [], [], 0
@@ -985,10 +927,8 @@ def model(episodes, flags, start, end):
 
 
 def ledger_score(episodes, found, start, end, owners):
-    """One ledger variant scored as ``score`` scores a model, plus the columns of section 5.4: the true stalls
-    with no rung by their limit plus one interval and their sources, the rungs it would climb in a healthy
-    stretch, and how often each rung would fire. The false alarms and the healthy stretches are also split
-    by the top rung each reached. ``owners`` holds the frames of the owner's restarts."""
+    """One ledger variant's ``score`` plus the columns of docs/design/progress-and-recovery.md, section 5.4.
+    ``owners`` holds the frames of the owner's restarts."""
     result = score(episodes, found['flags'], start, end)
     result['false_alarms_by_top_rung'] = by_top_rung(episodes, found['flags'], start, end)
     window = [e for e in episodes if start <= e.end_ts <= end]
@@ -1010,9 +950,8 @@ def ledger_score(episodes, found, start, end, owners):
 
 
 def healthy(stretches, episodes, owners):
-    """The healthy stretches that climbed (section 5.2, item 4): each ended in durable progress, no true
-    stall came within a game hour of it, and the owner restarted nothing inside it. A stretch's rung is the
-    top rung it reached, and each of its rungs is a healthy fire."""
+    """The stretches that climbed though they ended in durable progress, with no true stall within a game hour
+    and no owner restart inside."""
     kept = []
     for stretch in stretches:
         since, ended = stretch['since'], stretch['ended']
@@ -1027,10 +966,9 @@ def healthy(stretches, episodes, owners):
 
 
 def shadow_ledger(adventure, axis, episodes, start, end):
-    """The ledger rows the workers wrote in shadow in the window: each row, their rungs, the rows scored
-    against the true stalls as ``score`` scores a model, and per kind the Gen II idle and waiting resets
-    they hid, summed over each stretch's last row. A row's start of quiet goes on the axis by its quiet
-    frames, so a row keeps its stretch on any axis."""
+    """The ledger rows the workers wrote in the window, scored, with the Gen II idle and waiting resets they
+    hid summed over each stretch's last row. A row's start of quiet goes on the axis by its quiet frames, so
+    a row keeps its stretch on any axis."""
     rows = [t for t in adventure.truth if t.kind == 'ledger' and start <= t.ts <= end]
     last, climbs, flags = {}, [], []
     for row in rows:
@@ -1102,8 +1040,7 @@ def restarts(stores):
 
 
 def run_input(stores, days, labels, churn_n, source=None):
-    """One input folder's results. ``source`` picks the rows, stored or rebuilt. With None an adventure
-    replays its stored rows when the window holds any, and rebuilds them otherwise."""
+    """``source`` names the rows to replay. With None they are the stored ones when the window holds any."""
     stores = Path(stores)
     folders = sorted(p for p in stores.iterdir() if (p / 'pokesim.sqlite').exists())
     adventures = [load(folder) for folder in folders]

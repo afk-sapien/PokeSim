@@ -13,7 +13,7 @@ def adventure(manager, name='Disposable', archived=True):
     row = manager.registry.create(name, 'fixture-rom', {}, identifier())
     path = manager.root / 'adventures' / row['id']
     (path / 'save.state').write_bytes(b'private save')
-    # Only an archived adventure can be deleted, so most of these start in the archive.
+    # Only an archived adventure can be deleted.
     if archived:
         manager.registry.update(row['id'], archived=True)
     return row, path
@@ -100,7 +100,7 @@ def test_interrupted_delete_is_archived_and_resumes(client, monkeypatch):
 
 
 def test_a_late_write_never_brings_back_the_folder_a_deletion_moved(client, monkeypatch):
-    """The new folder stood beside the moved one, and every later try to finish the deletion refused both."""
+    """With a new folder beside the moved one, no later try can finish the deletion."""
     _, manager = client
     row, path = adventure(manager)
     before = manager.registry.adventure(row['id'])
@@ -119,8 +119,7 @@ def test_a_late_write_never_brings_back_the_folder_a_deletion_moved(client, monk
 
 
 def test_nothing_revives_an_adventure_whose_delete_did_not_finish(client, monkeypatch):
-    """A Stop used to turn its state to stopped. A Restore then worked, and the next start of PokeSim
-    deleted the restored save."""
+    """The next start of PokeSim finishes the delete, so a restored save would be lost."""
     http, manager = client
     row, path = adventure(manager)
     headers = login(http, manager)
@@ -148,8 +147,7 @@ def test_nothing_revives_an_adventure_whose_delete_did_not_finish(client, monkey
 
 
 def test_an_import_cut_off_and_not_yet_deleted_never_starts(tmp_path, monkeypatch):
-    """Its files could not be removed at this start either. It is no game to play, and it must not
-    keep the others from starting."""
+    """Its files cannot be removed at this start either."""
     from pokesim.app.manager import Manager
     manager = Manager(tmp_path)
     try:
@@ -168,7 +166,7 @@ def test_an_import_cut_off_and_not_yet_deleted_never_starts(tmp_path, monkeypatc
 
 
 def test_an_import_whose_mark_cannot_be_cleared_is_refused(client):
-    """A full disk keeps the mark, so the next start deletes the import. It must not be played until then."""
+    """A full disk keeps the mark, and the next start deletes the import."""
     _, manager = client
     row, _ = adventure(manager, archived=False)
     manager.registry.db.execute("CREATE TRIGGER full BEFORE DELETE ON settings "

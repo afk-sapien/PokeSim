@@ -1,8 +1,3 @@
-"""How fast an adventure catches, for both generations.
-
-Catches per hour divides the catches counted by the simulated playtime. Wild encounters per
-catch divides the wild battles the activity ledger counted by the catches it counted.
-"""
 from .activity_ledger import KEY
 from .state import kv, tracking
 
@@ -21,5 +16,5 @@ def status(store, catches, play_clock):
     hours = seconds / 3600 if seconds else None
     return {'catches_per_hour': round(total / hours, 2) if total is not None and hours else None,
             'encounters_per_catch': per_catch(wild if started else None, caught),
-            # Catches counted from part way through are set against all of the playtime.
+            # Catches counted from part way through are still divided by all of the playtime.
             'partial': not catches.get('complete_history', False)}

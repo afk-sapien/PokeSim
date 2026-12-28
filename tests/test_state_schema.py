@@ -18,8 +18,7 @@ NAMES = {re.search(r'CREATE TABLE IF NOT EXISTS (\w+)', statement).group(1) for 
 
 
 def legacy(path):
-    """A journal from before versions: events without detail or priorities, progress rows without the
-    long goals and shiny receipts without dates. Every table it lacks comes from migration 1."""
+    """A journal from before schema versions. Every table it lacks comes from migration 1."""
     with closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, '
                    "type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', "
@@ -59,7 +58,7 @@ def test_a_database_from_before_versions_gains_every_table_once(tmp_path):
             ('Boulder Badge', 5), ('Route 1', 1)]
         assert db.execute('SELECT level100, perfect FROM progress').fetchall() == [(None, None)]
         assert 'ts' in schema._columns(db, 'shiny_receipts')
-    # A file from before versions has no version for an older PokeSim to open, so nothing was kept.
+    # A file with no version is not copied before it migrates.
     assert sorted(path.parent.iterdir()) == [path]
     with closing(schema.connect(path)) as db:
         assert db.execute('SELECT COUNT(*) FROM events').fetchone()[0] == 2
@@ -92,8 +91,8 @@ def test_a_read_only_store_reads_an_old_file_in_todays_shape_without_changing_it
 
 
 def test_a_read_only_store_fills_the_rows_an_old_file_never_stored(tmp_path):
-    # A stopped adventure last run by 0.4.x has no activity ledger row, and booting the cartridge for
-    # its pages updates that row, so the copy gains it as a writable open would.
+    # An adventure last run by 0.4.x has no activity ledger row, and booting the cartridge for its pages
+    # updates that row.
     path = legacy(tmp_path / 'pokesim.sqlite')
     (tmp_path / 'shots').mkdir()
     (tmp_path / 'states').mkdir()
@@ -132,14 +131,13 @@ def test_a_versioned_database_is_kept_whole_before_a_later_migration(tmp_path, m
     with closing(sqlite3.connect(kept[0])) as db:
         assert schema.version(db) == later - 1
         assert 'later' not in tables(db)
-    # Once upgraded there is nothing more to keep.
     schema.connect(path).close()
     assert sorted(tmp_path.glob('pokesim.sqlite.pre-schema-*')) == kept
 
 
 def test_a_database_without_todays_indexes_gains_them_at_its_next_writable_open_at_the_same_version(tmp_path):
-    # A file 0.7.13 wrote is at today's version without the prune indexes. Adding them takes no version,
-    # so no copy is kept, and the release before can still open the file after.
+    # A file 0.7.13 wrote has no prune indexes. Adding them takes no version, so an older release can still
+    # open the file.
     path = tmp_path / 'pokesim.sqlite'
     schema.connect(path).close()
     names = [re.search(r'EXISTS (\w+)', statement).group(1) for statement in schema.INDEXES]
@@ -167,7 +165,6 @@ def test_a_legacy_peer_from_a_newer_pokesim_is_refused(tmp_path):
 
 
 def archive(tmp_path, adventure):
-    """A whole-library backup holding one adventure database."""
     staging = tmp_path / 'staging'
     (staging / 'adventures' / 'a1').mkdir(parents=True)
     with closing(sqlite3.connect(staging / 'app.sqlite')) as db:

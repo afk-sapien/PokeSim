@@ -2,19 +2,14 @@
 
 A trace is a chain of segments. Each segment is a gzip JSON-lines file whose first line is
 the header and whose later lines are records. Every record carries a hash of the previous
-hash and itself, so a changed, dropped or reordered record breaks the chain. States that a
-segment loads are kept beside it as ``<sha256>.state``.
+hash and itself. States that a segment loads are kept beside it as ``<sha256>.state``.
 
-``Recorder`` attaches to a Core emulator and writes every press, release, tick, write,
-load, hook registration and clock call. Writes that hooks make during a tick are kept in
-that tick's record with the hook fire they came from. Ticks in a row with the same flags and
-no writes share one ``ticks`` record in the file, which reads back as one ``tick`` record each,
-numbered as if each had been written. The caller adds ``decide`` and
-``input`` records. ``verify`` replays a segment with no policy, and ``redecide`` runs a
-policy again from the same start and stops at the first record that differs.
+Writes that hooks make during a tick are kept in that tick's record. Ticks in a row with the
+same flags and no writes share one ``ticks`` record in the file, which reads back as one
+``tick`` record each, numbered as if each had been written.
 
-This module uses only the standard library and imports nothing from pokecore at module
-level, so a tool can load this file by path into an older checkout.
+This module imports nothing from pokecore at module level, so a tool can load this file by
+path into an older checkout.
 """
 from __future__ import annotations
 
@@ -28,7 +23,7 @@ import zlib
 from pathlib import Path
 
 FORMAT = 2
-# Format 1 has one record for every tick and no ``ticks`` records. It still reads.
+# Format 1 has one record for every tick and no ``ticks`` records.
 READABLE = frozenset((1, FORMAT))
 BUTTONS = ("up", "down", "left", "right", "a", "b", "start", "select")
 DIGEST_RANGES = ((0xC000, 0xE000),)
@@ -40,20 +35,18 @@ RESERVED = frozenset(("format", "rom_sha256", "state_sha256", "frame", "emulator
                       "pending", "digest_ranges", "check_every", "clock", "previous"))
 KINDS = frozenset(("press", "release", "tick", "ticks", "write", "decide", "input", "load", "check", "hook"))
 OK, DIVERGED, HARNESS = 0, 1, 2
-# A segment begins at every autosave on the game thread, and its header may carry a whole manifest. At
-# level 9 a long Gen I game's header held the game for over a second. Level 1 compresses about 20 times
-# faster and keeps a segment about 15% larger.
+# A segment begins at every autosave on the game thread, and compressing its header at level 9 can stall
+# the game for over a second.
 COMPRESS_LEVEL = 1
 # Registration records depend on which observing hooks a commit has, not on what it plays.
 _NOT_COMPARED = frozenset(("hook",))
 
 
 def digest(data):
-    """SHA-256 hex digest of bytes or text."""
     return hashlib.sha256(data.encode() if isinstance(data, str) else bytes(data)).hexdigest()
 
 
-# json.dumps with these options builds a new encoder on every call, so one is kept for all.
+# json.dumps with these options builds a new encoder on every call.
 _ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -84,7 +77,7 @@ class Divergence(Exception):
 
 
 class Result:
-    """The outcome of ``verify`` or ``redecide``: code 0 for the same run, 1 for a divergence, 2 for a harness failure."""
+    """Code 0 for the same run, 1 for a divergence, 2 for a harness failure."""
 
     def __init__(self, code, message="", details=None, records=0):
         self.code = code
@@ -119,7 +112,7 @@ def _json_value(value):
     if isinstance(value, (bytes, bytearray, memoryview)):
         return {"bytes": bytes(value).hex()}
     if isinstance(value, (list, tuple)):
-        # A list of plain scalars, such as a navigation map's flat cells, is copied without a call per item.
+        # A navigation map's flat cells are a long list, so avoid a call per item.
         if _PLAIN.issuperset(map(type, value)):
             return list(value)
         return [_json_value(item) for item in value]
@@ -143,17 +136,10 @@ def _normal(value):
     return json.loads(encoded(value))
 
 
-# Segment files
-
-
 class Segment:
-    """Writes one segment to ``path`` and keeps loaded states beside it.
+    """Writes one segment to ``path``. ``keep_start`` also keeps the start state beside it."""
 
-    ``keep_start`` also keeps the start state as ``<sha256>.state``. Leave it off when the
-    caller already keeps that state, such as an autosave next to its trace.
-    """
-
-    # The recorder writes a run of plain ticks as one record. A sink without this gets each tick as it happens.
+    # A sink without this gets each tick as it happens.
     tick_runs = True
 
     def __init__(self, path, *, keep_start=False):
@@ -163,7 +149,7 @@ class Segment:
         self._file = None
 
     def begin(self, header, state, text=None):
-        """Open the file and write ``header``. ``text`` is the header already encoded, if the caller has it."""
+        """``text`` is the header already encoded, if the caller has it."""
         self.folder.mkdir(parents=True, exist_ok=True)
         self._file = gzip.open(self.path, "wt", encoding="utf-8", compresslevel=COMPRESS_LEVEL)
         self._file.write((encoded(header) if text is None else text) + "\n")
@@ -171,7 +157,7 @@ class Segment:
             self.keep_state(state)
 
     def record(self, record, text=None):
-        """Write ``record``. ``text`` is the record already encoded, if the caller has it."""
+        """``text`` is the record already encoded, if the caller has it."""
         self._file.write((encoded(record) if text is None else text) + "\n")
         if record["kind"] == "check":
             self.flush()
@@ -254,7 +240,6 @@ class Trace:
 
 
 def _each_tick(record):
-    """The records that ``record`` stands for: a ``ticks`` record's ticks, or the record itself."""
     if record["kind"] != "ticks":
         yield record
         return
@@ -268,7 +253,6 @@ def _each_tick(record):
 
 
 def _tick_count(record):
-    """How many ticks a ``ticks`` record stands for."""
     runs = record.get("runs")
     if not isinstance(runs, list) or not runs or not all(
             isinstance(run, list) and len(run) == 2 and all(type(item) is int for item in run)
@@ -297,7 +281,7 @@ def check_chain(header, records):
 
 
 def read_chain(paths):
-    """Read segments in order and check that each header names the previous segment's head."""
+    """Read segments in order. Each header must name the previous segment's head."""
     traces, head = [], None
     for path in paths:
         trace = Trace.read(path)
@@ -308,9 +292,6 @@ def read_chain(paths):
         traces.append(trace)
         head = trace.head
     return traces
-
-
-# Recording
 
 
 def _core_memory(emulator):
@@ -359,7 +340,7 @@ def _write_memory(memory, address, value):
 
 
 def _swap_class(obj, attribute, function):
-    """Give ``obj`` a subclass of its class that overrides ``attribute``. Returns the old class."""
+    """Override ``attribute`` on ``obj`` alone. Returns the old class."""
     cls = type(obj)
     traced = type(f"Traced{cls.__name__}", (cls,), {attribute: function, "__slots__": (), "__module__": __name__})
     # Registers refuses ordinary attribute sets, so set the class past its __setattr__.
@@ -384,14 +365,13 @@ def _set_clock_lock(emulator, lock):
 class Recorder:
     """Records everything that changes an attached emulator. Call ``begin`` to start each segment.
 
-    Attaching patches the emulator instance: its press, release, tick, load, hook and clock
-    methods, and the classes of its Core memory and register objects, so writes made through
-    any reference to them, including hook contexts, are logged. Records made before the first
-    ``begin`` are dropped, but hooks and frames are still tracked.
+    Attaching patches the emulator instance and the classes of its Core memory and register
+    objects, so writes made through any reference to them are logged. Records made before the
+    first ``begin`` are dropped.
 
-    Hooks registered before attaching are unknown, so a write made inside one marks its tick
-    ``unrecorded`` and ``verify`` refuses that trace. Attach when the emulator is built.
-    Sequences and checkpoint restores cannot be recorded and raise while attached.
+    Attach when the emulator is built. A write made inside a hook registered earlier marks its
+    tick ``unrecorded``, and ``verify`` refuses that trace. Sequences and checkpoint restores
+    cannot be recorded and raise while attached.
     """
 
     def __init__(self, emulator, *, digest_ranges=DIGEST_RANGES, check_every=CHECK_EVERY):
@@ -417,8 +397,6 @@ class Recorder:
         self._classes = {}
         self._attached = True
         self._attach()
-
-    # Attachment
 
     def _attach(self):
         emulator = self.emulator
@@ -459,10 +437,9 @@ class Recorder:
         self._classes["registers"] = (registers, register_class)
 
     def _rebind(self):
-        """Follow a memory or register object the emulator built again after attaching.
+        """Follow a memory or register object built again after attaching, as the snapshot emulator does.
 
-        A subclass can replace the Core memory object once ``Emulator.__init__`` returns, as the
-        snapshot emulator does, and writes through the new object would otherwise go unlogged.
+        Writes through the new object would otherwise go unlogged.
         """
         current = {"memory": (_core_memory(self.emulator), self._swap_memory),
                    "registers": (self.emulator.register_file, self._swap_registers)}
@@ -490,15 +467,12 @@ class Recorder:
             sink, self.sink = self.sink, None
             sink.close()
 
-    # Segments
-
     def begin(self, sink, state=None, **fields):
         """Start a segment on ``sink`` from ``state`` (default: the emulator's current state).
 
-        ``fields`` go into the header beside the reserved ones, for the caller's provenance
-        and policy state. A previous segment is closed and the new header names its head.
-        ``previous_head`` names the head of a segment another recorder wrote, such as one
-        from before a restart.
+        ``fields`` go into the header beside the reserved ones. The header names the head of
+        the previous segment, or ``previous_head`` for one another recorder wrote, such as
+        before a restart.
         """
         if self._ticking:
             raise RuntimeError("Start a trace segment between ticks")
@@ -532,7 +506,6 @@ class Recorder:
         self._head = digest(text)
         self.sink = sink
         if isinstance(sink, Segment):
-            # The head hash and the file's first line are the same text, so the header is encoded once.
             sink.begin(header, state, text=text)
         else:
             sink.begin(header, state)
@@ -550,7 +523,6 @@ class Recorder:
         return self._head
 
     def _plain_tick(self, frames, flags):
-        """Add one tick that wrote nothing to the run, or start a new run when the flags changed."""
         run = self._run
         if run is None or run[2] != flags:
             self._write_run()
@@ -562,7 +534,7 @@ class Recorder:
         self.index += 1
 
     def _write_run(self):
-        """Write the ticks held back, as one record. Everything that writes or reads the chain calls this first."""
+        """Write the ticks held back. Everything that writes or reads the chain must call this first."""
         if self._run is None:
             return
         (index, frame, flags, runs), self._run = self._run, None
@@ -577,20 +549,17 @@ class Recorder:
         return record
 
     def _write(self, record):
-        # Encoded once: the chain hash is taken over this text, and the line is the same text with the
-        # hash added as its last key. Readers parse each line, so the hash's place in it does not matter.
+        # The chain hash is taken over this text, and the line is the same text with the hash as its last key.
         text = encoded(record)
         record["hash"] = self._head = digest(self._head + text)
         self.sink.record(record, f'{text[:-1]},"hash":"{record["hash"]}"}}')
         return record
 
-    # Caller records
-
     def decide(self, goal, map, x, y, pipeline=None):
         """Log one policy step with a digest of the digest ranges.
 
-        ``pipeline`` is what a shadow decision pipeline picked at this step, as plain data. It is logged
-        only when given, and a replay compares it only when the log has it.
+        ``pipeline`` is what a shadow decision pipeline picked at this step, as plain data. A replay
+        compares it only when the log has it.
         """
         fields = {"goal": _json_value(goal), "map": _json_value(map), "x": x, "y": y}
         if pipeline is not None:
@@ -609,8 +578,6 @@ class Recorder:
             yield self
         finally:
             self._reason = previous
-
-    # Patched emulator methods
 
     def _press(self, button):
         self._originals["press"](button)
@@ -771,7 +738,7 @@ class Recorder:
 
 
 def memory_digest(emulator, ranges=DIGEST_RANGES):
-    """SHA-256 of the given ranges, read from the emulator's untranslated memory."""
+    """SHA-256 of ranges of the emulator's untranslated memory."""
     memory = _core_memory(emulator)
     hasher = hashlib.sha256()
     for item in ranges:
@@ -782,11 +749,8 @@ def memory_digest(emulator, ranges=DIGEST_RANGES):
     return hasher.hexdigest()
 
 
-# Replay
-
-
 def _prepare(trace, emulator, state, states, check_emulator):
-    """Load the segment's start onto ``emulator``: state, clock lock and queued inputs. Returns the state."""
+    """Load the segment's start onto ``emulator``. Returns the state."""
     header = trace.header
     if header.get("rom_sha256") != emulator.rom_sha256:
         raise TraceError("the emulator runs another ROM than the trace")
@@ -816,7 +780,7 @@ def _prepare(trace, emulator, state, states, check_emulator):
     emulator.load(state)
     if present and _normal(emulator.clock_lock_state()) != header["clock"]:
         raise TraceError("the clock lock did not apply")
-    # Hardware states do not carry Core's frame counter, so start it where the recording did.
+    # Hardware states do not carry Core's frame counter.
     if hasattr(emulator, "_frame_offset"):
         emulator._frame_offset += header["frame"] - emulator.frame_count
     for button, pressed in header.get("pending", ()):
@@ -846,8 +810,7 @@ def verify(trace, emulator, state=None, *, states=None, check_emulator=True):
     ``trace`` is a path or a ``Trace``. ``emulator`` is a fresh Core emulator on the same ROM.
     ``state`` defaults to the kept start state. ``states`` is a folder or a mapping of kept
     states, default the trace's folder. ``check_emulator=False`` replays on another pyboy-rs
-    version. Returns a Result: 0 when the run matches, 1 at the first record that differs,
-    2 for a broken trace or harness.
+    version.
     """
     replayed = 0
     try:
@@ -927,9 +890,8 @@ def verify(trace, emulator, state=None, *, states=None, check_emulator=True):
 class Comparator:
     """A Recorder sink that checks each new record against a logged segment instead of writing it.
 
-    It stops the run, past application ``except Exception`` blocks, at the first record that
-    differs and when the log runs out. ``outcome`` then holds the Result. Hook registrations
-    are not compared, since an observing hook added or removed does not change play.
+    It stops the run at the first record that differs and when the log runs out. ``outcome``
+    then holds the Result.
     """
 
     def __init__(self, trace, *, check_emulator=True):
@@ -985,7 +947,7 @@ class Comparator:
         for key in ("index", "hash"):
             actual.pop(key, None)
         if actual["kind"] == "decide" and "pipeline" not in logged:
-            # A log from before the pipeline field, or a step it did not decide, leaves the field out.
+            # Older logs, and steps the pipeline did not decide, leave the field out.
             actual.pop("pipeline", None)
         if (actual_offset, actual) != (logged_offset, logged):
             self._diverged("the run did something other than the log",
@@ -998,11 +960,7 @@ class Comparator:
             self._stop(Result(OK, f"{self.position} records match", records=self.position))
 
     def tick_flags(self, render, sound):
-        """The logged render and sound flags when the next logged record is a tick.
-
-        A replay is often headless where the recording had a viewer, and the flags change
-        the saved state, so the replay ticks as the recording did.
-        """
+        """The logged flags when the next logged record is a tick, since they change the saved state."""
         if self.position < len(self.expected) and self.expected[self.position]["kind"] == "tick":
             expected = self.expected[self.position]
             return expected.get("render", True), expected.get("sound", True)
@@ -1031,11 +989,9 @@ def redecide(trace, emulator, play, state=None, *, states=None, check_emulator=T
              digest_ranges=None, check_every=None):
     """Run a policy again from a segment's start and stop at the first record that differs.
 
-    The emulator is loaded as ``verify`` loads it, a Recorder is attached and a segment begun
-    on a Comparator, then ``play(recorder, trace)`` runs. ``play`` registers its own hooks,
-    calls ``recorder.decide`` at each policy step and feeds the logged ``input`` records at
-    their frames. It is stopped when the log runs out (0) or at the first difference (1).
-    A play that returns first is a divergence. Harness failures are 2.
+    ``play(recorder, trace)`` registers its own hooks, calls ``recorder.decide`` at each
+    policy step and feeds the logged ``input`` records at their frames. It is stopped when
+    the log runs out or at the first difference. A play that returns first is a divergence.
     """
     try:
         trace = trace if isinstance(trace, Trace) else Trace.read(trace)

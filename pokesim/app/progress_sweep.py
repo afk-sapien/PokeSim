@@ -1,17 +1,10 @@
 """Read how long ago an adventure last made real progress, from its own progress table and journal.
 
-A stand-in until the goal system checks its own liveness. The watchdog asks once every few minutes
-and raises a "stalled" problem once a game goes too long without real progress for its stage.
-
-Story progress is a badge, a new area, a new Pokédex entry or a League win. A game in the story
-stalls after twice the slowest gap the original Red, Blue, Yellow, Gold, Silver and Crystal games
-took in the same stage, and never in under three hours. Postgame progress is a League win, any
-Pokédex change (seen, owned, level 100 species and perfect finds) or a level up, which is how a
-trainee shows its training. A postgame game stalls after a day without one. Experience alone,
-repeat catches and other journal entries never count. A count is progress only when it passes every
-earlier row of the same game, so a reload that rewinds past a catch, and the replay that makes it again,
-are none. A species' first Pokédex entry in the game is progress at its own row, even when a rewind
-left the owned count at the old high.
+Story progress is a badge, a new area, a new Pokédex entry or a League win. A story game stalls after
+twice the slowest gap in SLOWEST for its stage, and never in under three hours. Postgame progress is a
+League win, any Pokédex change (seen, owned, level 100 species and perfect finds) or a level up, and a
+postgame game stalls after a day without one. A count is progress only when it passes every earlier row
+of the same game, so a reload that rewinds past a catch, and the replay that makes it again, are none.
 
 `python -m pokesim.app.progress_sweep <data root>` prints the same reading for every adventure of
 a library, as for local sims run outside the hosted app.
@@ -30,8 +23,8 @@ from ..state import schema
 
 FLOOR = 3 * 3600
 POSTGAME = 24 * 3600
-# Seconds, by (generation, badges, League won at least once). The slowest gap between two progress
-# moments in that stage in the original games' progress tables and journals, 2026-11-09.
+# Seconds, by (generation, badges, League won at least once): the slowest gap between two progress moments
+# seen in that stage.
 SLOWEST = {
     (1, 0, False): 271, (1, 1, False): 319, (1, 2, False): 913, (1, 3, False): 460, (1, 4, False): 486,
     (1, 5, False): 420, (1, 6, False): 2081, (1, 7, False): 148, (1, 8, False): 15684,
@@ -41,16 +34,15 @@ SLOWEST = {
     (2, 13, True): 26, (2, 14, True): 35, (2, 15, True): 30,
 }
 GEN2 = ('gold', 'silver', 'crystal')
-# Enough rows to cover a day of postgame Pokédex changes in the busiest original game.
+# Enough rows to cover a day of postgame Pokédex changes.
 ROWS = 5000
-# Two stall entries at one place within an hour mean the game's own recovery is not working there,
-# as when Gold reloaded twice at Violet Gym 34 minutes apart and the three hour floor stayed quiet.
+# Two stall entries at one place within an hour mean the game's own recovery is not working there.
 REPEATS = 2
 REPEAT_WINDOW = 3600
 # Full boxes block every catch, so a day without one is a hunt that cannot finish.
 CATCH_QUIET = 24 * 3600
-# adventure_records.KEY, whose started_at an owner restart sets to the new game's start. Not imported,
-# since that module needs the game data and a library check outside the app may have none.
+# adventure_records.KEY, whose started_at an owner restart sets to the new game's start. Not imported, since
+# that module needs the game data.
 RECORDS = 'adventure-records-v1'
 
 
@@ -85,12 +77,10 @@ def limit(gen, badges, league):
 
 
 def _changed(rows, columns, since=0):
-    """The time of the newest row that raises one of the columns past every older row of this game, or
-    of the game's oldest row. ``rows`` come newest first, and the game's are those from ``since``, the
-    time an owner restart started it, if any are.
+    """The time of the newest row that raises one of the columns past every older row of this game, or of
+    the game's oldest row. ``rows`` come newest first. ``since`` is when an owner restart started the game.
 
-    A reload that rewinds past a catch writes a lower row, and the replayed catch writes the old count
-    again. Neither is progress, or every reload round would read as progress."""
+    A reload writes a lower row, and the replayed catch writes the old count again. Neither is progress."""
     game = [row for row in rows if row[0] >= since] or rows
     last, top = game[-1][0], None
     for row in reversed(game):
@@ -118,8 +108,8 @@ def read(path, gen):
         records = (db.execute('SELECT v FROM kv WHERE k=?', (RECORDS,)).fetchone()
                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='kv'").fetchone() else None)
         since = (json.loads(records[0]) if records else {}).get('started_at') or 0
-        # A new Pokédex entry is progress when it is the game's first of that species, even where a rewind
-        # left the owned count at the old high. A replay's entry has an older first.
+        # A species' first Pokédex entry is progress even where a rewind left the owned count at the old
+        # high. A replay's entry has an older first.
         events = db.execute("SELECT 1 FROM sqlite_master WHERE name='progress_events'").fetchone()
         entry = db.execute("SELECT MAX(first) FROM (SELECT MIN(ts) AS first FROM progress_events "
                            "WHERE kind='dex' AND ts >= ? GROUP BY species)", (since,)).fetchone()[0] if events else None
@@ -133,9 +123,8 @@ def read(path, gen):
 
 
 def library(root, now=None):
-    """One line per adventure under a library data root, for a check outside the app.
-
-    It reads files only, so unlike the watchdog it counts time a game was stopped or paused."""
+    """One line per adventure under a library data root. Unlike the watchdog it counts time a game was
+    stopped or paused."""
     now = time.time() if now is None else now
     lines = []
     for folder in sorted((Path(root) / 'adventures').iterdir()):

@@ -13,9 +13,7 @@ from .. import config
 from ..trade import preferences
 from .serving import fast_json, pick, view_only
 
-# The page polls trading, state and the Pokédex every few seconds. Full Pokémon records
-# (moves, stats, experience) stay available to Python callers through emu.status(); the
-# routes below send each page only what it draws.
+# Pages poll every few seconds, so each gets only the fields it draws.
 OFFER_FIELDS = ('trade_key', 'dex', 'species', 'name', 'nick', 'level', 'box', 'position', 'slot', 'egg', 'shiny',
                 'perfect_dvs', 'preference', 'editable', 'setting')
 HOLDER_FIELDS = ('dex', 'species', 'nick', 'name', 'level', 'dv_stars', 'shiny', 'egg', 'box', 'position', 'slot')
@@ -39,7 +37,6 @@ class PcFavor(BaseModel):
 
 
 def slim_offers(result):
-    """Trading pages draw an offer's name, place and controls, never its moves or stats."""
     if isinstance(result, dict) and isinstance(result.get('offers'), list):
         result = {**result, 'offers': [pick(mon, OFFER_FIELDS) for mon in result['offers']]}
     return result
@@ -51,9 +48,8 @@ def live_status(*args, **kwargs):
 
 
 def pc_values(game, payload, live=True):
-    """Add each boxed Pokémon's PC value (pcvalue.annotate), the owner's pending requests and the
-    Favor setting. The PC draws without them while the adventure is busy. The values wait on the
-    game, so ?values=0 leaves them out for a page that draws the boxes first or never shows them."""
+    """Add each boxed Pokémon's PC value, the owner's pending requests and the Favor setting. The values wait
+    on the game, so ?values=0 leaves them out, and the PC draws without them while the adventure is busy."""
     from ..pcvalue import DEADLOCK  # pcvalue loads Red and Blue data, which a Gold-only Library lacks
     emu, store = game.emu, game.store
     storage = payload.get('storage')
@@ -86,7 +82,7 @@ def pokedex_status(game, plan=True, records=True):
     league_rewards = status.get('league_rewards', {}) if getattr(config, 'LEAGUE_REWARDS', False) else None
     if game.gen2:
         from ..gen2.web import live_status as gen2_live_status
-        # The PC and Trading pages never draw the Pokédex plan, the costliest part to build.
+        # The plan is the costliest part to build.
         payload = gen2_live_status(status.get("game"), (status.get("strategy") or {}).get("collection"),
                                    league_rewards=league_rewards, plan=plan, data=emu.data)
         from ..gen2.tracking import apply as achievements
@@ -105,15 +101,12 @@ def pokedex_status(game, plan=True, records=True):
 def page_view(game, payload, view, values):
     """What the page that asked for ``view`` draws of the Pokédex status."""
     if view == 'party':
-        # The Live page's popup draws one party member as the PC does, lock included, never the boxes.
         return {**{key: value for key, value in payload.items() if key not in ('plan', 'storage', 'daycare')},
                 'viewer_only': view_only()}
     if view == 'pc':
-        # The PC draws party and boxes in full but never the collection plan. It hides the lock for watchers.
         return {**pc_values(game, {key: value for key, value in payload.items() if key != 'plan'}, values),
                 'viewer_only': view_only()}
     if view == 'dex':
-        # The Pokédex lists who holds each species, never their moves or stats.
         storage = payload.get('storage')
         if isinstance(storage, dict):
             storage = {**storage, 'pokemon': [pick(mon, HOLDER_FIELDS) for mon in storage.get('pokemon') or []]}
@@ -134,8 +127,7 @@ class ReferenceData:
         else:
             from .pokedex import DEFAULT_VERSION, VERSIONS, reference_json
             self.json, self.default, self.versions = reference_json, DEFAULT_VERSION, VERSIONS
-        # Species reference data never changes while the adventure runs, so it is built,
-        # and given a validator, once per version.
+        # Reference data never changes while the adventure runs.
         self.answer = lru_cache(maxsize=8)(self.build)
 
     def build(self, version):
@@ -167,7 +159,6 @@ def install_pokedex(app, game):
 
     @app.get("/api/pokedex/status")
     def pokedex_route(view: Literal['pc', 'dex', 'party'] | None = Query(None), values: bool = Query(True)):
-        # The popup never draws a boxed Pokémon and the Pokédex only who holds each species.
         payload = pokedex_status(game, plan=view not in ('pc', 'party'), records=view not in ('party', 'dex'))
         return fast_json(page_view(game, payload, view, values))
 
@@ -196,8 +187,8 @@ def install_trading(app, game):
 
             def build():
                 return status(emu, payload, adventure_id)
-            # The offers read the cartridge's memory, the player's trainer ID among the release owners, and pyboy
-            # lends it to one thread at a time. While the game plays they are read on its thread.
+            # The offers read the cartridge's memory, which pyboy lends to one thread at a time, so while the
+            # game plays they are read on its thread.
             try:
                 result = emu.call(build, timeout=10) if emu.thread.is_alive() else build()
             except TimeoutError as error:

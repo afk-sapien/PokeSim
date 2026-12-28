@@ -1,6 +1,4 @@
-/* Pokédex page, on top of tokens.css and panel.css.
-   A register of 151 slots: a bank of readouts, one filter strip, a tray of
-   portrait cards, and a popup for the entry you pick. */
+/* Pokédex page. Builds on tokens.css and panel.css. */
 
 /* ---- identity ----------------------------------------------------------- */
 .dex-identity { align-items: flex-end; }
@@ -12,9 +10,7 @@
   line-height: 1.5;
 }
 
-/* ---- bank: five readings in one strip ----------------------------------
-   Label, reading, then a meter or a note, on three shared rows so every
-   reading sits on one baseline. */
+/* ---- bank: five readings in one strip ---- */
 .bank {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -45,18 +41,15 @@
   color: var(--ink-3);
 }
 
-/* ---- filter strip ------------------------------------------------------
-   Pinned under the rail on wide screens so a filter is always one reach
-   away while scrolling 151 cards. Label over control, 44px targets. It sits
-   flush against the rail's bottom edge: a gap between them showed cards sliding past. */
+/* ---- filter strip ----
+   Flush against the rail's bottom edge, because cards would slide past in a gap. */
 .filters {
   position: sticky;
   top: var(--rail-h, 0px);
   z-index: 10;
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) auto;
-  /* The 1px gaps show the rule through, so every slot is divided without
-     per-breakpoint border bookkeeping. */
+  /* The 1px gaps show this through as the dividers. */
   gap: var(--hair);
   margin-top: var(--s6);
   background: var(--rule-faint);
@@ -170,8 +163,7 @@
   white-space: nowrap;
 }
 
-/* A full-width backlit slide, 128px tall inside: a 56px cartridge portrait
-   lands at 2x and a 96px pack at 1x, both whole pixels. */
+/* 128px tall inside: a 56px cartridge portrait lands at 2x and a 96px pack at 1x. */
 .plate--card { height: 130px; border-left: 0; border-right: 0; }
 
 .dex-body { display: grid; gap: var(--s2); align-content: start; padding: var(--s3); min-width: 0; }
@@ -194,19 +186,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Seen but never caught: the slide holds a silhouette of the specimen. */
+/* Seen but never caught */
 .dex-card.seen .plate img { filter: grayscale(1) contrast(0.55) brightness(1.1); }
-/* Not met: the slide goes dark and the card recedes, so the register still
-   reads as a tray with empty slots rather than missing rows. */
+/* Not met */
 .dex-card.unseen { background: var(--panel-2); }
 .dex-card.unseen .dex-name { color: var(--ink-2); }
 .dex-card.unseen .plate { background-color: var(--panel-2); background-image: none; }
 .dex-card.unseen .plate img { filter: grayscale(1) brightness(0) opacity(0.18); }
 .dex-card.perfect-entry { border-color: var(--signal); box-shadow: var(--key-inset), inset 0 0 0 1px var(--signal); }
 
-/* ---- detail popup ------------------------------------------------------
-   The shared popup of mon-grid.css. An entry is longer than one Pokémon's
-   record, so Close and the footer keys stay in reach while it scrolls. */
+/* ---- detail popup, on top of the shared one in mon-grid.css ---- */
 .dex-detail { scroll-padding-block: var(--s7); }
 .dex-close { position: sticky; top: 0; z-index: 2; height: 0; }
 .dex-detail .pc-trade-action { position: sticky; bottom: 0; z-index: 1; }
@@ -216,8 +205,7 @@
 .dex-tracking { margin: var(--s2) var(--pad) 0; }
 .dex-column { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .dex-card-body { padding: var(--s3); }
-/* A card is as tall as what it holds. pokedex.js picks the side of each card and
-   gives a card the whole row when the two columns end closer without it. */
+/* layOutCards in pokedex.js picks the side of each card. */
 .dex-detail .pc-detail-grid { align-items: start; }
 .pc-card--wide, .pc-card-learns { grid-column: 1 / -1; }
 .pc-card-base .dex-card-body { display: grid; gap: var(--s3); }
@@ -245,7 +233,6 @@
 }
 .copy-list li + li, .place-list li + li { border-top: var(--hair) solid var(--rule-faint); }
 .copy-list span, .place-list small { color: var(--ink-2); font-size: var(--f-label); }
-/* Each copy opens its full record, so the whole row is one key. */
 .copy-list li { padding: 0; }
 .copy-open {
   display: grid;
@@ -269,13 +256,11 @@
 .copy-open:hover .copy-go, .copy-open:focus-visible .copy-go { color: var(--ink); }
 .copy-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .copy-open:active { box-shadow: var(--well-inset); }
-/* Every stamp in a list shares one column, so what follows them starts on one line. */
 .place-list { grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--s3); }
 .place-list li { grid-template-columns: subgrid; grid-column: span 2; align-content: start; align-items: baseline; }
 .place-list:not(.source-list) strong { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .place-list .place-method { justify-self: start; }
 .place-facts { display: grid; gap: 2px; min-width: 0; }
-/* Two short facts share a line, and a long one keeps its own. */
 .place-list:not(.source-list) .place-facts { display: flex; flex-wrap: wrap; gap: 2px var(--s3); }
 .place-list:not(.source-list) .place-facts small { min-width: 132px; }
 .place-list small:empty { display: none; }
@@ -283,8 +268,7 @@
 .places-more:has(+ [hidden]) { border-bottom: 0; }
 .places-more .key { min-height: 32px; padding: 0 var(--s3); font-size: 14px; }
 
-/* Base stats: label, nineteen cells of ten, reading. One grid for all rows so
-   the meters start and end on the same pixel. */
+/* Base stats */
 .stat-row {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr) 40px;
@@ -316,7 +300,6 @@
 .evo-chip small { color: var(--ink-2); font-size: var(--f-label); }
 
 .move-scroll { overflow-x: auto; }
-/* The move table keeps its columns readable and scrolls inside .move-scroll on phones. */
 /* stylelint-disable-next-line pokesim/fits-narrowest-phone -- deliberate inner scroller */
 .move-table { width: 100%; min-width: 440px; border-collapse: collapse; font-size: var(--f-label); }
 .move-table th {
@@ -336,7 +319,6 @@
 .move-table td:nth-child(2) { color: var(--ink); font-weight: 600; }
 
 /* ---- responsive -------------------------------------------------------- */
-/* A card across the whole row sets its list, or its stats and facts, two abreast. */
 @media (min-width: 641px) {
   .pc-card--wide .place-list { grid-template-columns: repeat(2, max-content minmax(0, 1fr)); }
   .pc-card--wide .copy-list,
@@ -353,8 +335,7 @@
   .filters .result { grid-column: 1 / -1; min-height: 36px; }
 }
 
-/* Four rows of filters would pin a third of a short screen, so the strip
-   only sticks while it fits on two. */
+/* Four pinned rows of filters would cover a third of a short screen. */
 @media (max-width: 860px) {
   .dex-lede { margin-left: 0; }
   .filters { position: static; grid-template-columns: repeat(3, minmax(0, 1fr)); box-shadow: none; }
@@ -385,9 +366,7 @@
   .source-list li { grid-column: 1; }
 }
 
-/* Two cards side by side on a 320px phone leave about 75px for the note, so
-   "Registered" drops its tracking to stay on the card. Names step down so a
-   ten-letter one such as Charmeleon stays whole on one line. */
+/* Two cards side by side on a 320px phone leave about 75px for "Registered" and a ten-letter name. */
 @media (max-width: 400px) {
   .dex-name { font-size: 13px; letter-spacing: 0; }
   .dex-top { gap: var(--s1); }

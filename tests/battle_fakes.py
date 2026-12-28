@@ -1,9 +1,7 @@
 """The Gen II policy's battle and screen reads, made from a test's fake symbol memory.
 
-The policy reads the battle and the screen through pokecore's state readers (gen2/policy/reads.py),
-which need the whole cartridge memory. Tests fake memory as a few named bytes, so this turns that
-fake into the same fields, each read from the symbol it stands for only when the policy asks.
-A name the fake does not answer reads as zero.
+pokecore's state readers need the whole cartridge memory. Tests fake it as a few named bytes, and this turns
+them into the same fields. A name the fake does not answer reads as zero.
 """
 from types import SimpleNamespace
 
@@ -56,7 +54,6 @@ def _side(mem, struct, substatus, disable_count, disabled, last):
 
 
 def symbol_reads(mem):
-    """What ``policy.reads`` holds in a decision, read from the fake ``mem`` by symbol name."""
     byte = lambda name: _read(mem, 'byte', name)
     player = _side(mem, 'wBattleMon', 'wPlayerSubStatus5', 'wPlayerDisableCount', 'wDisabledMove', 'wLastPlayerMove')
     enemy = _side(mem, 'wEnemyMon', 'wEnemySubStatus5', 'wEnemyDisableCount', 'wEnemyDisabledMove', 'wLastEnemyMove')
@@ -80,5 +77,4 @@ def reading(policy, mem):
 
 
 def fight(policy, snapshot, mem):
-    """The policy's battle action for ``snapshot`` with the fake ``mem``."""
     return reading(policy, mem).battle(snapshot, mem)

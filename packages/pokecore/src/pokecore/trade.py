@@ -1,9 +1,7 @@
-"""Read-only checks of a finished cartridge trade, for Gen 1, Gen 2 and Time Capsule links.
+"""Checks of a finished cartridge trade, which raise ``gen1_cable.CableError``.
 
 A party row is ``{'struct': bytes, 'nickname': bytes, 'trainer': bytes}`` with
-44-byte Gen 1 or 48-byte Gen 2 structs and 11-byte names. The checks raise
-``gen1_cable.CableError`` with PokeSim's messages and never touch the emulator
-beyond reading memory.
+44-byte Gen 1 or 48-byte Gen 2 structs and 11-byte names.
 """
 from __future__ import annotations
 
@@ -13,9 +11,9 @@ import json
 from .gen1_cable import checked
 from .timecapsule import DRAGON_SCALE, EVERSTONE, KINGS_ROCK, METAL_COAT, TRADE_FRIENDSHIP, UP_GRADE, individual
 
-# Gen 1 internal species IDs: Kadabra, Machoke, Graveler and Haunter evolve when traded.
+# Internal species IDs of Kadabra, Machoke, Graveler and Haunter.
 GEN1_TRADE_EVOLUTIONS = {38: 149, 147: 14, 41: 126, 39: 49}
-# Gen 2 Pokédex numbers. These four evolve without an item and keep what they hold.
+# These four keep what they hold.
 GEN2_PLAIN_EVOLUTIONS = {64: 65, 67: 68, 75: 76, 93: 94}
 GEN2_ITEM_EVOLUTIONS = {(61, KINGS_ROCK): 186, (79, KINGS_ROCK): 199, (95, METAL_COAT): 208,
                         (123, METAL_COAT): 212, (117, DRAGON_SCALE): 230, (137, UP_GRADE): 233}
@@ -27,7 +25,7 @@ def _sha256(data):
 
 
 def gen1_party(memory, symbols):
-    """Party rows read at the build's Gen 1 symbols. Pass a Red-layout view for Yellow."""
+    """Party rows. Pass a Red-layout view for Yellow."""
     count = memory[symbols['wPartyCount'][1]]
     checked(1 <= count <= 6, 'Invalid party size')
     rows = []
@@ -41,7 +39,7 @@ def gen1_party(memory, symbols):
 
 
 def gen1_individual_key(row) -> str:
-    """Stable identity of a Gen 1 individual, independent of evolution and party slot."""
+    """An identity that survives evolution and a move to another slot."""
     raw = row['struct']
     attack, defense = raw[27] >> 4, raw[27] & 15
     speed, special = raw[28] >> 4, raw[28] & 15
@@ -51,7 +49,6 @@ def gen1_individual_key(row) -> str:
 
 
 def gen2_individual_key(row) -> str:
-    """Stable identity of a Gen 2 individual."""
     raw = row['struct']
     dvs, _ = individual(raw)
     return _sha256(json.dumps([int.from_bytes(raw[6:8], 'big'), list(dvs)]).encode())[:24]
@@ -94,8 +91,7 @@ def verify_gen1_received(incoming, received, *, names=None, decode=None) -> dict
     """Check that a Gen 1 trade delivered the sent individual, evolved only by trade.
 
     ``names`` maps internal species IDs to names, so a default nickname may follow
-    an evolution. ``decode`` turns name bytes into text and defaults to
-    ``gen1.decode_text``.
+    an evolution. ``decode`` turns name bytes into text.
     """
     if decode is None:
         from .gen1 import decode_text as decode
@@ -111,14 +107,13 @@ def verify_gen1_received(incoming, received, *, names=None, decode=None) -> dict
 
 
 def gen2_evolved_species(raw) -> int:
-    """The Pokédex number a Gen 2 struct has after a trade, honouring Everstone and held items."""
     if raw[1] == EVERSTONE:
         return raw[0]
     return GEN2_ITEM_EVOLUTIONS.get((raw[0], raw[1]), GEN2_PLAIN_EVOLUTIONS.get(raw[0], raw[0]))
 
 
 def gen2_untraded_party(before, slot, *, friendship_step=False, eggs=()):
-    """The rows a Gen 2 party should keep, with the friendship point a walk to the link desk can earn.
+    """The rows a Gen 2 party should keep. ``friendship_step`` adds the point a walk to the link desk can earn.
 
     ``eggs`` flags each row of ``before`` that is an Egg. Eggs earn no friendship.
     """
@@ -134,11 +129,11 @@ def gen2_untraded_party(before, slot, *, friendship_step=False, eggs=()):
 
 
 def verify_gen2_received(incoming, received, *, time_capsule=False, names=None, decode=None) -> dict:
-    """Check a Gen 2 trade: evolution, held item, preserved identity, friendship reset and names.
+    """Check that a Gen 2 trade delivered the sent individual, evolved only by trade.
 
-    ``names`` maps Pokédex numbers to names and ``decode`` turns Gen 2 name bytes
-    into text. Both are needed only to accept a default nickname after evolution.
-    With ``time_capsule`` the level byte may differ, since the cartridge recalculates it.
+    ``names`` maps Pokédex numbers to names and ``decode`` turns name bytes into text.
+    Both are needed only to accept a default nickname after evolution. With
+    ``time_capsule`` the level byte may differ, since the cartridge recalculates it.
     """
     source, target = incoming['struct'], received['struct']
     species = gen2_evolved_species(source)

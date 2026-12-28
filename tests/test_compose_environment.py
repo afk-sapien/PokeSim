@@ -1,4 +1,3 @@
-"""Keep the Compose files passing the account settings that the authentication docs promise."""
 from pathlib import Path
 import re
 

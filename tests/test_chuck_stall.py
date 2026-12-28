@@ -1,9 +1,6 @@
-"""The Chuck stall (#464), scripted in Crystal: reloads out of a boss attempt climb the ladder and report.
+"""Reloads out of a boss attempt climb the ladder and report, though each attempt earns experience.
 
-A live Crystal run lost to Chuck at Cianwood Gym over and over. Each attempt earned experience before
-the watchdog reloaded it. That experience started the ladder again, since the boss hold rolled back
-only on a blackout, and each reload restarted the quiet clock. The run reloaded six times and never
-said it was stuck.
+The attempts here are against Chuck at Cianwood Gym in Crystal.
 """
 from types import SimpleNamespace
 
@@ -26,10 +23,7 @@ def save(name='auto-1.state'):
 
 
 def crystal(tmp_path, fresh=True):
-    """A Crystal run on its way to Chuck, whose reload goes back to Cianwood City.
-
-    When ``fresh``, the run saves again in the city before each attempt, so no reload loads one save twice.
-    """
+    """When ``fresh``, the run saves again in the city before each attempt, so no reload loads one save twice."""
     store = Store(tmp_path / 'adventure')
     store.autosaves = lambda: [save(f'auto-{emu.reloaded}.state') if fresh else save()]
     store.checkpoint_metadata = lambda path: {'frame': 0}
@@ -52,7 +46,7 @@ def crystal(tmp_path, fresh=True):
     emu.loop_guard = LoopGuard(lambda: emu.play_clock.frames, replaying=lambda: emu.supervisor.reloads > 0)
 
     def load(path):
-        # The save is from before the attempt: back in the city with the experience it had then.
+        # The save is from before the attempt.
         emu.reloaded += 1
         emu.experience = START
         emu.snapshot = emu.previous = None
@@ -61,7 +55,7 @@ def crystal(tmp_path, fresh=True):
 
 
 def observe(emu, where, minutes=10):
-    """One observation in ``where``, as Emulator._observe runs the boss watch and then the progress watch."""
+    """Emulator._observe's order: the boss watch, then the progress watch."""
     emu.play_clock.advance(minutes * MINUTE)
     emu.frame += minutes * MINUTE
     party = (SimpleNamespace(species=TYPHLOSION, trainer_id=1, dvs=(9, 9), experience=emu.experience, egg=False),)
@@ -86,35 +80,30 @@ def test_reloads_out_of_chucks_gym_climb_the_ladder_and_the_third_reports(tmp_pa
             for _ in range(attempt + 2):
                 emu.experience += 3000
                 observe(emu, GYM)
-            # The guard check scans for a loop before it reloads. Reloading after each attempt is not a
-            # loop to it, so the seventh reload still reloads and the ladder alone counts them.
+            # The guard check scans for a loop before it reloads. Reloading after each attempt is not one to it.
             emu.loop_guard.looping(emu.store)
             Emulator._unstick(emu, emu.frame, 'no progress')
             assert emu.reloaded == attempt and emu.supervisor.reloads == attempt
             assert emu.reports.count('Stuck? The adventure had to reload three times') == (attempt >= STALL_RELOADS)
-            # A reload is not progress, so the quiet stretch runs on from before the first attempt.
             assert emu.stall.frame == quiet_since and emu.stall.held is None
             quiet.append(emu.stall.game_minutes(emu.play_clock.frames))
         assert quiet == sorted(quiet) and len(set(quiet)) == 7
         assert emu.loop_guard.reason is None
         assert emu.supervisor.stalled and emu.stall.stalled(emu.play_clock.frames)
         assert emu.stall.check(emu.play_clock.frames, 1e9)[0] == quiet[-1]
-        # A worker restart keeps the count, so the eighth reload climbs from seven.
         assert Supervisor(emu.store).reloads == 7
     finally:
         emu.store.close()
 
 
 def test_a_third_load_of_the_one_save_before_chuck_holds_where_the_run_is(tmp_path):
-    """A story goal has no rung to give up, so a reload that would load its one save a third time holds instead
-    (docs/design/trained-out-adventure.md item 2). The run stays where it is, flagged stalled, and plays on."""
+    """A story goal has no rung to give up (docs/design/trained-out-adventure.md item 2)."""
     emu = crystal(tmp_path, fresh=False)
     try:
         observe(emu, CITY)
         for attempt in range(1, 4):
             observe(emu, CITY)
             observe(emu, GYM)
-            # Experience is no durable progress, so the streak of loads runs on.
             for _ in range(attempt + 2):
                 emu.experience += 3000
                 observe(emu, GYM)

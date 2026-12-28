@@ -55,8 +55,7 @@ def kernel():
             except ImportError:
                 raise
             except Exception as error:
-                # A read-only install with no writable cache folder cannot cache, so compile for
-                # this process only instead of falling back to Python. NUMBA_CACHE_DIR names one.
+                # A read-only install with no writable cache folder (NUMBA_CACHE_DIR) cannot cache.
                 logger.info('Compiled navigation is not cached: %s', error)
                 _kernel = _compile(cache=False)
         except Exception as error:

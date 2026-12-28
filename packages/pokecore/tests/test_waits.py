@@ -1,4 +1,3 @@
-"""``input_wait``: a text prompt or a menu's input loop, read from live stack words in both generations."""
 from pokecore import yellow
 from pokecore.emulator import Memory
 from pokecore.shortcuts import input_wait
@@ -54,7 +53,7 @@ def test_gen1_waits_at_its_text_prompt_and_in_the_menu_poll_loop():
     assert not input_wait(raw, SP)
     assert waits_at(raw, (0x3870, 0x3878, 0x387C, 0x3881)) == [True] * 4
     assert waits_at(raw, (0x3AE8, 0x3AEC, 0x3AF8)) == [True] * 3
-    # The calls before the loop, and any other word, are not a wait.
+    # The calls before the loop.
     assert waits_at(raw, (0x3AD6, 0x3AD9, 0x3AF7, 0x1A6C)) == [False] * 4
 
 
@@ -62,13 +61,12 @@ def test_gen2_waits_at_a_prompt_and_on_the_return_of_either_menu_wrapper():
     raw = gen2_memory(b'GEN2WAIT')
     assert not input_wait(raw, SP)
     assert waits_at(raw, (0x120D, 0x1183, 0x1A6C, 0x1A76)) == [True] * 4
-    # The returns after GetMenuJoypad, the other _ContText calls and Gen I's loop are not a wait.
+    # The returns after GetMenuJoypad, the other _ContText calls and Gen I's loop.
     assert waits_at(raw, (0x1A6F, 0x1A79, 0x1206, 0x1209, 0x3AEC)) == [False] * 5
 
 
 def test_a_wait_starts_only_once_the_game_has_read_every_button_up():
-    # The game counts a press only against the buttons its last read saw, so a button it still
-    # saw held would make the next press of it look held, not new.
+    # A button the game's last read saw held makes the next press of it look held, not new.
     for raw, held, word in ((gen1_memory(b'GEN1HELD'), GEN1_HELD, 0x3AEC),
                             (gen2_memory(b'GEN2HELD'), GEN2_HELD, 0x1A6C)):
         raw[SP:SP + 2] = word.to_bytes(2, 'little')

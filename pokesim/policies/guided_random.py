@@ -39,7 +39,6 @@ class GuidedRandomPolicy(Policy):
     def _walk(self, ctx: PolicyContext) -> list[Action]:
         r = self.rng
         if self.still > STUCK_FRAMES:
-            # try harder to leave: long holds in fresh directions, close whatever might be open
             self.mode = "unstick"
             d = r.choice([d for d in DIRS if d != self.last_dir])
             self.last_dir = d
@@ -70,7 +69,6 @@ class GuidedRandomPolicy(Policy):
                 return [naming_action]
         if not s.player_name:
             self.mode = "intro"
-            # Advance the title and intro dialogue.
             x = r.random()
             if x < 0.75:
                 return [Action("a", 6, 6)]

@@ -17,8 +17,7 @@ SUPPORTED = {
     'd7037c83e1ae5b39bde3c30787637ba1d4c48ce2',
 }
 YELLOW = 'cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1'
-# Every cartridge whose instruction sites below are verified. Yellow keeps the
-# same routines one WRAM byte lower, so its operands and addresses differ.
+# Cartridges whose instruction sites below are verified. Yellow's WRAM operands are one byte lower.
 TRACKED = SUPPORTED | {YELLOW}
 BANK, ADDRESS = 3, 0x5928
 SIGNATURE = bytes.fromhex('fa5ad0a7c0211dd3')
@@ -40,7 +39,7 @@ class CatchTracker:
         self.store = store
         self.rom_sha1 = rom_sha1
         self.supported = rom_sha1 in TRACKED
-        # Catches the hook saw since the start, so a battle can tell whether it ended in one.
+        # Lets a battle tell whether it ended in a catch.
         self.caught = 0
         with store.transaction() as db:
             value = kv.get(db, KEY, self.empty(fresh))
@@ -69,8 +68,7 @@ class CatchTracker:
             return
         self.caught = getattr(self, 'caught', 0) + 1
         dex = SPECIES[species]['dex']
-        # Re-entering the exact saved capture completion must not count twice.
-        # WRAM includes the individual, destination, game clock and random state.
+        # The same capture reached again from a save must not count twice, and its WRAM is identical.
         fingerprint = hashlib.sha256(bytes(memory[WRAM_START:WRAM_END])).hexdigest()
         from .shiny import shiny_bytes
         dvs = bytes(memory[W_ENEMY_DVS:W_ENEMY_DVS + 2])
@@ -91,10 +89,9 @@ class CatchTracker:
 
 def record_receipt(db, fingerprint, dex, *, perfect=False, shiny=False, species=None, trainer_id=None,
                    frame=None, identity=None, progress=True):
-    """Record once inside the caller transaction, and say whether the receipt was new.
+    """Record once inside the caller's transaction. Returns whether the receipt was new.
 
-    A new receipt also writes its progress row, a ``receive`` for a custom gift and a ``catch``
-    otherwise. ``progress`` False skips it for a gift found again in an older journal.
+    ``progress`` False skips the progress row, for a gift found again in an older journal.
     """
     if not 1 <= dex <= 151:
         raise ValueError('Capture has an invalid Pokédex number')
@@ -123,13 +120,11 @@ def record_receipt(db, fingerprint, dex, *, perfect=False, shiny=False, species=
 
 
 def initialize(db):
-    """Open the catch counts. The receipt table comes from the schema version (pokesim.state)."""
     kv.add(db, KEY, {'counts': {}, 'total': 0, 'started_at': time.time(),
                      'complete_history': False, 'available': False})
 
 
 def record_gift(db, event_id, species, slot=None, *, frame=None, progress=True):
-    """Count a committed custom gift using its durable journal identity."""
     from .strategy_data import SPECIES
     initialize(db)
     from .shiny import shiny_bytes
@@ -143,7 +138,6 @@ def record_gift(db, event_id, species, slot=None, *, frame=None, progress=True):
 
 
 def backfill_gifts(db):
-    """Recover verified journal gifts once, without guessing from current ownership."""
     from .strategy_data import SPECIES
     marker = 'capture-gift-backfill-v1'
     if kv.exists(db, marker):

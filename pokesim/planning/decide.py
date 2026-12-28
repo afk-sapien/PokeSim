@@ -1,12 +1,7 @@
 """One decision pipeline for both generations (docs/design/decide-pipeline.md).
 
-Each source offers goals as candidates. ``decide`` keeps the latest offer of each goal, parks the offers
-that cannot run, and picks by fixed rules in order: a move the game forces, a goal under way, the
-arbiter's rank, and then the enabler of the best goal's first unmet need.
-
-Every overworld goal of both generations is picked here, through each generation's ``Ballot``
-(policies/pipeline.py and gen2/pipeline.py). Nothing here writes state, draws a random number or steps
-the emulator. An offer's ``commit`` holds the writes that run only when it is picked.
+Nothing here writes state, draws a random number or steps the emulator. An offer's ``commit`` holds the
+writes that run only when it is picked.
 """
 from __future__ import annotations
 
@@ -23,7 +18,6 @@ RANK = 'rank'       # The arbiter's best goal, with nothing it needs left unmet.
 
 @dataclass(frozen=True)
 class Failure:
-    """Why a goal cannot run now: one of the kinds below, and plain words for the journal and the pin."""
     kind: str
     detail: str
 
@@ -31,9 +25,9 @@ class Failure:
         return self.detail
 
 
-# Why an offer was parked, which a director reads.
+# Why an offer was parked.
 STOOD_DOWN = Failure('stood_down', 'stood down')   # The supervisor stood it down or its budget ran out.
-NO_ROUTE = Failure('no_route', 'no route')         # Its walk found no route lately.
+NO_ROUTE = Failure('no_route', 'no route')
 CLAIM_HELD = Failure('claim_held', 'claim held')   # Its gift claim is held.
 # Why a goal that ran was set aside. The stand-down keeps the kind (planning/monitor.py).
 STUCK = Failure('stuck', 'it stopped moving')
@@ -44,8 +38,7 @@ NO_GIFT = Failure('no_gift', 'talking at its spot never got the gift')
 BAG_FULL = Failure('bag_full', 'the bag had no room for its item')
 FAILURES = {failure.kind: failure for failure in (STOOD_DOWN, NO_ROUTE, CLAIM_HELD, STUCK, NO_PROGRESS, MENU_FAILED,
                                                   NO_CALL, NO_GIFT, BAG_FULL)}
-# Why the goal catalogue lists a goal its source left out of the draw (planning/catalogue.py). Each
-# Failure of these kinds names what it waits for in its own detail.
+# Failure kinds for a goal the catalogue lists though its source left it out (planning/catalogue.py).
 NEEDS = 'needs'       # Something it cannot start without, such as a ball or a rod.
 NOT_NOW = 'not_now'   # A rule of its source holds it back for now, such as a party too weak for the grass.
 
@@ -53,13 +46,13 @@ NOT_NOW = 'not_now'   # A rule of its source holds it back for now, such as a pa
 @dataclass(frozen=True)
 class Offer:
     source: str              # The source that offered it, such as 'heal', 'story' or 'collection'.
-    goal: object             # Today's Goal.
+    goal: object
     candidate: Candidate
-    needs: tuple = ()        # The needs it cannot run without, the most urgent first.
+    needs: tuple = ()        # The most urgent first.
     serves: str = ''         # For an enabler, the need it meets.
     hold: bool = False       # A goal under way.
     forced: bool = False     # A move the game forces now.
-    parked: Failure | None = None   # Why it cannot run now, None when it can.
+    parked: Failure | None = None
     commit: object = field(default=None, compare=False)
 
     @property
@@ -86,16 +79,14 @@ class Decision:
         return None if self.pick is None else self.pick.key
 
     def record(self):
-        """The pick as plain data for the trace's decide record, or None when nothing was picked."""
         if self.pick is None:
             return None
         return {'goal': self.pick.key, 'source': self.pick.source, 'rule': self.rule}
 
 
 def needs(sites):
-    """The needs table read off a chain of sites, each ``(site, source, serves)`` in chain order. A site
-    needs the serves of every later site, since a later enabler overrode it there, and the latest site's
-    need is the most urgent, so it comes first."""
+    """The needs of each site, from ``(site, source, serves)`` rows in chain order. A site needs the
+    serves of every later site, the latest first, since that is the most urgent."""
     table = {}
     for index, (site, _, _) in enumerate(sites):
         later = []
@@ -107,8 +98,7 @@ def needs(sites):
 
 
 def latest(offers):
-    """The latest offer of each goal, in the order each goal was last offered. A later offer of a goal under
-    way is its update, so it stays under way."""
+    """The latest offer of each goal. A later offer of a goal under way is its update, so it stays held."""
     kept = {}
     for offer in offers:
         earlier = kept.pop(offer.key, None)
@@ -124,9 +114,8 @@ def _ranked(offers, pinned):
 
 
 def serve(best, enablers):
-    """The offer that runs for ``best``, and the goal it serves or None. While the pick has a need that an
-    enabler in ``enablers``, keyed by the need it serves, can meet, that enabler runs in its place, and
-    then its own needs are walked the same way. A need is met once per walk."""
+    """(offer that runs for ``best``, goal it serves or None). An enabler that meets a need runs in the
+    pick's place, and its own needs are walked the same way. A need is met once, so the walk ends."""
     pick, serving, met = best, None, set()
     while True:
         need = next((need for need in pick.needs if need in enablers and need not in met), None)
@@ -137,7 +126,6 @@ def serve(best, enablers):
 
 
 def decide(offers, pinned=None):
-    """The Decision for ``offers``. ``pinned`` is as for ``arbiter.rank``."""
     offers = latest(offers)
     parked = tuple(offer for offer in offers if offer.parked)
     live = [offer for offer in offers if not offer.parked]

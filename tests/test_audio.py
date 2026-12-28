@@ -71,7 +71,7 @@ def test_audio_ring_covers_a_listener_stall_and_serves_from_the_cursor(monkeypat
     assert BUFFER_SECONDS >= 2
     feed = AudioFeed()
     feed.read(-1, 'playing')
-    # A listener stalls for 1.5 seconds of 60 frame per second audio, then returns with its cursor.
+    # A listener stalls for 1.5 seconds, then returns with its cursor.
     for index in range(90):
         clock[0] = 10 + index / 60
         feed.publish(index.to_bytes(2, 'big'))
@@ -131,7 +131,6 @@ def test_a_stall_past_the_grace_reports_the_missed_frames(monkeypatch):
         feed.publish(b'cd')
     packet = feed.read(1, 'playing')
     assert packet.sequence == 6 and packet.dropped == 5 and packet.data == b''
-    # With the ring cleared and nothing new yet, the missed count is still visible.
     clock[0] += 1
     assert feed.read(1, 'playing').dropped == 5
     assert feed.read(6, 'playing').dropped == 0
@@ -186,7 +185,6 @@ def test_audio_endpoint_reports_playback_without_changing_speed(tmp_path, monkey
         assert response.content == (b'\x01\x02' if audible else b'')
         assert client.get('/api/audio?after=-2').status_code == 422
         if state == 'playing':
-            # A fake clock keeps the burst's pace exact, whatever the platform's timer resolution.
             clock = [time.monotonic()]
             monkeypatch.setattr('pokesim.audio.time.monotonic', lambda: clock[0])
             emu.audio.until = 1e18
@@ -307,7 +305,6 @@ def test_a_listener_above_the_audio_limit_samples_no_sound(monkeypatch, speed):
     assert emu.pb.tick.call_count == 30
     assert not any(call.kwargs['sound'] for call in emu.pb.tick.call_args_list)
     state, sequence, pcm, pace, _ = emu.audio_packet(after)
-    # The frames still count, so the page sees a pace above the limit and says the sound is off.
     assert (state, sequence - after, pcm) == ('playing', 120, b'')
     assert pace == (speed or pytest.approx(8))
 
@@ -356,7 +353,7 @@ def test_real_rom_sound_switch_preserves_save_and_queued_buttons(tmp_path):
         emu._sync_audio(True)
         emu.pb.tick(1, render=False, sound=True)
         assert emu.pb.sound.raw_buffer_head > 0
-        # Save/export tools still accept a checkpoint made while listening.
+        # A checkpoint made while listening.
         active = io.BytesIO()
         emu.pb.save_state(active)
         other = PyBoy(str(rom), window='null', sound_emulated=False,

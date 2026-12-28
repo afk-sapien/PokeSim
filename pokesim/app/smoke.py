@@ -1,7 +1,6 @@
 """A live check of a running PokeSim through its real HTTP API.
 
-The admin side uses the command line token, so no admin password is typed or stored. Two
-throwaway members come from invites with random passwords held only in memory. Whatever the
+The admin side uses the command line token, and two throwaway members come from invites. Whatever the
 check makes, it removes again, also when a check fails or the run stops partway.
 """
 from __future__ import annotations
@@ -17,8 +16,7 @@ import httpx
 # What a refusal may look like. A 404 also hides that the thing exists.
 REFUSED = {403, 404}
 DOCS = ('/docs', '/openapi.json')
-# Seconds a backup may take. Backups of a hosted library took 203 to 248 s, past the 30 s every
-# other request waits.
+# Seconds. A backup of a large library takes minutes, past the 30 s every other request waits.
 BACKUP_WAIT = 900
 
 
@@ -45,7 +43,6 @@ class Smoke:
         self.adventure = None
         self.cartridge = None
 
-    # Helpers -----------------------------------------------------------------------------------
     def check(self, name, ok, detail=''):
         if ok:
             self.report.passed += 1
@@ -64,7 +61,6 @@ class Smoke:
         return response.json()
 
     def browser(self, token=None):
-        """A new client with its own cookies and the CSRF token of its session."""
         client = self.connect()
         self.clients.append(client)
         if token:
@@ -76,7 +72,6 @@ class Smoke:
         client.headers['X-PokeSim-CSRF'] = session['csrf_token']
         return client, session
 
-    # The run -----------------------------------------------------------------------------------
     def run(self):
         try:
             self.health()
@@ -221,8 +216,7 @@ class Smoke:
             self.expect(f'member A {method} {shown}', a.client.request(method, path, json=body), REFUSED)
 
     def csrf(self, client, path='/api/v1/inbox/read', body=None):
-        """Marking the inbox read changes nothing that matters. Without accounts there is no inbox, and
-        ending the open session is just as harmless."""
+        """The request must be harmless if it gets through, such as marking the inbox read."""
         body = {'all': True} if body is None else body
         refused = client.post(path, json=body, headers={'X-PokeSim-CSRF': ''})
         self.expect('a change without the CSRF token is refused', refused, 403)
@@ -243,11 +237,10 @@ class Smoke:
                    f"got {session.get('role')}")
 
     def limiter(self, b):
-        """Last, because it slows logins from this address. A right password after the wait clears that again,
-        so the next run, or a person behind the same address, starts from nothing.
+        """Last, because it slows logins from this address. A right password after the wait clears that again.
 
-        The fifth failure locks the address for only a second, so a slow client's sixth try can come after it,
-        fail again and double the lockout. Wrong passwords go on until the first 429, at most eight."""
+        The fifth failure locks the address for only a second, so a slow client's sixth try can still fail
+        and double the lockout. Wrong passwords go on until the first 429, at most eight."""
         client, _ = self.browser()
         name, password = f'smoke-nobody-{secrets.token_hex(5)}', secrets.token_urlsafe(18)
         statuses = []
@@ -265,7 +258,6 @@ class Smoke:
         self.expect('after the wait a right password logs in', client.post(
             '/api/v1/auth/login', json={'username': b.name, 'password': b.password}), 200)
 
-    # Cleanup -----------------------------------------------------------------------------------
     def cleanup(self):
         if self.admin is None or self.report.mode == 'none':
             return
@@ -305,12 +297,11 @@ class Smoke:
             for iid in self.invite_ids:
                 if iid in waiting:
                     step('an invite', lambda iid=iid: admin.delete(f'/api/v1/invites/{iid}'))
-        # The command line login made a stored session. It ends here.
+        # The command line login made a stored session.
         step('the admin session', lambda: admin.post('/api/v1/auth/logout'))
 
 
 def run(base_url, token, connect=None, rom=None, with_backup=False):
-    """Run every check against `base_url` and return the Report."""
     if connect is None:
         def connect():
             return httpx.Client(base_url=base_url.rstrip('/'), trust_env=False, timeout=30)

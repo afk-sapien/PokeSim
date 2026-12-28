@@ -1,11 +1,4 @@
-"""Slice R3 of docs/design/adventure-state-store.md: the journal, progress and guards keep no SQL of their own.
-
-The activity ledgers, the League history recovery, the loop guard, the progress and stall truth rows,
-the goal time and Mew step counts and the shiny log on the status page decide what to read and write.
-They pass the handle ``Store.transaction()`` or ``Store.reading()`` yields to pokesim/state/kv.py,
-pokesim/state/journal.py and pokesim/state/tracking.py, which hold every statement.
-test_state_remaining.py checks that.
-"""
+"""The journal, progress and guards keep no SQL of their own (docs/design/adventure-state-store.md)."""
 from contextlib import closing
 
 import pytest

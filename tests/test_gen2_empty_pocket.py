@@ -1,8 +1,4 @@
-"""A Gen II hunt with no ball it may throw goes on only as a trip to buy balls.
-
-A Gold run hunted for hours inside a cave with an empty ball pocket and money in hand. The hunt counted on
-the shop, because the money for balls was there, and the shop refused every trip out of a puzzle map.
-"""
+"""A Gen II hunt with no ball it may throw goes on only as a trip to buy balls."""
 import inspect
 from types import SimpleNamespace
 
@@ -22,7 +18,7 @@ PIDGEY = 16
 def run(data, monkeypatch):
     """A run with no ball on the first floor of Ice Path, whose only work is the Pokédex hunt there."""
     policy, step = deciding(data, monkeypatch)
-    # deciding's own snapshot, which its step reads.
+    # The snapshot deciding's step closes over.
     snapshot = next(cell.cell_contents for cell in step.__closure__ if hasattr(cell.cell_contents, 'tiles'))
     for name, value in dict(map=data.map_ids['ICE_PATH_1F'], x=4, y=19, money=20000, badges=65535, can_catch=True,
                             pockets={'items': (), 'balls': ()}, owned=frozenset(), stored=(), daycare=(None, None),
@@ -41,7 +37,6 @@ def run(data, monkeypatch):
     policy.work, policy.phase = hunt, 'hunt'
 
     def journey(view, mem):
-        """The ladder's own offer of the run's work, and the other work when it is not offered."""
         rungs = collection.Rungs(policy, view)
         rungs.offer(policy.phase, Tier.PROGRESS, 1.0, 0, lambda: policy.work)
         pick = rungs.decision().pick
@@ -56,7 +51,7 @@ def run(data, monkeypatch):
 
 
 def hunts(data):
-    """One goal of each kind that goes out to catch, by the rung that offers it."""
+    """{kind: (rung, goal)} for each kind of goal that goes out to catch."""
     lead = Goal('legend_ho_oh', 'Seek', 'TIN_TOWER_ROOF', 9, 9, kind=HUNT, species=250)
     return {
         'pokedex': ('hunt', Goal('collection_hunt', 'Search', 'ICE_PATH_1F', 5, 19, kind=HUNT, species=PIDGEY)),
@@ -84,7 +79,6 @@ def test_every_kind_of_hunt_with_no_ball_buys_some_or_gives_way(run, data, kind)
 
 
 def test_the_goals_that_go_out_to_catch_name_their_species(data, monkeypatch):
-    """The quests' own goals, so the shared rule sees each of them. A story goal names none."""
     from pokesim.gen2 import quests
     from tests.test_gen2_return_balls import postgame
     ultra = data.items['ULTRA_BALL']
@@ -175,7 +169,6 @@ def test_a_heal_with_no_route_does_not_hide_the_shop_from_an_empty_hunt(run, dat
     policy.heal.offer = lambda policy, snapshot: (heal, None)
     policy.no_route_waiting = lambda goal: goal is not None and goal.key in waits
     assert run.decide() == 'buy_balls'
-    # With no trip to be had the heal parks as before and nothing hunts.
     run.snapshot.money = 0
     assert run.decide() == 'collection_wait'
     # With balls the hunt runs past the waiting heal, and a heal that can be walked to comes first.
@@ -188,7 +181,7 @@ def test_a_heal_with_no_route_does_not_hide_the_shop_from_an_empty_hunt(run, dat
 
 
 def test_a_heal_that_finds_no_route_stops_an_empty_hunt_before_it_walks(run, data, monkeypatch):
-    """No wait is noted yet for the nurse no walk reaches. The hunt used to take over in that same step."""
+    """No wait is noted yet for the nurse no walk reaches."""
     from pokesim.gen2 import flight
     policy, center = run.policy, data.map_ids['MAHOGANY_POKECENTER_1F']
     run.snapshot.map_name = 'ICE_PATH_1F'
@@ -218,8 +211,7 @@ def test_the_shop_is_asked_as_the_rung_would_run_and_only_for_an_empty_hunt(run,
 
 
 def test_a_hunt_the_shop_turns_away_after_all_stands_aside_until_that_changes(run, data):
-    """The ladder's check and the step's own shop disagree. The hunt never walks, its own backoff is
-    untouched, and it comes back when a ball is found or what the refusal rested on changes."""
+    """The ladder's check and the step's own shop disagree here."""
     policy = run.policy
     policy.shop.restocks = lambda policy, snapshot: True
     offer, policy.shop.offer = policy.shop.offer, lambda policy, snapshot, empty=False: (None, None)
@@ -246,7 +238,6 @@ def test_ball_purchases_that_may_be_tried_again_let_the_hunt_back_in(run):
     assert collection.noted_empty(policy, run.snapshot, hunt) and run.decide() == 'collection_wait'
     standdown.monitor(policy).rows('stood_down').pop(errands.BUY_KEY)
     assert run.decide() == 'buy_balls'
-    # The note also runs out by itself.
     collection.note_empty(policy, run.snapshot, hunt)
     policy.clock += collection.EMPTY_HUNT_FRAMES
     assert not collection.noted_empty(policy, run.snapshot, hunt)
@@ -272,7 +263,6 @@ def test_no_clerk_is_chosen_for_a_trip_with_the_money_the_breeding_funds_hold(da
     assert quests.ball_buy(policy, snapshot, trip) is None
     snapshot.money += ledger.price(data, 'POKE_BALL')
     assert quests.ball_buy(policy, snapshot, trip) is not None
-    # With no pairing waiting the same money buys.
     snapshot.money = ledger.BREEDING_FUNDS
     monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [])
     assert quests.ball_buy(policy, snapshot, trip) is not None
@@ -295,7 +285,6 @@ def test_a_hunt_with_no_ball_leaves_the_puzzle_map_to_buy_and_comes_back(run, da
     warp = data.maps[run.snapshot.map]['warps'][0]
     run.snapshot.x, run.snapshot.y = warp['x'], warp['y']
     assert run.decide() == 'buy_balls'
-    # The trip holds until it bought, and the hunt goes on after it.
     assert run.decide() == 'buy_balls'
     give(data, run.snapshot, 20)
     assert run.decide() == 'collection_hunt'
@@ -320,7 +309,7 @@ def test_a_hunt_with_no_ball_and_no_shop_in_reach_stands_down(run):
 
 
 def test_a_hunt_with_no_ball_whose_shop_found_no_route_stands_down(run):
-    # The regions join the shop, and no walk to it is found, so the trip gives way and nothing hunts without a ball.
+    # The regions join the shop, but no walk to it is found.
     run.snapshot.map_name = 'ICE_PATH_1F'
     run.policy.nav.toward = lambda snapshot, target, *args, **kwargs: (
         [] if target == run.snapshot.map else None)
@@ -385,7 +374,6 @@ def test_a_partner_trip_nothing_can_arm_gives_way_until_the_story_needs_it(partn
     partner.move, partner.unset = move, unset
     partner.snapshot.badges, partner.snapshot.hall_of_fame_count, partner.snapshot.money = badges, fame, 0
     assert partner.decide() == ('fish_surf' if needed else 'collection_wait')
-    # A stall report names what the run lacks.
     assert (partner.policy.mode == FISHING_BROKE) is needed
 
 
@@ -401,8 +389,8 @@ def test_a_partner_trip_whose_shop_found_no_route_gives_way_or_fishes_on(partner
 
 
 def test_a_waterfall_trip_that_gives_way_leaves_whirlpool_its_lesson(partner, data):
-    # Both machines are in the bag, and the one member can learn Whirlpool alone, which the Dragon's Den needs.
-    # Waterfall's turn comes first once the Move Deleter is in reach.
+    # Kingler can learn Whirlpool, which the Dragon's Den needs, but not Waterfall. Waterfall's turn comes
+    # first once the Move Deleter is in reach.
     from pokesim.gen2.menus import Teach
     kingler = 99
     assert {WHIRLPOOL, WATERFALL} & set(data.species[kingler]['machines']) == {WHIRLPOOL}
@@ -475,7 +463,7 @@ def test_asking_whether_a_shop_trip_can_be_had_writes_nothing(run):
     shop = run.policy.shop
 
     def saved():
-        # Reading a table the run has not used yet leaves it there empty.
+        # Reading an unused table creates it empty.
         return shop.state_dict(), {name: table for name, table in run.policy.monitor_tables.items() if table}
     before = saved()
     assert shop.restocks(run.policy, run.snapshot)
@@ -497,13 +485,11 @@ def test_a_purchase_that_keeps_failing_stands_the_ball_trip_and_its_hunt_down(ru
         policy.menu = policy.interaction = None
     assert presses == errands.BUY_TRIES
     assert [run.decide() for _ in range(5)] == ['collection_wait'] * 5
-    # The trip may be tried again once the stand-down ran out.
     policy.clock += standdown.STAND_DOWN + 1
     assert run.decide() == 'buy_balls'
 
 
 def bought(run, buy):
-    """End the purchase ``buy`` as one the clerk served."""
     buy.step = lambda snapshot, mem: 'b'
     buy.result = SimpleNamespace(completed=True)
     run.policy.menu = buy

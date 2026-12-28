@@ -25,7 +25,7 @@ def live_game(game):
     return url, emu
 
 
-# The page loads once at a laptop's width and once at a phone's, then the window takes the others.
+# The page loads at the first width, then the window takes the others.
 @pytest.mark.parametrize('widths', [(1280, 1600, 1100, 1000, 900, 800), (390, 640, 320)])
 def test_live_columns_and_partner_details(page, live_game, widths):
     url, emu = live_game
@@ -46,27 +46,22 @@ def check_columns(page, width):
     trainer_box = page.locator('#journey-progress').bounding_box()
     plan_box = page.locator('#strategy-panel').bounding_box()
     if width >= 1280:
-        # Side by side, the screen's housing tops out level with the first bay
-        # and the stage and the party end on the same line.
+        # Side by side.
         first_bay = page.locator('#party > li').first.bounding_box()
         last_bay = page.locator('#party > li').last.bounding_box()
         assert abs(page.locator('.bezel').bounding_box()['y'] - first_bay['y']) < 1, width
         assert abs(game_box['y'] + game_box['height'] - (last_bay['y'] + last_bay['height'])) < 1, width
         assert abs(game_box['x'] + game_box['width'] - team_box['x']) <= 32, width
     else:
-        # Stacked, the party follows the stage.
+        # Stacked.
         assert team_box['y'] >= game_box['y'] + game_box['height'], width
     if width <= 640:
-        # A phone reads the current objective right under the screen, before the party.
         assert game_box['y'] + game_box['height'] <= plan_box['y'] < plan_box['y'] + plan_box['height'] <= team_box['y'], width
     else:
-        # Wider, the plan is its own full-width row under both.
         assert plan_box['y'] >= max(game_box['y'] + game_box['height'], team_box['y'] + team_box['height']), width
     assert abs(plan_box['x'] - min(game_box['x'], team_box['x'])) < 1, width
     assert abs(plan_box['x'] + plan_box['width'] - max(game_box['x'] + game_box['width'], team_box['x'] + team_box['width'])) < 1, width
-    # The trainer, badge and totals summary sits above the game and party panels.
     assert trainer_box['y'] + trainer_box['height'] <= min(game_box['y'], team_box['y']), width
-    # The seen count is in plain sight beside Registered, whole inside its stat.
     seen = page.locator('#dex-seen')
     expect(seen).to_have_text(re.compile(r'^\d+ seen$'))
     seen_box = seen.bounding_box()
@@ -107,11 +102,9 @@ def test_game_keys_play_only_while_the_screen_or_gamepad_has_focus(page, live_ga
     page.goto(url)
     expect(page.locator('#party-count')).to_have_text('6 / 6')
     presses = lambda: [value for name, value in emu.commands if name == 'press']
-    # Arrows and Shift on the page itself scroll and select, they do not play.
     page.keyboard.press('ArrowDown')
     page.keyboard.press('Shift')
     page.keyboard.press('z')
-    # Nor from a text field, even one inside the gamepad.
     page.locator('#manual-controls').evaluate('(element) => element.open = true')
     page.locator('.pad-help').evaluate("(element) => element.insertAdjacentHTML('beforeend', '<input id=\"probe\" aria-label=\"Probe\">')")
     page.locator('#probe').focus()
@@ -121,7 +114,7 @@ def test_game_keys_play_only_while_the_screen_or_gamepad_has_focus(page, live_ga
     assert presses() == []
 
     def play(key, button):
-        # Each press lands in the test's emulator, which the page cannot see, so poll it from here.
+        # The press lands in the test's emulator, which the page cannot see.
         count = len(presses())
         page.keyboard.press(key)
         for _ in range(100):
@@ -129,12 +122,10 @@ def test_game_keys_play_only_while_the_screen_or_gamepad_has_focus(page, live_ga
                 break
             page.wait_for_timeout(50)
         assert presses()[count:] == [button]
-    # The focused screen takes the keys.
     page.locator('#screen').focus()
     play('ArrowUp', 'up')
     play('z', 'a')
     play('Shift', 'select')
-    # So does a focused gamepad button.
     page.locator('.controller [data-b="left"]').focus()
     play('ArrowLeft', 'left')
     expect(page.locator('#screen')).to_have_attribute('tabindex', '0')
@@ -160,7 +151,6 @@ def test_fullscreen_fills_viewport_without_stretching_picture(page, live_game, w
     expect(page.locator('#screen:fullscreen')).to_have_count(0)
 
 
-# The test answers one download with a busy refusal.
 @pytest.mark.expected_errors(*refused('/api/export-save', 409))
 def test_download_save_and_busy_message(page, live_game, tmp_path):
     url, emu = live_game
@@ -197,7 +187,6 @@ def test_live_pause_resume_and_save_have_clear_actions(page, live_game):
             state.update(paused=False, manual_mode=False)
     emu.command = command
     page.goto(url)
-    # One play status, under the screen. No Live tag over it and no Running in the rail.
     status = page.locator('#control-mode')
     expect(status).to_have_text('AI is playing')
     expect(page.locator('#connection')).to_be_hidden()
@@ -214,7 +203,6 @@ def test_live_pause_resume_and_save_have_clear_actions(page, live_game):
     assert emu.commands[-1] == ('save', None)
 
 
-# The test refuses one speed change.
 @pytest.mark.expected_errors(*refused('/api/control', 409))
 def test_live_speed_changes_and_failed_updates(page, live_game):
     url, emu = live_game
@@ -229,7 +217,6 @@ def test_live_speed_changes_and_failed_updates(page, live_game):
     page.goto(url)
     select = page.get_by_role('combobox', name='Simulation speed', exact=True)
     expect(select).to_have_value('1')
-    # The speed key says what it sets in plain sight, not only in a tooltip.
     expect(page.locator('.live-speed-label')).to_be_visible()
     expect(page.locator('.live-speed-label')).to_have_text('Speed')
     select.select_option('4')

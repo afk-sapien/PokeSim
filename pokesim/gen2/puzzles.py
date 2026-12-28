@@ -7,7 +7,7 @@ from .navigation import DIRS, OPPOSITE, blocked_side
 
 
 def push_plan(grid, width, height, permissions, player, stones, target, hole, *, obstacles=(), limit=12000):
-    """Return stand position and direction for each push, without moving game memory."""
+    """[(stand position, direction), ...] for each push, or None when no plan was found within ``limit``."""
     obstacles = set(obstacles)
 
     def floor(point):

@@ -1,16 +1,8 @@
 """Trade offers: one adventure asks another for a trade, across owners.
 
-An offer names the sender's adventure and Pokémon, the receiver's adventure and, when the
-sender has one in mind, the Pokémon it would like. It waits until the receiver accepts,
-declines or the sender cancels it, and expires after 24 hours. Accepting checks both
-Pokémon again and queues a manual trade. An accepted offer whose trade has not started
-within 6 hours expires and its trade leaves the line. Offers live in the library registry
-and survive restarts.
-
-An adventure takes offers from other people only when its owner turns on Open to offers.
-A Pokémon automatic trading would never give away, such as a protected species or a
-field-move partner, can be offered or given only by its owner, even when a manager sends
-or accepts the offer.
+Accepting checks both Pokémon again and queues a manual trade. A Pokémon automatic trading would never
+give away, such as a protected species or a field-move partner, can be offered or given only by its
+owner, never by a manager.
 """
 from __future__ import annotations
 
@@ -34,7 +26,7 @@ EXPIRE_SECONDS = 86400
 ACCEPTED_EXPIRE = 6 * 3600
 KEEP_FINISHED = 200
 SHOW_FINISHED = 20
-# Open offers one person may have sent, offers waiting for one owner, and offers one person may send a day.
+# Open offers per sender, offers waiting per owner, and offers per sender a day.
 MAX_PENDING = 20
 MAX_INCOMING = 20
 DAILY = 50
@@ -72,14 +64,11 @@ class TradeOffers(TradeBuilder):
 
     def __init__(self, manager):
         super().__init__(manager)
-        # Accepting, settling and a hand-on of an adventure take turns. Nothing holds it while a
-        # game answers: accept reads both Pokémon first and takes it only to claim the offer.
+        # Accepting, settling and a hand-on of an adventure take turns. Never hold it while a game answers.
         self.guard = threading.RLock()
         self.stop = threading.Event()
         self.loop = None
         self.clock = time.time
-
-    # Checks
 
     def _protected(self, aid, key):
         """Whether automatic trading would keep this Pokémon. A game that cannot say keeps it."""
@@ -116,7 +105,6 @@ class TradeOffers(TradeBuilder):
 
     @staticmethod
     def _changes(display, row):
-        """What changed about one Pokémon since its offer was made, or an empty string."""
         if not display:
             return ''
         if display.get('dex') != row.get('dex'):
@@ -124,8 +112,6 @@ class TradeOffers(TradeBuilder):
         if display.get('level') != row.get('level'):
             return f'{row.get("name") or "The Pokémon"} is now level {row.get("level")}'
         return ''
-
-    # Lifecycle
 
     def create(self, data, actor=None):
         names = ('from_id', 'from_key', 'to_id')
@@ -157,8 +143,7 @@ class TradeOffers(TradeBuilder):
         sender_id = (actor.id if actor is not None else None) or LIBRARY_OWNER
         give, take = self._sides(selection)
         with self.guard:
-            # A transfer ends the old owner's offers and changes the owner under this guard, so
-            # the sender is checked again here: an offer is never made from an adventure they lost.
+            # A transfer changes the owner under this guard, so the sender is checked again here.
             if not self._still_manages(actor, selection['from_id']):
                 raise NoLongerManaged('You can no longer offer trades from this adventure')
             pending = self.registry.trade_offers(selection['from_id'], statuses=[PENDING])
@@ -171,7 +156,7 @@ class TradeOffers(TradeBuilder):
         if (self.auto_accept and selection['to_key'] and owner_of(sender) == owner_of(receiver)
                 and (actor is None or can(actor, 'adventure.manage', receiver))
                 and not self.viewer_only(selection['to_id'])):
-            # When the trade cannot start yet, the offer simply waits like any other.
+            # When the trade cannot start yet, the offer waits.
             try:
                 return self.accept(oid, actor)
             except (ValueError, ViewOnlyError, PermissionError):
@@ -202,12 +187,12 @@ class TradeOffers(TradeBuilder):
         chosen = to_key or offer['to_key']
         if not chosen:
             raise Conflict('Choose a Pokémon to give in return')
-        # Both games are asked about their Pokémon before `guard`, which never waits on a game.
+        # Ask both games before taking `guard`.
         self._owner_check(actor, offer['to_id'], chosen)
         trade = {**offer, 'to_key': chosen}
         sides = {(trade['from_id'], trade['from_key']), (trade['to_id'], trade['to_key'])}
-        # Earlier trades on these Pokémon that already finished are settled first, so only a trade
-        # that finishes after this moment, which the check below may not see, counts as just finished.
+        # Settle finished trades on these Pokémon first, so only one that finishes after this moment, which
+        # the check below may not see, counts as just finished.
         for row in self.registry.trade_offers(statuses=[ACCEPTED]):
             if {(row['from_id'], row['from_key']), (row['to_id'], row['to_key'])} & sides:
                 self._settle(row)
@@ -235,8 +220,8 @@ class TradeOffers(TradeBuilder):
             # The receiver may have lost the adventure while the games were asked, as in create.
             if not self._still_manages(actor, offer['to_id']):
                 raise NoLongerManaged('You can no longer accept trades for this adventure')
-            # Claim the offer before the trade is queued, so an offer that expired or was withdrawn
-            # meanwhile never moves a Pokémon. A sweep and a hand-on wait for `guard` too.
+            # Claim the offer before the trade is queued, so one that expired or was withdrawn meanwhile
+            # never moves a Pokémon.
             mid = identifier()
             row = self.registry.update_trade_offer(oid, expect=(PENDING,), status=ACCEPTED, reason=None,
                                                    manual_id=mid, to_key=chosen,
@@ -260,7 +245,6 @@ class TradeOffers(TradeBuilder):
         return row
 
     def _announce(self, row, actor=None):
-        """Tell the sender in their inbox that their offer moved on. Returns the row."""
         if row is not None:
             inbox.offer_answered(self.manager, row, actor)
         return row
@@ -279,8 +263,6 @@ class TradeOffers(TradeBuilder):
 
     def withdraw(self, oid):
         return self._answer(oid, 'from_id', 'withdrawn')
-
-    # Status
 
     def _manual_result(self, mid):
         """The finished status of an accepted offer's manual trade, or None while it runs."""
@@ -316,7 +298,6 @@ class TradeOffers(TradeBuilder):
         return True
 
     def _settle(self, offer, now=None):
-        """Move an open offer on when its time ran out, an adventure left, or its trade finished."""
         with self.guard:
             try:
                 offer = self.registry.trade_offer(offer['id'])
@@ -348,8 +329,7 @@ class TradeOffers(TradeBuilder):
         if status is None:
             return offer
         row = self.registry.update_trade_offer(offer['id'], expect=(offer['status'],), status=status, reason=reason)
-        # Only the sweep that moved the offer tells the sender. A finished trade reaches both
-        # inboxes from the coordinator instead.
+        # The coordinator tells both inboxes about a finished trade.
         if row is not None and status != 'completed':
             self._announce(row)
         return row or self.registry.trade_offer(offer['id'])
@@ -403,8 +383,7 @@ class TradeOffers(TradeBuilder):
         return self.public(self._settle(self.registry.trade_offer(validate_id(oid))))
 
     def for_adventure(self, aid):
-        """Offers this adventure received and sent: every open one and the latest finished ones.
-        Only its own open offers are settled here. The sweep in `run` settles and prunes the rest."""
+        """Every open offer and the latest finished ones, received and sent."""
         validate_id(aid)
         self.registry.adventure(aid)
         offers = [self._settle(row) if row['status'] in OPEN else row for row in self.registry.trade_offers(aid)]

@@ -15,17 +15,13 @@ from .ledger import CASH_RESERVE, SAFARI_FEE, cash_reserve, first_sale, funds_ne
 
 # Most units bought or sold in one request, so a long restock still checks the plan between trades.
 TRADE_LIMIT = 20
-# Balls kept in stock so a shiny or rare find is catchable on any route; none can be bought in battle.
+# Balls kept in stock so a shiny or rare find is catchable on any route.
 BALL_RESERVE = 10
 # Balls a repeat hunt needs to start, as HUNT_BALLS in policies/collection.py.
 HUNT_START_BALLS = 5
 # Ultra Balls a legendary trip sets out with before it walks to a Mart, as ULTRA_STOCK in gen2/quests.py.
-# Each new project shopped for the full kit of 20 (battle.shopping_item), so a Red run that caught Mewtwo
-# walked out of Cerulean Cave to Cinnabar to buy 1 for Articuno while it held 19. A miss reopens the
-# encounter (ledger.legendary_retreat).
 LEGENDARY_TRIP_ULTRAS = 10
 SAFARI_GOALS = ('surf', 'teeth')
-# The story's hunts for a partner that can learn a field move (progression.teaching_goal).
 PARTNER_HUNTS = frozenset(('catch_cut', 'catch_surf', 'catch_strength'))
 SAFARI_INTERIOR = {m for m, w in WORLD.items() if w['name'].startswith('SafariZone') and w['name'] != 'SafariZoneGate'}
 # Bag entries the Safari Zone prizes need, HM03 and the Gold Teeth.
@@ -37,14 +33,13 @@ DUNGEONS = {m for m, w in WORLD.items() if 'Pokecenter' not in w['name'] and w['
 # Bag entries a dungeon's story items need, the Lift Key and the Silph Scope in the Rocket Hideout.
 DUNGEON_KEY_SLOTS = 2
 VICTORY_ROAD = frozenset(MAPS[f'VICTORY_ROAD_{floor}F'] for floor in (1, 2, 3))
-# The goals that walk into the League's rooms, the trip the Indigo Plateau lobby's League kit is for.
+# The goals that walk into the League's rooms.
 LEAGUE_TRIP = frozenset((*(key for key, _ in LEAGUE_TRAINERS), 'league_entrance'))
 RESTORES = frozenset(HEALING)
 BALL_KINDS = frozenset(BALLS)
 SPARE_CURES = frozenset(CURES) - RESTORES
-# The kinds a first restore or ball takes the entry of in a bag with no room, cheapest first. A restore
-# outranks a cure, and a ball a cure or a Revive. A ball takes no restore, since a bag with none
-# restocks for one.
+# The kinds a first restore or ball takes the entry of in a bag with no room. A ball takes no restore, since a
+# bag with none restocks for one.
 OUTRANKS = {RESTORES: SPARE_CURES, BALL_KINDS: SPARE_CURES | {ITEMS['REVIVE']}}
 
 
@@ -54,14 +49,11 @@ def hunting(project):
 
 
 def no_ball_for_partner(snapshot, goal):
-    """Whether ``goal`` hunts a field-move partner with no ball the battle throws at one (battle.BALLS)."""
     return goal.key in PARTNER_HUNTS and not holds(snapshot, BALL_KINDS)
 
 
 def unfunded(snapshot, balls):
-    """True when the purse cannot buy Poké Balls up to BALL_RESERVE above the cash reserve, so a mart
-    trip would come back short. A Yellow hunt in the Pokémon Mansion spent its money on balls, then
-    walked to Viridian and back for one or two at a time."""
+    """True when the purse cannot buy Poké Balls up to BALL_RESERVE above the cash reserve."""
     return snapshot.money - cash_reserve(snapshot) < (BALL_RESERVE - balls) * PRICES[ITEMS['POKE_BALL']]
 
 
@@ -80,8 +72,7 @@ def holds(snapshot, supply):
 
 
 def supply_sale(snapshot, supply):
-    """The bag index of the entry a bag with none of ``supply`` and no room sells so a first one fits, or
-    None: the cheapest kind it outranks (OUTRANKS)."""
+    """The bag index of the cheapest entry to sell so a first ``supply`` fits, or None."""
     spare = [(PRICES.get(item, 0), index) for index, (item, qty) in enumerate(snapshot.items)
              if qty and item in OUTRANKS[supply]]
     if not spare or holds(snapshot, supply) or fits(snapshot, 1):
@@ -93,22 +84,13 @@ def supply_sale(snapshot, supply):
 
 def supply_room(snapshot, supply):
     """Whether a bag with none of ``supply``, the restores or the balls, takes a first one past the 18
-    entries a new kind needs.
-
-    A restock for 0 medicine goes on until it buys a restore. A Red run left Viridian, which sells none,
-    with 19 entries, and only the Indigo Plateau lobby, whose limit is 20, could sell it one. The run
-    walked Victory Road to the lobby. A Red Clefairy hunt threw its last ball in Mt. Moon with 19
-    entries, and the lobby was its only counter too. The first one fills the bag while the ledger could
-    still sell an entry for a story item, or after the kind it outranks is sold for it (supply_sale)."""
+    entries a new kind needs. Without this a restock would go on until the Indigo Plateau lobby, whose limit
+    is 20."""
     return not holds(snapshot, supply) and (fits(snapshot, 1) or supply_sale(snapshot, supply) is not None)
 
 
 def cure_room(snapshot):
-    """Whether a bag with no cure takes one past the 18 entries a new kind needs.
-
-    With no cure a status sends the party to a Pokémon Center (ledger.battle_room). A Yellow run reached
-    Route 15 with 19 entries and no cure, and walked to Fuchsia four times for poison. The cure may fill
-    the bag only while the ledger could still sell an entry for a story item. A restore and a ball
+    """Whether a bag with no cure takes one past the 18 entries a new kind needs. A restore and a ball
     outrank a cure, so a bag without them keeps an entry for each."""
     if len(snapshot.items) >= 20 or holds(snapshot, SPARE_CURES):
         return False
@@ -117,8 +99,7 @@ def cure_room(snapshot):
 
 def plateau_side(snapshot):
     """Whether the run stands north of Victory Road's southern entrance: in the road, on the Indigo
-    Plateau, or on the strip of Route 23 between them. No restock crosses the road to shop. A Red run
-    at Viridian with no medicine walked the road to the lobby for 30 minutes."""
+    Plateau, or on the strip of Route 23 between them. No restock crosses the road to shop."""
     if snapshot.map in VICTORY_ROAD or snapshot.map == MAPS['INDIGO_PLATEAU']:
         return True
     return snapshot.map == MAPS['ROUTE_23'] and (snapshot.x, snapshot.y) in plateau_strip()
@@ -155,16 +136,16 @@ class SupplyPlan:
 
 @dataclass
 class ShoppingController(Errand):
-    """The shop errand of Red, Blue and Yellow (planning/errand.py). ``plan`` is its offer, which weighs the
-    goal it would cut into, and ``step`` its act at the counter. A reload starts with no visit under way."""
+    """The shop errand of Red, Blue and Yellow (planning/errand.py). ``plan`` is its offer and ``step`` its act at
+    the counter."""
     key: ClassVar[str] = 'shop'
     selling: bool = False
     restocking: bool = False
     fund_target: int = 0
-    # The counter square a restock trip under way walks to, kept while each plan offers that trip.
+    # The counter square a restock trip under way walks to.
     shop: tuple | None = None
-    # The goal the last plan served is a walk into the League's rooms. The counter sees only the restock,
-    # so it reads this to keep the League kit's money from balls.
+    # Whether the last plan's goal walks into the League's rooms. The counter sees only the restock, so it reads
+    # this to keep the League kit's money from balls.
     league_trip: bool = False
 
     def leave_menu(self):
@@ -172,11 +153,9 @@ class ShoppingController(Errand):
 
     @staticmethod
     def item_for(snapshot, stock, goal_key, project, shop=None, league_trip=None):
-        """The next item to buy from ``stock`` at ``shop``, the current map by default. A shop is judged
-        as its counter judges it, so a plan made outside the Indigo Plateau lobby buys the League kit
-        there. Judged as an ordinary mart, the lobby drew a run from the plateau to a counter that sold
-        it nothing the cash reserve allowed. ``league_trip``, whether ``goal_key`` walks into the League
-        by default, keeps the kit's money from balls at the lobby."""
+        """The next item to buy from ``stock`` at ``shop``, the current map by default. A plan made elsewhere must
+        judge a shop as its counter will, or the trip ends with nothing to buy. ``league_trip`` keeps the
+        League kit's money from balls at the lobby."""
         shop = snapshot.map if shop is None else shop
         if goal_key == 'collect_stone' and project and shop == MAPS['CELADON_MART_4F']:
             item = ITEMS[project['evolution']['requirement']]
@@ -226,11 +205,8 @@ class ShoppingController(Errand):
         ball_reserve = BALL_RESERVE
         balls = sum(qty for item, qty in snapshot.items if item in BALLS)
         medicine = sum(qty for item, qty in snapshot.items if item in HEALING)
-        # Inside the Safari Zone a crowded bag waits until the prizes have no room. A Yellow pickup there
-        # filled the bag, and each sale meant walking out to Fuchsia, paying the fee and walking back in.
-        # In a dungeon the pickups leave room for its story items, so a restock waits for a full bag or
-        # an empty ball bag. In Red's Rocket Hideout a pickup crowded the bag during lift_rocket, and the
-        # restock walked out to the Lavender Mart and back.
+        # Leaving the Safari Zone to sell costs the fee again, so a crowded bag there waits until the prizes have
+        # no room. A dungeon waits for a full bag or an empty ball bag.
         dungeon = snapshot.map in DUNGEONS
         crowded = 20 - SAFARI_PRIZE_SLOTS if snapshot.map in SAFARI_INTERIOR else 19 if dungeon else 17
         bag_full = len(snapshot.items) > crowded and self.sale_index(snapshot) is not None
@@ -242,19 +218,15 @@ class ShoppingController(Errand):
         elif balls >= ball_reserve and medicine and not bag_full:
             self.restocking = False
         if snapshot.map == MAPS['INDIGO_PLATEAU_LOBBY']:
-            # The League kit is for a walk into the League's rooms, so a PC or heal visit leaves it alone.
-            # A Red run after the League stopped at the lobby PC to deposit, bought the kit first and gave
-            # it the bag's last free entry, and the Fishing Gurus then had no room for their rods.
-            # A walk in stocks whatever the counter sells, the kit boss.kit sizes for the purse. The kit
-            # stops at five restores and two Revives, so a check for 10 and 5 held on every walk in.
+            # The League kit is only for a walk into the League's rooms, so a PC or heal visit in the lobby
+            # leaves the bag's last entries free.
             kit = requested_goal in LEAGUE_TRIP and self.item_for(
                 snapshot, DATA['marts'][WORLD[snapshot.map]['name']], requested_goal, project) is not None
-            # A full bag still needs the clerk to sell from it. Without it, a trip planned outside for the
-            # full bag ended at the lobby door, which saw nothing to buy and sent the player back out.
+            # A full bag needs the clerk even with nothing to buy.
             self.restocking = bag_full or balls < ball_reserve or kit
         if self.restocking and hunting(project) and balls < ball_reserve and not bag_full and unfunded(snapshot, balls):
-            # A trip the purse cannot fund is not started. The hunt goes on with the balls in hand and
-            # ends below the five it needed to start, so a rematch can refill the purse.
+            # The hunt goes on with the balls in hand and ends below the number it needs to start, so a rematch
+            # can refill the purse.
             self.restocking = False
             if balls < HUNT_START_BALLS:
                 return SupplyPlan(goal, abandon='The purse cannot buy the balls this hunt needs')
@@ -265,9 +237,7 @@ class ShoppingController(Errand):
             self.restocking = ultras < (5 if project.get('supplies_prepared') else LEGENDARY_TRIP_ULTRAS) or bag_full
         if not (self.restocking and not healing and not in_league and goal.key != 'party_box' and has_pokedex):
             return SupplyPlan(goal)
-        # A trip with the balls at the reserve and nothing to sell is for medicine, so a mart counts only
-        # with a restore the bag takes. A Blue run after the League stood in Pewter City with 14 Ultra
-        # Balls, no medicine and no room for a restore, and walked to Cinnabar Mart for one Ultra Ball.
+        # A trip for medicine alone counts only marts with a restore the bag takes.
         medicine_only = medicine == 0 and balls >= ball_reserve and not bag_full and not legendary
         targets = []
         for map_id, world in WORLD.items():
@@ -288,14 +258,10 @@ class ShoppingController(Errand):
                 if clerk and clerk[0] == 0:
                     targets.append((map_id, 2, clerk[1]))
         if held is not None and held not in targets:
-            # The trip ends at the shop it picked once that counter has nothing left for the bag. A Red
-            # run came into Viridian Mart with a full bag, sold a TM there and, since Viridian sells no
-            # restore, walked on to Pewter for one.
+            # The trip ends at the shop it picked once that counter has nothing left for the bag.
             targets = []
         if targets and reach is not None:
-            # The trip picks its shop when it starts, from those a walk reaches, and keeps it. North of
-            # Victory Road with its boulders off their switches, a restock chose the southern marts and
-            # wandered the road for 50 minutes.
+            # The trip picks its shop when it starts, from those a walk reaches, and keeps it.
             self.shop = held if held in targets else reach(tuple(targets))
             targets = [self.shop] if self.shop is not None else []
         if targets:
@@ -308,9 +274,6 @@ class ShoppingController(Errand):
                               'Need money or bag space for legendary capture supplies')
         if (project and not legendary and not balls and held is None
                 and (kinds.rules(project['method']).own_balls or project['method'] == 'static')):
-            # A hunt with no ball, or a walk to a Pokémon that stands in the world, goes on only as a trip to
-            # buy some, and no shop in reach sells one it can pay for. A trip that just ended here looks for
-            # another shop first.
             return SupplyPlan(goal, abandon='No shop in reach sells the balls this hunt needs')
         return SupplyPlan(goal, bool(legendary))
 

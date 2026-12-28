@@ -62,8 +62,6 @@ def worker_adapter(pair):
 
 
 class GamePeer(Peer):
-    """A participant that answers like its cartridge generation does."""
-
     def __init__(self, aid, key, version):
         super().__init__(aid, key)
         self.version = version
@@ -146,8 +144,6 @@ def matrix(tmp_path):
     registry.close()
 
 
-# Admission and compatibility.
-
 @pytest.mark.parametrize('pair', MIXED, ids=label)
 def test_a_mixed_pair_needs_an_unlocked_time_capsule(matrix, pair):
     request, left, right = matrix.pair(*pair)
@@ -213,8 +209,6 @@ def test_a_manual_mixed_trade_names_which_side_the_time_capsule_blocks(pair):
     (left if modern_left else right)['time_capsule_ready'] = False
     assert 'cannot use the Time Capsule yet' in Coordinator._capsule_reason(left, right, kanto, kanto)
 
-
-# What crosses the Time Capsule.
 
 def capsule_mon(species=25, moves=(84, 0, 0, 0), held_item=0, egg=False):
     return SimpleNamespace(species=species, moves=moves, held_item=held_item, egg=egg)
@@ -310,8 +304,6 @@ def test_a_gen2_held_item_crosses_to_gen1_as_its_catch_rate(real_data):
         assert to_gen2({'struct': classic}, real_data)['struct'][1] == core.held_item_from_catch_rate(item)
 
 
-# The preparation requests and the recorded result.
-
 @pytest.mark.parametrize('pair', PAIRS, ids=label)
 def test_a_completed_trade_is_recorded_on_both_sides(matrix, pair):
     request, left, right = matrix.pair(*pair)
@@ -363,8 +355,6 @@ def test_a_manifest_from_another_kind_of_cable_session_cannot_commit(matrix, pai
             assert peer.records[row['id']]['phase'] == 'aborted'
 
 
-# Stalls, pauses and timeouts. Both sides always hear the abort and nothing is applied.
-
 def assert_both_aborted(matrix, row, left, right):
     assert (row['phase'], row['decision']) == ('aborted', 'ABORT')
     for peer in (left, right):
@@ -377,8 +367,6 @@ def assert_both_aborted(matrix, row, left, right):
 @pytest.mark.parametrize('stalled', ['left', 'right'])
 @pytest.mark.parametrize('pair', ABORT_PAIRS, ids=label)
 def test_a_side_that_never_finishes_preparing_aborts_both(matrix, pair, stalled):
-    """Regression: a Crystal and Red trade timed out with Red paused, and the banner could not say which
-    game never got ready or that it took too long."""
     request, left, right = matrix.pair(*pair)
     late = left if stalled == 'left' else right
     late.stall = True
@@ -405,7 +393,6 @@ def test_both_sides_missing_the_rendezvous_name_neither(matrix):
 
 @pytest.mark.parametrize('version', GEN2)
 def test_the_gen2_preparation_deadline_reads_as_taking_too_long(matrix, version):
-    """Regression: Gen II's own deadline fell through to the reason for an unknown failure."""
     request, left, right = matrix.pair(version, 'red')
     left.prepare_error = 'The trainer did not reach the Cable Club before the preparation deadline'
     row = matrix.coordinator.execute(matrix.coordinator.propose(request)['id'])
@@ -488,8 +475,6 @@ def test_a_silent_cable_worker_is_stopped_at_the_session_deadline(matrix, pair, 
     assert len(started) == 1 and started[0].terminated
     assert started[0].env[VARIANT_ENV] == maps
 
-
-# Gen I preparation: PC boxes, making room and the HM reserve.
 
 @pytest.fixture
 def gen1(tmp_path, monkeypatch):
@@ -720,8 +705,6 @@ def test_gen1_restore_keeps_a_locked_received_pokemon_and_a_restart_drops_it(gen
     assert emu.store.get(preparation.KEY) is None and not emu.paused
 
 
-# Gen II preparation: PC boxes, making room and the HM reserve.
-
 def gen2_member(*moves, box=None, position=0, species=143, level=30):
     return SimpleNamespace(species=species, level=level, egg=False, moves=moves, held_item=0, box=box,
                            position=position, hp=10, status=0, trainer_id=7, dvs=(1, 2, 3, 4), nick='')
@@ -779,8 +762,6 @@ def test_gen2_hm_reserve_keeps_one_user_of_every_field_move(moves, expected):
     party = (gen2_member(33),) + tuple(gen2_member(33, move) for move in moves)
     assert reserves(party) == expected
 
-
-# A participant that was paused for the trade plays on after the abort.
 
 def gen1_participant(store, emu):
     from pokesim.runtime.participant import Participant

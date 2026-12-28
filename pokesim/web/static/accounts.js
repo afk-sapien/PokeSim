@@ -1,5 +1,4 @@
-// Settings for accounts: your password, people and invites for admins, and sharing for the
-// owner of an adventure. Hidden when the Library has no accounts.
+// Settings for accounts: your password, people and invites for admins, and sharing for owners.
 (() => {
   const $ = selector => document.querySelector(selector)
   let csrf = ''
@@ -85,8 +84,8 @@
       return row
     }))
   }
-  // Deleting someone never deletes an adventure: each one they own goes to another person or
-  // is archived under the admin who deleted them.
+  // Deleting someone never deletes an adventure: each one goes to another person or is archived
+  // under the admin who deleted them.
   async function planDeletion(row, user, users) {
     row.querySelector('.delete-plan')?.remove()
     const {adventures} = await call('/api/v1/adventures')
@@ -137,12 +136,10 @@
     const aid = $('#share-adventure').value
     const turn = ++sharingShown
     $('#share-details').hidden = !aid
-    // A link shows only right after it is made, so a turned-off one never stays on screen.
     $('#share-made').hidden = true
     if (!aid) return
     const sharing = await call(`/api/v1/adventures/${aid}/sharing`)
-    // A newer load draws the panel, so a slow answer for an adventure chosen before never shows
-    // buttons that would change that one under the name of the one chosen now.
+    // A slow answer for an adventure chosen before would show its buttons under the new one's name.
     if (turn !== sharingShown) return
     const watching = new Set(sharing.grants.map(grant => grant.user_id))
     $('#share-watchers').replaceChildren(...sharing.grants.map(grant => {
@@ -189,7 +186,7 @@
       }), true))
       return row
     }))
-    // The /view/ link of an adventure from before accounts stopped working when they turned on.
+    // A /view/ link made before accounts stops working when they turn on.
     $('#share-legacy').hidden = !sharing.legacy
     if (sharing.legacy) {
       $('#share-legacy-note').textContent = `The old view link ${sharing.legacy.path} stopped working when accounts turned on. Make a link to share in its place. It stays open for the days set below.`
@@ -203,7 +200,6 @@
       await showSharing()
     })
   }
-  // Both link buttons use the days field, so the old link's replacement ends when that says.
   async function makeShareLink(body) {
     await attempt('#share-result', async () => {
       const days = Number($('#share-days').value)
@@ -216,7 +212,6 @@
   }
   function makeLegacyLink() { return makeShareLink({legacy: true}) }
   function makeLink() { return makeShareLink({}) }
-  // Giving an adventure away takes two clicks: the first asks, the second gives it.
   function resetTransfer() {
     const key = $('#transfer-start')
     delete key.dataset.confirm
@@ -267,12 +262,10 @@
     $('#account-panel').hidden = false
     $('#sharing-panel').hidden = false
     if (session.role !== 'admin') {
-      // Library-wide settings belong to admins, so members do not see them at all.
       for (const heading of ['nickname', 'backup', 'import', 'quit']) {
         const panel = document.getElementById(`${heading}-settings-heading`)?.closest('section')
         if (panel) panel.hidden = true
       }
-      // Admins manage the cartridges on the Library shelf.
       $('#cartridges').hidden = true
     }
     $('#password-form').hidden = session.methods?.password === false
@@ -293,8 +286,7 @@
       await attempt('#people-result', showPeople)
     }
   }
-  // The Library page loads the session and hands it over. On a slow load it can arrive before this
-  // deferred script runs, and then the event has passed, so the session it kept is used instead.
+  // The session can arrive before this deferred script runs, and then the event has already passed.
   const begin = given => start(given).catch(() => {})
   if (document.pokesimSession) begin(document.pokesimSession)
   else document.addEventListener('pokesim:session', event => begin(event.detail), {once: true})

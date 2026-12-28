@@ -1,8 +1,7 @@
 """Accounts, sessions, invites, watch grants, share links and the audit log.
 
-Everything here lives in auth.sqlite beside the Library database, with its own connection
-and lock, so a login never waits on registry.lock. Backups leave this file out. Session,
-invite, share and setup tokens are stored only as SHA-256 hashes.
+auth.sqlite has its own connection and lock, so a login never waits on registry.lock. Backups leave
+the file out. Session, invite, share and setup tokens are stored only as SHA-256 hashes.
 """
 from __future__ import annotations
 
@@ -29,14 +28,12 @@ SESSION_SECONDS = 14 * 86400
 KNOWN_SECONDS = 30 * 86400
 INVITE_SECONDS = 7 * 86400
 MAX_INVITE_SECONDS = 30 * 86400
-# How long a cached session is trusted before it is read again, so a password reset from the
-# command line reaches a running Library within seconds.
+# Short, so a password reset from the command line reaches a running Library within seconds.
 SESSION_CACHE_SECONDS = 5
 LAST_SEEN_SECONDS = 60
 USERNAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}')
-# A password only has to be non-empty. The cap guards request size and is never shown.
 MAX_PASSWORD = 256
-# Inbox items kept per user. Older ones go when a new one arrives.
+# Items per user.
 INBOX_KEEP = 200
 KIND = re.compile(r'[a-z]+(?:\.[a-z]+)*')
 
@@ -46,7 +43,6 @@ def token_hash(token):
 
 
 def private_address(host):
-    """Loopback and private LAN clients may finish setup without the logged code."""
     try:
         address = ipaddress.ip_address(host)
     except (TypeError, ValueError):
@@ -64,9 +60,9 @@ class PasswordCheckFailed(Refused):
     """Argon2 could not run, for want of memory or threads. It says nothing about the password."""
 
 
-# Each check takes 64 MiB, so at most this many run at once, about 256 MiB however many logins come in.
+# Each check takes 64 MiB.
 CHECKS_AT_ONCE = 4
-# A check that waits longer than this for its turn fails as busy.
+# Seconds. A check that waits longer for its turn fails as busy.
 CHECK_WAIT = 10.0
 
 
@@ -79,15 +75,12 @@ def validate_password(value):
 
 
 class Limiter:
-    """Failed attempts per key, with a lockout that doubles after the first five.
-
-    A key that stays quiet for LONGEST after its last failure starts again from nothing.
-    """
+    """Failed attempts per key, with a lockout that doubles after the first FREE. A key quiet for LONGEST
+    seconds starts again from nothing."""
 
     FREE = 5
     LONGEST = 900
-    # Keys kept per kind, the part before the colon. Past it the key that failed longest ago goes,
-    # so a flood of one kind of key never pushes out another kind, or a key still failing.
+    # Per kind, the part before the colon, so a flood of one kind never pushes out another.
     KEEP = 10000
 
     def __init__(self):
@@ -126,7 +119,7 @@ class Limiter:
 class AuthStore:
     def __init__(self, root):
         self.path = root / 'auth.sqlite'
-        # Taken last: a thread may take it while it holds registry.lock, and never the other way round.
+        # Taken last: never take registry.lock while holding it.
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.path, timeout=schema.BUSY_SECONDS, check_same_thread=False)
         try:
@@ -184,7 +177,6 @@ class AuthStore:
         with self.lock:
             self.db.close()
 
-    # Settings ---------------------------------------------------------------------------
     def setting(self, key, default=None):
         with self.lock:
             row = self.db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
@@ -194,7 +186,6 @@ class AuthStore:
         with self.lock, self.db:
             self.db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (key, str(value)))
 
-    # Users ------------------------------------------------------------------------------
     @staticmethod
     def public_user(row):
         if row is None:
@@ -219,13 +210,12 @@ class AuthStore:
             return [self.public_user(row) for row in rows]
 
     def setup_done(self):
-        """Whether a real admin exists. Until then a Library with accounts on asks for setup."""
         with self.lock:
             return self.db.execute("SELECT 1 FROM users WHERE role='admin' AND disabled=0 AND id != ?",
                                    (LIBRARY_OWNER,)).fetchone() is not None
 
     def library_owner(self):
-        """The user that adventures from before setup belong to: the first admin, once there is one."""
+        """The user that adventures from before setup belong to."""
         bound = self.setting('library_owner')
         with self.lock:
             if bound and self._active_admin(bound):
@@ -233,7 +223,6 @@ class AuthStore:
         return LIBRARY_OWNER
 
     def free_username(self, wanted):
-        """A valid, unused username close to `wanted`, for people named by a provider."""
         base = re.sub(r'[^A-Za-z0-9_.@-]', '-', str(wanted or '')).strip('-._@')[:48] or 'user'
         for suffix in ['', *(f'-{number}' for number in range(2, 100))]:
             if self.user_by_name(base + suffix) is None:
@@ -251,7 +240,7 @@ class AuthStore:
         return self.user(uid)
 
     def _insert_user(self, uid, username, hashed, role, can_create, display_name=None):
-        """Add the account inside the caller's transaction."""
+        """Runs inside the caller's transaction."""
         display = str(display_name or username).strip()[:120] or username
         if self.db.execute('SELECT 1 FROM users WHERE username=?', (username.casefold(),)).fetchone():
             raise Conflict('That username is taken')
@@ -273,8 +262,7 @@ class AuthStore:
                                (uid, LIBRARY_OWNER)).fetchone() is not None
 
     def _keep_library_owner(self, preferred=None):
-        """Inside a transaction: when the bound library owner is missing, disabled or no longer an
-        admin, bind `preferred`, or else the oldest admin who can log in."""
+        """Runs inside the caller's transaction. Rebinds only when the bound owner is no longer an active admin."""
         bound = self.db.execute("SELECT value FROM settings WHERE key='library_owner'").fetchone()
         if bound is None or not self._active_admin(bound[0]):
             admin = self._first_admin(preferred)
@@ -282,7 +270,6 @@ class AuthStore:
                 self.db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', ('library_owner', admin))
 
     def rebind_library_owner(self, preferred=None):
-        """Bind the library owner to an admin who can log in when the bound one is not. Returns the owner."""
         with self.lock, self.db:
             self._keep_library_owner(preferred)
         return self.library_owner()
@@ -308,30 +295,24 @@ class AuthStore:
         if not values:
             return current
         with self.lock, self.db:
-            # Counted inside the transaction, since `current` may be older than a change just made.
+            # Counted inside the transaction: `current` may be stale.
             admins = self._admins()
             self.db.execute('UPDATE users SET ' + ','.join(f'{key}=?' for key in values) + ' WHERE id=?',
                             (*values.values(), uid))
             if admins and self._admins() == 0:
                 raise Conflict('Keep at least one admin')
-            # A library owner who is disabled or demoted hands it on, to `successor` or else the
-            # oldest admin, so the command line and adventures from before setup keep an admin.
+            # The command line and adventures from before setup act as the library owner, so it stays an admin.
             if self.db.execute("SELECT 1 FROM settings WHERE key='library_owner' AND value=?", (uid,)).fetchone():
                 self._keep_library_owner(successor)
         result = self.user(uid)
-        # A new role or a disabled account starts from a fresh login.
         if result['role'] != current['role'] or result['disabled']:
             self.end_sessions(uid)
         return result
 
     def delete_user(self, uid, heirs=(), successor=None):
-        """Remove a user with their sessions, sign-ins and grants, and end the links and invites they made.
-
-        Every one of `heirs`, the people their adventures go to, must still be able to log in. That
-        and the last-admin check run in the same transaction as the deletion, so a demotion or a
-        disable at the same moment cannot slip between them. When the user was the library owner,
-        `successor`, or else the oldest admin left, becomes it in that transaction too.
-        """
+        """`heirs`, the people the adventures go to, must still be able to log in. That and the last-admin
+        check run in the deletion's own transaction, so a demotion or disable cannot slip between them.
+        `successor`, or else the oldest admin left, becomes the library owner."""
         current = self.user(uid)
         if current is None or current['placeholder']:
             raise NotFound('User not found')
@@ -343,7 +324,7 @@ class AuthStore:
                     raise NotFound('User not found')
             self.db.execute('UPDATE shares SET revoked_at=? WHERE created_by=? AND revoked_at IS NULL', (time.time(), uid))
             self.db.execute('UPDATE invites SET revoked=1 WHERE created_by=? AND used_by IS NULL', (uid,))
-            # Counted inside the transaction, since `current` may be older than a promotion just made.
+            # Counted inside the transaction: `current` may be older than a promotion.
             admins = self._admins()
             self.db.execute('DELETE FROM users WHERE id=?', (uid,))
             if admins and self._admins() == 0:
@@ -353,7 +334,7 @@ class AuthStore:
         self.cache.clear()
 
     def set_password(self, uid, password, *, keep=None):
-        """Change a password and end every other session of that user."""
+        """Ends every session of the user except `keep`."""
         hashed = self.hasher.hash(validate_password(password))
         with self.lock, self.db:
             if self.db.execute('UPDATE users SET password_hash=? WHERE id=? AND id != ?',
@@ -362,7 +343,7 @@ class AuthStore:
         self.end_sessions(uid, keep=keep)
 
     def verify_password(self, username, password):
-        """The user for this username and password, or None. A missing user costs a hash too."""
+        """A missing user costs a hash too, so timing never tells who exists."""
         if not isinstance(username, str) or not isinstance(password, str) or len(password) > MAX_PASSWORD:
             return None
         with self.lock:
@@ -384,10 +365,8 @@ class AuthStore:
         return self.public_user(row)
 
     def _matches(self, stored, password, tries=3):
-        """Whether ``password`` matches ``stored``. Argon2 raises a bare VerificationError when it cannot
-        get its memory or threads, so a busy machine once refused a right password as a wrong one. That
-        failure is tried again, and then raised as PasswordCheckFailed rather than read as a mismatch.
-        At most CHECKS_AT_ONCE checks run together, and one that waits past CHECK_WAIT fails the same way."""
+        """Argon2 raises a bare VerificationError when it cannot get its memory or threads. That is retried,
+        then raised as PasswordCheckFailed, never read as a wrong password."""
         if not self.checks.acquire(timeout=CHECK_WAIT):
             raise PasswordCheckFailed('Too many password checks at once')
         try:
@@ -410,7 +389,6 @@ class AuthStore:
         with self.lock, self.db:
             self.db.execute('UPDATE users SET last_login=? WHERE id=?', (time.time(), uid))
 
-    # Identities -------------------------------------------------------------------------
     def identity_user(self, provider, issuer, subject):
         with self.lock:
             row = self.db.execute('''SELECT users.* FROM identities JOIN users ON users.id = identities.user_id
@@ -433,7 +411,6 @@ class AuthStore:
             return [{'provider': row['provider'], 'issuer': row['issuer']}
                     for row in self.db.execute('SELECT provider, issuer FROM identities WHERE user_id=?', (uid,))]
 
-    # Sessions ---------------------------------------------------------------------------
     def create_session(self, uid, ip=None, user_agent=None):
         raw = secrets.token_urlsafe(32)
         now = time.time()
@@ -447,7 +424,6 @@ class AuthStore:
         return raw, self.session(raw)
 
     def session(self, raw):
-        """The live session for this cookie, with its user, or None."""
         if not raw or not isinstance(raw, str) or len(raw) > 128:
             return None
         key = token_hash(raw)
@@ -462,7 +438,7 @@ class AuthStore:
                     FROM sessions JOIN users ON users.id = sessions.user_id WHERE id_hash=?''', (key,)).fetchone()
                 session = None
                 if row is not None and not row['disabled']:
-                    # `proxied`: the user is one a login proxy made, so the proxy alone says who they are.
+                    # `proxied`: a login proxy made this user, so the proxy alone says who they are.
                     session = {'id_hash': key, 'user_id': row['user_id'], 'csrf_token': row['csrf_token'],
                                'expires': row['expires'], 'last_seen': row['last_seen'], 'created_at': row['created_at'],
                                'proxied': bool(row['proxied'])}
@@ -487,16 +463,15 @@ class AuthStore:
             self.cache.pop(key, None)
 
     def end_sessions(self, uid, *, keep=None):
-        """End every session of a user, except the one whose cookie is `keep`."""
+        """`keep` is the raw cookie of a session to leave alone."""
         kept = token_hash(keep) if keep else ''
         with self.lock, self.db:
             self.db.execute('DELETE FROM sessions WHERE user_id=? AND id_hash != ?', (uid, kept))
-            # Browsers this user logged in from before stop counting as known, like their sessions.
+            # Their known browsers stop counting too.
             self.db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)',
                             ('known_generation:' + uid, str(self._generation(uid) + 1)))
             self.cache.clear()
 
-    # Known browsers ---------------------------------------------------------------------
     def _browser_key(self):
         with self.lock:
             key = self.setting('known_browser_key')
@@ -506,7 +481,7 @@ class AuthStore:
         return bytes.fromhex(key)
 
     def _generation(self, uid):
-        """Goes up each time every session of `uid` ends, by a new password or by an admin."""
+        """Goes up each time every session of `uid` ends."""
         return int(self.setting('known_generation:' + uid, 0))
 
     def _browser_mac(self, uid, issued):
@@ -519,8 +494,6 @@ class AuthStore:
         return f'{uid}.{issued}.{self._browser_mac(uid, issued)}'
 
     def browser_knows(self, value, uid):
-        """Whether `value` is a known-browser cookie this store made for `uid`, not too old and
-        made since their sessions last ended."""
         if not isinstance(value, str) or len(value) > 256 or value.count('.') != 2:
             return False
         owner, issued, mac = value.split('.')
@@ -542,9 +515,8 @@ class AuthStore:
                     for row in self.db.execute('SELECT * FROM sessions WHERE user_id=? AND expires > ? ORDER BY last_seen DESC',
                                                (uid, time.time()))]
 
-    # Invites ----------------------------------------------------------------------------
     def create_invite(self, created_by, *, seconds=INVITE_SECONDS, can_create=True):
-        """An invite link. Invites only ever create members, so nobody becomes admin by accident."""
+        """Invites only ever create members, so nobody becomes admin by accident."""
         if type(seconds) is not int or not 3600 <= seconds <= MAX_INVITE_SECONDS:
             raise Conflict('Choose an invite expiry between 1 hour and 30 days')
         raw = secrets.token_urlsafe(32)
@@ -584,12 +556,8 @@ class AuthStore:
         return self._public_invite(row) if row else None
 
     def accept_invite(self, raw, username, password):
-        """A member account for a pending invite.
-
-        The password hashes before the lock is taken, so the invite can be used, revoked or expire
-        meanwhile. The claim checks all three again and the account is added in the same transaction,
-        so a lost claim leaves no account.
-        """
+        """The password hashes before the lock is taken, so the invite can be used, revoked or expire
+        meanwhile. The claim checks again in the account's own transaction, so a lost claim leaves no account."""
         lost = 'This invite link has expired or was already used'
         invite = self.invite(raw)
         if invite is None:
@@ -611,7 +579,6 @@ class AuthStore:
             if self.db.execute('UPDATE invites SET revoked=1 WHERE id=? AND used_by IS NULL', (validate_id(iid),)).rowcount != 1:
                 raise NotFound('Invite not found')
 
-    # Watch grants -----------------------------------------------------------------------
     def grant(self, adventure_id, uid, role, granted_by):
         validate_id(adventure_id)
         user = self.user(uid)
@@ -626,9 +593,7 @@ class AuthStore:
             self.db.execute('DELETE FROM grants WHERE adventure_id=? AND user_id=?', (adventure_id, uid))
 
     def hand_over(self, adventure_id, uid):
-        """Drop the new owner's grant and turn off every share link, in one transaction.
-
-        Returns how many live links were turned off."""
+        """Drop the new owner's grant and turn off every share link. Returns how many links were turned off."""
         with self.lock, self.db:
             self.db.execute('DELETE FROM grants WHERE adventure_id=? AND user_id=?', (adventure_id, uid))
             return self.db.execute('UPDATE shares SET revoked_at=? WHERE adventure_id=? AND revoked_at IS NULL',
@@ -642,7 +607,7 @@ class AuthStore:
                      'role': row['role'], 'created_at': row['created_at']} for row in rows]
 
     def grants_for(self, uid):
-        """Adventure id to role, for every adventure shared with this user."""
+        """{adventure id: role}."""
         with self.lock:
             return {row['adventure_id']: row['role']
                     for row in self.db.execute('SELECT adventure_id, role FROM grants WHERE user_id=?', (uid,))}
@@ -652,10 +617,8 @@ class AuthStore:
             self.db.execute('DELETE FROM grants WHERE adventure_id=?', (adventure_id,))
             self.db.execute('UPDATE shares SET revoked_at=? WHERE adventure_id=? AND revoked_at IS NULL',
                             (time.time(), adventure_id))
-            # Inbox items about it keep their words but no longer point at a game that is gone.
             self.db.execute('UPDATE notifications SET adventure_id=NULL, link=NULL WHERE adventure_id=?', (adventure_id,))
 
-    # Share links ------------------------------------------------------------------------
     def create_share(self, adventure_id, created_by, *, seconds=None):
         validate_id(adventure_id)
         if seconds is not None and (type(seconds) is not int or not 3600 <= seconds <= 366 * 86400):
@@ -701,20 +664,18 @@ class AuthStore:
         with self.lock, self.db:
             self.db.execute('UPDATE shares SET revoked_at=? WHERE id=? AND revoked_at IS NULL', (time.time(), sid))
 
-    # Inbox ------------------------------------------------------------------------------
     @staticmethod
     def _public_notification(row):
         return {'id': row['id'], 'kind': row['kind'], 'adventure_id': row['adventure_id'], 'text': row['text'],
                 'link': row['link'], 'created_at': row['created_at'], 'read': row['read_at'] is not None}
 
     def notify(self, user_id, kind, text, adventure_id=None, link=None):
-        """Put one item in a user's inbox and keep only their newest INBOX_KEEP. Returns its id."""
+        """Returns the new item's id."""
         if not isinstance(kind, str) or not KIND.fullmatch(kind):
             raise Conflict('Unknown notification kind')
         text = str(text or '').strip()[:500]
         if not text:
             raise Conflict('A notification needs text')
-        # Links stay inside PokeSim, so an inbox item can never send anyone elsewhere.
         if link is not None and (not isinstance(link, str) or not link.startswith('/') or link.startswith('//')
                                  or '\\' in link or len(link) > 300):
             raise Conflict('A notification link must be a PokeSim path')
@@ -729,7 +690,6 @@ class AuthStore:
         return nid
 
     def inbox(self, user_id, limit=50):
-        """A user's newest inbox items, newest first."""
         limit = max(1, min(INBOX_KEEP, int(limit)))
         with self.lock:
             rows = self.db.execute('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT ?', (user_id, limit))
@@ -741,7 +701,7 @@ class AuthStore:
                                    (user_id,)).fetchone()[0]
 
     def mark_read(self, user_id, ids=None):
-        """Mark some of a user's items read, or all of them when `ids` is None. Returns how many changed."""
+        """`ids` None means all of them. Returns how many changed."""
         now = time.time()
         with self.lock, self.db:
             if ids is None:
@@ -754,7 +714,6 @@ class AuthStore:
             return self.db.execute(f'UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND id IN ({marks})',
                                    (now, user_id, *ids)).rowcount
 
-    # Audit ------------------------------------------------------------------------------
     def audit(self, action, *, user_id=None, adventure_id=None, target=None, result='ok', ip=None):
         with self.lock, self.db:
             self.db.execute('INSERT INTO audit (at, user_id, action, adventure_id, target, result, ip) VALUES (?, ?, ?, ?, ?, ?, ?)',

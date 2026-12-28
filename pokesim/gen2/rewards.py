@@ -11,21 +11,16 @@ MYTHICAL = 'gen2-mythical-gift-v1'
 
 
 def gift_title(name):
-    """The journal title of a Gen II gift. The loop guard and the live soak read it back."""
+    """The journal title. The loop guard and the live soak match on it."""
     return f'Received {name} from a custom PokeSim gift'
 
 
 def gift(memory, data, species, seed, box, position):
-    """Core's box gift, nicknamed from the configured nickname pool.
-
-    With nicknames off or an empty pool, the gift keeps its species name.
-    """
     from ..nicknames import configured_pool, special_name
     box_gift(memory, data, species, seed, box, position, nicknames=configured_pool() or None, special=special_name)
 
 
 class Gen2(Side):
-    """Gold, Silver and Crystal."""
     generation = 2
     fatal = 'A committed Gen II gift needs recovery. Restart this adventure.'
 
@@ -61,7 +56,7 @@ class Gen2(Side):
         return Staged(after, (new.box, new.position), bool(new.shiny))
 
     def metadata(self, emu, before, championships):
-        # The autosave can refuse (backing out, a still screen, an invalid read), and then no gift is sent.
+        # The autosave can refuse, and then no gift is sent.
         source = emu._autosave()
         return emu.store.checkpoint_metadata(source) if source else None
 

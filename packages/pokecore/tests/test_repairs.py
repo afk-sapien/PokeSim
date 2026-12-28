@@ -1,4 +1,3 @@
-"""Named repairs of damaged Gen I memory."""
 import pytest
 
 from pokecore.gen1 import W_IS_IN_BATTLE, W_PARTY_COUNT, W_PARTY_NICKS

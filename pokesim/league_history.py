@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 
 
 def recover(store, rom, *, factory=None):
-    """Use a separate emulator without ticking or writing cartridge saves."""
+    """Uses a separate emulator, never ticked, and writes no cartridge save."""
     with store.reading() as db:
         if league.read(db).get('history_recovered'):
             return
@@ -84,7 +84,6 @@ def recover(store, rom, *, factory=None):
 
 
 def recover_named(value, row, legacy=None):
-    """A saved party list can identify a uniquely named known partner."""
     match = re.fullmatch(r'Champion! League victory #(\d+)', row['title'])
     token = 'league:' + match[1] if match else f"event:{row['id']}"
     if token in value['victories']:

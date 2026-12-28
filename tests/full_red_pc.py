@@ -1,6 +1,5 @@
-"""A postgame Red PC that caught nothing for a day: the party and 12 full boxes, read from a hosted save.
+"""A real postgame Red save's party and 12 full boxes.
 
-Every Pokémon was a floor on the old rule, 85 of them only for being trained, 21 of those Kabutops.
 Each row is (box, position, Pokédex number, level, experience, DVs as five hex digits in HP, Attack,
 Defense, Speed, Special order, summed stat experience, origin). A party row has no box. The origin is
 c for caught, g for a gift, l for a legendary and t for traded in."""
@@ -132,7 +131,7 @@ ROWS = (
 
 
 def entries():
-    """The rows as pcvalue Entries, the summed stat experience on the first stat."""
+    """The summed stat experience goes on the first stat."""
     return [Entry(None if box is None else (box, position), (dex, 0), f'#{dex}', level, experience,
                   tuple(int(digit, 16) for digit in dvs), (stat_exp, 0, 0, 0, 0), origin=ORIGINS[origin])
             for box, position, dex, level, experience, dvs, stat_exp, origin in ROWS]

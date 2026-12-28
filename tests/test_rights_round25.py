@@ -1,4 +1,3 @@
-"""A chosen or automatic trade, and an upload, refused when owners or rights changed meanwhile."""
 import pytest
 
 from pokesim.app import coordinator as coordinator_module, ownership, trade_settings

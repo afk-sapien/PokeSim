@@ -1,4 +1,3 @@
-"""Individual stat decoding and conservative retention of incidental duplicates."""
 from dataclasses import replace
 import json
 
@@ -21,8 +20,7 @@ def stored(position, **changes):
 
 
 def snapshot(copies, party=()):
-    # A full Pokédex, so no copy is kept for a later stage of its family (pcvalue.family_need) and
-    # these tests judge DVs, levels and locks alone. The broker's spare list has no family demand yet.
+    # A full Pokédex, so no copy is kept for a later stage of its family (pcvalue.family_need).
     return snap(party=party, owned=frozenset(range(1, 152)), stored_details=tuple(copies),
                 stored_pokemon=tuple((p.box, p.species, p.level, p.nick) for p in copies))
 

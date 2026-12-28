@@ -1,4 +1,3 @@
-"""Reused route searches answer exactly as a fresh breadth-first search would."""
 from collections import deque
 import random
 from types import SimpleNamespace
@@ -8,7 +7,7 @@ from pokesim.gen2.routes import Regions
 
 
 def fresh_regions_route(regions, snapshot, target_map, targets, *, cut=False, surf=False, excluded=()):
-    """The search as it was before searches were kept between calls."""
+    """A plain breadth-first search that keeps nothing between calls."""
     starts = [(snapshot.map, region)
               for region in regions.memberships(snapshot.map, (snapshot.x, snapshot.y), cut, surf, arrive=True)]
     goals = {(target_map, region) for point in targets for region in regions.memberships(target_map, point, cut, surf)}

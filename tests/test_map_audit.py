@@ -1,4 +1,4 @@
-"""The map audit passes on every game, and still catches the map facts behind #254, #241, #268 and #124, and walks through Ilex Forest or over a gate link without the field move.
+"""The map audit passes on every game, and still catches each kind of map fact it was written for.
 
 Check E walks the story steps of all five games. Each step is offered in turn and reachable from the one before."""
 import importlib.util
@@ -51,9 +51,8 @@ SEAMS = {
 
 
 def test_a_router_that_counts_every_link_fails_on_the_seams(game):
-    # The router counted Blackthorn one map from Route 44, so a healing trip walked into Ice Path
-    # and stalled (#254). The walk router skips that link and five like it, and the audit must
-    # name all six for a router that counts them again.
+    # Route 44 and Blackthorn share a map edge no walk can cross. The walk router skips that link and five
+    # like it, and the audit must name all six for a router that counts them.
     _, data, findings = game
     assert not any(key[0] == 'seam' for key in findings)
     names = {mid: entry['constant'] for mid, entry in data.maps.items()}
@@ -84,8 +83,7 @@ def test_a_walk_goes_through_the_cave_or_forest_between_two_seam_maps(game):
 
 
 def test_a_walk_through_ilex_forest_needs_cut(game):
-    # The tree in Ilex Forest splits its two gates, so before Cut the walk from Azalea Town to
-    # Route 34 is not the four maps through the forest.
+    # A Cut tree in Ilex Forest splits its two gates.
     _, data, findings = game
     assert not any(key[0] == 'crossing' for key in findings)
     ids = {entry['constant']: mid for mid, entry in data.maps.items()}
@@ -102,8 +100,7 @@ def test_a_walk_through_ilex_forest_needs_cut(game):
 
 
 def test_a_walk_over_a_gate_link_lands_at_the_gate(game):
-    # Ecruteak City meets Route 42 only through its gate, whose door opens west of the water. A walk
-    # over that link once landed nowhere, so it reached Mahogany Town in two maps before Surf.
+    # Ecruteak City meets Route 42 only through its gate, whose door opens west of the water.
     _, data, _ = game
     ids = {entry['constant']: mid for mid, entry in data.maps.items()}
     needs = walk_crossings(data)
@@ -119,7 +116,6 @@ def test_a_walk_over_a_gate_link_lands_at_the_gate(game):
 
 
 class FieldMovesIgnored(Navigator):
-    """A navigator that walks as if the player had every field move, as walks did before they read them."""
     def walk(self, snapshot, target):
         return super().walk(tool.player(snapshot.map, ('cut', 'surf')), target)
 
@@ -135,7 +131,7 @@ def test_a_walk_that_ignores_field_moves_fails_the_crossing_check(game):
 
 
 class CarpetDoors:
-    """The game data with a warp on every carpet that has none, which is how routes read carpets before #244."""
+    """The game data with a warp on every carpet that has none."""
     def __init__(self, data):
         self.data = data
         self.maps = {}
@@ -152,8 +148,7 @@ class CarpetDoors:
 
 
 def test_a_carpet_read_as_a_door_cuts_off_the_olivine_port_pier(game):
-    # The gangway carpet at (7, 17) has no warp. Read as a door, it split the pier from the gangway,
-    # so boarding the S.S. Aqua walked back and forth at the port entrance (#241).
+    # The gangway carpet at (7, 17) has no warp. Read as a door, it splits the pier from the gangway.
     _, data, findings = game
     assert not any(key[0] == 'carpet' for key in findings)
     view = CarpetDoors(data)
@@ -162,15 +157,12 @@ def test_a_carpet_read_as_a_door_cuts_off_the_olivine_port_pier(game):
     assert ('carpet', 'OLIVINE_PORT', 7, 17, 'walled in') in before
 
 
-# Check E runs the whole story, so a run past this many seconds fails, as it would slow every push. The bound
-# is judged on Linux, where every pull request runs it and it takes 7 to 16 s. A macOS Intel runner's speed
-# varies too much between runs to judge it there. Over five runs with no change to check E, the whole suite
-# took 275 to 485 s there and check E took 33 to 63 s with it, 12 to 13% of the suite each time.
+# Check E runs the whole story and would slow every push. A macOS Intel runner's speed varies too much between
+# runs, so the bound is judged on Linux only, where it takes 7 to 16 s.
 STORY_SECONDS = 60
 
 
 def judge_story_seconds(seconds):
-    """Fail a check E that took STORY_SECONDS or longer on Linux. Elsewhere only its findings are judged."""
     if sys.platform == 'linux':
         assert seconds < STORY_SECONDS, f'check E took {seconds:.0f} s'
 
@@ -231,8 +223,8 @@ def test_switches_that_open_no_doors_cut_off_the_radio_tower_director(game):
 
 
 def test_a_fly_map_blind_to_regions_flies_from_route_23_into_johto(game):
-    # The cartridge's Fly map lists only the region the player stands in, so a run stuck on Route 23
-    # must walk back into Johto before it can fly to Olivine (#124).
+    # The cartridge's Fly map lists only the region the player stands in, so a run on Route 23 must walk back
+    # into Johto before it can fly to Olivine.
     _, data, _ = game
     names = {mid: entry['constant'] for mid, entry in data.maps.items()}
 
@@ -246,8 +238,8 @@ def test_a_fly_map_blind_to_regions_flies_from_route_23_into_johto(game):
 
 
 def test_a_fly_map_that_forgets_indigo_plateau_flies_nowhere_from_route_26(game):
-    # Before the first League visit the cartridge shows Johto's Fly map on Route 26 and 27, whose
-    # landmarks are Kanto's, so a list from the map's own region offers nothing there.
+    # Before the first League visit the cartridge shows Johto's Fly map on Route 26 and 27, whose landmarks are
+    # Kanto's.
     _, data, _ = game
     names = {mid: entry['constant'] for mid, entry in data.maps.items()}
 
@@ -298,8 +290,6 @@ def test_every_yellow_story_step_is_offered_and_reachable_in_turn():
 
 
 def test_a_lift_that_always_goes_to_b1f_cuts_off_mr_fuji():
-    # The Rocket Hideout lift once always left for B1F, whatever floor the player picked, so the
-    # walk to the Silph Scope never reached B4F and the run looped in the lift (#268).
     gen1_tool()
     from pokesim.policies.navigation import Navigator
 

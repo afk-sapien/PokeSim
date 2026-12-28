@@ -1,7 +1,4 @@
-"""The progress sweep: a game is stalled only after too long without real progress for its stage.
-
-The rows come from the original games' progress tables and journals.
-"""
+"""The rows come from real games' progress tables and journals."""
 from contextlib import closing
 import json
 import sqlite3
@@ -44,7 +41,7 @@ class Adventure:
         self.db.execute('INSERT INTO events(ts, type, title, map) VALUES (?,?,?,?)', (ts, kind, title, place))
 
     def caught(self, ts, species):
-        """A catch's receipt, its journal entry and its Pokédex entry's row, as a new Pokédex entry writes them."""
+        """The rows a catch of a new species writes, in order."""
         self.db.execute("INSERT INTO progress_events(ts, kind, species, net) VALUES (?, 'catch', ?, 0)", (ts, species))
         self.db.execute("INSERT INTO progress_events(ts, kind, species, net) VALUES (?, 'dex', ?, 1)", (ts, species))
         self.event(ts, 'catch')
@@ -141,7 +138,6 @@ def test_a_postgame_day_without_a_level_league_win_or_dex_change_is_one_alert(sw
     start = SILVER[0]
     sweep.adventure.event(start + HOUR, 'level', 'BEEFSCOUT grew to level 83')
     sweep.start(start + HOUR, 'silver')
-    # Exp, repeat catches and other entries keep coming, and none of them is progress.
     for hour in range(2, 25):
         sweep.adventure.event(start + hour * HOUR, 'catch', 'Caught Golbat!')
         sweep.adventure.event(start + hour * HOUR + 1, 'trainer', 'Beat Cooltrainer Nick')
@@ -170,8 +166,7 @@ def test_story_levels_do_not_count_and_a_new_area_does(sweep):
 
 
 def test_a_reload_that_rewinds_past_a_catch_is_no_progress(tmp_path):
-    """A reload round goes back to a save from before a catch, so the next row is one lower, and the
-    replay's catch writes the old count again. Neither row is progress."""
+    """The next row after the reload is one lower, and the replayed catch writes the old count again."""
     adventure = Adventure(tmp_path)
     start, catch = RED_STORY[0], RED_STORY[1]
     adventure.row(start)
@@ -186,9 +181,7 @@ def test_a_reload_that_rewinds_past_a_catch_is_no_progress(tmp_path):
 
 @pytest.mark.parametrize('species, progress', [(19, True), (16, False)])
 def test_a_new_entry_after_a_rewind_is_progress_and_a_replayed_one_is_not(tmp_path, species, progress):
-    """A rewind from 60 owned to 59, then a catch of a species this game never had, writes 60 again, the old
-    high. It is a new Pokédex entry. The replayed catch of the species the rewind took writes the same counts
-    and is not."""
+    """Both catches write the same counts, 59 and then the old high of 60. Only the species tells them apart."""
     adventure = Adventure(tmp_path)
     start, catch = RED_STORY[0], RED_STORY[1]
     adventure.row(start)
@@ -202,9 +195,8 @@ def test_a_new_entry_after_a_rewind_is_progress_and_a_replayed_one_is_not(tmp_pa
 
 
 class Game:
-    """One game's journal as the running game writes it, through Store.add_event. The headline row, the
-    entry and each of its progress rows take their own times in that order, so a receive row an entry
-    writes comes after the row its owned count rose in."""
+    """One game's journal as the running game writes it. The headline row, the entry and each of its progress rows
+    take their own times in that order, so a receive row comes after the row its owned count rose in."""
 
     def __init__(self, store, generation):
         self.store, self.generation = store, generation
@@ -221,14 +213,13 @@ class Game:
         self.store.add_event(self.event(kind, 'entry', **fields), self.snapshot(), None, None)
 
     def entry(self, species, kind):
-        """A new owned species, journaled as each game does it."""
         before = self.snapshot()
         self.owned.add(species)
         if self.generation == 1:
-            # events.py: one entry for the species, a catch, an obtain or an evolution, tagged dex.
+            # Gen I writes one entry for the species, tagged dex.
             self.write(kind, progress='dex', species=species)
             return
-        # gen2/emulator.py: the Pokédex entry for any new owned species first, then the party's own entries.
+        # Gen II writes the Pokédex entry first, then the party's own entries.
         names = SimpleNamespace(species={})
         self.store.add_event(gen2_journal.catch(names, species, before, self.snapshot(), Gen2Event),
                              self.snapshot(), None, None)
@@ -248,7 +239,6 @@ class Game:
         self.write('trainer')
 
     def row(self):
-        """The time of the newest headline row."""
         return self.store.db.execute('SELECT ts FROM progress ORDER BY rowid DESC LIMIT 1').fetchone()[0]
 
     def last(self):
@@ -263,8 +253,7 @@ def played(tmp_path):
 
 
 def test_a_gen2_hatch_below_the_old_high_is_progress_and_the_next_replay_is_not(played):
-    """Gold journals a hatched species' Pokédex entry, with the owned rise, before the hatch entry and its
-    receive row. A replayed catch after it restores the old high and is no new entry."""
+    """Gen II journals a hatched species' Pokédex entry before the hatch entry and its receive row."""
     gold = played(2)
     gold.catch(16)
     gold.catch(19)
@@ -287,7 +276,7 @@ def test_a_first_evolution_below_the_old_high_is_progress(played, generation):
 
 
 def test_a_gen1_obtain_below_the_old_high_is_progress(played):
-    """Red writes an obtain's receive row in the entry's own transaction, after its headline row."""
+    """Gen I writes an obtain's receive row in the entry's own transaction, after its headline row."""
     red = played(1)
     red.catch(16)
     red.catch(19)
@@ -308,8 +297,7 @@ def test_a_reload_loop_replaying_one_catch_never_moves_the_last_progress(played,
 
 
 def test_a_restart_counts_the_new_game_from_its_own_start(tmp_path):
-    """An owner restart keeps the old game's progress rows. The new game's counts are lower, and each
-    of its own rises is progress."""
+    """An owner restart keeps the old game's progress rows, and the new game's counts are lower."""
     adventure = Adventure(tmp_path)
     for row in RED_STORY:
         adventure.row(row)
@@ -371,7 +359,6 @@ def test_two_stalls_at_one_place_within_an_hour_alert_at_once(sweep):
     sweep.adventure.event(VIOLET_STALLS[0] - 600, 'stall', 'Stuck?', 'Route 31')
     sweep.adventure.event(VIOLET_STALLS[0], 'stall', 'Stuck? The adventure had to reload twice', 'Violet Gym')
     sweep.start(VIOLET_STALLS[0] + 60, 'gold')
-    # One stall here and one somewhere else is the game's own recovery doing its job.
     assert sweep.at(VIOLET_STALLS[0] + 60) == [] and sweep.kinds() == []
     sweep.adventure.event(VIOLET_STALLS[1], 'stall', 'Stuck? The adventure had to reload twice', 'Violet Gym')
     sweep.at(VIOLET_STALLS[1] + 60)

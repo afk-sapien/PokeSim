@@ -44,46 +44,30 @@ log = logging.getLogger(__name__)
 
 DATA = load('collection.json')
 EVOS = {int(sid): rows for sid, rows in DATA['evolutions'].items()}
-# Frames out of battle a project other than training may go without an encounter, a training gain,
-# a new map or another sign of progress before it stands down. Two minutes of play.
+# Frames out of battle a project other than training may go without a sign of progress. Two minutes of play.
 IDLE_BUDGET = 7200
-# Frames after a support trip started, battles included, from which its frames count again
-# (Collection.support_trip). A Red hunt on Cerulean Cave B1F took 34,087 for a heal and a box change with
-# the walk back, its longest honest trip. Restocks that never finished ran 72,060 frames and more. Ten
-# minutes of play.
+# Frames after a support trip started, battles included, from which its frames count again. The longest
+# honest trip measured took 34,087. Ten minutes of play.
 TRIP_CEILING = 5 * IDLE_BUDGET
-# Frames a project that meets no wild Pokémon is expected to take once there, by kind. A catch is
-# priced from the cartridge's encounter odds in planning/cost.py instead. A project stands down once
-# it spent three times its expected frames, travel included, without progress. Training keeps its own
-# clock and a marathon its race clock. A League lap took a median 64,320 frames from one lap draw to the
-# next on a finished Red save, and the draw priced its walk at a median 7,408, so a lap is 57,000 once there.
+# Frames a project that meets no wild Pokémon is expected to take once there, travel excluded.
 EXPECTED_FRAMES = {'rematch': 57000, 'special': 60000, 'evolve': 60000, 'other': 12000}
-# Frames a training step is expected to take per point of experience, heals included. A flat price per
-# level made a level 50 Dragonair's step look as cheap as a level 25 partner's, though it needs four
-# times the experience, and Red's heal share rose from 1% to 9% while it trained on Route 23. Postgame
-# training on three Red and three Yellow saves took about 36000 frames for a level near 50.
+# Heals included, measured on postgame training.
 FRAMES_PER_EXPERIENCE = 5
-# The tier of a hunt for another copy of a registered species, a quality or a plain repeat, so a family
-# still short of its level 100 credit trains first. At the approved weights a quality catch earns about
-# ten times what a training step earns per frame, and Red's training share fell from 57% to 2% while its
-# hunts walked to marts and PCs. The trade-off is set out in docs/history/planner-systems.md.
+# Below training for a level 100 credit, since a quality catch earns about ten times as much per frame and
+# would starve it. docs/history/planner-systems.md sets out the trade-off.
 HUNT_TIER = Tier.FILLER
-# The least the Day Care asks to give a copy back (pokecore.formulas.day_care_fee), so a copy goes in only
-# when the purse already covers that over tm_shop.RESERVE.
+# The least the Day Care asks to give a copy back.
 DAY_CARE_FEE = 100
-# Fewest uses a trainee's attacking moves must hold between heals. A Red Chansey whose only attack was
-# Double Slap, 10 uses, trained for 600000 frames and walked to the Pokémon Center a hundred times.
+# Fewest uses a trainee's attacking moves must hold between heals.
 TRAINING_PP = 20
 
 
 def budgeted(project):
-    """Whether the monitor keeps ``project``'s budget, as for every kind without its own clock."""
     return not kinds.rules(project['method']).own_clock
 
 
 def kind_frames(project, wild=None):
-    """What a project is expected to take once there. ``wild`` is the cartridge's WildOdds, or None to
-    price a catch with the unpriced estimate."""
+    """Frames once there. ``wild`` is the cartridge's WildOdds, or None for the unpriced estimate."""
     method = project['method']
     if method in REPEATABLE and project.get('map') is not None:
         return cost.catch_frames(wild, method, project['map'], project['species'],
@@ -98,47 +82,35 @@ def kind_frames(project, wild=None):
 
 
 def expected_frames(project):
-    """The frames expected to ``project``'s first catch or its end, travel included, kept when it was
-    chosen. A project from an older save, chosen before they were kept, is priced again without the walk."""
+    """Travel included, except for a project from an older save that kept no price."""
     if project.get('expected_frames') is not None:
         return project['expected_frames']
     return kind_frames({**project, 'catch_goal': 1})
 
 
 def pick_frames(project, travel, wild=None):
-    """The frames a pick keeps as ``project``'s expected_frames: the walk of ``travel`` tiles and its first
-    catch. A catch is progress that gives the budget back, so a hunt's budget covers its first catch."""
+    """The walk of ``travel`` tiles and the first catch only, since a catch gives the budget back."""
     return (travel or 0) * FRAMES_PER_TILE + kind_frames({**project, 'catch_goal': 1}, wild)
 
 
 def hunt_bound(project, travel, wild=None):
-    """The budget a pick of the DV hunt ``project``, ``travel`` tiles away, would give it."""
     return project_budget({**project, 'expected_frames': pick_frames(project, travel, wild)})
 
 
 def per_target(project, wild=None):
-    """The frames a hunt for ``project`` takes per target met once there: its price for one catch without
-    the catch."""
+    """Frames per target met, without the catch."""
     return kind_frames({**project, 'catch_goal': 1}, wild) - cost.FRAMES_PER_CATCH
 
 
 def passing_frames(project, chance, tries, wild=None):
-    """What a hunt for ``project`` takes once there when a met target passes with ``chance`` and its bound
-    holds ``tries`` targets: the targets met until one passes or the bound ends, and a catch
-    (values.hunt_frames)."""
     return values.hunt_frames(per_target(project, wild), chance, tries)
 
 
 def hunt_terms(project, travel, tails, bars=None, wild=None, bound=None):
-    """The DV hunt ``project``'s value, its frames once there, the chance a met copy passes and F, the chance
-    one that passes turns up inside ``bound``, hunt_bound unless given.
+    """(value, frames once there, chance a met copy passes, chance one that passes turns up inside ``bound``).
 
-    A met copy passes with hunt_chance from ``tails`` and ``bars``. The bound, less the walk of ``travel``
-    tiles and a catch, holds the targets the hunt may meet, per_target frames each. The hunt is worth
-    values.hunt_catch and takes passing_frames. A species with no tail has no copy held, so any copy the
-    PC keeps passes and lowers a tail of 1: chance 1, or the release bar when the catch's PC visit would
-    release a copy (hunt_chance). A partner hunt (offers) has no best to beat either, since its copy is the
-    trade's give. A hunt the PC would keep no copy from never gets here (offers leaves it out with KEEPS_NONE).
+    A species with no tail has no copy held, and a partner hunt's copy is the trade's give, so neither has
+    a best to beat and only the release bar can refuse a copy.
     """
     sid = project['species']
     if tails.get(sid) is None or project.get('partner'):
@@ -155,7 +127,7 @@ def hunt_terms(project, travel, tails, bars=None, wild=None, bound=None):
 
 
 def project_kind(project):
-    """The kind of a project as an offer, which decides what may replace it while it is under way (planning/decide.py)."""
+    """The kind that decides what may replace a project under way (planning/decide.py)."""
     kind = category(project)
     if kind == 'collection':
         return 'collection quality' if project.get('dv_hunt') else 'collection repeat' if (
@@ -164,25 +136,15 @@ def project_kind(project):
 
 
 def improves(s, species, dvs, rated=None, watch=None):
-    """True when the PC would keep a wild ``species`` with ``dvs`` (pcvalue.worth): a new entry, a
-    shiny, a copy its evolution family or a plan needs, or a copy at least RARITY_STEP times rarer than
-    every copy held, which the PC visit it brings would not release, nor a rarer copy for it. A held
-    copy without DV data, as in a compact snapshot, is not counted. ``rated`` rates the PC with extra
-    rows as the next release does (the policy's pc_rated). Without it the PC is rated without trade
-    settings or plans. A copy kept for an improve reason is noted on ``watch``, the goal watch, so
-    its catch writes an ``improve`` row. Before the Champion a copy only its family would keep is not
-    caught (pcvalue.worth's story).
+    """The Gen I catch rule for an owned species: whether the PC would keep a wild copy with ``dvs``.
 
-    This is the Gen I catch rule for an owned species. Every path that throws a ball at one asks it:
-    an incidental catch, the Safari Zone, a DV hunt, a repeat project and a returned legendary. A
-    missing entry, a shiny and a field-move carrier keep their own rules, and a missing entry is a
-    keep here anyway."""
+    ``rated`` rates the PC with extra rows as the next release does. Without it the PC is rated without
+    trade settings or plans. ``watch`` is the goal watch, whose catch then writes an ``improve`` row."""
     return catch_worth(s, species, dvs, rated, watch).keep
 
 
 def catch_worth(s, species, dvs, rated=None, watch=None, partner=False):
-    """improves' pcvalue.worth, whose reason says why a refused copy is left. ``partner`` rates the copy
-    as a ready trade's give, caught because no held copy may go (Collection.partners_wanted)."""
+    """``partner`` rates the copy as a ready trade's give, caught because no held copy may go."""
     from .. import pcvalue
     from .team import storage_headroom
     boxes = hasattr(s, 'box_counts')
@@ -196,14 +158,13 @@ def catch_worth(s, species, dvs, rated=None, watch=None, partner=False):
 
 
 def catch_room(s):
-    """Free slots a catch may fill, across the party and every box (pcvalue.reserve_allows)."""
+    """Free slots a catch may fill, across the party and every box."""
     from .team import storage_headroom
     return storage_headroom(s) + max(6 - len(s.party), 0)
 
 
 def reserve_allows(s, species, dvs, rated=None):
-    """Whether a catch with its own rule, as a missing entry, a field-move carrier or a shiny is, may
-    take a slot from the reserve (pcvalue.reserve_allows). ``rated`` is as in improves."""
+    """Whether a missing entry, a field-move carrier or a shiny may take a slot from the reserve."""
     from .. import pcvalue
     if not hasattr(s, 'box_counts') or catch_room(s) > pcvalue.UPGRADE_RESERVE:
         return True
@@ -211,14 +172,11 @@ def reserve_allows(s, species, dvs, rated=None):
 
 
 def _with_new(s, species, dvs, rated=None, partner=False):
-    """The PC rated as the next release rates it, with a wild ``species`` holding ``dvs`` last. A
-    ``partner`` copy holds the plan role a trade's give holds, so the plainest one met is kept: the held
-    copies are each too strong, rare or trained to give, so a new one is only ever a spare by rarity."""
+    """The rated PC with the wild copy last. A ``partner`` copy holds the plan role of a trade's give, so
+    the plainest one met is kept."""
     from .. import pcvalue
     from .team import release_rated
     number = dex(species)
-    # Rated with the origin release_rated reads once it is held. A gift species is never wild
-    # (gift_species), so a wild copy is a legendary or a catch.
     candidate = pcvalue.incoming(number, SPECIES.get(species, {}).get('name', '?'), 5, dvs=dvs,
                                  record={'species': species, 'dvs': dvs})
     if partner:
@@ -227,10 +185,7 @@ def _with_new(s, species, dvs, rated=None, partner=False):
 
 
 def hunt_rating(s, species, rated=None, partner=False):
-    """For a DV hunt's ``species``, rated once with a perfect wild copy: whether the PC would keep that copy
-    (improves), so that a met copy can pass at all, and the release bar a kept copy must not be above
-    (pcvalue.release_bar), or None for no bar. ``rated`` is as in improves and ``partner`` as in
-    catch_worth."""
+    """(whether the PC would keep a perfect wild copy, the release bar a kept copy must not be above or None)."""
     from .. import pcvalue
     from .team import storage_headroom
     rows = _with_new(s, species, PERFECT_WILD, rated, partner)
@@ -242,13 +197,11 @@ def hunt_rating(s, species, rated=None, partner=False):
 
 
 def attacking_pp(moves):
-    """The uses between heals that ``moves``' attacking moves hold."""
     return sum(MOVES.get(move, {}).get('pp', 0) for move in moves if MOVES.get(move, {}).get('power'))
 
 
 def can_train(mon):
-    """True unless ``mon``'s attacking moves hold fewer than TRAINING_PP uses between heals. A row
-    without its moves, from an older snapshot, is not judged."""
+    """A row without its moves, from an older snapshot, is not judged."""
     moves = mon.get('moves')
     if moves is None:
         return True
@@ -256,8 +209,6 @@ def can_train(mon):
 
 
 def training_frames(project):
-    """The frames ``project``'s training step is expected to take, from the experience its trainee's
-    growth rate needs between the two levels."""
     growth = SPECIES.get(project.get('parent'), {}).get('growth')
     needed = (experience_at_level(project['target_level'], growth)
               - experience_at_level(project['initial_level'], growth))
@@ -276,26 +227,14 @@ def level_after(level, growth, gain):
 
 
 def attacks(mon):
-    """Whether ``mon``, a party member, holds a move with power, so it can take part in a battle."""
     return any(MOVES.get(move, {}).get('power') for move in mon.moves)
 
 
 def candidate(project, travel, tails, short, owned, wild=None, bars=None, bound=None):
     """The arbiter's candidate for a project.
 
-    Values come from planning/values.py. Expected frames are the walk to the project at the shared
-    tile estimate in planning/cost.py, plus a catch priced from ``wild``, the cartridge's own encounter
-    odds, or the per-kind EXPECTED_FRAMES, the training step at FRAMES_PER_EXPERIENCE or the race clock. A
-    DV hunt is priced for one copy that passes inside its bound, ``bound`` frames or hunt_bound, each met
-    copy passing with hunt_chance (``bars`` are the release bars by species): it pays the targets met until
-    one passes or the bound ends and is worth the drop in the species' best DV tail that a passing copy
-    brings, times the chance F that one turns up (hunt_terms). A species with no tail has no best to beat,
-    so any met copy passes and it is worth 0.25, a passing catch at odds 1. A hunt for another copy of a
-    registered species sits in HUNT_TIER, below training for a credit. A partner hunt, the catch a ready
-    trade asks for, shares that tier with training whose credit is held and League laps, and offers holds it
-    while one of them is drawn.
-    A legendary or event return waiting delivered is priced by values.delivered_return, for both
-    generations. A due marathon sits in Tier.RACE, after new entries and before training. It is only offered once due.
+    ``travel`` is in tiles, ``tails`` are the best held DV tails in percent by species, ``short`` whether
+    money is short, ``bars`` the release bars by species and ``bound`` a DV hunt's frames.
     """
     method, sid = project['method'], project.get('species')
     hunt = (hunt_terms(project, travel, tails, bars, wild, bound) if project.get('dv_hunt')
@@ -317,12 +256,10 @@ def candidate(project, travel, tails, short, owned, wild=None, bars=None, bound=
         # The Day Care walks its copy to 100, so an errand for a family short of its credit counts as training.
         tier, value = (Tier.UPGRADE, values.LEVEL_100) if project.get('mastery_needed') else (Tier.FILLER, values.SMALL)
     elif project.get('legendary_return') or project.get('event_return') and method != 'return_fossil':
-        # A walking return waiting in the cartridge, priced by the rule Gold, Silver and Crystal share. A
-        # project a goal saved before it carried ``held`` reads the Pokédex, as it was priced then.
+        # A project from an older save has no ``held`` and reads the Pokédex.
         tier, value = values.delivered_return(bool(project.get('held', dex(sid) in owned)),
                                               tails.get(sid, 100) / 100, project.get('return_days', 0))
     elif legendary_project(project):
-        # A returned legendary the Pokédex already has is a repeat, not an entry.
         tier, value = (Tier.PROGRESS, values.NEW_ENTRY) if dex(sid) not in owned else (Tier.UPGRADE, values.SMALL)
     elif new_entry(project) or project.get('needed_capture') or method in ('rod', 'amber', 'return_fossil'):
         # A rod or the Old Amber opens new entries, and a needed repeat is another adventure's entry.
@@ -350,14 +287,8 @@ def boxed_trainee(project):
 def party_first(options, projects, stale=frozenset()):
     """``options`` without the boxed trainees that a party trainee matches or beats on tier.
 
-    A trainee in the party keeps training before a boxed one comes out. After step 5 a boxed low level
-    partner's step looked cheap by experience, so Red and Yellow withdrew a new one every few minutes, and
-    each swap took a PC trip of about 10000 frames that the walk price did not show. A boxed trainee in a
-    higher tier, such as one still short of a level 100 credit while the party trainee is not, still comes
-    out. ``projects`` maps each option's key to its project.
-
-    A party trainee blocks only while it makes progress. One whose ``trainee_key`` is in ``stale`` has gone
-    the pick_repeat limit of picks without a new best level, so it blocks nothing
+    A swap takes a PC trip of about 10000 frames that the walk price does not show. ``projects`` maps each
+    option's key to its project. A party trainee whose key is in ``stale`` makes no progress and blocks nothing
     (docs/design/finished-adventures.md section 2.c).
     """
     party = [option.tier for option in options
@@ -369,21 +300,17 @@ def party_first(options, projects, stale=frozenset()):
 
 
 def stale_keys(repeats, trainees):
-    """The trainee keys that went the pick_repeat limit of picks without a new best level, so they no longer
-    keep boxed trainees out (party_first). ``trainees`` pairs each party member's trainee_key with the
-    (dex, identity) its level rows carry, and ``repeats`` is invariants.Repeats."""
+    """The trainee keys that went too many picks without a new best level. ``trainees`` pairs each party
+    member's trainee_key with its (dex, identity), and ``repeats`` is invariants.Repeats."""
     from ..invariants import REPEAT_LIMIT
     return {key for key, mon in trainees if key and repeats.since_best(mon) >= REPEAT_LIMIT}
 
 
-# Whether this process has said that its postgame draws run with no pick_repeat count. Said once.
 _UNVERIFIED = []
 
 
 def unverified_cooldown():
-    """Say once that a postgame draw has no pick_repeat count attached (Collection.repeats), as on a
-    headless run or validate-progress, so it plays without the filler cooldown and the party_first expiry
-    that the live worker applies."""
+    """Say once per process that a postgame draw has no pick_repeat count, as on a headless run."""
     if not _UNVERIFIED:
         _UNVERIFIED.append(True)
         log.warning('cooldown: unverified. This run attaches no pick_repeat count, so its postgame draws '
@@ -392,12 +319,10 @@ def unverified_cooldown():
 
 def cooled(options, dry, clock):
     """``options`` without the filler whose last pick made no progress less than a marathon INTERVAL
-    before ``clock``. ``dry`` maps each such key to the clock at that pick (invariants.Repeats.dry).
+    before ``clock``. ``dry`` maps each such key to the clock at that pick.
 
-    A filler candidate is an estimate, and the rematch at the money cap won every draw for hundreds of
-    picks with nothing to show. So a filler key whose pick yielded nothing sits out as the marathon does
-    after a race. When every filler is cooling, they all stay, and the planner picks as it would without
-    the cooldown (docs/design/finished-adventures.md section 2.b).
+    A filler's price is an estimate, so one that yields nothing could win every draw. When every filler is
+    cooling, they all stay (docs/design/finished-adventures.md section 2.b).
     """
     filler = [option for option in options if option.tier == Tier.FILLER]
     cooling = {option.key for option in filler if clock < dry.get(option.key, -math.inf) + marathon.INTERVAL}
@@ -406,42 +331,29 @@ def cooled(options, dry, clock):
     return [option for option in options if option.key not in cooling]
 
 
-# A DV hunt, a comeback included, is offered only while its chance of a copy that passes inside its bound is
-# above this. The price already weighs that chance (hunt_terms), so this is a backstop: a hunt it refuses
-# that the price ranked above the decision's pick is logged and counted (Collection.floor_check).
+# The least chance of a passing copy inside its bound a DV hunt is offered at. The price already weighs that
+# chance, so this is a backstop.
 PASS_FLOOR = 0.10
-# A wild copy with perfect DVs, the best a hunt can meet. A DV hunt is offered only while the PC would
-# keep one (improves), since otherwise no met copy can pass.
 PERFECT_WILD = (15, 15, 15, 15, 15)
-# Why a hunt for a linked adventure's copy ends once its battle runs from the target (Collection.keeps_worst_copy).
 PEER_COPY_UNKEPT = 'The PC no longer keeps every copy this hunt may meet'
 
 
 def hunt_chance(tails, species, bars=None):
-    """The chance a wild ``species`` met on a DV hunt is kept: a copy RARITY_STEP times rarer than the held
-    best, whose DV tail ``tails`` gives in percent by species, and at least as rare as the rarest copy its
-    PC visit would release, the release bar ``bars`` gives by species (hunt_rating), when there is one."""
+    """The chance a met copy is kept. ``tails`` are percents by species, ``bars`` chances by species."""
     chance = tails[species] / 100 / RARITY_STEP
     bar = (bars or {}).get(species)
     return chance if bar is None else min(chance, bar)
 
 
 def comeback_bound(lap, walk_out):
-    """The frames a comeback hunt may run from its pick: the smaller of ``lap``, the League lap's priced
-    frames, and the replay gate's quiet window less ``walk_out``, the lap's walk as the same draw prices
-    it. A catch is a sign of life, so the window bounds the dry case and no catch comes off it."""
+    """The frames a comeback hunt may run from its pick, inside the League ``lap`` it replaces and the quiet
+    window less the lap's ``walk_out``."""
     return min(lap, GATE_QUIET * FRAMES_PER_GAME_MINUTE - walk_out)
 
 
 def comeback_turn(options, projects, dry, clock, after_dry, pinned=None):
-    """The draw's options with the comeback hunts only where they take the League lap's turn.
-
-    The options without comebacks are cooled as before (cooled). When their pick, with the manager's
-    ``pinned`` key, would be the FILLER lap, the comebacks are the draw, less those whose last run was
-    dry under a marathon INTERVAL before ``clock``. Right after a dry comeback (``after_dry``) the lap
-    or training keeps the turn. ``dry`` is invariants.Repeats.dry, or None for a run with no pick_repeat
-    count, and ``projects`` maps each option's key to its project. A draw this leaves empty goes to
-    Collection.last_resort.
+    """The draw's options with the comeback hunts only where they take the League lap's turn, and never
+    right after a dry comeback (``after_dry``). ``dry`` is None for a run with no pick_repeat count.
     """
     rest = [option for option in options if not projects[option.key].get('comeback')]
     back = [option for option in options if projects[option.key].get('comeback')]
@@ -464,15 +376,12 @@ def budget_key(project):
 
 
 def made_progress(project):
-    """Whether a project gained in its visit: experience, catches, or the coins a prize visit bought. Both
-    ends that do not finish it, an abandon and a budget end, read this, so they cannot disagree."""
     gains = project.get('gains', {})
     return bool(gains.get('experience', 0) or gains.get('catches', 0) or gains.get('coins', 0))
 
 
-# Why a project's clock leaves frames uncounted: its support trips and the walk back from them
-# (Collection.support_trip), another goal's visit that sets a budgeted project aside, and frames past the
-# 120 one read counts (Collection.observe).
+# Why a project's clock leaves frames uncounted: support trips, the walk back from them, another goal's
+# visit, and frames past the 120 one read counts.
 UNCOUNTED = ('support', 'walk', 'suspended', 'gap')
 
 
@@ -484,8 +393,6 @@ def tally(project, reason, frames):
 
 
 def budget_line(project, outcome, counted):
-    """The log line of a budgeted project whose budget resets or ends: its key, its budget, the ``counted``
-    frames and those left uncounted since its last progress, by why."""
     counts = project.get('budget_frames', {})
     skipped = ', '.join(f'{reason} {counts.get(reason, 0)}' for reason in UNCOUNTED)
     return (f'{budget_key(project)} {outcome}: budget {round(project_budget(project))}, counted {counted}, '
@@ -493,7 +400,6 @@ def budget_line(project, outcome, counted):
 
 
 def project_label(project):
-    """A project's name in the plan history."""
     return name(project['species']) if project.get('species') else project['method'].title()
 
 
@@ -508,8 +414,7 @@ def throw_signature(s):
     party = sorted((mon.species, tuple(sorted(move for move in mon.moves if move))) for mon in s.party)
     balls = {ITEMS[name] for name in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL')}
     return repr((party, sorted(item for item, count in s.items if count and item in balls)))
-# Goals the adventure runs for a project while the project stays chosen: a heal after its battles,
-# supplies for its catches, a box with room for them, or a reserve swapped in at the Center on the way.
+# Goals the adventure runs for a project while the project stays chosen.
 SUPPORT_TRIPS = ('heal', 'restock', 'party_box', 'party_upgrade')
 
 
@@ -525,9 +430,8 @@ def held_count(snapshot, species):
 
 
 def returned(snapshot, species, at):
-    """What a walking return of ``species`` delivered at wall-clock time ``at`` carries into its price
-    (values.delivered_return): whether a copy is held in the party, the boxes or the Day Care, and the
-    whole days it has waited. The days, not the time, so the project a goal saves stays the same."""
+    """What a return delivered at wall-clock time ``at`` carries into its price. Whole days, not the time,
+    so the project a goal saves stays the same."""
     daycare = getattr(snapshot, 'daycare', None)
     return {'held': held_count(snapshot, species) > 0 or daycare is not None and daycare.species == species,
             'return_days': values.days_since(at)}
@@ -538,11 +442,7 @@ GIFT_METHODS = {'gift', 'fossil'}
 
 @lru_cache(maxsize=None)
 def gift_species(version):
-    """Species this version gives only as a gift or fossil, with the forms they evolve into.
-
-    A species with no source of its own counts by the first of its ancestors that has one, so
-    Eevee's evolutions and the fossil lines count with Eevee and the fossils.
-    """
+    """Species this version gives only as a gift or fossil, with the forms they evolve into."""
     from ..milestones import ancestors
     rows = {int(k): v for k, v in DATA['versions'].get(version, {}).items()}
 
@@ -555,7 +455,6 @@ def gift_species(version):
                      and {source['method'] for source in rows[root]} <= GIFT_METHODS)
 
 
-# Porygon's Game Corner price. Blue sells it cheaper, Red and Yellow ask 9999 coins.
 PORYGON_COINS = {'red': 9999, 'blue': 6500, 'yellow': 9999}
 # The Celadon Game Corner clerk sells 50 coins for 1000 a time.
 COINS_PRICE = 1000
@@ -580,19 +479,12 @@ TRADE_NPCS = {'ROUTE_2_TRADE_HOUSE':'GAMEBOY_KID', 'VERMILION_TRADE_HOUSE':'LITT
               'ROUTE_18_GATE_2F':'YOUNGSTER', 'CERULEAN_TRADE_HOUSE':'GAMBLER'}
 
 
-# Grass tile per tileset, from data/tilesets/tileset_headers.asm. A tileset with no grass tile
-# (CAVERN and the interiors, -1 upstream) has encounters on any walkable floor tile instead, which
-# is the fallback in tiles(). Leaving PLATEAU out of this meant Route 23 offered 981 encounter
-# tiles instead of its 44, so the run walked to a tile that could never produce a battle.
-
-
 def name(sid):
     return SPECIES.get(sid, {}).get('name', 'Unknown').replace('_', ' ').title()
 
 
 def hunt_method(project):
-    """The encounter method ``project`` hunts by, a fish project's by its rod as Gold, Silver and Crystal name
-    theirs (good rod), for its pick and end lines (values.PICK_LINE, progress_events.END_LINE), or None."""
+    """The encounter method for the log lines, a fish project's by its rod (good rod), or None."""
     project = project or {}
     method, rod = project.get('method'), project.get('rod')
     return rod.lower().replace('_', ' ') if method == 'fish' and rod else method
@@ -603,11 +495,7 @@ def dex(sid):
 
 
 def picker_group(project, title, owned):
-    """The group and label a manager picks ``project`` under: one thing they want, whatever the place.
-
-    Every route, water and Safari zone a species is found in serves one want, so they share a group. The
-    planner keeps its own key for each place and the picker runs the best ranked of them.
-    """
+    """(group, label) a manager picks ``project`` under: one thing they want, whatever the place."""
     method, sid = project['method'], project.get('species')
     if method == 'train':
         level = project['target_level']
@@ -640,22 +528,15 @@ def storage_exchange_possible(s):
 
 CATCH_MODES = ('grass', 'surf', 'fish', 'safari', 'static')
 BALL_ITEMS = tuple(ITEMS[n] for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL', 'MASTER_BALL'))
-# A ball the battle would throw, by the spare ball rule both generations share (planning/throws.py). Red,
-# Blue and Yellow keep no last balls, so any ball in the bag is a spare one. The battle keeps the Master Ball
-# for a legendary (battle.master_allowed), so it counts for no other catch. A Champion with nothing else
-# woke Snorlax, could throw nothing at it and lost it until its next return.
-# The story wakes Snorlax with or without a ball, since the road past it must open.
+# The battle keeps the Master Ball for a legendary, so it counts for no other catch.
 SPARE_BALL = Can('throw')
 LEGENDARY_BALL = Can('throw at a legendary')
-# A repeat hunt for an owned species throws more than one ball, and the Master Ball is never one of them.
 HUNT_BALLS = Count(tuple(ITEMS[n] for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL')), 5)
 SAFARI_ENTRY = Need(money=800)
-# Plain words for each condition source_requires asks, for the goal catalogue's why_not.
 NEED_WORDS = {Can('catch'): 'room to keep a catch', SPARE_BALL: throws.spare_words(1),
               LEGENDARY_BALL: throws.spare_words(1), Can('surf'): 'a Pokémon that can use Surf',
               Can('take'): 'room to take it', HUNT_BALLS: 'five Poké Balls',
               **{Item(ITEMS[rod]): 'the ' + rod.replace('_', ' ').title() for rod in RODS}}
-# Why the catalogue lists a source the offers draw left out, beside the failures in planning/decide.py.
 NO_STEP = decide.Failure(decide.NOT_NOW, 'it cannot start from here yet')
 NO_PARTNER = decide.Failure(decide.NOT_NOW, 'no Pokémon to trade for it yet')
 TOO_STRONG = decide.Failure(decide.NOT_NOW, 'the wild Pokémon there are too strong for the party')
@@ -666,21 +547,17 @@ TRAINS_FIRST = decide.Failure(decide.NOT_NOW, 'a Pokémon in the party trains fi
 COOLING = decide.Failure(decide.NOT_NOW, 'its last run gained nothing, so other filler goes first for a while')
 LAP_ONLY = decide.Failure(decide.NOT_NOW, 'it comes back only where a League lap would be the pick')
 BELOW_LAP = decide.Failure(decide.NOT_NOW, 'it would not beat a League lap in its place')
-# A partner hunt shares HUNT_TIER with training whose credit is held, League laps and Day Care errands, and
-# waits for them (offers), so the catch a ready trade asks for cannot starve them. A deep Red rung hunted a
-# partner where it had trained, since the hunt's value beat theirs, and its waste rose 3.7 points.
+# A partner hunt shares its tier with the methods in WAITED_FOR and would starve them by value.
 PARTNER_WAITS = decide.Failure(decide.NOT_NOW, 'a partner catch waits while training, a League lap or a Day '
                                                'Care errand is offered')
 WAITED_FOR = frozenset({'rematch', 'train', 'day_care'})
 UNLIKELY = decide.Failure(decide.NOT_NOW, 'a copy that would be kept is unlikely to turn up inside its budget')
 UNRATED = decide.Failure(decide.NOT_NOW, 'the copies held cannot be rated, so a better copy has no price')
-# Why a draw came to a hunt it otherwise leaves out (Collection.last_resort), as the pick logs it.
 ALONE = 'nothing else was on offer'
 UNDER_FLOOR = 'nothing else was on offer, not even a hunt likely to find a better copy'
 
 
 def needs(found):
-    """The Failure that names what a source's ``found`` Feasibility is missing."""
     words = [NEED_WORDS.get(condition, 'something it needs') for condition in found.missing]
     if found.shortfall is not None:
         words.append('more money')
@@ -724,9 +601,6 @@ class CollectionWorld:
 
 
 def source_requires(source, owned):
-    """What a collection source needs before it is a candidate: room and a ball to catch, Surf for the
-    water, the rod for fishing, the Safari fee, room to take a gift or fossil, and five balls for a
-    repeat hunt of a species already owned."""
     mode = source['method']
     conditions = ()
     if mode in CATCH_MODES:
@@ -744,18 +618,14 @@ def source_requires(source, owned):
 
 
 def partner_exchange_possible(s):
-    """A stored partner joins a full party only when some reserve may be deposited for it.
-
-    Field-move holders, Yellow's Pikachu and the strongest battler stay. Without that check a full
-    party of them reopened the PC to withdraw a partner it could never make room for.
-    """
+    """A stored partner joins a full party only when some reserve may be deposited for it. Field-move
+    holders, Yellow's Pikachu and the strongest battler stay."""
     from .team import reserve_to_deposit
     return storage_exchange_possible(s) and (len(s.party) < 6 or reserve_to_deposit(s) is not None)
 
 
 def copy_order(mon, index):
-    """Where a copy of one Pokémon comes in the trainee pick: the most experience first, then the party before the
-    boxes, then its party slot (``index`` among the party rows), or its box and its slot in that box."""
+    """Trainee pick sort key. ``index`` is the slot among the party rows."""
     box = mon.get('box')
     return (-(mon.get('experience') or 0), box is not None, index if box is None else box, mon.get('position') or 0)
 
@@ -764,9 +634,7 @@ def champion(s):
     return s.hall_of_fame_count > 0 or event_set(s.event_flags, 'EVENT_BEAT_CHAMPION_RIVAL') or s.map == MAPS['HALL_OF_FAME']
 
 
-# Each map's encounter tiles by method, kept with the map they were read from. A draw prices a hunt at
-# every place a species is found, and each walked its map's whole grid again on every draw. A map
-# swapped for another, as tests do, is read afresh.
+# Encounter tiles by (map, method), kept with the map they were read from so a swapped map is read afresh.
 _TILES = {}
 
 
@@ -820,7 +688,7 @@ def evolution_training_targets(version, level):
 
 @lru_cache(maxsize=200)
 def _evolution_training_map_targets(maps):
-    # Keep the original destination order, including its routing tie breaks.
+    # The set's order decides routing tie breaks, so it stays unsorted.
     return tuple(set(target for map_id in maps for target in _training_tiles(map_id)))
 
 
@@ -831,7 +699,6 @@ def _training_tiles(map_id):
 
 @lru_cache(maxsize=200)
 def _training_map_targets(maps):
-    # Levels often choose the same maps. Share both their tuple and tile coordinates.
     return tuple(sorted({target for map_id in maps for target in _training_tiles(map_id)}))
 
 
@@ -845,8 +712,7 @@ def training_family(sid):
 
 
 def level_stages(sid):
-    """The Pokédex numbers of every species levels may still turn ``sid`` into, the last stage last, or its own
-    when none is left or it refuses to evolve."""
+    """Pokédex numbers of the later level stages, the last stage last, or its own when none is left."""
     later = [] if dex(sid) in REFUSES_EVOLUTION else [other for other in training_family(sid) if other != sid]
     # The family is in internal id order. A later stage has fewer stages ahead.
     later.sort(key=lambda other: -len(training_family(other)))
@@ -854,9 +720,8 @@ def level_stages(sid):
 
 
 def enters_day_care(mon):
-    """Whether ``mon``, a party or storage row, may walk to 100 at the Day Care: below 100, holding no HM
-    move, with no level evolution left, and knowing every move its learnset still teaches. The Day Care
-    neither evolves a Pokémon nor asks it to learn a move."""
+    """Whether ``mon`` may walk to 100 at the Day Care, which neither evolves a Pokémon nor asks it to
+    learn a move."""
     from .battle import HM_MOVES
     sid, level, moves = mon['species'], mon['level'], mon['moves']
     return (level < 100 and not HM_MOVES & set(moves)
@@ -876,21 +741,17 @@ PLATEAU_MAPS = frozenset(MAPS[name] for name in ('INDIGO_PLATEAU', 'INDIGO_PLATE
 
 
 class Draw:
-    """What one draw of the next project has found so far (Collection.offers), shared by the methods that each
-    add one kind of project."""
-
     def __init__(self, s, nav, skipped, rated):
         self.s, self.nav, self.skipped = s, nav, skipped
-        # The PC as the next release rates it, rated once a draw.
         self.rated = rated
         self.bag = dict(s.items)
         self.individuals = [dict(asdict(mon), box=None) for mon in s.party] + s.storage_entries()
         self.distance_to = nav.distance_lookup((s.map, s.x, s.y), s.frame)
         self.candidates, self.travel, self.labels = [], {}, {}
-        # Each DV hunt species' hunt_rating, and each requested species' keeps_worst_copy, by species.
+        # hunt_rating and keeps_worst_copy, by species.
         self.hunted, self.kept = {}, {}
         self.leaves = {}
-        # A quality hunt is valued by the species' best copy as the PC rates it (investment.rarity).
+        # Percent, by species.
         self.best_tails = {}
         for mon in self.individuals:
             tail = rarity(mon)
@@ -906,8 +767,6 @@ class Draw:
             self.skipped.setdefault(kinds.rules(project['method']).key(project), (project, failure, None))
 
     def catch_rated(self, extra):
-        """The PC with a wild copy's row, rated as the battle's catch rule rates it (improves): only what the
-        copy changes (Rating.adding)."""
         return self.rated().adding(extra)
 
     def hopeless(self, sid, source):
@@ -918,34 +777,29 @@ class Draw:
 
 
 class Collection:
-    # trade_gives' inputs and answer.
+    # trade_gives' (inputs, answer).
     _gives = (None, frozenset())
 
     def __init__(self):
         self.version = 'red'
-        # The project under way, a GoalRun (planning/goals.py), or None.
+        # A GoalRun or None.
         self.project = None
         self.remaining = 0
-        # What the last read charged to the project's budget, which a healthy hunt counts as no quiet
-        # (invariants.spare): the frames, the project's key and its pace at the read
-        # (encounter_frames), or None.
+        # What the last read charged to the budget: (frames, project key, encounter_frames, project), or None.
         self.charged = None
-        # The return the walk between expeditions goes on for, with its steps left, or None (wait_for).
+        # The return the walk between expeditions goes on for, with its steps left, or None.
         self.walk = None
-        # Why the last repeat_target refused its target (pcvalue.worth's reason), or None, and the refused copy's
-        # DV rarity, the roll the refusal line gives (policies/catch_watch.py).
+        # Why the last repeat_target refused its target, or None, and the refused copy's DV rarity.
         self.refusal = None
         self.refusal_roll = None
         self.last_frame = None
-        # The cartridge's encounter odds, which the host attaches once per adventure. None prices
-        # every catch with the unpriced estimate.
+        # The host attaches the encounter odds and TM data once per adventure. Without the odds every catch
+        # takes the unpriced estimate, and without the TM data no TM is taught.
         self.wild = None
-        # The cartridge's TM moves and the TMs each species learns (tm_shop.cartridge_data), which the
-        # host attaches once per adventure through the policy. Empty, no TM is taught.
         self.tm_moves = {}
         self.tm_compatible = {}
         # What the game looked like when the last plan found nothing to do. The plan is not drawn
-        # again until something in it changes, or until the frame the first move blocked at that draw is free.
+        # again until something in it changes, or until the first blocked move is free.
         self.idle_token = None
         self.idle_until = math.inf
         self.report = {}
@@ -953,12 +807,10 @@ class Collection:
         self.eevee_choice = 134
         self.dojo_choice = 106
         self.trade_preferences = lambda: {}
-        # The release requests by identity, which the policy hands. A copy with one never goes to the Day Care.
+        # By identity. A copy with one never goes to the Day Care.
         self.release_requests = lambda: {}
-        # The Day Care project under way until its last move, so a manager or a stand-down that sets it aside
-        # never leaves the party a seat short (day_care_move).
+        # Kept until the errand's last move, so setting the project aside never leaves the party a seat short.
         self.day_care_errand = None
-        # The PC as the next release rates it. The policy hands its own pc_rated, the battle's rating.
         self.pc_rated = self.demand_rated
         self.history = []
         self.completed_champion = False
@@ -970,60 +822,51 @@ class Collection:
         self.director = AdventureDirector()
         self.milestones = {}
         self.quality_searches = {}
-        # Whether the last comeback hunt ended with no better copy, so the next pick is not another one.
         self.dry_comeback = False
-        # Species left for a new move, member or ball, by throw_signature (planning.throws).
+        # Species left for a new move, member or ball, by throw_signature.
         self.deferred_catches = {}
-        # The partners other adventures ask for, from the coordinator's last note (set_demand). Never saved.
+        # The partners other adventures ask for. Never saved.
         self.peer_demand = {}
-        # The policy context clock at the last step, in game frames that never rewind. Never saved.
-        # The director's stand-downs, the marathon's turn and the pickups' waits count on it, so a
-        # reload neither restarts nor stretches them.
+        # The policy context clock at the last step, in game frames that never rewind, so a reload neither
+        # restarts nor stretches the waits counted on it. Never saved.
         self.clock = 0
         self.next_marathon = 0
         self.marathon_records = {}
         self.activity_events = []
         self.marathon_previous = None
-        # The key of the project the pick last started, its arbiter candidate and the candidates it was
-        # weighed with, by key, which the overworld decision weighs the project under way by. Never saved.
+        # (key, candidate, candidates it was weighed with by key) of the last project started. Never saved.
         self.weighed = None
-        # Counts a floor refusal by floor name (floor_check). The store attaches its kv counter, and the
-        # Pokémon policy passes it on. Never saved.
+        # The store attaches its kv counter. Never saved.
         self.floor_refused = lambda floor: None
-        # The floor refusals already logged, by key, value and frames, so a draw repeated with nothing
-        # changed logs and counts one. Never saved.
+        # (key, value, frames) of refusals already logged, so a repeated draw counts once. Never saved.
         self.floor_logged = set()
         # The next activity a manager set (planning/pin.py). Never saved.
         self.pin = None
-        # The project a pin set aside, with what it had done, which resumes when the pin's run ends.
+        # The project a pin set aside, which resumes when the pin's run ends.
         self.paused = None
         # The pick's weighing of the paused project, given back with it. Never saved.
         self.paused_weighed = None
-        # The live worker's pick_repeat count (invariants.Repeats), which the host attaches. The cooldown
-        # and the party_first expiry read it. None, as under a test or a headless run, turns both off, and
-        # the first postgame draw says so (unverified_cooldown). Never saved.
+        # invariants.Repeats, which the host attaches. None, as on a headless run, turns off the cooldown
+        # and the party_first expiry. Never saved.
         self.repeats = None
-        # Whether the last draw found the adventure finished (finished_test). Never saved.
+        # Both describe the last draw. Never saved.
         self.finished = False
-        # Whether every option of the last draw was FILLER, the finished state seen from the draw. Never saved.
         self.only_filler = False
 
     def demand(self):
         return self.peer_demand
 
     def credit_short(self, family, s=None):
-        """Whether a member of ``family`` would still earn a level 100 credit the adventure lacks. Given the
-        snapshot ``s``, the credit of a copy walking at the Day Care counts as held, as it will be."""
+        """Whether ``family`` could still earn a level 100 credit the adventure lacks. Given ``s``, the credit
+        of a copy walking at the Day Care counts as held."""
         held = set(self.milestones.get('level_100', ()))
         if getattr(s, 'daycare', None) is not None:
             held |= level_credit(s.daycare.species)
         return any(level_credit(relative) - held for relative in family)
 
     def teach_plan(self, s, mon):
-        """For a copy ``mon``, a party or storage row whose attacks hold too few uses to train: the
-        machine and move slot that let it train (tm_shop.teach_first), 'wait' while the purse cannot
-        cover that TM, or None, as when its family holds every level 100 credit it can earn
-        (docs/design/finished-adventures.md section 3.1)."""
+        """The (machine, move slot) that lets a copy with too few attack uses train, 'wait' while the purse
+        cannot cover that TM, or None (docs/design/finished-adventures.md section 3.1)."""
         from ..battle_power import battler
         from ..tm_shop import teach_first
         if not self.credit_short(training_family(mon['species']), s):
@@ -1035,13 +878,8 @@ class Collection:
         """What one League run's experience buys the party at the money cap, in values' units
         (docs/design/finished-adventures.md section 2.a).
 
-        The run's experience (cost.WildOdds.league_experience) is priced as an even share over the members
-        that can attack, those at 100 included. In Gen I only a member that enters a battle takes
-        experience, and a run sends no trainee in (strategic.py battle hook), so a member that rides along
-        gains nothing. Each member below 100 whose family is short of a level 100 credit is worth its share
-        as values.level_step values a training step, and the rest are filler, as their training is. 0 when
-        no member below 100 can attack, and otherwise at least ``floor``. With ``floor`` 0 it is the
-        measured gain a comeback hunt must beat (passing_hunts).
+        An even share over the members that can attack, those at 100 included, since in Gen I only a member
+        that enters a battle takes experience. 0 when no member below 100 can attack, else at least ``floor``.
         """
         fighters = [mon for mon in s.party if attacks(mon)]
         below = [mon for mon in fighters if mon.level < 100]
@@ -1059,18 +897,9 @@ class Collection:
         """``priced`` less the DV hunts unlikely to meet a copy that passes and the comebacks that would not
         beat the League lap in its place. Each one left out goes in ``refused``, when given, by key with why.
 
-        A met copy passes with hunt_chance from ``tails`` and ``bars``, and a DV hunt stays only while F, its
-        chance of a passing copy inside its bound (hunt_terms), is above PASS_FLOOR. A DV hunt's bound is the
-        budget its pick would give it, and a comeback's is comeback_bound, kept as its ``comeback_budget``. A
-        comeback is priced again at that bound, so a kept one is the option returned. Each DV hunt's
-        project keeps its pass chance and F as ``hunt_chance`` and ``hunt_F``, which a pick logs. A species
-        with no tail, as when the rating tables cannot be read or no copy is held, keeps the price candidate
-        gives it, and its comeback is left out (hunt_refusal).
-
-        A comeback also stays only while its value per frame is above ``gain``, the lap's measured gain
-        (league_gain with no floor), per the lap's frames. With no lap in the draw none is kept, and a draw left
-        with nothing at all judges them on their own (last_resort). ``projects`` and ``travel`` are the draw's,
-        by key.
+        ``gain`` is the lap's measured gain (league_gain with no floor). ``projects`` and ``travel`` are by
+        key. Each hunt's project keeps ``hunt_chance`` and ``hunt_F`` for the log, and a kept comeback its
+        ``comeback_budget``. With no lap in the draw no comeback is kept.
         """
         lap = next((option for option in priced if projects[option.key]['method'] == 'rematch'), None)
         if lap is not None:
@@ -1100,28 +929,19 @@ class Collection:
         return kept
 
     def hunt_refusal(self, project, travel, tails, bars, bound, terms=None):
-        """Why the DV hunt ``project``, ``travel`` tiles away, is left out for its chance, or None. A met copy
-        passes with hunt_chance from ``tails`` and ``bars``, and the hunt stays only while F, its chance of a
-        passing copy inside ``bound`` frames less the walk and a catch, is above PASS_FLOOR (hunt_terms, or
-        ``terms`` when the caller has them). A species with no tail has no chance to price, so its DV hunt
-        stays and its comeback does not. A partner hunt is priced by its release bar alone (hunt_terms)."""
+        """Why a DV hunt is left out for its chance, or None. ``terms`` are its hunt_terms when the caller has
+        them. A species with no tail has no chance to price, so its DV hunt stays and its comeback does not."""
         if tails.get(project['species']) is None and not project.get('partner'):
             return UNRATED if project.get('comeback') else None
         terms = terms or hunt_terms(project, travel, tails, bars, self.wild, bound)
         return UNLIKELY if terms[3] <= PASS_FLOOR else None
 
     def last_resort(self, s, priced, candidates, projects, travel, tails, bars, dry, refused):
-        """What an empty draw offers in place of nothing: the comebacks of ``priced`` judged on their own, with
-        the budget and the price of a DV hunt instead of a League lap's.
+        """What an empty draw offers in place of nothing: the comebacks of ``priced`` above PASS_FLOOR at a DV
+        hunt's own budget, or else the one hunt with the best F.
 
-        The ones above PASS_FLOOR are all offered. With none, the hunt at or under the floor with the best F is
-        offered alone, an ordinary DV hunt included. A hunt whose last run was dry sits out a marathon INTERVAL,
-        so the hunts rotate. A species with no tail is hunted only when no copy is held and the rating tables can
-        be read, since its first copy is then sure to be a better one. ``refused`` ends with why each hunt was
-        left out, and each project offered keeps why the draw came to it as ``last_resort``, which its pick logs.
-
-        Two of ``candidates``, the projects ``priced`` was made from, can share a key, as two rods on one map
-        do. Each is judged by its own odds, and ``projects`` gets the one offered.
+        ``refused`` ends with why each hunt was left out. Two of ``candidates``, the projects ``priced`` was
+        made from, can share a key, as two rods on one map do, so ``projects`` gets the one offered.
         """
         kept, low = [], []
         for option, project in zip(priced, candidates, strict=True):
@@ -1159,13 +979,8 @@ class Collection:
     def day_care_offer(self, s, preferences):
         """The Day Care errand the draw offers after the Champion, or None.
 
-        A copy at the Day Care comes back at 100 once the purse covers its fee over tm_shop.RESERVE.
-        With the Day Care empty, a boxed copy that enters_day_care goes in: first one no machine lets
-        train, then the slowest to 100 by battle frames, then one whose family is short of its credit. A
-        copy the trainer means to release, offer or keep, one the PC would let go once raised (raised_kept),
-        the project's trainee and the reserve the next League run brings out stay. A full party lends the
-        seat of a level 100 member, which the errand boxes first and gives back last (day_care_move), so the
-        party is never left a seat short.
+        A full party lends the seat of a level 100 member, which the errand boxes first and gives back last,
+        so the party is never left a seat short.
         """
         from ..battle_power import battler
         from ..tm_shop import RESERVE, teach_first
@@ -1220,13 +1035,7 @@ class Collection:
     def day_care_move(s, p):
         """The next move of the Day Care errand ``p``: ('give', party index) or ('take', None) at the Day
         Care, ('deposit', party index) or ('withdraw', storage row) at a PC, None once it is done, or an
-        Abandon when its copy or its seat went elsewhere.
-
-        The copy goes in from a box and comes back to one. An errand that lent a seat boxes that member
-        first and withdraws the same member last, so no other rule moves either of them. A seat taken while
-        the errand was set aside, as by a catch on the way, is made room for by the team's own deposit rule
-        (reserve_to_deposit) before the same member comes back. The errand's return leg (``return_leg``, pick)
-        makes only those last moves.
+        Abandon when its copy or its seat went elsewhere. A ``return_leg`` only brings the lent seat home.
         """
         from ..trade.preferences import identity
 
@@ -1262,9 +1071,7 @@ class Collection:
 
     @staticmethod
     def seat_home(s, p):
-        """The next move that brings home the seat the Day Care errand ``p`` lent: ('withdraw', storage row),
-        or ('deposit', party index) to make room by the team's own deposit rule, None unless the seat is in a
-        box now, or an Abandon when no one can make room. A seat in a box is a lent seat (offers)."""
+        """As day_care_move, the next move that brings home the lent seat, None unless it is in a box now."""
         from .team import reserve_to_deposit
         seats = Collection.partner_matches(s, seat_reference(p)) if p.get('seat_key') is not None else []
         if len(seats) != 1 or seats[0].get('party_index') is not None:
@@ -1275,16 +1082,13 @@ class Collection:
         return ('deposit', room) if room is not None else Abandon('No one in the party can make room for the lent seat')
 
     def demand_rated(self, s, extra=()):
-        """The PC rated with the peers' demand and no plans or trade settings, for a Collection with no
-        policy. ``extra`` adds rows, as a wild copy's (improves)."""
+        """The PC rated without plans or trade settings, for a Collection with no policy."""
         from .team import release_rated
         return release_rated(s, demand=self.demand(), extra=extra)
 
     def raised_kept(self, s, rated):
-        """Whether the PC, ``rated``, would keep a held copy after its levels (pcvalue.worth_levels), asked by the
-        copy's place in the party and then the boxes. The copy a wanted trade would hand over keeps its role. A
-        copy with an unregistered species ahead always passes: the better copy on the way may never evolve, as
-        one offered for trade does not."""
+        """A test, by place in the party and then the boxes, of whether the PC would keep a copy after its
+        levels. A copy with an unregistered species ahead always passes, since a better copy may never evolve."""
         from ..pcvalue import worth_levels
         from ..trade.preferences import identity
         given = self.trade_gives(s)
@@ -1299,33 +1103,21 @@ class Collection:
         return kept
 
     def set_demand(self, requests):
-        """Keep the partners other adventures ask for until the coordinator's next note replaces them.
+        """Replace the partners other adventures ask for. An empty note withdraws every request.
 
-        The coordinator sends a note at each pass it gets through, and an empty one withdraws every
-        request at once. Game frames cannot say how long it has been since a note, as adventures play
-        at different speeds, so only the host's wall clock withdraws a request a silent coordinator
-        left standing (runtime/participant.py, COORDINATOR_SILENCE_SECONDS)."""
+        Adventures play at different speeds, so only the host's wall clock can withdraw the requests of a
+        silent coordinator (runtime/participant.py, COORDINATOR_SILENCE_SECONDS)."""
         self.peer_demand = dict(requests)
 
     def keeps_worst_copy(self, s, species, rated=None):
-        """Whether the battle's catch rule (catch_worth, on pcvalue.worth) keeps the worst wild ``species`` a hunt
-        may meet (pcvalue.WORST_WILD), with the PC rated as the next release rates it. A hunt for a copy a
-        linked adventure lacks opens only while it does, so its battles keep every copy they meet, and it ends
-        once a refused target shows it no longer does (repeat_target). The offer and the battle ask the same
-        test, so they cannot part. A room test the offer asked before let a hunt open with six in the party
-        and one free box slot, where the battle keeps only an upgrade. Gen II's release.hunt_keeps is
-        the same test. ``rated`` is as in improves."""
+        """Whether the catch rule keeps even the worst wild copy, as a hunt for a linked adventure needs. The
+        offer and the battle must ask the same test. Gen II's twin is release.hunt_keeps."""
         from ..pcvalue import WORST_WILD
         return catch_worth(s, species, WORST_WILD, rated or (lambda extra: self.pc_rated(s, extra=extra))).keep
 
     def repeat_target(self, species, map_id=None, snapshot=None, dvs=None, rated=None, watch=None):
-        """The species a wild battle should catch as a repeat, or None.
-
-        A returned legendary, a DV hunt's species on its map and a repeat project's species are
-        targets. Given the wild ``dvs`` and the ``snapshot``, a target is only taken as a catch the PC
-        would keep (improves, with ``rated`` as there). Otherwise Yellow's Tauros hunt caught every
-        owned Nidoran, Cubone and Exeggcute in the Safari Zone and released them at the next PC.
-        """
+        """The species a wild battle should catch as a repeat, or None. Given ``snapshot`` and the wild
+        ``dvs``, only a copy the PC would keep."""
         project = self.project or {}
         if dex(species) in getattr(self, 'returned_legendaries', ()):
             target = species
@@ -1334,7 +1126,6 @@ class Collection:
         else:
             target = project.get('species') if project.get('repeat') else None
         self.refusal = self.refusal_roll = None
-        # A partner catch's target is rated as the ready trade's give (catch_worth).
         partner = bool(project.get('partner')) and target == project.get('species')
         found = (target == species and snapshot is not None and dvs is not None
                  and catch_worth(snapshot, species, dvs, rated, watch, partner))
@@ -1345,8 +1136,7 @@ class Collection:
             wild = snapshot.in_battle == 1
             if (wild and project.get('needed_capture') and project.get('repeat') and target == project.get('species')
                     and dex(species) in snapshot.owned and not self.keeps_worst_copy(snapshot, species)):
-                # A hunt for a linked adventure's copy whose battle runs from its target ends once out of the
-                # battle (observe), with its frames booked, rather than at its budget.
+                # Read by _early_end once out of the battle, so the hunt's frames are booked.
                 project['unkept'] = True
             if wild and dex(species) in getattr(self, 'returned_legendaries', ()):
                 # Close the return so neither the plan nor the retry timers bring back a refused legendary.
@@ -1360,11 +1150,10 @@ class Collection:
                 'director': self.director.state_dict(self.clock)}
 
     def defer(self, s, species):
-        """Leave ``species`` uncaught until the party or the balls held change (planning.throws)."""
+        """Leave ``species`` uncaught until the party or the balls held change."""
         self.deferred_catches[str(species)] = throw_signature(s)
 
     def deferred(self, s, species):
-        """Whether a catch of ``species`` waits for a new move, member or ball, so no hunt goes for it."""
         return self.deferred_catches.get(str(species)) == throw_signature(s)
 
     @property
@@ -1373,7 +1162,6 @@ class Collection:
 
     @project.setter
     def project(self, record):
-        """Run ``record``, a GoalRun, or a project dict from a save or a test, which becomes one."""
         if record and not isinstance(record, GoalRun):
             record = GoalRun.from_dict(record, kinds.rules(record['method']))
         self._project = record
@@ -1383,13 +1171,11 @@ class Collection:
         return self.project.get('key', self.project['method']) if self.project else None
 
     def wait_for(self, found):
-        """Take the return the walk between expeditions goes on for (step_events.next_return), or None while a
-        project or another goal runs."""
+        """``found`` is step_events.next_return, or None while a project or another goal runs."""
         self.walk = found
 
     def plan_goal(self):
-        """The goal while no project runs: the walk that brings the next return round, or the plan's
-        placeholder. The key never changes, since seeds and goal time follow it."""
+        """The goal while no project runs. The key never changes, since seeds and goal time follow it."""
         if not self.walk:
             return Goal('collect_plan', 'Plan the next adventure project',
                         'Choose a collecting, evolution, training, or exploration objective')
@@ -1402,13 +1188,8 @@ class Collection:
         return (self.project,)
 
     def hunt(self):
-        """The project's target species, map, kind and what it looks for, for the encounter counters and the
-        Stats page, or None.
-
-        Only a project that catches wild Pokémon over and over is a hunt. A project with no map param
-        counts its targets on any map (progress_events.GoalWatch). A DV hunt looks for a 'better' copy, but one
-        for an in-game trade's give takes the first copy it meets, a 'catch' like any other.
-        """
+        """(target dex, map or None for any, kind, 'better' or 'catch') of a project that catches wild Pokémon
+        over and over, or None."""
         project = self.project or {}
         species = project.get('species')
         if not kinds.rules(project.get('method')).wild or not species:
@@ -1418,9 +1199,7 @@ class Collection:
         return dex(species), project.get('map'), project.get('method') + ('.quality' if project.get('dv_hunt') else ''), aim
 
     def encounter_frames(self):
-        """The frames the running hunt expects from one wild battle of any species on its map to the next,
-        its pace (cost.encounter_frames), or None when it is no hunt priced by its place
-        (progress_events.GoalWatch.healthy)."""
+        """The frames the running hunt expects from one wild battle of any species to the next, or None."""
         project = self.project or {}
         if project.get('method') not in REPEATABLE or project.get('map') is None or not project.get('species'):
             return None
@@ -1455,11 +1234,8 @@ class Collection:
             self.director.monitor.set_spent(key, frames)
 
     def clock_shift(self, data):
-        """How far a save's marathon and pickup times move to count on the PlayClock.
-
-        A save from before they moved timed them on the collection's own frames, which it kept as
-        ``elapsed`` and a reload rewound. Each wait keeps what it had left. A newer save needs no move.
-        """
+        """How far a save's marathon and pickup times move to count on the PlayClock. Only an older save, which
+        timed them on its own ``elapsed`` frames, needs a move."""
         if 'elapsed' not in data:
             return 0
         return self.director.progress.now(data['elapsed']) - data['elapsed']
@@ -1503,9 +1279,8 @@ class Collection:
         self.idle_token = None
 
     def abandon(self, reason, stand_down=True, failure=None):
-        """Leave the running project. ``stand_down`` False leaves it free to start again at once, for a
-        project a manager set aside rather than one that failed. ``failure`` is the kind of failure
-        (planning/decide.py) its stand-down records."""
+        """``stand_down`` False leaves the project free to start again at once, for one a manager set aside.
+        ``failure`` is the kind (planning/decide.py) its stand-down records."""
         if not self.project:
             return False
         project = self.project
@@ -1528,8 +1303,8 @@ class Collection:
         return True
 
     def pause(self):
-        """Set the running project aside for a pin. Its idle count and any budget it spends on the
-        monitor stay there under its own keys, so it resumes with the frames it had left."""
+        """Set the running project aside for a pin. Its counts stay on the monitor under its own keys, so it
+        resumes with the frames it had left."""
         project = self.project
         self.paused = {'project': project, 'remaining': self._remaining,
                        'project_maps': self.project_maps, 'project_flags': self.project_flags}
@@ -1544,7 +1319,6 @@ class Collection:
         self.weighed = None
 
     def resume(self):
-        """Give back the project a pin set aside, with what it had done."""
         paused, self.paused = self.paused, None
         self.project = paused['project']
         if not budgeted(self.project):
@@ -1573,8 +1347,6 @@ class Collection:
 
     @staticmethod
     def progress(project, s, new_flags):
-        """The project's progress events since the last frame: a new Pokédex entry, a catch, trainee
-        experience or a new event flag."""
         gains = project.get('gains', {})
         mark = [len(s.owned), gains.get('catches', 0), gains.get('experience', 0)]
         seen = project.setdefault('progress_mark', mark)
@@ -1586,12 +1358,7 @@ class Collection:
         return events
 
     def spend_budget(self, project, delta, events):
-        """Count ``delta`` frames against the project's budget.
-
-        Any progress event gives the project its whole budget again, and logs the budget line of the frames
-        before it. The count is kept with the save, so a restart or a project that idled out and comes
-        back later does not start over.
-        """
+        """Count ``delta`` frames against the project's budget, which any progress event gives back whole."""
         key, budget = budget_key(project), project_budget(project)
         monitor = self.director.monitor
         monitor.start(key, budget=budget)
@@ -1601,14 +1368,12 @@ class Collection:
         monitor.observe(key, delta, events)
 
     def log_budget_end(self, project, reason):
-        """Log the budget line of a budgeted ``project`` that ends for ``reason``."""
         if budgeted(project):
             spent = self.director.monitor.spent(budget_key(project))
             log.info(budget_line(project, f'ended ({reason})', spent))
 
     def record_quality_search(self):
-        """Count an ending DV hunt against its species' searches. A partner hunt is not a search for a
-        better copy, so it counts none."""
+        """Count an ending DV hunt against its species' searches."""
         project = self.project or {}
         if project.get('species') and project.get('dv_hunt') and not project.get('partner'):
             key = str(project['species'])
@@ -1618,18 +1383,9 @@ class Collection:
     def support_trip(project, s, support, delta):
         """Whether this frame is part of a support trip the project started, or of the walk back from one.
 
-        A heal after the project's battles, supplies for its catches and a box with room for them are
-        the project's own errands, so they are not time it idled. The walk back ends on the map the
-        trip left from, or on the project's own map. A walk back longer than the trip, or than two
-        minutes when the trip was shorter, counts again from there. A restock in Saffron for a hunt in
-        Mt. Moon walked back for over two minutes, and the hunt stood down on Route 4 before it reached
-        the cave. A hunt on Seafoam Islands 1F healed first from B1F, and its search on 1F never ended
-        the walk back.
-
-        TRIP_CEILING frames after the trip started, its frames count again until the project is back on
-        either map, and no new trip starts before then. A heal on the walk back stays part of the trip it
-        interrupts. Each heal on the way back to Seafoam Islands 1F did, so without the ceiling the hunt
-        counted nothing for six game hours.
+        Those frames are not idle time. The walk back ends on the map the trip left from or the project's own
+        map, or once it is longer than the trip and IDLE_BUDGET. A heal on the walk back extends the trip, so
+        TRIP_CEILING cuts it: its frames then count, and no new trip starts, until the project is back.
         """
         trip = project.get('support_trip')
         if trip is not None and trip.get('cut'):
@@ -1658,13 +1414,12 @@ class Collection:
     def observe(self,s, suspended=False, training_ready=True, training_active=None, overworld=True, support=False,
                 settling=False, caught=None):
         if self.project and self.project.get('repeat') and caught is not None and caught == self.project.get('species'):
-            # A catch receipt (CatchWatch.receipt) counts even on a suspended step, so a release of an older
-            # copy at the PC visit that follows leaves the catch counted (Kind.caught).
+            # Counted even on a suspended step, since the PC visit that follows may release an older copy.
             self.project['receipts'] = self.project.get('receipts', 0) + 1
         raw = s.frame - self.last_frame if self.last_frame is not None else 0
         delta = max(0, min(progress_events.READ_FRAMES, raw))
         self.last_frame = s.frame
-        # The walk between expeditions has no budget, so only its steps judge it (progress_events.GoalWatch.walking).
+        # The walk between expeditions has no budget, so only its steps judge it.
         self.charged = (delta, None, None, None) if self.walk and not self.project else None
         self.completed_champion |= champion(s)
         self._read_dojo_choice(s)
@@ -1686,14 +1441,10 @@ class Collection:
                 self.dojo_choice = chosen
 
     def _note_read(self, s, gap, suspended):
-        """What a read tells the running project whether or not it is judged: a blackout, and the frames that
-        count against nothing, past the 120 one read counts or in a visit that sets the project aside."""
+        """What a read tells the running project whether or not it is judged."""
         if s.all_fainted:
-            # A blackout sends the party back to where it last healed, and the game has undone switches on
-            # the way, such as Victory Road's boulders. The walk back starts the project's route over, so
-            # its maps and flags are new again. A Red rematch that lost to Agatha walked back from Pallet
-            # Town and pushed every boulder again, but it had seen each map and flag before Agatha, so it
-            # was given up in Victory Road with no new route in two minutes.
+            # A blackout sends the party back to where it last healed and undoes switches on the way, such as
+            # Victory Road's boulders, so the project's maps and flags count as new again.
             self.project_maps = [s.map]
             self.project_flags = list(s.event_flags)
         if budgeted(self.project):
@@ -1702,10 +1453,7 @@ class Collection:
                 tally(self.project, 'suspended', suspended)
 
     def _observe_project(self, s, delta, suspended, training_ready, training_active, overworld, support, settling):
-        """Count one read for the running project, and end it when it is done, failed or out of time."""
         project = self.project
-        # Frames that count against the project's idle time and budget. A support trip's frames do
-        # not. A Yellow hunt on Route 21 ran out of its expedition budget after three box changes.
         away = self.support_trip(project, s, support, delta)
         spent = 0 if away else delta
         marathon_finished = project['method'] == 'marathon' and self._observe_marathon(project, s, delta, overworld)
@@ -1716,11 +1464,9 @@ class Collection:
         else:
             trainee = self._observe_evolving(project, s) if project['method'] == 'evolve' else None
             reason = self._observe_expedition(project, s, 0 if suspended else spent, new_flags, away)
-        # A shortcut moves Pokémon between the party and the boxes, and pret writes a Pokémon's new
-        # place before it clears the old one, so for a frame the game holds it twice and that read is
-        # whole. A repeat of its species counted the second copy as a catch and finished. So no
-        # project is judged while a shortcut runs (``settling``). Every Core machine ends at its own
-        # step budget, so judging always comes back.
+        # A shortcut that moves a Pokémon between the party and the boxes writes its new place before it
+        # clears the old one, so for a frame the game holds it twice and the copy would count as a catch.
+        # So no project is judged while a shortcut runs (``settling``).
         finished = (not settling
                     and project.rules.finished(kinds.View(self, s, trainee, marathon_finished), project))
         ending = self._early_end(project, s, finished, reason)
@@ -1731,7 +1477,6 @@ class Collection:
             self._end_project(project, bool(finished))
 
     def _observe_marathon(self, project, s, delta, overworld):
-        """Whether the marathon is run to its end."""
         before = project['checkpoint']
         progressed, finished = marathon.observe(project, s, delta, self.marathon_previous, overworld)
         self.marathon_previous = s if s.valid else None
@@ -1762,13 +1507,11 @@ class Collection:
         return gains, gains['experience'] > before
 
     def _observe_training(self, project, s, trainee, spent, active):
-        """Why the training ends, or None."""
         gained = arrived = False
         if trainee is not None:
             mon = s.party[trainee]
             project['parent'] = mon.species
-            # Reaching the party is a one-time preparation milestone. Keep it
-            # in the project so menu transitions and reloads cannot repeat it.
+            # Kept in the project so menu transitions and reloads cannot repeat the arrival.
             arrived = 'initial_experience' not in project
             gains, gained = self._count_experience(project, mon)
             gains['levels'] = max(gains.get('levels', 0), mon.level - project['initial_level'])
@@ -1779,29 +1522,21 @@ class Collection:
         return reason
 
     def _observe_evolving(self, project, s):
-        """The member that evolves. Experience toward a level evolution is progress. Without it a Dragonair that
-        gained levels all turn was deferred as a failure, and each failure doubled its wait."""
+        """The member that evolves. Experience toward a level evolution counts as progress."""
         trainee = self.trainee(s, project)
         if trainee is not None:
             self._count_experience(project, s.party[trainee])
         return trainee
 
     def _observe_expedition(self, project, s, spent, new_flags, away):
-        """Why the expedition ends, or None: the monitor's answer on its idle time.
-
-        First visits and completed battles count toward an expedition. Walking between familiar maps,
-        rearranging menus, and taking damage do not extend its deadline. A map first reached on a support
-        trip is not a new route for the project either.
-        """
+        """Why the expedition ends, or None. A map first reached on a support trip (``away``) is no new route."""
         token = (s.owned, s.badges, s.items, s.coins,
                  tuple(sorted((p.species, p.level, p.experience) for p in s.party)))
         moved = (self.progress_token is not None and token != self.progress_token
                  or new_flags or s.map not in self.project_maps and not away
                  or project.rules.battle_progress(project) and self.was_in_battle and not s.in_battle)
         self.director.monitor.start(self.project_key, budget=IDLE_BUDGET)
-        # Time spent in a battle is not time lost wandering. A rematch that crossed Diglett's
-        # Cave without Repels met a wild Pokémon every few steps, and those battles alone used up
-        # the two minutes, so the League loop was given up before it left the cave.
+        # Time spent in a battle is not time lost wandering.
         idle = self.director.monitor.observe(self.project_key, 0 if s.in_battle else spent,
                                              (ProgressEvent('project'),) if moved else ())
         if s.map not in self.project_maps:
@@ -1811,7 +1546,6 @@ class Collection:
         return 'No encounter, training gain, or new route in two minutes' if idle.stand_down else None
 
     def _early_end(self, project, s, finished, reason):
-        """Why the project is given up in this read, or None."""
         if isinstance(finished, Abandon):
             return finished.reason
         if s.in_battle or finished:
@@ -1827,24 +1561,18 @@ class Collection:
         return None
 
     def _charge(self, project, s, spent, new_flags, ending):
-        """Count the read against the project's budget. The read a project ends on counts like any other, so its
-        end line and the search it books include it."""
+        """The read a project ends on counts like any other."""
         events = () if ending is not None else self.progress(project, s, new_flags)
         if budgeted(project):
             self.spend_budget(project, spent, events)
             if ending is None:
-                # Progress clears the count, so it charges nothing (planning.monitor.Monitor.observe). The
-                # charge keeps this project's key, pace and record, which a project that ends in this read
-                # loses, and invariants.allowance numbers the record and marks it capped.
+                # Progress clears the count, so it charges nothing. invariants.allowance marks the record capped.
                 self.charged = (None if events or not spent
                                 else (spent, self.project_key, self.encounter_frames(), project))
         if events:
-            # Progress clears the frames the project's clock left uncounted, so the next budget line
-            # counts them from here (budget_line).
             project.pop('budget_frames', None)
 
     def _out_of_time(self, project, s):
-        # A hunt that spared its cap (invariants.allowance) ends as one out of budget.
         out = self.remaining <= 0 or bool(project.get('capped'))
         if not project.get('comeback'):
             return out and (project['method'] != 'train' or not s.in_battle)
@@ -1853,8 +1581,7 @@ class Collection:
         start = min(project.get('comeback_start', self.clock), self.clock)
         if 'comeback_start' in project:
             project['comeback_start'] = start
-        # A comeback also ends once the frames since its start reach its bound (comeback_bound),
-        # but never inside a battle, since that battle's catch is its point.
+        # Never inside a battle, since that battle's catch is the comeback's point.
         return not s.in_battle and (out or self.clock - start >= project.get('comeback_budget', math.inf))
 
     def _end_project(self, project, finished):
@@ -1867,8 +1594,7 @@ class Collection:
         if project.get('comeback') and not finished:
             self.dry_comeback = True
             if self.repeats is not None and self.repeats.run is None:
-                # The draw that started it ran before a restart, so the next one cannot cool it
-                # (Repeats.ended).
+                # The draw that started it ran before a restart, so the next one cannot cool it.
                 self.repeats.dry[self.project_key] = self.clock
         done = 'Completed' if finished else 'Will revisit'
         self.history = (self.history + [f'{done}: {project.rules.label(project)}'])[-6:]
@@ -1999,9 +1725,7 @@ class Collection:
         return s.saffron_open and nav.can_cut and sum(self.director.completed.values()) >= 4
 
     def plan_token(self, s):
-        """What the plan reads that can turn up a new project: the Pokédex, the bag, the boxes, the
-        party, the event flags, the map, the projects still standing down, the marathon's turn, the
-        purse as the rematches and the stone counter read it, and the other adventures' requests."""
+        """What the plan reads that can turn up a new project."""
         from .ledger import funds_short
         stood = self.director.monitor.stood_down()
         return (s.owned, s.items, s.stored_pokemon, tuple((p.species, p.level) for p in s.party), s.event_flags,
@@ -2020,7 +1744,6 @@ class Collection:
         return goal
 
     def candidate(self):
-        """The arbiter candidate of the project under way, as the pick weighed it, or None."""
         key = (self.project or {}).get('key')
         if key is None or self.weighed is None:
             return None
@@ -2028,43 +1751,28 @@ class Collection:
         return inner if started == key else built.get(key)
 
     def pick(self, s, nav, rng, main):
-        """The collection's pick against ``main``, the goal it is handed, as ``(goal, inner, start)``, or
-        None.
+        """The collection's pick against ``main`` as ``(goal, inner, start)``, or None.
 
-        A new project is weighed here but not started: ``inner`` is its arbiter candidate, and ``start``
-        writes the project and what it reads, which the overworld decision runs only when the step ends
-        with the project's goal running (decide pipeline rule A). The abandon before the Champion, the idle
-        plan, the offers draw and the pin's check are observations, so they are written here. A pin the
-        draw left out waits with why, and is checked again at the next draw. A
-        project under way and the passage out of Victory Road have nothing to start. A new project with
-        no first goal starts at once, so it ends on the next check as before.
+        A new project is weighed here but not started. ``inner`` is its arbiter candidate, and the overworld
+        decision runs ``start`` only when the step ends with the project's goal running. A project under
+        way has nothing to start. A new project with no first goal starts at once.
         """
-        # The Bicycle and HM02 fetches after the League go before any new project, so the draw is not weighed
-        # against them. Drawn at every decision of the fetch, it cost about half a second each on red post_game.
+        # The draw costs about half a second, so it is skipped for the goals that go before any new project.
         if s.map in LEAGUE or not s.party or not s.owned or not event_set(s.event_flags,'EVENT_GOT_POKEDEX') or main.key.startswith(('heal','party_','teach_','restock','bike_voucher','bicycle','fly','bag_room')):
             return None
         if not self.completed_champion:
-            # The story comes first until the Champion is beaten. Seed 37 after Brock spent 244 of 300
-            # game minutes training partners toward evolutions and 16 more hunting grass beside Mt. Moon,
-            # and never reached Misty. Catches and training the story needs come from story_goal: an HM
-            # partner through teaching_goal and gym or League preparation through boss_training. Wild
-            # battles on the way still catch missing species.
+            # Catches and training the story needs come from story_goal.
             self.abandon('The story comes before side projects until the Champion is beaten')
             return None
         if self.project is None and self.paused is not None and self.pin is None:
-            # The pin's run ended, or the pin was cancelled or dropped, so the project it set aside
-            # comes back. This observes the pin, as its drop below does.
             self.resume()
         if self.project:
             goal = self.goal(s)
             return None if goal is None else (goal, None, None)
         if self.day_care_errand is not None:
             # A Day Care errand set aside before its last move takes the turn back, so a lent seat comes
-            # home before anything else is drawn. One that stood down waits it out, and meanwhile only its
-            # return leg runs, which brings a seat in a box home and then ends. The leg stands down under its
-            # own key, so one that cannot bring the seat home waits too. Live deep Red's errand stood down
-            # with the copy inside and the seat boxed, and its draw held back training and the League for
-            # the whole wait, so the plan's placeholder ran.
+            # home before anything else is drawn. While it stands down only its return leg runs, which
+            # stands down under its own key.
             errand = self.day_care_errand
             rules = kinds.rules('day_care')
             move = self.day_care_move(s, errand)
@@ -2088,7 +1796,6 @@ class Collection:
             self.repeats.ended(s.money, self.clock)
         else:
             unverified_cooldown()
-        # The draw's left-out projects are kept for the pin's check and the floors' (floor_check).
         skipped = {}
         offered = self.offers(s, nav, rng, skipped)
         if isinstance(offered, Goal):
@@ -2096,8 +1803,6 @@ class Collection:
         options, projects, travel, _ = offered
         pinned = None
         if self.pin is not None:
-            # The pin is checked at each draw. One the draw ranks runs, one it left out waits with why,
-            # and one it no longer knows cannot run now.
             if any(option.key == self.pin.key for option in options):
                 pinned, self.pin.parked = self.pin.key, None
             elif self.pin.key in skipped:
@@ -2113,21 +1818,16 @@ class Collection:
         else:
             project = self.director.select(options, projects, pinned=pinned)
         if project is None or 'last_resort' not in project:
-            # The floor held nothing back from a last resort, which the draw offers for want of anything else.
             self.floor_check(options, skipped, pinned)
         if project is None:
-            # Nothing to do until the game changes, so the plan is not drawn again until then. A blocked move
-            # cuts every route through it until the block ends, so a draw made while one stood is drawn again
-            # when the first ends. A block made later only cuts routes, so it cannot turn up a project. A hunt
-            # that sits out its cooldown can run again when the cooldown ends. ``skipped`` keeps one reason for
-            # each key, so the waits come from the cooldowns themselves.
+            # The plan is not drawn again until the game changes, the first blocked move is free or the first
+            # cooldown ends. A block made later only cuts routes, so it cannot turn up a project.
             waits = [until for until in nav.blocked.values() if until > s.frame]
             waits += [s.frame + since + marathon.INTERVAL - self.clock
                       for since in (() if self.repeats is None else self.repeats.dry.values())
                       if since + marathon.INTERVAL > self.clock]
             self.idle_token, self.idle_until = token, min(waits, default=math.inf)
             return None
-        # The offers draw builds a new dict for each project, so these fields are written on it only.
         project['expected_frames'] = pick_frames(project, travel.get(project['key']), self.wild)
         appearances =(self.league_rotation(s, project, self.league_appearances)
                        if project['method'] == 'rematch' else None)
@@ -2144,14 +1844,7 @@ class Collection:
         return goal, inner, start
 
     def floor_check(self, options, skipped, pinned=None):
-        """Log and count each DV hunt PASS_FLOOR refused that the price ranks above the draw's pick.
-
-        The price weighs F, the chance a copy that passes turns up (hunt_terms), so the floor is a backstop.
-        A hunt it refused (UNLIKELY) is still priced, and one the arbiter would order ahead of the pick
-        among ``options``, with the manager's ``pinned`` key, writes values.FLOOR_LINE and adds one to the
-        floor's count. With no pick, any value counts. A pinned pick goes first, so it is never outranked.
-        Comebacks are weighed at the price the draw gave them, at their DV hunt bound. A refusal repeated
-        by a draw with nothing changed is logged once."""
+        """Log and count each DV hunt PASS_FLOOR refused that the price ranks above the draw's pick."""
         refused = [(project, option) for project, why, option in skipped.values()
                    if why is UNLIKELY and option is not None]
         if not refused:
@@ -2170,8 +1863,6 @@ class Collection:
             self.floor_refused('PASS_FLOOR')
 
     def _start(self, s, nav, project, appearances, weighed):
-        """Start ``project``, the pick's new project, with the League ``appearances`` it counted. A DV hunt
-        logs its pass chance and F (values.PICK_LINE)."""
         self.project = GoalRun.start(project, kinds.rules(project['method']))
         if project.get('dv_hunt') and 'hunt_chance' in project:
             log.info(values.PICK_LINE.format(kind='comeback' if project.get('comeback') else 'dv_hunt',
@@ -2183,8 +1874,7 @@ class Collection:
             # The walk in counts against a comeback's bound, so its clock starts with the project.
             self.project['comeback_start'] = self.clock
         else:
-            # A dry comeback gives the next draw to the lap, and only a project that really starts, not
-            # one picked while another goal takes the turn, uses that draw up.
+            # Only a project that really starts uses up the draw a dry comeback gives to the lap.
             self.dry_comeback = False
         if self.repeats is not None:
             self.repeats.began(project['key'], s.money)
@@ -2208,25 +1898,20 @@ class Collection:
         self.weighed = weighed
 
     def offers(self, s, nav, rng, skipped=None):
-        """The projects the plan can start now, as the arbiter's options, the projects by key, the travel
-        to each and a label for each. A Goal instead when the plan must first reopen Victory Road.
+        """(options, projects by key, travel by key, labels by key) of the projects the plan can start now, or
+        a Goal when the plan must first reopen Victory Road.
 
-        ``skipped``, a dict, gets each project the draw leaves out for now, by key, as ``(project, Failure,
-        Candidate or None)``. The candidate is there when the draw priced the project before it left it
-        out. The goal catalogue passes one and a decision passes none. A source the game will not offer
-        again, or one the dojo choice closed, is left out of it too.
+        ``skipped``, a dict, gets each project left out for now, by key, as ``(project, Failure, Candidate or
+        None)``. A source the game will not offer again is left out of it too.
         """
         draw = Draw(s, nav, skipped, cache(partial(self.pc_rated, s)))
         if (s.map in PLATEAU_MAPS
                 and any(70 in mon.moves for mon in s.party)
                 and draw.distance_to(((MAPS['ROUTE_23'], 8, 138),)) is None):
-            # At a project boundary, reopen the route instead of endlessly selecting
-            # only the few species reachable from the League side of Victory Road. The policy plans
-            # the pushes inside, including the one out of the east corridor, so the goal is the exit.
+            # Only a few species are reachable from the League side of Victory Road.
             return Goal('collect_passage', 'Return to Kanto for more hunting grounds',
                         'Open the Victory Road passage before selecting another expedition',
                         ((MAPS['ROUTE_23'], 8, 138),))
-        # A Day Care errand not yet done whose seat is in a box now, so the party is a member short (pick).
         lent = self.day_care_errand is not None and self.seat_home(s, self.day_care_errand) is not None
         self._draw_sources(draw)
         self._draw_evolutions(draw)
@@ -2239,7 +1924,6 @@ class Collection:
         return self._weigh(draw, short)
 
     def _add(self, draw, project):
-        """Put ``project`` in the draw when it is due and a walk reaches it."""
         key = kinds.rules(project['method']).key(project)
         if self.director.waiting(key, self.clock):
             draw.skip(project, decide.FAILURES.get(self.director.monitor.failure(key, self.clock), decide.STOOD_DOWN))
@@ -2262,7 +1946,6 @@ class Collection:
         draw.candidates.append({**project, 'key': key})
 
     def _draw_sources(self, draw):
-        """Every catch, gift, fossil, legend and in-game trade that is open now."""
         s, sources = draw.s, self.sources()
         world = CollectionWorld(s, draw.nav)
         from .ledger import ledger
@@ -2304,7 +1987,6 @@ class Collection:
                     yield sid, source
 
     def _source_refusal(self, draw, sid, source, found):
-        """Why ``source`` waits, or None. ``found`` says whether its needs are met."""
         s, mode = draw.s, source['method']
         if not found:
             return needs(found)
@@ -2312,8 +1994,7 @@ class Collection:
             return NO_PARTNER
         if mode == 'grass' and source.get('level', 100) > max(p.level for p in s.party) + 3:
             return TOO_STRONG
-        # A catch the battle would only run from waits too, judged before the trip
-        # (planning.throws), as Gold, Silver and Crystal do.
+        # A catch the battle would only run from waits too.
         if mode in ('grass', 'surf', 'fish') and (self.deferred(s, sid) or draw.hopeless(sid, source)):
             return DEFERRED
         return None
@@ -2346,37 +2027,24 @@ class Collection:
         project['needed_capture'] = dex(sid) not in s.owned
         if project['needed_capture']:
             return None
-        # A copy a linked adventure lacks is hunted only while the battle would keep the worst copy
-        # the hunt may meet (keeps_worst_copy), so it keeps every copy it meets. Counting the demand
-        # alone opened it with the adventure's own copy and the peer's both held, and the battle
-        # then ran from each copy no rarer than the held ones.
+        # A copy a linked adventure lacks is hunted only while the battle would keep every copy it meets.
         if self.demand().get(dex(sid)):
             if sid not in draw.kept:
                 draw.kept[sid] = self.keeps_worst_copy(s, sid, draw.catch_rated)
             project['needed_capture'] = draw.kept[sid]
-        # A DV hunt ends at its first copy that passes, as Gen II's search does, since a second
-        # copy must pass that one's tail and the next draw prices it so (candidate).
+        # A DV hunt ends at its first copy that passes, since a second must beat that one's tail.
         project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1,
                        dv_hunt=not project['needed_capture'])
         if not project['dv_hunt']:
             return None
-        # A hunt no met copy can pass has no chance to price, so it is left out. Read at
-        # each draw, it comes back once the held best leaves or loses its rank. With no
-        # copy held there is no best to beat, so the PC keeps none at all, as when every
-        # box is full, and the hunt says so.
         if sid not in draw.hunted:
             draw.hunted[sid] = hunt_rating(s, sid, draw.catch_rated, partner)
         if partner:
-            # The species a ready trade asks for while no held copy may go (partners_wanted). Its
-            # battles keep a copy as the trade's give (catch_worth), with no held best to beat,
-            # and it is never a comeback, so the trade never waits for a League lap.
+            # Never a comeback, so the trade never waits for a League lap.
             project['partner'] = True
         elif self.quality_searches.get(str(sid), 0) >= SEARCH_BUDGET:
-            # A species gets SEARCH_BUDGET searches for a better copy in all, wherever it is found, as in
-            # Gen II (gen2/postgame.py). Each place keeps its own budget and stand-down, so without this a hunt
-            # whose hooked copies never beat the held ones moved from one Safari Zone area to the next with no
-            # catch, and Blue stopped making progress. Past it the species comes back, and only in a League
-            # lap's turn (passing_hunts, comeback_turn).
+            # The search budget is per species, since each place has its own project budget and a hunt could
+            # move between them forever. Past it the species comes back only in a League lap's turn.
             project['comeback'] = True
         if draw.hunted[sid][0]:
             return None
@@ -2390,7 +2058,6 @@ class Collection:
         return decide.NO_ROUTE if draw.distance_to(goal.targets) is None else None
 
     def _draw_evolutions(self, draw):
-        """The evolutions the best copy of each species can still make."""
         from ..trade.preferences import identity
         s, preferences = draw.s, self.trade_preferences()
         for sid in dict.fromkeys(mon['species'] for mon in draw.individuals):
@@ -2417,7 +2084,7 @@ class Collection:
         s, evolved = draw.s, dict(mon, species=evo['species'])
         if evo['method'] == 'trade' or evo['method'] == 'level' and mon['level'] >= 100:
             return False
-        # The counter sells no Moon Stone, and another stone only to a purse and bag it accepts.
+        # The counter sells no Moon Stone.
         if (evo['method'] == 'item' and not draw.bag.get(ITEMS[evo['requirement']])
                 and (evo['requirement'] == 'MOON_STONE' or not kinds.stone_sold(s))):
             return False
@@ -2432,12 +2099,10 @@ class Collection:
                     and training_investment(evolved, draw.individuals))
 
     def _draw_training(self, draw, lent):
-        """The members and stored partners worth training. True when one waits for the purse to cover its TM,
-        which keeps the rematch's prize worth winning, since the purse grows only from prizes."""
+        """Draw the training. True when a trainee waits for the purse to cover its TM, so the rematch's prize
+        stays worth winning."""
         s = draw.s
-        # A copy waits for a better one only while a hunt for one is offered (training_investment), so a hunt
-        # the floor leaves out counts as none. A comeback comes only past the search budget, where nothing
-        # waits for it, and a partner hunt's copy is the trade's give.
+        # A copy waits for a better one only while a hunt for one is offered.
         huntable = {p['species'] for p in draw.candidates
                     if p.get('dv_hunt') and not p.get('comeback') and not p.get('partner')
                     and self.hunt_refusal(p, draw.travel.get(p['key']), draw.best_tails, draw.bars,
@@ -2451,13 +2116,10 @@ class Collection:
             if plan == 'wait':
                 waiting = True
                 continue
-            # A family whose credit a copy walks to at the Day Care trains nothing for it meanwhile, and
-            # nobody trains while a Day Care errand has a seat out (pick).
+            # Nobody trains while a Day Care errand has a seat out, nor for a credit a copy walks to there.
             if lent or self.credit_short(family) and not self.credit_short(family, s):
                 continue
-            # Aim for the next ten rather than the whole climb. Training to 100 in one project
-            # held a partner for hundreds of game hours while trades and unregistered species
-            # waited; a ten level step finishes, hands the turn back, and resumes later.
+            # Ten levels at a time, so the climb to 100 hands the turn back to other projects.
             self._add(draw, {**reference, 'method': 'train', 'parent': sid, 'box': mon.get('box'),
                              'initial_level': level, 'target_level': min(100, level - level % 10 + 10),
                              'perfect_partner': is_perfect(mon), 'mastery_needed': self.credit_short(family, s)})
@@ -2474,8 +2136,7 @@ class Collection:
         for i in sorted(ready, key=lambda i: copy_order(individuals[i], i)):
             sid = individuals[i]['species']
             best[sid] = max(best.get(sid, -1), potential_power(individuals[i]) or -1)
-            # Copies of one Pokémon (one trainer, DVs and family) tie on potential, and each took turns training.
-            # Only the first by copy_order trains, so the pick never moves between them.
+            # Copies with one identity tie on potential, so only the first trains and the pick never alternates.
             leading.setdefault(identity(individuals[i]), i)
         for i, plan in ready.items():
             mon = individuals[i]
@@ -2492,9 +2153,7 @@ class Collection:
                     yield mon, plan, reference
 
     def _ready(self, draw):
-        """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``. A copy
-        left out must not keep a weaker one of its species from training: one no withdrawal reaches, one no
-        machine can help (teach_plan), and one the PC would let go once raised. One waiting for the purse does."""
+        """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``."""
         exchange = partner_exchange_possible(draw.s)
         raised = self.raised_kept(draw.s, draw.rated())
         ready = {}
@@ -2506,15 +2165,10 @@ class Collection:
 
     @staticmethod
     def _evolves_first(s, sid):
-        """Prefer missing evolutions before a general level milestone for this partner. A stone counts too: a
-        Weepinbell was being trained to level 100 with Victreebel unregistered. A Pokémon that refuses to evolve
-        counts as fully evolved: Yellow's Pikachu stayed at level 44 while Raichu was unregistered, since no
-        evolve goal takes it either."""
         return dex(sid) not in REFUSES_EVOLUTION and any(
             evo['method'] != 'trade' and dex(evo['species']) not in s.owned for evo in EVOS.get(sid, []))
 
     def _draw_errands(self, draw, lent, short):
-        """The Day Care, the marathon and a League lap."""
         s = draw.s
         if self.day_care_errand is None:
             errand = self.day_care_offer(s, self.trade_preferences())
@@ -2524,14 +2178,12 @@ class Collection:
             self._add(draw, marathon.candidate())
         rematch = {'method': 'rematch', 'hof_count': s.hall_of_fame_count}
         if not short:
-            # At the cap the prize funds nothing, so the rematch is worth only the experience it pays, and
-            # a party with nobody to take it gains nothing from one.
+            # At the money cap the rematch is worth only the experience it pays.
             rematch['league_gain'] = self.league_gain(s)
         if not lent and (short or rematch['league_gain']):
             self._add(draw, rematch)
 
     def _draw_items(self, draw):
-        """Porygon, the rods, the amber and a returned fossil."""
         s, bag = draw.s, draw.bag
         if 137 not in s.owned and (s.money >= 20000 or s.coins >= PORYGON_COINS.get(self.version, 9999)):
             porygon = next(sid for sid, mon in SPECIES.items() if mon['dex'] == 137)
@@ -2580,8 +2232,7 @@ class Collection:
         options = options or self.last_resort(s, priced, candidates, projects, travel, best_tails, bars, dry, refused)
         if not options and self.marathon_open(s, draw.nav):
             options = self._early_marathon(draw, projects, dry, short)
-        # A comeback was spent before it came back, and a refused hunt is never drawn, so the finished test
-        # reads the draw without them.
+        # A comeback is a hunt whose budget is already spent, so it does not keep the adventure unfinished.
         self.finished = self.finished_test(s, [option for option in offered if not projects[option.key].get('comeback')],
                                            projects)
         self.only_filler = bool(options) and all(option.tier == Tier.FILLER for option in options)
@@ -2594,7 +2245,6 @@ class Collection:
         return options, projects, travel, draw.labels
 
     def _worth_hunting(self, draw, priced, projects, refused):
-        """``priced`` through passing_hunts when a DV hunt is among them."""
         if not any(project.get('dv_hunt') for project in draw.candidates):
             return priced
         gain = self.league_gain(draw.s, floor=0) if any(p.get('comeback') for p in draw.candidates) else 0
@@ -2620,9 +2270,7 @@ class Collection:
         return []
 
     def _partners_waiting(self, options, projects, dry):
-        """A partner hunt waits while the draw keeps training, a League lap or a Day Care errand in its tier,
-        where its value would beat them (PARTNER_WAITS), unless the cooldown sets them aside (cooled). It
-        waits before the comebacks are judged, so a waiting catch cannot take a League lap's turn from them."""
+        """Must run before the comebacks are judged, so a waiting catch cannot take a League lap's turn."""
         rest = [option for option in options if not projects[option.key].get('comeback')]
         due = rest if dry is None else cooled(rest, dry, self.clock)
         if not any(projects[option.key]['method'] in WAITED_FOR and option.tier == HUNT_TIER for option in due):
@@ -2630,7 +2278,6 @@ class Collection:
         return {option.key for option in options if projects[option.key].get('partner')}
 
     def stale_trainees(self, s, repeats):
-        """stale_keys for the party in ``s``."""
         from ..trade.preferences import identity
         pairs = []
         for mon in s.party:
@@ -2640,18 +2287,14 @@ class Collection:
         return stale_keys(repeats, pairs)
 
     def finished_test(self, s, options, projects):
-        """Whether the adventure is finished (docs/design/finished-adventures.md section 2.e): all 151
-        owned, every level 100 credit held, nothing a peer asks for, and no hunt or training worth more
-        than SMALL. A rematch while the purse is short funds something and is left out, since a purse rise
-        is progress. ``options`` are the draw's priced options, before party_first and the cooldown, and
-        ``projects`` maps their keys to their projects. Until the owner rules on case e it only turns a
-        pick_repeat trip into a report (invariants.Invariants.look_repeats)."""
+        """Whether the adventure is finished (docs/design/finished-adventures.md section 2.e). ``options`` are
+        the draw's priced options before party_first and the cooldown. It only turns a pick_repeat trip into
+        a report (invariants.Invariants.look_repeats)."""
         if len(s.owned) < 151 or set(range(1, 152)) - set(self.milestones.get('level_100', ())) or self.demand():
             return False
         return not any(option.value > values.SMALL for option in options if projects[option.key]['method'] != 'rematch')
 
     def closed(self, s):
-        """Why a manager cannot pick a collection goal now, or None when they can."""
         if not self.completed_champion:
             return 'The story comes first until the Champion is beaten'
         if s.map in LEAGUE or not s.party or not s.owned or not event_set(s.event_flags, 'EVENT_GOT_POKEDEX'):
@@ -2667,10 +2310,8 @@ class Collection:
     def _named(self, s, nav, rng):
         """The collection goals a manager can name, best first, or why there are none.
 
-        Each goal is ``(key, project, rules, failure, option, group, title)``. The goals the draw ranks
-        come first in rank order with ``failure`` None. The goals it left out follow, each with why, and
-        with the candidate that priced it or None. ``group`` and ``title`` are the goal's picker_group.
-        Reading it draws on a copy of ``rng`` and writes no state.
+        Each goal is ``(key, project, rules, failure, option, group, title)``. ``failure`` is None for the
+        goals the draw ranks, and ``option`` may be None for the ones it left out, which follow.
         """
         reason = self.closed(s)
         if reason:
@@ -2691,13 +2332,7 @@ class Collection:
         return named
 
     def catalogue(self, s, nav, rng):
-        """The collection goals for the goal catalogue (planning/catalogue.py), best first, and why there
-        are none.
-
-        The goals the draw ranks come first in rank order, with the cost and worth their candidates
-        priced. The goals it left out follow, each with why. Reading it draws on a copy of ``rng`` and
-        writes no state.
-        """
+        """(rows for planning/catalogue.py, best first, why there are none)."""
         named = self._named(s, nav, rng)
         if isinstance(named, str):
             return [], named
@@ -2715,13 +2350,8 @@ class Collection:
         return rows, (None if rows else 'Nothing to do until the game changes')
 
     def goal_list(self, s, nav, rng, query=None, limit=pin.LIMIT):
-        """The goals a manager can set as the next activity, best first, then the goals that wait, and why
-        the list is empty.
-
-        Each goal is one group of projects (picker_group) under its best project's key, so a species is
-        listed once for all the places it is found. ``query`` and ``limit`` are as in pin.grouped. The plan
-        is drawn on a copy of ``rng``, so listing the goals never changes what the run does.
-        """
+        """(goals a manager can set, best first and then the ones that wait, why the list is empty). Each goal
+        is one picker_group under its best project's key."""
         named = self._named(s, nav, rng)
         if isinstance(named, str):
             return [], named
@@ -2735,8 +2365,7 @@ class Collection:
         return [], 'Nothing to do until the game changes'
 
     def set_pin(self, s, nav, rng, key):
-        """Set ``key``, a catalogue goal's key, as the next activity. A goal that cannot run now waits with
-        why in ``Pin.parked``. A ValueError says why ``key`` cannot be set."""
+        """Set a catalogue goal as the next activity. A ValueError says why ``key`` cannot be set."""
         named = self._named(s, nav, rng)
         if isinstance(named, str):
             raise ValueError(named)
@@ -2746,22 +2375,19 @@ class Collection:
         failure, title = match[3], match[-1]
         if failure is None:
             if self.project and self.project_key != key:
-                # The pin runs next and the project resumes after it. One project waits at a time, so a
-                # second pin set during the first one's run ends that run instead.
+                # One project waits at a time, so a second pin set during the first one's run ends that run.
                 if self.paused is None:
                     self.pause()
                 else:
                     self.abandon('A manager set the next activity', stand_down=False)
             if self.paused is not None and self.paused['project'].get('key') == key:
-                # The manager pinned the project set aside, so it comes back with what it had done.
                 self.resume()
         self.pin = pin.Pin(key, title, started=failure is None and self.project_key == key, parked=failure)
         self.idle_token = None
         return self.pin
 
     def pinned(self, inner=None):
-        """Whether the collection offers the pinned goal: ``inner``, the candidate of a new project, or
-        else the project under way. A pin that waits is not offered."""
+        """Whether ``inner``, a new project's candidate, or else the project under way is the pinned goal."""
         if self.pin is None or self.pin.parked is not None:
             return False
         return (inner.key if inner is not None else self.project_key) == self.pin.key
@@ -2770,15 +2396,14 @@ class Collection:
         self.pin = None
 
     def drop_pin(self):
-        """Drop the pin. Returns the label dropped, or None with no pin."""
+        """Returns the label dropped, or None with no pin."""
         if self.pin is None:
             return None
         label, self.pin = self.pin.label, None
         return label
 
     def end_pin(self, key, failure=None):
-        """The pinned project ended, done or not, so the pin has had its one run. A run that ended on the
-        kind of ``failure`` is journaled with it."""
+        """A pin gets one run, done or not."""
         if self.pin is not None and self.pin.started and self.pin.key == key:
             if failure is not None:
                 self.activity_events.append(pin.gave_up(self.pin.label, decide.FAILURES.get(failure, failure)))
@@ -2789,10 +2414,8 @@ class Collection:
 
     @staticmethod
     def partners_stored(s):
-        """The key and row of each stored Pokémon that has a key, by the signature its key starts with.
-
-        Several planners ask for partners on each step, so the PC is sorted once until it changes.
-        """
+        """(key, row) of each stored Pokémon that has a key, by the signature its key starts with. Kept until
+        the PC changes."""
         pc = getattr(s, 'stored_details', None), getattr(s, 'stored_pokemon', None)
         kept, rows = Collection._partners
         if None in pc or kept != pc:
@@ -2816,7 +2439,7 @@ class Collection:
 
     @staticmethod
     def partner_matches(s, project):
-        """Every held copy of the project's trainee, in rows of the caller's own."""
+        """Every held copy of the project's trainee, in fresh rows the caller may change."""
         from ..trade.preferences import identity
         key = project.get('trainee_key')
         rows = [dict(asdict(mon), party_index=i) for i, mon in enumerate(s.party) if same(identity(
@@ -2853,25 +2476,17 @@ class Collection:
         return min(candidates, key=lambda i: s.party[i].level * 10 + potential(s.party[i].species)) if candidates else None
 
     def partners_wanted(self, s, sources, reachable):
-        """The species each wanted in-game trade asks for while no held copy may go (trade_candidate): a
-        trade for a missing entry or one walked back, ``reachable`` as offers judges it. A held copy may be
-        too strong, rare or trained to give, so this asks the trade's own test, not whether a copy is
-        held. A Red save with every fighter at level 100 once drew nothing beside three ready trades,
-        since each partner catch was a spent DV hunt waiting for a League lap that was never offered. A
-        boxed copy that waits only for a free slot or a deposit still may go (room=False), since a caught copy
-        would wait the same way."""
+        """The species each wanted in-game trade asks for while no held copy may go. A held copy may be too
+        strong, rare or trained to give, so this asks the trade's own test, not whether a copy is held."""
         return {source['give'] for sid, rows in sources.items() for source in rows
                 if source['method'] == 'trade' and (dex(sid) not in s.owned or self.returned_event(sid, source))
                 and self.available(s, source) and reachable(sid, source)
                 and self.trade_candidate(s, source, room=False) is None}
 
     def trade_gives(self, s):
-        """The trade keys of the held copies the wanted in-game trades would hand over (trade_candidate). Each
-        holds a plan role in the PC until its trade is taken (storage.plan_inputs), so a room-making release
-        never lets go of a partner caught for its trade (partners_wanted). A Red replay caught a partner, let
-        it go at the next release and drew the same catch again. A copy counts with or without room to bring
-        it out (room=False), since a release on a full PC makes that room. Kept until the party, the boxes, the
-        Pokédex, the returned trades or the trade settings change, as a release asks on every step."""
+        """The trade keys of the held copies the wanted in-game trades would hand over. Each holds a plan role
+        in the PC, so a room-making release never lets go of a partner caught for its trade. A copy counts
+        without room to bring it out, since a release on a full PC makes that room."""
         from ..trade.preferences import identity
         key = (tuple(s.party), getattr(s, 'stored_details', None), getattr(s, 'stored_pokemon', None),
                getattr(s, 'boxed_pokemon', None), tuple(s.box_counts or ()), getattr(s, 'active_box', None),
@@ -2886,9 +2501,8 @@ class Collection:
         return self._gives[1]
 
     def trade_candidate(self, s, project, room=True):
-        """Choose a safe NPC exchange partner, including a reserve still in the PC. With ``room`` False a
-        boxed copy counts even when no free slot or deposit would bring it out now, so this asks only whether
-        a copy may go."""
+        """Choose a safe NPC exchange partner. With ``room`` False a boxed copy counts even when nothing would
+        bring it out now."""
         from ..trade.preferences import identity
         preferences = self.trade_preferences()
         party = [dict(asdict(mon), party_index=i) for i, mon in enumerate(s.party)]
@@ -2920,8 +2534,7 @@ class Collection:
         return min(candidates, key=quality) if candidates else None
 
     def league_rotation(self, s, project, appearances):
-        """The League appearance counts of the held Pokémon, carried over from ``appearances``. The reserve
-        the rematch ``project`` brings out is written on the project."""
+        """The League appearance counts of the held Pokémon. Writes the reserve to bring out on ``project``."""
         from ..trade.preferences import identity
         held = [asdict(mon) for mon in s.party] + s.storage_entries()
         keys = {identity(mon) for mon in held} - {None}
@@ -2948,8 +2561,6 @@ class Collection:
         return counts
 
     def league_rotation_goal(self, s, project, appearances=None):
-        """The goal that brings the rematch ``project``'s reserve out, or None. ``appearances`` is the count
-        it adds to, the collection's own unless given."""
         from ..trade.preferences import identity
         if appearances is None:
             appearances = self.league_appearances
@@ -2977,8 +2588,6 @@ class Collection:
                     CENTERS, 'up', True)
 
     def goal(self, s, project=None, appearances=None):
-        """The goal of ``project``, the one under way unless given. ``appearances`` is the League count a
-        rematch adds to, the collection's own unless given. Each kind's rules give it (policies/kinds.py)."""
         p = self.project if project is None else project
         if not p:
             return None

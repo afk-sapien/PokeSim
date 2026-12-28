@@ -16,17 +16,13 @@ from .reward_delivery import BARRIER, PENDING, recover_storage
 
 
 def at_counter(policy, memory):
-    """Whether a trip to buy the policy's plan has reached the counter. Most steps are during travel, so
-    this reads the map and position and decodes nothing else."""
+    """Asked at every step, so it reads the map and position and decodes nothing else."""
     return (bool(getattr(policy, 'tm_plan', None)) and policy.goal.key == 'buy_tm'
             and (memory[W_CUR_MAP], memory[W_X], memory[W_Y]) == tm_shop.COUNTER)
 
 
 def sale(policy, memory, frame, offers):
-    """The sale the policy's plan makes now, as ``(before, item, quantity, price)``, or None. The player
-    stands still at the counter outside battles and menus, the plan is still worth it with the counter's
-    ready ``offers`` and the bag does not hold the item yet. The application and the headless run
-    (adapter.py) both sell through it."""
+    """The sale the policy's plan makes now, as ``(before, item, quantity, price)``, or None."""
     plan = policy.tm_plan
     before = read_snapshot(memory, frame)
     if (not before.valid or not before.started or before.in_battle or before.textbox or before.start_menu
@@ -41,7 +37,7 @@ def sale(policy, memory, frame, offers):
 
 
 def credit(memory, before, item, quantity, price):
-    """Write a sale into ``memory``: the price leaves the purse and the item takes the bag's next entry."""
+    """Money is three BCD bytes, and the bag's (item, count) pairs end with 255."""
     digits = f'{before.money - price:06d}'
     memory[W_MONEY:W_MONEY + 3] = bytes(int(digits[i:i + 2], 16) for i in (0, 2, 4))
     offset = W_BAG_ITEMS + len(before.items) * 2
@@ -50,7 +46,6 @@ def credit(memory, before, item, quantity, price):
 
 
 def purchase(emu):
-    """Buy the policy's selected item only while standing at the Celadon counter."""
     policy = emu.policy
     if not at_counter(policy, emu.pb.memory):
         return None

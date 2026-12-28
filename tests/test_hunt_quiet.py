@@ -1,12 +1,5 @@
 """A frame a healthy hunt spends from its budget is no quiet (docs/design/progress-and-recovery.md 4.3.1).
-
-Each decision that charges the running hunt's budget (Collection.charged) adds those frames to the
-PlayClock's exempt count while the hunt's map gave a wild battle, or the hunt started, within SHARE paces
-(invariants.spare). Every other frame is quiet. The worker's StallWatch, the quiet_unclimbed rung
-(invariants.Quiet) and the progress ledger all read that one count, so the watchdog's no_progress, which
-reads the worker's quiet minutes (tests/test_watchdog.py), alerts at 60 quiet game minutes and the stall
-comes at 120.
-"""
+The watchdog's no_progress alerts at 60 quiet game minutes and the stall comes at 120."""
 from contextlib import closing
 from types import SimpleNamespace
 
@@ -19,18 +12,14 @@ from pokesim.stalls import ALERT_GAME_MINUTES, FRAMES_PER_GAME_MINUTE as MINUTE,
 from pokesim.store import Store
 from test_progress_events import held
 
-# A hosted Seafoam hunt's budget in frames, and a pace of one wild battle a game minute.
+# A real hunt's budget in frames, and a pace of one wild battle a game minute.
 BUDGET, PACE = 553_217, MINUTE
 
 
 class Hunt:
-    """A Red hunt as a decision reads it (invariants.decided): its key, the frames its budget has left, its
-    pace, the frames it expects from one wild battle on its map to the next (Collection.encounter_frames),
-    its target, any species, and the frames the decision charged to its budget with its key and pace
-    (Collection.charged). Out of budget it stands down and a plain goal runs next, as Collection ends the
-    project in the read that spends the budget. A ``pace`` of None is a plain goal from the start. ``away``
-    is the first and last game minute of a support trip, or a visit that sets the hunt aside, when it meets
-    nothing and its budget counts nothing. Several are a list of those pairs."""
+    """Stands in for Collection as a decision reads it. ``pace`` is the frames from one wild battle to the
+    next, and None is a plain goal. ``away`` is the first and last game minute of a side trip, which meets
+    nothing and charges nothing, or a list of those pairs."""
     repeats = None
 
     def __init__(self, budget=BUDGET, pace=PACE, away=None):
@@ -61,14 +50,12 @@ class Hunt:
         spent = delta if self.searching(frame) else 0
         self.spent += spent
         self.charged = (spent, self.project_key, self.encounter_frames(), self.project) if spent else None
-        # A hunt that spared its cap ends at the next read as at its budget (Collection.observe).
         if self.hunting and (self.spent >= self.budget or self.project.get('capped')):
             self.project_key, self.project = 'walk', {'method': 'walk'}
 
 
 def worker(store, collection):
-    """A live worker as Emulator wires it, its last progress at frame 0, where the goal began, and an
-    autosave since, so the stretch keeps no fresh save until it starts again."""
+    """A live worker as Emulator wires it, its last progress at frame 0 and an autosave since."""
     host = SimpleNamespace(store=store, policy=SimpleNamespace(collection=collection), play_clock=PlayClock())
     store.clock = lambda: host.play_clock.frames
     store.exempt = lambda: host.play_clock.exempt
@@ -86,11 +73,8 @@ SNAPSHOT = SimpleNamespace(party=(), in_battle=0, valid=True, started=True, mone
 
 
 def play(tmp_path, collection, until, meet=None, meet_until=None):
-    """Play ``collection``'s goal at 1x pace for ``until`` game minutes, a decision each game minute with
-    the guards' pass before it. A wild battle is met every ``meet`` frames while it hunts, up to game minute
-    ``meet_until`` when given. Returns the game minutes each line tripped at: the watchdog's alert as it
-    reads the worker's status, the worker's stall (its capture), a quiet_unclimbed rung and a progress
-    ledger rung. Also returns the host as play left it."""
+    """Play for ``until`` game minutes, a decision each game minute with the guards' pass before it. A wild
+    battle is met every ``meet`` frames, up to game minute ``meet_until``. Returns ([(minute, line)], host)."""
     with closing(Store(tmp_path)) as store:
         host, trips, alerting = worker(store, collection), [], False
         ledger, quiet, stall = host.supervisor.ledger, host.invariants.quiet, host.stall
@@ -122,15 +106,13 @@ def play(tmp_path, collection, until, meet=None, meet_until=None):
 
 
 def quiet(host):
-    """The worker's quiet game minutes now, as its status sends them."""
     return host.stall.game_minutes(host.play_clock.frames)
 
 
 def lines(start, before=0):
-    """The plain lines of a stretch whose quiet counts on from ``before`` game minutes at game minute
-    ``start``: the alert at 60 quiet game minutes, and the stall and a ledger rung at 120. The guards' pass
-    runs before the minute's decision and reads up to the last one's frame (progress_events.settled), so
-    the alert and the stall trip at the pass after their line. The ledger reads after the decision."""
+    """The lines of a stretch whose quiet counts on from ``before`` game minutes at game minute ``start``.
+    The guards run before the minute's decision, so the alert and the stall trip one pass after their line.
+    The ledger reads after the decision."""
     line = start - before
     return [(line + 61, 'alert'), (line + 120, 'ledger'), (line + 121, 'stall')]
 
@@ -149,13 +131,8 @@ def test_a_healthy_hunt_spares_every_minute_from_its_start(tmp_path):
 
 
 def test_a_healthy_seafoam_hunt_spares_its_cap_then_ends_and_the_plain_lines_go_on(tmp_path):
-    """The Seafoam hunt meets a wild battle each game minute, as its pace expects, so it spares every frame
-    from its start up to its cap of HUNT_CAP frames, 77 7/9 game minutes. The next read ends it, as at its
-    budget, and counts as quiet like every frame after the cap. So the stretch counts as if it began at the
-    cap's 77 7/9 game minutes, and its lines fall inside a minute: 60 quiet game minutes at 137 7/9 and 120
-    at 197 7/9. A pass reads up to READ_FRAMES before its own frame (progress_events.settled), past each
-    line, so the alert trips at the pass at 138 and the stall at the pass at 198, then the ledger rung after
-    that minute's decision."""
+    """HUNT_CAP is 77 7/9 game minutes, so 60 quiet game minutes fall at 137 7/9 and 120 at 197 7/9. The
+    guards trip at the next whole minute's pass."""
     hunt = Hunt()
     trips, host = play(tmp_path, hunt, 200, meet=PACE)
     assert host.play_clock.exempt == HUNT_CAP and not hunt.hunting
@@ -164,14 +141,11 @@ def test_a_healthy_seafoam_hunt_spares_its_cap_then_ends_and_the_plain_lines_go_
 
 
 def test_a_short_side_trip_from_a_healthy_hunt_trips_nothing(tmp_path):
-    """A 5 game minute heal from a healthy hunt 50 game minutes in counts its 5 minutes and no more."""
     trips, host = play(tmp_path, Hunt(**CHEAP, away=(LEAVES + 1, LEAVES + 5)), LEAVES + 30, meet=5 * MINUTE)
     assert trips == [] and quiet(host) == 5
 
 
 def test_a_stuck_side_trip_from_a_healthy_hunt_alerts_an_hour_after_it_began_and_stalls_at_two(tmp_path):
-    """The same trip stuck: the watchdog alerts 60 game minutes after it began, and the stall and a ledger
-    rung come at 120."""
     trips, host = play(tmp_path, Hunt(**CHEAP, away=(LEAVES + 1, 10_000)), LEAVES + 130, meet=5 * MINUTE)
     assert trips == lines(LEAVES)
     assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == 0
@@ -189,8 +163,7 @@ def test_a_hunt_whose_map_gives_no_battle_counts_every_frame_past_share_paces_fr
 
 
 def test_a_hunt_counts_the_frames_more_than_share_paces_after_its_last_battle(tmp_path):
-    """A battle every 10 game minutes where the pace expects one each game minute: each battle spares its
-    own minute and the next 4, so 50 of the 100 game minutes count."""
+    """Each battle spares its own minute and the next 4, so 50 of the 100 game minutes count."""
     trips, host = play(tmp_path, Hunt(), 100, meet=10 * MINUTE)
     assert trips == [] and quiet(host) == 50 and host.play_clock.exempt == 50 * MINUTE
 
@@ -200,16 +173,14 @@ def test_a_plain_goal_alerts_at_an_hour_of_play_and_stalls_at_two(tmp_path):
 
 
 def test_a_hunt_that_turns_unhealthy_counts_from_that_decision_on(tmp_path):
-    """A hunt whose map gave its last battle at game minute 5 is healthy until SHARE paces after it, game
-    minute 25. From the decision at minute 26 every frame counts."""
+    """The last battle at game minute 5 keeps the hunt healthy until SHARE paces after it, game minute 25."""
     trips, _ = play(tmp_path, Hunt(**CHEAP), 150, meet=5 * MINUTE, meet_until=5)
     assert trips == lines(25)
 
 
 def test_a_hunt_that_spends_its_budget_on_the_first_decision_back_from_a_trip_raises_nothing_by_itself(tmp_path):
-    """The hunt spends 29 of its 30 game minutes, goes on a 10 game minute trip and spends the last on the
-    first decision back, at minute 40, a read that ends the hunt and is judged at the hunt's own pace. The
-    stand-down raises nothing: the walk after it counts on from the 10 quiet game minutes it had."""
+    """The hunt spends 29 of its 30 game minutes, takes a 10 game minute trip and spends the last at minute
+    40. The walk after it counts on from the 10 quiet game minutes of the trip."""
     hunt = Hunt(budget=30 * MINUTE, away=(30, 39), **CHEAP)
     trips, host = play(tmp_path, hunt, 155, meet=5 * MINUTE)
     assert not hunt.hunting and host.play_clock.exempt == 30 * MINUTE
@@ -217,10 +188,8 @@ def test_a_hunt_that_spends_its_budget_on_the_first_decision_back_from_a_trip_ra
 
 
 def test_a_guard_between_decisions_counts_no_frame_the_next_decision_spares(tmp_path):
-    """The guards run after each action, before the next decision reads the frames it charged
-    (game_loop.act). Ten frames under the lines, a healthy hunt plays 12 more: every threshold reads the
-    frame of the last decision that ran spare, so the guards capture nothing and climb no rung, and the
-    decision spares the 12 frames, which leaves the stretch ten frames under the lines."""
+    """The guards run after each action, before the next decision reads the frames it charged, so every
+    threshold must read the frame of the last decision that ran spare."""
     line = 120 * MINUTE
     with closing(Store(tmp_path)) as store:
         hunt = Hunt(**CHEAP)
@@ -234,7 +203,6 @@ def test_a_guard_between_decisions_counts_no_frame_the_next_decision_spares(tmp_
         ledger.look(SNAPSHOT)
         host.goal_watch.key, host.goal_watch.last = 'hunt', line - 10
         host.play_clock.frames = frame = line + 2
-        # The guards' pass after the action, a recovery action among them, and a snapshot's ledger read.
         assert stall.check(frame, frame / 60) is None and not stall.capture_due(frame)
         assert stall.game_minutes(frame) == 119
         note_climb(host, 'reload')
@@ -248,9 +216,7 @@ def test_a_guard_between_decisions_counts_no_frame_the_next_decision_spares(tmp_
 
 
 def test_a_guard_reads_no_more_than_one_read_behind_where_no_decision_spares(tmp_path):
-    """A trade preparation's decisions run no spare (invariants.decided), and one read charges at most
-    progress_events.READ_FRAMES. So a threshold never reads further back than that, and a stretch with no
-    sparing decision trips its lines as before."""
+    """A trade preparation's decisions run no spare, and one read charges at most READ_FRAMES."""
     with closing(Store(tmp_path)) as store:
         host = worker(store, Hunt(pace=None))
         decided(host, SNAPSHOT, RunMemory())
@@ -261,8 +227,7 @@ def test_a_guard_reads_no_more_than_one_read_behind_where_no_decision_spares(tmp
 
 
 def healthy_watch(key):
-    """A host at game minute 10 and a goal watch on the hunt ``key``, whose map gave a wild battle at game
-    minute 9."""
+    """A host at game minute 10 and a goal watch on the hunt ``key``, with a wild battle at game minute 9."""
     host = SimpleNamespace(play_clock=PlayClock())
     host.play_clock.frames = 10 * MINUTE
     watch = progress_events.GoalWatch()
@@ -271,9 +236,7 @@ def healthy_watch(key):
 
 
 def test_a_charge_is_judged_at_the_pace_of_the_hunt_it_was_charged_to():
-    """The read that spends a hunt's last budget ends it, and the next goal can be running before spare reads
-    the charge. The charge keeps its hunt's key and pace from the read (Collection.charged), so the next
-    goal's pace, or its lack of one, judges nothing."""
+    """The next goal can already be running when spare reads the charge that ended the hunt."""
     host, watch = healthy_watch('hunt')
     collection = SimpleNamespace(charged=(MINUTE, 'hunt', 5 * MINUTE, {}), project_key='walk',
                                  encounter_frames=lambda: None)
@@ -285,16 +248,12 @@ def test_a_charge_is_judged_at_the_pace_of_the_hunt_it_was_charged_to():
 
 
 def test_a_charge_to_a_hunt_the_watch_does_not_hold_spares_nothing():
-    """The watch judges by the last battle of the hunt it holds, so another hunt's charge, even one paced as
-    healthy, spares nothing."""
     host, watch = healthy_watch('hunt:a')
     spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE, {})))
     assert host.play_clock.exempt == 0
 
 
 def test_a_new_hunts_charge_spares_nothing_while_a_busy_database_keeps_the_old_one_in_the_watch(tmp_path):
-    """While the database is busy the watch keeps the old goal and its last battle (GoalWatch.observe), so the
-    new hunt's charges count as quiet until the watch takes it, and from then on by its own start."""
     with closing(Store(tmp_path)) as store:
         store.clock = lambda: 10 * MINUTE
         host, watch = healthy_watch('hunt:a')
@@ -309,11 +268,8 @@ def test_a_new_hunts_charge_spares_nothing_while_a_busy_database_keeps_the_old_o
 
 
 def test_each_hunt_spares_at_most_its_cap_and_a_load_does_not_refill_it():
-    """A healthy hunt spares at most HUNT_CAP frames over its whole life. The PlayClock numbers each hunt
-    the first time it spares and keeps what each number spared, and a load rewinds neither, so a hunt
-    taken up again from an older save, a copy of its record with the same number, starts from what it
-    spared already. The charge that reaches the cap marks the record capped, and the hunt ends there.
-    Only the newest 8 numbers are kept."""
+    """The PlayClock numbers each hunt the first time it spares and keeps what each number spared. A load
+    rewinds neither."""
     from pokesim.play_clock import PlayClock
     host, watch = healthy_watch('hunt')
     record = {}
@@ -323,22 +279,18 @@ def test_each_hunt_spares_at_most_its_cap_and_a_load_does_not_refill_it():
 
     charge(HUNT_CAP - MINUTE, record)
     assert record == {'hunt_number': 1} and host.play_clock.exempt == HUNT_CAP - MINUTE
-    # The save this hunt goes back to was written before its last charges, so its copy of the record
-    # is the one the hunt had then.
+    # The record as a save written before the last charges holds it.
     saved = dict(record)
     charge(2 * MINUTE, record)
     assert record['capped'] and host.play_clock.exempt == HUNT_CAP
     charge(MINUTE, record)
     assert host.play_clock.exempt == HUNT_CAP
-    # A load keeps the clock's counts (PlayClock.restore) and hands the hunt its saved record back.
     state = host.play_clock.state_dict()
     host.play_clock.restore(state)
     charge(MINUTE, saved)
     assert host.play_clock.exempt == HUNT_CAP and saved['capped']
-    # The counts go into the clock's store entry and come back from it.
     clock = PlayClock(state)
     assert clock.hunts == 1 and clock.spared == {1: HUNT_CAP}
-    # A new hunt has its own number and its own cap.
     fresh = {}
     charge(MINUTE, fresh)
     assert fresh == {'hunt_number': 2} and host.play_clock.exempt == HUNT_CAP + MINUTE
@@ -348,9 +300,7 @@ def test_each_hunt_spares_at_most_its_cap_and_a_load_does_not_refill_it():
 
 
 def test_a_hunt_older_than_the_kept_numbers_counts_as_capped():
-    """The PlayClock keeps the newest 8 numbers, so what an older hunt spared is gone. A hunt taken up
-    again from a save older than those 8 counts as capped: it spares nothing and ends at its next read,
-    never starting over from 0. The oldest kept number still goes on from what it spared."""
+    """The PlayClock keeps the newest 8 numbers, so what an older hunt spared is not known."""
     host, watch = healthy_watch('hunt')
     records = [{} for _ in range(10)]
     for record in records:
@@ -384,7 +334,6 @@ def walk(store, collection, host, frames, *, steps, toward=True):
 
 
 def test_a_walk_between_expeditions_is_healthy_only_while_its_steps_go_on(tmp_path):
-    """No project runs on that walk, so it counted as quiet from its first step."""
     from pokesim.policies.collection import Collection
     with closing(Store(tmp_path)) as store:
         collection = Collection()
@@ -394,7 +343,6 @@ def test_a_walk_between_expeditions_is_healthy_only_while_its_steps_go_on(tmp_pa
         # A walker that finishes no step for four reads is stuck, and every frame past them is quiet.
         walk(store, collection, host, 61 * MINUTE, steps=False)
         assert 60 <= quiet(host) < 61
-        # Another goal or no running clock charges nothing, however many steps it walks.
         spared = host.play_clock.exempt
         walk(store, collection, host, MINUTE, steps=True, toward=False)
         assert host.play_clock.exempt == spared
@@ -413,8 +361,7 @@ def test_a_walk_between_expeditions_goes_on_past_a_hunts_cap_until_its_steps_sto
 
 
 def test_only_a_finished_step_lets_a_walk_between_expeditions_spare_frames(tmp_path):
-    """The walk's bound is the steps left to its return, and a step is walked once. A reload, a restart or a
-    project that comes and goes gives a walker that stands still nothing."""
+    """A reload, a restart or a project that comes and goes gives a walker that stands still nothing."""
     from pokesim.policies.collection import Collection
     with closing(Store(tmp_path)) as store:
         collection = Collection()
@@ -439,7 +386,6 @@ def test_only_a_finished_step_lets_a_walk_between_expeditions_spare_frames(tmp_p
 
 
 def test_a_charge_judged_unhealthy_numbers_nothing():
-    """Only a charge that spares frames numbers its hunt, so a hunt that never ran healthy holds no number."""
     host, watch = healthy_watch('hunt')
     record = {}
     spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt', MINUTE // 10, record)))
@@ -447,9 +393,7 @@ def test_a_charge_judged_unhealthy_numbers_nothing():
 
 
 def test_a_headless_run_from_a_save_mid_hunt_goes_on_from_what_the_hunt_spared(monkeypatch, tmp_path):
-    """A gate or stage run that starts from a save takes the hunt counts the save's PlayClock kept, as a live
-    worker keeps them, so a hunt taken up from that save spares only what is left of its cap. A reload in
-    the run keeps the run's own counts."""
+    """A run that starts from a save takes the save's hunt counts. A reload in the run keeps the run's own."""
     from contextlib import nullcontext
     import io
 

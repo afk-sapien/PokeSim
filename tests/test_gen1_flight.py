@@ -1,5 +1,4 @@
-"""Kanto's Fly shortcut: after the first Hall of Fame, fly to a visited town when the walk on from its landing
-beats the walk from here by more than a flight costs. The comparison is the one Gen II's Fly uses."""
+"""Kanto's Fly shortcut, after the first Hall of Fame."""
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -18,7 +17,6 @@ from test_strategy import mon
 
 PALLET, VIRIDIAN, INDIGO = MAPS['PALLET_TOWN'], MAPS['VIRIDIAN_CITY'], MAPS['INDIGO_PLATEAU']
 FLIER = mon(level=50, moves=(flight.FLY, 33, 0, 0))
-# Postgame in Pallet with every badge, Pallet, Viridian and Indigo Plateau visited.
 HOME = snap(map=PALLET, x=5, y=6, badges=0xff, hall_of_fame_count=1, party=(FLIER,),
             towns_visited=1 << PALLET | 1 << VIRIDIAN | 1 << INDIGO)
 # The north end of Viridian, far up Route 1 from Pallet and near Viridian's landing.
@@ -39,9 +37,8 @@ def unread():
 def test_a_landing_counts_only_when_it_saves_more_than_the_flight():
     assert flight.pick(10, [(5, 'a')], 6, 4) == 'a'
     assert flight.pick(10, [(6, 'a')], 6, 4) is None
-    # The cheapest landing wins, the first on a tie, and a landing with no way on never counts.
+    # None is a landing with no way on, or no walking route from here.
     assert flight.pick(40, [(20, 'a'), (9, 'b'), (9, 'c'), (None, 'd')], 6, 4) == 'b'
-    # With no walking route any landing with a way on beats walking.
     assert flight.pick(None, [(None, 'a'), (90, 'b')], 6, 4) == 'b'
     assert flight.pick(None, [(None, 'a')], 6, 4) is None
 
@@ -51,7 +48,7 @@ def test_a_walk_under_the_minimum_never_reads_the_landings():
 
 
 def test_johto_keeps_its_hop_rule_through_the_shared_comparison():
-    """Gen II flew from a route of six hops or more to a point whose remainder plus four hops beats it."""
+    """Gen II flies from a route of six hops or more to a point whose remainder plus four hops beats it."""
     assert (johto.MINIMUM_HOPS, johto.FLIGHT_HOPS) == (6, 4)
     assert flight.pick(5, unread(), johto.MINIMUM_HOPS, johto.FLIGHT_HOPS) is None
     assert flight.pick(6, [(1, 'near')], johto.MINIMUM_HOPS, johto.FLIGHT_HOPS) == 'near'

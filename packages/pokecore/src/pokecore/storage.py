@@ -1,4 +1,3 @@
-"""Bulk storage reads and bounded, immutable decoding caches."""
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -9,10 +8,7 @@ from .yellow import red_layout
 
 
 def memory_bytes(memory, bank, start, size):
-    """Read a block without changing banks, with a scalar-adapter fallback.
-
-    A snapshot memory (see memory_snapshot) serves banked blocks from its per-step copy.
-    """
+    """Read a block without changing banks. ``bank`` None reads the mapped view."""
     if size == 0:
         return b''
     if bank is not None:
@@ -38,10 +34,7 @@ def memory_bytes(memory, bank, start, size):
 
 
 def work_ram(memory):
-    """The unbanked work RAM as bytes indexed by address, for many reads of one moment.
-
-    Nothing below 0xC000 is read. Those addresses hold 0.
-    """
+    """The unbanked work RAM as bytes indexed by address, with 0 below 0xC000."""
     return bytes(0xC000) + memory_bytes(memory, None, 0xC000, 0x2000)
 
 
@@ -72,11 +65,7 @@ class BoxMon:
 
 @lru_cache(maxsize=128)
 def decode_box(structs: bytes, names: bytes) -> tuple[BoxMon, ...]:
-    """Cache by immutable bytes, never by emulator identity or elapsed time.
-
-    Raw records are not filtered by species or level. Consumers decide how to
-    handle invalid or unavailable data. No mutable object escapes the cache.
-    """
+    """Decode 33-byte records and 11-byte nicknames, not filtered by species or level."""
     if not isinstance(structs, bytes) or not isinstance(names, bytes):
         raise TypeError('Box decoding requires immutable bytes')
     count, remainder = divmod(len(structs), 33)
@@ -113,8 +102,7 @@ class BoxRecords:
 def box_location(box, active):
     """The (bank, address) of a Gen I box's count byte, with boxes counted from 0.
 
-    The active box is the WRAM copy at wBoxCount, read with bank None. Every other box,
-    and every box when ``active`` is None, is its cartridge RAM copy.
+    The active box is the WRAM copy, with bank None. The others are in cartridge RAM.
     """
     if box == active:
         return None, W_BOX_COUNT
@@ -132,10 +120,9 @@ def _byte(memory, bank, address):
 def read_box_counts(memory, *, version=None) -> tuple[int, ...]:
     """Counted Pokémon in each Gen I box, or () before a box is selected.
 
-    Inactive boxes count 0 until the game has initialized the boxes, which bit 7 of
-    wCurrentBoxNum marks. Their counts are the raw bytes, and only the active box is
-    clamped to BOX_CAPACITY. Memory without cartridge RAM banks, such as a flat test
-    buffer, reports BOX_CAPACITY for every inactive box.
+    Inactive boxes count 0 until the game has initialized them (bit 7 of wCurrentBoxNum).
+    Their counts are raw bytes, not clamped to BOX_CAPACITY. Memory without cartridge RAM
+    banks reports BOX_CAPACITY for every inactive box.
     """
     memory = red_layout(memory, version)
     current = memory[W_CURRENT_BOX]
@@ -155,9 +142,8 @@ def read_box_counts(memory, *, version=None) -> tuple[int, ...]:
 def read_box_records(memory, counts=None, *, version=None) -> tuple[BoxRecords, ...]:
     """Raw records of every Gen I box that holds Pokémon, in box order.
 
-    ``counts`` defaults to ``read_box_counts`` and each count is clamped to BOX_CAPACITY.
-    A box in a cartridge RAM bank the memory cannot serve is left out. Records are not
-    filtered by species or level, and nothing switches banks or writes memory.
+    ``counts`` defaults to ``read_box_counts``. A box in a cartridge RAM bank the memory
+    cannot serve is left out. Records are not filtered by species or level.
     """
     memory = red_layout(memory, version)
     counts = read_box_counts(memory) if counts is None else counts
@@ -178,10 +164,10 @@ def read_box_records(memory, counts=None, *, version=None) -> tuple[BoxRecords, 
 
 
 def read_daycare(memory, *, version=None) -> BoxMon | None:
-    """The Pokémon the Gen I Day Care holds, decoded like a box record, or None when it is empty.
+    """The Pokémon the Gen I Day Care holds, or None.
 
-    Its level is the box level byte, the level it was left at, except while the Day-Care Man's
-    return dialogue is open, when the game has written the level its experience reached.
+    Its level is the one it was left at, except while the Day-Care Man's return dialogue is
+    open, when the game has written the level its experience reached.
     """
     memory = red_layout(memory, version)
     if not memory[W_DAY_CARE_IN_USE]:

@@ -1,21 +1,17 @@
-"""Kanto story objectives selected from cartridge progress flags.
+"""The order of the Kanto story steps. Where each one happens is in pokesim/story/gen2.json."""
 
-Where each step happens is in pokesim/story/gen2.json. The order of the steps stays here.
-"""
-
-# wPokegearFlags bits: the Radio Card and the Kanto expansion card (bit 7 is the Pokégear itself).
+# wPokegearFlags masks: the Radio Card and the Kanto expansion card.
 RADIO_CARD = 2
 EXPANSION = 8
 
 
 def pokegear_cards(mem):
-    """The Pokégear's flag byte, which holds each card the player has."""
     return mem.byte('wPokegearFlags')
 
 
 def first(steps):
-    """The first of ``steps``, story steps that may come in any order, that has not stood down, or None. Each
-    step is built only once every step before it stood down (StoryPart.stage)."""
+    """The first of ``steps`` that has not stood down, or None. Pass a generator, since building a step has side
+    effects (StoryPart.stage)."""
     return next((goal for goal in steps if goal is not None), None)
 
 
@@ -83,16 +79,12 @@ def journey(policy, snapshot, mem, Goal):
 
 
 def red_beaten(policy, snapshot):
-    """Red is beaten, so the run has moved on to the collection ladder (collection.journey)."""
     return 'red' in policy.completed or snapshot.event('EVENT_RED_IN_MT_SILVER')
 
 
 def red_funding(policy, snapshot, Goal):
-    """Win League prize money before Red when healing items run low and the purse cannot restock them.
-
-    Each loss to Red halves the money, so without this the policy keeps walking back to Mt. Silver
-    with an empty bag and no way to buy the potions the shop asks for.
-    """
+    """Win League prize money before Red when the purse cannot restock healing items. Each loss halves the
+    money."""
     from .collection import funding_closed, funding_run, league_funding
     goal = funding_run(policy, snapshot, Goal)
     if policy.collection.get('funding') is not None:

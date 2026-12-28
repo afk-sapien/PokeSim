@@ -42,14 +42,12 @@ def test_take_control_says_so_while_the_game_finishes_its_step(page, game):
     label = page.evaluate('window.feedback.label')
     assert label['text'] == 'Taking control…' and label['after'] < 100, label
     expect(take).to_have_attribute('aria-busy', 'true')
-    # It reads as working, not as a refused button.
     assert page.evaluate("getComputedStyle(document.getElementById('take-control')).cursor") == 'progress'
     with page.expect_response(lambda response: '/api/state' in response.url):
         pass
     page.wait_for_timeout(100)
     assert not taken, 'The state poll did not land while the game was busy'
     expect(take).to_have_text('Taking control…')
-    # The game answers: the button names what it does now.
     expect(take).to_have_text('Let AI play', timeout=6000)
     expect(take).not_to_have_attribute('aria-busy', 'true')
     expect(take).to_be_enabled()

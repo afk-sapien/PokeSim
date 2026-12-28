@@ -22,7 +22,6 @@ def look(x, y, frame, objects):
 
 
 def press_up_twice(boulder_after):
-    """Walk up into the boulder twice, the way a Strength push looks from the outside."""
     nav = Navigator(data())
     nav.observe(look(3, 4, 0, [(2, 3, 3)]))
     nav.issued(look(3, 4, 0, [(2, 3, 3)]), 'up')
@@ -43,7 +42,7 @@ def test_strength_question_does_not_block_the_boulder_tile():
 
 
 def test_a_push_leaves_the_stand_tile_walkable():
-    # The player stays on (3, 4) and the boulder moves from (3, 3) to (3, 2), duplicated under index 255.
+    # The game lists the pushed boulder twice, the second time under index 255.
     nav = press_up_twice([(2, 3, 2), (255, 3, 2)])
     assert nav.blocked == {}
     assert nav.objects[ROOM] == {2: (3, 2)}
@@ -124,8 +123,7 @@ def test_training_a_new_trainee_counts_as_progress_after_a_swap():
 
 
 def test_walking_an_egg_to_hatching_counts_as_progress():
-    # A level 100 party walking a box of stored eggs earns no experience and registers nothing new,
-    # so the stall alert fired every few eggs. Each lost cycle and each hatching is progress once.
+    # A level 100 party walking eggs earns no experience, so each lost egg cycle and each hatching counts once.
     emu, _ = emulator(3)
     veteran = SimpleNamespace(trainer_id=1, dvs=(15, 15), species=184, experience=1_000_000)
     egg = SimpleNamespace(trainer_id=1, dvs=(6, 14), species=215, experience=135, egg=True, friendship=12)

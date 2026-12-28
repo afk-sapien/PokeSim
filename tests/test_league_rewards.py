@@ -1,4 +1,3 @@
-"""Championship claims survive rewinds, full storage, and repeated delivery."""
 import json
 import sqlite3
 import pytest
@@ -14,8 +13,6 @@ from test_strategy import flags
 
 
 def test_gifts_are_off_for_headless_runs_and_on_for_a_new_managed_adventure(tmp_path):
-    """config names both gift switches, so a headless run is off on purpose, and a managed worker
-    installs the adventure's own choice, which the create route turns on."""
     import inspect
     from pokesim import config
     from pokesim.app import adventure_routes
@@ -166,7 +163,6 @@ def test_a_reload_reopens_only_the_gifts_delivered_after_its_save(tmp_path):
             rewards.settle(db, 's:1', claims.DELIVERED, frame=100, reward_id='first')
             rewards.settle(db, 's:2', claims.DELIVERED, frame=200, reward_id='second')
             rewards.settle(db, 's:3', claims.DECLINED, frame=300, reasons='Not worth a slot')
-        # The gift's own result checkpoint never reopens its claim.
         assert rewards.rewound(store, {'play_clock': {'frames': 150}, 'reward_id': 'second'}) == []
         assert rewards.rewound(store, {}) == ()
         assert rewards.rewound(store, {'play_clock': {'frames': 150}}) == [('league', 's:2')]

@@ -1,4 +1,3 @@
-"""Per-game pages and Gold, Silver and Crystal statistics from the 0.5.0 visual pass."""
 import io
 from types import SimpleNamespace
 
@@ -55,7 +54,6 @@ def test_pages_print_the_cartridge_dex_size_region_and_marathon(tmp_path):
     assert 'Johto and Kanto, 251 entries' in gold.get('/pokedex').text
     stats = gold.get('/stats').text
     assert '<meta name="pokesim-dex-total" content="251">' in stats
-    # Both generations show the marathon row, named for their own course.
     assert '<details id="marathon-records">' in stats and '>Johto Marathon</h3>' in stats
     assert '/151</span>' in red.get('/').text and 'Somewhere in Kanto' in red.get('/').text
     red_stats = red.get('/stats').text
@@ -76,7 +74,7 @@ def test_gen2_activity_lists_all_251_species_and_skips_eggs():
     held = {row['id']: row['held'] for row in result['pokemon']}
     assert held[251] == 1 and held[175] == 0
     assert result['pokemon'][0]['wild'] is None
-    # Every item is listed, held or not. Counts stay unknown until tracking starts on this adventure.
+    # Counts stay unknown until tracking starts on this adventure.
     assert result['items'] == [{'id': 1, 'name': 'Master Ball', 'bought': None, 'used': None, 'bag': 0},
                                {'id': 18, 'name': 'Potion', 'bought': None, 'used': None, 'bag': 3}]
 
@@ -128,7 +126,6 @@ def test_the_stream_opens_on_a_fresh_frame_and_repeats_a_quiet_one(tmp_path, mon
 
     first, again = asyncio.run(parts(2))
     assert first == b'--pokesimframe\r\nContent-Type: image/png\r\nContent-Length: 5\r\n\r\nfresh\r\n'
-    # Nothing new was drawn, so the stream sends the same frame again rather than going quiet.
     assert again == first
 
 

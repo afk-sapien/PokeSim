@@ -111,7 +111,6 @@ def test_new_campaign_does_not_inherit_previous_campaign_visits(setup, monkeypat
 
 
 def test_the_same_species_pair_waits_after_a_trade(setup, monkeypatch):
-    # Live, two games swapped the same two species back and forth for small gains.
     import time
     completed(setup, at=time.time() - 3600)
     left, right = setup.data['left_id'], setup.data['right_id']
@@ -136,15 +135,13 @@ def test_a_trade_the_receiver_would_release_is_skipped_and_its_pair_waits(setup,
     selected = selection(setup, monkeypatch, inventories)
     assert 'kept' in selected.values() and (right, 25) in asked
     assert (right, 25) in c.refused_species
-    # The refused pair is not asked about again while it waits.
     asked.clear()
     selection(setup, monkeypatch, inventories)
     assert (right, 25) not in asked
 
 
 def test_a_refused_species_is_not_asked_again_when_the_partner_gains_an_entry(setup, monkeypatch):
-    # In an 8-adventure library, a Gold adventure was asked about the same three refused species in
-    # every pass, because each partner would register a new Pokédex entry in that trade.
+    # Each partner would register a new Pokédex entry in the trade.
     left, right = setup.data['left_id'], setup.data['right_id']
     c = setup.coordinator
     asked = []
@@ -163,7 +160,6 @@ def test_a_refused_species_is_not_asked_again_when_the_partner_gains_an_entry(se
 
 def test_a_refusal_answered_behind_a_kept_trade_waits_too(setup, monkeypatch):
     # The keep checks are asked together, so a refusal can arrive for a candidate behind the one chosen.
-    # Live, it was asked again in every pass.
     left, right = setup.data['left_id'], setup.data['right_id']
     c = setup.coordinator
     asked = []

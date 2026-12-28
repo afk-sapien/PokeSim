@@ -1,8 +1,3 @@
-"""Read-only WRAM snapshot fields.
-
-Storage banks remain a separate read. No policy, scoring, or validity filtering
-belongs here.
-"""
 from . import gen1 as core_gen1
 from .regions import region
 from .gen1 import (
@@ -38,41 +33,33 @@ from .gen1 import (
 
 
 def wild_shiny(mem):
-    """Shiny DVs of the wild individual, keeping its original DVs through Transform."""
-    # wCapturedMonSpecies is set before the capture dialogue and storage update, and
-    # wBattleResult becomes 2 when the capture flag is cleared for battle exit; neither
-    # needs shiny protection any more.
+    """Whether an uncaught wild Pokémon is shiny by its own DVs, even after Transform."""
+    # wCapturedMonSpecies is set before the capture dialogue. wBattleResult becomes 2 when
+    # that flag is cleared for battle exit.
     if mem[0xd057] != 1 or mem[0xd11c] or mem[0xcf0b] == 2:
         return False
-    # wEnemyBattleStatus3.TRANSFORMED selects wTransformedEnemyMonOriginalDVs.
+    # wTransformedEnemyMonOriginalDVs while wEnemyBattleStatus3 has TRANSFORMED.
     address = 0xcceb if mem[0xd069] & 8 else 0xcff1
     return mem[address] & 0x2f == 0x2a and mem[address + 1] == 0xaa
 
 
 def _boxed_pokemon(raw):
-    """(species, level) of each Pokémon in the active box, from its raw bytes."""
+    """(species, level) of each Pokémon in the active box."""
     return tuple((raw[start], raw[start + 3])
                  for start in range(BOX_MONS_OFFSET, BOX_MONS_OFFSET + min(raw[0], BOX_CAPACITY) * 33, 33))
 
 
 def _dex(raw):
-    # Every cartridge path that registers a species also marks it seen, so an owned flag
-    # without its seen flag is not Pokédex data at all. Oak's lab leaves other values in
-    # this region for a couple of seconds before the Pokédex exists, which otherwise reads
-    # as owning four starters at once.
+    # The game never registers a species without marking it seen. Oak's lab leaves other values
+    # here for a couple of seconds, which would read as owning four starters.
     seen = frozenset(flag_bits(raw[:19]))
     return seen, frozenset(flag_bits(raw[19:])) & seen
 
 
 def read_fields(memory, move_data=None, *, party=True):
-    """Return fresh snapshot fields from memory, anything supporting memory[addr] and
-    memory[a:b] over the GB address space (pyboy.memory).
+    """Return snapshot fields from memory that supports memory[addr] and memory[a:b].
 
-    Calls must run on the owning emulator thread between execution steps.
-    Reads never advance execution or mutate memory. No snapshot is cached. The immutable
-    bag, Pokédex sets, active box, names and flags are shared while their bytes are
-    unchanged (pokecore.regions).
-    ``party=False`` leaves the party out, for a caller that decodes it itself.
+    Call it on the emulator's own thread between steps.
     """
     mem = memory
 

@@ -1,11 +1,7 @@
-"""Bounded serial transport and Cable Club drivers for Gold, Silver and Crystal.
+"""Virtual cable and Cable Club drivers for Gold, Silver and Crystal.
 
-``CableSide`` runs the Gen 1 ``CableEndpoint`` transport over the Gen 2 link routines
-in ``gen2_link_metadata``. ``TimeCapsuleSide`` adds the Time Capsule routine, so a Gen 2
-side can trade with a Gen 1 ``CableEndpoint``. ``CableDriver`` and ``MixedDriver`` press
-the controller buttons of one trade. Route finding stays with the caller, who passes
-``walk(side, snapshot, target)``: the next button toward ``target`` (map, x, y), or None.
-Building the emulators, checking the cartridges and adopting the result also stay there.
+The caller passes ``walk(side, snapshot, target)``, which returns the next button toward
+``target`` (map, x, y), or None.
 """
 from copy import deepcopy
 import time
@@ -17,7 +13,6 @@ from ..textmatch import has_word
 from ..timecapsule import COMMUNICATION, COMMUNICATION_BANK, communication_ok
 from .ram import Memory, read_snapshot
 
-# Raised when Gold, Silver or Crystal reports the incoming Pokémon "appears to be abnormal".
 ABNORMAL = 'The Gold, Silver or Crystal game rejected the incoming Pokémon as abnormal'
 CLUB_MAP = 239
 FACING = {'up': 4, 'left': 8, 'right': 12}
@@ -123,7 +118,7 @@ def _pace(started, step, speed, cancelled, message, deadline=None):
 
 
 class CableDriver:
-    """Drive the retail Cable Club with ordinary controller input until both sides leave.
+    """Plays one Cable Club trade with controller input until both sides leave.
 
     ``plan`` needs ``max_steps``, ``timeout_seconds`` and ``speed`` (0 runs unpaced).
     Each side offers ``side.party_slot``. ``data.map_ids`` must name ``POKECENTER_2F``
@@ -147,8 +142,7 @@ class CableDriver:
         if side.counts['SaveAfterLinkTrade'] and side.counts[link] >= 2:
             return 'a' if any('▶' in row and 'CANCEL' in row for row in s.tiles) else 'down'
         if side.counts[link]:
-            # The game cancels the trade by itself after this message and goes back to the
-            # party menu, so pressing on would only repeat it until the step budget ran out.
+            # After this message the game cancels the trade and returns to the party menu.
             checked('appears' not in s.text or 'abnormal' not in s.text, ABNORMAL)
             if 'STATS' in s.text and 'TRADE' in s.text:
                 row = next(r for r in s.tiles if 'STATS' in r and 'TRADE' in r)

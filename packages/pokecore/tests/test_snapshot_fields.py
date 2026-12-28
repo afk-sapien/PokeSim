@@ -1,5 +1,3 @@
-"""Snapshot fields are fresh each read apart from the shared Pokédex sets, and identities and shiny
-checks read the right bytes."""
 from pokecore import snapshot
 from pokecore.identity import pokemon_identity
 

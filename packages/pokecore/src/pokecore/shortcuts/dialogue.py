@@ -1,10 +1,3 @@
-"""Advance printed text and collect it, on all six games. One input per ``step``, no memory writes.
-
-``AdvanceDialogue`` presses A only when Core's text-wait check says the game waits
-to continue text (``continue_ready`` on Gen 1, the ▼ prompt or text that stopped
-changing otherwise). It stops at the first menu or YES/NO choice, or once the
-text box closes and the player has control again. It never answers a choice.
-"""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -16,15 +9,13 @@ from .screens import _BATTLE_MENU, menu_rows, text_rows
 
 # Screens where the game waits for no menu input, so text may still come.
 _WAITING = ('dialogue', 'transition', 'unknown', 'overworld')
-# Gen 1 wJoyIgnore and wStatusFlags5 (bit 7 means a script drives the joypad).
+# Bit 7 of wStatusFlags5 means a script drives the joypad.
 W_JOY_IGNORE, W_STATUS_FLAGS5 = 0xCD6B, 0xD730
 MAX_LINES = 256
 MAX_CHARS = 16384
 
 
 def controls_locked(obs, gen):
-    """True while a game script holds the controls on the overworld (Gen 2 wScriptRunning,
-    Gen 1 a simulated joypad or every button ignored)."""
     if gen == 2:
         return bool(obs.memory.byte('wScriptRunning'))
     return obs.memory[W_STATUS_FLAGS5] & 0x80 != 0 or obs.memory[W_JOY_IGNORE] & 0xF0 == 0xF0
@@ -33,9 +24,8 @@ def controls_locked(obs, gen):
 def merge_lines(lines, shown, *, final=False):
     """Append the lines ``shown`` in the text box to ``lines``, in place.
 
-    Lines already at the end of ``lines`` are skipped, so a page that scrolls up a
-    line adds only its new line. A line that is still typing replaces its shorter
-    earlier copy.
+    A page that scrolls up a line adds only its new line. A line that is still typing
+    replaces its shorter earlier copy.
     """
     if not shown:
         return
@@ -51,10 +41,9 @@ def merge_lines(lines, shown, *, final=False):
 class AdvanceDialogue(Shortcut):
     """Advance text until a choice appears or control returns, and collect every line.
 
-    ``quiet`` is how many observations in a row the player must have control (the
-    overworld, no script running) before the text counts as finished. The result
-    details hold ``lines`` (the transcript), ``text`` (the lines joined), and at a
-    choice ``screen`` and ``choices`` (the visible labels).
+    ``quiet`` is how many observations in a row the player must have control before the
+    text counts as finished. The result details hold ``lines``, ``text`` (the lines
+    joined), and at a choice ``screen`` and ``choices`` (the visible labels).
     """
 
     kind = 'advance_dialogue'
@@ -72,7 +61,6 @@ class AdvanceDialogue(Shortcut):
         self.truncated = False
         self._advanced = False
 
-    # Reads -------------------------------------------------------------------
     def shown_lines(self, obs):
         if self.gen == 2:
             return gen2ui.text_box_lines(obs.memory)
@@ -101,7 +89,6 @@ class AdvanceDialogue(Shortcut):
             self.truncated = True
             del self.lines[MAX_LINES:]
 
-    # Result ------------------------------------------------------------------
     def result_fields(self):
         return {'lines': list(self.lines), 'text': ' '.join(self.lines), 'truncated': self.truncated}
 
@@ -112,7 +99,6 @@ class AdvanceDialogue(Shortcut):
         details = {**self.details, **self.result_fields(), **extra}
         return Done(outcome, completed, settled, details, reason)
 
-    # Flow --------------------------------------------------------------------
     def flow(self):
         quiet = idle = 0
         last = None
@@ -136,7 +122,6 @@ class AdvanceDialogue(Shortcut):
             quiet = 0
             if obs.screen == 'dialogue' and self.ready():
                 idle = 0
-                # The lines on screen are finished once A turns the page.
                 self._advanced = True
                 yield 'a'
                 continue

@@ -1,4 +1,3 @@
-"""Bulk reads remain detached, bounded, and consistent after execution and load."""
 import pytest
 
 from pokecore.emulator import Emulator, demo_rom

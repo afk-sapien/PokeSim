@@ -1,4 +1,3 @@
-"""Check bootstrap failures without downloading or changing the user's tools."""
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,6 @@ from tools.check_container import compose_command, compose_environment
 from tools.release import package_version
 
 ROOT = Path(__file__).resolve().parents[1]
-# install.sh is the Linux and macOS installer, so its tests skip on Windows only.
 POSIX = pytest.mark.skipif(os.name == 'nt', reason='POSIX bootstrap tests run on Linux and macOS')
 
 
@@ -213,7 +211,7 @@ def test_supported_platforms_pass_the_guard(shell_environment, system, machine):
 ])
 @POSIX
 def test_musl_is_detected_from_the_c_library_in_use(shell_environment, ldd, refused):
-    """Regression: a glibc machine with the musl package installed has a musl loader file but runs glibc."""
+    """A glibc machine with the musl package installed has a musl loader file but runs glibc."""
     env, script = shell_environment
     script('ldd', f"printf '%s\\n' '{ldd}' >&2; exit {int(refused)}")
     script('uv', 'exit 7')

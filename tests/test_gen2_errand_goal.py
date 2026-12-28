@@ -1,8 +1,4 @@
-"""A Gen 2 supply errand stays the goal on the menu steps at the clerk.
-
-The menu branch returned after the journey goal was set and before the errand could replace it, so
-the purchases ran under the journey goal and the shop trip split at every menu.
-"""
+"""A Gen 2 supply errand stays the goal on the menu steps at the clerk."""
 from tests.test_gen2_battle_start import Cartridge, policy_on_route
 
 from pokesim.gen2.pipeline import Ballot
@@ -14,7 +10,7 @@ SHOP = Goal('buy_supplies', 'Buy capture supplies', 'VIOLET_MART', 1, 3, 'left')
 
 def test_a_menu_step_on_the_shop_trip_keeps_the_errand(data, monkeypatch):
     policy, snapshot, hunt, _ = policy_on_route(data, monkeypatch)
-    # The trip an earlier decision picked, with the offer it was picked under.
+    # An earlier decision picked the trip.
     picked = Ballot()
     picked.errand(SHOP, 'shop')
     policy.trip.start(SHOP, picked.running)
@@ -48,8 +44,6 @@ def deciding(data, monkeypatch, events=()):
 
 
 def test_a_shop_errand_writes_its_purchase_only_when_the_step_runs_it(data, monkeypatch):
-    # Rule A, from slice 4b: a restock with no route lately gives way to the journey goal and leaves no
-    # purchase and no chosen shop behind.
     policy, step = deciding(data, monkeypatch)
     writes, waiting = [], {SHOP.key}
     policy.heal.offer = lambda policy, snapshot: (None, None)
@@ -63,8 +57,6 @@ def test_a_shop_errand_writes_its_purchase_only_when_the_step_runs_it(data, monk
 
 
 def test_a_partner_trip_sets_its_field_move_only_when_it_runs(data, monkeypatch):
-    # A behaviour change of slice 4b: a partner trip that a heal overrides leaves the field move the
-    # battles check as it was.
     heal = Goal('heal', 'Restore the team at a Pokémon Center', 'VIOLET_POKECENTER_1F', 3, 3, 'up')
     partner = Goal('fish_surf', 'Fish for a partner that can learn Surf', 'OLIVINE_CITY', 5, 5)
     policy, step = deciding(data, monkeypatch, events={'EVENT_GOT_HM03_SURF'})

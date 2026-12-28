@@ -1,4 +1,3 @@
-"""Champion shop decisions, finite-item protection, and recoverable purchases."""
 from contextlib import closing
 from dataclasses import replace
 import hashlib
@@ -23,7 +22,7 @@ from shortcut_fakes import PRESS, Recorder
 
 @pytest.fixture
 def shop_data():
-    # Starmie and Magikarp deliberately have different compatibility.
+    # 152 is Starmie and 133 Magikarp.
     return {213: 58, 224: 85, 229: 94}, {152: {213, 224, 229}, 133: set()}
 
 
@@ -206,7 +205,6 @@ def test_a_tm_purchase_is_worth_the_move_it_gives(shop_data):
     assert candidate.value == values.move_gain(plan['before'], plan['after'])
     assert candidate.value == values.LEVEL_100 * upgrade['gain'] / upgrade['before'] > 0
     assert (candidate.tier, candidate.expected_frames, candidate.interrupt_frames) == (Tier.UPGRADE, TM_TRIP_FRAMES, 0)
-    # Leaving a project under way costs the walk back to it.
     policy.collection.project = {'method': 'train', 'key': 'train:a:50'}
     assert policy.purchase_candidate(plan).interrupt_frames == TM_TRIP_FRAMES
     supply = policy.purchase_candidate({'item': ITEMS['PP_UP'], 'supply': True})
@@ -236,7 +234,6 @@ def test_no_tm_timer_remains(shop_data):
     s = shopper()
     assert policy._tm_development(s, goal, False)[0].key == 'buy_tm'
     item = policy.tm_plan['item']
-    # The bought TM is taught on the same frame, with no wait.
     Recorder.on(policy)
     taught, action = policy._tm_development(replace(s, items=((item, 1),)), goal, False)
     assert taught.key == 'teach_tm' and action[0] == PRESS
@@ -362,7 +359,6 @@ def test_headless_run_sells_at_the_counter_as_the_application_does(purchase_fixt
     # The same bytes as the application's sale, past the position the fixture stands on.
     memory[W_CUR_MAP] = memory[W_X] = memory[W_Y] = 0
     assert memory == sold
-    # The policy takes back its own state through JSON, as from the sale's save, and then the trip is over.
     emu.policy.tm_plan, after = plan, emu.policy.tm_plan
     assert resumed == [json.loads(json.dumps(run.manifest()))] and after is None
 
@@ -411,7 +407,6 @@ def test_future_natural_move_is_saved_and_trip_survives_local_recovery(shop_data
         policy._tm_development(replace(s, frame=frame), goal, False)
         assert policy.tm_plan == planned
     after, _ = policy._tm_development(replace(s, frame=s.frame + 3 * TM_TRIP_FRAMES), goal, False)
-    # That item stands down on the monitor's backoff, and the next best purchase goes at once.
     monitor = policy.collection.director.monitor
     assert monitor.standing_down(f'tm:{planned["item"]}', policy.clock)
     assert after.key == 'buy_tm' and policy.tm_plan['item'] != planned['item']
@@ -447,8 +442,7 @@ def test_a_ground_tm_is_fetched_where_a_purchase_is_made_when_its_move_clears_th
     from pokesim.strategy_data import DATA
     starmie = live(partner(moves=[57, 105, 33, 0]))
     moves, compatible = {214: 59}, {starmie.species: {214}}
-    # The Pokémon Mansion's Blizzard ball, still on the ground. The counter sells TM14 too, and the purse
-    # covers it.
+    # Blizzard is TM14, which the counter sells too.
     place = (MAPS['POKEMON_MANSION_B1F'], 4, 'TEXT_POKEMONMANSIONB1F_TM_BLIZZARD')
     ball = DATA['toggle_objects'].index(list(place[:2]))
     s = shopper(party=(starmie,), hidden_objects=bytes(32))
@@ -457,14 +451,12 @@ def test_a_ground_tm_is_fetched_where_a_purchase_is_made_when_its_move_clears_th
     upgrade = tm_shop.projected_upgrade(starmie, 214, moves, compatible)
     assert plan == {'item': 214, 'target': 0, 'signature': tm_shop.signature(starmie),
                     'before': upgrade['before'], 'after': upgrade['after'], 'ground': place}
-    # It is free, so an empty purse still fetches it.
     broke = replace(s, money=0)
     assert tm_shop.ground(broke, moves, compatible) == plan and tm_shop.valid_plan(broke, plan, moves, compatible)
     hidden = bytearray(32)
     hidden[ball // 8] |= 1 << (ball % 8)
     gone = replace(s, hidden_objects=bytes(hidden))
     held = replace(gone, items=((214, 1),))
-    # Picked up, it is in the bag and the teach takes it from there. A ball gone some other way ends it.
     assert tm_shop.ground(gone, moves, compatible) is None and tm_shop.ground(held, moves, compatible) is None
     assert tm_shop.valid_plan(held, plan, moves, compatible) and not tm_shop.valid_plan(gone, plan, moves, compatible)
     # No fetch for a partner that cannot learn it, a move under the bar, a full bag, a TM standing down, or a
@@ -475,7 +467,6 @@ def test_a_ground_tm_is_fetched_where_a_purchase_is_made_when_its_move_clears_th
     assert tm_shop.ground(full, moves, compatible) is None
     assert tm_shop.ground(s, moves, compatible, skip={214}) is None
     assert tm_shop.ground(s, {}, {}) is None
-    # The policy offers it where it offers a purchase, before the purchase, as an upgrade worth the move.
     policy = StrategicPolicy(1)
     policy.tm_moves, policy.tm_compatible = moves, compatible
     goal = Goal('collect_plan', 'Plan', 'Choose a project')
@@ -485,7 +476,6 @@ def test_a_ground_tm_is_fetched_where_a_purchase_is_made_when_its_move_clears_th
     candidate = policy.purchase_candidate(plan)
     assert (candidate.key, candidate.tier, candidate.value) == (
         'fetch_tm', Tier.UPGRADE, values.move_gain(plan['before'], plan['after']))
-    # The trip goes on until the TM is in the bag, and then it is taught.
     assert policy._tm_development(s, goal, False)[0].key == 'fetch_tm'
     Recorder.on(policy)
     taught, action = policy._tm_development(held, goal, False)
@@ -522,7 +512,6 @@ def test_greedy_projection_can_prefer_level_50_over_level_100():
     low = live(partner('STARMIE', level=50))
     high = live(partner('BUTTERFREE', level=100))
     moves, compatible = {229: 94}, {low.species: {229}, high.species: {229}}
-    # The previous current-level weighting picked Butterfree here.
     assert (tm_shop.improvement(high, 229, moves, compatible)
             > tm_shop.improvement(low, 229, moves, compatible) * 0.5)
     s = shopper(party=(high, low), items=((229, 1),))
@@ -569,7 +558,7 @@ def test_greedy_choice_reassesses_after_one_tm_is_taught():
 
 THUNDERBOLT, THUNDER = 224, 225
 ELECTRIC = {THUNDERBOLT: 85, THUNDER: 87}
-# The Yellow post_game Haunter's Lick, Confuse Ray, Night Shade and Hypnosis.
+# Lick, Confuse Ray, Night Shade and Hypnosis.
 HAUNTER_MOVES = [122, 109, 101, 95]
 
 
@@ -609,7 +598,6 @@ PLAN = Goal('collect_plan', 'Plan', 'Choose a project')
 
 
 def on_trip(shop_data):
-    """A policy two steps into a TM trip, with the frames the second step counted."""
     policy = StrategicPolicy(1)
     policy.tm_moves, policy.tm_compatible = shop_data
     s = shopper()
@@ -620,7 +608,6 @@ def on_trip(shop_data):
 
 
 def application_load(tmp_path, monkeypatch, shop_data, policy_state):
-    """A new application emulator after its checkpoint loader read ``policy_state`` from a saved manifest."""
     import json
     from unittest.mock import Mock
     from pokesim import config
@@ -647,7 +634,6 @@ def test_a_trip_under_way_goes_on_after_the_application_loads_its_save(tmp_path,
     policy = on_trip(shop_data)
     plan = policy.tm_plan
     loaded = application_load(tmp_path, monkeypatch, shop_data, policy.state_dict())
-    # The same item for the same partner, whose signature compares as the cartridge reads it.
     assert loaded.tm_plan == plan
     assert loaded.tm_plan['signature'] == tm_shop.signature(shopper().party[plan['target']])
     # The save keeps the 120 frames spent, and the first step after the load adds none, since the time
@@ -683,7 +669,7 @@ def test_a_rewind_to_a_trip_that_has_since_stood_down_leaves_it_aside(shop_data)
     assert policy.tm_plan == plan and monitor.standing_down(key, policy.clock)
     s = replace(shopper(), frame=shopper().frame + 5000)
     goal, _ = policy._tm_development(s, PLAN, False)
-    # The next best purchase may go instead, as after a stand-down without a load.
+    # The next best purchase may go instead.
     assert (policy.tm_plan or {}).get('item') != plan['item'] and goal.title != policy._buy_goal(s, plan).title
 
 
@@ -699,7 +685,6 @@ def test_an_older_save_without_a_trip_starts_none(shop_data):
 
 def test_a_paid_trip_never_starts_again_from_its_result(purchase_fixture, tmp_path, monkeypatch, shop_data):
     emu, before, item, _, _ = purchase_fixture
-    # The save the sale starts from carries the trip under way.
     emu.store.write_checkpoint(b'source', {'frame': before.frame, 'policy_state': emu.policy.state_dict(),
                                            'run_memory': {}})
     assert emu.store.checkpoint_metadata(emu.store.latest_state())['policy_state']['tm_plan']

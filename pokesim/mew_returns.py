@@ -1,8 +1,8 @@
 """Walking earns one Mew return, redeemed by a later League victory.
 
-The kv value is the walking clock: the interval, the step total the walk ends at, and the League
-wins counted when it ended. The next win opens a ``mew`` claim (return_claims.py), the gift delivers
-it, and the clock waits in between.
+The kv value holds the interval, the step total the walk ends at and the League wins counted when it
+ended. The next win opens a ``mew`` claim (return_claims.py), the gift delivers it, and the clock
+waits in between.
 """
 from . import config, return_claims, rewards
 from .legendary_returns import STEPS
@@ -12,7 +12,6 @@ KEY = 'mew-returns-v1'
 
 
 def eligible(store, snapshot):
-    """Whether this game has had its first Mew and a League win, so walking brings the next one."""
     from .policies.collection import champion
     return bool(store.read('pokesim-mew-v1') or 151 in snapshot.owned) and champion(snapshot)
 
@@ -44,7 +43,6 @@ def observe(store, snapshot):
 
 
 def earn(store):
-    """Open the Mew claim once a League win follows the finished walk."""
     from .progress_events import frame
     with store.transaction() as db:
         return_claims.earn_mew(db, 1, frame(store))
@@ -56,12 +54,11 @@ def ready(store):
 
 
 def ready_db(db):
-    """The open Mew claim, while Mew returns are on."""
     return return_claims.open_mew(db) if getattr(config, 'MEW_RETURN_STEPS', 1000000) else None
 
 
 def deliver(db, number, *, frame, seed, reward_id=None, reasons=''):
-    """Mark claim ``number`` delivered in the gift's transaction, and walk again from here."""
+    """Must run in the gift's transaction."""
     total = kv.get(db, STEPS, {}).get('total', 0)
     return_claims.deliver_mew(db, number, 1, frame=frame, seed=seed, reward_id=reward_id, total=total,
                               every=getattr(config, 'MEW_RETURN_STEPS', 1000000), reasons=reasons)

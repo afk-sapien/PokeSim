@@ -1,4 +1,3 @@
-"""Menu ownership survives goal changes and discards obsolete confirmation state."""
 from pokesim.policies.progression import Goal
 from pokesim.policies.shopping import ShoppingController
 from pokesim.policies.storage import StorageController

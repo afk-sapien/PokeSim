@@ -121,7 +121,6 @@ def compose_check(args):
             subprocess.run([*command, 'logs', '--no-color', '--tail', '100'], env=env, timeout=30)
             raise
         finally:
-            # Remove only this uniquely named test project's disposable resources.
             subprocess.run([*command, 'down', '--volumes', '--remove-orphans'],
                            env=env, check=True, timeout=60)
 
@@ -189,7 +188,6 @@ def quickstart(args):
             compose('logs', '--no-color', '--tail=100')
             raise
         finally:
-            # Only this randomly named test project's disposable volume is removed.
             compose('down', '--volumes', '--remove-orphans')
 
 
@@ -203,7 +201,7 @@ def first_run(args):
 
     raw = (args.rom or pyboy.demo_rom()).read_bytes()
     if not args.rom:
-        # Only this isolated probe accepts the redistributable demo cartridge.
+        # The demo cartridge is accepted in this process only.
         desktop_setup.ROM_NAMES[hashlib.sha1(raw).hexdigest()] = 'Pokémon Red'
 
         def demo_portraits(rom, species):

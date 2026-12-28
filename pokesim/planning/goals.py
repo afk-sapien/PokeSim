@@ -1,13 +1,7 @@
-"""One record per goal: what the goal is, and what it has done since it started.
+"""One record per goal: what the goal is, and what it has done since it started (docs/design/typed-goals.md).
 
-A goal's spec is what the offers draw built for it: its kind, its params and its key. Its run is the
-record the save keeps, the spec's params beside everything written after the goal started. The kind's
-rules name those run fields, and the split follows one rule: a field set before the start is a param,
-and a field set after it is run state. A write to a param once the goal is under way raises, so the
-split stays true.
-
-``GoalRun`` is a dict, so the save shape does not change, and an older build loads a newer save. The
-design is in docs/design/typed-goals.md.
+A field set before the start is a param, and a field set after it is run state. ``GoalRun`` is a dict,
+so the save shape stays plain and an older build loads a newer save.
 """
 from __future__ import annotations
 
@@ -18,8 +12,7 @@ from typing import Mapping
 
 @dataclass(frozen=True)
 class GoalSpec:
-    """What a goal is. ``kind`` is the method, ``params`` the offers draw's fields and ``key`` the
-    monitor key its stand-downs and spent frames are kept under."""
+    """What a goal is. Its stand-downs and spent frames are kept under ``key``."""
     kind: str
     params: Mapping
     key: str
@@ -49,21 +42,17 @@ class ParamWrite(TypeError):
 
 
 class Rules:
-    """A goal kind's rules. Each Gen I method has one subclass (policies/kinds.py), and so has each Gen II
-    goal record (gen2/kinds.py)."""
+    """A goal kind's rules, subclassed in policies/kinds.py and gen2/kinds.py."""
     kind = ''
     # Fields written after the goal starts. Every other field is a param.
     run = frozenset()
-    # Fields the spec keeps as its kind and key rather than as params. A Gen I project names its kind
-    # in ``method`` and may carry its own ``key``.
+    # Fields the spec keeps as its kind and key rather than as params.
     spec_fields = frozenset({'key', 'method'})
 
     def spec_kind(self, record):
-        """The kind of the goal ``record``. A kind with no rules of its own goes by the record's method."""
         return self.kind or record['method']
 
     def spec_key(self, record):
-        """The monitor key the goal ``record`` is kept under."""
         return record.get('key', self.spec_kind(record))
 
     # One rules object serves every goal of its kind, so a copied goal keeps it.
@@ -86,13 +75,10 @@ class GoalRun(dict):
 
     @classmethod
     def start(cls, offer, rules):
-        """A run of ``offer``, a dict the offers draw built. The run has its own copy of it."""
         return cls.from_dict(offer, rules)
 
     @classmethod
     def from_dict(cls, record, rules):
-        """The run a save or an offer kept as ``record``. Its params are every field but the run fields
-        and those the spec keeps as its kind and key."""
         params = {name: value for name, value in record.items()
                   if name not in rules.run and name not in rules.spec_fields}
         spec = GoalSpec.make(rules.spec_kind(record), params, rules.spec_key(record))
@@ -102,7 +88,6 @@ class GoalRun(dict):
         return _restore, (self.spec, self.rules, dict(self))
 
     def replace(self, **fields):
-        """A new run of the same goal with ``fields`` written, which leaves this run as it was."""
         for name in fields:
             self._writes(name)
         return _restore(self.spec, self.rules, {**self, **fields})

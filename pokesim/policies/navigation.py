@@ -21,11 +21,10 @@ PAIR_COLLISIONS = {(ts, a, b) for ts, a, b in DATA["collision_pairs"]}
 WATER_TILESETS = {"OVERWORLD", "PLATEAU", "FOREST", "CAVERN", "SHIP_PORT"}
 WATER_TILES = (0x14, 0x32, 0x48)
 OPTIONAL_LIFTS = {MAPS[row.map] for row in HAND if row.kind == 'lift'}
-# Where Red, Blue and Yellow look at the tile in front of the player before a warp (pokered
-# home/overworld.asm, ExtraWarpCheck and CheckWarpsNoCollision). There a warp square whose own tile
-# is not an arrival tile warps only while the player faces a carpet tile, at the end of a step with the
-# direction still held or on a press into the carpet. Copied from data/tilesets/warp_tile_ids.asm and
-# warp_carpet_tile_ids.asm.
+# Where a warp square whose own tile is not an arrival tile warps only while the player faces a carpet tile,
+# at the end of a step with the direction still held or on a press into the carpet (pokered
+# home/overworld.asm, ExtraWarpCheck and CheckWarpsNoCollision). Copied from
+# data/tilesets/warp_tile_ids.asm and warp_carpet_tile_ids.asm.
 FRONT_WARP_TILESETS = {"OVERWORLD", "SHIP", "SHIP_PORT", "PLATEAU"}
 FRONT_WARP_MAPS = {MAPS[name] for name in ('ROCKET_HIDEOUT_B1F', 'ROCKET_HIDEOUT_B2F', 'ROCKET_HIDEOUT_B4F',
                                            'ROCK_TUNNEL_1F')}
@@ -98,14 +97,9 @@ class StoryWorld:
 
 
 def _guard_gates():
-    """(condition, tiles) for each guard or door that turns the player back until its condition holds.
-
-    The tiles come from the generated gate table and the Silph Co doors in the strategy data. Unmodelled,
-    a run without a Bicycle paced the Route 18 gate until the explore project timed out, and a run with
-    six badges argued with the Volcano Badge guard on Route 23 indefinitely.
-    """
+    """(condition, tiles) for each guard or door that turns the player back until its condition holds."""
     # Cycling Road stays closed with the Bicycle too. Route 17 pushes a player who presses nothing back
-    # down the hill, so each short northbound press between the gaps of a walk was undone at once.
+    # down the hill, which undoes each short northbound press.
     found = [(AnyOf(()), frozenset((MAPS[name], x, y) for x, y in coords)) for name, coords in gates.CYCLING_ROAD]
     drink = AnyOf((Event(SAFFRON_OPEN),) + tuple(Item(name) for name in gates.DRINKS))
     found += [(drink, frozenset((MAPS[name], x, y) for x, y in coords)) for name, coords in gates.SAFFRON_GATES]
@@ -149,7 +143,7 @@ class _Directions(dict):
         self._owner._touch(self._map)
 
     def __setitem__(self, key, value):
-        # Walking an edge again records what is already known, which leaves searches valid.
+        # An unchanged edge gets no new stamp, which leaves searches valid.
         if key in self and self[key] == value:
             return
         super().__setitem__(key, value)
@@ -195,11 +189,8 @@ class _Directions(dict):
 
 
 class EdgeMap(dict):
-    """Observed edges by square with a stamp per map that changes on every edit.
-
-    Searches compare stamps instead of rereading every edge, so the cost of noticing an edit
-    does not grow with the number of squares the run has walked.
-    """
+    """Observed edges by square with a stamp per map that changes on every edit, so a search need not reread
+    every edge."""
 
     def __init__(self, values=()):
         super().__init__()
@@ -267,7 +258,7 @@ class Navigator:
     def __init__(self):
         self.visits = {}
         self.edges = {}
-        # The edges last listed for a save: their map, its version then and the list.
+        # The edges last listed for a save: (EdgeMap, its version then, the list).
         self._edge_cells = None, None, None
         self.blocked = {}
         self.failures = {}
@@ -291,14 +282,13 @@ class Navigator:
         # The map the player was on when the maps were last compared.
         self._live_seen = None
         self._edges_seen = None
-        # Counts changes to the searched graph, so a search that found nothing is not repeated
-        # until the graph it ran on changes.
+        # Counts changes to the searched graph, so a failed search is not repeated on the same one.
         self._graph_generation = 0
         self._failed_route = None
         self._neighbor_cache = {}
         self._compiled_graph = None
         self._open_navigation = None
-        # The last question still_reaches searched for and its answer, kept until what it read changes.
+        # The last question still_reaches searched for and its answer.
         self._reach_asked = None
         self._reach_answer = False
         self._story_key = None
@@ -325,7 +315,7 @@ class Navigator:
                bytes(snapshot.hidden_objects), allow_remote_puzzles)
         if self._cache_story and key == self._story_key:
             tiles, closed, blocks, cleared, surf, cut = self._story_result
-            # Restore fresh containers because travel and puzzle policies can override them.
+            # Fresh copies, because travel and puzzle policies can change them.
             self.tile_overrides = dict(tiles)
             self.closed_passages = set(closed)
             self.story_blocks = set(blocks)
@@ -365,7 +355,6 @@ class Navigator:
         self.story_blocks = set(SEAFOAM_HOLES)
         for flags, squares in CURRENTS:
             if not all(event_set(snapshot.event_flags, flag) for flag in flags):
-                # The current pushes the player away from these apparent exits.
                 self.story_blocks.update(squares)
         if not event_set(snapshot.event_flags, HIDEOUT_DOOR_FLAG):
             # The map draws this door open. The map script shuts it until the Rocket behind it is beaten,
@@ -402,9 +391,8 @@ class Navigator:
     def observe(self, pos, frame, walking=False, interrupted=False):
         if pos != self.last_pos:
             if self.attempt and self.attempt[0] == self.last_pos and pos[0] != self.last_pos[0]:
-                # A step through a warp lands on the far warp tile, and the game can walk the player off it
-                # before the next sample. The tile the step aimed at is counted too, so a walk to the least
-                # visited tile sees that warp as used.
+                # The game can walk the player off a warp's landing tile before the next sample, so the tile
+                # the step aimed at counts as visited too.
                 aimed = dict(self.neighbors(self.last_pos, frame)).get(self.attempt[1])
                 if aimed is not None and aimed[0] == pos[0] and aimed != pos:
                     self.visits[aimed] = self.visits.get(aimed, 0) + 1
@@ -458,10 +446,9 @@ class Navigator:
         self.failures.clear()
 
     def state_dict(self):
-        # Flat integers, because one small list per tile made every save and every checkpoint
-        # read build about 300,000 lists, and those bursts kept growing the worker (issue #111).
+        # Flat integers, because one small list per tile is about 300,000 lists a save, which grows the
+        # worker's memory for good.
         visits = [value for p, n in sorted(self.visits.items()) for value in (*p, n)]
-        # A long run walks new edges rarely, so their list is kept until one changes.
         known, version, edges = self._edge_cells
         if known is not self.edges or version != self.edges.version:
             order = {dr: i for i, dr in enumerate(DIRS)}
@@ -517,13 +504,11 @@ class Navigator:
         return direction
 
     def open_target(self, snapshot, targets):
-        """The nearest of ``targets`` a walk reaches past the boulder gates the run can open, or None.
-        This navigator's own path stays as it is.
+        """The nearest of ``targets`` a walk reaches past the boulder gates the run can open, or None. Leaves
+        this navigator's own path as it is.
 
-        A gate is open once its switch is set. With Strength it also counts as open once the walk
-        reaches its switch, where the puzzle policies push a boulder on the way. Each Victory Road
-        puzzle is solved from the south, so a run south of the road reaches the Plateau, and from the
-        Plateau no switch and no southern mart is in reach."""
+        With Strength a gate counts as open once the walk reaches its switch. Each Victory Road puzzle is
+        solved from the south, so from the Plateau no switch is in reach."""
         pos = (snapshot.map, snapshot.x, snapshot.y)
         if pos in targets:
             return pos
@@ -546,7 +531,7 @@ class Navigator:
 
     def still_reaches(self, snapshot, target):
         """Whether the gates open now lead to ``target``, or only timed blocks close the way for a moment.
-        This navigator's own path stays as it is, and answers without a search while the walk is on it."""
+        Leaves this navigator's own path as it is."""
         pos = (snapshot.map, snapshot.x, snapshot.y)
         step = next((step for step in self.path if step[0] == pos), None)
         if pos == target or (step and self.path[-1][2] == target
@@ -555,7 +540,7 @@ class Navigator:
         navigation = self._opened(snapshot)
 
         def asked():
-            # Counts the gates, the blocks in force and the people on this map, whatever frame was searched last.
+            # Brings the generation up to date with the gates, blocks and people at this frame.
             navigation._search_neighbors(snapshot.frame)
             return navigation._graph_generation, pos, target
         if self._reach_asked != asked():
@@ -622,7 +607,7 @@ class Navigator:
                 return None
         elif warp[2] == -1:
             # An exit back to the previous map on the map's edge, such as a cave mouth, only warps
-            # while walking off that edge. Pacing along a pair of them never leaves.
+            # while walking off that edge.
             outward = {name for name, edge in (("left", x == 0), ("right", x == world["width"] - 1),
                                                ("up", y == 0), ("down", y == world["height"] - 1)) if edge}
             if outward and direction not in outward:
@@ -662,9 +647,8 @@ class Navigator:
     def _standing(self, m, world):
         """The squares of map ``m`` that an object stands on. People who walk about are no wall."""
         positions = self.live_positions if self.live_map == m else []
-        # Every shown object stands on its tile, item balls, Oak and Blue too. A hidden or collected one is cleared.
-        # One whose own place is a door is no wall there. The S.S. Anne rival, back on the captain's after he won,
-        # walks down by script. A boulder pushed onto a ladder is a wall.
+        # Every shown object is a wall, item balls too, unless its own place is a door, as the S.S. Anne
+        # rival's is, who walks down by script. A boulder pushed onto a ladder is a wall.
         stood = [((o[0], o[1]), positions[i] if i < len(positions) else (o[0], o[1]))
                  for i, o in enumerate(world['objects'])
                  if o[3] == 'STAY' and (m, o[0], o[1]) not in self.cleared_objects]
@@ -672,7 +656,7 @@ class Navigator:
         return frozenset(here for home, here in stood if here != home or home not in doors)
 
     def _search_neighbors(self, frame):
-        # Custom graph providers retain their existing expansion semantics.
+        # A subclass or test may replace the graph.
         if getattr(self.neighbors, '__func__', None) is not Navigator.neighbors:
             return lambda pos: self.neighbors(pos, frame)
         if WORLD is _PACKAGED_WORLD:
@@ -683,8 +667,7 @@ class Navigator:
                      frozenset(FORCED.items()), frozenset(OPTIONAL_LIFTS), frozenset(SEAFOAM_HOLES),
                      frozenset(PAIR_COLLISIONS), frozenset(LEDGES), frozenset(MAPS.items()),
                      frozenset(WATER_TILESETS), tuple(DIRS.items()))
-        # What the story changes, square by square. A picked-up item or a League room's door changes
-        # one map, so only the maps whose squares can step into that map (connected_maps) are dropped.
+        # What the story changes, square by square, so only maps that can step into a changed one are dropped.
         story = frozenset((*((s, 'cleared') for s in self.cleared_objects), *self.tile_overrides.items(),
                            *((s, 'block') for s in self.story_blocks), *((s, 'closed') for s in self.closed_passages)))
         touched = set()
@@ -703,7 +686,6 @@ class Navigator:
                     self._neighbor_cache.pop(m, None)
                     self._world_indices.pop(m, None)
         self._story_squares = story
-        # Edge stamps change on every edit, so only maps with new stamps are compared.
         edges = self._edges
         seen = self._edges_seen
         if seen is None or seen[0] is not edges:
@@ -745,7 +727,6 @@ class Navigator:
         return neighbors
 
     def neighbors(self, pos, frame):
-        # Direct callers always observe current mutable navigation state.
         return self._neighbors(pos, frame, {})
 
     def _neighbors(self, pos, frame, indices):
@@ -768,8 +749,8 @@ class Navigator:
                 # A step seen through a tree after Cut grows back with the map, so it needs Cut again.
                 if not self.can_cut and cut_tree(ts, front):
                     continue
-                # A step seen onto water needs Surf again, as one seen through a tree needs Cut. Vermilion
-                # Dock walks on a tile Surf also reads as water, so a tile the land passes needs no Surf.
+                # A step seen onto water needs Surf again. Vermilion Dock walks on a tile Surf also reads as
+                # water, so a tile the land passes needs no Surf.
                 landing = WORLD.get(q[0])
                 tile = self.active_tile(landing, q[1], q[2]) if landing else None
                 if (not self.can_surf and landing and landing["tileset"] in WATER_TILESETS
@@ -788,8 +769,7 @@ class Navigator:
                         if destination and destination[0] == q[0]:
                             q = destination
                             break
-            # A sampled step can land on a doorway before its map transition finishes.
-            # Resolve those old observations through the doorway instead of creating a dead end.
+            # A step can be sampled on a doorway before its map transition finishes.
             if q[0] == m and q != pos:
                 target_world = WORLD.get(m, {})
                 warp = next((w for w in target_world.get("warps", []) if w[:2] == list(q[1:])), None)
@@ -884,8 +864,7 @@ class Navigator:
         return nearest
 
     def nearest_start(self, starts, goals, frame, limit=60000):
-        """(steps, start) for the start nearest ``goals``, the first on a tie, from one search that leaves
-        every start at once. None when no start reaches a goal."""
+        """(steps, start) for the start nearest ``goals``, the first on a tie, or None."""
         goals = frozenset(goals)
         neighbors = self._search_neighbors(frame)
         origin = {}
@@ -907,8 +886,7 @@ class Navigator:
 
     def opens_at(self, pos, goals, frame):
         """The frame a route from ``pos`` to ``goals`` exists again when only timed blocks close the way,
-        or None when it stays closed once they all ran out. A block (observe) only steers the walk around a
-        step that failed twice, such as a person standing in the way."""
+        or None when it stays closed once they all ran out."""
         ends = sorted({until for until in self.blocked.values() if until > frame})
         if not ends or self.nearest_start((pos,), goals, ends[-1]) is None:
             return None
@@ -972,11 +950,8 @@ class Navigator:
     def ball_route(self, pos, goals, frame, opens, limit=60000):
         """(direction, ball) for a walk that reaches ``goals`` only once it picks up a shown item ball, or None.
 
-        A shown ball stands on its tile (_index_world). Here each one that ``opens(tile, obj)`` allows counts
-        as a step the walk takes after picking it up. The search takes the route with the fewest balls, the
-        shortest of those, so a goal any route reaches without a ball gives None: that walk is route's.
-        ``ball`` is the first ball on the route, and ``direction`` is the route's first step, the step onto
-        the ball when the walk stands next to it."""
+        Each ball that ``opens(tile, obj)`` allows counts as a step. The route has the fewest balls, then the
+        fewest steps, and one with no ball gives None. ``ball`` is the first ball on the route."""
         if not self.use_world:
             return None
         balls = {(m, o[0], o[1]) for m, world in WORLD.items() for o in world['objects']
@@ -1020,11 +995,8 @@ class Navigator:
         return (route[0][0], ball) if ball else None
 
     def explore(self, pos, frame, rng, targets=()):
-        """A direction to look around from ``pos``: the least visited free neighbor, else an unblocked direction.
-
-        While a target in ``targets`` is on this map, a step to another map is not a free step. A Yellow run
-        held in the Fan Club had up, left and right blocked, and the explorer took the exit mat down out of
-        the room its target was in."""
+        """The direction of the least visited free neighbor, else an unblocked one. While a target is on this
+        map, a step to another map is not a free step."""
         options = list(self.neighbors(pos, frame))
         leaving = set()
         if any(target[0] == pos[0] for target in targets):
@@ -1042,12 +1014,8 @@ class Navigator:
         forward = self.route(pos, goals, frame)
         if forward is None or curiosity <= 0 or rng.random() >= curiosity:
             return forward
-        # Stay on this map during detours, avoiding accidental exits and warp loops. A detour takes one
-        # plain step. A ledge jump lands two tiles away and cannot be walked back, and on Route 22 one
-        # sent a League return around the whole route again and again until it gave up. A step back to
-        # the tile the walk just left is no detour either. On a Route 22 ledge row it was the only side
-        # step, and three of them back and forth read as a movement cycle, which blocked the way on for
-        # 1,800 frames, so a League return jumped the ledge and gave the rematch up.
+        # A detour is one plain step on this map. A ledge jump lands two tiles away and cannot be walked back,
+        # and steps back and forth read as a movement cycle, which blocks the way on for 1,800 frames.
         options = [(dr, q) for dr, q in self.neighbors(pos, frame)
                    if q[0] == pos[0] and dr != forward and q != behind and abs(q[1] - pos[1]) + abs(q[2] - pos[2]) == 1]
         if not options:

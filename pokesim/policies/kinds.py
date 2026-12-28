@@ -1,11 +1,8 @@
 """The rules of each Gen I goal kind: its key, its goal now, when it is done, its budget and its label.
 
-A kind is a project's method. Each one has a rules class here, and ``rules(method)`` finds it. The
-flags that change a method's meaning (``repeat``, ``dv_hunt``, ``legendary_return``, ``event_return``,
-``upgrade_evolution``, ``scoped_partner``) are params of the kind, read by its rules.
-
-``run`` names the fields a kind writes once its goal is under way. Every other field is a param, and
-GoalRun (planning/goals.py) refuses a write to one. The design is in docs/design/typed-goals.md.
+A kind is a project's method. ``run`` names the fields it writes once its goal is under way. Every other
+field is a param, and GoalRun (planning/goals.py) refuses a write to one. The design is in
+docs/design/typed-goals.md.
 """
 from __future__ import annotations
 
@@ -21,12 +18,8 @@ from . import marathon, training
 from .move_development import evolution_wait, move_name
 from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
 
-# Run fields every kind may write: what it gained, its last progress mark, a support trip under way,
-# the frames its clock left uncounted since that mark by why (collection.UNCOUNTED), the supplies it
-# prepared, the closest it came to its target, the hunt number and cap invariants.allowance writes, the
-# clock a comeback's bound counts from (collection.Collection._start), and the mark a hunt for a linked
-# adventure's copy ends on once its battle runs from the target (collection.Collection.repeat_target), and
-# a repeat's catch receipts (Kind.caught).
+# Run fields every kind may write. ``unkept`` ends a hunt for a linked adventure's copy once its battle runs
+# from the target.
 BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'budget_frames', 'supplies_prepared',
                       'closest_distance', 'hunt_number', 'capped', 'comeback_start', 'unkept', 'receipts'})
 # The params the goal catalogue lists, each (name, type, about). A species param is a Pokédex number.
@@ -34,22 +27,19 @@ SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')
 ITEM = ('item', 'item', 'the item to get')
 PARENT = ('parent', 'species', 'the held Pokémon it works with')
-# The purse the Celadon counter asks before it sells an evolution stone (shopping.item_for).
+# The purse shopping.item_for wants before it buys an evolution stone.
 STONE_PURSE = 2500
 
 
 def stone_sold(s):
-    """Whether the Celadon counter sells ``s`` an evolution stone: the purse it asks, and a free bag
-    entry or one the counter sells first to make room (ShoppingController.step)."""
+    """Whether the Celadon counter can sell ``s`` an evolution stone."""
     from .ledger import first_sale
     return s.money >= STONE_PURSE and (len(s.items) < BAG_SLOTS or first_sale(s, 'items', 'sale') is not None)
 
 
 def gift(view, goal):
-    """``goal``, the walk to an item someone hands over or a ball holds, or first the PC visit that
-    stores a spent key item to make it an entry (bag_room). The giver refuses the item into a full bag,
-    and a Red run after the League walked to each Fishing Guru for nothing. With nothing spent to store,
-    or once a stall set that visit aside, the item waits (None), as HM02 and the Bicycle do."""
+    """``goal``, the walk to an item, or first the PC visit that makes it a bag entry, since a giver refuses
+    an item into a full bag. None when no room can be made."""
     s = view.s
     if len(s.items) < BAG_SLOTS:
         return goal
@@ -60,8 +50,7 @@ def gift(view, goal):
 
 @dataclass
 class View:
-    """What a kind's rules read: the collection, the snapshot ``s``, the trainee's party index as the
-    step found it, whether the race ended this step, and the League counts a rematch adds to."""
+    """What a kind's rules read. ``trainee`` is a party index."""
     collection: object
     s: object
     trainee: int | None = None
@@ -70,19 +59,17 @@ class View:
 
 
 class Kind(Rules):
-    """A kind's rules. A method with no class of its own, as an older save or a test may hold, takes these."""
+    """A kind's rules. A method with no class of its own, as an older save may hold, takes these."""
     run = BASE_RUN
     # The director's category for its outcome counts. A legendary project is 'legendary' whatever its kind.
     category = 'collection'
-    # Frames the kind's own clock starts with (training's session, the race), or None for a kind whose
-    # budget the monitor keeps.
+    # Frames the kind's own clock starts with, or None for a kind whose budget the monitor keeps.
     clock = None
-    # The kind catches wild Pokémon over and over, so its encounters feed the hunt counters.
+    # Whether its encounters feed the hunt counters.
     wild = False
     # A repeat of the kind brings its own balls, which the Safari Zone gives instead.
     own_balls = False
-    # A repeat of the kind is caught in a battle, so it also counts the battle's catch receipts
-    # (Collection.observe), since a release at the PC can bring the copies held back down (Kind.caught).
+    # A repeat of the kind also counts the battle's catch receipts (caught).
     battle_caught = False
     # Plain words for the kind and its params, for the goal catalogue.
     about = 'a collection goal'
@@ -99,11 +86,10 @@ class Kind(Rules):
         return self.clock is not None
 
     def key(self, p):
-        """The monitor key of the project ``p``, the offers draw's dict."""
         return str(p.get('species', 0)) + ':' + p['method'] + ':' + str(p.get('map', 0)) + ':' + str(p.get('fragment', ''))
 
     def battle_progress(self, p):
-        """Whether a battle that ends is progress for ``p``, as for a hunt."""
+        """Whether a battle that ends is progress for ``p``."""
         return False
 
     def target(self, view, p):
@@ -115,7 +101,6 @@ class Kind(Rules):
         return self.target(view, p)
 
     def owned(self, view, run):
-        """Whether the run has its species or item, or its repeat or return is done."""
         s = view.s
         target, item = run.get('species'), run.get('item')
         finished = (target and c.dex(target) in s.owned) or (not target and item and any(i == ITEMS[item] for i, q in s.items if q))
@@ -128,10 +113,8 @@ class Kind(Rules):
         return finished
 
     def caught(self, s, run):
-        """The copies a repeat has gained past its start. A kind that catches in a battle takes the larger of
-        that and its catch receipts: the receipt counts a catch a release at the PC brought back down, and the
-        copies held count one whose receipt was lost, to a reload between the ball and the first read
-        (CatchWatch.reset) or to a save from before the receipts."""
+        """The copies a repeat has gained past its start. A release at the PC can bring the copies held back down,
+        and a reload just after the ball loses the receipt, so a battle kind takes the larger of the two."""
         held = max(0, c.held_count(s, run.get('species')) - run['initial_count'])
         return max(run.get('receipts', 0), held) if self.battle_caught else held
 
@@ -154,7 +137,6 @@ class Kind(Rules):
         return None if self.own_clock else 3 * c.expected_frames(p)
 
     def label(self, run):
-        """The run's name when it ends, in the plan history."""
         target, item = run.get('species'), run.get('item')
         return c.name(target) if target else item.replace('_', ' ').title() if item else run['method'].title()
 
@@ -168,7 +150,6 @@ class Kind(Rules):
 
 
 class Hunt(Kind):
-    """Wild encounters on a map, until the catch."""
     wild = True
     own_balls = True
     battle_caught = True
@@ -184,8 +165,6 @@ class Hunt(Kind):
                    else 'a partner an in-game trade needs' if p.get('partner')
                    else 'more chances to find high DV partners' if p.get('dv_hunt')
                    else 'another partner for the collection' if p.get('repeat') else 'a missing Pokédex entry')
-        # Every hunt runs from the battles it cannot catch from (planner design S5): Pokédex, partner,
-        # repeat and high DV searches alike.
         return Goal('collect_hunt', 'Find ' + c.name(sid), f'Search {c.place(p["map"])} for {purpose}',
                     tuple(t[:3] for t in points), approaches=tuple(t for t in points if t[3]), kind=HUNT)
 
@@ -227,8 +206,7 @@ class Source(Kind):
     def step(self, view, p):
         s = view.s
         if self.received and len(s.party) >= 6:
-            # A party of field-move holders, Yellow's Pikachu and the strongest battler has nothing to
-            # deposit. Offering the gift anyway parked the adventure at a PC until the project timed out.
+            # A party of field-move holders, Yellow's Pikachu and the strongest battler has nothing to deposit.
             if not c.partner_exchange_possible(s):
                 return None
             return Goal('party_collection_space', 'Make room for a gift', 'Store a reserve before receiving a Pokémon',
@@ -254,15 +232,13 @@ class Source(Kind):
         held = run.setdefault('initial_held', run.get('initial_count', c.held_count(s, target)))
         if not finished and not s.in_battle and not view.collection.available(s, run):
             if c.held_count(s, target) <= held:
-                # The source left the room or the game closed it, for example the other Fighting
-                # Dojo ball was taken. Waiting on it could only end in a stand-down two minutes later.
+                # The game closed the source, for example once the other Fighting Dojo ball is taken.
                 return Abandon(f'{c.name(target)} is no longer offered here')
             finished = True
         return finished
 
 
 class Static(Source):
-    """A Pokémon standing in the world, a legendary or Snorlax among them."""
     kind = 'static'
     run = BASE_RUN | {'initial_held'}
     about = 'battle and catch a Pokémon standing in the world'
@@ -416,10 +392,8 @@ class Rematch(Kind):
             # Money stops at 999,999, so at the cap a rematch earns experience only.
             purpose = 'Earn prize money and experience for collecting' if s.money < 999999 else 'Earn experience while nothing else is left'
             return at('collect_rematch', 'Return for a League rematch', purpose, 'INDIGO_PLATEAU_LOBBY', 8, 10)
-        # The title starts with "Challenge", so the boss check guards the walk into Lorelei's room and
-        # the party heals at the Indigo Plateau Center first. Titled "Begin a League rematch", the check
-        # first ran inside the League, where no nurse is in reach, and Red met the Elite Four again and
-        # again with its level 100 fighters out of PP until a battle at Lance never ended.
+        # The title must start with "Challenge", so the boss check guards the walk into Lorelei's room and the
+        # party heals first. Inside the League no nurse is in reach.
         return object_goal('league_lorelei', 'Challenge Lorelei in a League rematch',
                            'Fund the next expeditions' if s.money < 999999 else 'Run the League again', 'LORELEIS_ROOM', 'LORELEI')
 
@@ -467,8 +441,7 @@ class Prize(Kind):
     run = BASE_RUN | {'initial_coins'}
 
     def finished(self, view, run):
-        # A visit that buys coins and then stops on the rematch floor made progress. It ends advanced with no
-        # stand-down and comes back when the purse reaches the offer line again.
+        # A visit that buys coins and then stops on the rematch floor made progress, so it gets no stand-down.
         bought = view.s.coins - run.setdefault('initial_coins', view.s.coins)
         if bought > 0:
             run.setdefault('gains', {})['coins'] = bought
@@ -482,9 +455,7 @@ class Prize(Kind):
                                           'CELADON_DINER', 'GYM_GUIDE'))
         cost = c.PORYGON_COINS.get(collection.version, 9999)
         if s.coins < cost:
-            # No purchase takes the purse under funds_needed, the floor a League rematch for prize money
-            # waits on. Buying down to a fixed 10,000 left 9,587 of a 12,300 floor, and the rematch it
-            # then made urgent came before new Pokédex entries.
+            # Under funds_needed a League rematch for prize money comes before new Pokédex entries.
             from .ledger import funds_needed
             if s.money - c.COINS_PRICE < funds_needed(s):
                 collection.remaining = 0
@@ -605,15 +576,14 @@ class Train(Partner):
 
 
 class DayCare(Kind):
-    """Leave a boxed copy at the Day Care to walk to 100, or take it back to a box at 100. Each move
-    comes from Collection.day_care_move, which also gives back any seat the errand lent."""
+    """Leave a boxed copy at the Day Care to walk to level 100, or take it back to a box at 100."""
     kind = 'day_care'
     category = 'training'
     about = 'leave a held Pokémon at the Day Care to reach level 100'
     params = (PARENT,)
 
     def key(self, p):
-        # The return leg that brings a lent seat home stands down apart from its errand (Collection.pick).
+        # The return leg that brings a lent seat home stands down apart from its errand.
         return f'day_care:{p["trainee_key"]}' + (':return' if p.get('return_leg') else '')
 
     def step(self, view, p):
@@ -645,5 +615,4 @@ OTHER = Kind()
 
 
 def rules(method):
-    """The rules of the kind ``method``. A method with no rules of its own takes the plain Kind's."""
     return RULES.get(method, OTHER)

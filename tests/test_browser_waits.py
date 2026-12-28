@@ -1,8 +1,7 @@
 """Browser waits poll with a function, so the page's CSP never has to allow eval.
 
-Playwright evaluates a wait_for_function string once from DevTools, where the CSP does not apply. A bare
-expression is evaluated again on every later poll from the page, where script-src 'self' refuses it. An
-arrow function is evaluated once and then only called, so it passes however long the wait takes.
+Playwright evaluates a bare wait_for_function expression again on every later poll from the page, where
+script-src 'self' refuses it. An arrow function is evaluated once from DevTools and then only called.
 """
 import ast
 import re

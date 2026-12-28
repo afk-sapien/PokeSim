@@ -19,15 +19,14 @@ SIZE = '(value) => parseFloat(getComputedStyle(value).fontSize)'
 
 
 def check_card(page, card, buttons, width):
-    """The card's readings, link and keys sit where a hand can reach them, and the card fits the page."""
     page.evaluate('window.scrollTo(0, 0)')
     assert card.locator('.card-played .readout').evaluate(SIZE) == card.locator('.card-usage .readout').first.evaluate(SIZE), width
-    # The name is the one link, and it covers the card: a click anywhere off the buttons opens the adventure.
+    # The name's link covers the card, so a click anywhere off the buttons opens the adventure.
     for spot in ('.card-played', '.card-screen', '.card-banner'):
         box = card.locator(spot).bounding_box()
         assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
                              [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', (width, spot)
-    # The speed, CPU and memory labels each say their scale in a tooltip, so they sit above the link and a hover reaches them.
+    # The labels sit above the link, or a hover would not reach their tooltips.
     scales = ('game seconds played per real second', 'one full processor core', '1 GiB')
     for label, scale in zip(card.locator('.card-usage dt span').all(), scales, strict=True):
         assert scale in label.get_attribute('title')
@@ -36,7 +35,6 @@ def check_card(page, card, buttons, width):
         assert box['width'] < 80, width
         assert label.evaluate('(label, [x, y]) => document.elementFromPoint(x, y) === label',
                               [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]), (width, scale)
-    # Each action is an icon button on one row, above the link.
     boxes = []
     for button in buttons:
         # elementFromPoint sees only the viewport, and the row can sit below it on a narrow page.
@@ -48,7 +46,6 @@ def check_card(page, card, buttons, width):
         boxes.append(box)
     assert len({round(box['y']) for box in boxes}) == 1, width
     assert all(left['x'] + left['width'] <= right['x'] for left, right in zip(boxes, boxes[1:])), width
-    # Four equal columns fill the row from edge to edge.
     assert max(box['width'] for box in boxes) - min(box['width'] for box in boxes) < 1, width
     row = card.locator('.card-open').bounding_box()
     assert abs(boxes[0]['x'] - row['x']) < 1, width
@@ -71,7 +68,7 @@ def check_settings_dialog(page, width):
     expect(dialog).not_to_be_visible()
 
 
-# The page loads once on the smallest phone and once on a laptop, then the window takes the widths between.
+# The page loads at the first width, then the window takes the others.
 @pytest.mark.parametrize('widths', [(320, 390, 640, 800), (1280, 1000, 1100, 1600)])
 def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypatch, widths):
     usage = {'cpu_percent': 83.4, 'memory_bytes': 244 * 1048576, 'observed_speed': 2.3, 'speed_status': 'ready'}
@@ -94,7 +91,6 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         page.set_viewport_size({'width': widths[0], 'height': 1000})
         page.goto(url)
         card = page.locator('.adventure-card')
-        # Hours played, speed, CPU and memory are one size, always in view.
         played = page.locator('.card-played .readout')
         expect(played).to_have_text('9,412')
         readings = card.locator('.card-usage .readout')
@@ -107,7 +103,6 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         page.evaluate('window.originalCard = document.querySelector(".adventure-card")')
         name = card.get_by_role('link', name='Blue', exact=True)
         expect(name).to_have_attribute('href', f"/games/{managers[0].registry.adventures()[0]['id']}/")
-        # Each action has a name and a tooltip.
         labels = ['Stop Blue', 'Download save for Blue', 'Archive Blue', 'Settings for Blue']
         buttons = [card.get_by_role('button', name=label, exact=True) for label in labels]
         for button in buttons:
@@ -115,7 +110,6 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
             assert button.get_attribute('title')
             expect(button.locator('svg')).to_have_count(1)
         check_card(page, card, buttons, widths[0])
-        # By keyboard: the name, then each action in order.
         name.focus()
         for button in buttons:
             page.keyboard.press('Tab')
@@ -127,7 +121,7 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         expect(card.locator('[data-meter="cpu"] i.on')).to_have_count(5)
         expect(card.locator('[data-meter="memory"] i.on')).to_have_count(4)
         assert page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
-        # A new reading redraws the card, and the focused button keeps focus on the new copy.
+        # A new reading redraws the card.
         buttons[1].focus()
         stored = managers[0].registry.adventures()[0]
         managers[0].registry.update(stored['id'], summary={
@@ -135,7 +129,6 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         expect(played).to_have_text('9,413', timeout=10000)
         assert not page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
         expect(buttons[1]).to_be_focused()
-        # The new copy gets the unchanged reading too.
         expect(readings).to_have_text(['19×', '47.1%', '410 MiB'])
         expect(card.locator('[data-meter="memory"] i.on')).to_have_count(4)
         for width in widths:
@@ -166,7 +159,6 @@ def test_a_failed_cards_reason_can_be_selected_and_copied(page, tmp_path, monkey
 @pytest.mark.parametrize('width', [320, 390, 1280])
 def test_logo_returns_to_library_without_a_separate_button(page, game, width):
     url, _, _, _ = game
-    # Use the real managed page renderer with the synthetic worker API behind it.
     html = render_game_page('index.html', base_path='/games/example', adventure_id='example', adventure_name='Blue')
     page.route('**/games/example/**', lambda route: route.continue_(
         url=route.request.url.replace('/games/example/', '/')))
@@ -219,7 +211,7 @@ def test_library_downloads_selected_save_and_reports_busy_game(page, tmp_path, m
         page.goto(url)
         blue = page.locator(f'[data-adventure-id="{games["Blue"]}"]')
         red = page.locator(f'[data-adventure-id="{games["Red"]}"]')
-        # A stopped card downloads from its last good save, so its key works too.
+        # A stopped card downloads from its last good save.
         expect(red.get_by_role('button', name='Download save for Red')).to_be_enabled()
         expect(red.locator('button:disabled')).to_have_count(0)
         with page.expect_download() as downloaded:
@@ -313,7 +305,6 @@ def test_running_adventure_archive_saves_and_stops_first_and_delete_waits_in_the
         assert (captured['path'] / 'save.state').read_bytes() == b'latest progress'
         row = captured['manager'].registry.adventure(captured['row']['id'])
         assert row['archived'] and row['state'] == 'stopped'
-        # Delete lives in the archive, behind the type-the-name confirmation.
         page.get_by_role('navigation', name='Library view').get_by_role('link', name='Archived', exact=True).click()
         expect(page).to_have_url(url + '/?view=archived')
         archived = page.locator(f'[data-adventure-id="{row["id"]}"]')
@@ -336,7 +327,7 @@ def test_library_has_three_tabs_and_the_old_trading_address_lands_on_the_library
         return create_app(manager)
     with serve(factory) as url:
         page.set_viewport_size({'width': width, 'height': 1000})
-        # Trading lives inside each game. The library keeps Library, Notifications and Settings.
+        # Trading lives inside each game.
         page.goto(url + '/trading')
         expect(page).to_have_url(url + '/')
         nav = page.get_by_role('navigation', name='Application')
@@ -364,7 +355,7 @@ def test_a_card_keeps_its_height_and_its_keys_in_every_state(page, tmp_path, mon
     places = {}
     with serve(factory) as url:
         page.set_viewport_size({'width': width, 'height': 1000})
-        # A new adventure has no hours yet, and the first reading must not move its keys.
+        # The first reading must not move the keys.
         for label, state, reason, summary in [
                 ('new', 'stopped', None, {}), ('starting', 'starting', None, {}), ('running', 'running', None, hours),
                 ('stop waits', 'running', None, {**hours, 'message': waiting}), ('stopping', 'stopping', None, hours),
@@ -414,13 +405,11 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         expect(selector.get_by_role('link')).to_have_text(['Adventures', 'Archived'])
         expect(selector.get_by_role('link', name='Adventures', exact=True)).to_have_attribute('aria-current', 'page')
         expect(page.get_by_role('checkbox', name='Show archived adventures')).to_have_count(0)
-        # The selector is the Journal's filter keys; test_house_switches.py compares their type and place.
         expect(selector).to_have_class('filters')
         cards = page.locator('.adventure-card')
         expect(cards).to_have_count(3)
         expect(page.locator(f'[data-adventure-id="{ids["Shelved Red"]}"]')).to_have_count(0)
         expect(page.locator('[data-action="delete"]')).to_have_count(0)
-        # Every card has the same four keys of one size. Only the first one's icon and name differ.
         long_name = 'The long way round to Cerulean Cave'
         for index, first in enumerate(('Stop Blue', 'Start Quiet Cove', f'Retry {long_name}')):
             expect(cards.nth(index).get_by_role('button').first).to_have_accessible_name(first)
@@ -433,11 +422,9 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
             assert len({(round(box['y']), round(box['width']), round(box['height'])) for box in row}) == 1
             offsets.append([(round(box['x'] - card['x']), round(card['y'] + card['height'] - box['y'])) for box in row])
         assert offsets[0] == offsets[1] == offsets[2], offsets
-        # The stopped card's name opens its status page.
         expect(cards.nth(1).get_by_role('link', name='Quiet Cove', exact=True)).to_have_attribute(
             'href', f'/games/{ids["Quiet Cove"]}/')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        # Archived: only archived cards, with Restore and Delete. The pick is in the address, so reload and back keep it.
         selector.get_by_role('link', name='Archived', exact=True).click()
         expect(page).to_have_url(url + '/?view=archived')
         expect(selector.get_by_role('link', name='Archived', exact=True)).to_have_attribute('aria-current', 'page')
@@ -457,7 +444,6 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         expect(selector.get_by_role('link', name='Adventures', exact=True)).to_have_attribute('aria-current', 'page')
         page.go_forward()
         expect(cards).to_have_count(1)
-        # Restoring sends it back to Adventures, and the empty archive says so in one line.
         shelved.get_by_role('button', name='Restore', exact=True).click()
         expect(cards).to_have_count(0)
         expect(page.locator('#empty-archived')).to_have_text('No archived adventures.')

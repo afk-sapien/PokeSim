@@ -1,8 +1,5 @@
-"""tools/live_soak.py holds a candidate to the deployed commit on copies of the live adventures.
-
-The journal titles come from the real producers, so a change to a title breaks these tests and not
-only the gate.
-"""
+"""The journal titles here come from the real producers, so a changed title breaks these tests and not only
+the gate."""
 import json
 import os
 import sqlite3
@@ -15,8 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-# The soak tools lock with fcntl, which Windows lacks. The linux_host mark skips every test here off Linux,
-# but Windows still collects the module, so it skips at the import.
+# Windows lacks fcntl but still collects this module.
 fcntl = pytest.importorskip('fcntl', reason='the soak tools are Linux host tools')
 from test_store_busy import wal_only_rows  # noqa: E402
 
@@ -36,8 +32,8 @@ SQUIRTLE = 177
 
 @pytest.fixture(autouse=True)
 def soak_root(tmp_path, monkeypatch):
-    """Every command prunes the soak root, so no test may reach the real one. A command holds its markers locked
-    for its whole life, so each test lets go of the ones it took."""
+    """Every command prunes the soak root, so no test may reach the real one. A command holds its marker locks
+    until its process ends, so each test releases them."""
     monkeypatch.setenv('LIVE_SOAK_ROOT', str(tmp_path / 'soak'))
     yield
     held = getattr(live_soak, '_HELD', [])
@@ -88,7 +84,7 @@ def test_gen2_gift_and_release_titles_pair():
 
 
 def test_a_duplicate_catch_counts_from_its_receipt_with_no_journal_entry():
-    # Live Gen I catches of a species already registered wrote no obtain entry, only a capture receipt.
+    # A Gen I catch of a species already registered writes no obtain entry, only a capture receipt.
     receipts = [(f'catch:{index}', 16, index * 2 + 0.5) for index in range(3)]
     events = [('release', release_title('Pidgey'))] * 3
     rows = result(events, receipts)
@@ -127,7 +123,7 @@ def test_a_catch_improves_once_the_poll_after_it_shows_a_better_copy():
 
 
 def test_each_catch_reports_its_rarity_and_the_rarest_copy_held_before_it():
-    # Soak red caught two Seel in one poll, and only the first was judged to improve.
+    # Two catches of one species in one poll.
     copies = live_soak.Copies(lambda dex, dvs: TAILS[tuple(dvs)])
     catches = live_soak.Catches()
     for receipts, held in (([], [PLAIN]), ([('a', 86, 1.0), ('b', 86, 1.1)], [PLAIN, RARER, COMMON]), ([], [PLAIN, RARER, COMMON])):
@@ -142,8 +138,7 @@ def test_each_catch_reports_its_rarity_and_the_rarest_copy_held_before_it():
 
 
 def test_each_catch_is_judged_by_its_own_rarity_against_the_copies_held_when_it_arrived():
-    # Soak red's second Seel: a 1 in 2 new entry, then a 1 in 4 copy at the next PC visit. The old judge
-    # credited the better tail to the first catch and scored the second one not kept.
+    # A 1 in 2 new entry, then a 1 in 4 copy at the next PC visit.
     copies = live_soak.Copies(lambda dex, dvs: TAILS[tuple(dvs)])
     catches = live_soak.Catches()
     for receipts, held in (([], []), ([('a', 86, 1.0)], [HALF]), ([('b', 86, 2.0)], [HALF, QUARTER]),
@@ -201,7 +196,6 @@ def test_a_release_that_takes_a_copy_rarer_than_the_newcomer_fails():
     problems = live_soak.invariants(result(first_visit=[], pushed_out=copies.pushed_out), None)
     assert any('1 releases took a copy rarer than the newer one that pushed it out, #16' in problem
                for problem in problems)
-    # The common copy going instead is the rule working.
     fine = visits(([RARE, PLAIN], False), ([RARE, PLAIN, RARER], False), ([RARE, RARER], True))
     assert not fine.pushed_out and not fine.first_visit
     # Results without the copies held, as from an older run, are not judged.
@@ -217,7 +211,6 @@ def test_a_release_count_the_deployed_commit_matched_passes():
                                         result(first_visit=[], pushed_out=theirs, best_copy=[], only_copy=[]))
         return [problem for problem in problems if 'rarer than the newer one' in problem]
 
-    # At or below the deployed count on the same copy, the check passes. Above it, or alone, it fails.
     assert checks(copies.pushed_out, rarer) == [] and checks(copies.pushed_out, copies.pushed_out) == []
     assert checks(rarer, copies.pushed_out)
     assert checks(copies.pushed_out, [])
@@ -235,7 +228,7 @@ def test_a_newcomer_of_another_species_counts_against_a_rarer_release():
 
 
 def test_a_release_is_judged_by_pc_score_when_the_commit_sends_one():
-    # A traded common Rattata outlasts a rarer own Pidgey by design. Its trade points outscore the Pidgey.
+    # A traded common Rattata outlasts a rarer own Pidgey by design, for its trade points.
     def judged(scores):
         copies = live_soak.Copies(lambda dex, dvs: TAILS[tuple(dvs)])
         for held, released in (([(16, RARE), (19, PLAIN)], False), ([(16, RARE), (19, PLAIN), (19, COMMON)], False),
@@ -265,8 +258,7 @@ def test_pc_scores_are_read_only_when_the_boxes_change():
 
 
 def test_a_newcomer_no_release_may_take_does_not_count_against_a_release():
-    # Soak Yellow c3b193c1: a gift Mew, the only copy of a new entry, arrived and Grimer [14, 1, 7, 5, 2]
-    # went at the next visit. The journal keeps no DVs for the Mew, so these give its soak tail.
+    # A gift Mew, the only copy of a new entry, arrives and a rarer Grimer goes at the next visit.
     grimer, mew, best, plain = (14, 1, 7, 5, 2), (9, 1, 0, 2, 15), (0, 2, 2, 2, 2), (0, 3, 3, 3, 3)
     tails = {(88, grimer): 0.7048187255859375, (88, best): 0.3, (151, mew): 0.7691802978515625, (151, plain): 0.9}
 
@@ -308,7 +300,6 @@ def release_problems(copies, version='red'):
 
 
 def test_a_catch_that_did_not_improve_the_pc_and_left_at_its_next_visit_is_a_phantom():
-    # Red's Lv 30 Tentacool and Yellow's Nidorina were caught over a better copy and released at once.
     gone = [{'dex': 72, 'dvs': [2, 8, 2, 9, 10], 'tail': 0.9}]
     problems = live_soak.invariants(result(catches=[catch(72)], first_visit=gone, pushed_out=[]), None)
     assert any('1 phantom catches, caught with no better copy or new entry and released at their next PC visit, #72'
@@ -319,14 +310,12 @@ def test_a_catch_that_did_not_improve_the_pc_and_left_at_its_next_visit_is_a_pha
 
 
 def test_a_copy_missing_at_one_poll_of_a_visit_and_back_at_the_next_never_left():
-    # Soak red 80ce734: a poll at the Saffron releases read the gift Eevee in neither the party nor the PC,
-    # and the next poll had it back. The journal released no Eevee.
+    # A poll in the middle of a PC visit can read a copy in neither the party nor the PC.
     start = [(16, RARE, False), (16, PLAIN, False)]
     copies = watch(([], [*start, (133, COMMON, False)], False, 1), ([(133, COMMON, False)], start, False, 1),
                    ([], [(16, RARE, False)], True, 1), ([], [(16, RARE, False), (133, COMMON, False)], True, 1),
                    ([], [(16, RARE, False), (133, COMMON, False)], False, 1))
     assert not copies.from_party and not copies.only_copy and not release_problems(copies)
-    # A copy that stays gone still counts.
     gone = watch(([], start, False, 1), ([(133, COMMON, False)], start, False, 1), ([], start, True, 1),
                  ([], start, False, 1))
     assert gone.from_party == [{'dex': 133, 'dvs': list(COMMON), 'tail': 0.9}]
@@ -342,13 +331,11 @@ def test_a_release_of_a_species_best_copy_fails():
 
 @pytest.mark.parametrize('version', ['red', 'crystal'])
 def test_a_release_of_a_species_only_copy_fails_in_both_gens(version):
-    # Soak crystal released its Charizard, Blastoise and Feraligatr with no catch at all.
     held = [(6, COMMON, False), (9, PLAIN, False), (160, RARE, False), (16, RARER, False)]
     copies = watch(([], held, False, 1), ([], held[3:], True, 1))
     assert [row['dex'] for row in copies.only_copy] == [6, 9, 160]
     assert any("3 releases took a species' only copy, #6, #9, #160" in problem
                for problem in release_problems(copies, version))
-    # A copy whose species stays in the party is no only copy.
     kept = watch(([(16, PLAIN, False)], [(16, COMMON, False)], False, 1), ([(16, PLAIN, False)], [], True, 1))
     assert not kept.only_copy and not kept.best_copy
 
@@ -360,7 +347,6 @@ def test_a_release_of_a_locked_copy_fails():
 
 
 def test_a_release_of_a_team_member_deposited_at_the_visit_fails():
-    # Soak red deposited its Lv 43 Weezing and released it at the same visit.
     weezing, spare = (14, 7, 1, 3, 8), (13, 5, 1, 8, 13)
     TAILS.update({weezing: 0.7, spare: 0.1})
     try:
@@ -380,7 +366,7 @@ def test_a_release_of_a_team_member_deposited_at_the_visit_fails():
 
 
 def test_a_spare_withdrawn_only_to_take_its_item_off_is_no_team_member():
-    # Soak crystal withdrew its boxed Kabutops, Kingler and three more to take their items off, then released them.
+    # A boxed copy is withdrawn to take its item off before its release.
     kabutops, best = (1, 2, 3, 4, 5), (14, 7, 1, 3, 8)
     TAILS.update({kabutops: 0.7, best: 0.1})
     try:
@@ -405,7 +391,6 @@ def test_kept_improving_catches_do_not_count_toward_the_obtains_limit():
     catches.poll([('a', 54, 1.0), ('b', 79, 1.5)], 'fish', {54: 50.0})
     rows = catches.finish({54: 10.0, 79: 30.0})
     assert [(row['dex'], row['improved'], row['kept']) for row in rows] == [(54, True, True), (79, True, True)]
-    # A better copy that was later released is not kept.
     gone = live_soak.Catches()
     gone.poll([], 'fish', {54: 50.0})
     gone.poll([('a', 54, 1.0)], 'fish', {54: 50.0})
@@ -417,7 +402,6 @@ def test_kept_improving_catches_do_not_count_toward_the_obtains_limit():
     assert (measured['obtains'], measured['all_obtains'], measured['kept_better']) == (4, 12, 8)
     assert not any('obtains' in problem for problem in live_soak.invariants(result(receipts=receipts, catches=kept),
                                                                             result(receipts=receipts[:4])))
-    # Catches that beat nothing still count.
     flat = live_soak.invariants(result(receipts=receipts, catches=[catch(54)] * 12), result(receipts=receipts[:4]))
     assert any('12.0 obtains a game hour, 4.0 on the deployed commit' in problem for problem in flat)
 
@@ -484,7 +468,6 @@ def _events_db():
 def test_the_first_pc_visit_wave_is_reported_but_never_fails():
     copies = live_soak.Copies(lambda dex, dvs: TAILS[tuple(dvs)])
     game = {'party': [], 'storage': {'pokemon': [{'dex': 16, 'dvs': list(PLAIN)}]}}
-    # Three releases over two polls make the first visit, and a later visit does not add to it.
     for released in (0, 2, 1, 0, 0, 4, 0):
         copies.poll(game, lambda mon: mon['dex'], released)
     assert copies.first_wave == 3
@@ -550,8 +533,7 @@ def test_check_needs_a_passing_smoke_for_that_commit(tmp_path, capsys):
 
 
 def test_inputs_another_process_holds_open_are_refused(tmp_path):
-    # A reader of an inputs database can write its -shm and -wal files beside it, which changed the inputs under
-    # a smoke once, so the gate refuses to start while any other process holds a file in them open.
+    # Even a reader of an inputs database can write its -shm and -wal files beside it and change the inputs.
     inputs = tmp_path / 'inputs'
     (inputs / 'app').mkdir(parents=True)
     (inputs / 'app' / 'app.sqlite').write_bytes(b'rows')
@@ -585,7 +567,7 @@ def test_the_behaviour_comparison_is_printed_and_never_decides(tmp_path, capsys)
 
 class SmokeWorkers:
     """A Manager with one adventure that plays 10000 frames a poll, saves its frame when stopped and loads
-    its newest save on start. `save`, `reload_from` and `log` change what the worker does."""
+    its newest save on start."""
 
     def __init__(self, root, save=True, reload_from=None, log='', stop_error=None):
         from pokesim.checkpoints import CheckpointStore
@@ -638,8 +620,7 @@ def smoke_once(tmp_path, monkeypatch, **changes):
 
 
 def test_the_smoke_work_folder_names_its_commit_before_anything_is_copied_in(tmp_path, monkeypatch):
-    """A deploy's cleanup removes the folder only when this file names the commit of the report that points at
-    it (tools/image_trial.py clean)."""
+    """A deploy's cleanup removes the folder only when this file names the commit of its report."""
     candidate = 'c' * 40
     monkeypatch.setattr(live_soak, '_under_heavy_gate', lambda args: None)
     monkeypatch.setattr(live_soak, '_inputs', lambda inputs: (tmp_path / 'inputs', {}, {}))
@@ -653,7 +634,6 @@ def test_the_smoke_work_folder_names_its_commit_before_anything_is_copied_in(tmp
     with pytest.raises(SystemExit, match='stop after'):
         live_soak.smoke(SimpleNamespace(inputs=tmp_path / 'inputs', candidate='main', work=work))
     assert (work / live_soak.OWNER).read_text(encoding='utf-8') == candidate + '\n'
-    # The marker makes the folder the soak's own to prune later, and records the result once the smoke ends.
     owner = json.loads((work / live_soak.MARKER).read_text(encoding='utf-8'))
     assert (owner['kind'], owner['commit'], owner['inputs'], owner['passed']) == ('smoke', candidate, 'inputs', None)
 
@@ -686,11 +666,9 @@ def test_the_smoke_fails_an_error_or_a_refused_save_in_the_worker_log(tmp_path, 
 
 
 class TradeWorkers:
-    """A Manager with two Crystal adventures of one owner, a and b, and the real Coordinator, whose pass
-    (Coordinator.schedule_once) rates each offer for the other adventure and proposes a trade. Both hold a
-    Pikachu. a offers it, so its rating reads b's PC, and b offers a Chikorita, a new entry for a, so the
-    pass has a trade to propose. A trade that starts asks the workers to prepare, which they refuse. `log`
-    is what a worker logs once it starts."""
+    """A Manager with two Crystal adventures of one owner, a and b, and the real Coordinator. Both hold a
+    Pikachu. a offers it, so its rating reads b's PC, and b offers a Chikorita, a new entry for a. The workers
+    refuse to prepare a trade that starts."""
 
     def __init__(self, root, log=''):
         import threading
@@ -768,7 +746,7 @@ def test_the_trade_pass_rates_every_offer_and_starts_no_trade(tmp_path, monkeypa
 
 
 def test_the_trade_pass_fails_a_rating_that_raises(tmp_path, monkeypatch):
-    """A Gold, Silver or Crystal record's experience once reached pcvalue.rate as pokecore's progress dict."""
+    """A Gen II record's raw experience is pokecore's progress dict, not a number."""
     from pokesim.trade import worth
     monkeypatch.setattr(worth, 'experience', lambda mon: mon.get('experience', 0))
     workers, outcome = pass_trades(tmp_path, monkeypatch)
@@ -783,7 +761,6 @@ def test_the_trade_pass_fails_an_error_line_after_it_starts(tmp_path, monkeypatc
 
 
 def test_check_takes_a_passing_report_for_a_commit_with_the_same_tree(tmp_path, monkeypatch, capsys):
-    # A merge commit identical to its soaked head once needed a second 10 minute soak to deploy.
     repo, reports = tmp_path / 'repo', tmp_path / 'reports'
     repo.mkdir()
     reports.mkdir()
@@ -941,8 +918,8 @@ def test_the_soak_root_defaults_outside_the_checkout_for_both_tools(tmp_path, mo
     assert image_trial.soak_root() == live_soak.soak_root() == tmp_path / 'drive'
 
 
-# Each command prunes the older folders of its own kind. Only a folder with the tool's marker is its own, the
-# time written inside the marker orders them, and a folder whose marker someone holds locked stays.
+# Each command prunes the older folders of its own kind. Only a folder with the tool's marker is its own, and
+# one whose marker someone holds locked stays.
 
 def owned(folder, kind, written, **fields):
     folder.mkdir(parents=True)

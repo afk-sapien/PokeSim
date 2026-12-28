@@ -1,7 +1,3 @@
-"""The shared adventure status payload for a Gen II game.
-
-PokeSim's pokesim/gen2/web.py builds its payload on this one, with its own ``rate`` and Pokédex plan.
-"""
 from .battle_power import battle_power
 from .memory_map import VERSIONS
 

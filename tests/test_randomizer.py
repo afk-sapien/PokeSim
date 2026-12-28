@@ -1,4 +1,3 @@
-"""Randomized runs: share codes, the in-memory patched cartridge, and the planner's effective tables."""
 import hashlib
 import io
 import os
@@ -111,9 +110,8 @@ def test_the_patched_cartridge_lives_only_in_memory(monkeypatch):
 
 
 def test_route_22_rival_battle_finds_the_randomized_starter(monkeypatch):
-    # This share code froze Route 22's rival battle: the scan for the rival's starter ran past both party
-    # tables and loaded a party that does not exist. Charmander's slot picks trainer 6 or 12, Squirtle's
-    # 4 or 10 and Bulbasaur's 5 or 11, as in the clean game.
+    # Route 22's rival battle scans its party tables for the rival's starter, and freezes if a table lacks it.
+    # Charmander's slot picks trainer 6 or 12, Squirtle's 4 or 10 and Bulbasaur's 5 or 11, as in the clean game.
     rom = red_rom()
     monkeypatch.setenv(randomized.ENV, 'PSR1-RED-WST-4242')
     patched = randomized.rom_stream(rom).getvalue()
@@ -124,11 +122,9 @@ def test_route_22_rival_battle_finds_the_randomized_starter(monkeypatch):
         assert [patched[table + 2 * keys.index(species) + 1] for species in starters] == trainers
 
 
-# Recorded with pokecore 0.9.5 for the share code of a stored adventure. Core 0.10.0 changed the digest of
-# GameData.canonical(), which now holds the fishing tables. PokeSim stores and compares no canonical()
-# digest, only the share code, so an older adventure must still boot the same cartridge and plan with the
-# same wild and trainer tables. The cartridge has since changed in one place: the starters are also written
-# into Route 22's rival party tables, and save states hold no cartridge bytes.
+# Recorded with pokecore 0.9.5. An older adventure stores only its share code, so it must still boot the same
+# cartridge and plan with the same tables. Two differences are allowed: canonical() now holds the fishing tables,
+# and the starters are also written into Route 22's rival party tables. Save states hold no cartridge bytes.
 ROUTE_22_STARTER_SITES = (0x50FAF, 0x50FB1, 0x50FB3, 0x510D9, 0x510DB, 0x510DD)
 BEFORE_0_10 = {'canonical': '6f1325b59eeeacb2ec8ddef1009f509d0a811e9787c8990e0c76bab38eff3fe1',
                'patched': '4b6ecb0584d0fbe86295b3ab38686ca5629a500ba53152af2a6efe403b8ce8b9',
@@ -154,7 +150,7 @@ def test_an_older_share_code_replays_the_same_run(monkeypatch):
     assert hashlib.sha256(recorded).hexdigest() == BEFORE_0_10['patched']
     assert digest(run.effective.encounters) == BEFORE_0_10['encounters']
     assert digest(run.effective.trainers) == BEFORE_0_10['trainers']
-    # Only the canonical digest moved, and nothing in PokeSim keeps one.
+    # Nothing in PokeSim keeps a canonical digest.
     assert hashlib.sha256(run.clean.canonical()).hexdigest() != BEFORE_0_10['canonical']
 
 
@@ -178,7 +174,6 @@ def test_gen1_strategy_and_collection_follow_the_wild_tables(monkeypatch):
     assert red['23'] == [{'map': 12, 'method': 'surf', 'level': 20}]
     assert red['9'] == [{'map': 217, 'method': 'safari', 'level': 22}]
     assert collection['versions']['blue']['165']
-    # Yellow tables never leak into Red data, and an unshuffled wild leaves the file alone.
     assert randomized.gen1_game_data('strategy.json', {'world': {}}, 'yellow') == {'world': {}}
     fake_run(monkeypatch, 1, 'red', wild=False)
     untouched = {'world': {'12': {'encounters': [[165, 2]]}}}
@@ -207,7 +202,6 @@ def test_gen2_rows_follow_the_wild_tables_and_skip_swarms(monkeypatch):
            {'map': 6151, 'species': 129, 'level': 10, 'method': 'old_rod', 'time': 'any', 'chance': 70}]
     rows = cost.gen2_cartridge_rows('gold.gbc', 'gold', old)
     assert rows == cost.gen2_rows(run.effective, old)
-    # The cartridge's grass and surf rows come first, the bundle's other rows after them.
     assert rows[-1]['method'] == 'old_rod'
     assert not any(row['species'] == 161 for row in rows)
     night = [row for row in rows if row['time'] == 'night']
@@ -216,7 +210,6 @@ def test_gen2_rows_follow_the_wild_tables_and_skip_swarms(monkeypatch):
     assert {row['time'] for row in rows if row['method'] == 'grass'} == {'morning', 'day', 'night'}
     assert [(row['species'], row['chance']) for row in rows if row['method'] == 'surf'] == [(60, 60), (118, 30), (129, 10)]
     assert not any(row['map'] == 6152 for row in rows)
-    # A run of another version, or a file core cannot read, keeps the bundle's rows.
     assert cost.gen2_cartridge_rows('silver.gbc', 'silver', old) == old
 
 

@@ -42,16 +42,13 @@ def test_the_counter_tm_the_purse_covers_with_the_best_moveset_goes_into_the_lea
     mon = clefable()
     assert not can_train({'moves': mon.moves})
     item, slot = tm_shop.teach_first(mon, shopper(party=(mon,)), MOVES_TABLE, ALL)
-    # Only a non-attacking move is replaced, the one whose loss costs the moveset least.
     others = (1, 2, 3)
     assert slot in others and mon.moves[slot] != DOUBLE_SLAP
     without = {i: moveset_score(mon, tuple(0 if j == i else m for j, m in enumerate(mon.moves))) for i in others}
     assert without[slot] == max(without.values())
-    # Swords Dance adds no attack, so it does not qualify.
     qualifying = (210, 211, 213)
     assert item in qualifying
     assert taught(mon, slot, MOVES_TABLE[item]) == max(taught(mon, slot, MOVES_TABLE[i]) for i in qualifying)
-    # A TM already in the bag costs nothing, so it is taught even when the purse is empty.
     bag = shopper(party=(mon,), money=0, items=((211, 1),))
     assert tm_shop.teach_first(mon, bag, MOVES_TABLE, ALL) == (211, slot)
 
@@ -66,20 +63,16 @@ def test_the_copy_waits_for_the_purse_rather_than_take_an_hm():
 
 
 def full_bag(items=()):
-    """A bag of PURCHASE_BAG_LIMIT kinds: ``items``, then ordinary items that teach nothing."""
     filler = tuple((item, 1) for item in range(1, 60) if item not in dict(items))
     return (*items, *filler[:tm_shop.PURCHASE_BAG_LIMIT - len(items)])
 
 
 def test_a_full_bag_is_no_wait_since_nothing_is_sure_to_empty_it():
     mon = clefable()
-    # The purse covers any TM, but the bag has no room to buy one.
     full = shopper(party=(mon,), items=full_bag())
     assert tm_shop.teach_first(mon, full, MOVES_TABLE, ALL) is None
-    # An owned HM is taught instead, as when no counter TM qualifies.
     held = shopper(party=(mon,), items=full_bag(((STRENGTH, 1),)))
     assert tm_shop.teach_first(mon, held, MOVES_TABLE, ALL)[0] == STRENGTH
-    # A TM the full bag already holds is still taught.
     owned = shopper(party=(mon,), items=full_bag(((211, 1),)))
     assert tm_shop.teach_first(mon, owned, MOVES_TABLE, ALL)[0] == 211
 
@@ -106,7 +99,6 @@ def test_ditto_learns_no_machine():
 
 
 def drawn(snapshot, machines, demand=()):
-    """The arbiter's options and the projects by key that the collection draws for ``snapshot``."""
     c = Collection()
     c.peer_demand = dict(demand)
     c.tm_moves, c.tm_compatible = machines
@@ -121,13 +113,12 @@ def drawn(snapshot, machines, demand=()):
 
 
 def offered(snapshot, machines=(MOVES_TABLE, ALL), demand=()):
-    """The train projects the collection offers for ``snapshot`` with these TM tables."""
     options, projects = drawn(snapshot, machines, demand)
     return [projects[option.key] for option in options if projects[option.key]['method'] == 'train']
 
 
 def chansey(trainer=1, dvs=(15, 1, 3, 5, 7)):
-    # Double Slap, 10 uses, is this Chansey's only attack (test_level100_priority.py).
+    # Double Slap, 10 uses, is this Chansey's only attack.
     return replace(individual(53, trainer), moves=(39, 135, 3, 107), pp=(30, 10, 10, 20), dvs=dvs,
                    stat_exp=(0,) * 5)
 
@@ -137,9 +128,7 @@ def test_the_collection_trains_a_blocked_copy_only_when_a_machine_lets_it():
     chansey_moves = {210: 38}
     compatible = {blocked.species: frozenset({210})}
     assert [p['initial_level'] for p in offered(postgame(party=(blocked,)), (chansey_moves, compatible))] == [53]
-    # The purse cannot cover the TM yet, so the copy waits.
     assert not offered(replace(postgame(party=(blocked,)), money=29999), (chansey_moves, compatible))
-    # With no machine at all it is not trained.
     assert not offered(postgame(party=(blocked,)), ({}, {}))
 
 
@@ -174,7 +163,6 @@ def test_a_copy_waiting_for_a_tm_keeps_the_rematch_worth_its_prize():
 
 
 def policy_with(snapshot, machines):
-    """A policy training the first party member ten levels, as tm_shop's project_pick sets one up."""
     policy = StrategicPolicy(1)
     policy.tm_moves, policy.tm_compatible = machines
     key, trainee = 'train:a:70', snapshot.party[0]
@@ -189,7 +177,7 @@ def test_the_policy_buys_then_teaches_the_tm_into_the_chosen_slot():
     mon = clefable()
     s = shopper(party=(mon,), map=MAPS['CELADON_CITY'])
     item, slot = tm_shop.teach_first(mon, s, MOVES_TABLE, ALL)
-    # The training pick is worth more than any ordinary TM, and the trip serves it, so it still goes.
+    # The training pick is worth more than any ordinary TM, but this trip serves it.
     policy = policy_with(s, (MOVES_TABLE, ALL))
     goal = Goal('collect_train', 'Train', 'Train a partner')
     trip, action = policy._tm_development(s, goal, False)
@@ -222,8 +210,6 @@ def test_the_policy_teaches_an_owned_hm_only_when_no_tm_qualifies_and_never_whil
 
 
 def test_a_tm_the_trainee_needs_waits_out_its_stand_down_like_any_purchase():
-    """Every purchase waits out its item's backoff, the TM a trainee needs included, with or without a load
-    that brings its trip back."""
     import json
     mon = clefable()
     s = shopper(party=(mon,), map=MAPS['CELADON_CITY'])

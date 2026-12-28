@@ -1,7 +1,4 @@
-"""Additive, serializable status fields for shared controller operations."""
-
-
 def control_status(kind, reason, *, completed, settled, frames, inputs):
-    """Completion and a resting interface are separate facts. Inputs may be waits."""
+    """``settled`` means a resting interface, with or without completion. ``inputs`` may count waits."""
     return {'kind': kind, 'stop_reason': reason, 'completed': bool(completed),
             'settled': bool(settled), 'frames': frames, 'inputs': inputs}

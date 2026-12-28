@@ -1,4 +1,3 @@
-"""Gold, Silver and Crystal run the Johto Marathon on the Kanto Marathon's engine."""
 from types import SimpleNamespace
 
 from pokesim.gen2 import kinds, marathon, postgame
@@ -6,7 +5,6 @@ from pokesim.policies import marathon as engine
 
 
 def journal(rows):
-    """The journal entries, without the progress rows queued with them for each checkpoint."""
     return [row for row in rows if 'progress' not in row]
 
 
@@ -98,7 +96,6 @@ def test_entry_needs_champion_four_activities_cut_sudowoodo_and_the_cooldown(dat
 
 
 def test_a_reload_neither_restarts_nor_ends_the_cooldown(data, monkeypatch):
-    """The cooldown counts on the PlayClock. An older save's runs out on the emulator frame it was set on."""
     points = marathon.course(data).points
     policy = runner_policy(data)
     start(policy, at(points[0], 1000), monkeypatch)
@@ -143,7 +140,6 @@ def test_a_full_race_is_timed_journaled_and_recorded(data, monkeypatch):
     assert goal.map_name == 'CHERRYGROVE_CITY' and 'Checkpoint 1 of 10' in goal.label
     shown = marathon.details(policy)
     assert shown['name'] == 'Johto Marathon' and shown['current']['started'] and shown['total_checkpoints'] == 10
-    # Each checkpoint counts in course order, and the panel names the next town until the finish.
     for index, point in enumerate(points[1:-1], start=1):
         frame = run_course(policy, [point], frame)
         assert postgame.state(policy)['activity']['gains']['checkpoints'] == index
@@ -161,7 +157,6 @@ def test_a_full_race_is_timed_journaled_and_recorded(data, monkeypatch):
     assert records['records']['completed'] == 1 and records['records']['best_frames'] == 10 * 600
     assert records['next'] == frame + engine.INTERVAL
     assert marathon.details(policy)['current'] is None
-    # The six hour cooldown holds the next race back on the PlayClock, then a faster one sets a new best.
     policy.clock = frame + engine.INTERVAL - 1
     assert not marathon.eligible(policy, at(points[0], frame + engine.INTERVAL), 4)
     policy.clock += 1
@@ -179,11 +174,9 @@ def test_a_race_ends_at_its_budget_or_two_idle_minutes_without_a_finish(data, mo
     start(policy, at(points[0], 1000), monkeypatch)
     run_course(policy, points[:2], 1000)
     marathon.take_events(policy)
-    # Standing still in battle is not idle time.
     for frame in range(2300, 2300 + 2 * engine.IDLE_LIMIT, 600):
         postgame.observe(policy, at(points[1], frame, in_battle=1))
     assert postgame.state(policy)['activity'] is not None
-    # Nor is a menu the planner works through, such as a team change at a Pokémon Center.
     policy.menu = object()
     for frame in range(2300, 2300 + 2 * engine.IDLE_LIMIT, 600):
         postgame.observe(policy, at(points[1], frame))
@@ -196,7 +189,6 @@ def test_a_race_ends_at_its_budget_or_two_idle_minutes_without_a_finish(data, mo
     [stopped] = marathon.take_events(policy)
     assert stopped['title'] == 'Johto Marathon called off' and 'The finish line can wait.' in stopped['body']
     assert marathon.records(policy)['records'].get('completed') is None
-    # A race that keeps moving still stops at its 50 minute budget.
     policy = runner_policy(data)
     policy.marathon_previous = None
     start(policy, at(points[0], 0), monkeypatch)
@@ -209,7 +201,6 @@ def test_a_race_ends_at_its_budget_or_two_idle_minutes_without_a_finish(data, mo
 
 
 def test_a_race_whose_next_leg_has_no_route_ends_while_the_runner_walks(data, monkeypatch):
-    """Gold's next leg had no route, so hunts ran instead. Their steps in the grass kept the race open for its whole budget."""
     points = marathon.course(data).points
     policy = runner_policy(data)
     start(policy, at(points[0], 1000), monkeypatch)
@@ -225,14 +216,13 @@ def test_a_race_whose_next_leg_has_no_route_ends_while_the_runner_walks(data, mo
     postgame.observe(policy, at(points[1], frame + 120))
     assert postgame.state(policy)['activity'] is None
     assert marathon.take_events(policy)[-1]['title'] == 'Johto Marathon called off'
-    # It counts as unfinished with the normal cooldown, so other work is picked.
     assert marathon.records(policy)['records'].get('completed') is None
     assert marathon.records(policy)['next'] == policy.clock + engine.INTERVAL
     assert not marathon.eligible(policy, at(points[1], frame + 180), 4)
 
 
 def test_a_survey_leaves_a_race_whose_next_leg_waits_alone(data, monkeypatch):
-    """The goal catalogue asks whether the race is done and undoes what it wrote, so an end there was journaled twice."""
+    """The goal catalogue asks whether the race is done and undoes what it wrote, so an end there would be journaled twice."""
     points = marathon.course(data).points
     policy = runner_policy(data)
     start(policy, at(points[0], 1000), monkeypatch)
@@ -243,13 +233,12 @@ def test_a_survey_leaves_a_race_whose_next_leg_waits_alone(data, monkeypatch):
     assert not kinds.ACTIVITIES['marathon'].done(policy, at(points[1], frame + 60), activity, 'day')
     assert postgame.state(policy)['activity'] is activity and policy.marathon_previous is previous
     assert not marathon.take_events(policy)
-    # The step that follows the race still ends it, once.
     postgame.observe(policy, at(points[1], frame + 60))
     assert [row['title'] for row in journal(marathon.take_events(policy))] == ['Johto Marathon called off']
 
 
 def test_a_race_waits_for_a_route_wait_older_than_itself(data):
-    """A reload keeps the route waits, so one from before a race would end it in its first step or on a later leg."""
+    """A reload keeps the route waits, so one can be older than the race."""
     points = marathon.course(data).points
     for index in (0, 5):
         policy = runner_policy(data)
@@ -271,7 +260,6 @@ def test_healing_stops_and_battles_count_during_the_race(data, monkeypatch):
         postgame.observe(policy, snapshot)
     gains = postgame.state(policy)['activity']['gains']
     assert gains['healing_stops'] == 1 and gains['battles'] == 0
-    # A battle counts once when it starts, however long it lasts.
     postgame.observe(policy, at(points[1], 200, in_battle=1))
     postgame.observe(policy, at(points[1], 260, in_battle=1))
     assert postgame.state(policy)['activity']['gains']['battles'] == 1
@@ -298,8 +286,7 @@ def test_the_runner_never_flies_or_surfs_past_the_starting_line(data, monkeypatc
 
 
 def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, monkeypatch, tmp_path):
-    """As in Red, Blue and Yellow, the race keeps its number in the save, so the rows it wrote before the reload
-    are not written again. Its records still count the finish (docs/design/trained-out-adventure.md, item 3)."""
+    """The race keeps its number in the save. See docs/design/trained-out-adventure.md, item 3."""
     import copy
 
     from pokesim.gen2.emulator import Emulator
@@ -324,7 +311,6 @@ def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, monk
         save = copy.deepcopy(policy.collection)
         run_course(policy, points[3:], frame)
         Emulator._report_marathon(host, None)
-        # The reload restores the saved race.
         policy.collection, policy.marathon_previous = save, None
         run_course(policy, points[3:], frame)
         Emulator._report_marathon(host, None)
@@ -339,10 +325,6 @@ def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, monk
 
 def test_a_race_checkpoint_restarts_the_quiet_stretch_and_a_race_stuck_between_two_still_alerts(
         data, monkeypatch, tmp_path):
-    """Each checkpoint reached is new and the race is bounded, so the stall watch counts it as progress, as the
-    progress ledger already does. A Silver race's last leg took 27 game minutes after a long shiny session,
-    and the quiet stretch reached the no_progress line between checkpoints 9 and 10 (Dec 15). A checkpoint a
-    reload to a mid-race save writes again counts nothing, and a race stuck between two still alerts."""
     import copy
 
     from pokesim.gen2.emulator import Emulator
@@ -380,7 +362,6 @@ def test_a_race_checkpoint_restarts_the_quiet_stretch_and_a_race_stuck_between_t
         run_course(policy, points[3:5], frame)
         report(140)
         assert stall.frame == 100 * MINUTE and not stall.alerting(host.play_clock.frames)
-        # No checkpoint since: the race is stuck between two, and the quiet stretch reaches the alert line.
         report(100 + ALERT_GAME_MINUTES)
         assert stall.alerting(host.play_clock.frames)
     finally:

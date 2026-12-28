@@ -1,9 +1,7 @@
 """Temporarily assemble an activity team through the cartridge PC.
 
-Pokémon are matched by trainer ID, DVs and evolution family. Two Pokémon can share all three
-(bred siblings often do), so every match counts copies instead of testing membership. A team that
-cannot be put together, because a partner is gone or storage has no room left, stands down for a
-while instead of pressing B at the PC forever.
+Pokémon are matched by trainer ID, DVs and evolution family. Bred siblings often share all three, so every match
+must count copies and not test membership.
 """
 from collections import Counter
 from dataclasses import replace
@@ -13,32 +11,25 @@ from pokecore.identity import family_key, is_legacy, legacy
 from .menus import ChangeBox, Release, Storage
 from .standdown import exhausted, forget, pc_key, stand_down, standing_down, team_key
 
-# Consecutive PC visits with nothing left to do before an assembly stands down. The monitor keeps the count.
+# Consecutive PC visits with nothing left to do before an assembly stands down.
 BLOCKED_LIMIT = 8
 
 
 def key(mon):
-    """The trade key of ``mon``: trainer ID, DVs and evolution family, the one ``identity`` gives for its
-    view. An egg's key holds the species it hatches as, which its egg view hides.
-
-    The family tells apart two Pokémon alike in trainer and DVs, as a Crystal party's Rhydon and
-    Electrode were (#705), and stays the same when one evolves. It reads the fields straight from the
-    Pokémon. Building the whole rated view of every party and boxed Pokémon only to read them back took
-    about a twentieth of a Gold run.
-    """
+    """The trade key ``identity`` gives for the view of ``mon``, without building that slow view. An egg's key
+    holds the species it hatches as, which its egg view hides."""
     return family_key(mon.trainer_id, mon.dvs, mon.species)
 
 
 def keys(mons, wanted):
-    """The keys of ``mons`` in the form ``wanted`` holds. A team saved before the family joined the key
-    holds trainer and DV signatures alone, so it is read that way."""
+    """The keys of ``mons`` in the form ``wanted`` holds. Older saves hold trainer and DV signatures without the
+    family."""
     if any(is_legacy(value) for value in wanted):
         return [legacy(key(mon)) for mon in mons]
     return [key(mon) for mon in mons]
 
 
 def assembled(snapshot, wanted):
-    """Whether the party is exactly the wanted team, copy for copy."""
     return Counter(keys(snapshot.party, wanted)) == Counter(wanted)
 
 
@@ -48,11 +39,10 @@ def reachable(snapshot, wanted):
 
 
 def no_room(policy, snapshot, wanted):
-    """Whether the boxes lack the free slots the wanted team needs and nothing spare can be released,
-    so the team cannot be assembled until slots free up.
+    """Whether the team cannot be assembled until box slots free up.
 
-    Each Pokémon the party gives up takes a slot and each one withdrawn frees one. A full party must
-    deposit before it can withdraw, so it needs one free slot even when the swaps would even out.
+    A full party must deposit before it can withdraw, so it needs one free slot even when the swaps would even
+    out.
     """
     need = Counter(wanted)
     deposits = 0
@@ -72,7 +62,7 @@ def no_room(policy, snapshot, wanted):
 
 
 def changes(snapshot, wanted):
-    """The last party slot to deposit and the first stored Pokémon to withdraw, either may be None."""
+    """(last party slot to deposit, first stored Pokémon to withdraw). Either may be None."""
     need = Counter(wanted)
     extra = None
     for slot, value in enumerate(keys(snapshot.party, wanted)):
@@ -85,10 +75,10 @@ def changes(snapshot, wanted):
 
 
 def assemble(policy, snapshot, wanted, Goal, label, trip=None):
-    """A goal at a PC until the party is the wanted team, then None. ``trip`` is the trip the team is for,
-    if any, which the goal carries as its setup (policy/state.py Goal.trip).
+    """A goal at a PC until the party is the wanted team, then None. ``trip`` is the trip the team is for, if any
+    (policy/state.py Goal.trip).
 
-    None also means the team stood down: callers that must know check ``assembled``.
+    None also means the team stood down, so callers that must know check ``assembled``.
     """
     wanted = list(wanted)
     collection = policy.collection
@@ -141,7 +131,6 @@ def arrive(policy, snapshot):
 
 
 def blocked(policy):
-    """Count a PC visit that had nothing left to do, and stand the team down after BLOCKED_LIMIT in a row."""
     team = policy.collection['activity_team']
     if exhausted(policy, pc_key(team), BLOCKED_LIMIT):
         stand_down(policy, team_key(team))

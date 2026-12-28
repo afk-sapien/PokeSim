@@ -1,10 +1,4 @@
-"""A trade never fails for a full PC while a spare duplicate can be released to make room.
-
-Regression: a hand-picked trade between Red and Gold failed with "An adventure needs a free PC slot
-to prepare its Pokémon for this trade". Gold held six in the party and 280 in the PC: 54 eggs, which
-the cartridge refuses to release, one copy of nearly every species and five Snorlax holding Leftovers.
-Releasing never let a held item go, so nothing was spare and Gen II preparation gave up.
-"""
+"""A trade never fails for a full PC while a spare duplicate can be released to make room."""
 from types import SimpleNamespace
 
 import pytest
@@ -34,7 +28,7 @@ def full(stored, party=None, active_box=0):
 
 
 def gold_like():
-    """The live Gold PC in miniature: eggs, single copies and boxed Snorlax holding Leftovers."""
+    """Eggs, which the cartridge refuses to release, single copies and boxed Snorlax holding Leftovers."""
     # Even DVs leave the HP DV at 0, so a higher DV total is a rarer copy.
     lead = mon(SNORLAX, box=None, position=None, held_item=146, dvs=(0, 12, 12, 12, 12))
     boxed = [mon(SNORLAX, box=box, position=position, held_item=146, dvs=dvs)
@@ -70,9 +64,8 @@ def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
     policy = Policy(real_data, seed=1, starter='chikorita')
     snapshot = gold_like()
     weakest, middle, best = sorted(snapshot.stored[4:], key=lambda m: sum(m.dvs))
-    # Six in the party and every box full, so the Leftovers can never come off. The spares may go with
-    # them, since the lead and the other boxed Snorlax still hold Leftovers. A refill takes both spares in
-    # one visit, box by box, so the visit starts in box 4. A trade gives up the weakest.
+    # With six in the party and every box full the Leftovers can never come off, so the spares go with them.
+    # A refill takes both spares in one visit, box by box, so it starts in box 4. A trade gives up the weakest.
     assert policy.release_target(snapshot) is middle
     assert policy.trade_spare(snapshot) is weakest
     key = lambda m: identity({'trainer_id': m.trainer_id, 'dvs': m.dvs, 'dex': m.species})  # noqa: E731
@@ -96,7 +89,6 @@ def test_a_refused_spare_stays_refused_where_it_moves_and_its_old_row_stays_open
     assert prep.make_room(snapshot) == ChangeBox(weakest.box)
     prep.refused.append([weakest.species, weakest.trainer_id, list(weakest.dvs)])
     assert prep.make_room(snapshot) == ChangeBox(middle.box)
-    # The refused one moves up a row, and the other spare now sits in the row it left.
     middle.box, middle.position, weakest.position = weakest.box, weakest.position, weakest.position - 1
     snapshot.active_box = middle.box
     assert prep.make_room(snapshot) == Release(middle.box, middle.position,
@@ -132,12 +124,10 @@ def test_preparation_releases_one_safe_spare_when_every_box_is_full(monkeypatch)
     spare = mon(SNORLAX, box=11, position=1, dvs=(5, 6, 7, 8, 6), level=50, nick='ZZZ')
     snapshot = full([spare], active_box=3)
     prep, events, saved = preparation(spare)
-    # The spare's box opens first, then the PC releases it.
     assert prep.make_room(snapshot) == ChangeBox(11)
     snapshot.active_box = 11
     menu = prep.make_room(snapshot)
     assert menu == Release(11, 1, [SNORLAX, 4321, [5, 6, 7, 8, 6]])
-    # Nothing is logged while the spare is still in its box.
     prep.announce(snapshot)
     assert events == [] and prep.released is None
     prep.released = spare

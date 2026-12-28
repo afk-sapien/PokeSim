@@ -121,7 +121,7 @@ test('live speed changes persist only the current adventure setting', async () =
   const view = routes('/games/red-two', 'red-two')
   await view.api.setSpeed(4)
   const call = view.calls.at(-1)
-  // Its own route, which a manager may use as well as the owner.
+  // A manager may use this route as well as the owner.
   assert.equal(call.path, '/api/v1/adventures/red-two/speed')
   assert.equal(call.options.method, 'PATCH')
   assert.deepEqual(JSON.parse(call.options.body), {speed: 4})

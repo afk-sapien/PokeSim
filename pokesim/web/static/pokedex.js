@@ -79,7 +79,7 @@ function sorted(rows) {
   return copy
 }
 
-// The view a visitor picked. A change of it draws the grid afresh, and a poll does not.
+// A change of the view draws the grid afresh, and a poll does not.
 const gridView = () => JSON.stringify(['#search', '#type-filter', '#status-filter', '#sort'].map(id => $(id).value))
 
 function milestoneBadges(dex) {
@@ -103,7 +103,6 @@ function renderGrid() {
     const counts = `${caught === null ? 'Catches and gifts unavailable' : `Catches and gifts ${caught}`}, Held ${copies?.length || 0}`
     return [entry.dex, `<button class="dex-card ${state}${perfectSpecies.has(entry.dex) ? ' perfect-entry' : ''}" data-dex="${entry.dex}" aria-label="${esc(entry.name)}, number ${num(entry.dex)}, ${RECORD_LABELS[state]}${shinySpecies.has(entry.dex) ? ', shiny species found' : shinySeen.has(entry.dex) ? ', shiny seen' : ''}${maxed.has(entry.dex) ? ', level 100 reached' : ''}${perfectSpecies.has(entry.dex) ? ', perfect DV species found' : highQualitySpecies.has(entry.dex) ? ', 3-star or better DV species found' : ''}, ${counts}" aria-describedby="catch-tracking-note">
       <span class="dex-top"><span class="dex-num">${num(entry.dex)}</span>${entry.dex === hunting
-        // The hunt flag takes the note's place, so the head stays one line.
         ? '<span class="tag tag--crit hunt-flag" title="The current expedition">Hunting</span>'
         : `<span class="card-note"><i class="lamp"${RECORD_LAMPS[state] ? ` data-on="${RECORD_LAMPS[state]}"` : ''} aria-hidden="true"></i>${esc(note)}</span>`}</span>
       <span class="plate plate--card ${PokemonTypes.portraitClass(entry.types)}"><img loading="lazy" src="${PokeSim.sprite(entry.dex)}" alt="" width="56" height="56"></span>
@@ -132,8 +131,8 @@ const DAY_TIMES = ['morning', 'day', 'night']
 const PLACES_SHOWN = 8
 const PLACE_LINES = 24
 
-// The server sends one row for each place, method and time. A place is one entry here: under each
-// method, rows that say the same share a line and only their times add up.
+// The server sends one row for each place, method and time. A place is one entry here, and rows of a
+// method that say the same share a line.
 function placesOf(locations) {
   const places = new Map()
   for (const row of locations) {
@@ -160,7 +159,7 @@ function placesOf(locations) {
   return [...places.values()].sort((a, b) => b.best - a.best)
 }
 
-// Two chances at the same levels and times are two slots of one place, so they share a line.
+// Two chances at the same levels and times are two encounter slots of one place.
 function lineTexts(lines) {
   const merged = new Map()
   for (const {before, chance, after, times} of lines) {
@@ -177,7 +176,6 @@ function placeEntry(place) {
     `<span class="tag place-method ${esc(method)}">${esc(label)}</span><span class="place-facts">${lines.map(text => `<small>${esc(text)}</small>`).join('')}</span>`).join('')}</li>`
 }
 
-// Whether the long list of places is open. It lasts until another species or the popup's end.
 let placesOpen = false
 const placesKeyText = total => placesOpen ? 'Show fewer places' : `Show all ${total} places`
 function placesList(places) {
@@ -198,7 +196,7 @@ function togglePlaces(key) {
   $('#more-places').hidden = !placesOpen
 }
 
-// "Where to look" lists the wild places, so here they are one line with their number. A planned one keeps its name.
+// "Where to look" already lists the wild places, so here they are one line. A planned one keeps its name.
 function sourceRows(sources) {
   const counted = source => source.kind === 'wild' && source.label === 'Wild encounter' && !source.planned
   // The detail reads "Place, method (times)", and a place can hold a comma itself.
@@ -223,7 +221,7 @@ function arrange(cards) {
     if (cards.some((card, i) => card.wide && spots[i] !== 2)) continue
     if (spots.includes(0) !== spots.includes(1)) continue
     const end = side => cards.reduce((sum, card, i) => sum + (spots[i] === side ? card.height : 0), 0)
-    // One item across the whole row leaves half of it bare. Of two equal swaps, the later card moves.
+    // One item across the whole row leaves half of it bare.
     const cost = Math.abs(end(0) - end(1)) + cards.reduce((sum, card, i) => sum + (card.wide || spots[i] === card.home ? 0
       : spots[i] < 2 ? 20 - i : card.items > 1 ? 40 : 90), 0)
     if (!best || cost < best.cost) best = {cost, spots}
@@ -240,7 +238,7 @@ function layOutCards() {
   // Moving a card takes the focus from a key inside it.
   const focused = document.activeElement
   const names = Object.keys(CARD_SIDES).filter(name => found.has(name))
-  // One flat list in reading order first: the whole layout on a phone, and what the heights are read from.
+  // A flat list in reading order is the layout on a phone, and what the heights are read from.
   grid.replaceChildren(...names.map(name => found.get(name)), found.get('learns'))
   for (const name of names) found.get(name).classList.remove('pc-card--wide')
   if (twoColumns?.matches) {
@@ -322,7 +320,6 @@ function renderDetail(dex, refresh = false) {
   history.replaceState(null, '', `#${num(dex)}`)
 }
 
-// One Pokémon with you, as a key that shows its full record in place of the entry.
 function copyRow(copy, index, entry) {
   const name = copy.nick || entry.name
   const rating = copy.stars ? `${copy.stars}★ DVs` : 'DVs unknown'
@@ -330,9 +327,8 @@ function copyRow(copy, index, entry) {
   return `<li><button type="button" class="copy-open" data-copy="${index}" aria-label="${esc(label)}"><span class="copy-text"><strong>${esc(name)}</strong>${PokemonTypes.shinyBadge(copy)}<span>Lv. ${copy.level}, ${esc(copy.where)}, ${rating}</span></span><span class="copy-go" aria-hidden="true">›</span></button></li>`
 }
 
-// The Pokédex only knows who holds a species. The full record comes from the PC's own data:
-// its saved copy paints at once, then the server's answer replaces it. A copy is matched by
-// where it sits (party slot, or box and slot) and checked against its species and nickname.
+// The Pokédex only knows who holds a species, so the full record comes from the PC's data. A copy is
+// matched by where it sits (party slot, or box and slot) and checked against its species and nickname.
 let copyOpen = null
 let copyRun = 0
 const pcLink = copy => `${PokeSim.base}/pc?box=${copy.box === 0 ? 'party' : copy.box}&slot=${copy.slot}`
@@ -357,7 +353,6 @@ function showPartner(partner, copy, note = '') {
   fitSprites($('#copy-body'))
 }
 
-// The popup shows either the entry or one copy, never two boxes.
 function swapView(copy) {
   $('#dex-entry').hidden = copy
   $('#dex-copy').hidden = !copy
@@ -382,7 +377,7 @@ async function openCopy(index) {
       shown = true }
   } catch (_) {}
   try {
-    // The popup never shows the PC values, which wait on the game, so it asks without them.
+    // The PC values wait on the game, and the popup never shows them.
     const response = await PokeSim.fetch('/api/pokedex/status?view=pc&values=0', {cache: 'no-store'})
     if (!response.ok) throw new Error('Unavailable')
     const full = await response.json()
@@ -395,7 +390,6 @@ async function openCopy(index) {
   }
 }
 
-// Back shows the entry where it was scrolled to, with focus on the row that opened the copy.
 function closeCopy() {
   if (!copyOpen) return
   const {index, scroll} = copyOpen
@@ -406,10 +400,9 @@ function closeCopy() {
   ($(`#detail-body [data-copy="${index}"]`) || $('#close-detail')).focus({preventScroll: true})
 }
 
-// Portrait scaling is shared; see panel.js.
 const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 
-// A live repaint may have replaced the card that opened the popup, so find its new copy by number.
+// A live repaint may have replaced the card that opened the popup.
 function detailClosed() {
   closeCopy()
   // An address with a number opens an entry that no card did.
@@ -438,7 +431,6 @@ function renderHolders(status) {
   }
   party.forEach((mon) => add(mon.dex, {nick: mon.nick, level: mon.level, stars: mon.dv_stars, shiny: mon.shiny, where: `Party slot ${mon.slot}`, box: 0, slot: mon.slot}))
   stored.forEach((mon) => add(mon.dex, {nick: mon.nick, level: mon.level, stars: mon.dv_stars, shiny: mon.shiny, where: `Box ${mon.box}`, box: mon.box, slot: mon.position}))
-  // The copy at the Day Care is still held. The PC opens it from its own place.
   for (const mon of [status.daycare].filter(Boolean)) add(mon.dex, {nick: mon.nick, level: mon.level, stars: mon.dv_stars, shiny: mon.shiny, where: 'At the Day Care', box: 'daycare', slot: 1})
 
 }
@@ -449,7 +441,7 @@ async function loadReference() {
   const data = await response.json()
   fresh = true
   showReference(data)
-  // The reference only changes with the cartridge; its ETag says whether the saved copy is current.
+  // The reference only changes with the cartridge. Its ETag says whether the saved copy is current.
   const etag = response.headers?.get?.('etag') || ''
   if (!etag || etag !== savedReference) PokeSim.remember?.('dex-reference', {etag, data})
 }
@@ -556,8 +548,6 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowRight') step(1)
 })
 
-// Paint the Pokédex as it was last seen while the fresh one loads. It is only looked at:
-// the page offers nothing that acts.
 let fresh = false
 let latest = null
 let savedReference = ''

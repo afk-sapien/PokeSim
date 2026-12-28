@@ -2,7 +2,6 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&': '&amp', '<': '&lt', '>': '&gt', '"': '&quot', "'": '&#39'}[char] + String.fromCharCode(59)))
   // One trade setting per Pokémon. Automatic trades follow it, trades you pick yourself ignore it.
   const SETTINGS = [['auto', 'Can trade'], ['first', 'Prefer to trade'], ['keep', 'Never trade']]
-  // One line each, shown beside the choices.
   const HINTS = {auto: 'Automatic trading may use it when it is a spare.',
     first: 'Automatic trading uses it before other spares.',
     keep: 'Never traded automatically. You can still pick it by hand.'}
@@ -22,7 +21,7 @@
     if (!mon) return '<span class="trade-meta">Trade setting unavailable</span>'
     const current = setting(mon)
     const disabled = writing || !status || status.viewer_only || status.holding || !mon.editable
-    // Shiny and perfect Pokémon never trade automatically, so Prefer to trade means nothing for them.
+    // Shiny and perfect Pokémon never trade automatically.
     const noFirst = mon.shiny || mon.perfect_dvs
     const options = SETTINGS.map(([value, text]) => `<option value="${value}"${value === current ? ' selected' : ''}${value === 'first' && noFirst && current !== 'first' ? ' disabled' : ''} title="${esc(HINTS[value])}">${text}</option>`).join('')
     const name = label || mon.nick || mon.name || 'this Pokémon'
@@ -66,8 +65,6 @@
       if (control.dataset?.tradeSetting && 'value' in control) control.value = control.dataset.tradeSetting
     } finally { writing = false }
     saved = {key: control.dataset?.tradeKey, text: message, error}
-    // A page with a settings list announces the change in a quiet live region and shows it
-    // under the row. Other pages still use the toast.
     const live = document.querySelector('[data-trade-status]')
     if (live) live.textContent = message
     const toast = live ? null : document.querySelector('#toast')

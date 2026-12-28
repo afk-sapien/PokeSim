@@ -1,4 +1,4 @@
-"""Container health probe using the Python standard library."""
+"""Container health probe."""
 import os
 import sys
 from urllib.parse import urlsplit

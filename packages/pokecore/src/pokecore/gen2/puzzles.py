@@ -1,18 +1,15 @@
 """Ruins of Alph picture boards: read the board and choose the next button.
 
 The board is the 6 by 6 ``wPuzzlePieces`` grid. Pieces 1 to 16 belong in the
-middle 4 by 4 square. The cursor reaches the top five rows and the two bottom
-corners (cells 30 and 35), and the cells around the square hold pieces out of place.
-``puzzle_button`` never drops a piece on an occupied cell, so no piece is lost.
+middle 4 by 4 square. A piece dropped on an occupied cell would be lost.
 """
 from collections import deque
 
 from .state import memory_reader
 
 PUZZLES = ('KABUTO', 'AERODACTYL', 'OMANYTE', 'HO_OH')
-# Each piece's home cell in the middle 4 by 4 square.
 DESTINATIONS = {piece: (piece - 1) // 4 * 6 + (piece - 1) % 4 + 7 for piece in range(1, 17)}
-# The cells the cursor can reach.
+# The cursor reaches the top five rows and the two bottom corners.
 CELLS = frozenset(set(range(30)) | {30, 35})
 # The board's top left border tile, shown only while a board is open.
 BOARD_CORNER = 0xEE
@@ -23,7 +20,7 @@ def _complete(board, held):
 
 
 def puzzle_button(board, cursor, held):
-    """The next button toward a solved board, or None when the board is not one this solver knows.
+    """The next button toward a solved board, or None for a board that is not complete.
 
     ``board`` is the 36 ``wPuzzlePieces`` bytes, ``cursor`` the cursor cell and ``held``
     the piece in hand (0 for none). ``'a'`` on a solved board with nothing held finishes it.
@@ -72,9 +69,8 @@ def puzzle_button(board, cursor, held):
 def control(memory, version, map_constant=None):
     """The next button while a Ruins of Alph board is open, ``'wait'`` while it is changing, or None.
 
-    None means no board is on screen. ``map_constant`` is the current map's constant name
-    when the caller has map tables, and anything outside the Ruins of Alph returns None.
-    Without it the open board alone decides.
+    None means no board is on screen. ``map_constant`` is the current map's constant name,
+    when the caller has map tables.
     """
     if map_constant is not None and 'RUINS_OF_ALPH_' not in map_constant:
         return None

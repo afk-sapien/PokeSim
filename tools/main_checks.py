@@ -1,9 +1,7 @@
 """Report what is red on main: a required check whose newest main run did not pass, and a job that passed
 only when its run was tried again.
 
-The Rerun failed main workflow reruns a failed main push run once, so a job that drifts slower until it
-fails one try in a few still leaves the gate green. The local nightly puts these lines in its verdict and
-fails, so its notify command sends them.
+A failed main push run is rerun by itself, so a job that fails one try in a few leaves the gate green.
 The repository is public, so this needs no token. GH_TOKEN, when set, only raises the rate limit.
 Usage: python tools/main_checks.py [--repo owner/name] [--hours 24]
 It exits 0 with nothing found, 1 with one line per finding, and 2 when GitHub cannot be read.
@@ -18,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from release import REQUIRED, api  # noqa: E402
 
-# Conclusions that say the job itself failed. A cancelled job was stopped by a sibling's failure.
+# A cancelled job was stopped by a sibling's failure, so it did not fail itself.
 FAILED = {'failure', 'timed_out'}
 
 
@@ -44,7 +42,7 @@ def workflow_of(name):
 
 def main_runs(get, repo, workflow, token, since):
     """The workflow's completed runs on main, newest first, back past the first one created before since.
-    A pull request from a branch named main reports main as its branch too, so those are left out."""
+    A pull request from a fork's main reports main as its branch too, so those are left out."""
     runs, page = [], 1
     while True:
         batch = get(f'repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=completed'
@@ -68,9 +66,8 @@ def jobs(get, repo, run_id, token, attempt=None):
 
 
 def findings(repo, token, since, api=api):
-    """Each required check that is not green on its workflow's newest main run, then each job that failed
-    an earlier attempt of a main run created since `since` and passed on the last one. A gate fails with
-    the jobs it waits on, so a gate is never named as a rerun pass itself."""
+    """Each required check not green on its newest main run, then each job that passed only on a rerun.
+    A gate fails with the jobs it waits on, so it is never named as a rerun pass itself."""
     gates = {}
     for name in required_checks(api, repo, token):
         gates.setdefault(workflow_of(name), []).append(name)

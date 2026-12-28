@@ -1,4 +1,3 @@
-"""Fail if homelab or personal specifics reappear in tracked files."""
 import re
 import subprocess
 from pathlib import Path

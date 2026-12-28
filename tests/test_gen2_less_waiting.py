@@ -74,11 +74,10 @@ def test_available_work_goes_ahead_of_a_clock_wait_and_names_it(data, monkeypatc
     walk = Goal('collection_hatch', 'Walk with the eggs and the Day Care partners', 'GOLDENROD_CITY', 20, 10)
     patrols = stub_activities(monkeypatch, **{'breeding.journey': walk})
     state = snapshot([lead()], owned=set(range(1, 252)) - {131})
-    # Lapras is wanted but surfaces only on Fridays, and the Day Care has a wanted pair now.
+    # Lapras surfaces only on Fridays.
     goal = journey(expedition(data), state, clock(day=1), Goal)
     assert goal.key == 'collection_hatch' and not patrols
     assert goal.label == 'Walk with the eggs and the Day Care partners while Lapras waits for Friday'
-    # Without a clock wait the label stays as it was.
     goal = journey(expedition(data), snapshot([lead()]), clock(day=1), Goal)
     assert goal.label == 'Walk with the eggs and the Day Care partners'
 
@@ -90,16 +89,14 @@ def test_the_day_care_wait_trains_or_collects_instead_of_pacing_goldenrod(data, 
     from pokesim.gen2.policy import Goal
     walk = Goal('collection_hatch', 'Walk with the eggs and the Day Care partners', 'GOLDENROD_CITY', 20, 10)
     work = Goal(key, 'Other work', 'ROUTE_27', 5, 5)
-    # The Day Care counts the steps of any walk, so the wait goes to the other work and Goldenrod is never paced.
+    # The Day Care counts the steps of any walk.
     patrols = stub_activities(monkeypatch, **{'breeding.journey': walk, activity: work})
     goal = journey(expedition(data), snapshot([lead()]), clock(), Goal)
     assert goal.key == key and goal.map_name != 'GOLDENROD_CITY' and not patrols
 
 
 def test_open_work_goes_ahead_of_a_phone_wait_since_the_call_rings_during_it(data, monkeypatch):
-    """A Crystal run stood by the phone for 142 of 240 game minutes while training was open. The wait
-    was priced as a short errand, though a call comes about every 25 game minutes and rings on any walk
-    with phone service."""
+    """A call comes about every 25 game minutes and rings on any walk with phone service."""
     if data.game != 'crystal':
         pytest.skip('Phone trainers give stones only in Crystal')
     from pokesim.gen2 import item_sources
@@ -110,10 +107,8 @@ def test_open_work_goes_ahead_of_a_phone_wait_since_the_call_rings_during_it(dat
     monkeypatch.setattr(item_sources, 'phones', lambda *args: wait)
     stub_activities(monkeypatch, **{'training.journey': train})
     assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_train'
-    # With no other work open the wait still runs, ahead of the patrol.
     patrols = stub_activities(monkeypatch)
     assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_phone_wait' and not patrols
-    # Registering the number stays a short errand.
     register = Goal('collection_phone_register', 'Get Gina’s number for a LEAF STONE', 'ROUTE_34', 10, 10)
     monkeypatch.setattr(item_sources, 'phones', lambda *args: register)
     stub_activities(monkeypatch, **{'training.journey': train})
@@ -139,7 +134,6 @@ def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):
     assert journey(expedition(data), state, clock(), Goal).label == 'Bring eggs from storage to hatch while Lapras waits for Friday'
     patrols = stub_activities(monkeypatch, **{'training.journey': train})
     assert journey(expedition(data), state, clock(), Goal).key == 'collection_train' and not patrols
-    # With nothing else left the patrol is the last resort, and it says what it waits for.
     patrols = stub_activities(monkeypatch)
     policy = expedition(data)
     goal = journey(policy, state, clock(), Goal)
@@ -148,9 +142,7 @@ def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):
 
 
 def test_a_decision_asks_the_hatching_trip_once(data, monkeypatch):
-    """The training rung asked the hatching trip again after the hatching rung had asked it in the same
-    decision, so every decision of a Gold profile checked the boxed eggs twice. A training plan asked on its
-    own still asks the trip first."""
+    """A training plan asked on its own still asks the trip first."""
     from pokesim.gen2 import breeding, training
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
@@ -173,8 +165,7 @@ def test_an_open_clock_window_is_used_while_it_lasts(data, monkeypatch):
     stub_activities(monkeypatch)
     state = snapshot([lead()], owned=set(range(1, 252)) - {131})
     state.badges = 0
-    # On Friday the Lapras window is open. It fails here for lack of the Fog Badge, so the plan moves on
-    # to the patrol instead of waiting for Lapras, and nothing names a Friday wait any more.
+    # On Friday the Lapras window is open, but the run lacks the Fog Badge.
     labels = stub_activities(monkeypatch)
     goal = journey(expedition(data), state, clock(day=5), Goal)
     assert goal.key == 'collection_idle' and 'Friday' not in labels[0]
@@ -191,7 +182,6 @@ def test_patrol_labels_say_what_the_walk_does_and_waits_for(data):
     assert label(snapshot([lead()], owned=owned), clock()) == 'Walk the grass until a trade or a return brings new collection work'
     eggs = snapshot([lead(), mon(175, box=None, egg=True)], owned=owned - {131})
     assert label(eggs, clock()) == 'Walk the eggs to hatching while Lapras waits for Friday'
-    # Contest days come first when the Sun Stone is still needed.
     contest = snapshot([lead()], owned=owned - {182, 192})
     assert label(contest, clock(day=1)) == 'Walk the grass while the Bug-Catching Contest waits for Tuesday'
     entered = clock(day=2)
@@ -200,11 +190,8 @@ def test_patrol_labels_say_what_the_walk_does_and_waits_for(data):
 
 
 def test_full_boxes_with_nothing_to_release_wait_for_no_catch_and_free_the_league(data):
-    """A Gold run with all 14 boxes full walked Route 29 for 98% of a replay "while Lapras waits for
-    Friday", and the same wait kept the postgame League run from starting. Lapras could not be kept.
-
-    The wait is a passive candidate worth the catch it ends in, so with nowhere to keep that catch it is
-    worth nothing and goes unnamed. It never holds back the League run, whatever it is worth."""
+    """The wait is a passive candidate worth the catch it ends in, so with nowhere to keep that catch it is
+    worth nothing and goes unnamed."""
     from pokesim.gen2.collection import clock_wait, named_wait, postgame_league, waiting, waiting_label
     from pokesim.planning import values
     policy = expedition(data)
@@ -261,7 +248,6 @@ def test_without_exp_share_a_levelling_plan_trains_the_partner_in_the_lead(data,
     policy.collection['training'] = kinds.project({'identity': identity(trainee), 'target': 94, 'item': None,
                                                    'species': 94, 'terminal': True, 'level_goal': 37})
     assert journey(policy, state, clock(), Goal, terminal=True).key == 'collection_train_pc'
-    # Once it joins, the boxed eggs come out too, and the walk trains it in front.
     # The Togepi line is still unregistered, so its eggs are worth the trip.
     joined = snapshot([lead(), mon(94, box=None, position=1, level=30)], eggs, owned=set(range(1, 252)) - {175, 176})
     assert hatching(policy, joined, Goal).key == 'collection_hatch_pc'
@@ -301,7 +287,6 @@ def test_without_exp_share_the_trainee_keeps_the_lead(data):
     assert reorder.slot == 1 and tuple(reorder.identity[1]) == trainee.dvs
     policy, state = shareless_policy(data, [trainee, lead()], trainee)
     assert policy.level_lead(state) is None
-    # With an Exp. Share the strongest leads again.
     held = snapshot([trainee, lead()])
     held.items = ((data.items['EXP_SHARE'], 1),)
     assert policy.level_lead(held).slot == 1
@@ -321,7 +306,6 @@ def test_a_set_aside_roaming_sleeper_does_not_keep_the_trainee_out_of_battle(dat
     policy.goal = Goal('collection_train', 'Train 94 toward level 100 in the lead', 'SILVER_CAVE_ROOM_1', 9, 31)
     reorder = policy.level_lead(state)
     assert reorder.slot == 1 and tuple(reorder.identity[1]) == trainee.dvs
-    # While the search itself runs, its goal owns the lead and its sleeper keeps it.
     policy.goal = Goal('collection_roam_hunt', 'Track Raikou through Johto', 'ROUTE_36', 5, 5, lead='roam')
     assert policy.level_lead(state) is None
 
@@ -337,7 +321,7 @@ def test_a_sleeper_kept_after_every_beast_is_caught_gives_the_strongest_the_lead
     policy.collection = {'roam_lead': identity(sleeper)}
     state = snapshot([sleeper, strong])
     state.roamers = []
-    # The record decides no lead (Goal.lead), so the level reorder moves the strongest to the front.
+    # The record decides no lead (Goal.lead).
     reorder = policy.level_lead(state)
     assert reorder.slot == 1 and tuple(reorder.identity[1]) == strong.dvs
 
@@ -398,12 +382,11 @@ def test_a_trainee_holding_an_item_the_full_bag_cannot_take_back_trains_in_the_l
     goal = journey(policy, state, clock(), Goal, terminal=True)
     assert goal.key == 'collection_train' and goal.label.endswith('in the lead')
     assert trainee_slot(policy, state) == 1
-    # One free entry lets the swap through.
     state.pockets['items'] = state.pockets['items'][:-1]
     state.items = tuple(state.pockets['items'])
     assert journey(policy, state, clock(), Goal, terminal=True).key == 'collection_equip'
     assert trainee_slot(policy, state) is None
-    # So does a last copy of the share: the game takes it out of the bag before it puts the Pearl back.
+    # A last copy of the share needs no free entry: the game takes it out of the bag before it puts the Pearl back.
     state.pockets['items'] = kept_bag(data)
     state.items = tuple(state.pockets['items'])
     assert journey(policy, state, clock(), Goal, terminal=True).key == 'collection_equip'
@@ -447,7 +430,6 @@ def test_an_item_task_the_game_keeps_refusing_stands_the_project_down(data):
         assert len(policy.collection['training']['refused']) == refusal
         policy.clock = policy.blocked[key]
         assert arrive(policy, state) == 'wait' and policy.menu is not None
-    # The third refusal in a row drops the project for the stand-down period.
     policy.block(policy.menu, None)
     policy.menu = None
     assert arrive(policy, state) is None
@@ -485,8 +467,6 @@ def test_the_exp_share_holder_is_a_spare_but_never_traded(data):
 def test_a_finished_run_loops_the_league_instead_of_walking_the_grass(data, monkeypatch):
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
-    # A live Crystal run with every Pokémon, sixteen badges and a level 100 party walked Route 29 for
-    # hours once its last training ended. A finished Gen I run loops the League, and so does this one.
     # Here the League is the only postgame activity left: no balls for a hunt and nobody to train.
     from pokesim.gen2 import postgame
     journey_of_postgame = postgame.journey
@@ -505,7 +485,6 @@ def test_a_finished_run_loops_the_league_instead_of_walking_the_grass(data, monk
     assert not patrols and goal.key == 'funds_will' and policy.collection['phase'] == 'postgame'
     assert goal.label == 'Challenge the Elite Four again for another Hall of Fame entry'
     assert 'Walk the grass' not in goal.label
-    # The run continues until its Hall of Fame entry, then the next decision starts another.
     assert policy.collection['league_loop'] == 181
     policy.in_league = lambda snapshot: True
     state.event = lambda name: not name.startswith(('EVENT_BEAT_ELITE_4_', 'EVENT_BEAT_CHAMPION')) or name.endswith('WILL')
@@ -520,8 +499,7 @@ def test_a_finished_run_loops_the_league_instead_of_walking_the_grass(data, monk
 def test_a_league_loop_ends_when_the_team_has_too_few_attacks_for_it(data, monkeypatch):
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
-    # A live Crystal run took a level 100 lead and its HM carriers into the League, ran out of
-    # attacks at Lance and never finished the battle. Five Hydro Pumps cannot cover 26 opponents.
+    # Five Hydro Pumps cannot cover 26 opponents.
     patrols = stub_activities(monkeypatch)
     lead = mon(157, box=None, level=100, moves=(56, 0, 0, 0), pp=(5, 0, 0, 0))
     state = snapshot([lead, mon(16, box=None, position=1, level=20)])
@@ -546,7 +524,6 @@ def test_the_league_loop_waits_for_unfinished_work(data, monkeypatch):
     policy = expedition(data)
     policy.completed = {'tower': 1, 'champion': 1}
     policy.person = lambda snapshot, key, label, *where: Goal(key, label, where[0], 0, 0)
-    # Training still has work, so it goes first.
     train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
     patrols = stub_activities(monkeypatch, **{'training.journey': train})
     assert journey(policy, snapshot(party), clock(), Goal).key == 'collection_train'
@@ -555,11 +532,10 @@ def test_the_league_loop_waits_for_unfinished_work(data, monkeypatch):
     state = snapshot(party, owned=set(range(1, 252)) - {131})
     goal = journey(policy, state, clock(), Goal)
     assert goal.key == 'collection_idle' and patrols == ['Walk the grass while Lapras waits for Friday']
-    # Carried eggs hatch on the walk.
     patrols = stub_activities(monkeypatch)
     eggs = snapshot(party + [mon(175, box=None, position=1, egg=True)])
     assert journey(policy, eggs, clock(), Goal).key == 'collection_idle' and patrols
-    # A run that has not beaten the Champion has no League loop yet.
+    # A new expedition has not beaten the Champion.
     patrols = stub_activities(monkeypatch)
     policy = expedition(data)
     assert journey(policy, snapshot(party), clock(), Goal).key == 'collection_idle'

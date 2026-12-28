@@ -32,10 +32,7 @@ def state(**kw):
 
 
 def reloaded(c):
-    """A Collection that loads ``c``'s save and keeps ``c``'s monitor tables, as a reload of the same game does.
-
-    The save carries no stand-downs or spent frames. They sit in the supervisor's tables, which a reload keeps.
-    """
+    """The save carries no stand-downs or spent frames. They sit in the supervisor's tables, which a reload keeps."""
     import json
     restored = Collection()
     restored.director.attach(c.director.progress)
@@ -93,7 +90,6 @@ def test_hunt_deadline_survives_restart_and_yields_to_story():
     restored.observe(state(frame=160))
     assert restored.project is None
     assert restored.director.waiting('hunt', restored.clock)
-    # The stand-down is the only wait. The plan is drawn again at once, without the hunt.
     assert restored.idle_token is None
 
 
@@ -239,9 +235,8 @@ def test_coin_purchase_never_takes_the_purse_under_the_rematch_floor():
 
 
 def coin_visit(money, stop=None):
-    """A prize visit at the coin counter from no coins and a purse of ``money``. Each read whose goal is the
-    counter buys 50 coins for 1,000, until the goal ends the visit or ``stop`` holds for the read. Returns the
-    collection and its last read."""
+    """A prize visit at the coin counter, 50 coins for 1,000 a read, until the goal or ``stop`` ends it. Returns
+    the collection and its last read."""
     c = Collection()
     c.project = {'method': 'prize', 'species': sid(137), 'map': MAPS['GAME_CORNER_PRIZE_ROOM'], 'key': 'prize'}
     c.remaining = 100000
@@ -255,9 +250,8 @@ def coin_visit(money, stop=None):
 
 @pytest.mark.parametrize('end', ['floor', 'abandon'])
 def test_a_coin_visit_that_bought_coins_is_progress_and_does_not_stand_down(end):
-    # The coins a visit buys are its gain, so a visit that stops on the rematch floor after buying ends advanced
-    # and comes back at its offer line, a purse of 20,000. Both ends read the same gain. A Red run's visits each
-    # stood down instead, and the fourth in a row read as a retry loop.
+    # The coins a visit buys are its gain. A visit that stops on the rematch floor after buying comes back at its
+    # offer line, a purse of 20,000.
     c, s = coin_visit(20000, stop=(lambda s: s.coins == 100) if end == 'abandon' else None)
     if end == 'floor':
         assert s.money - COINS_PRICE < funds_needed(s) <= s.money and c.remaining == 0
@@ -273,8 +267,7 @@ def test_a_coin_visit_that_bought_coins_is_progress_and_does_not_stand_down(end)
 
 
 def test_a_coin_visit_whose_first_buy_is_under_the_floor_stands_down(monkeypatch):
-    # The offer line holds, but the first buy would already take the purse under the rematch floor. The visit
-    # buys nothing, which is no gain, so it stands down as before and waits instead of walking back at once.
+    # The first buy would already take the purse under the rematch floor.
     import pokesim.policies.ledger as ledger
     monkeypatch.setattr(ledger, 'funds_needed', lambda s: 19500)
     c, s = coin_visit(20000)
@@ -385,8 +378,7 @@ def test_evolution_training_leaves_gym_without_competing_lead_swaps():
 
 
 def test_grass_targets_use_the_tilesets_own_grass_tile():
-    # Route 23 is PLATEAU, whose grass tile is 0x45. Treating every walkable tile as grass sent the
-    # run to tiles that can never produce an encounter, and it wandered until the project expired.
+    # Route 23 is PLATEAU, whose grass tile is 0x45. Its other walkable tiles never produce an encounter.
     from pokesim.policies.collection import tiles, GRASS_TILES
     from pokesim.strategy_data import WORLD
 
@@ -399,8 +391,7 @@ def test_grass_targets_use_the_tilesets_own_grass_tile():
     assert 0 < len(targets) < walkable / 10
     assert all(world['tiles'][y][x] == 0x45 for _, x, y, _ in targets)
 
-    # An overworld route is unchanged, and a cave still counts every floor tile because Generation I
-    # has encounters everywhere underground.
+    # Generation I has encounters on every floor tile of a cave.
     assert all(WORLD[MAPS['ROUTE_1']]['tiles'][y][x] == 0x52
                for _, x, y, _ in tiles({'map': MAPS['ROUTE_1'], 'method': 'grass'}))
     cave = MAPS['VICTORY_ROAD_2F']
@@ -409,12 +400,7 @@ def test_grass_targets_use_the_tilesets_own_grass_tile():
 
 
 def test_reload_rewind_does_not_silence_the_planner():
-    """A reload forgets that the last plan found nothing to do, so the next one is drawn afresh.
-
-    An in-memory guard that outlived a reload once kept choose() from planning, the collect_plan goal
-    waited, and the run stood still until the next reload. The live Blue run spent half an hour in that
-    loop on 2026-09-14.
-    """
+    """An in-memory guard that outlives a reload would keep choose() from planning."""
     c=Collection()
     c.idle_token=('as if the last plan', 'found nothing')
     c.load(dict(c.state_dict(),elapsed=1_400_000))
@@ -434,16 +420,15 @@ def test_an_empty_plan_is_not_drawn_again_until_the_game_changes():
     assert c.choose(s, nav, random.Random(1), main) is None
     assert c.choose(s, nav, random.Random(1), main) is None
     assert c.director.select.call_count == 1
-    # A new item in the bag can open a project, so the plan is drawn again.
+    # A new item in the bag can open a project.
     more = replace(s, items=s.items + ((ITEMS['OLD_ROD'], 1),))
     assert c.choose(more, nav, random.Random(1), main) is None
     assert c.director.select.call_count == 2
 
 
 def test_an_empty_plan_drawn_beside_a_blocked_move_is_drawn_again_when_the_block_ends():
-    """A live postgame run's walk stood down in a dead end on Route 13 with the only way out blocked, so the
-    plan found no route to any project. Nothing in the game changed after the block ended, so the plan stayed
-    idle, and the run walked in and out of dead ends for hours."""
+    """The run stands in a dead end on Route 13 with the only way out blocked. Nothing in the game changes when
+    the block ends."""
     from unittest.mock import Mock
     c = Collection()
     c.completed_champion = True
@@ -460,7 +445,7 @@ def test_an_empty_plan_drawn_beside_a_blocked_move_is_drawn_again_when_the_block
     assert c.director.select.call_count == 1
     assert at(4000) is None
     assert c.director.select.call_count == 2
-    # Drawn with no move blocked, the empty plan waits for the game to change, as a new block only cuts routes.
+    # The last plan was drawn with no move blocked, and a new block only cuts routes.
     nav.blocked[((MAPS['ROUTE_13'], 27, 8), 'left')] = 5000
     assert at(4500) is None and at(6000) is None
     assert c.director.select.call_count == 2
@@ -493,9 +478,8 @@ def support_trip(walk_back):
 
 
 def test_support_trips_and_the_walk_back_are_not_idle_time():
-    # A heal, restock or box change the project needs is part of the project, and so is the walk back
-    # to the map it left. Only the search itself spends the two minutes and the expedition budget.
-    # Reaching Route 2 was the last progress. Its search spent 1680 frames, the whole hunt 2880.
+    # Only the search itself spends the two minutes and the expedition budget, not a support trip. Reaching
+    # Route 2 was the last progress. Its search spent 1680 frames, the whole hunt 2880.
     c, frame = support_trip(2000)
     assert c.project is not None
     assert c.director.monitor.spent('ditto') == 1680
@@ -521,8 +505,7 @@ def test_a_walk_back_that_never_arrives_counts_again():
 
 
 def walk(c, frame, *legs, **kw):
-    """Observe ``c`` for each (route, frames, support) leg in 120-frame steps, with ``kw`` in each
-    state, and return the last frame."""
+    """Observe ``c`` for each (route, frames, support) leg in 120-frame steps and return the last frame."""
     for route, frames, support in legs:
         for _ in range(frames // 120):
             frame += 120
@@ -531,21 +514,17 @@ def walk(c, frame, *legs, **kw):
 
 
 def test_a_walk_back_ends_on_the_hunt_map_when_the_trip_left_from_another():
-    # A Red hunt on Seafoam Islands 1F first healed from B1F, on its way in. The walk back ended only on
-    # B1F, so the search on 1F never counted and each later heal folded it into the trip.
+    # The hunt first heals from Route 1, on its way in to Route 2, so its walk back must end on Route 2.
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
     walk(c, 0, ('ROUTE_1', 1200, False), ('ROUTE_1', 2400, True), ('ROUTE_2', 3000, False))
     assert 'support_trip' not in c.project
-    # The first step has no frames before it, so Route 1 counts 1080 and the whole Route 2 search counts.
+    # The first step has no frames before it, so Route 1 counts 1080.
     assert c.director.monitor.spent('budget:ditto') == 1080 + 3000
 
 
 def test_two_long_trips_from_a_deep_cave_count_nothing():
-    # A Red hunt on Cerulean Cave B1F left for a heal and a restock that took 18,816 frames with the walk
-    # back, searched, then left for a heal and a box change that took 34,087, with no catch between. Both
-    # trips were the hunt's own errands. Cut at 14,400 frames left uncounted since the last progress, the
-    # first one stood the hunt down before it got back.
+    # Two long trips with no catch between them, both the hunt's own errands.
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
     walk(c, 0, ('ROUTE_2', 1200, False), ('ROUTE_1', 14520, True), ('ROUTE_3', 4320, False),
@@ -556,9 +535,8 @@ def test_two_long_trips_from_a_deep_cave_count_nothing():
 
 
 def test_a_trip_that_heals_again_and_again_away_from_the_hunt_is_cut():
-    # Each heal on the way back to Seafoam Islands 1F stayed part of the trip, so the hunt counted nothing
-    # for six game hours. A trip ends 36,000 frames after it started, a heal on the way back does not
-    # start it over, and no new trip starts before the hunt is back on its map.
+    # A trip ends 36,000 frames after it started. A heal on the way back does not start it over, and no new trip
+    # starts before the hunt is back on its map.
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
     frame = walk(c, 0, ('ROUTE_2', 120, False), *[('ROUTE_1', 2400, True), ('ROUTE_3', 2400, False)] * 8)
@@ -568,19 +546,14 @@ def test_a_trip_that_heals_again_and_again_away_from_the_hunt_is_cut():
     frame = walk(c, frame, ('ROUTE_1', 1200, True), ('ROUTE_2', 120, False))
     assert c.director.monitor.spent('budget:ditto') == 2400 + 1200 + 120
     assert 'support_trip' not in c.project
-    # Back on its map, the hunt's next trip counts nothing again.
     walk(c, frame, ('ROUTE_1', 1200, True))
     assert c.director.monitor.spent('budget:ditto') == 3720
 
 
 def test_a_read_says_the_frames_it_charged_to_the_hunts_budget():
-    # A frame a healthy hunt spends from its budget is no quiet (invariants.spare), so each read says the
-    # frames it charged. A support trip, the walk back from it and a visit that sets the hunt aside charge
-    # none, and so does the first read, with no frames before it. A charge carries the hunt it was charged
-    # to, that hunt's pace at the read and its record, so a goal that runs after it judges nothing and the
-    # cap counts against the hunt charged (invariants.allowance). The read that spends the last of the
-    # budget charged its frames at the ended hunt's pace, and the read after, with the project ended,
-    # charges none. The pace is one wild battle of any species on the hunt's map, not one Ditto.
+    # A frame a healthy hunt spends from its budget is no quiet (invariants.spare). A charge carries the hunt it
+    # was charged to, that hunt's pace at the read and its record (invariants.allowance). The pace is one wild
+    # battle of any species on the hunt's map, not one Ditto.
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
     project = c.project
@@ -606,8 +579,6 @@ def test_a_read_says_the_frames_it_charged_to_the_hunts_budget():
 
 
 def test_a_hunt_logs_its_frames_by_why_when_its_budget_resets_or_it_ends(caplog):
-    # A Red hunt ran 53.5 game minutes against a 31.6 minute budget with no progress, and nothing said where
-    # the frames its budget did not count went. A reset and an end each log them by why.
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
     budget = round(project_budget(c.project))
@@ -797,7 +768,7 @@ def test_missing_returning_snorlax_is_a_new_pokedex_entry():
     goal = c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
     assert goal.key == 'collect_static' and c.project['event_return'] == 'snorlax'
     assert new_entry(c.project)
-    # The flute tiles beside Snorlax are the targets.
+    # The flute tiles beside Snorlax.
     assert set(goal.targets) == {(MAPS['ROUTE_12'], 10, 63), (MAPS['ROUTE_12'], 11, 62),
                                  (MAPS['ROUTE_12'], 10, 61), (MAPS['ROUTE_12'], 9, 62)}
 
@@ -843,7 +814,6 @@ def test_a_lone_master_ball_starts_only_a_legendary(dex, fragment, offered):
 
 
 def test_story_comes_before_side_projects_until_the_champion():
-    """Seed 37 after Brock trained partners toward evolutions for four game hours instead of reaching Misty."""
     from pokesim.policies.director import new_entry
     from pokesim.policies.progression import story_goal
     caterpie = mon(species=sid(10), level=6, hp=30, max_hp=30)
@@ -856,12 +826,11 @@ def test_story_comes_before_side_projects_until_the_champion():
     before = Collection()
     assert before.choose(s, nav, random.Random(3), main) is None
     assert before.project is None
-    # A side project carried in an older save gives the turn back to the story.
+    # A side project carried in an older save.
     before.project = {'method': 'evolve', 'parent': sid(10), 'species': sid(11),
                       'evolution': EVOS[sid(10)][0], 'key': 'evo'}
     assert before.choose(s, nav, random.Random(3), main) is None
     assert before.project is None and before.history[-1].startswith('Changed plan')
-    # After the Champion the same moment offers expeditions, and a missing entry still comes first.
     chosen = []
     for seed in range(8):
         after = Collection()
@@ -881,17 +850,14 @@ def test_a_dv_hunt_catches_only_a_copy_twice_as_rare_as_the_one_held():
     s = snapshot([stored(0, dvs=held)])
     assert not improves(s, 0x99, rarer)
     assert improves(s, 0x99, rarest)
-    # A missing entry and a shiny are always caught, however common their DVs.
     assert improves(replace(s, owned=frozenset()), 0x99, (0, 2, 2, 2, 2))
     assert improves(s, 0x99, (0, 2, 10, 10, 10))
     assert not improves(s, 0x99, (0, 2, 2, 2, 2))
 
 
 def test_a_gen1_copy_the_pc_still_needs_is_caught_whatever_its_rank():
-    # Gen I rates a catch with the same rule as Gen II (pcvalue.rate). Two linked adventures lack
-    # Bulbasaur, so the PC needs three and a hunt for one opens (Collection.choose's needed_capture). Its
-    # battle kept a copy ranked below the one held, for trade, but ran from one ranked above it that was
-    # not twice as rare. Once the PC holds what it needs, a copy must be twice as rare again.
+    # Two linked adventures lack Bulbasaur, so the PC needs three. Once it holds what it needs, a copy must be
+    # twice as rare as the held one (pcvalue.rate).
     from pokesim.policies.collection import improves
     from pokesim.policies.team import release_rated
     from test_duplicates import snapshot, stored
@@ -910,10 +876,8 @@ def test_a_gen1_copy_the_pc_still_needs_is_caught_whatever_its_rank():
 
 
 def test_a_gen1_trade_gains_a_copy_the_family_still_needs_whatever_its_rank():
-    # A trade rates an offered copy by the rule a catch follows (trade.worth.gain). With Wartortle and
-    # Blastoise missing, one held Squirtle is short of the two its family needs, so an offered Squirtle
-    # is "Needed". Ranked first, it had to be twice as rare as the held one and gained nothing. With a
-    # full Pokédex the PC needs one, and the offer must be twice as rare again.
+    # A trade rates an offered copy by the rule a catch follows (trade.worth.gain). With Wartortle and Blastoise
+    # missing, one held Squirtle is short of what its family needs. With a full Pokédex the PC needs one.
     from pokesim.trade.worth import gain
     # Rarer than the held copy of 8s, but not twice as rare (the test above).
     held, better = [0, 8, 8, 8, 8], [0, 0, 0, 13, 15]
@@ -941,6 +905,5 @@ def test_a_gen1_visit_takes_every_owner_request_before_a_spare_or_a_catch():
     asked = {rows[0, 2]: 'release', rows[2, 0]: 'release'}
     # Both requests are in the visit, so it starts in the open box though the other request scores lower.
     assert release_target(s, requested=asked) == (0, 2)
-    # With the boxes nearly full the visit takes the requests and spares, never a rarer new catch.
     full = replace(s, box_counts=(17, 20, 19) + (20,) * 9)
     assert improves(full, 0x99, (0, 15, 15, 15, 15), rated=lambda extra: release_rated(full, requested=asked, extra=extra))

@@ -13,10 +13,8 @@ POLL_SECONDS = 0.25
 def wait_until_closed(stream):
     """Return once the other end of the stdin pipe `stream` is closed.
 
-    On Windows a read that waits on stdin holds the handle, and another thread that touches it waits
-    too. The first import of numpy did, and never returned (#960). So there this looks at the pipe
-    without reading, and reads only bytes that are already there. Bytes an earlier buffered read took
-    from the pipe do not matter: only its closed end counts.
+    On Windows a read that waits on stdin holds the handle, and any other thread that touches it hangs, as
+    the import of numpy does. So there this looks at the pipe without a waiting read.
     """
     if sys.platform != 'win32':
         while stream.read(1):

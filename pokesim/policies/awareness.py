@@ -3,8 +3,7 @@ from collections import deque
 
 
 def progress_token(s):
-    # The map is not progress. Each sample holds its map, so travel across maps never repeats, and a walk
-    # that bounces between two maps is the same cycle as one that bounces between two tiles.
+    # The map is not progress, so a walk that bounces between two maps counts as a cycle.
     return (s.badges, s.items, s.event_flags,
             tuple((p.species, p.hp, p.status, p.level, p.moves, p.pp) for p in s.party))
 
@@ -24,10 +23,8 @@ class ActionWatch:
                          'position': (s.map, s.x, s.y), 'value': value}
 
     def observe(self, s, kind, cursor, walk_state, training=False, held=False):
-        # A move waits for no result while the game ignores the D-pad (``held``, pokecore's movement_ignored),
-        # which it had no way to act under. A left press made as a hideout scene began ran out the 480 frames
-        # before the scene's battle, and the failure blocked the step and started a recovery walk while the
-        # game was still talking. A menu press keeps its check: some holds still take A and Start.
+        # A move waits for no result while the game ignores the D-pad (``held``, pokecore's movement_ignored). A
+        # menu press keeps its check, since some holds still take A and Start.
         if s.in_battle or (held and self.expected and self.expected['kind'] == 'move'):
             self.expected = None
         expected = self.expected

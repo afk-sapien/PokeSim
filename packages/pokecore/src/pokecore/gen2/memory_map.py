@@ -1,12 +1,9 @@
-"""Gen II memory map: (bank, address) for every symbol Core decodes, per English release.
+"""Gen II memory map: name to (bank, address), per English release.
 
-Addresses come from the pinned pret symbol files that PokeSim verifies
-(pokegold 521550d5 for Gold and Silver, pokecrystal 87b0d743 for Crystal 1.1).
-Gold and Silver share one layout. Crystal moves most of WRAM and adds the
-Crystal-only symbols listed in CRYSTAL_ONLY. The bank is the one the symbol
-file records: 0 for WRAM0, HRAM and SRAM bank 0, 1 for WRAMX bank 1, and the
-cartridge RAM bank for SRAM symbols. Callers must read WRAMX and SRAM through
-an explicit bank, never through the CPU's current mapping.
+From the pret symbol files (pokegold 521550d5 for Gold and Silver, pokecrystal
+87b0d743 for Crystal 1.1). The bank is 0 for WRAM0 and HRAM, 1 for WRAMX bank 1
+and the cartridge RAM bank for SRAM. Read WRAMX and SRAM through an explicit
+bank, never through the CPU's current mapping.
 """
 from types import MappingProxyType
 
@@ -448,7 +445,6 @@ CRYSTAL_ONLY = frozenset(CRYSTAL) - frozenset(GOLD_SILVER)
 
 
 def symbols(version):
-    """The read-only symbol table of one version (gold, silver or crystal)."""
     if version in ('gold', 'silver'):
         return GOLD_SILVER
     if version == 'crystal':
@@ -457,10 +453,7 @@ def symbols(version):
 
 
 def version_of(rom):
-    """The Gen II version of a ROM (bytes), identified by :func:`pokecore.cartridges.identify`.
-
-    Raises ValueError for an unknown ROM or one from another generation.
-    """
+    """The Gen II version of a ROM (bytes). Raises ValueError for any other ROM."""
     from ..cartridges import identify
 
     cartridge = identify(bytes(rom))

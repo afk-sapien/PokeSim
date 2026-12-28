@@ -163,8 +163,7 @@ def test_ground_item_journal_requires_a_new_pickup_flag_and_does_not_repeat():
 
 
 def test_a_step_that_sets_no_object_flag_reads_no_toggle_table(monkeypatch):
-    # Walking and battles on one map leave the object flags as they were, so the whole toggle table
-    # is only read when a flag changed.
+    # Walking and battles on one map leave the object flags as they were.
     from pokesim import events
     walks = []
 
@@ -183,7 +182,7 @@ def test_a_step_that_sets_no_object_flag_reads_no_toggle_table(monkeypatch):
 
 
 def test_an_older_save_keeps_the_marathon_and_pickup_waits_it_had_left():
-    """A save from before these waits moved to the PlayClock timed them on the collection's own frames."""
+    """An older save times these waits on the collection's own frames, not the PlayClock."""
     from copy import deepcopy
     from pokesim.runtime.supervision import Tables
     policy = StrategicPolicy(7)
@@ -196,6 +195,5 @@ def test_an_older_save_keeps_the_marathon_and_pickup_waits_it_had_left():
     assert policy.collection.next_marathon == 90_500
     assert policy.pickups.retry == {'1:2': 90_200}
     assert policy.pickups.next_scan == 90_300 and policy.pickups.active['expires'] == 90_800
-    # A newer save's times already count on the PlayClock, so loading it moves nothing.
     policy.load_state_dict(deepcopy(policy.state_dict()))
     assert policy.collection.next_marathon == 90_500 and policy.pickups.retry == {'1:2': 90_200}

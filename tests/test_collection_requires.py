@@ -1,4 +1,3 @@
-"""Collection sources declare what they need, and the precondition check keeps the candidates it kept before."""
 import itertools
 from types import SimpleNamespace
 
@@ -14,7 +13,7 @@ BOX = 20
 
 
 def former_candidate(s, source, owned, can_surf):
-    """The checks choose() made by hand before sources declared their requirements."""
+    """The same checks written by hand, to compare with the declared requirements."""
     bag = dict(s.items)
     mode = source['method']
     # The Master Ball is kept for a legendary, and the Safari Zone gives its own balls.

@@ -44,24 +44,17 @@ from .views import mon_view, state_view
 
 log = logging.getLogger('pokesim.gen2')
 
-# The running cartridge clock's latest reading, in seconds since its zero point (see core.clock_elapsed).
+# The store key of the cartridge clock's latest reading, in seconds since its zero point.
 CLOCK_KEY = 'gen2-clock-v1'
 
 
-# pret engine/events/halloffame.asm: the cartridge stops counting Hall of Fame entries at
-# HOF_MASTER_COUNT, so every League win after the 200th leaves wHallOfFameCount where it is.
+# pret engine/events/halloffame.asm: wHallOfFameCount stops at HOF_MASTER_COUNT.
 HOF_MASTER_COUNT = 200
 
 
 def count_league(history, data, snapshot, *, observe=True):
-    """Return the snapshot with the League wins the cartridge no longer counts added back.
-
-    Reaching the Hall of Fame from Lance's Room with the count already at the cap is a win the
-    cartridge drops. The run then saw no new victory, so its League loop waited for one forever
-    and the stall alert fired every few hours. The visit is kept in the history so a reload
-    rewinds it along with the count. Only the observation loop records a win. Other reads only
-    add the wins already recorded.
-    """
+    """Return the snapshot with the League wins the cartridge no longer counts added back. The history keeps them, so
+    a reload rewinds them with the count. Only the observation loop (``observe``) records a win."""
     if snapshot is None or not snapshot.valid or not snapshot.started:
         return snapshot
     if observe and snapshot.map == data.map_ids['LANCES_ROOM']:
@@ -78,16 +71,11 @@ MORNING_HOUR, DAY_HOUR, NIGHT_HOUR = 4, 10, 18
 
 
 def period(hour):
-    """The Gen II part of the day: Morning 4:00-9:59, Day 10:00-17:59, Night 18:00-3:59."""
     return 'Morning' if MORNING_HOUR <= hour < DAY_HOUR else 'Day' if DAY_HOUR <= hour < NIGHT_HOUR else 'Night'
 
 
 def game_clock(memory, data):
-    """The in-game clock as the game last worked it out: weekday, hour, minute and part of the day.
-
-    The game copies the cartridge clock plus its own saved offsets into these bytes as it runs,
-    so this is a few memory reads with no emulator stepping.
-    """
+    """The in-game clock from the bytes where the game keeps the cartridge clock plus its own saved offsets."""
     from pokecore.gen2.ram import Memory
     try:
         mem = Memory(memory, data)
@@ -104,13 +92,13 @@ def solid(image):
     extrema = image.getextrema()
     bands = extrema if isinstance(extrema[0], tuple) else (extrema,)
     return all(low == high for low, high in bands)
-# The first stall of the collection's goal sets it aside in place of a reload, and a second stall before
-# any new progress reloads as before (runtime/supervision.py).
+
+
+# A second stall before any new progress reloads (runtime/supervision.py).
 RELOAD_AFTER_PARK = True
-# The stalls that can set the goal that stopped aside, and the failure each one records.
+# The stalls that can set a goal aside, and the failure each one records.
 PARKS = {'stuck': decide.STUCK, NO_PROGRESS: decide.NO_PROGRESS, 'a menu task kept failing': decide.MENU_FAILED}
-# The pipeline sources of the collection's goal besides its rungs: an activity under way, and the Day Care
-# walk or the patrol when no rung has work.
+# The pipeline sources of the collection's goal besides its rungs.
 PARK_SOURCES = frozenset({'holds', 'collection'})
 
 
@@ -121,28 +109,24 @@ class Event:
     body: str = ''
     priority: int = 3
     notable: bool = True
-    # The Pokédex number of the Pokémon a receive or release is about, for its progress row.
+    # A Pokédex number, for the progress row.
     species: int | None = None
     # The progress_events kind this entry also writes, such as ``dex`` or ``badge``, or empty.
     progress: str = ''
-    # For an ``item`` row, whether the item was needed: True for a key item or HM, False for a purchase.
+    # For an ``item`` row: True for a key item or HM, False for a purchase.
     needed: bool | None = None
-    # For a level gain's row, the Pokémon's identity (progress_events.mon_identity) and its new level.
+    # For a level gain: progress_events.mon_identity and the new level.
     identity: str | None = None
     score: int | None = None
     # Run inside the transaction that writes the entry, for state that must be kept with it or not at all.
     on_write: Callable[[], None] | None = None
-    # JSON text for the entry's detail column, such as an evolution's species pair (Store.MILESTONE_KIND), or None.
+    # JSON text for the entry's detail column.
     detail: str | None = None
 
 
 
 def boss_attempt(policy, data, before, snapshot):
-    """The boss a Gold, Silver or Crystal run is attempting in ``snapshot``, by the key its losses are
-    kept under, or None, and whether the party blacked out since ``before`` (Supervisor.watch_boss).
-
-    An attempt runs while the party is inside the League or in the room of the boss its goal names.
-    """
+    """The key of the boss the run is attempting or None, and whether the party blacked out since ``before``."""
     from ..planning import league
     from .readiness import BOSS_TABLE
     goal = getattr(policy, 'goal', None)
@@ -160,18 +144,10 @@ def boss_attempt(policy, data, before, snapshot):
 def progress_key(tiles, maps, snapshot):
     """What must change within the no-progress limit for a run to count as getting somewhere.
 
-    Hit points and PP move during a battle that never ends, so they are not progress. The Day Care
-    walk can outlast the limit with nothing else changing, so it counts two things that end:
-
-    - An egg keeps its species, level and experience when it hatches, and walking one to hatching
-      takes longer than the limit for many species. Each egg cycle counts, the friendship byte that
-      drops every 256 steps until the egg hatches.
-    - While a compatible pair waits for an egg, every step is another draw at it, and a poorly
-      matched pair can take longer than the limit to make one. The cartridge clears the flag once
-      the egg is made, so steps stop counting after that.
-
-    The party counts as a set of members, not in slot order. A swap moves no one forward, and two steps
-    that undid each other's swap read as progress forever.
+    HP and PP move during a battle that never ends, so they do not count. The Day Care walk can outlast the limit, so
+    an egg's cycles count (its friendship byte, which drops every 256 steps), and so do steps while a compatible pair
+    waits for an egg. The cartridge clears that flag once the egg is made. The party is sorted, as two steps that
+    undo each other's swap would read as progress forever.
     """
     return (tiles, maps, snapshot.event_flags, snapshot.badges, snapshot.owned, snapshot.items,
             tuple(sorted((mon.species, mon.level, mon.experience, mon.egg, mon.friendship if mon.egg else None)
@@ -180,8 +156,7 @@ def progress_key(tiles, maps, snapshot):
 
 
 class Gen2Unstick(Unstick):
-    """What going back to a save means for Gold, Silver and Crystal, which can also set the collection's goal
-    aside in place of a reload."""
+    """The unstick ladder for Generation II, which can also set the collection's goal aside in place of a reload."""
 
     def event(self, event):
         self.game._event(event, self.snapshot)
@@ -225,16 +200,13 @@ class Gen2Unstick(Unstick):
         from .standdown import carry_over, kind_key
         policy = self.game.policy
         if repeats >= REPEAT_LOADS and self.kind:
-            # A second load of one save with no durable progress between stands the search's kind down, so
-            # the next pick takes another kind in place of a new map of the same one.
+            # Stand the search's kind down, or the next pick is a new map of the same kind.
             self.stalled['keys'].append(kind_key(self.kind))
         carry_over(policy, self.stalled)
         drop_menu(policy)
         if not at_entry:
             return False
         from .collection import call_off_league, league_restarted
-        # A trainee the run took in stands down from League runs, and the run is called off now.
-        # So is a run whose restart the ladder would otherwise not repeat.
         early = league_restarted(policy, self.snapshot)
         called_off = self.game.supervisor.call_off_league(
             getattr(self.snapshot, 'hall_of_fame_count', 0), lambda: call_off_league(policy), now=early or self.rung.call_off)
@@ -269,7 +241,6 @@ class Emulator(EmulatorBase):
         self.preparation = None
         self.options_written = None
         self.adventure_seed = seeds.adventure_seed(store)
-        # The newest autosave's manifest gives the policy its state, and the journal its history, when it loads.
         self.policy = Policy(self.data, seed=self.adventure_seed, starter=config.STARTER)
         store.attach(self.policy, 2)
         self.speed = config.SPEED
@@ -284,7 +255,7 @@ class Emulator(EmulatorBase):
         self.snapshot = self.previous = None
         self.audio = AudioFeed()
         self.play_clock = PlayClock(store.get('play_clock', {}))
-        # A reset replaces the clock, so the store asks for the current one each time.
+        # A new game replaces the clock, so the store must not hold this one.
         store.clock = lambda: self.play_clock.frames
         store.exempt = lambda: self.play_clock.exempt
         store.settled = lambda: self.play_clock.settled
@@ -300,7 +271,7 @@ class Emulator(EmulatorBase):
         self.progress_exempt = self.play_clock.exempt
         self.progress_key = None
         self.explored = set()
-        # A worker restart goes on with the quiet stretch, so the watchdog's no_progress still comes.
+        # A worker restart must go on with the quiet stretch, or the watchdog's no_progress never comes.
         self.stall = worker_watch(store, store.get(STALL_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
         self.invariants = invariants.worker(self, 2)
@@ -318,7 +289,7 @@ class Emulator(EmulatorBase):
         self.history = new_history()
         self.history_loaded = False
         from ..planning.losses import LastBattle
-        # The battle the journal's blackout row names (journal.events), kept apart from the policy's own.
+        # For the journal's blackout row, apart from the policy's own.
         self.last_battle = LastBattle()
         self.last_achievement = next(iter(store.events(limit=1)), None)
         from .tracking import Tracker
@@ -339,16 +310,15 @@ class Emulator(EmulatorBase):
         self.thread = threading.Thread(target=self._run, name='gen2-emulator', daemon=True)
 
     def _boot(self, tracer=None):
-        """Boot the cartridge with the trackers attached. The game's own boots pass its ``tracer``, so
-        a clone booted for a trade or reward check never joins the trace."""
+        """Boot the cartridge with the trackers attached. A clone booted for a trade or reward check passes no
+        ``tracer``, so it never joins the trace."""
         # Save states own both SRAM and RTC. Shared ROM assets never own save files.
         from ..randomized import rom_stream
         pb = boot(rom_stream(self.rom), sound=True)
         if tracer is not None:
             # Before the trackers register their hooks, so the trace knows every hook.
             tracer.attach(pb)
-        # Game time from the first frame. The reading belongs to no adventure yet: a loaded state
-        # or _sync_clock sets it before the policy plays.
+        # This clock reading belongs to no adventure until _sync_clock sets it.
         follow_game_time(pb)
         self._clock_live = False
         self.tracker.attach(pb)
@@ -361,7 +331,6 @@ class Emulator(EmulatorBase):
         return pb
 
     def _champion_shop(self, snapshot):
-        """Observe the Champion counter (store_observe.shop) and journal the purchases that landed."""
         from . import champion_shop, store_observe
         for item, count, price in store_observe.shop(self, snapshot):
             name = champion_shop.label(self.data, item)
@@ -373,11 +342,8 @@ class Emulator(EmulatorBase):
     def _remember_clock(self, elapsed):
         """Store the running clock's reading, so no restart, reload or trade can go back before it.
 
-        Callers pass the live reading, which only moves forward with frames unless the game itself
-        writes the clock registers: it zeroes the clock on a blank cartridge and takes 140 days off
-        once the day counter reaches 140. Those writes are the game's time, so the newest reading
-        replaces the stored one even when it is lower. Keeping the largest instead would put the
-        clock back to before such a write on the next restart, and the game would see its time rewind.
+        The newest reading wins even when it is lower. The game itself zeroes the clock on a blank cartridge and takes
+        140 days off once the day counter reaches 140, and keeping the largest reading would undo that.
         """
         self.store.set(CLOCK_KEY, {'elapsed': elapsed})
 
@@ -388,11 +354,9 @@ class Emulator(EmulatorBase):
     def _sync_clock(self, metadata=None, running=None, fresh=False):
         """Lock the cartridge clock to game time at the furthest reading this adventure has seen.
 
-        Gen II reads a clock earlier than its saved time as a reset, so the clock resumes from the
-        largest of the stored reading, the checkpoint's own reading and the reading just before a
-        reload. ``fresh`` adds what the state shows on the host clock, for a trade result made a
-        moment ago on unlocked copies. A save from before game time existed has none of these and
-        keeps the reading it had on the host clock, which then moves on with frames.
+        Gen II reads a clock earlier than its saved time as a reset, so the clock resumes from the largest reading.
+        ``fresh`` adds the host clock's reading, for a trade result made a moment ago on unlocked copies. An old save
+        with no stored reading also uses the host clock.
         """
         stored = (self.store.get(CLOCK_KEY) or {}).get('elapsed')
         candidates = [value for value in (stored, (metadata or {}).get('rtc_elapsed'), running)
@@ -405,8 +369,7 @@ class Emulator(EmulatorBase):
         return elapsed
 
     def start(self):
-        # Any failure before the thread runs, such as a Core capability error, would otherwise leave
-        # the booted emulator open with nothing to stop it.
+        # A failure before the thread runs would leave the booted emulator open with nothing to stop it.
         try:
             self._prepare_start()
         except BaseException:
@@ -461,7 +424,6 @@ class Emulator(EmulatorBase):
             self.store.set('trade_hold', None)
 
     def _report_pin(self, snapshot):
-        """Write a pin the planner dropped to the journal."""
         from ..events import Event as Entry
         rows = getattr(self.policy, 'pin_events', None)
         if not isinstance(rows, list) or not rows:
@@ -489,7 +451,7 @@ class Emulator(EmulatorBase):
         output = io.BytesIO()
         image = self.pb.screen.image
         image.save(output, format='PNG')
-        # Gold and Silver flash a single colour between screens. A thumbnail keeps the last picture.
+        # Gold and Silver flash a single colour between screens.
         if not solid(image):
             self.still_image = output.getvalue()
         return output.getvalue()
@@ -503,8 +465,8 @@ class Emulator(EmulatorBase):
         return self._shot_png()
 
     def _before_save(self):
-        # The raw state keeps only the clock's zero point. Rebasing it on the host clock first means
-        # an unlocked copy (a cable session or a save export) reads this game time or later.
+        # The raw state keeps only the clock's zero point. Rebased on the host clock, an unlocked copy (a cable
+        # session or a save export) reads this game time or later.
         rebase_to_host(self.pb)
 
     def _manifest_fields(self):
@@ -516,21 +478,19 @@ class Emulator(EmulatorBase):
         # Remember the clock even when no checkpoint follows, so a crash never resumes before it.
         if getattr(self, '_clock_live', False):
             self._remember_clock(clock_elapsed(self.pb))
-        # So is the PlayClock that a hold's deadline counts, or a restart in a held battle loses its grace.
-        # So is the quiet stretch, so a worker restart goes on with it, in the same transaction as the clock.
+        # A hold's deadline and the quiet stretch count on the PlayClock, so they are written in one transaction.
         with self.store.transaction():
             self.store.set('play_clock', self.play_clock.state_dict())
             if (stall := getattr(self, 'stall', None)) is not None:
                 self.store.set(STALL_KEY, stall.state_dict())
             self.store.set(same_battle.KEY, same_battle.kept(self))
-        # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
         self.policy.monitor_tables.flush()
         if self.snapshot is not None and not self.snapshot.valid:
             return
-        # A save taken while backing out of a screen no plan owns would only bring the run back there.
+        # A save taken while backing out of a screen would bring the run back there.
         if not trade_prepare and getattr(self.policy, 'backing_out', False):
             return
-        # Keep older saves intact while the run is wedged so a reload has somewhere good to go.
+        # No new save while the run is wedged, or it pushes out the good ones a reload needs.
         if not trade_prepare and (self.frame - self.screen_frame >= SCREEN_FRAMES
                                   or self.battle_frame is not None
                                   and self.frame - self.battle_frame > config.BATTLE_TIMEOUT_SECONDS * 20):
@@ -560,31 +520,28 @@ class Emulator(EmulatorBase):
             self.pb.load_state(source)
         if watch := getattr(self, 'goal_watch', None):
             watch.loaded(getattr(self.policy, 'goal', None))
-        # A raw state restores the clock's zero point but not the lock, so lock again at the furthest reading.
+        # A raw state restores the clock's zero point but not the lock.
         self._sync_clock(metadata, running, fresh=fresh)
         for button in BUTTONS:
             self.pb.button_release(button)
         self.frame = metadata.get('frame', 0)
-        # The load clears the pin, which belongs to the moment it was set, and discards in-flight actions.
         self.policy.load_state_dict(metadata.get('policy_state', {}))
         self.play_clock.restore(metadata.get('play_clock'))
-        # A League gift, legendary return or event return delivered after this save is not in it, so its claim opens again.
+        # A gift or return delivered after this save is not in it, so its claim opens again.
         from .. import rewards
         rewards.rewound(self.store, metadata)
         if 'gen2_history' in metadata:
-            # A reload keeps the areas this game has entered, so a replay journals no area again. The sweep
-            # reads the newest area row as progress before the League (app/progress_sweep.py).
+            # Keep the areas already entered. A second area row for a replay would read as progress
+            # (app/progress_sweep.py).
             entered = getattr(self, 'history', None) or new_history()
             self.history = metadata['gen2_history']
             self.history['maps'] += [area for area in entered['maps'] if area not in self.history['maps']]
         else:
             if not getattr(self, 'history_loaded', True):
-                # A manifest from before 2026-10-16 carries no history. A rewind keeps the current game's,
-                # and a boot takes the last copy the autosaves kept in kv, so the journal does not announce
-                # every map, catch and badge again.
+                # An old manifest has no history. Without the copy in kv the journal would announce every map, catch
+                # and badge again.
                 self.history = self.store.get('gen2-history', new_history())
-            # Without its own history the save's League count cannot be matched to the wins kept
-            # past the cartridge's cap, and adding them to an older count would invent victories.
+            # Wins kept past the cartridge's cap may not belong to this save, and adding them would invent victories.
             self.history.pop('capped_wins', None)
             self.history.pop('league_attempt', None)
         self.history_loaded = True
@@ -593,8 +550,8 @@ class Emulator(EmulatorBase):
         from .legendary import Recovery
         self.legendary_recovery = Recovery(metadata.get('legendary_recovery'))
         self.snapshot = self._read()
-        # A restart empties the gift ledger. Loading a game from before it would otherwise count
-        # every earlier League win as new on the next win, and pay each gift out again.
+        # A new game empties the gift ledger. Without this, loading an older game would pay out the gift of every
+        # earlier League win again.
         rewards.initialize(self.store, self.snapshot.hall_of_fame_count if self.snapshot else 0)
         self.audio.clear()
         self.options_written = None
@@ -602,13 +559,11 @@ class Emulator(EmulatorBase):
         self._publish_frame()
 
     def _report_marathon(self, snapshot):
-        """Write the Johto Marathon's start and finish to the journal, each with a screenshot, then let the goal
-        watch take the running goal, through the step a headless run takes too (invariants.reported)."""
         invariants.reported(self, snapshot, lambda event: self._event(event, snapshot))
 
     def _event(self, event, snapshot):
         shot = self._shot_png()
-        # Timeline-only entries such as faints and first sightings keep a picture but no save, as in Red, Blue and Yellow.
+        # Timeline-only entries such as faints and first sightings keep a picture but no save.
         self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None)
 
     def _note_achievement(self, event, eid):
@@ -633,7 +588,7 @@ class Emulator(EmulatorBase):
         return (sum(qty for item, qty in balls if item != master), sum(qty for item, qty in balls if item == master))
 
     def _shiny_watched(self, snapshot):
-        # The Bug-Catching Contest and the catching tutorial end their own way.
+        # Battle types 3 and 6 are the catching tutorial and the Bug-Catching Contest.
         return not snapshot.bug_contest and snapshot.battle_type not in (3, 6)
 
     def _species_name(self, species):
@@ -643,7 +598,6 @@ class Emulator(EmulatorBase):
         return count_league(self.history, self.data, read_snapshot(self.pb.memory, self.data, self.frame), observe=observe)
 
     def _sync_options(self):
-        """Write the options byte after each load, and again when a play setting it holds changes."""
         wanted = (config.FAST_TEXT, config.BATTLE_ANIMATIONS)
         if self.options_written != wanted and not self.manual_mode:
             write_options(self.pb, self.data)
@@ -711,7 +665,7 @@ class Emulator(EmulatorBase):
             self._event(event, snapshot)
         from ..pcvalue import full_alert, full_notice
         from .release import headroom
-        # The ledger sets the flag only when it looks for room, so a box with room again clears it here.
+        # The ledger updates pc_deadlock only when it looks for room, so it can be out of date.
         free = headroom(snapshot)
         if full_notice(self.store, bool(getattr(self.policy, 'pc_deadlock', False)) and free <= 0, free):
             goal = getattr(self.policy, 'goal', None)
@@ -733,11 +687,8 @@ class Emulator(EmulatorBase):
         self.previous = snapshot
 
     def _note_league_entry(self, before, snapshot):
-        """Keep a save on arriving at the Indigo Plateau Pokémon Center, the way into the League.
-
-        Nobody leaves the League part way and nothing inside restores PP, so this is the save that
-        can undo an attempt that ran out of attacks.
-        """
+        """Keep a save on arriving at the Indigo Plateau Pokémon Center. Nobody leaves the League part way and nothing
+        inside restores PP, so only this save can undo an attempt that ran out of attacks."""
         lobby = self.data.map_ids['INDIGO_PLATEAU_POKECENTER_1F']
         if not before or before.map == lobby or snapshot.map != lobby or self.store.read('trade_hold'):
             return
@@ -747,14 +698,8 @@ class Emulator(EmulatorBase):
             log.exception('cannot write the League entry checkpoint')
 
     def _time_battle(self, snapshot):
-        """Restart the hung-battle clock each time a new opposing Pokémon enters.
-
-        A long trainer battle, like Red's six Pokémon against an underlevelled team, can outlast
-        BATTLE_TIMEOUT_SECONDS while still knocking out opponents. Only a battle that stops
-        bringing out new opponents is hung. Each opponent counts once, so switching cannot
-        keep a stuck battle alive forever. A ball thrown restarts the clock the timeout counts as
-        well, in every generation (runtime.battle_clock).
-        """
+        """Restart the hung-battle clock each time a new opposing Pokémon enters, since a long trainer battle can outlast
+        BATTLE_TIMEOUT_SECONDS. Each opponent counts once, so switching cannot keep a stuck battle alive."""
         battle_clock.note_throws(self, snapshot, balls)
         if not snapshot.in_battle:
             self.battle_frame, self.battle_opponents = None, set()
@@ -772,7 +717,6 @@ class Emulator(EmulatorBase):
         self.battle_opponents = opponents
 
     def _watch_boss(self, before, snapshot):
-        """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss)."""
         stall = getattr(self, 'stall', None)
         if stall is None or not hasattr(self.policy, 'in_league'):
             return
@@ -780,11 +724,8 @@ class Emulator(EmulatorBase):
         self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None))
 
     def _note_progress(self, snapshot, now):
-        """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
-        ladder again. A better copy caught, a catch for a linked adventure (stalls.collected) and any copy
-        that wrote an improve row (GoalWatch.take_kept) restart the stall clock and leave the ladder alone. So
-        does a goal run that ended normally (stalls.run_ended), such as a Battle Tower challenge played to its
-        end, which also ends quiet_unclimbed's stretch and leaves the progress ledger's."""
+        """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the ladder again. A
+        better copy, a catch for a linked adventure and a goal run that ended normally leave the ladder alone."""
         from .postgame import tail
         reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
         invariants.achieved(self, reasons)
@@ -793,7 +734,7 @@ class Emulator(EmulatorBase):
         watch = getattr(self, 'goal_watch', None)
         improved = watch is not None and watch.take_kept()
         if kept or improved:
-            # Durable progress only the worker can judge, so quiet_unclimbed's stretch and the ledger's end here too.
+            # Durable progress only the worker can judge.
             invariants.note_progress(self)
             progress_ledger.of(self).durable('collected' if kept else 'improved')
         lived = run_ended(self, getattr(self, 'policy', None))
@@ -803,13 +744,8 @@ class Emulator(EmulatorBase):
             self.stall.progress(self.play_clock.frames, now)
 
     def _watch_progress(self, snapshot):
-        """Restart the progress clocks and the failure streak when the run achieves something new.
-
-        Tiles stepped on count from this record, not from the policy's navigator. Each policy recovery
-        starts a fresh navigator, so its first tile looked new after every failure. A goal that failed
-        for want of a route then never reached the failure limit, and a Crystal run kept failing at the
-        Battle Tower for hours without a reload.
-        """
+        """Restart the progress clocks and the failure streak when the run achieves something new. Tiles must not count
+        from the policy's navigator: each recovery starts a fresh one, and the failure limit is never reached."""
         self.explored.add((snapshot.map, snapshot.x, snapshot.y))
         key = progress_key(len(self.explored), len(self.history['maps']), snapshot)
         if key != self.progress_key:
@@ -817,14 +753,11 @@ class Emulator(EmulatorBase):
             self.progress_exempt = self.play_clock.exempt
             self.stuck_frame = self.frame
             self.failure_streak = 0
-            # A new key is activity, not durable progress, for the progress ledger.
             progress_ledger.of(self).active()
 
     def _reset_watch(self):
-        """Restart the stuck clocks after a reload, which also rewinds the frame counter, and the invariant
-        counters' reads of the policy and party it restored. The goal runs ended are counted afresh from the
-        restored policy, so a reload never counts as one (stalls.run_ended). The battle's start is cleared
-        too, and kept aside for a reload or hold that leaves the run in the same battle (runtime/same_battle.py)."""
+        """Restart the stuck clocks and the invariant counters after a reload. The battle's start is kept aside for a
+        reload or hold that leaves the run in the same battle (runtime/same_battle.py)."""
         same_battle.of(self).leave(getattr(self, 'snapshot', None), getattr(self, 'battle_frame', None),
                                    getattr(self, 'battle_opponents', None), self.frame)
         self.explored = set()
@@ -835,20 +768,13 @@ class Emulator(EmulatorBase):
         self.screen_key = self.progress_key = None
         self.invalid_frame = self.battle_frame = self.throws = self.runs_seen = None
         self._reward_check_frame = self.frame
-        # A reload rewinds the frame counter, so the next guard check must be due from the restored
-        # frame. Left at the old frame, the guards slept until the run caught up, a clock wait was
-        # never seen and its progress clock never restarted, and the first check then reloaded it.
+        # A reload rewinds the frame counter. Left at the old frame, the guards sleep until the run catches up.
         self.guard_frame = self.frame
         self.waiting = False
 
     def _give_up(self, why):
-        """Block the collection rung that every reload left stuck, so the next goal runs instead.
-
-        The rung and the objectives under it stand down (standdown.py) and come back later, and the
-        reloads start over for whatever runs next. A story goal has no rung to block, so it stays
-        flagged as stalled. It returns the PlayClock frame the rung's stand-down ends, which the status's
-        help request waits for after a give-up for a third load of one save (Supervisor.climb).
-        """
+        """Stand down the collection rung that every reload left stuck, with the objectives under it. Returns the
+        PlayClock frame the stand-down ends, or False for a story goal, which has no rung and stays stalled."""
         from .standdown import rung_key, stalled_objectives, stand_down
         policy, snapshot = getattr(self, 'policy', None), getattr(self, 'snapshot', None)
         rung, goal = getattr(policy, 'ladder_rung', None), getattr(policy, 'goal', None)
@@ -871,13 +797,8 @@ class Emulator(EmulatorBase):
         return until
 
     def _parking(self, why):
-        """How a stall for ``why`` sets the goal that stopped aside in place of a reload, or None when it cannot.
-
-        Only the collection's goal parks: the activity under way or a rung's goal, when the last decision
-        picked it, it is still the goal and it has objectives of its own to stand down. A park never sets
-        aside another goal's (standdown.stalled_objectives). A story goal, a battle, a glitch and the League
-        reload as before, since standing down gets none of them going.
-        """
+        """A function that sets the stalled goal aside in place of a reload, or None when it cannot be. Only the
+        collection's goal parks. Standing down gets no story goal, battle, glitch or League run going."""
         from .collection import RUNGS
         failure = PARKS.get(why)
         policy, snapshot = getattr(self, 'policy', None), getattr(self, 'snapshot', None)
@@ -897,12 +818,7 @@ class Emulator(EmulatorBase):
         return lambda: Emulator._park(self, failure, stalled)
 
     def _park(self, failure, stalled):
-        """Set the collection's goal aside for ``failure`` and let the next decision pick again, with no reload.
-
-        Its objectives stand down with the failure as a reload's would (standdown.carry_over), and each
-        comes back once its stand-down on the PlayClock runs out (standdown.STAND_DOWN). The run keeps
-        everything it did since the last save.
-        """
+        """Set the collection's goal aside for ``failure``. The run keeps everything it did since the last save."""
         from .standdown import carry_over
         policy, snapshot = self.policy, self.snapshot
         label = policy.goal.label
@@ -919,11 +835,8 @@ class Emulator(EmulatorBase):
         return True
 
     def _looping(self):
-        """Why the loop guard saw the same gift and release repeating, or None.
-
-        This is the answer of the last scan. Only the guard check scans, on the emulator thread, so
-        the status page cannot move a scan to a frame a replay would not reach.
-        """
+        """The loop guard's last answer, or None. Only the guard check scans, on the emulator thread, so the status page
+        cannot move a scan to a frame a replay would not reach."""
         guard = getattr(self, 'loop_guard', None)
         return guard.reason if guard else None
 
@@ -931,7 +844,6 @@ class Emulator(EmulatorBase):
         Gen2Unstick(self, since_frame, why).run()
 
     def _check_guards(self):
-        """Escalate from a gentle policy reset, to exploratory buttons, to reloading an older save."""
         if self.paused or self.manual_mode or self.preparation or self.store.read('trade_hold'):
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
             self.progress_exempt = self.play_clock.exempt
@@ -945,22 +857,19 @@ class Emulator(EmulatorBase):
             return
         idle = self.policy.idle(snapshot)
         waiting = idle or bool(self.policy.waiting(snapshot))
-        # The longest gate the cartridge clock has is a weekday, so a named clock wait past a game week is a wrong one,
-        # and the checks below watch it as any quiet stretch. A patrol that names no wait stays out of them.
+        # The cartridge clock's longest gate is a weekday, so a named clock wait past a game week is a wrong one.
         named = waiting and named_on_ladder(self.policy)
         if named and not self.stall.waits(self.play_clock.frames, named):
             idle = waiting = False
         if idle:
-            # Standing still until the cartridge clock reaches another day is the plan, not a
-            # stuck run. Reloading cannot hurry the clock and only rewinds the adventure.
+            # A planned wait for the cartridge clock. A reload would only rewind the adventure.
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
             self.progress_exempt = self.play_clock.exempt
             self.stall.frame = None
             self.waiting = True
             progress_ledger.of(self).hidden('idle')
             return
-        # Walking the grass while the clock is wrong is the plan too. It earns no progress, so only
-        # the progress clocks restart; a patrol that stops moving still trips the stuck checks.
+        # A patrol earns no progress, so its progress clocks restart. One that stops moving still trips the stuck checks.
         self.waiting = waiting
         if self.waiting:
             self.progress_frame = self.frame
@@ -980,16 +889,14 @@ class Emulator(EmulatorBase):
               > config.BATTLE_TIMEOUT_SECONDS * 60):
             self._unstick(self.battle_frame, NEVER_ENDED)
         elif self.battle_frame is not None and self.policy.hopeless_battle(snapshot):
-            # Nobody standing can hurt the foe and Struggle is out of reach, so the timeout has nothing to wait for.
             self._unstick(self.battle_frame, CANNOT_END)
         elif frame - self.stuck_frame > limit:
             self._unstick(self.stuck_frame, 'stuck')
         elif frame - self.progress_frame - (self.play_clock.exempt - self.progress_exempt) > 3 * limit:
-            # The frames a healthy hunt spared since progress last came are no quiet (invariants.spare).
+            # A healthy hunt's frames are exempt (invariants.spare).
             self._unstick(self.progress_frame, NO_PROGRESS)
         elif frame - self.screen_frame >= SCREEN_FRAMES and not getattr(snapshot, 'in_battle', 0):
-            # A battle that stops advancing is the battle backstop's (runtime/battle_still.py), whose stages a back-out
-            # would cut across.
+            # In battle a back-out would cut across the stages of runtime/battle_still.py.
             level = back_out(self.policy)
             self.screen_frame = frame
             log.warning('the screen has not changed for %d frames, recovery level %d', SCREEN_FRAMES, level)
@@ -1007,16 +914,15 @@ class Emulator(EmulatorBase):
         self.statistics.flush(self.snapshot)
 
     def _new_game(self):
-        """The rows the new game starts with, which the restart's transaction writes. The trade and
-        reward barriers stay, so a named checkpoint from before a trade or a gift still cannot load.
-        The cartridge clock row goes, so the new game starts a new clock."""
+        """The rows the new game starts with, which the restart's transaction writes. The trade and reward barriers stay,
+        so a named checkpoint from before a trade or a gift still cannot load."""
         from .. import adventure_records, shiny
         from .tracking import CAPTURES, new_ledger
         return {'play_clock': PlayClock().state_dict(), CAPTURES: new_ledger(True), shiny.GEN2_KEY: shiny.fresh(True),
                 adventure_records.KEY: adventure_records.fresh()}
 
     def _start_new_game(self):
-        """Boot the committed new game, with trackers that hold nothing of the old one in memory."""
+        """Boot the committed new game. Nothing in memory may hold state of the old one."""
         from ..goal_time import GoalTime
         from .legendary import Recovery
         from .statistics import Statistics
@@ -1034,15 +940,14 @@ class Emulator(EmulatorBase):
         self.history = new_history()
         from ..planning.losses import LastBattle
         self.last_battle = LastBattle()
-        # The restart's transaction dropped the old seed, so the new game draws its own starter and choices.
+        # The restart's transaction dropped the old seed, so this draws a new one.
         self.adventure_seed = seeds.adventure_seed(self.store)
         self.policy = Policy(self.data, seed=self.adventure_seed, starter=config.STARTER)
         self.policy.goal_watch = getattr(self, 'goal_watch', None)
         self.store.attach(self.policy, 2)
         self.play_clock = PlayClock()
         self.paused = self.manual_mode = False
-        # The old run's bests and reload streak would hold the new one stalled for good, and the
-        # watch clocks still pointed at its frames, which kept the guards and reward checks off.
+        # The old run's bests, reload streak and watch clocks would hold the new one stalled for good.
         self.supervisor = Supervisor(self.store)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
         self.invariants = invariants.worker(self, 2)
@@ -1064,7 +969,7 @@ class Emulator(EmulatorBase):
         if self.preparation and not self.paused:
             snapshot = self._read()
             loop.pending = [self.preparation.step(snapshot)]
-            # A finished preparation clears itself in its step.
+            # A finished preparation clears itself in its step, so it can be None here.
             invariants.count(self, snapshot, self.preparation and self.preparation.state)
             return True
         if self._by_hand(loop):
@@ -1094,14 +999,12 @@ class Emulator(EmulatorBase):
         from ..stall_truth import observe_help
         from .release import room
         from ..progress_events import paged, trained
-        # The same help request and progress line as Red, Blue and Yellow (Supervisor.help_request).
         held, frames, snapshot = self.paused or self.manual_mode, self.play_clock.frames, self.snapshot
         shared = dict(held=held, waiting=self.waiting, loop=None if held else Emulator._looping(self))
 
         def full():
             return boxes_full(getattr(self.policy, 'boxes_full', False), room(snapshot) if snapshot else None)
-        # The party slot in training, which the Stats page marks, and the level it trains to, as Red, Blue
-        # and Yellow send them.
+        # The party slot in training and the level it trains to, for the Stats page.
         trainee, goal = trained(paged(self, self.store), snapshot.party if snapshot else ())
         return {**self._shared_status(), 'generation': 2,
                 'strategy': {**self.policy.details(), 'trainee': trainee, 'trainee_goal': goal},
@@ -1116,7 +1019,6 @@ class Emulator(EmulatorBase):
                     last_reload=self.last_reload, mode=self.policy.mode, **shared)}
 
     def _pc_value_text(self, snapshot, mon):
-        """The PC value breakdown of a boxed Pokémon a release is about to take, for its journal entry."""
         if not hasattr(self.policy, 'pc_rated'):
             return ''
         member = journal._member(mon)

@@ -1,8 +1,4 @@
-"""Read what is on screen by decoding the game's shadow tilemap as text.
-
-In Gen 1 the font tiles are placed by character code, so decoding the 20x18 tile map with the
-text charset gives the visible text of menus and dialogue — enough to know which menu is open.
-"""
+"""Read what is on screen from the game's 20x18 shadow tilemap, where Gen 1 font tiles are character codes."""
 from __future__ import annotations
 
 import re
@@ -27,7 +23,7 @@ def rows(mem) -> list[str]:
     return read_screen(mem, raw_text=True)["rows"]
 
 
-# The PP Up prompt says "PP" as a word. A nickname such as DAMPPILOT must not match it.
+# A nickname such as DAMPPILOT must not match the PP Up prompt.
 PP_PROMPT = re.compile(r'(?<![A-Z])PP(?![A-Z])')
 
 
@@ -45,7 +41,7 @@ class Screen:
         self.cursor = screen["cursor"]
 
     def kind(self, snapshot) -> str:
-        """Classify visible input states. A filled cursor confirms a menu is accepting input."""
+        """A filled cursor confirms a menu is accepting input."""
         text = ScreenText(self.text.upper())
         if self.naming:
             return "naming"
@@ -56,8 +52,8 @@ class Screen:
             if "FRESH WATER" in text and "SODA POP" in text and "LEMONADE" in text:
                 return "vending"
             if "STOP READING" in text or ("SLP" in text and "FRZ" in text and "QUIT" in text):
-                # The link cable help and the Viridian school blackboard. A reads a page and comes
-                # back to the same menu, so only B or the last entry closes it.
+                # The link cable help and the Viridian school blackboard. A returns to the same menu,
+                # so only B or the last entry closes it.
                 return "reading"
             if any(row.strip("? ") == "HEAL" for row in self.rows) and "CANCEL" in text:
                 return "heal"
@@ -101,8 +97,7 @@ class Screen:
 
     @property
     def page(self) -> bool:
-        """A full screen page with no text box that waits for A or B, as dialogue does: the Pokédex data page a sign
-        or a prize ball opens (HT and WT under the picture), or the diploma (its title and GAME FREAK at the foot)."""
+        """A full screen page without a text box that waits for A or B: a Pokédex data page or the diploma."""
         return ((self.rows[6][9:11] == "HT" and self.rows[8][9:11] == "WT")
                 or ("DIPLOMA" in self.rows[2].upper() and "GAME FREAK" in self.rows[16]))
 
@@ -115,7 +110,7 @@ class Screen:
 
     @property
     def list_menu(self) -> bool:
-        """An item / Pokémon list with a CANCEL entry (bag, party, PC, shop)."""
+        """The bag, party, PC and shop lists end in CANCEL."""
         return "CANCEL" in self.text and not self.battle_menu
 
     @property

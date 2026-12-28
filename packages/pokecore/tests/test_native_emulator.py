@@ -1,4 +1,3 @@
-"""Optional native conformance checks using the redistributable demo cartridge."""
 import io
 
 import pytest

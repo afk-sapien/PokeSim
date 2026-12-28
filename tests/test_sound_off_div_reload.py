@@ -1,9 +1,7 @@
 """A save made with sound off after the game writes the divider register loads again.
 
-PyBoy RS 0.1.2 kept a sound event in its scheduler while sound was off, and a write to DIV (0xFF04)
-moved it to a state the loader rejects with "Invalid scheduler state". Yellow writes DIV often, so a
-checkpoint made a few frames later could not be loaded. PyBoy RS 0.1.4 fixes the save. A file that
-0.1.2 already wrote stays broken. The replay needs the private Yellow dojo checkpoint.
+Yellow writes DIV (0xFF04) often. A file that PyBoy RS 0.1.2 wrote in this state stays broken, and later
+versions reject it with "Invalid scheduler state". The replay needs the private Yellow dojo checkpoint.
 """
 import io
 import os

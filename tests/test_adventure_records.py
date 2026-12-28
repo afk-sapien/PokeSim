@@ -1,4 +1,3 @@
-"""First records distinguish new achievements from incomplete historical evidence."""
 from dataclasses import replace
 
 from pokesim.adventure_records import KEY, RecordTracker, fresh, status
@@ -119,7 +118,6 @@ def test_highlights_rate_known_moves_and_link_to_matching_pc_species():
     assert result['battle']['name'] == 'B'
     assert result['dvs']['value'] == 75
     assert 'q=%23' in result['battle']['url']
-    # The strongest come highest first, the perfect ones highest level first, each with its PC box.
     assert [mon['name'] for mon in result['strongest']] == ['B', 'C', 'A']
     assert [(mon['name'], mon['box']) for mon in result['perfect']] == [('B', None), ('C', 4), ('A', None)]
     assert (result['perfect_count'], result['level100']) == (3, 1)

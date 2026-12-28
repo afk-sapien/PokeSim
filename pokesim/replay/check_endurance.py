@@ -45,7 +45,7 @@ def compare(baseline, candidate):
 
 
 def run_replay(root, rom, checkpoint, frames, output, timeout):
-    # A baseline checkout from before the replay tools moved into pokesim.replay still has the old script.
+    # An older baseline checkout has the script in tools/.
     old = root / 'tools' / 'validate_progress.py'
     replay = [str(old)] if old.is_file() else ['-m', 'pokesim.replay', 'validate-progress']
     command = [sys.executable, *replay, '--rom', str(rom), '--checkpoint', str(checkpoint), '--frames', str(frames),

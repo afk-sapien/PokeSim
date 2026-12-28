@@ -1,8 +1,7 @@
 """What a stuck run does, the same steps in every game: give the goal up, wait where it is, go back to an
 autosave from before the trouble, or power-cycle a game still in its intro.
 
-``Supervisor.climb`` picks the rung. Each generation's emulator subclasses ``Unstick`` for what reads its own
-cartridge, so a fix to the steps lands once for all six games.
+``Supervisor.climb`` picks the rung.
 """
 from __future__ import annotations
 
@@ -22,8 +21,7 @@ log = logging.getLogger(__name__)
 
 
 class Unstick:
-    """One trip up the ladder. ``since`` is the frame the trouble started on, and the save to go back to is
-    picked by the frame each one records, not by file time, so a replay picks the same save at any pace."""
+    """One trip up the ladder. ``since`` is the frame the trouble started on."""
 
     def __init__(self, game, since, why):
         self.game, self.since, self.why = game, since, why
@@ -31,10 +29,9 @@ class Unstick:
         self.rung = self.target = self.entry = None
         self.every, self.saves = [], []
 
-    # What each generation fills in.
+    # Each generation fills in the methods down to ``loaded``.
 
     def event(self, event):
-        """Write a journal entry."""
         raise NotImplementedError
 
     def reset(self):
@@ -53,7 +50,6 @@ class Unstick:
         raise NotImplementedError
 
     def booted(self):
-        """Start over in the power-cycled game."""
         raise NotImplementedError
 
     def rules(self):
@@ -75,8 +71,6 @@ class Unstick:
         asked for help. ``repeats`` counts the loads of this one save with no durable progress between."""
         return False
 
-    # The steps every game shares.
-
     def run(self):
         game = self.game
         self.pinned = EmulatorBase._drop_pin(game, pin.STUCK)
@@ -97,7 +91,6 @@ class Unstick:
         guard = getattr(game, 'loop_guard', None)
         return game.supervisor.climb(
             self.why, self.give_up, in_league=lambda: self.snapshot is not None and self.in_league(),
-            # The answer of the guard check's scan, a moment ago.
             looping=lambda: guard.reason if guard else None,
             battle=lambda: battle_key(self.snapshot), entry=lambda: EmulatorBase._league_entry(game) is not None,
             place=lambda: self.snapshot.map_name, played=lambda: game.play_clock.frames,
@@ -115,8 +108,6 @@ class Unstick:
             note(self.snapshot)
 
     def hold(self):
-        """Leave the run as it is, flagged as stalled, since reloading again would only replay the same trouble.
-        It says so once rather than at every guard check."""
         rung, why = self.rung, self.why
         if rung.first and rung.repeat:
             log.error('%s in the battle the last reload left, not reloading again', why)
@@ -124,8 +115,8 @@ class Unstick:
         elif rung.first:
             log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
         if rung.row:
-            # The battle is marked as having its row in the row's own transaction, so a raise after the
-            # write, as in the push, writes no second row at the next trip.
+            # The battle is marked in the row's own transaction, so a raise after the write, as in the push,
+            # writes no second row at the next trip.
             supervisor = self.game.supervisor
             self.event(Event('stall', *hold_report(supervisor.hold), priority=HIGH, on_write=lambda: supervisor.wrote(rung)))
         self.reset()
@@ -133,8 +124,6 @@ class Unstick:
     def choose(self):
         """Pick the save to go back to. False when the run stays where it is after all."""
         if self.rung.call_off:
-            # The same battle came back, so this restart from the entry save only calls the run off. It is
-            # a repeat all the same, and keeps the one capture, of the battle, before the restart leaves it.
             log.error('%s in the battle the last reload left, restarting once more to call the League run off', self.why)
             capture.keep(self.game, 'repeat', self.why)
         self.every, self.saves, self.target, self.entry = self.reload_saves(self.rung.league)
@@ -143,8 +132,6 @@ class Unstick:
         same = same_battle.of(self.game)
         if not same.spent(self.snapshot):
             return True
-        # Reloads keep landing back in this battle, so this one goes to the newest save from before it, or,
-        # when that is older than any reload goes back, nowhere, and the battle backstop keeps at it.
         before, refused = same.save_before(self.game)
         if before is None:
             same.refuse(refused)
@@ -174,8 +161,7 @@ class Unstick:
         self.event(Event('stall', *stuck_report(self.why, self.snapshot.map_name), priority=HIGH))
 
     def load(self, report):
-        """Go back to the target, or to the newest other save that loads. False when none does. The ladder
-        bounds how often that is tried."""
+        """Go back to the target, or to the newest other save that loads. False when none does."""
         game, rung = self.game, self.rung
         log.warning('%s for %.1f game minutes, reloading %s', self.why,
                     max(0, game.frame - self.since) / FRAMES_PER_SECOND / 60, self.target.name)
@@ -194,9 +180,8 @@ class Unstick:
         if not restored:
             log.error('%s and no save could be restored, playing on from here', self.why)
             return False
-        # The emulator is deterministic, so the same save and the same choices would replay the same
-        # trouble. Idling a moment drawn from the reload stream moves the game's random numbers along,
-        # the same way in a replay.
+        # The emulator is deterministic, so the same save and choices would replay the same trouble. Idling a
+        # seeded moment moves the game's random numbers along, the same way in a replay.
         game._tick(seeds.reload_idle(game.adventure_seed, clock))
         return True
 
@@ -208,8 +193,6 @@ class Unstick:
             log.error('%s and every save predates a completed trade or reward or is damaged, playing on from here', self.why)
             return False
         if stuck is None or not stuck.valid or stuck.started:
-            # The first minutes after an owner restart, or every save damaged with no trade or reward, or a
-            # game this read cannot place.
             log.error('%s and no save state to go back to, playing on from here', self.why)
             return False
         log.warning('%s and no save state to go back to in the intro, power-cycling', self.why)

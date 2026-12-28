@@ -1,4 +1,3 @@
-"""The per-step memory snapshot. Every cartridge here is synthetic."""
 import io
 import random
 from types import SimpleNamespace

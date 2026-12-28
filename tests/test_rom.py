@@ -1,4 +1,3 @@
-"""Smoke tests that need a ROM (skipped when none is configured)."""
 import os
 import hashlib
 from pathlib import Path
@@ -72,8 +71,7 @@ class _ChatLands:
 @pytest.mark.parametrize('beside_ball', [False, True], ids=['as-seeded', 'chat-beside-every-ball'])
 @pytest.mark.parametrize('starter,dex', [('bulbasaur', 1), ('charmander', 4), ('squirtle', 7)])
 def test_all_starters_complete_the_opening_with_the_requested_partner(monkeypatch, starter, dex, beside_ball):
-    """The seeded run, and the run where the chat rolls to talk and skips its rest at every step beside a ball, both
-    end with the requested starter, so the pick never rests on where a 15% roll happens to fall."""
+    """``beside_ball`` makes the chat roll to talk at every step beside a ball, which a seeded run does 15% of the time."""
     from pokesim import config
     from pokesim.benchmark import run
     from pokesim.policies import errands

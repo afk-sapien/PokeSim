@@ -1,4 +1,3 @@
-"""The overnight watch's Gen II quality hunt check decides from its rows alone, without the app."""
 import importlib.util
 import json
 from pathlib import Path
@@ -46,8 +45,7 @@ def test_standing_down_and_sealed_boxes_and_eggs_leave_no_trainee():
 
 
 def test_a_party_copy_about_as_strong_as_a_boxed_one_trains_as_the_policy_does():
-    # The policy trains a party copy within MIN_UPGRADE of a better boxed one, so a full PC does not
-    # stop it. The watch's own copy of the rule lacked that and counted no trainee here.
+    # The policy trains a party copy within MIN_UPGRADE of a better boxed one, so a full PC does not stop it.
     from types import SimpleNamespace
 
     from pokesim.gen2.postgame import pick_trainee
@@ -94,7 +92,6 @@ def test_current_hunt_is_placed_by_decisions():
     lines, failed, kept = tool.judge([row(hunt={'species': 10, 'started': 1800})], saved)
     assert not failed and kept['a']['proven'] == 84.0
     assert lines[0] == 'Run (Gold): training ran out by game hour 80.0, quality hunt started 4.0 game hours later'
-    # Once shown, later nights keep passing on the recorded start.
     lines, failed, _ = tool.judge([row(hours=200.0)], kept)
     assert not failed and 'started 4.0 game hours later' in lines[0]
 
@@ -169,8 +166,7 @@ def adventure(root, aid, version, state='running', frames=0, policy=None):
 
 
 def test_collect_reads_files_only_so_every_auth_mode_works(tmp_path, monkeypatch, capsys):
-    """The overnight watch broke when the app moved to AUTH=accounts, since collect read its pages. It
-    now reads the data folder alone, so it must work with every network connection refused."""
+    """With AUTH=accounts the app's pages need a sign-in, so collect must work with every connection refused."""
     import socket
 
     def refuse(*args, **kwargs):
@@ -208,8 +204,7 @@ def test_the_overnight_watch_reads_the_app_without_its_site():
 
 @pytest.mark.linux_host
 def test_the_overnight_watch_lets_the_helper_check_gen2_data_it_already_has():
-    # The helper checks each game's manifest and prepares the data again when it fails, so no folder
-    # check may skip it.
+    # The helper checks each game's manifest, so no folder check may skip it.
     script = (ROOT / 'tools' / 'overnight_watch.sh').read_text(encoding='utf-8')
     assert 'tools/prepare_gen2_test_data.py .release-local/gen2-data' in script
     assert '.release-local/gen2-data/gen2' not in script
@@ -217,7 +212,7 @@ def test_the_overnight_watch_lets_the_helper_check_gen2_data_it_already_has():
 
 @pytest.mark.linux_host
 def test_the_overnight_watch_only_health_checks_the_hosted_app():
-    """The tests and the quality hunts follow the local dev instance, so the hosted app gets one SSH call."""
+    """The tests and the quality hunts follow the local dev instance."""
     script = (ROOT / 'tools' / 'overnight_watch.sh').read_text(encoding='utf-8')
     calls = [line for line in script.splitlines() if 'ssh -o' in line]
     assert len(calls) == 1 and 'docker exec $CONTAINER pokesim smoke' in script

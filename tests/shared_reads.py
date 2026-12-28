@@ -4,8 +4,6 @@ from json import loads
 
 
 class SharedReads:
-    """Wraps ``Store.read`` and names the keys whose shared value no longer matches its stored text."""
-
     def __init__(self, read):
         self.plain, self.stores, self.changed = read, [], []
 

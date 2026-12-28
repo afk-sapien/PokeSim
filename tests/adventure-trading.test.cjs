@@ -71,16 +71,14 @@ test('failed attempts explain missing trades and remain distinct from completed 
   }))
   await settle()
   assert.match(view.element('#trade-lamp').title, /3 recent.*Cable Club/)
-  // The lamp is hidden from screen readers, so the problem is also written out as text.
+  // The lamp is hidden from screen readers.
   assert.equal(view.element('#trade-attention').hidden, false)
   assert.match(view.element('#trade-attention').textContent, /3 recent.*Cable Club/)
-  // Attempts that did not complete sit in the one History list, next to completed trades.
   const html = view.element('#trade-history').innerHTML
   assert.match(html, /Blue &lt.Ripple&gt./)
   assert.match(html, /Trade did not complete/)
   assert.match(html, /could not reach the Cable Club/)
   assert.doesNotMatch(html, /private|Trade completed/)
-  // The History tab shows the row count. Its tooltip splits completed from not.
   assert.equal(view.element('#trade-history-count').textContent, '(1)')
   assert.equal(view.element('#tab-history').title, '0 completed, 1 did not complete')
 })
@@ -130,7 +128,6 @@ test('completed cards show the exact sent and received Pokemon with scoped sprit
   assert.match(html, /Machoke → Machamp/)
   assert.match(html, /pokedex#68/)
   assert.match(html, /<time datetime="1970-01-01T00:16:40.000Z">/)
-  // A finished trade's partner link opens the partner's History tab.
   assert.match(html, new RegExp(`/games/${'b'.repeat(32)}/trading#history`))
   assert.equal(view.element('#trade-history-count').textContent, '(1)')
   assert.equal(view.element('#tab-history').title, '1 completed')

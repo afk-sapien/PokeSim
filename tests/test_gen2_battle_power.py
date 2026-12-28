@@ -78,7 +78,7 @@ def test_gen2_collection_sums_battle_power_and_keeps_each_types_best_answer():
     assert gauges['type_power'] == {name: max(type_powers(mon, data)[index] for mon in rated)
                                     for index, name in enumerate(['Normal', 'Ground', 'Steel', 'Grass'])}
     assert collection(SimpleNamespace(**{**vars(snapshot), 'data': None}))['type_power'] is None
-    # Like the live table, the history leaves out the Day Care.
+    # The history leaves out the Day Care.
     inside = SimpleNamespace(**{**vars(snapshot), 'daycare': (held(meganium(level=100)), None)})
     assert collection(inside) == gauges
 
@@ -100,8 +100,7 @@ def test_real_gen2_data_rates_every_species(data):
     assert battle_power(starter, data) > 1000
 
 
-# Species, levels, moves and friendship held on a deep Crystal adventure, with seeded DVs and stat experience,
-# and the Battle Power each had before pokecore 0.14.2 split the per-type outcomes out of it.
+# (species, level, DVs, stat experience, moves, friendship, Battle Power)
 CRYSTAL_SAMPLE = (
     (149, 61, (14, 6, 11, 6, 9), (29819, 35595, 24902, 17997, 8301), (21, 17, 200, 245), 123, 1218),
     (120, 100, (6, 6, 12, 0, 2), (18304, 6720, 55418, 44222, 13023), (56, 250, 61, 129), 178, 1022),
@@ -130,7 +129,6 @@ def test_real_crystal_data_keeps_battle_power_and_averages_the_type_outcomes():
 
 
 def test_the_app_builds_its_status_on_cores(monkeypatch):
-    # Core kept its own copy of this builder, which drifted: no Hidden Power and no Pokédex plan.
     from pokecore.gen2 import status
     from pokesim.gen2 import web
     calls = []

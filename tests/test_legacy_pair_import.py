@@ -1,4 +1,3 @@
-"""Resolved legacy peer evidence must agree before either import becomes visible."""
 from hashlib import sha1, sha256
 import json
 from pathlib import Path
@@ -119,7 +118,7 @@ def test_a_traded_adventure_imported_alone_says_in_plain_words_why_trading_is_of
     manager, sources, roms, _ = legacy
     row = import_directory(manager, sources['red'], rom=roms['red'], name='Red alone', stopped=True)
     assert row['provenance']['trading_blocked'] is True
-    # The Library card shows the reason: what is wrong and what to do, without migration jargon.
+    # The Library card shows this reason to the player.
     reason = row['provenance']['reason']
     assert reason.startswith('Trading is off') and 'still plays' in reason and 'pokesim import-pair' in reason
     assert 'coherent' not in reason and 'peers' not in reason
@@ -132,7 +131,6 @@ def test_an_adventure_imported_before_the_plain_wording_reads_it_too(legacy):
     row = import_directory(manager, sources['red'], rom=roms['red'], name='Red alone', stopped=True)
     manager.registry.update(row['id'], provenance={**row['provenance'], 'reason': OLD_BLOCKED_REASON})
     assert manager.registry.adventure(row['id'])['provenance']['reason'] == BLOCKED_REASON
-    # Any other stored reason reads as stored.
     manager.registry.update(row['id'], provenance={**row['provenance'], 'reason': 'Restored backup copies do not automatically trade'})
     assert manager.registry.adventure(row['id'])['provenance']['reason'] == 'Restored backup copies do not automatically trade'
 

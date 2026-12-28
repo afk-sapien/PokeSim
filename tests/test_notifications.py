@@ -187,7 +187,6 @@ def test_environment_is_the_default_until_the_library_saves(tmp_path):
     assert not live.wants(Event('money', 'x', priority=NORMAL))
     assert live.wants(Event('obtain', 'x', priority=HIGH))
     assert not live.wants(Event('evolve', 'x', priority=LOW))
-    # Saving anything in the Library adopts these values, then the Library wins.
     center.update({'topic': 'from-library'})
     assert center.public()['source'] == 'saved'
     live = sender(center, row)
@@ -260,7 +259,6 @@ def test_test_notification_reports_what_ntfy_said(client, monkeypatch):
     client.patch('/api/v1/notifications', json={'topic': 'saved-topic', 'token': SECRET})
     assert client.post('/api/v1/notifications/test', json={'request_id': identifier()}).json() == {
         'ok': True, 'subscribe_url': 'https://ntfy.sh/saved-topic'}
-    # Values still being typed can be tried before they are saved.
     response = client.post('/api/v1/notifications/test', json={'server': 'https://ntfy.example.com', 'topic': 'draft', 'token': ''})
     assert response.json()['ok'] is True
     assert sent == [('https://ntfy.sh/saved-topic', SECRET, 'PokeSim · Test notification', 'http://testserver/notifications'),

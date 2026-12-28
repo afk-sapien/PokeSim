@@ -1,7 +1,6 @@
 """Pokemon Red WRAM addresses and a typed snapshot reader.
 
-Addresses are from the pret/pokered disassembly (wram.asm), cross-checked
-against the community RAM map and verified in-emulator (see tests/).
+Addresses are from the pret/pokered disassembly (wram.asm).
 """
 from __future__ import annotations
 
@@ -104,17 +103,13 @@ class PartyMon:
 
     @property
     def pending(self) -> bool:
-        """A counted slot whose 44-byte struct the cartridge has not filled in yet.
-
-        AddPartyMon raises wPartyCount and writes wPartySpecies before the nickname
-        screen, but only copies the struct at wPartyMons afterwards, so a Pokémon
-        being named reads as species 0 for as long as the naming screen is up.
-        """
+        """AddPartyMon raises wPartyCount before the nickname screen and copies the struct after it, so a
+        Pokémon being named reads as species 0."""
         return self.species == 0
 
     @property
     def dex(self) -> int | None:
-        """The national Pokédex number of ``species``, which is the cartridge's own index."""
+        """The national Pokédex number. ``species`` is the cartridge's own index."""
         return GEN1_DEX.get(self.species)
 
     @property
@@ -136,19 +131,16 @@ class StoredMon:
     dvs: tuple[int, ...]
     stat_exp: tuple[int, ...]
     trainer_id: int | None = None
-    # Gen I box records keep current HP, status and PP. Maximum HP is not stored
-    # and is recalculated from the stats when the Pokémon is withdrawn.
+    # Gen I box records hold no maximum HP. Withdrawal recalculates it.
     hp: int | None = None
     status: int = 0
     pp: tuple[int, ...] = ()
     max_pp: tuple[int, ...] = ()
-    # The two type bytes the box record itself stores. The Time Capsule compares them
-    # with the species' types and cancels the trade when they differ.
+    # The Time Capsule cancels a trade when these stored bytes differ from the species' types.
     types: tuple[int, ...] = ()
 
     @property
     def dex(self) -> int | None:
-        """The national Pokédex number of ``species``, as PartyMon.dex."""
         return GEN1_DEX.get(self.species)
 
     @property
@@ -202,16 +194,13 @@ class Snapshot:
     dark: bool = False
     # The towns and cities entered so far, one bit per map ID (wTownVisitedFlag).
     towns_visited: int = 0
-    # The Pokémon the Day Care holds, at the level its experience has reached, and what taking it back costs.
-    # It is no box's Pokémon, so it is never offered for a trade or a release.
+    # At the level its experience has reached. Never offered for a trade or a release.
     daycare: StoredMon | None = None
     daycare_fee: int = 0
 
     def storage_entries(self):
-        """Expose individual data while preserving legacy compact storage snapshots."""
         if self.stored_details and self.stored_pokemon == tuple(
                 (mon.box, mon.species, mon.level, mon.nick) for mon in self.stored_details):
-            # All StoredMon fields are immutable. Only the outer rows need copies.
             return [{name: getattr(mon, name) for name in _STORED_FIELDS} for mon in self.stored_details]
         positions, out = {}, []
         for box, species, level, nick in self.stored_pokemon:
@@ -231,7 +220,6 @@ class Snapshot:
 
     @property
     def next_free_box(self) -> int | None:
-        """The box other than the active one with the most free slots, the first of a tie, or None."""
         free = [(BOX_CAPACITY - count, -i) for i, count in enumerate(self.box_counts)
                 if i != self.active_box and 0 <= count < BOX_CAPACITY]
         return -max(free)[1] if free else None
@@ -240,10 +228,8 @@ class Snapshot:
     def switch_box(self) -> int | None:
         """The box to switch to before the active box runs out, or None.
 
-        With six in the party a catch goes to the active box only, whatever room the other boxes have, so
-        a shiny met once that box is full is run from (can_catch). Once the active box is down to its last
-        slot the run switches to next_free_box, and only when it has two free slots or more, so the next
-        catch does not send it straight back to a PC (gen2/release.switch_box).
+        With six in the party a catch can go only to the active box, so a full one would lose a shiny. The
+        new box needs two free slots, or the next catch sends the run straight back to a PC.
         """
         if len(self.party) < 6 or BOX_CAPACITY - len(self.boxed_pokemon) > 1:
             return None
@@ -252,13 +238,12 @@ class Snapshot:
 
     @property
     def started(self) -> bool:
-        """True once the player has control (past the intro / naming screens)."""
-        # Not keyed on the player name: some names decode to nothing (empty names are possible in hacks).
+        """True once the player has control. Not keyed on the player name, which can decode to nothing."""
         return self.map != 0 or self.playtime_seconds > 0 or len(self.party) > 0
 
     @property
     def valid(self) -> bool:
-        """Sanity check that WRAM still looks like a running game (a glitched/crashed game fills it with junk)."""
+        """A crashed game fills WRAM with junk."""
         h, m, sec = self.playtime
         if self.map not in MAP_NAMES or self.in_battle not in (0, 1, 2, 0xFF) or m > 59 or sec > 59:
             return False
@@ -296,8 +281,7 @@ class Snapshot:
 
     @property
     def all_fainted(self) -> bool:
-        # A Pokémon still on the naming screen reads as an empty struct, so counting it
-        # would report a blackout for a team that has not fought anything yet.
+        # A Pokémon on the naming screen reads as 0 HP, which is no blackout.
         decoded = [p for p in self.party if not p.pending]
         return bool(decoded) and all(p.hp == 0 for p in decoded)
 
@@ -335,12 +319,7 @@ class Snapshot:
 
 
 def repair_party_nicknames(mem):
-    """Run pokecore's party nickname repair, and return the party slots changed.
-
-    A damaged nickname makes every action through the party menu fail. Live, a traded
-    Butterfree's name lost its terminator to 0x55 and kept a Yellow run from healing or
-    using Surf for hours.
-    """
+    """Returns the party slots changed. A nickname without its terminator makes every party menu action fail."""
     try:
         mem[W_PARTY_COUNT]
     except TypeError:
@@ -350,12 +329,9 @@ def repair_party_nicknames(mem):
 
 
 def end_damaged_nicknames(mem, party, last_party):
-    """Repair the party nicknames when the party has changed, and say whether one was damaged.
+    """Returns whether a nickname was repaired, and then the caller must read its snapshot again.
 
-    A save can hold a damaged nickname, and in play a stored nickname's terminator has risen to a
-    text command and come into the party on a withdraw. The decoded party is the same object while
-    its bytes stay the same, so ``party`` is checked unless it is ``last_party``, the party read
-    before it. After a repair the caller reads its snapshot again.
+    An unchanged party decodes to the same object, so ``last_party`` needs no second check.
     """
     if party is last_party:
         return False
@@ -369,9 +345,8 @@ def end_damaged_nicknames(mem, party, last_party):
 def start_wild_battle(mem, snap, last):
     """At the first read of a wild battle, point the enemy's party slot back at the first slot.
 
-    A Pokémon sent to a box leaves its level in that byte, and in a wild battle the enemy's
-    Metronome or Mirror Move then adds 1 to a byte of the current box (pokecore.repairs). ``last``
-    is the snapshot read before ``snap``. No snapshot field reads the byte, so nothing is read again.
+    A Pokémon sent to a box leaves its level in that byte, and the enemy's Metronome or Mirror Move then
+    adds 1 to a byte of the current box (pokecore.repairs). ``last`` is the snapshot before ``snap``.
     """
     if snap.in_battle != 1 or last is not None and last.in_battle == 1:
         return
@@ -390,7 +365,6 @@ def read_stored_pokemon(mem):
 
 
 def _decode_box(box, structs, names):
-    """The valid Pokémon of one box's raw records."""
     from .strategy_data import MOVES as MOVE_DATA
     return tuple(StoredMon(box, mon.position, mon.species, mon.level, mon.nick,
                            mon.moves, mon.experience, mon.dvs, mon.stat_exp, mon.trainer_id,
@@ -401,7 +375,7 @@ def _decode_box(box, structs, names):
 
 
 def _max_pp(moves, raw_pp, move_data):
-    """Maximum PP with PP Ups (top two bits of each PP byte), as the party decoder computes it."""
+    """The top two bits of each PP byte count its PP Ups."""
     out = []
     for move, value in zip(moves, raw_pp):
         base = move_data.get(move, {}).get('pp', 0)
@@ -414,7 +388,7 @@ def read_stored_details(mem, *, counts=None):
 
 
 def _decode_storage_box(box, structs, names, yellow):
-    """One box's stored Pokémon, their (box, species, level, nick) rows, and its unlisted slots."""
+    """(StoredMon tuple, (box, species, level, nick) rows, unlisted slots)."""
     from .pc_list import gen1_unlisted
     mons = _decode_box(box, structs, names)
     return (mons, tuple((mon.box, mon.species, mon.level, mon.nick) for mon in mons),
@@ -438,12 +412,10 @@ class _ReadBoxes:
 
 
 def _read_storage(mem, counts=None, yellow=None):
-    """Stored Pokémon, their (box, species, level, nick) rows, and the (box, position) pairs the PC
-    list cannot reach without the stack pointer.
+    """(StoredMon tuple, (box, species, level, nick) rows, (box, position) pairs for pc_list.guarded).
 
-    Each box is decoded again only when its bytes change (pokecore.regions), so an unchanged box
-    hands back the same objects. See pc_list for which nicknames stop the list. With the stack
-    pointer every slot is reachable, so callers apply these through pc_list.guarded.
+    A box is decoded again only when its bytes change (pokecore.regions), so an unchanged one hands
+    back the same objects.
     """
     from .strategy_data import MOVES as MOVE_DATA
     from .yellow import YellowMemory
@@ -461,8 +433,7 @@ def _read_storage(mem, counts=None, yellow=None):
 
 
 def _storage(mem, yellow):
-    """The box counts, then what _read_storage gives. A count, row or unlisted slot that comes out the same
-    stays the same object."""
+    """The box counts, then what _read_storage gives. Equal parts stay the same object."""
     counts = read_box_counts(mem)
     stored, rows, unlisted = _read_storage(mem, counts, yellow)
     return (region('gen1 counts', counts, None, lambda: counts), stored,
@@ -470,11 +441,9 @@ def _storage(mem, yellow):
 
 
 def read_day_care(mem):
-    """(the Pokémon the Day Care holds, the fee to take it back), or (None, 0) when it holds none.
+    """(StoredMon, fee), or (None, 0) when the Day Care is empty.
 
-    pokecore's read_daycare gives the level it was left at. The level here is the one its experience has
-    reached, as the cartridge works it out when it hands the Pokémon back. It is worked out again only when
-    the Day Care's bytes change (pokecore.regions).
+    The level is the one its experience has reached. pokecore's read_daycare gives the level it was left at.
     """
     from .strategy_data import MOVES as MOVE_DATA
     raw = bytes(mem[W_DAY_CARE_IN_USE:W_DAY_CARE_MON + 33])
@@ -493,26 +462,19 @@ def _day_care(mem, raw_pp, move_data):
             day_care_fee(mon.level, mon.experience, growth))
 
 
-# A torn party read waits for the last whole party read this long, the window in which the
-# observation baseline also stays across a PC transfer. A withdraw's torn window is at most 47 frames.
+# How long the last whole party stands in for a torn read. A withdraw's torn window is at most 47 frames.
 WHOLE_PARTY_FRAMES = 120
 
 
 def _checked_party(mem, move_data, raw):
-    """The party, whether each counted slot's species is the one the species list gives, and
-    whether each slot's level is the one its experience reaches.
+    """(party, whether every slot matches the species list, whether every level matches its experience).
 
-    The cartridge writes a party slot in steps. A withdraw from the PC or the Day Care (pret's
-    _MoveMon) copies the 33 bytes the box keeps, then works the level out of the experience one
-    level at a time, about half a frame a level, before it writes the level byte and the stats. A
-    deposit shifts the species list before the structs, and a catch or a gift lists its species
-    before the nickname screen and writes the struct after it. A slot with species 0 is a Pokémon
-    on the nickname screen in a slot never used before (PartyMon.pending), whole as it is.
-
-    In a slot used before, the screen shows the last occupant's struct for as long as it is up. So a
-    last slot whose species is not the listed one is given as pending too. An evolution writes the
-    struct before the "learned MOVE!" texts and the species list after them (pret's
-    Evolution_PartyMonLoop), so a slot holding an evolution of the listed species stays as it is.
+    The cartridge writes a party slot in steps. A withdraw (pret's _MoveMon) copies the box's 33 bytes,
+    then takes about half a frame a level before it writes the level byte and the stats. A deposit shifts
+    the species list before the structs. A catch or gift lists its species before the nickname screen and
+    writes the struct after it, so the slot shows species 0 or its last occupant until then, and is given
+    as pending. An evolution writes the struct before the "learned MOVE!" texts and the species list after
+    them (Evolution_PartyMonLoop).
     """
     from .strategy_data import SPECIES
     party = tuple(PartyMon(**mon) for mon in read_party(mem, move_data))
@@ -531,13 +493,11 @@ def _evolutions(species):
 
 
 def _read_party(mem, wram, move_data, frame, in_battle):
-    """The party, decoded and checked again only when its bytes change (pokecore.regions).
+    """The party, or the last whole one while the cartridge is still writing it (_checked_party).
 
-    A party the cartridge is still writing (_checked_party) is not used. The last whole party read
-    in the last WHOLE_PARTY_FRAMES stands in for it, and the machine counts the read in
-    ``torn_party_reads``. With no whole party that recent, as after a load, the read is used as it
-    is. In a battle the level is not checked: the cartridge adds the experience before the "gained
-    EXP. Points!" text and raises the level after it, and that level is the one the game has.
+    With no whole party in the last WHOLE_PARTY_FRAMES, as after a load, the read is used as it is. In a
+    battle the level is not checked: the cartridge adds the experience before the "gained EXP. Points!"
+    text and raises the level after it.
     """
     raw = wram[W_PARTY_COUNT:W_PARTY_NICKS + 6 * 11]
     party, listed, levelled = region('gen1 party', raw, move_data, lambda: _checked_party(wram, move_data, raw))
@@ -556,12 +516,7 @@ def _read_party(mem, wram, move_data, frame, in_battle):
 
 
 def read_snapshot(mem, frame: int) -> Snapshot:
-    """Decode through Core while retaining application-specific storage filtering.
-
-    Snapshot emulator memory (pokecore.memory_snapshot) keeps the decoded snapshot until the
-    machine next changes, so asking again for the same frame between two steps decodes once.
-    Any tick, load or write decodes again. The snapshot is frozen, so sharing it is safe.
-    """
+    """Snapshot emulator memory (pokecore.memory_snapshot) shares one decode until a tick, load or write."""
     memo = getattr(mem, 'snapshot_memo', None)
     if memo is None:
         return _decode_snapshot(mem, frame)

@@ -1,8 +1,7 @@
 """Gen 1 checkpoints written by 0.5 must stay loadable by 0.4.x, so a rollback keeps every adventure.
 
-The three validators below reproduce what tag v0.4.19 checks before it loads a checkpoint
-(pokesim/emulator.py, pokesim/headless.py and pokesim/trade/pair.py): the manifest must name
-the legacy PyBoy version. 0.4.x has no notion of the Rust backend, so an untagged checkpoint is refused.
+The three validators below reproduce what tag v0.4.19 checks before it loads a checkpoint: the manifest must
+name the legacy PyBoy version.
 """
 import hashlib
 
@@ -15,7 +14,7 @@ INSTALLED_PYBOY = '2.7.0'  # what version('pyboy') returned in the 0.4.x images
 
 
 def legacy_emulator_resume(metadata, rom_sha1, policy):
-    """pokesim/emulator.py at v0.4.19, restore of a checkpoint."""
+    """pokesim/emulator.py at v0.4.19."""
     if metadata.get('rom_sha1') != rom_sha1:
         raise ValueError('Checkpoint was created with a different ROM')
     if metadata.get('pyboy_version') != INSTALLED_PYBOY:
@@ -73,7 +72,7 @@ def test_checkpoint_imported_from_pyboy_keeps_the_legacy_tag():
 
 
 def test_locked_clock_checkpoint_is_refused_by_the_legacy_logic():
-    """A locked cartridge clock cannot be reproduced by PyBoy 2.7.0, so 0.4.x must refuse it."""
+    """PyBoy 2.7.0 cannot reproduce a locked cartridge clock."""
     locked = {**checkpoint_metadata(rtc_clock={'locked': True}), 'rom_sha1': 'abc', 'policy': 'strategic'}
     assert 'pyboy_version' not in locked
     with pytest.raises((ValueError, KeyError)):

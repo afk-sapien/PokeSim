@@ -1,13 +1,7 @@
-"""One precondition check for goals and navigation edges, for both generations.
+"""One precondition check for goals and navigation edges.
 
-A goal says what must hold before it starts with ``requires``: items, badges, event flags, a ledger
-``Need`` and the maps it must reach. ``feasible`` checks them all at once and answers with what is
-missing and the goals that would make each missing condition hold. A navigation edge carries the
-same conditions, so a gate whose guard turns the player back is closed until its condition holds,
-and its enabler is offered as a goal instead.
-
-The check keeps no game knowledge. Each generation's adapter supplies a ``World`` that answers the
-questions below from its own snapshot, and builds the enabler goals in its own goal type.
+A gate whose guard turns the player back is closed until its condition holds, and the goal that opens
+it, its enabler, is offered instead.
 """
 from __future__ import annotations
 
@@ -18,7 +12,7 @@ from .ledger import Need
 
 
 class World(Protocol):
-    """What a condition may ask about the game. Each generation's adapter reads it from a snapshot."""
+    """What a condition may ask about the game."""
 
     def has_item(self, item) -> bool: ...
     def has_badge(self, badge) -> bool: ...
@@ -43,7 +37,7 @@ def _no_enabler(world):
 
 @dataclass(frozen=True)
 class _Base:
-    # Compared by value, so two edges that need the same item share one condition in a set.
+    # Not compared, so two edges that need the same item share one condition in a set.
     enable: Enabler = field(default=_no_enabler, compare=False, kw_only=True)
 
     def enabler(self, world):
@@ -52,7 +46,6 @@ class _Base:
 
 @dataclass(frozen=True)
 class Item(_Base):
-    """An item somewhere in the bag, such as the Bicycle the Cycling Road guards ask for."""
     item: object
 
     def holds(self, world):
@@ -61,7 +54,7 @@ class Item(_Base):
 
 @dataclass(frozen=True)
 class Count(_Base):
-    """At least ``at_least`` of ``items`` together in the bag, such as five balls for a hunt."""
+    """At least ``at_least`` of ``items`` counted together."""
     items: tuple
     at_least: int = 1
 
@@ -80,7 +73,7 @@ class Can(_Base):
 
 @dataclass(frozen=True)
 class Badge(_Base):
-    """A badge, as the adapter numbers them (a bit for Red, Blue and Yellow)."""
+    """A badge, as the adapter numbers them (a bit in Gen I)."""
     badge: object
 
     def holds(self, world):
@@ -89,7 +82,6 @@ class Badge(_Base):
 
 @dataclass(frozen=True)
 class Event(_Base):
-    """An event flag that is set, such as a Cinnabar Gym door unlocked."""
     flag: object
 
     def holds(self, world):
@@ -98,7 +90,6 @@ class Event(_Base):
 
 @dataclass(frozen=True)
 class Reach(_Base):
-    """A map or place the route planner can reach from here."""
     place: object
 
     def holds(self, world):
@@ -107,7 +98,6 @@ class Reach(_Base):
 
 @dataclass(frozen=True)
 class AnyOf(_Base):
-    """Holds when one of ``options`` holds. Its enabler is the first option enabler that gives a goal."""
     options: tuple
 
     def holds(self, world):
@@ -122,14 +112,12 @@ class AnyOf(_Base):
 
 @dataclass(frozen=True)
 class Requirements:
-    """What a goal needs: conditions that must hold and room the ledger must hold for it."""
     conditions: tuple = ()
     need: Need = field(default_factory=Need)
 
 
 @dataclass(frozen=True)
 class Feasibility:
-    """The answer of ``feasible``: ok, or the missing conditions, the ledger shortfall and their enablers."""
     missing: tuple = ()
     shortfall: object = None
     enablers: tuple = ()
@@ -146,7 +134,6 @@ FEASIBLE = Feasibility()
 
 
 def requirements(goal, world):
-    """A goal's ``Requirements``. A goal may give them directly or through a ``requires(world)`` method."""
     if goal is None:
         return Requirements()
     if isinstance(goal, Requirements):
@@ -159,18 +146,11 @@ def requirements(goal, world):
 
 
 def missing(conditions, world):
-    """The conditions among ``conditions`` that do not hold, in order."""
     return tuple(condition for condition in conditions if not condition.holds(world))
 
 
 def feasible(goal, world, ledger=None, key=None):
-    """Whether ``goal`` can start in ``world``.
-
-    The conditions are checked in the order the goal lists them. With a ledger and a ``Need``, the
-    goal's room is reserved under ``key`` (the goal's own key by default), and a shortfall is given
-    back in place of the reservation. Enablers are the goals that would make a missing condition hold,
-    one per condition that has one, without repeats.
-    """
+    """Whether ``goal`` can start in ``world``. With a ledger, this also reserves the goal's room."""
     found = requirements(goal, world)
     gaps = missing(found.conditions, world)
     shortfall = None

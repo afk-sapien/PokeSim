@@ -53,7 +53,6 @@ def rows(policy, view):
 
 
 def score(policy, view, position):
-    """The PC score (pcvalue.py) of the boxed Pokémon at ``position``."""
     from pokesim.gen2.release import release_rated
     return next(row.score for row in release_rated(policy, view) if row.entry.slot and row.entry.slot[1] == position)
 
@@ -66,8 +65,8 @@ def roomy(view):
 
 
 def worth(policy, view, position):
-    """The worth box_units gives the boxed Pokémon at ``position`` before its item and box change: its
-    place in the PC visit when a refill takes it, otherwise after the visit by its score."""
+    """The worth box_units gives before the item and box change: the place in the PC visit when a refill takes it,
+    otherwise after the visit by score."""
     from pokesim.gen2.release import release_rated
     from pokesim.pcvalue import releases, requested
     from pokesim.planning.ledger import box_wanted
@@ -113,13 +112,12 @@ def test_the_cheapest_spare_goes_and_unequip_waits_for_a_party_slot():
     policy = Policy()
     berry = mon(3, held_item=BERRY)
     trained = mon(2, stat_exp=(100000, 0, 0, 0, 0))
-    # With room left only the cheapest goes in this visit. A refill would take all of them anyway.
+    # Roomy, because a refill would take all of them anyway.
     unit = ledger.storage_unit(policy, roomy(snapshot([BEST, trained, berry], PARTY)))
     assert (unit.action, unit.detail) == ('unequip', berry)
     # With six in the party nobody can be withdrawn, so the holder goes with its berry.
     unit = ledger.storage_unit(policy, roomy(snapshot([BEST, trained, berry], PARTY + [mon(None, box=None, species=2)])))
     assert (unit.action, unit.detail) == ('release', berry)
-    # A plain spare goes before any of them.
     plain = mon(1)
     assert ledger.storage_unit(policy, snapshot([BEST, plain, trained, berry], PARTY)).detail == plain
     # A direct caller only takes spares it can release from the box.
@@ -132,7 +130,7 @@ def test_only_spares_the_pc_allows_are_offered():
     assert ledger.storage_unit(policy, snapshot([BEST, berry], PARTY)) is None
 
 
-# Every Release built in pokesim/gen2, by how it meets the one release rule (release.may_release).
+# Every Release built in pokesim/gen2, by how it meets the one release rule (release.may_release). List new ones here.
 # 'menu': it becomes policy.menu, and Policy.menu_step asks the rule before the first press.
 # 'checked': its function asks may_release itself, for a runner that presses outside menu_step.
 # 'probe': a key for policy.allowed that never runs.
@@ -158,7 +156,6 @@ def release_sites():
 
 
 def test_every_gen2_release_meets_the_release_rule_before_it_presses():
-    # A new path that builds a Release fails here until it is listed with how it meets the rule.
     import ast
     sites = release_sites()
     assert set(sites) == set(RELEASE_SITES)
@@ -195,7 +192,6 @@ def test_unequip_walks_the_spare_through_the_party_and_back():
     back = mon(7, box=2)
     assert ledger.unequip_step(policy, snapshot([back], PARTY, active_box=2)) == 'a'
     assert policy.menu == Release(2, 7, identity)
-    # Once it is gone the route is done.
     policy.menu = None
     assert ledger.unequip_step(policy, snapshot([], PARTY, active_box=2)) is None
     assert 'unequip' not in policy.collection and policy.menu is None
@@ -225,13 +221,11 @@ def test_a_refill_past_the_reserve_lets_no_kept_copy_go():
     policy = Policy()
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     # A linked adventure misses Pidgey, so the second copy is kept for trade, and no spare is left.
-    # With the reserve free the visit ends rather than let it go for the refill mark.
     policy.demand = {16: 1}
     kept = mon(1)
     view = snapshot([BEST, kept], PARTY)
     view.box_counts = (BOX_CAPACITY - BOX_RESERVE,) + (BOX_CAPACITY,) * 13
     assert ledger.release_step(policy, view) == 'wait' and policy.menu is None
-    # One slot short of the reserve, it goes.
     view.box_counts = (BOX_CAPACITY - BOX_RESERVE + 1,) + (BOX_CAPACITY,) * 13
     assert ledger.release_step(policy, view) == 'a' and policy.menu == Release(0, 1, ledger.member(kept))
     # A spare still goes up to the refill mark.
@@ -246,7 +240,6 @@ def test_a_visit_takes_a_spare_in_another_box_before_a_copy_kept_in_the_open_one
     policy = Policy()
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     # A linked adventure misses Pidgey, so the copy after the best is kept for trade and the other is spare.
-    # The spare alone brings the boxes back to the reserve, so the visit changes box for it.
     policy.demand = {16: 1}
     kept, spare = mon(1, dvs=(3, 3, 3, 3, 3)), mon(0, box=1)
     assert {row.entry.slot: row.status for row in release_rated(policy, snapshot([BEST, kept, spare], PARTY))
@@ -277,7 +270,6 @@ def test_a_refused_step_stands_the_spare_down():
     assert ledger.unequip_step(policy, snapshot([], PARTY + [party])) == 'a'
     assert policy.menu == Storage('DEPOSIT', 5, 6)
     assert policy.collection['unequip_return'] and standing_down(policy, ledger.unequip_key(berry))
-    # Still refused or not, the return trip keeps depositing until it is boxed.
     assert ledger.unequip_step(policy, snapshot([], PARTY + [party])) == 'a'
     assert policy.menu == Storage('DEPOSIT', 5, 6)
     policy.menu = None
@@ -292,7 +284,7 @@ def test_a_refused_step_stands_the_spare_down():
 
 
 def kept_units():
-    """The storage-ledger policy with the policy's kept answer (StoragePart.storage_units) and real refusals."""
+    """The policy stand-in with the real kept answer (StoragePart.storage_units) and real refusals."""
     from pokesim.gen2.facts import Facts
     from pokesim.gen2.policy.menus import MenuPart
     from pokesim.gen2.policy.storage import StoragePart
@@ -358,8 +350,7 @@ def test_a_full_balls_pocket_moves_the_kept_pick_off_a_ball_holder():
 
 
 def test_a_wanted_item_never_leaves_with_its_holder():
-    # The Everstone is a breeding item and this is the only one, so its holder is offered only with the
-    # item taken off first.
+    # The Everstone is a breeding item, and this is the only one.
     stone = mon(3, held_item=EVERSTONE)
     for party in (PARTY, PARTY + [mon(None, box=None, species=2)]):
         units = ledger.box_units(Policy(), snapshot([BEST, stone], party))
@@ -372,8 +363,7 @@ FULL = PARTY + [mon(None, box=None, species=2)]
 
 
 def test_a_full_party_and_full_boxes_let_a_wanted_item_go_while_a_copy_stays():
-    # The holder can never be withdrawn, so its Everstone cannot come off. A second Everstone held by
-    # another Pokémon, or one in the bag, keeps the item, so the spare may go with its stone.
+    # A full party cannot withdraw the holder to take its stone off. Another Everstone, held or in the bag, frees it to go.
     stone, other = mon(3, held_item=EVERSTONE), mon(4, species=19, held_item=EVERSTONE)
     view = snapshot([BEST, stone, other], FULL)
     cost = ledger.HELD + ledger.PLAIN + worth(Policy(), view, 3)
@@ -382,7 +372,6 @@ def test_a_full_party_and_full_boxes_let_a_wanted_item_go_while_a_copy_stays():
     assert (unit.action, unit.detail) == ('release', stone)
     bagged = rows(Policy(), snapshot([BEST, stone], FULL, items=[(EVERSTONE, 1)]))
     assert bagged[(3, 'release')] == cost + 100
-    # A plain spare still goes first.
     plain = mon(1)
     assert ledger.storage_unit(Policy(), snapshot([BEST, plain, stone, other], FULL)).detail == plain
 
@@ -392,14 +381,12 @@ PEARL = 110
 
 def test_a_shiny_spare_goes_after_a_plain_spare_holding_a_dear_item():
     # The plain spare's Pearl costs more than the shiny's score, and a full party cannot take it off.
-    # A shiny with no item still goes only once every plain spare is gone (pcvalue.WEIGHTS).
     from pokesim.gen2.release import release_rated
     policy = Policy()
     policy.data.item_attributes[PEARL] = {'price': 1400, 'pocket': 'ITEM'}
     shiny, other = mon(1, dvs=(0, 14, 10, 10, 10)), mon(4, dvs=(0, 6, 10, 10, 10))
     pearl = mon(2, held_item=PEARL)
     stored = [BEST, shiny, pearl, mon(3, dvs=(8, 15, 10, 10, 10)), other]
-    # With room left the visit takes one spare. With every box full it takes all three.
     for view in (roomy(snapshot(stored, FULL)), snapshot(stored, FULL)):
         status = {row.entry.slot: row.status for row in release_rated(policy, view)}
         assert status[0, 1] == status[0, 4] == 'spare'
@@ -412,21 +399,16 @@ def test_a_shiny_spare_goes_after_a_plain_spare_holding_a_dear_item():
 
 def test_the_last_wanted_item_stays_and_a_free_slot_keeps_the_unequip_route():
     stone, other = mon(3, held_item=EVERSTONE), mon(4, species=19, held_item=EVERSTONE)
-    # The only Everstone never leaves.
     assert ledger.storage_unit(Policy(), snapshot([BEST, stone], FULL)) is None
-    # With a free party slot the stone comes off first instead.
     assert [unit.action for unit in ledger.box_units(Policy(), snapshot([BEST, stone, other], PARTY))] == ['unequip']
-    # A full party cannot take it off whatever room the boxes have, so the spare may go with its stone.
     room = snapshot([BEST, stone, other], FULL)
     room.box_counts = (BOX_CAPACITY - 1,) + (BOX_CAPACITY,) * 13
     assert [unit.action for unit in ledger.box_units(Policy(), room)] == ['release', 'unequip']
 
 
 def test_a_full_party_lets_a_held_spare_go_before_a_copy_kept_for_trade():
-    # A linked adventure misses Pidgey, so the second Pidgey is kept for trade. The spare Rattata holds
-    # an Everstone a plan wants, and the best Rattata holds another. Six in the party cannot withdraw
-    # the spare to take its stone off, so it goes with the stone while the boxes still have room. The
-    # Pidgey went instead, and the Pokédex hunt caught it again.
+    # A linked adventure misses Pidgey, so the second Pidgey is kept for trade. Both Rattata hold an Everstone,
+    # and a full party cannot withdraw the spare one to take its stone off.
     from pokesim.gen2.release import release_rated
     from pokesim.planning.ledger import BOX_REFILL
     policy = Policy()
@@ -442,7 +424,6 @@ def test_a_full_party_lets_a_held_spare_go_before_a_copy_kept_for_trade():
     for direct in (False, True):
         unit = ledger.storage_unit(policy, view, direct=direct)
         assert (unit.action, unit.detail) == ('release', stone)
-    # With a party slot free the stone comes off first, and the Pidgey still stays.
     view.party = list(PARTY)
     unit = ledger.storage_unit(policy, view)
     assert (unit.action, unit.detail) == ('unequip', stone)
@@ -454,7 +435,6 @@ def test_a_spare_in_another_box_costs_a_box_change():
     view = snapshot([best, here, away], PARTY)
     assert rows(Policy(), view) == {(1, 'release'): ledger.PLAIN + worth(Policy(), view, 1),
                                     (2, 'release'): ledger.PLAIN + worth(Policy(), view, 2) + ledger.BOX_CHANGE}
-    # The weaker copy waits in box 1, but the one in the open box goes first.
     assert ledger.storage_unit(Policy(), snapshot([best, here, away], PARTY)).detail == here
 
 

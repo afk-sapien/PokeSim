@@ -1,9 +1,4 @@
-"""The heal goal holds through dialogue on the way to a Pokémon Center.
-
-Gold, badges_8 rung: on Victory Road the heal spans alternated with 44-frame league_will spans, because
-each conversation step set the journey goal and returned before the heal could replace it. The nurse
-talk ran under league_will, so the restore never landed in a heal span (#261).
-"""
+"""The heal goal holds through dialogue on the way to a Pokémon Center."""
 from collections import deque
 
 import pytest
@@ -33,8 +28,7 @@ def test_a_conversation_with_nothing_to_heal_keeps_the_journey_goal(data, monkey
 
 
 def test_healing_stands_down_behind_the_shutters_and_not_in_the_street_lobbies(data, monkeypatch):
-    # The way from the underground passage to the nurse goes through a lobby on the shutters' map. Healing
-    # stood down there, so the walk turned back, and the heal and the story took turns for good.
+    # The way from the underground passage to the nurse goes through a lobby on the shutters' map.
     policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
     snapshot.map = data.map_ids['GOLDENROD_UNDERGROUND_SWITCH_ROOM_ENTRANCES']
     for (x, y), blocked in {(21, 28): False, (5, 28): False, (23, 4): True, (2, 2): True, (20, 12): True,
@@ -90,19 +84,17 @@ def test_no_place_where_healing_stands_down_turns_a_hurt_run_round_for_good(data
             if node in seen:
                 turned.add((names[start[0]], goal))
     # Only the far side of the Rocket hideout does, for goals on that same side: the lower floor and the two
-    # parts of the floor above that only it leads to. The story has left it by then for the transmitter.
+    # parts of the floor above that only it leads to. The transmitter's door is not on it.
     lower, upper = data.map_ids['TEAM_ROCKET_BASE_B3F'], data.map_ids['TEAM_ROCKET_BASE_B2F']
     far_side = {node for node in out if node[0] == lower}
     far_side |= {(upper, r) for tile in ((3, 2), (3, 6)) for r in regions.memberships(upper, tile, cut, surf, arrive=True)}
     assert {start for start, _ in turned} == {'TEAM_ROCKET_BASE_B3F'}
     assert {goal for _, goal in turned} <= far_side
-    # The transmitter's door is not on it.
     door = {(upper, r) for r in regions.memberships(upper, (14, 13), cut, surf)}
     assert door and not door & far_side
 
 
 def test_a_heal_is_never_aimed_at_a_place_with_no_route_while_another_is_reachable(data, monkeypatch):
-    """From every room of every map with a nurse, the heal's Center has a walk when any Center has one."""
     from types import SimpleNamespace
 
     from pokesim.gen2 import ledger

@@ -1,8 +1,4 @@
-"""A Gen I stone evolution is drawn only while the Celadon counter would sell the stone it lacks.
-
-The draft offered one with too little cash or a full bag the counter sells nothing from, and the
-counter then refused the stone, so the trip ended where it began.
-"""
+"""A Gen I stone evolution is drawn only while the Celadon counter would sell the stone it lacks."""
 import random
 from dataclasses import replace
 from unittest.mock import Mock
@@ -17,7 +13,7 @@ from test_collection import sid
 from test_level100_priority import candidates, individual, postgame
 
 GLOOM, VILEPLUME, CLEFAIRY, CLEFABLE = 44, 45, 35, 36
-# Twenty bag entries the counter never sells: the rods, the HMs and key items.
+# Twenty bag entries the bot cannot sell at the counter.
 UNSELLABLE = tuple((ITEMS[name], 1) for name in (
     'OLD_ROD', 'GOOD_ROD', 'SUPER_ROD', 'HM01', 'HM02', 'HM03', 'HM04', 'HM05', 'BICYCLE', 'TOWN_MAP',
     'ITEMFINDER', 'SILPH_SCOPE', 'POKE_FLUTE', 'EXP_ALL', 'CARD_KEY', 'COIN_CASE', 'LIFT_KEY', 'S_S_TICKET',
@@ -25,19 +21,17 @@ UNSELLABLE = tuple((ITEMS[name], 1) for name in (
 
 
 def stone_run(**changes):
-    """A Gloom and a Clefairy, with Vileplume and Clefable missing."""
     return replace(postgame(party=(individual(30, 1, GLOOM), individual(30, 2, CLEFAIRY))),
                    owned=frozenset(range(1, 152)) - {VILEPLUME, CLEFABLE}, **changes)
 
 
 def evolutions(**changes):
-    """The stone evolutions the draft offers ``stone_run``."""
     return {p['species'] for _, p in candidates(stone_run(**changes)) if p['method'] == 'evolve'}
 
 
 def test_a_purse_that_reaches_the_counters_price_draws_the_plan_again():
-    """An empty draw is kept until something the plan reads changes. The purse was read only as funds_short,
-    the same just under and at the counter's price, so a stone the purse now paid for stayed hidden."""
+    """An empty draw is kept until something the plan reads changes. funds_short is the same just under and at
+    the counter's price."""
     c = Collection()
     nav = Navigator()
     nav.visits = {(m, 0, 0): 1 for m in WORLD}
@@ -65,8 +59,7 @@ def test_a_stone_evolution_waits_for_bag_room_the_counter_can_make():
 
 
 def test_the_stone_is_drawn_once_the_counter_has_sold_what_pays_for_it():
-    """The draft does not forecast the counter's sales. A full bag sells its Nugget at the counter first, and
-    once that sale has lifted the purse past the stone's price the stone evolution is drawn."""
+    """The draft does not forecast the counter's sales."""
     nugget = UNSELLABLE[:-1] + ((ITEMS['NUGGET'], 1),)
     at_counter = replace(postgame(), map=MAPS['CELADON_MART_4F'], money=STONE_PURSE - 1, items=nugget)
     leaf = {'evolution': {'requirement': 'LEAF_STONE'}}

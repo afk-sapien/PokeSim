@@ -1,4 +1,3 @@
-// Two small project rules for the compact one-declaration-per-rule stylesheets.
 import stylelint from 'stylelint'
 
 const {createPlugin, utils: {report, ruleMessages}} = stylelint
@@ -36,8 +35,7 @@ const duplicates = createPlugin(duplicateName, (enabled) => (root, result) => {
       latest.set(key, decl)
     }
   })
-  // Only a declaration overridden for every selector in its list is dead. A group rule
-  // that one selector later overrides still does its job for the rest.
+  // Only a declaration overridden for every selector in its list is dead.
   for (const [decl, {selectors: hit, line}] of overridden) {
     if (selectors(decl.parent).every((selector) => hit.has(selector))) {
       report({ruleName: duplicateName, result, node: decl, message: duplicateMessages.rejected(decl.prop, line)})

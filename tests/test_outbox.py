@@ -1,4 +1,3 @@
-"""Alerts go first and are kept until they are accepted. Events that come all the time become one summary an hour."""
 from contextlib import closing
 import logging
 
@@ -129,7 +128,6 @@ def test_an_alert_goes_before_routine_messages_and_a_refusal_holds_back_only_its
     assert service.sent == [('chat', 'Stuck?', ''), ('chat', 'It evolved', '')]
     service.down.clear()
     service.later(FIRST_WAIT)
-    # The chat got the alert once, and only the phone was still owed it.
     assert service.sent[2:] == [('phone', 'Stuck?', '')]
 
 

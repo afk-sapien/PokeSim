@@ -1,4 +1,3 @@
-"""A run that repeats a gift and a release asks for help and stops the repeat. The reload ladder counts reloads."""
 import time
 
 from pokesim.events import Event, release_title
@@ -56,7 +55,6 @@ def test_gen2_help_request_names_why_the_run_loops():
     from types import SimpleNamespace
 
     from pokesim.gen2.emulator import Emulator
-    # The status page reads the last scan's answer and never scans itself.
     guard = SimpleNamespace(reason='It received and released Chikorita 6 times.',
                             looping=lambda store: (_ for _ in ()).throw(AssertionError('status scanned')))
     assert Emulator._looping(SimpleNamespace(loop_guard=guard, store=None)) == 'It received and released Chikorita 6 times.'
@@ -71,10 +69,9 @@ def test_a_scan_falls_on_game_frames_and_a_rewound_clock_scans_at_once(tmp_path)
         for _ in range(LOOP_LIMIT):
             add(store, 'obtain', gen2_gift_title('Chikorita'))
             add(store, 'release', release_title('Chikorita'))
-        # Inside one scan window the answer is the last scan's, however much real time passed.
         clock.now += SCAN_FRAMES - 1
         assert guard.looping(store) is None
-        # A clock that went back past the last scan, as on a new game, scans again straight away.
+        # A new game's clock goes back past the last scan.
         clock.now = 500.0
         assert 'received and released Chikorita 6 times' in guard.looping(store)
         assert guard.reason is not None
@@ -92,7 +89,6 @@ def test_catching_a_returning_legendary_ends_the_loop(tmp_path):
         assert guard.looping(store)
         add(store, 'event_return', 'Caught the returning Sudowoodo')
         clock.now += SCAN_FRAMES
-        # It counts once it has stayed in the PC for a check.
         assert guard.looping(store)
         clock.now += SCAN_FRAMES
         assert guard.looping(store) is None
@@ -101,7 +97,6 @@ def test_catching_a_returning_legendary_ends_the_loop(tmp_path):
 
 
 def test_a_return_released_straight_away_is_not_progress(tmp_path):
-    # Gold caught the returning Sudowoodo and released it 11 seconds later, and the Eevee gift every 20 hours.
     store, clock = Store(tmp_path), Clock()
     try:
         guard = LoopGuard(clock=clock)
@@ -155,7 +150,7 @@ def test_a_reload_replaying_the_same_journal_is_not_progress(tmp_path):
     try:
         add(store, 'map', 'Reached Route 30')
         add(store, 'level', 'CHIKO grew to level 9')
-        # The reload ladder says whether the run has reloaded since its last new high.
+        # Whether the run has reloaded since its last new high.
         replaying = [True]
         guard = LoopGuard(clock=clock, replaying=lambda: replaying[0])
         assert guard.looping(store) is None
@@ -168,7 +163,6 @@ def test_a_reload_replaying_the_same_journal_is_not_progress(tmp_path):
             clock.now += SCAN_FRAMES
             guard.looping(store)
         assert 'received and released Chikorita 6 times' in guard.looping(store)
-        # Once a new high ends the replay, the same entry is progress again.
         replaying[0] = False
         add(store, 'map', 'Reached Route 30')
         clock.now += SCAN_FRAMES

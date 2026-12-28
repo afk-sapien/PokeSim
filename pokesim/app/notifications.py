@@ -20,8 +20,7 @@ TRADE_PRIORITY = 4
 PROVIDERS = ('ntfy', 'discord', 'telegram')
 
 # key, label, detail, on by default, ((event type, lowest priority), ...).
-# The first matching row wins, so a legendary catch is "legendary" and any other catch is "pokedex".
-# Event types that appear nowhere here, including ones added later, belong to "other".
+# The first matching row wins. Event types that appear nowhere here belong to "other".
 CATEGORIES = (
     ('stall', 'Stuck or needs attention',
      'An adventure stopped making progress.',
@@ -88,7 +87,7 @@ def provider_changes(values, changes):
             if not re.fullmatch(
                     r'https://discord(?:app)?\.com/api(?:/v[0-9]+)?/webhooks/[0-9]+/[A-Za-z0-9_-]{20,200}', value):
                 raise Conflict('Enter a Discord webhook URL copied from Server Settings')
-            # Accept copied legacy addresses without sending credentials through redirects.
+            # Rewritten here, so credentials never go through a redirect.
             value = value.replace('https://discordapp.com/', 'https://discord.com/', 1)
         if key == 'telegram_token' and value and not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]{20,200}', value):
             raise Conflict('Enter the Telegram bot token from BotFather')
@@ -129,7 +128,7 @@ def defaults():
 
 
 def environment_defaults(environ=None):
-    """NTFY_* keeps working until Notifications are saved in the Library. Returns None when unset."""
+    """NTFY_* counts until Notifications are saved in the Library. None when unset."""
     environ = os.environ if environ is None else environ
     address = environ.get('NTFY_URL', '').strip()
     if not address:
@@ -151,7 +150,7 @@ def environment_defaults(environ=None):
 
 
 def integrations(values):
-    """Read legacy destinations as integrations until the first integration edit."""
+    """Older stored destinations read as integrations until the first integration edit."""
     if 'integrations' in values:
         return [{**defaults(), **row, 'categories': {**defaults()['categories'], **row.get('categories', {})}}
                 for row in copy.deepcopy(values['integrations'])]
@@ -225,7 +224,7 @@ class NotificationCenter:
         return self._load()[1]
 
     def public(self):
-        """The browser view. The access token never leaves the application."""
+        """The browser view. It must never hold the access token."""
         source, values = self._load()
         muted = set(values['muted_adventures'])
         return {'integrations': [public_integration(row, self.registry.adventures()) for row in integrations(values)],
@@ -269,7 +268,7 @@ class NotificationCenter:
             values['providers'] = {**values.get('providers', {name: name == values['provider'] for name in PROVIDERS}),
                                    **selected}
         elif 'provider' in changes:
-            # Preserve the single destination API for older clients.
+            # Older clients send a single destination.
             values['providers'] = {name: name == values['provider'] for name in PROVIDERS}
         if 'enabled' in changes:
             if type(changes['enabled']) is not bool:
@@ -386,7 +385,6 @@ class NotificationCenter:
         return self.supervisor.push_notifications()
 
     def worker_settings(self, adventure):
-        """What one worker needs to decide and deliver on its own."""
         values = self.settings()
         filters = event_filters(values)
         if 'integrations' in values:
@@ -434,7 +432,6 @@ class NotificationCenter:
         return {'ok': True, 'subscribe_url': target['url'] if values['provider'] == 'ntfy' else ''}
 
     def alert(self, title, body, adventure_id=None, priority=TRADE_PRIORITY):
-        """The library watchdog speaks through the Stuck or needs attention category."""
         if not self._alert_targets('stall', priority, adventure_id):
             return None
         click = (f"{self.public_url}/games/{quote(str(adventure_id), safe='')}" if adventure_id
@@ -461,7 +458,7 @@ class NotificationCenter:
         publish(target['url'], target['token'], title, body, tags=tags, priority=priority, click=click, **extra)
 
     def trade_completed(self, row, display):
-        """Trades are recorded by the manager, so it announces them once for both adventures."""
+        """Announced once for both adventures."""
         values = self.settings()
         participants = row['plan']['participants']
         if 'integrations' in values:
@@ -479,7 +476,6 @@ class NotificationCenter:
         if not targets:
             return None
         names = {aid: self.registry.adventure(aid)['name'] for aid in participants}
-        # The library has no trading page. A tap opens the first adventure's trade History.
         click = f"{self.public_url}/games/{quote(str(participants[0]), safe='')}/trading#history"
         received = [f"{names[aid]} received {mon['name']}." for aid in participants
                     if (mon := (display.get(aid) or {}).get('received')) and mon.get('name')]

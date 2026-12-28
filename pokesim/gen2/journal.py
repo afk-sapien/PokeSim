@@ -1,4 +1,4 @@
-"""Gen II journal entries that Red, Blue and Yellow also write: sightings, faints, trainers and milestones."""
+"""Gen II journal entries."""
 from __future__ import annotations
 
 from ..events import (HIGH, LOW, MINIMAL, MONEY_MILESTONES, NORMAL, PLAYTIME_MILESTONE_HOURS, URGENT, evolution_detail,
@@ -22,7 +22,7 @@ TRAINER_NAMES = (
 RIVALS = frozenset({9, 42})
 ELITE_FOUR = frozenset({11, 13, 14, 15, 16})        # Will, Bruno, Karen, Koga and the Champion, Lance
 NOTABLE_TRAINERS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 17, 18, 19, 21, 26, 35, 46, 64, 51, 55, 63}) | RIVALS
-# Entries that say nothing about progress, so the watchdog's no-progress clock ignores them, as in Red, Blue and Yellow.
+# The watchdog's no-progress clock ignores these entries.
 NOT_PROGRESS = frozenset({'seen', 'faint', 'blackout', 'money', 'playtime', 'name'})
 UNNAMED = frozenset({'', '???'})                     # the cartridge names the rival ??? until the player does
 
@@ -36,11 +36,7 @@ def _species(data, dex):
 
 
 def catch(data, dex, before, snapshot, event):
-    """The Pokédex entry for a new catch, at the Red, Blue and Yellow wording when it is a legendary.
-
-    Every new owned entry comes through here, from a catch, a gift, a trade, a hatch or an evolution,
-    so it also writes the ``dex`` progress row.
-    """
+    """The row for a new owned entry, from a catch, a gift, a trade, a hatch or an evolution."""
     battle = snapshot.in_battle == 1 or before is not None and before.in_battle == 1
     name = _species(data, dex)
     if dex in LEGENDARY_DEX and battle:
@@ -58,12 +54,10 @@ def _key_items(data, snapshot):
 
 
 def events(before, snapshot, history, data, event, last=None):
-    """Compare two consecutive snapshots, the way pokesim.events.diff does for Red, Blue and Yellow.
+    """The rows for what changed between two consecutive snapshots.
 
-    ``history`` keeps the money and play time milestones across restarts. Nothing is reported
-    without an earlier snapshot, so a boot or a reload never repeats old news. ``last`` is the
-    journal's own record of the battle that just ended (losses.LastBattle), fed every snapshot here,
-    since the snapshot that first shows the blackout no longer reads the battle.
+    ``history`` keeps the money and play time milestones across restarts. ``last`` (losses.LastBattle) must
+    see every snapshot, since the one that first shows a blackout no longer reads the battle.
     """
     if not snapshot.valid or not snapshot.started:
         return []
@@ -121,9 +115,8 @@ def events(before, snapshot, history, data, event, last=None):
 
 
 def party_events(before, snapshot, data, event):
-    """A hatch, an evolution or a level gain of each party Pokémon since ``before``, matched by
-    runtime.ledger.pokemon_key. A Pokémon whose key matches more than one in ``before`` is skipped, since
-    which one it was is a guess."""
+    """A hatch, an evolution or a level gain of each party Pokémon since ``before``. One whose key matches
+    more than one in ``before`` is skipped."""
     if not before:
         return []
     earlier = {}
@@ -154,11 +147,10 @@ def _member(mon):
 
 
 class Releases:
-    """Journal a spare that a planner Release task let go, as Red, Blue and Yellow do.
+    """Journal a spare that a planner Release task let go.
 
-    The spare is named while the task is open. It counts as released once it is gone from the
-    party and every box on two observations in a row, so a half-written box read is not a
-    release. Link preparation logs its own releases and runs them outside the planner menu.
+    It counts as released once it is gone from the party and every box on two observations in a row, so a
+    half-written box read is not a release. Link preparation logs its own releases.
     """
     def __init__(self):
         self.member = self.mon = None
@@ -166,7 +158,7 @@ class Releases:
         self.value = ''
 
     def observe(self, menu, snapshot, data, event, value=None):
-        """``value(snapshot, mon)`` gives the spare's PC value text, which its entry quotes."""
+        """``value(snapshot, mon)`` gives the spare's PC value text."""
         from .menus import Release
         task = menu if isinstance(menu, Release) and menu.member else None
         if task is not None and task.member != self.member:

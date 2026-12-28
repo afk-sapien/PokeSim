@@ -78,7 +78,6 @@ def test_a_copy_that_fails_partway_leaves_nothing_under_the_rollback_name(tmp_pa
     with pytest.raises(sqlite3.OperationalError, match='full'):
         Registry(tmp_path)
     assert [path.name for path in tmp_path.iterdir() if path.name.startswith('app.sqlite.')] == []
-    # A retry in the same second makes the copy and opens the Library.
     monkeypatch.setattr(sqlite3, 'connect', real)
     Registry(tmp_path).db.close()
     [copy] = [path for path in tmp_path.iterdir() if path.name.startswith('app.sqlite.')]
@@ -165,8 +164,7 @@ def test_legacy_global_speed_migrates_once_and_preserves_other_settings(tmp_path
 
 
 def test_the_interaction_reads_on_every_pass_walk_an_index_not_the_whole_history(tmp_path):
-    # The scheduler reads the newest interactions and the open ones on every pass, and the history
-    # only grows, so neither read may scan and sort every finished trade.
+    # The scheduler makes both reads on every pass, and the history only grows.
     store = registry(tmp_path)
     reads = []
     store.db.set_trace_callback(lambda sql: reads.append(sql) if 'FROM interactions' in sql else None)
@@ -183,15 +181,14 @@ def test_the_interaction_reads_on_every_pass_walk_an_index_not_the_whole_history
 
 
 def test_a_read_on_another_thread_answers_while_a_thread_holds_the_lock(tmp_path):
-    # A backup holds the lock from start to end, and pages read the registry on every refresh.
+    # A backup holds the lock from start to end.
     store = registry(tmp_path)
     store.set_setting('probe', 1)
     with store.lock, store.db:
         store.db.execute("UPDATE settings SET value='2' WHERE key='probe'")
-        # The thread inside the write reads through it and sees its own write before it commits.
+        # The thread inside the write sees its own write before it commits.
         assert store.setting('probe') == 2
         with ThreadPoolExecutor(1) as pool:
-            # Any other thread reads the last commit at once.
             assert pool.submit(store.setting, 'probe').result(timeout=5) == 1
             assert pool.submit(store.has_rom, 'digest').result(timeout=5)
     assert store.setting('probe') == 2
@@ -223,8 +220,7 @@ def test_read_connections_close_when_their_thread_ends_and_when_the_registry_clo
             time.sleep(0.01)
         assert len(store._readers) == readers
         files.append(_open_files(path) if linux else 0)
-    # SQLite keeps a closed connection's file open while another connection holds a lock on it, and reuses
-    # it for the next. So the count stays where the first 30 threads left it.
+    # SQLite keeps a closed connection's file open while another connection holds a lock on it, and reuses it.
     assert files[1] == files[0]
     # A thread still alive keeps its reader until the registry closes it, and an open handle would stop
     # Windows from deleting or replacing the file.

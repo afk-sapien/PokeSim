@@ -1,4 +1,3 @@
-"""Gen II readiness: a matchup score against each boss's ace and the gates that train before a boss."""
 from types import SimpleNamespace
 
 import pytest
@@ -32,7 +31,7 @@ def real_data():
 
 @pytest.fixture
 def walks(real_data, monkeypatch):
-    """Every training map has a reachable tile, since these snapshots carry no route to follow."""
+    """These snapshots carry no route to follow, so every training map gets a reachable tile."""
     from pokesim.gen2 import training
     monkeypatch.setattr(training, 'walk_points', lambda policy, snapshot, mid: [(10, 10, 0)])
 
@@ -64,8 +63,7 @@ def test_the_shared_score_and_gates():
 
 
 def test_one_fighter_and_a_bench_of_non_attackers_trains_before_bugsy(real_data, walks):
-    # The Gold run at Azalea Gym: Cyndaquil at Lv 13 and a Metapod with only Harden. Nothing gated
-    # gyms after Falkner, so the team went in, could not end the battle and blacked out four times.
+    # Cyndaquil at Lv 13 and a Metapod with only Harden cannot win at Azalea Gym.
     from pokesim.gen2.policy import Goal, Policy
     from pokesim.gen2.readiness import readiness
     policy = Policy(real_data)
@@ -76,9 +74,7 @@ def test_one_fighter_and_a_bench_of_non_attackers_trains_before_bugsy(real_data,
     training = policy.boss_training(at(real_data, 'AZALEA_TOWN', party), goal)
     assert training.key == 'collection_train' and training.map_name == 'ROUTE_33'
     assert 'Bugsy' in training.label and 'level 26' in training.label
-    # Inside the gym the battle carries on.
     assert policy.boss_training(at(real_data, 'AZALEA_GYM', party), goal) is None
-    # A few levels later Cyndaquil matches up with Scyther, and the team goes in.
     cyndaquil = mon(real_data, 155, 16, (TACKLE, LEER, EMBER, 0))
     party = (cyndaquil, party[1])
     assert readiness(policy, party, 'hive') >= 75
@@ -128,11 +124,9 @@ def test_the_next_boss_in_story_order_sets_the_readiness_target(real_data):
     assert target(0xff) == 50
     # The Kanto gyms have no matchup rule, so a level gain there sets no target.
     assert target(0xff, 1) is None and target(0x7fff, 1) is None
-    # With all sixteen badges Red at Mt. Silver is next, and gains count up to ten over Pikachu's Lv 81,
-    # the most his loss bar asks.
+    # With all sixteen badges Red is next, and his Pikachu is Lv 81.
     assert boss_ace(real_data, 'red') == 81 and target(0xffff, 1) == 91
-    # Gold lost to Red again and again while Typhlosion grew from Lv 92 to 100. Once a loss is kept,
-    # gains count up to the top level.
+    # Once a loss is kept, gains count up to the top level.
     from pokesim.planning.losses import Losses
     losses = Losses()
     losses.note('red', 92)
@@ -147,10 +141,9 @@ def test_the_first_league_trains_until_the_team_matches_up_or_reaches_the_top_ac
     party = (mon(real_data, 157, 45, (TACKLE, FLAMETHROWER, 0, 0)),)
     training = policy.boss_training(at(real_data, 'INDIGO_PLATEAU_POKECENTER_1F', party, badges=255), goal)
     assert training.map_name == 'VICTORY_ROAD' and 'level 50' in training.label
-    # Lance's Lv 50 Dragonite is the top ace on the cartridge, so Lv 50 goes in whatever the score.
+    # Lance's Lv 50 Dragonite is the League's top ace, so Lv 50 goes in whatever the score.
     party = (mon(real_data, 157, 50, (TACKLE, FLAMETHROWER, 0, 0)),)
     assert policy.boss_training(at(real_data, 'INDIGO_PLATEAU_POKECENTER_1F', party, badges=255), goal) is None
-    # Inside the League nothing turns back.
     party = (mon(real_data, 157, 45, (TACKLE, FLAMETHROWER, 0, 0)),)
     assert policy.boss_training(at(real_data, 'KOGAS_ROOM', party, badges=255), goal) is None
 

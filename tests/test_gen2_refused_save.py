@@ -1,8 +1,5 @@
-"""A Gen II gift waits when the live game refuses to save, as Red's does.
-
-The autosave refuses while the bot backs out of a screen no plan owns, while the screen has been
-still too long, or while the last read was not valid. The gift then has no checkpoint to stand on.
-"""
+"""A gift needs a checkpoint to stand on. The autosave refuses one while the bot backs out of a screen no
+plan owns, while the screen has been still too long, or while the last read was not valid."""
 from pokesim import config
 from pokesim.runtime.reward_delivery import PENDING
 from test_restart_gifts import gen2_emu, gen2_snapshot, sent, store  # noqa: F401

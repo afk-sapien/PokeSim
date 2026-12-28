@@ -1,17 +1,7 @@
-"""The levels that lost to each boss, kept for both generations.
+"""The levels that lost to each boss.
 
-A loss to a gym leader, an Elite Four member, the Champion or another boss goal raises the level the
-team's best fighter trains to before that boss (the loss bar, planning/readiness.py). A loss is a
-black out in the boss's room, a battle there that cannot end, or a stall reload during a battle
-there. A boss is named by its trainer class too (BOSS_CLASSES), since the rival, Giovanni and the
-Rocket executives fight on ordinary maps: a loss to one counts against the goal under way, capped
-over the foe's level. The levels live in the adventure's store, so the reload that follows does not
-take them back.
-
-A fighter is a party Pokémon that is no egg and knows a damaging move. Only fighters count toward a
-readiness bar or gate. A Gold run took a Lv 12 Chikorita and five Pokémon at Lv 3 to 5 back to
-Falkner for hours: each loss ended on a Metapod that knows only Harden, the battle could not end,
-and the reload went straight back in.
+They live in the adventure's store, so the reload after a loss does not take them back. A fighter is a
+party Pokémon that is no egg and knows a damaging move, and only fighters count toward readiness.
 """
 from __future__ import annotations
 
@@ -19,12 +9,10 @@ from dataclasses import dataclass
 
 KEY = 'boss_losses'
 ACES = 'boss_aces'
-# Goal keys an older version kept losses under, by the key that names the same boss now. Red, Blue
-# and Yellow trained for Brock under 'train_brock' before every gym trained under 'train_' and its key.
+# Goal keys that older saves kept losses under, by the key that names the same boss now.
 RENAMED = {'train_brock': 'train_boulder'}
 
-# The trainer classes that block the story until beaten, by generation: every rival battle, the gym
-# leaders, the Elite Four, the Champion, Red, and the story's villains.
+# The trainer classes that block the story until beaten, by generation.
 BOSS_CLASSES = {
     1: frozenset({25, 42, 43,                         # the rival
                   34, 35, 36, 37, 38, 39, 40,         # Brock to Blaine
@@ -39,7 +27,6 @@ BOSS_CLASSES = {
 
 
 def boss_trainer(snapshot, generation):
-    """The trainer class of the boss ``snapshot`` is battling, or None outside a boss battle."""
     if getattr(snapshot, 'in_battle', 0) != 2:
         return None
     trainer = getattr(snapshot, 'trainer_class', None)
@@ -48,8 +35,7 @@ def boss_trainer(snapshot, generation):
 
 @dataclass(frozen=True)
 class Battle:
-    """The fields of a battle that a blackout is read against, named as the snapshot names them: the kind
-    (1 wild, 2 trainer), the trainer class, the foe and its level, and the map."""
+    """A battle under the snapshot's own field names. ``in_battle`` is 1 for wild and 2 for trainer."""
     in_battle: int
     trainer_class: int
     enemy_species: int
@@ -58,20 +44,16 @@ class Battle:
 
 
 class LastBattle:
-    """The battle that just ended, for a blackout that reads after the battle mode has cleared.
+    """The battle that just ended.
 
-    Gold, Silver and Crystal clear the battle mode before the party's hit points show the blackout and
-    keep the rest, so the first snapshot with the whole party fainted reads no battle. Red, Blue and
-    Yellow keep the mode until then. The loss note (league.note_loss) and the journal's blackout row
-    both read the lost battle from here. Each feeds its own copy the snapshots it sees: the policy at
-    every decision, the journal at every observation."""
+    Gen II clears the battle mode before the party's hit points show the blackout, so the first snapshot
+    with the whole party fainted reads no battle. Gen I keeps the mode until then."""
 
     def __init__(self):
         self.battle = None
 
     def observe(self, snapshot):
-        """Keep the battle ``snapshot`` is in. Once the whole party has fainted, return the battle it lost and
-        forget it, so a later blackout never reads it. A new battle replaces it."""
+        """The battle a blackout lost, or None. It is given once, so a later blackout never reads it."""
         if getattr(snapshot, 'in_battle', 0):
             self.battle = Battle(snapshot.in_battle, snapshot.trainer_class, snapshot.enemy_species,
                                  snapshot.enemy_level, snapshot.map)
@@ -82,36 +64,30 @@ class LastBattle:
 
 
 def fighter(mon, power):
-    """Whether a party Pokémon fights: no egg, and ``power(move)`` is nonzero for one of its moves."""
     return not getattr(mon, 'egg', False) and any(power(move) for move in getattr(mon, 'moves', ()) if move)
 
 
 def best_level(party, power):
-    """The best fighter's level, or 0 when no Pokémon in ``party`` can deal damage."""
     slot = ace_slot(party, power)
     return 0 if slot is None else party[slot].level
 
 
 def ace_slot(party, power, able=lambda mon: True):
-    """The party slot of the best fighter that is ``able``, the first at the top level, or None when there is none.
-
-    Both generations teach a field move to another member when one can learn it. A Gen II League ace
-    once carried Cut and Strength in two of its four slots into the Elite Four."""
+    """The party slot of the best fighter that is ``able``, the first at the top level, or None."""
     return max((i for i, mon in enumerate(party) if fighter(mon, power) and able(mon)),
                key=lambda i: (getattr(party[i], 'level', 0), -i), default=None)
 
 
 def lead_slot(party, power, uses=1):
-    """The slot of the best fighter that can fight, or None when none can.
+    """The slot of the best fighter with HP and at least ``uses`` attacks left, or None.
 
-    It leads the training that waits on best_level, so the wait measures the one that gets the battles.
-    One with no HP or fewer than ``uses`` attacks left steps back for the best that can fight."""
+    It leads the training that waits on best_level, so the wait measures the one that gets the battles."""
     return ace_slot(party, power, lambda mon: mon.hp and sum(
         pp for move, pp in zip(mon.moves, mon.pp) if power(move)) >= uses)
 
 
 class Losses:
-    """The best fighter level that lost to each boss, by goal key, kept in ``store`` when one is given."""
+    """The best fighter level that lost to each boss, by goal key."""
 
     def __init__(self, store=None):
         self.store = store

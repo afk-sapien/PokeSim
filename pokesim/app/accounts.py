@@ -19,16 +19,14 @@ from .providers import default_gateways, env_flag
 log = logging.getLogger(__name__)
 FORWARDING_HEADERS = ('x-forwarded-for', 'forwarded', 'x-real-ip')
 OIDC_COOKIE = 'pokesim_oidc'
-# The longest wait that failed logins from other addresses put on one account.
+# The longest wait, in seconds, that failed logins from other addresses put on one account.
 USER_LOCKOUT = 60
 # A browser that logged in to an account before keeps logging in to it while others guess.
 KNOWN_COOKIE = 'pokesim_known'
-# The roles an owner can give: Can watch, Can play and Can manage.
 GRANT_ROLES = ('viewer', 'player', 'manager')
 
 
 def password_login(manager):
-    """Local passwords stay on unless OpenID Connect is set up and DISABLE_PASSWORD_LOGIN asks."""
     return not (manager.oidc and env_flag('DISABLE_PASSWORD_LOGIN'))
 
 
@@ -67,11 +65,7 @@ def install(app, manager):
                                 headers={'Retry-After': str(wait)})
 
     def known_browser(request, username):
-        """Whether this browser holds the cookie a past login to this account gave it.
-
-        An address proves nothing behind a proxy, and a forwarded one can be made up, so only a
-        signed cookie the browser itself sends counts.
-        """
+        """Only the signed cookie of a past login counts: a forwarded address can be made up."""
         value = request.cookies.get(KNOWN_COOKIE)
         if not value:
             return False
@@ -79,7 +73,6 @@ def install(app, manager):
         return user is not None and auth.browser_knows(value, user['id'])
 
     def log_in(request, user, response_data=None):
-        """Start a fresh session for `user`. The old cookie, stored or anonymous, is dropped."""
         old = request.cookies.get('pokesim_session')
         if old:
             auth.end_session(old)
@@ -98,8 +91,8 @@ def install(app, manager):
         return request.state.actor
 
     def still_owner(aid, request):
-        """Check ownership again from the accounts. Call it holding `offers.guard`, which a transfer
-        and a deleted owner's hand-on also hold, so rights read before the body arrived never decide."""
+        """Call it holding `offers.guard`, as a transfer and a deleted owner's hand-on do, so rights read
+        before the body arrived never decide."""
         if not can(manager.actor(request), 'adventure.own', manager.registry.adventure(aid)):
             raise HTTPException(403, 'You no longer own this adventure')
 
@@ -147,9 +140,8 @@ def install(app, manager):
         if not password_login(manager):
             raise HTTPException(403, 'Log in with your single sign-on provider')
         username = str(data.get('username', ''))[:64].strip().casefold()
-        # One address guessing at many accounts, or at one, locks itself out for up to 15 minutes.
-        # Guesses at one account from anywhere slow it by at most a minute, and never slow a
-        # browser that logged in to it before, so nobody can lock someone else out.
+        # A guessing address locks itself out for up to 15 minutes. An account slows by at most a minute,
+        # and never for a browser that logged in before, so nobody can lock someone else out.
         mine = ('ip:' + address(request), 'pair:' + address(request) + ' ' + username)
         everyone = ('user:' + username,)
         known = await run_in_threadpool(known_browser, request, username)
@@ -177,8 +169,8 @@ def install(app, manager):
         return response
 
     def setup_trusted(request):
-        """A browser on this machine or the LAN may skip the logged code. Anything that came
-        through a proxy, or arrives from the default gateway as Docker clients do, may not."""
+        """Whether this browser may skip the logged setup code. Docker clients arrive from the default
+        gateway, so that address is not trusted."""
         host = manager.client_address(request)
         if not private_address(host) or any(request.headers.get(name) for name in FORWARDING_HEADERS):
             return False
@@ -240,7 +232,6 @@ def install(app, manager):
         auth.audit('password.change', user_id=user['id'], ip=manager.client_address(request))
         return {'ok': True}
 
-    # Users and invites, for admins ---------------------------------------------------------
     @app.get('/api/v1/users')
     def users():
         return {'users': [{**user, 'identities': auth.identities(user['id'])} for user in auth.users()]}
@@ -257,7 +248,6 @@ def install(app, manager):
 
     def changed(uid, data, by):
         from . import ownership
-        # A demotion or a disabled account can take manage or play away, and what they allowed goes too.
         return ownership.change_user(manager, uid, by, **data)
 
     @app.delete('/api/v1/users/{uid}')
@@ -302,7 +292,6 @@ def install(app, manager):
                 'oidc': manager.oidc is not None, 'proxy': manager.proxy is not None,
                 'redirect_uri': f'{manager.public_url}/auth/oidc/callback'}
 
-    # Sharing one adventure, for its owner ----------------------------------------------------
     def legacy_link(adventure):
         """The old /view/ link of an adventure from before accounts, until a share link replaces it."""
         users = [user['created_at'] for user in auth.users()]
@@ -337,8 +326,7 @@ def install(app, manager):
             raise Conflict('Choose a person to share with')
         if data['user_id'] == manager.registry.adventure(aid)['owner_id']:
             raise Conflict('The owner already has this adventure')
-        # Losing manage ends what it allowed: offers sent from the adventure, and a lease that
-        # manage may have taken back from someone.
+        # Losing manage also ends the offers sent from the adventure and a lease it took back.
         with manager.offers.guard:
             still_owner(aid, request)
             before = auth.grants_for(data['user_id']).get(aid)
@@ -388,7 +376,6 @@ def install(app, manager):
             still_owner(aid, request)
             raw, share = auth.create_share(aid, actor(request).id, seconds=data.get('seconds'))
         if data.get('legacy') is True:
-            # The old /view/ link this one replaces leaves the share list.
             auth.set_setting('legacy_link:' + aid, share['id'])
         auth.audit('share.create', user_id=actor(request).id, adventure_id=aid, target=share['id'],
                    ip=manager.client_address(request))
@@ -409,13 +396,11 @@ def install(app, manager):
             return message_page('Share link', 'This link has expired or was turned off. Ask the owner for a new one.', 404)
         aid = share['adventure_id']
         response = RedirectResponse(f'/view/{aid}/', status_code=303)
-        # Lax, so a link opened from a chat app reaches the page. The path keeps the token
-        # away from every other adventure and from the Library itself.
+        # Lax, so a link opened from a chat app works. The path keeps the token from other adventures.
         response.set_cookie('pokesim_share', token, httponly=True, samesite='lax', path=f'/view/{aid}/',
                             secure=manager.public_url.startswith('https:'), max_age=366 * 86400)
         return response
 
-    # OpenID Connect -------------------------------------------------------------------------
     @app.get('/auth/oidc/login')
     async def oidc_login(request: Request, link: int = 0):
         if manager.oidc is None:

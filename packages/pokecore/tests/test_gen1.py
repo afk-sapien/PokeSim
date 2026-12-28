@@ -162,8 +162,7 @@ def test_sprite_tile_reads_the_map_block_position():
     assert gen1.sprite_tile(raw, 1, version='yellow') == (10, 5)
 
 
-# Each state that holds the player without a wall: its name, the pokered.sym and pokeyellow.sym address, and
-# the byte that sets it.
+# (state that holds the player without a wall, Red address, Yellow address, the byte that sets it)
 HOLDS = [
     ('a scene ignores the D-pad', 0xCD6B, 0xCD6B, 0x40),
     ('every button dropped', 0xD730, 0xD72F, 1 << 5),

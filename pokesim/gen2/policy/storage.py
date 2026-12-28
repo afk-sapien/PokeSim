@@ -10,16 +10,11 @@ from .state import Goal
 
 
 class StoragePart:
-    """PC ratings, releases and the storage goal."""
-
     def storage_units(self, snapshot):
-        """The ledger's next box unit and the next one that can go straight from the box. Kept until
-        storage, the bag, the plans, a refused step or a spare's stand-down changes."""
+        """The ledger's next box unit and the next one that can go straight from the box."""
         from ..ledger import UNEQUIP, storage_unit
         from ..standdown import monitor
-        # A release the game refused (allowed) and a spare whose unequip stood down leave the answer,
-        # and an item comes off only into a free entry of its own pocket. No other stand-down is read: a deep
-        # Gold save has hundreds.
+        # Only unequip stand-downs are read, since a deep save has hundreds of others.
         tracker = monitor(self)
         refused = frozenset(key for key, until in self.blocked.items() if until > self.clock)
         stood = frozenset(key for key in tracker.stood_down()
@@ -31,16 +26,14 @@ class StoragePart:
         return self.release_cache[1]
 
     def release_owners(self):
-        """The original trainers whose Pokémon a release may let go: the player and the linked adventures.
-        None before the cartridge's memory is attached, which leaves the trainer out of the rules."""
+        """The original trainers whose Pokémon may be released: the player and the linked adventures. Without the
+        cartridge's memory the rules ignore the trainer."""
         from ...trade.partners import owners
         player = trainer_id(self.memory, self.data.game) if self.memory is not None else None
         return owners(player, self.trade_partners())
 
     def rating_key(self, snapshot):
-        """Everything the PC values read: the Pokémon, the plans, the trade settings, the linked
-        adventures, the League rewards, the owner's release requests, the Favor setting, the team
-        seen at this PC visit, the Pokédex and the open hunt."""
+        """Everything the PC values read. A new input to the rating must be added here."""
         from ..release import hunt_focus, plan_partners
         preferences = self.trade_preferences()
         return (snapshot.party, snapshot.stored, getattr(snapshot, 'active_box', None), tuple(sorted(self.demand.items())), self.visit_team.keys,
@@ -52,12 +45,9 @@ class StoragePart:
                 self.pc_favor() if hasattr(self, 'pc_favor') else None)
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
-        """Every Pokémon scored as the next release scores it (pcvalue.py), for the PC tab, the ledger
-        and the owner's requests. Kept in the facts until rating_key changes, so a waiting request does
-        not rate the whole PC on every decision. A rating with extra League reward ``marks`` or ``extra``
-        rows is kept apart, the latest one, so a wild battle rates the PC with its catch once per
-        encounter and not on every battle step. Rows alone are added to the kept rating (Rating.adding), and
-        a changed PC is rated from the last rating (pcvalue.rate)."""
+        """Every Pokémon scored as the next release scores it (pcvalue.py), kept until rating_key changes. A
+        rating with League reward ``marks`` or ``extra`` rows is kept apart, so a wild battle rates its catch
+        once per encounter."""
         from ..release import release_rated
         key = self.rating_key(snapshot)
         plain = lambda: self.facts.answer('pc rating', key, lambda: release_rated(  # noqa: E731
@@ -73,16 +63,14 @@ class StoragePart:
         return unit.detail if unit else None
 
     def storage_target(self, snapshot):
-        """The ledger's next box unit: a spare to release, or one whose item comes off first. None when
-        nothing can free a slot."""
+        """A spare to release, or one whose item comes off first. None when nothing can free a slot."""
         return self.storage_units(snapshot)[0]
 
     def trade_spare(self, snapshot, protect=(), wished=(), refused=()):
         """The spare to release so a trade can be prepared with every box full, or None.
 
-        It is the lowest-value Pokémon that may go (pcvalue.py) and holds no item the save must keep
-        (ledger.kept_item). The ``protect`` trade keys, hand-picked for a trade, stay as if set to Keep, and
-        a ``wished`` species counts as stock. A ``refused`` Pokémon (ledger.member) is passed over.
+        ``protect`` trade keys stay as if set to Keep, a ``wished`` species counts as stock and a ``refused``
+        Pokémon (ledger.member) is passed over.
         """
         from ...pcvalue import queue
         from ..ledger import kept_item, member
@@ -91,8 +79,7 @@ class StoragePart:
         from ...trade.preferences import base
         preferences = dict(self.trade_preferences())
         if protect:
-            # A key from an older release names its Pokémon by trainer and DVs only. A twin key keeps
-            # every twin, since the release rating knows them by family key.
+            # An old key names its Pokémon by trainer and DVs only. A twin key keeps every twin.
             for mon in snapshot.stored:
                 own = _keys(mon)[0]
                 if any(same(own, base(key)) for key in protect):
@@ -103,24 +90,16 @@ class StoragePart:
                      and self.allowed(Release(row.entry.record.box, row.entry.record.position), snapshot)), None)
 
     def no_room(self, snapshot):
-        """Every box is full and nothing can be released, so a catch has nowhere to go."""
         return (not snapshot.can_catch and all(count >= 20 for count in snapshot.box_counts)
                 and self.storage_target(snapshot) is None)
 
     def release_goal(self, snapshot, mem, releasing=False):
-        """Visit a PC to let spare duplicates go while the ledger wants box slots freed.
-
-        Without this a full PC leaves every catch, one-time encounter and field-move errand
-        walking to a PC that has nowhere to put anything. A visit under way (``releasing``) frees
-        slots up to the refill mark.
-        """
+        """The PC visit that releases spares while box slots are wanted. ``releasing`` says one is under way, which
+        frees slots up to the refill mark."""
         from ...planning.ledger import box_wanted
         from ..release import headroom, pending, refill_takes
-        # A spare whose item is coming off keeps the visit going until it is gone, even past the refill
-        # mark, and an owner's release request starts a visit of its own.
         unequipping = bool(self.collection.get('unequip')) or pending(self, snapshot)
-        # A catch goes to a free party slot first, so a new visit counts those as room. Without this a PC
-        # errand that deposits one partner before it withdraws another started a release visit in between.
+        # A catch goes to a free party slot first, so a new visit counts those as room.
         room = headroom(snapshot) + (0 if releasing else max(6 - len(snapshot.party), 0))
         if (not (box_wanted(room, releasing) or unequipping) or self.in_league(snapshot) or self.in_transmitter_room(snapshot)
                 or snapshot.map == self.data.map_ids['POKECENTER_2F'] or self.collection.get('time_capsule_restore')
@@ -129,44 +108,39 @@ class StoragePart:
         target = self.storage_target(snapshot)
         if target is None and not unequipping:
             return None
-        # Past the reserve the visit ends once only kept copies are left (release.refill_takes).
         if releasing and not unequipping and not refill_takes(self, snapshot, target.detail.box, target.detail.position):
             return None
         goal = self.storage_goal(snapshot)
         if goal.key != 'storage':
             return None
-        # The visit comes and goes between the steps of other work, so it keeps the lead it finds (Goal.lead).
         return replace(goal, key='collection_release', label='Make room in storage', lead='keep')
 
     def storage_goal(self, snapshot):
         region = self.travel_region(snapshot)
-        # The places hold while the walk's own search key holds (navigation.walk), with the region and Ice Path.
+        # The walk's own search key (navigation.walk) plus the region and Ice Path.
         inputs = (snapshot.map, region, field_moves(snapshot), frozenset(self.nav.failed_edges),
                   'ice_path' in self.completed)
         tied, fallback = self.facts.answer('storage places', inputs, lambda: self.storage_places(snapshot, region))
         if not tied:
             if snapshot.map == self.data.map_ids['POKECENTER_2F']:
                 return Goal('return_from_cable', 'Return downstairs after the Cable Club', 'POKECENTER_2F', 0, 7)
-            # Aim at the nearest known Pokémon Center by id and let navigation and stall recovery sort it out.
             mid, x, y = fallback
         else:
-            # Two Pokémon Centers the same number of maps away can swap places as the player crosses a
-            # warp, as Rock Tunnel and Route 10 do. Keeping the earlier pick stops the walk turning back.
+            # Two equally near Pokémon Centers can swap places at a warp. Keeping the pick stops the walk turning back.
             kept = getattr(self, 'storage_pick', None)
             mid, x, y = kept if kept in tied else min(tied)
             self.storage_pick = (mid, x, y)
         return Goal('storage', 'Prepare a place for a field move partner', self.data.maps[mid]['constant'], x, y, 'up')
 
     def storage_places(self, snapshot, region):
-        """The PCs of the Pokémon Centers fewest maps away by walk in the travel region, as (map, x, y), and
-        the PC first by map id for when no walk reaches one."""
+        """The nearest Pokémon Center PCs by maps walked, as (map, x, y), and a fallback when no walk reaches one."""
         choices, unreachable = [], []
         for mid, entry in self.data.maps.items():
             if not entry['constant'].endswith('POKECENTER_1F'):
                 continue
             pcs = [(index % entry['width'], index // entry['width'] + 1)
                    for index, tile in enumerate(entry['collision']) if tile == 0x93]
-            # Kept for a cartridge restored somewhere no route is known, such as a cable room.
+            # For a cartridge restored where no route is known, such as a cable room.
             unreachable.extend((entry['region'] != region, mid, x, y) for x, y in pcs)
             if entry['region'] != region:
                 continue

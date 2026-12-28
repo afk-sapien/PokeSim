@@ -1,4 +1,3 @@
-"""Gen II Battle Power is rated from consumer game tables. These tables are synthetic."""
 from types import SimpleNamespace
 
 from pokecore.gen2 import (ancestors, battle_power, branch_parents, hidden_power, level_credit, live_status,
@@ -80,7 +79,7 @@ def test_gen2_power_uses_split_specials_coverage_and_recovery():
     solar = meganium(moves=[76])
     assert battle_power(meganium(moves=[76, 231]), DATA) > battle_power(solar, DATA)
     assert battle_power(meganium(moves=[76, 235]), DATA) > battle_power(solar, DATA)
-    assert battle_power(meganium(moves=[75]), DATA) > battle_power(solar, DATA)  # No charging turn.
+    assert battle_power(meganium(moves=[75]), DATA) > battle_power(solar, DATA)  # Razor Leaf needs no charging turn.
     # Gen II splits Special: Special Attack drives Solarbeam but not Tackle.
     boosted = Data(**{**vars(DATA), 'species': {
         **DATA.species, 154: {**DATA.species[154], 'stats': [80, 82, 100, 80, 140, 100]}}})

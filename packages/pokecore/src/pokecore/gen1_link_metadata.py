@@ -1,4 +1,3 @@
-"""Verified English retail adapter metadata. No reference checkout is needed at runtime."""
 from .rom import rom_offset
 
 ADAPTER_ID = "english-rb-core-cable-v1"
@@ -120,9 +119,8 @@ BUILDS = {
     },
 }
 
-# Yellow runs the Red and Blue link code from other ROM addresses, taken from
-# pret/pokeyellow symbols. Read Yellow RAM through ``yellow.RedLayoutMemory`` (or
-# ``yellow.YellowEmulator``), so its RAM and SRAM symbols stay the Red ones.
+# Yellow runs the same link code from other ROM addresses (pret/pokeyellow). Its RAM and SRAM
+# symbols stay Red's, so read Yellow through ``yellow.RedLayoutMemory``.
 YELLOW_SOURCE_REVISION = "e89ead154b9968aa50eed9328ff2b38b6c194382"
 YELLOW_SHA1 = 'cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1'
 YELLOW_CODE = {
@@ -145,7 +143,6 @@ BUILDS[YELLOW_SHA1] = {
 
 
 def build(sha1):
-    """The link build for a cartridge SHA-1, or None for a cartridge without Gen 1 link metadata."""
     return BUILDS.get(sha1)
 
 

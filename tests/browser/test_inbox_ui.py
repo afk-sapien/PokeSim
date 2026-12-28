@@ -47,7 +47,6 @@ def test_the_inbox_badge_panel_and_mark_read(page, tmp_path, monkeypatch, width)
         page.keyboard.press('Escape')
         expect(panel).to_be_hidden()
         expect(toggle).to_be_focused()
-        # Following an item marks it read.
         toggle.click()
         panel.get_by_role('link', name='An offer waits for you in Settings.').click()
         expect(page).to_have_url(url + '/settings')
@@ -59,7 +58,6 @@ def test_the_inbox_badge_panel_and_mark_read(page, tmp_path, monkeypatch, width)
         expect(page.locator('#inbox-open')).to_have_attribute('aria-label', 'Inbox')
         expect(panel.locator('.inbox-item.is-unread')).to_have_count(0)
         assert manager.auth.unread_count(bob['id']) == 0
-        # A click outside closes it.
         page.mouse.click(2, 790)
         expect(panel).to_be_hidden()
 

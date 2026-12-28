@@ -8,7 +8,7 @@
     // Only accounts have control leases, so only they ask what happens after someone plays by hand.
     accounts: false,
     adventures: [], cartridges: [], supportedGames: 'Red, Blue, Yellow, Gold, Silver or Crystal',
-    // The server's BATTLE_ANIMATIONS, which a new adventure starts with.
+    // The server's BATTLE_ANIMATIONS.
     animationsDefault: true,
     busy: false, closing: false,
   }
@@ -33,8 +33,7 @@
     $('#notice').hidden = !message
     $('#notice').classList.toggle('error', error)
   }
-  // An admin runs the whole Library. A member runs the adventures they own and, when allowed,
-  // creates new ones. The server checks every request either way.
+  // The server checks every request too.
   function allowed(element) {
     if (state.owner) return true
     const id = element.dataset.id
@@ -45,13 +44,12 @@
     document.querySelectorAll('[data-owner]').forEach(element => { element.disabled = !allowed(element) || state.busy || element.hasAttribute('data-blocked') })
     Library.integrationPermissions()
   }
-  // A dialog for one adventure: its controls belong to that adventure, so a member who owns it can use them.
   function openFor(dialog, game) {
     document.querySelectorAll(`${dialog} [data-owner]`).forEach(element => { element.dataset.id = game.id })
     permissions()
     $(dialog).showModal()
   }
-  // Admins fill the Library shelf. A member is told to ask one instead of being sent to Settings.
+  // Only admins fill the Library shelf.
   function adminHints() {
     document.querySelectorAll('[data-admin-hint]').forEach(element => { element.hidden = !state.owner })
     document.querySelectorAll('[data-member-hint]').forEach(element => { element.hidden = state.owner })
@@ -73,10 +71,9 @@
     state.accounts = session.auth === 'accounts'
     showAccount(session)
     permissions()
-    // Settings for accounts reuse this session, since a second first request would make
-    // another anonymous session and leave one of the two CSRF tokens stale. The session can
-    // arrive before the deferred accounts.js and inbox.js have run, so it also stays on the
-    // document for a script that loads after the event.
+    // A second first request would make another anonymous session and leave one of the two CSRF tokens
+    // stale, so the other scripts reuse this one. It also stays on the document for a deferred script
+    // that loads after the event.
     document.pokesimSession = session
     announce('pokesim:session', session)
   }
@@ -134,7 +131,6 @@
     const feedback = document.querySelector('dialog[open] .dialog-feedback')
     if (feedback) feedback.textContent = message
   }
-  // A form that saves through act instead of leaving the page.
   function onSubmit(form, operation) {
     $(form).onsubmit = event => {
       event.preventDefault()
@@ -163,7 +159,6 @@
   globalThis.Library = {
     $, esc, page, state, dateLabel, gameUrl, adventureUrl, running, johto, capital, plural, inMiB, connection, notice,
     permissions, openFor, adminHints, announce, initializeSession, api, write, act, dialogFeedback, onSubmit,
-    // How often a list that rarely changes is read again.
     SLOW_POLL: 60000,
   }
 })()

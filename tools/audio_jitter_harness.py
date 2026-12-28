@@ -139,7 +139,6 @@ class Proxy:
                 if not chunk:
                     break
                 if (audio and first) or video:
-                    # A later chunk may never overtake an earlier one on the same connection.
                     release = max(release, time.monotonic() + self.link.delay())
                     pause = release - time.monotonic()
                     if pause > 0:
@@ -238,7 +237,7 @@ def analyse(log, seconds, speed):
         if cursor is not None and item['begin'] > cursor + 0.002:
             gaps.append((cursor, item['begin'] - cursor))
         cursor = item['end'] if cursor is None else max(cursor, item['end'])
-    # Ignore the first second so priming does not count as a fault.
+    # Priming in the first second is not a fault.
     first = sources[0]['begin'] if sources else 0
     steady = [gap for at, gap in gaps if at > first + 1.0]
     lead = sorted(max(0.0, item['begin'] + (item['end'] - item['begin']) - item['now'])

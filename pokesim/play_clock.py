@@ -7,15 +7,13 @@ class PlayClock:
         self.frames = int(data.get('frames', 0))
         self.initialized = bool(data.get('initialized', False))
         self.lower_bound = bool(data.get('lower_bound', False))
-        # The frames a healthy hunt spent from its budget (invariants.spare), which count as no quiet. Every
-        # quiet clock reads this one count, and it is kept in the same write as the frames.
+        # Frames a healthy hunt spent from its budget (invariants.spare). Every quiet clock subtracts them.
         self.exempt = int(data.get('exempt', 0))
-        # The last number a hunt took and the frames each of the newest hunts spared (invariants.allowance),
-        # so a reload to an older save, which keeps a hunt's number in its record, never refills its cap.
+        # The last hunt number and the frames each of the newest hunts spared (invariants.allowance). Kept
+        # here so a reload to an older save never refills a hunt's cap.
         self.hunts = int(data.get('hunts', 0))
         self.spared = {int(number): int(frames) for number, frames in (data.get('spared') or {}).items()}
-        # The frame of the last decision that ran spare, which every quiet threshold reads up to
-        # (progress_events.settled). Not kept: the first read after a restart charges nothing.
+        # The frame of the last decision that ran spare (progress_events.settled). Not saved.
         self.settled = None
 
     def seed(self, cartridge_seconds):
@@ -29,9 +27,8 @@ class PlayClock:
             self.frames += frames
 
     def restore(self, data):
-        """Go on from the save ``data`` without taking back a frame played. The exempt count stays the live
-        one: on the same game a save's is never above it, and a save from before an owner restart holds the
-        old game's count, which would hide that much quiet in the new one. The hunt counts stay live too."""
+        """Frames never go back. The exempt and hunt counts stay the live ones: a save from before an owner
+        restart holds the old game's, which would hide that much quiet in the new one."""
         if data:
             other = PlayClock(data)
             self.frames = max(self.frames, other.frames)

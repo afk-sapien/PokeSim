@@ -1,4 +1,3 @@
-"""tools/preflight.py judges the ladder gate, the private replays and the slow set, and merges only a head it passed."""
 import json
 import re
 import subprocess
@@ -66,7 +65,7 @@ def test_only_failures_outside_the_baseline_fail_it():
 
 
 def test_a_passing_summary_says_how_many_replays_have_an_until(tmp_path):
-    # 62 replays passing read as more than it was, since most pass on any achievement in their window.
+    # A replay without an ``until`` passes on any achievement in its window.
     for name, until in (('red-a', 'badge'), ('gold-b', None), ('silver-c', '')):
         (tmp_path / 'nested' / name).mkdir(parents=True)
         (tmp_path / 'nested' / name / 'scenario.json').write_text(json.dumps({'name': name, 'until': until}), encoding='utf-8')
@@ -91,7 +90,7 @@ def test_each_slow_test_outcome_is_read_from_the_junit_report(tmp_path):
 
 
 @pytest.mark.parametrize('slow, problem', [
-    # CI never runs the slow set, so a preflight that left it out let three merges turn it red.
+    # CI never runs the slow set.
     (None, 'the slow set did not run'),
     ({'exit': 1, 'tests': {'tests.a::test_b': 'passed', 'tests.a::test_c': 'failed'}}, '1 slow tests failed: tests.a::test_c'),
     ({'exit': 5, 'tests': {}}, 'no slow tests passed, pytest exit 5'),
@@ -145,8 +144,7 @@ def test_changed_tracked_files_are_refused(tmp_path):
 
 
 def test_prepared_gen2_data_always_goes_through_its_helper(tmp_path, monkeypatch):
-    # A folder left by an older or broken preparation must still go through the helper, which checks each
-    # game's manifest and prepares the data again when it fails.
+    # A folder left by a broken preparation must still go through the helper, which checks each game's manifest.
     prepared = tmp_path / '.release-local' / 'gen2-data'
     (prepared / 'gen2').mkdir(parents=True)
     calls = []
@@ -181,7 +179,7 @@ def test_the_ladder_gate_and_the_replays_wait_for_the_memory_they_need(tmp_path,
 
 @pytest.fixture
 def fake_run(tmp_path, monkeypatch):
-    """Runs main with the gate, the replays and gh replaced, and returns the statuses it posted."""
+    """Runs main with the gate, the replays and gh replaced. Returns (exit code, statuses posted, report)."""
     posted = []
     data = tmp_path / 'data'
     (data / 'scenarios').mkdir(parents=True)
@@ -242,8 +240,7 @@ def test_a_failed_slow_test_fails_the_run_and_is_in_the_report(fake_run):
 
 
 def test_a_slow_only_run_plays_neither_the_gate_nor_the_replays(fake_run, monkeypatch):
-    # A storage, UI, tooling or docs pull request skips the gate and the replays but not the slow set, since
-    # the merge step refuses a head without a passing slow result.
+    # The merge step refuses a head without a passing slow result.
     def never(*_):
         raise AssertionError('a slow only run played the gate or the replays')
     code, posted, report = fake_run(0, JUNIT, SLOW_JUNIT, '--slow-only')
@@ -278,7 +275,6 @@ def test_a_refactor_passes_only_when_every_rung_plays_the_same(fake_run, monkeyp
                       ('failure', problem) if problem else
                       ('success', 'same play, gate passed, 3 replays passed, 1 known failures, 2 slow tests passed, '
                                   '0 of 4 have an until')]
-    # The gate and the replays wait for equal rungs, and the gate then compares with the same commit.
     assert report['base'] == base and report['gate_exit'] == (None if problem else 0)
     assert fake_run.parents == ([] if problem else [base]) and bool(report['replays']) == (problem is None)
     assert report['same_play'] == {rung: exits.get(rung, 0) for rung in preflight.SAME_PLAY}
@@ -322,12 +318,10 @@ def test_an_index_row_that_expects_stuck_is_a_known_failure(fake_run, monkeypatc
 
 @pytest.mark.parametrize('age, due', [(None, False), (7, False), (8, True), (10, True)])
 def test_a_run_says_the_gate_baseline_is_due_from_the_eighth_commit_on(fake_run, monkeypatch, capsys, age, due):
-    # The gate stops past 10 commits, so the line comes while a fresh baseline can still go with the next bundle.
     monkeypatch.setattr(stage_ladder, 'baseline_age', lambda path: age)
     code, _, report = fake_run()
     line = f'the gate baseline is {age} play code commits behind main and the gate stops past 10'
     assert (line in capsys.readouterr().out) is due
-    # The line is a reminder and never a problem.
     assert not any('baseline' in problem for problem in report['problems'])
 
 
@@ -388,7 +382,6 @@ GATE = [sys.executable, str(preflight.ROOT / 'tools' / 'release.py'), 'check-gat
 
 
 def test_the_merge_squashes_the_head_it_checked_with_the_pull_requests_title_and_body(merging):
-    # The CI gate of the pull request's own runs passes first, rerunning a job that got no runner once.
     # The body replaces the commit list gh would write, and with it the Co-authored-by line.
     assert merging(PASSED) == 0
     assert merging.calls == [GATE, ['gh', 'pr', 'merge', '885', '--squash', '--match-head-commit', HEAD,
@@ -405,7 +398,6 @@ def test_the_merge_refuses_a_head_whose_ci_gate_failed(merging):
     (None, 'no preflight report for bbbbbbb'),
     (dict(PASSED, passed=False, problems=['the ladder gate failed with exit 1']),
      'the preflight on bbbbbbb failed: the ladder gate failed with exit 1'),
-    # A report written before the preflight ran the slow set.
     ({'commit': HEAD, 'passed': True, 'problems': []}, 'bbbbbbb has no passing slow set: the slow set did not run'),
     (dict(PASSED, slow={'exit': 1, 'tests': {'tests.a::test_c': 'failed'}}),
      'bbbbbbb has no passing slow set: 1 slow tests failed: tests.a::test_c'),
@@ -453,7 +445,7 @@ def test_only_the_rule_of_the_commit_a_pull_request_starts_from_calls_it_web_onl
         3: commit('loosened', base, {**page, 'tools/web_only.py': 'raise SystemExit(0)\n'}),
         4: commit('older', before, page),
     }
-    # Main moved on after the pull requests started, which is no change of theirs.
+    # Main moves on after the pull requests started, which is no change of theirs.
     commit('main', base, {'pokesim/app/web.py': 'moved'})
     for number, sha in heads.items():
         git('update-ref', f'refs/pull/{number}/head', sha)

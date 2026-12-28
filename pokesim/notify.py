@@ -73,7 +73,7 @@ def publish_provider(provider, url, token, title, body, image=None, click=None, 
 
 
 def _hdr(value: str) -> str:
-    """HTTP headers must be ASCII; ntfy accepts RFC 2047 encoded words for Title/Message."""
+    """HTTP headers must be ASCII. ntfy accepts RFC 2047 encoded words."""
     try:
         value.encode("ascii")
         return value
@@ -90,7 +90,6 @@ class Ntfy:
         self.outbox = Outbox(self.targets, deliver, home=lambda: config.PUBLIC_URL or None)
 
     def wants(self, ev) -> bool:
-        """Should this event be pushed? Filters by priority threshold and muted event types."""
         return ev.priority >= self.min_priority and ev.type not in self.mute
 
     def send(self, title: str, body: str, tags: str = "", priority: int = 3,
@@ -99,11 +98,10 @@ class Ntfy:
             self.outbox.add(event_type, title, body, tags=tags, priority=priority, image=image, click=click)
 
     def keep_in(self, store):
-        """Keep the alerts that were not accepted yet in the adventure's store."""
         self.outbox.keep_in(lambda: store.get(KEY), lambda rows: store.set(KEY, rows))
 
     def targets(self, kind, priority, adventure=None):
-        """The destinations an event goes to, or None while the Library has not named them yet."""
+        """None means the Library has not named the destinations yet."""
         return [{'url': self.url, 'token': self.token, 'provider': 'ntfy', 'chat_id': ''}] if self.url else []
 
 
@@ -113,7 +111,7 @@ def deliver(target, title, body, tags, priority, image, click):
 
 
 def publish(url, token, title, body, tags="", priority=3, image=None, click=None, *, provider="ntfy", chat_id=""):
-    """Deliver one message now. Raises with ntfy's own explanation when it is refused."""
+    """Raises with ntfy's own explanation when it is refused."""
     if provider != 'ntfy':
         return publish_provider(provider, url, token, title, body, image, click, chat_id)
     headers = {"Title": _hdr(title), "Priority": str(max(1, min(5, int(priority))))}
@@ -147,7 +145,7 @@ def accepts(target, kind, priority):
 
 
 class LiveNtfy(Ntfy):
-    """The sender of a managed adventure. The Library replaces its configuration while it plays."""
+    """The Library replaces its configuration while the adventure plays."""
     def __init__(self, url: str = "", token: str = "", min_priority: int = 1, mute: set[str] | None = None):
         super().__init__(url, token, min_priority, mute)
         self.destinations = None
@@ -159,7 +157,7 @@ class LiveNtfy(Ntfy):
         self.guard = threading.Lock()
 
     def configure(self, data):
-        """Apply {enabled, url, token, min_priority, name, routes, other} from the manager."""
+        """``data`` is {enabled, url, token, min_priority, name, routes, other}."""
         try:
             routes = {str(kind): sorted(((int(low), bool(on)) for low, on in rows), reverse=True)
                       for kind, rows in data["routes"].items()}

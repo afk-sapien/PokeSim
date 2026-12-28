@@ -122,7 +122,7 @@ def test_a_rollback_a_delete_and_another_connections_commit_show_in_the_next_rea
 
 
 def test_trade_settings_and_league_marks_are_read_again_only_after_a_change(tmp_path):
-    """A Gen II PC decision reads both once per boxed egg, so they are kept until the database changes."""
+    """A Gen II PC decision reads both once per boxed egg."""
     from pokesim import rewards
     from pokesim.state import claims
     store = Store(tmp_path)
@@ -152,7 +152,7 @@ def test_trade_settings_and_league_marks_are_read_again_only_after_a_change(tmp_
 
 
 def test_league_marks_read_only_the_delivered_claims_keys(tmp_path):
-    """Any write makes the next rating build the marks again, so a build reads one column, not whole rows."""
+    """Any write makes the next rating build the marks again, so a build must stay cheap."""
     from pokesim import rewards
     from pokesim.state import claims
     store = Store(tmp_path)
@@ -168,7 +168,6 @@ def test_league_marks_read_only_the_delivered_claims_keys(tmp_path):
 
 
 def test_a_key_prefix_read_searches_the_key_index(tmp_path):
-    """Trade settings share the kv table with every other record, so a prefix read must not scan it."""
     from pokesim.state import kv
     store = Store(tmp_path)
     for key in ('trade_offer', 'trade_offer:a', 'trade_offer:\U0010fffe', 'trade_offer;', 'trade_offes'):
@@ -184,7 +183,6 @@ def test_a_key_prefix_read_searches_the_key_index(tmp_path):
 
 
 def test_step_readers_are_read_again_only_after_a_change(tmp_path):
-    """Both observe blocks ask for these on every step, and the database changes on few."""
     from pokesim import champion_shop, milestones, return_claims, step_events
     from pokesim.gen2 import returns
     from pokesim.state import claims, kv
@@ -207,8 +205,6 @@ def test_step_readers_are_read_again_only_after_a_change(tmp_path):
 
 
 def test_kept_claim_rows_inside_a_transaction_see_its_own_writes_and_its_rollback(tmp_path):
-    """The returns' observe blocks read the claims first thing in a transaction on every step. Before
-    any write that read is kept. After a write, or after a rollback, it is read again."""
     from pokesim import return_claims
     from pokesim.state import claims
     store = Store(tmp_path)

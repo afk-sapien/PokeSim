@@ -1,4 +1,4 @@
-"""The Gen I map facts are generated from the disassembly, and they open and shut the same blocks as before."""
+"""The Gen I map facts are generated from the disassembly."""
 import importlib.util
 import itertools
 from pathlib import Path
@@ -23,7 +23,7 @@ tool = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tool)
 SOURCES = [('pokered', 'POKERED_SOURCE', SOURCE_REVISION), ('pokeyellow', 'POKEYELLOW_SOURCE', YELLOW_REVISION)]
 
-# The blocks data_tools/strategy.py opened by hand before the facts, keyed by map constant.
+# Opened blocks listed by hand to check the facts against, keyed by map constant.
 FORMER_OPENED = {
     'LORELEIS_ROOM': [(2, 0, 0x05, 'EVENT_BEAT_LORELEIS_ROOM_TRAINER_0')],
     'BRUNOS_ROOM': [(2, 0, 0x05, 'EVENT_BEAT_BRUNOS_ROOM_TRAINER_0')],
@@ -33,7 +33,7 @@ FORMER_OPENED = {
                         (11, 7, 0x1D, 'EVENT_VICTORY_ROAD_2_BOULDER_ON_SWITCH2')],
     'VICTORY_ROAD_3F': [(3, 5, 0x1D, 'EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH1')],
 }
-# The Rocket Hideout B1F door tiles navigation shut by hand before the facts (#264).
+# The Rocket Hideout B1F door tiles, listed by hand too.
 FORMER_DOOR_FLAG = 'EVENT_BEAT_ROCKET_HIDEOUT_1_TRAINER_4'
 FORMER_DOOR = {(MAPS['ROCKET_HIDEOUT_B1F'], x, y) for x in (24, 25) for y in (16, 17)}
 
@@ -104,7 +104,7 @@ def test_lances_hallway_is_open_until_the_door_shuts_behind_the_player(navigator
 def test_the_facts_are_what_the_tool_generates_from_the_pinned_source(name, env, revision):
     src = pinned(name, env, revision)
     table = TABLE.read_text(encoding='utf-8')
-    # Red and Yellow agree on every swap, so both give the same facts under the header.
+    # Red and Yellow agree on every swap.
     assert table.endswith(tool.body(src)), 'regenerate pokesim/mapfacts/gen1.py with tools/gen1_map_facts.py'
     if name == 'pokered':
         assert table == tool.render(src)

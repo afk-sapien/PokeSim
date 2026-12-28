@@ -56,8 +56,7 @@ def game(aid=AID, name='Mischievous Badge Hunt', **changes):
 
 
 def status(stuck=0, map_name='Violet City', quiet=0, **changes):
-    """A worker's summary. ``quiet`` is its StallWatch quiet time in game minutes, as Supervisor.progress
-    sends it."""
+    """A worker's summary. ``stuck`` is in seconds and ``quiet`` in game minutes."""
     return {'stuck_seconds': stuck, 'paused': False, 'manual_mode': False, 'help_request': None,
             'game': {'map_name': map_name}, 'watch': {'boxes_full': False},
             'progress': {'quiet_game_minutes': quiet, 'last_achievement': {'id': 7}}, **changes}
@@ -84,8 +83,7 @@ def world():
         manager.supervisor.children[aid] = SimpleNamespace(process=Process(code), watch=(clock.now, seen))
 
     def tick(advance=0, pace=1.0, answering=True):
-        """Move the clock on. A game that is not paused plays ``pace`` seconds a second, and a worker
-        that is not answering keeps its last summary and the time it gave it."""
+        """``pace`` is game seconds a second. A worker that is not answering keeps its last summary."""
         clock.now += advance
         for aid, item in manager.supervisor.children.items():
             if item.watch and answering:
@@ -124,7 +122,6 @@ def test_a_problem_that_returns_within_the_cooldown_stays_quiet(world):
     world.child(seen=status(stuck=1000))
     world.tick(60)
     assert [title for title, _ in world.sent] == ['Needs attention', 'Recovered']
-    # Once the cooldown has passed, the same problem is worth hearing about again.
     world.tick(Limits().cooldown)
     assert [title for title, _ in world.sent] == ['Needs attention', 'Recovered', 'Needs attention']
 
@@ -154,7 +151,6 @@ def test_an_adventure_the_owner_stopped_is_never_a_problem(world):
     world.tick()
     world.tick(3600)
     assert world.sent == [] and world.watchdog.public()['problems'] == []
-    # An adventure that crashed and was then stopped clears without a recovery note.
     world.registry.rows = [game(state='failed')]
     world.tick()
     world.tick(Limits().down)
@@ -176,7 +172,7 @@ def test_a_trade_reservation_is_not_downtime(world):
 
 
 def test_a_restart_does_not_repeat_problems_it_inherits(world):
-    world.watchdog.started = world.clock.now   # just started
+    world.watchdog.started = world.clock.now
     world.registry.rows = [game()]
     world.child(seen=status(stuck=2000))
     world.tick()
@@ -203,8 +199,6 @@ NO_PROGRESS = ('Needs attention', 'Mischievous Badge Hunt has made no progress f
 
 
 def test_a_plain_goal_alerts_when_the_worker_has_been_quiet_for_an_hour_of_play(world):
-    """The worker's StallWatch judges progress and sends its quiet time with the line in force. A plain goal's
-    line is an hour of play, as before."""
     world.registry.rows = [game()]
     world.child(seen=status(quiet=59))
     world.tick()
@@ -219,8 +213,7 @@ def test_a_plain_goal_alerts_when_the_worker_has_been_quiet_for_an_hour_of_play(
 
 
 def test_the_watchdog_keeps_no_clock_of_its_own(world):
-    """A worker that sends no quiet time is never called quiet, however long it plays. The worker alone
-    judges progress, so a watchdog window cannot disagree with it."""
+    """The worker alone judges progress, so one that sends no quiet time is never called quiet."""
     world.registry.rows = [game()]
     seen = status()
     del seen['progress']['quiet_game_minutes']
@@ -232,8 +225,7 @@ def test_the_watchdog_keeps_no_clock_of_its_own(world):
 
 
 def test_a_hunt_whose_worker_stops_answering_still_raises_not_live(world):
-    """The watchdog must not go blind when the worker dies: a healthy hunt keeps its quiet minutes low in its
-    status, never the check that its game clock moves."""
+    """A dead worker's last status keeps its low quiet minutes, so only the game clock shows it stopped."""
     world.registry.rows = [game()]
     world.child(seen=status(quiet=30))
     world.tick()
@@ -304,7 +296,6 @@ def test_a_pause_manual_play_or_a_trade_never_counts_as_not_live(world):
     world.tick(3600, pace=0)
     world.tick(3600, pace=0, answering=False)
     assert world.sent == []
-    # The clock starts again once play resumes.
     world.registry.rows = [game()]
     world.tick()
     world.tick(14 * 60, pace=0)
@@ -421,12 +412,10 @@ def test_worker_tracebacks_are_grouped_by_type_and_place(world):
     world.tick()
     assert world.sent == [('Needs attention', 'Cozy Escape and Mischievous Badge Hunt logged an unexpected error: '
                            'KeyError in pokesim/gen2/policy.py line 88 (step). It happened 3 times in the last 60 minutes.')]
-    # The same error again inside the quiet period does not send a second alert.
     for line in TRACEBACK.splitlines(keepends=True):
         world.watchdog.errors.worker_line(AID, line)
     world.tick(600)
     assert len(world.sent) == 1
-    # Errors age out silently. They have no recovery note.
     world.tick(Limits().error_quiet + 1)
     assert len(world.sent) == 1 and world.watchdog.public()['problems'] == []
 
@@ -518,7 +507,7 @@ def raised(kind, filename, function):
 
 
 def test_a_windows_stream_drop_stays_off_the_library_and_nothing_else_does():
-    """Leaving a game page while its picture streams logs WinError 10054 on Windows (#960)."""
+    """Leaving a game page while its picture streams logs WinError 10054 on Windows."""
     log = ErrorLog(clock=lambda: 1)
     handler = watchdog_module._LogHandler(log)
 
@@ -558,8 +547,6 @@ def test_error_log_is_thread_safe_and_bounded():
     assert [row[1] for row in log.since(0)] == ['s2', 's3', 's4']
 
 
-# The manager sends watchdog alerts through the real notification settings ---------------------------------
-
 from test_notifications import client, adventure  # noqa: E402,F401
 
 
@@ -584,11 +571,10 @@ def test_the_manager_sends_watchdog_alerts_through_notifications(client, monkeyp
                      f'http://testserver/games/{red}', 4)]
     attention = client.get('/api/v1/adventures').json()['attention']
     assert attention['enabled'] is True and attention['problems'][0]['adventure_id'] == red
-    # Turning off the Stuck category silences the watchdog too.
+    # The watchdog alerts belong to the Stuck category.
     sent.clear()
     client.patch('/api/v1/notifications', json={'categories': {'stall': False}})
     assert manager.notifications.alert('Needs attention', 'Test') is None
-    # The switch has its own endpoint, and it survives a restart because it is saved.
     response = client.patch('/api/v1/watchdog', json={'enabled': False})
     assert response.status_code == 200 and response.json() == {'enabled': False, 'problems': []}
     assert client.get('/api/v1/watchdog').json()['enabled'] is False

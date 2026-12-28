@@ -1,4 +1,3 @@
-"""The static legendary sleeper's odds count the turns Safeguard is up."""
 import pytest
 
 from pokesim.gen2.quests import sleep_odds
@@ -12,7 +11,7 @@ def test_without_safeguard_the_odds_are_one_try_a_turn_until_the_sleeper_faints(
 
 
 def test_safeguard_turns_cost_the_sleeper_its_tries():
-    # Lugia and Ho-Oh know Safeguard as one move in four. A sleeper that lasts a few hits loses tries to it.
+    # Lugia and Ho-Oh know Safeguard as one move in four.
     for hits in (3, 4, 6):
         for faster in (True, False):
             assert sleep_odds(0.6, hits, 0.25, faster) < sleep_odds(0.6, hits, 0, faster)

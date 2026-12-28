@@ -1,7 +1,5 @@
-"""Step 2 of docs/design/progress-and-recovery.md: the progress ledger in shadow (pokesim/runtime/ledger.py).
-
-It changes nothing. Each rung it would climb writes one ``ledger`` row to stall_truth.
-"""
+"""The progress ledger runs in shadow (docs/design/progress-and-recovery.md): each rung it would climb only
+writes one ``ledger`` row to stall_truth."""
 from contextlib import closing
 from types import SimpleNamespace
 
@@ -47,8 +45,7 @@ def rows(store):
 
 
 def play(supervisor, clock, minute, snapshot=None, areas=1, wins=0, held=None):
-    """One decision at ``minute`` game minutes, read as both workers read it. Returns the stretch's start
-    in game minutes."""
+    """One decision at ``minute`` game minutes. Returns the stretch's start in game minutes."""
     clock.frames = int(minute * MINUTE)
     supervisor.progressed(snapshot or read(), areas, wins, held=held)
     return supervisor.ledger.since // MINUTE
@@ -85,8 +82,7 @@ def test_a_kept_state_the_ledger_cannot_read_starts_a_new_stretch(store, clock):
 
 
 def test_a_busy_save_of_a_new_stretch_is_kept_at_the_next_look(store, clock):
-    """The save of a stretch that durable progress began found the database busy, and nothing set dirty, so no
-    later look kept it and a worker restart read back the stretch before it."""
+    """A dropped save would make a worker restart read back the stretch before it."""
     ledger = ProgressLedger(store)
     ledger.look(read())
     clock.frames = 2 * MINUTE
@@ -99,7 +95,6 @@ def test_a_busy_save_of_a_new_stretch_is_kept_at_the_next_look(store, clock):
 
 
 def test_a_busy_climb_keeps_its_ledger_row_for_the_next_look(store, clock):
-    """A climb wrote its ledger row in a transaction of its own and dropped it when the database was busy."""
     ledger = ProgressLedger(store)
     ledger.look(read())
     clock.frames = LIMIT
@@ -174,7 +169,6 @@ def test_a_guard_trip_climbs_the_next_rung_at_once_and_a_loop_climbs_to_the_last
         play(supervisor, clock, minute)
     climbed = [(row['rung'], row['frame'], row['trigger'], row['guard'], row['loop']) for row in rows(store)]
     assert climbed == [(1, 10 * MINUTE, 'stuck', RELOAD, False), (LAST_RUNG, 12 * MINUTE, 'stuck', HOLD, True)]
-    # Durable progress starts a new stretch at the bottom.
     play(supervisor, clock, 1000, read(badges=3))
     assert supervisor.ledger.rung == 0 and supervisor.ledger.since == 1000 * MINUTE
 
@@ -195,7 +189,6 @@ def test_a_reload_and_a_worker_restart_keep_the_stretch_and_its_rung_and_a_new_g
     assert supervisor.ledger.rung == 1
     restarted = Supervisor(store)
     assert (restarted.ledger.since, restarted.ledger.rung, restarted.ledger.due) == (0, 1, LIMIT + INTERVAL)
-    # The best level is kept, so the replay of a level the run already reached ends nothing.
     assert play(restarted, clock, LIMIT // MINUTE + 5, read(mon(level=60))) == 0
     store.restart(1, {})
     fresh = Supervisor(store)

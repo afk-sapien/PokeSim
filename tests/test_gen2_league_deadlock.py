@@ -1,9 +1,6 @@
 """A Gen II League attempt that runs out of attacks restarts from before it began instead of hanging.
 
-A live Crystal run took a level 100 Vaporeon and five HM carriers into a postgame League run.
-Vaporeon spent its last Hydro Pump and Waterfall before Lance, then kept Growling at his Gyarados
-with Rest and Growl PP left, so not even Struggle could end the battle. The battle timeout
-reloaded the same save from Karen's room three times and gave up.
+While Rest or Growl has PP left, not even Struggle can end the battle.
 """
 import importlib
 from dataclasses import replace
@@ -127,15 +124,13 @@ def ditto(pp=10):
 
 
 def test_a_ditto_left_standing_can_still_transform_and_end_the_battle(data, monkeypatch):
-    # A live Crystal run lost everyone but a level 100 Ditto to Koga's Muk and Crobat. Its only move
-    # is Transform, which has no power, so the guards reloaded the League entry fourteen times in half
-    # an hour before Ditto ever took the foe's moves.
+    # Ditto's only move is Transform, which has no power.
     fake = policy(data)
     fainted = mon(84, 20, 0, (PECK, GROWL, 0, 0), (35, 40, 0, 0))
     fake.memory = None
     assert not Policy.hopeless_battle(fake, lance((fainted, ditto())))
     # Once Transformed it has five PP for each copied move, so Struggle is a few turns away even
-    # after its copied attack runs out. Played on, it beat Koga's Crobat this way.
+    # after its copied attack runs out.
     fake.memory = object()
     patch_battlers(monkeypatch, battlers(transformed=True, moves=(REST, 0, 0, 0)))
     assert not Policy.hopeless_battle(fake, lance((fainted, vaporeon())))
@@ -153,9 +148,8 @@ def chuck(party):
 
 
 def test_a_healer_the_foe_outhits_blacks_out_instead_of_reloading(data, monkeypatch):
-    # A live Silver run lost everyone but a level 5 Hoppip to Chuck's Poliwrath. Synthesis wins back
-    # a quarter of its 19 HP and Surf takes more than that, so the battle ends in a blackout and the
-    # team goes to train. The guards called it endless and reloaded the same battle instead.
+    # Synthesis wins back a quarter of Hoppip's 19 HP and Surf takes more than that, so the battle ends in
+    # a blackout.
     fake = policy(data)
     fake.memory = object()
     fainted = mon(84, 20, 0, (PECK, GROWL, 0, 0), (35, 40, 0, 0))
@@ -170,8 +164,7 @@ def test_a_healer_the_foe_outhits_blacks_out_instead_of_reloading(data, monkeypa
 
 
 def test_no_foe_is_judged_while_the_trainer_sends_out_the_next(data, monkeypatch):
-    # A live Silver run asked between two of Koga's Pokémon, while the enemy slot read species 0, and
-    # the healer check stopped the emulator loop with KeyError: 0. With no foe out there is nothing to judge.
+    # Between two of a trainer's Pokémon the enemy slot reads species 0.
     fake = policy(data)
     fake.memory = object()
     fainted = mon(84, 20, 0, (PECK, GROWL, 0, 0), (35, 40, 0, 0))
@@ -190,8 +183,8 @@ def healer(fourth, heal=REST, status=0, first=HYDRO_PUMP, first_pp=0):
 
 
 def test_a_move_that_needs_sleep_or_a_hit_counts_only_while_it_can_land(data, monkeypatch):
-    # Dream Eater lists 100 power and Counter 1, so they once always counted as attacks, though
-    # Dream Eater fails on a foe awake and Counter on one with only special attacks.
+    # Dream Eater lists 100 power and Counter 1, but Dream Eater fails on a foe awake and Counter on one with
+    # only special attacks.
     fake = policy(data)
     fake.memory = object()
     fainted = mon(84, 20, 0, (PECK, GROWL, 0, 0), (35, 40, 0, 0))
@@ -265,8 +258,7 @@ def unstick(why, *, streak=0, in_league=True, entry=True):
 
 
 def test_a_league_attempt_restarted_again_and_again_is_called_off(monkeypatch):
-    # The live Crystal run restarted the same attempt from the entry save fourteen times. Experience
-    # earned before each loss counted as progress, so the reload streak never reached its cap.
+    # Experience earned before each loss counts as progress, so the reload streak never reaches its cap.
     league = Path(LEAGUE_CHECKPOINT)
     calls = []
     store = SimpleNamespace(autosaves=lambda: [Path('auto-v1-1.state')], checkpoint_metadata=lambda path: {'frame': 1, 'settled': True},
@@ -325,7 +317,6 @@ def test_arriving_at_the_league_pokemon_center_keeps_the_entry_save(data):
 
 
 def ready(run, snapshot):
-    """Whether the oracle lets the team take a postgame League run."""
     return collection.league_verdict(run, snapshot) is None
 
 
@@ -342,8 +333,6 @@ def test_a_postgame_league_run_waits_for_a_team_with_attacks_for_every_opponent(
 
 
 def test_a_postgame_league_run_lost_at_lance_waits_for_the_team_to_grow(monkeypatch):
-    # A live Crystal run took one level 71 Poliwhirl and its trainees to Lance every twenty minutes
-    # and blacked out each time, since one Pokémon with enough attacks passed the readiness check.
     monkeypatch.setattr(collection, 'league_funding', lambda policy, snapshot, Goal, again=False: 'challenge')
     league = {'WILLS_ROOM'}
     run = SimpleNamespace(data=DATA, completed={'champion': 1}, collection={'league_loop': 216},
@@ -363,14 +352,13 @@ def test_a_postgame_league_run_lost_at_lance_waits_for_the_team_to_grow(monkeypa
     assert collection.league_verdict(run, at('ROUTE_29')) == Train(DEPTH, 152)
     grown = party + (mon(73, 45, 150, (SURF, 0, 0, 0), (15, 0, 0, 0)),)
     assert ready(run, at('ROUTE_29', grown))
-    # A run that reaches the Hall of Fame clears the memory of the loss.
     run.collection.update(league_loop=216, league_entered=True)
     assert collection.league_loop(run, at('HALL_OF_FAME', grown, 216), None) is None
     assert 'league_lost' not in run.collection and ready(run, at('ROUTE_29'))
 
 
 def test_a_team_at_level_100_that_lost_the_league_may_try_again():
-    # A full team cannot gain 10 more levels, so the wait after a loss must not stop its League runs for good.
+    # A full team at level 100 cannot gain the 10 levels the wait after a loss asks for.
     run = SimpleNamespace(data=DATA, completed={'champion': 1}, collection={'league_lost': 600},
                           in_league=lambda snapshot: False)
     party = tuple(mon(73, 100, 300, (SURF, 0, 0, 0), (15, 0, 0, 0)) for _ in range(6))

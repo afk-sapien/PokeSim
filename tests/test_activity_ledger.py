@@ -1,4 +1,3 @@
-"""Action receipts count confirmed actions once without inventing old history."""
 from contextlib import closing
 import io
 from pathlib import Path

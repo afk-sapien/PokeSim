@@ -1,4 +1,3 @@
-"""Unit and opt-in cartridge integration checks for the isolated cable executor."""
 from dataclasses import replace
 import io
 import json
@@ -58,7 +57,6 @@ def test_identity_matches_existing_preference_contract():
     row = {'struct': bytes(raw), 'nickname': b'TEST', 'trainer': b'OWNER'}
     signature = sha256(json.dumps([0x0c22, [5, 10, 11, 12, 13]]).encode())[:24]
     assert individual_key(row) == f'{signature}-25'
-    # Level and evolution keep the key, and another family does not.
     raw[0] = 85  # Raichu
     raw[33] = 50
     assert individual_key({**row, 'struct': bytes(raw)}) == individual_key(row)

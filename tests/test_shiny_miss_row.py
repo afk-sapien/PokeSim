@@ -1,11 +1,7 @@
 """A met wild shiny that is not caught leaves one journal row that says why.
 
-The row is written once per battle. It names the reason, the balls in the bag by class when the shiny was
-met, and a battle id, the frame the shiny was first seen. A battle that wrote a catch writes no row. A
-shiny that leaves the battle on its own, with no catch, no knockout of the foe and no run by the player,
-writes a row with that reason once the battle is over and a blackout is ruled out. A watch that did not
-see the battle begin, such as one started by a worker restart inside the battle, writes no row. The Master
-Ball goes to a shiny last, and only once no legendary is still missing.
+The battle id in the row is the frame the shiny was first seen. A watch that did not see the battle begin,
+such as one started by a worker restart inside the battle, writes no row.
 """
 from dataclasses import replace
 from types import SimpleNamespace
@@ -20,7 +16,6 @@ QUIET = 'the battle ended with no catch, no knockout and no run'
 
 
 def shiny(**changes):
-    """A wild shiny Pikachu met with four Poké Balls in the bag."""
     from test_events import snap
     from test_strategy import mon
 
@@ -32,8 +27,6 @@ def shiny(**changes):
 
 
 def gen1_emulator(foe_hp=30, foe_moves=(33, 0, 0, 0), hooked=True):
-    """A Gen I emulator with no cartridge: the wild foe in a fake memory, the capture hook's count and the
-    policy's run count."""
     from pokesim.emulator import Emulator
     emu = Emulator.__new__(Emulator)
     emu.manual_mode, emu.paused, emu._autosave, emu._handle_events = False, False, Mock(), Mock()
@@ -61,7 +54,7 @@ def rows(emu):
 
 
 def begin(met):
-    """The decision before ``met``'s battle, out of battle at the same place, so the watch sees it begin."""
+    """The decision before ``met``'s battle, so the watch sees it begin."""
     return replace(met, frame=met.frame - 60, in_battle=0, enemy_shiny=False)
 
 
@@ -82,7 +75,6 @@ def test_gen1_a_shiny_gets_the_master_ball_last_and_never_while_a_legendary_is_m
     kept = shiny(items=(master,))
     assert choose_battle(kept, me, foe, 0).kind == 'run'
     assert shiny_refusal(kept) == 'only the Master Ball, kept for a legendary'
-    # With every legendary owned the Master Ball may go, once the other balls are spent.
     free = replace(kept, owned=frozenset({1, 144, 145, 146, 150}))
     choice = choose_battle(free, me, foe, 0)
     assert (choice.kind, choice.index) == ('item', 0), choice
@@ -124,7 +116,6 @@ def test_the_row_names_the_balls_by_class_when_met_and_the_battle():
 
 @pytest.mark.parametrize('thrown,reason', [(1, 'the only ball thrown'), (4, 'all 4 balls thrown')])
 def test_gen1_a_bag_the_battle_emptied_names_the_balls_thrown(thrown, reason):
-    # The row said "no balls" beside a bag that held 24 when the shiny was met.
     from pokesim.strategy_data import ITEMS
     emu = gen1_emulator()
     met = shiny(items=((ITEMS['POKE_BALL'], thrown),))
@@ -152,8 +143,7 @@ def test_a_battle_that_wrote_a_catch_writes_no_miss_row():
 
 @pytest.mark.parametrize('ends', [True, False], ids=['ending-move', 'plain'])
 def test_gen1_a_shiny_caught_by_a_ball_writes_no_row(ends):
-    """The cartridge's order for a Gen I catch, read through the worker's own snapshot reader. The ball
-    sets wCapturedMonSpecies before the caught text, which ends the wild shiny read (pokecore
+    """The ball sets wCapturedMonSpecies before the caught text, which ends the wild shiny read (pokecore
     snapshot.wild_shiny), and the capture hook counts the catch only at ItemUseBall.done, after that
     text. So a decision during the text sees a wild battle with no shiny in it and no catch yet."""
     from pokecore.gen1 import W_CAPTURED_MON_SPECIES, W_ENEMY_DVS, W_IS_IN_BATTLE
@@ -172,7 +162,6 @@ def test_gen1_a_shiny_caught_by_a_ball_writes_no_row(ends):
     memory[W_IS_IN_BATTLE], memory[W_ENEMY_MON] = 1, 84
     memory[W_ENEMY_DVS:W_ENEMY_DVS + 2] = b'\xea\xaa'
     assert not decide()
-    # The ball caught it: the caught text, then the capture hook.
     memory[W_CAPTURED_MON_SPECIES], memory[W_BAG_ITEMS + 1] = 84, 3
     assert not read_snapshot(memory, 5500).enemy_shiny
     decide()
@@ -233,8 +222,7 @@ def test_a_held_left_row_is_written_when_the_next_battle_begins():
 
 @pytest.mark.parametrize('case', ['left', 'notice'])
 def test_a_watch_that_did_not_see_the_battle_begin_writes_no_row(case):
-    # A worker restart inside a caught shiny's closing text: the watch starts after the catch, so its catch
-    # count already holds the catch, and the last ball left the bag empty.
+    # A worker restart inside a caught shiny's closing text: the new watch's catch count already holds the catch.
     met = shiny(items=()) if case == 'notice' else shiny()
     over = replace(met, frame=met.frame + 600, in_battle=0, enemy_shiny=False)
     emu = gen1_emulator(foe_moves=(gen1_ending_move(), 0, 0, 0))
@@ -299,8 +287,7 @@ def test_gen2_a_shiny_the_reserve_refuses_names_the_reserve(real_data, monkeypat
 
 
 def gen2_decide(emu, snapshot, moves=(33, 0, 0, 0)):
-    """One decision as the loop takes it: the policy's whole step over a memory that holds a wild foe with
-    ``moves``, then the notice. The battle's own choice is left out."""
+    """One decision in the loop's order: the policy's step, then the notice."""
     from pokecore.state import read_battle
     from pokesim.runtime.policy import Action, PolicyContext
     from test_gen2_battle_start import Cartridge
@@ -316,8 +303,7 @@ def gen2_decide(emu, snapshot, moves=(33, 0, 0, 0)):
 
 
 def gen2_met(data, monkeypatch):
-    """A Gen II emulator with no cartridge that saw a wild battle begin and met a shiny that knows a move
-    that ends the battle, and the snapshot it met the shiny in."""
+    """An emulator that saw a battle begin with a shiny that can end it, and the snapshot it met the shiny in."""
     from pokesim.gen2.emulator import Emulator
     from test_gen2_battle_start import policy_on_route
     ends = min(mid for mid, move in data.moves.items() if move.get('effect') == 'EFFECT_TELEPORT')
@@ -354,7 +340,7 @@ def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(real_data, monkeypat
 
 def test_gen2_the_answer_for_one_shiny_is_not_carried_to_the_next(real_data, monkeypatch):
     emu, met = gen2_met(real_data, monkeypatch)
-    # The next battle starts at the decision after the first one's end and its foe knows no such move.
+    # The next battle's foe knows no such move.
     emu._report_missed_shiny(later(met, 600, in_battle=0, enemy_shiny=False))
     gen2_decide(emu, later(met, 1200, x=6))
     emu._report_missed_shiny(later(met, 1800, in_battle=0, enemy_shiny=False, x=6))
@@ -366,7 +352,6 @@ def test_gen2_the_answer_for_one_shiny_is_not_carried_to_the_next(real_data, mon
 @pytest.mark.parametrize('held,reason', [(3, 'all 3 balls thrown'), (0, 'no balls')])
 def test_gen2_only_a_bag_empty_from_the_start_says_no_balls(real_data, monkeypatch, held, reason):
     emu, met = gen2_met(real_data, monkeypatch)
-    # The next shiny, met with the balls of the case, and the same battle once the bag is empty.
     emu._report_missed_shiny(later(met, 600, in_battle=0, enemy_shiny=False))
     emu._report_missed_shiny(later(met, 660, in_battle=0, enemy_shiny=False, x=6))
     emu._event.reset_mock()

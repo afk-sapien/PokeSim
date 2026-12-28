@@ -1,4 +1,3 @@
-"""The Library shelf under accounts: admins add and remove cartridges, and everyone who may create plays them."""
 import hashlib
 import sqlite3
 import threading
@@ -46,7 +45,7 @@ def test_the_per_user_shelves_of_earlier_builds_go_and_every_rom_stays(tmp_path)
         files.append(path)
     alice = identifier()
     registry.create('Blue', 'played', {}, identifier(), owner=alice)
-    # An earlier build kept who had each cartridge, and only Alice had the one her adventure plays.
+    # The table an earlier build kept. Only Alice has the cartridge her adventure plays.
     with registry.lock, registry.db:
         registry.db.execute('''CREATE TABLE rom_owners (
             rom_id TEXT NOT NULL, user_id TEXT NOT NULL, added_at REAL, PRIMARY KEY (rom_id, user_id))''')
@@ -65,7 +64,6 @@ def test_everyone_sees_every_library_cartridge_and_only_their_own_adventures(she
     alice, bob = shelves.login('alice'), shelves.login('bob')
     assert 'blue' in installed(alice) and 'blue' in installed(bob)
     assert any(row['version'] == 'blue' for row in bob.get('/api/v1/assets').json()['roms'])
-    # Bob's slots list only Bob's adventures, never Alice's.
     names = {game['name'] for item in bob.get('/api/v1/cartridges').json()['slots'] for game in item['adventures']}
     assert names == {'Blue'}
     names = {game['name'] for item in shelves.login('admin').get('/api/v1/cartridges').json()['slots']

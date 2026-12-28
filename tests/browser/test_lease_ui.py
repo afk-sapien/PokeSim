@@ -53,7 +53,7 @@ def adventure(tmp_path, monkeypatch):
 
 @contextmanager
 def checked(page):
-    """Close one person's browser, then fail on any browser error it saw."""
+    """Fail on any browser error one person's page saw."""
     errors = BrowserErrors(page)
     try:
         yield
@@ -85,7 +85,6 @@ def test_ask_refuse_hand_over_and_take_back(browser, tmp_path, monkeypatch):
         bob, carol = open_game(browser, game, 'bob'), open_game(browser, game, 'carol')
         take = bob.locator('#take-control')
         expect(take).to_have_text('Take control')
-        # With nobody in control or in line the box under the screen stays out of the way.
         expect(bob.locator('#lease')).to_be_hidden()
         take.click()
         expect(carol.locator('#lease')).to_be_visible()
@@ -127,7 +126,7 @@ def test_idle_hands_are_warned_then_lose_control(browser, tmp_path, monkeypatch)
     from playwright.sync_api import expect
     # The shortest idle limit is 30 s, the same as the warning lead, so the warning shows at once.
     monkeypatch.setenv('CONTROL_IDLE_SECONDS', '30')
-    # Hold back the page's lease reads, so Bob presses before the page knows there is a lease.
+    # Bob presses before the page knows there is a lease.
     held = []
 
     def hold_reads(route):
@@ -145,7 +144,6 @@ def test_idle_hands_are_warned_then_lose_control(browser, tmp_path, monkeypatch)
         # Unrouting sends the held reads on.
         bob.unroute('**/api/lease', hold_reads)
         assert held
-        # Move the lease clock past the limit instead of waiting, then sweep as the library does.
         game.manager.leases.clock = lambda: time.monotonic() + 31
         game.manager.leases.sweep()
         expect(bob.locator('#take-control')).to_have_text('Take control')
@@ -201,11 +199,10 @@ def test_a_pause_another_manager_replaced_stops_saying_it_is_on_its_way(browser,
     detail = 'The adventure is busy. It will pause once it can.'
     with adventure(tmp_path, monkeypatch) as game:
         leases = game.manager.leases
-        # The worker has not run either change, so neither is ever confirmed.
+        # The worker runs neither change, so neither is ever confirmed.
         monkeypatch.setattr(leases, 'kick', lambda aid: None)
 
         def busy(route):
-            # The library took the Pause and sends it again until the game runs it.
             if route.request.method == 'POST' and json.loads(route.request.post_data or '{}').get('action') == 'pause':
                 with leases.turn(game.aid):
                     desired = leases.want(game.aid, 'pause')

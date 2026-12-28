@@ -1,4 +1,3 @@
-"""tools/host_backups.py removes a backup on the host only when this machine holds an equal copy it made itself."""
 import gzip
 import json
 import os
@@ -9,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-# The tool locks with fcntl, which Windows lacks. The linux_host mark skips every test here off Linux.
+# Windows lacks fcntl but still collects this module.
 fcntl = pytest.importorskip('fcntl', reason='the backup copies are kept by a Linux host tool')
 from tools import host_backups  # noqa: E402
 
@@ -18,8 +17,8 @@ pytestmark = pytest.mark.linux_host
 
 @pytest.fixture
 def host(tmp_path, monkeypatch):
-    """A host folder with the backups b1 to b4 of 100 bytes, b1 the oldest, an empty folder of copies, and an ssh
-    and scp that run on the host folder. ``host.before`` is called with each command first."""
+    """Backups b1 to b4 of 100 bytes, b1 the oldest, and an ssh and scp that run on the host folder.
+    ``host.before`` is called with each command first."""
     app, copies = tmp_path / 'app', tmp_path / 'copies'
     (app / 'backups').mkdir(parents=True)
     copies.mkdir()
@@ -67,7 +66,6 @@ def recorded(host):
 
 
 def removal(command):
-    """Whether this command is the one that removes b1 on the host."""
     return command[0] == 'ssh' and command[-1].startswith('sh -s') and 'b1.tar.gz' in command[-1]
 
 
@@ -86,8 +84,7 @@ def test_the_host_keeps_2_and_this_machine_those_and_the_3_newest_older_ones(hos
 
 @pytest.mark.parametrize('damaged, left', [('b1', 'b1 b3 b4'), ('b4', 'b1 b2 b3 b4')])
 def test_a_copy_damaged_after_it_was_made_keeps_the_hosts_file(host, monkeypatch, damaged, left):
-    """The record holds the sha256 the copy once had, so the bytes here are read again. A damaged copy of the
-    newest backup keeps them all."""
+    """The record holds the sha256 the copy once had, so the bytes here must be read again."""
     with monkeypatch.context() as patch:
         patch.setattr(host_backups, 'ON_HOST', 4)
         run('keep', host)
@@ -216,7 +213,7 @@ def test_room_counts_the_backups_not_held_yet_and_one_more(host, monkeypatch):
 @pytest.mark.parametrize('command', ['keep', 'room'])
 @pytest.mark.parametrize('other', ['app', 'host'])
 def test_the_copies_of_one_app_are_refused_for_another(host, command, other):
-    """With a second app on the same folder, every copy of the first looked gone from its host and was removed."""
+    """On a shared folder every copy of the first app looks gone from the second's host and would be removed."""
     run('keep', host)
     second = host.app.with_name('second')
     shutil.copytree(host.app, second)
@@ -225,13 +222,12 @@ def test_the_copies_of_one_app_are_refused_for_another(host, command, other):
         host_backups.main([command, name, str(folder)])
     assert archives(host.copies) == recorded(host) == 'b1 b2 b3 b4'
     assert archives(second / 'backups') == archives(host.backups) == 'b3 b4'
-    # A slash at the end names the same folder.
     assert host_backups.main([command, 'host', f'{host.app}/']) == 0
 
 
 @pytest.mark.parametrize('case', ['the listing fails', 'the listing lacks the newest'])
 def test_a_second_listing_that_cannot_be_right_removes_no_copy_here(host, monkeypatch, case):
-    """An empty listing read as a host without backups, so the copies here were pruned to 3."""
+    """An empty listing must not read as a host without backups, or the copies here are pruned."""
     listings = []
 
     def before(command):
@@ -293,7 +289,6 @@ def test_a_copy_is_read_from_the_drive_and_not_from_memory(host, monkeypatch):
 
 
 def test_a_newest_backup_that_does_not_pass_gzip_removes_nothing(host):
-    """keep run by hand, with no deploy before it that tested the archive."""
     add(host, 5)
     run('keep', host)
     add(host, 6)
@@ -349,8 +344,7 @@ def test_a_copy_that_is_a_link_is_no_copy(host, monkeypatch):
 
 @pytest.mark.parametrize('same_drive', [True, False])
 def test_the_check_before_a_deploy_counts_the_backup_that_fetch_copies_here(host, monkeypatch, same_drive):
-    """tools/live_soak.py fetch copies the newest backup into LIVE_SOAK_ROOT after the check, so the check passed
-    and the deploy then refused at the swap."""
+    """tools/live_soak.py fetch copies the newest backup into LIVE_SOAK_ROOT after the check."""
     soak = host.app.with_name('soak')
     monkeypatch.setenv('LIVE_SOAK_ROOT', str(soak))
     if not same_drive:

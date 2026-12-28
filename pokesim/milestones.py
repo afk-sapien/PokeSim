@@ -38,7 +38,6 @@ def level_credit(species):
 
 
 def collection_credit(dexes):
-    """Apply the level-100 evolution rule to verified collection records."""
     return sorted({dex for sid, mon in SPECIES.items() if mon['dex'] in dexes
                    for dex in level_credit(sid)})
 
@@ -65,7 +64,7 @@ def status(store):
 
 
 def record_capture(db, species, trainer_id):
-    """Called in the same transaction as a new verified perfect capture receipt."""
+    """Must run in the transaction of the capture receipt."""
     value = kv.get(db, KEY, empty())
     group = perfect_group({'species': species, 'trainer_id': trainer_id})
     value['perfect_groups'][group] = value['perfect_groups'].get(group, 0) + 1
@@ -76,7 +75,6 @@ def record_capture(db, species, trainer_id):
 
 
 def _goal_row(species, level, dvs, trainer_id):
-    """Keep only milestone inputs, preserving strict integer validation."""
     level = level if type(level) is int else None
     dvs = tuple(dvs) if isinstance(dvs, (list, tuple)) and all(type(v) is int for v in dvs) else ()
     trainer_id = trainer_id if type(trainer_id) is int else None
@@ -130,12 +128,12 @@ class MilestoneTracker:
         if not snapshot.started or not snapshot.valid or self.store.read('trade_hold'):
             self.previous = None
             return
-        # The goals read only these, and an unchanged party or box decodes to the same object.
+        # An unchanged party or box decodes to the same object.
         seen = (snapshot.party, snapshot.stored_pokemon, snapshot.stored_details)
         if self.previous is not None and self.previous == self.confirmed and all(map(is_, seen, self._seen)):
             return
         self._seen = seen
-        # A fight moves the party's HP and PP on, which no goal reads.
+        # Leaves out HP and PP, which change all through a fight.
         party = _party_rows(snapshot.party)
         inputs = (party, snapshot.stored_pokemon, snapshot.stored_details)
         if inputs != self._inputs:
@@ -164,7 +162,6 @@ class MilestoneTracker:
 
 
 def apply(payload, store):
-    # Keep internal identity groups out of the public API.
     value = {key: row for key, row in status(store).items() if key != 'perfect_groups'}
     party = [dict(mon, shiny=is_shiny(mon), perfect_dvs=is_perfect(mon), **dv_rating(mon)) for mon in payload.get('party', ())]
     storage = payload.get('storage')

@@ -17,7 +17,7 @@ class RAM:
 
 
 def letter_dvs(letter):
-    """Smallest DV bytes that give an Unown letter, built by inverting GetUnownLetter."""
+    """Smallest DV bytes that give an Unown letter: GetUnownLetter inverted."""
     value = (letter - 1) * 10
     first = ((value >> 1) & 0x60) | ((value >> 3) & 0x06)
     second = ((value << 3) & 0x60) | ((value << 1) & 0x06)
@@ -98,13 +98,12 @@ def test_contest_keeps_a_shiny_over_any_prize_and_never_swaps_one_away(monkeypat
                           read=lambda name, size: dvs.get(name, bytes(size)))
     keep = []
     monkeypatch.setattr(contest, 'choose', lambda tiles, label, exact=False: keep.append(label) or 'a')
-    # A shiny Caterpie replaces the wanted Scyther the contest was after.
+    # A shiny Caterpie replaces the wanted Scyther.
     contest.control(policy, snapshot, mem)
     assert keep == ['YES']
     snapshot.text = 'FIGHT PKMN PACK RUN'
     bytes_.update(wMenuCursorX=1, wMenuCursorY=2)
     assert contest.control(policy, snapshot, mem) == 'a'  # PARK BALL, not RUN
-    # A held shiny is never swapped for the wanted species.
     dvs.update({'wEnemyMonDVs': b'\x00\x00', 'wContestMonDVs': b'\x2a\xaa'})
     bytes_.update(wEnemyMonSpecies=123, wContestMonSpecies=10)
     snapshot.text = 'Switch POKéMON? YES NO'
@@ -114,7 +113,6 @@ def test_contest_keeps_a_shiny_over_any_prize_and_never_swaps_one_away(monkeypat
 
 
 def test_a_held_shiny_goes_straight_to_the_judges(monkeypatch):
-    """Nothing is caught while a shiny is held, so the contest no longer runs out its timer."""
     data = SimpleNamespace(encounters=[], items={'SUN_STONE': 1}, maps={1: {'constant': 'NATIONAL_PARK_BUG_CONTEST'}})
     policy = SimpleNamespace(data=data, collection={'contest': {'entered': True, 'started': 0}, 'prerequisites': ()},
                              demand={}, memory=None, decisions=10)

@@ -78,7 +78,6 @@ def test_gen1_a_missing_entry_waits_when_only_the_upgrade_slot_is_free():
     emulator = SimpleNamespace(paused=False, manual_mode=False, stall=None, loop_guard=None, policy=policy, snapshot=state,
                                supervisor=Supervisor(), play_clock=SimpleNamespace(frames=0))
     assert policy.boxes_full and Emulator.help_request(emulator, {'action': 'battle'})['reason'] == pcvalue.BOXES_FULL
-    # With two slots free it is caught as before, and the request clears.
     roomy = replace(state, box_counts=(20,) * 11 + (18,), boxed_pokemon=((sid(1), 50),) * 18)
     assert choose_battle(roomy, party[0], enemy, 0, collect_missing=True,
                          reserve=policy._reserve(roomy, sid(25), mem)).kind == 'item'
@@ -87,7 +86,7 @@ def test_gen1_a_missing_entry_waits_when_only_the_upgrade_slot_is_free():
 
 def test_gen1_a_trainers_missing_species_never_asks_for_room():
     from pokesim.emulator import Emulator
-    # The same full PC as above, but the missing species belongs to a trainer, so no ball can be thrown.
+    # The missing species belongs to a trainer, so no ball can be thrown.
     party = tuple(mon(level=50) for _ in range(6))
     state = collection(party=party, stored_pokemon=(), box_counts=(20,) * 11 + (19,), active_box=11,
                        boxed_pokemon=((sid(1), 50),) * 19, in_battle=2)
@@ -170,7 +169,6 @@ def test_gen2_a_legendary_trip_leaves_a_better_copy_of_an_owned_species(real_dat
     policy.goal = SimpleNamespace(key='legend_lugia', kind=HUNT)
     assert fight(policy, snapshot, mem).button != throw
     if reason == 'returned':
-        # The returned legendary the trip is for is still caught.
         lugia = SimpleNamespace(**{**vars(snapshot), 'map': real_data.map_ids['WHIRL_ISLAND_LUGIA_CHAMBER'],
                                    'enemy_species': 249, 'enemy_max_hp': 200, 'roamers': ()})
         assert fight(policy, lugia, mem).button == throw
@@ -199,7 +197,6 @@ def test_gen2_a_missing_entry_waits_when_only_the_upgrade_slot_is_free(real_data
     assert room(snapshot) == pcvalue.UPGRADE_RESERVE
     assert fight(policy, snapshot, mem).button != throw and policy.boxes_full
     assert pcvalue.boxes_full(policy.boxes_full, room(snapshot))
-    # With a spare to release after it, the missing entry is caught and the request clears.
     spare = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(1,) * 5)
     policy.pc_rated = lambda snapshot, extra=(): pcvalue.rate([floor, spare, *extra])
     assert fight(policy, snapshot, mem).button == throw and not policy.boxes_full

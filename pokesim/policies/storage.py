@@ -13,8 +13,7 @@ FIELD_MOVE_GOALS = {'party_cut': 15, 'party_fly': 19, 'party_surf': 57, 'party_s
 
 
 def field_partners(snapshot, goal_key):
-    """(box, position, level) of each stored partner a field-move goal can withdraw. Fly takes only one
-    it costs no battle move (progression.fly_free), as fly_goal asked for."""
+    """(box, position, level) of each stored partner a field-move goal can withdraw."""
     if goal_key == 'party_fly':
         return [(mon.box, mon.position, mon.level) for mon in snapshot.stored_details if fly_free(mon)]
     move = FIELD_MOVE_GOALS.get(goal_key)
@@ -30,11 +29,11 @@ class StorageController:
     avoid: frozenset = frozenset()
     # Trainer ids of linked adventures (trade/partners.py), refreshed with ``avoid``.
     partners: frozenset = frozenset()
-    # The (dex, DVs) of the party seen at this PC visit (pcvalue.VisitTeam), so a member deposited at
-    # this visit is never released at it. The planner refreshes it every step.
+    # The (dex, DVs) of the party seen at this PC visit, so a member deposited at this visit is never
+    # released at it. The planner refreshes it every step.
     team: frozenset = frozenset()
-    # The planner's own release ranking (snapshot -> (box, position) or None), so the menu takes the
-    # Pokémon it chose with every input: League rewards, owner requests and the Favor setting.
+    # The planner's own release ranking (snapshot -> (box, position) or None), so the menu releases exactly the
+    # Pokémon the planner chose.
     ranker: object = field(default=None, compare=False, repr=False)
 
     def _release(self, snapshot, project, preferences, collection):
@@ -46,23 +45,16 @@ class StorageController:
     @staticmethod
     def release_target(snapshot, project, preferences, collection=None, avoid=(), partners=frozenset(),
                        rewards=frozenset(), requested=None, favor=None, team=frozenset()):
-        """The Pokémon to let go as (box, position), lowest value first (pcvalue.py). ``avoid`` holds
-        slots whose release just failed and ``team`` is as on the controller.
-
-        The running project's family, a League rotation parent and a trade's give are stock, which holds
-        a plan role for its best copies. Peer demand keeps the copies it asks for. ``partners`` are the
-        linked adventures, ``rewards`` the League reward marks and ``requested`` the owner's release
-        requests. An open DV hunt keeps its best copy (team.hunt_focus).
-        """
+        """The Pokémon to let go as (box, position), lowest value first. ``avoid`` holds slots whose release just
+        failed. The other inputs are as in team.entries."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles, favor,
                               team, hunt_focus(project))
 
     @staticmethod
     def plan_inputs(project, collection=None, snapshot=None):
-        """The stock species, role keys, gift species and copy demand the running plan gives a release.
-        Stock maps each species to 'plan' or, for a trade's give, 'trade'. The copy each wanted in-game
-        trade would hand over holds a role too (collection.trade_gives)."""
+        """(stock, role keys, gift species, copy demand) the running plan gives a release. Stock maps each species
+        to 'plan' or, for a trade's give, 'trade'."""
         project = project or {}
         stock = set(project.get('family', [project['parent']])) if project.get('method') in ('evolve', 'train') and project.get('parent') else set()
         if project.get('league_rotation') and not project.get('rotation_ready'):
@@ -92,8 +84,8 @@ class StorageController:
 
     @staticmethod
     def withdrawal(snapshot, project, collection):
-        """Where the Pokémon a collection or League goal withdraws next sits, as (box, position), or None when
-        no box holds it. The withdraw itself (target) and the open box's owner (withdraw_box) both read this."""
+        """(box, position) of the Pokémon a collection or League goal withdraws next, or None when no box holds
+        it."""
         if project.get('trainee_key'):
             matches = [mon for mon in Collection.partner_matches(snapshot, project) if 'party_index' not in mon]
             return (matches[0]['box'], matches[0]['position']) if len(matches) == 1 else None
@@ -108,8 +100,7 @@ class StorageController:
         """The box holding the Pokémon the running goal's next PC move withdraws, the open box included, or
         None when that move withdraws nothing.
 
-        The goal owns the open box while this names one, and no make-room switch runs (strategic.py). A switch
-        would open a roomier box, the goal would open its own again, and the two would trade the open box.
+        While this names a box no make-room switch may run, or the two would swap the open box back and forth.
         """
         if len(snapshot.party) >= 6:
             return None
@@ -223,7 +214,6 @@ class StorageController:
         raise ValueError(f'Unsupported PC menu: {kind}')
 
     def day_care_step(self, snapshot, screen, project):
-        """The PC move of the Day Care errand ``project`` (Collection.day_care_move), after opening its box."""
         move = Collection.day_care_move(snapshot, project)
         if not isinstance(move, tuple) or move[0] not in ('deposit', 'withdraw'):
             return MenuDecision(tap('b'))
@@ -240,13 +230,11 @@ class StorageController:
 
 
 def day_care(goal_key, project):
-    """Whether ``goal_key`` is a PC visit of a Day Care errand."""
     return goal_key == 'party_collection' and bool(project) and project.get('method') == 'day_care'
 
 
 def day_care_box(snapshot, move):
-    """The box a Day Care errand's PC ``move`` needs open: one with room for a deposit, or the box of the
-    Pokémon to withdraw. None when the open box serves."""
+    """The box a Day Care errand's PC ``move`` needs open, or None when the open box serves."""
     if not isinstance(move, tuple):
         return None
     if move[0] == 'deposit' and snapshot.box_full:

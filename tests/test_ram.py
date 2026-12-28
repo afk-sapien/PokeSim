@@ -1,9 +1,5 @@
-"""Repairs to Gen I party memory."""
-
-
 def headless(memory, tmp_path):
-    """A stand-in headless run over ``memory``, with the store, journal memory, goal watch, achievements and
-    retries a read observes into."""
+    """A stand-in headless run over ``memory``, with everything a read observes into."""
     from types import SimpleNamespace
     from pokesim.events import RunMemory
     from pokesim.legendary import LegendaryRecovery
@@ -17,7 +13,6 @@ def headless(memory, tmp_path):
 
 
 def adapter():
-    """A Red adapter that has read nothing yet."""
     from pokesim.adapter import Gen1Adapter
     made = Gen1Adapter.__new__(Gen1Adapter)
     made.last, made.pending = None, []
@@ -61,7 +56,7 @@ def test_a_headless_read_resets_a_box_level_in_the_enemy_party_slot_when_a_wild_
     memory = bytearray(0x10000)
     red = adapter()
     run = headless(memory, tmp_path)
-    # A catch with a full party sent a level 34 Pokémon to a box.
+    # 0x22 is the level of a Pokémon the game sent to a box, since the party was full.
     memory[W_ENEMY_MON_PARTY_POS] = 0x22
     red.read(run)
     assert memory[W_ENEMY_MON_PARTY_POS] == 0x22

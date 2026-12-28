@@ -1,8 +1,7 @@
 """Repeat native gifts and exchanges through durable walking opportunities.
 
-Each activity's return is an ``event`` row in the claims ledger (return_claims). The kv value
-keeps each activity's walking clock, its fossil and dojo choice, the count at the venue, and the
-guards that keep a spent room closed.
+Each return is an ``event`` row in return_claims. The kv value keeps the walking clocks, their choices
+and the guards that keep a spent room closed.
 """
 from dataclasses import dataclass
 from functools import lru_cache
@@ -21,25 +20,24 @@ from .strategy_data import DATA, EVENTS, ITEMS, MAPS, SPECIES, WORLD, event_set
 KEY = 'step-events-v1'
 TRADE_FLAGS = W_COMPLETED_IN_GAME_TRADE_FLAGS
 FOSSILS = {'helix': (138, 'HELIX_FOSSIL'), 'dome': (140, 'DOME_FOSSIL'), 'amber': (142, 'OLD_AMBER')}
-# In-game trades for species with no other source, as indexes into TradeMons.
+# In-game trades for species with no other source: (index into TradeMons, dex number, room).
 TRADES = ((1, 122, 'ROUTE_2_TRADE_HOUSE'), (4, 83, 'VERMILION_TRADE_HOUSE'),
           (5, 108, 'ROUTE_18_GATE_2F'), (6, 124, 'CERULEAN_TRADE_HOUSE'))
 if current_variant() == 'yellow':
-    # Yellow trades Mr. Mime only. Its other trades offer species found in the wild.
+    # Yellow's other trades offer species found in the wild.
     TRADES = ((1, 122, 'ROUTE_2_TRADE_HOUSE'),)
 
 
 def snorlax():
-    """The Route 12 Snorlax's beaten flag and object bit.
+    """The Route 12 Snorlax's beaten flag and object bit. Either alone means the encounter was spent.
 
-    The route script hides Snorlax as the battle starts and sets the beaten flag once it ends. A
-    blackout skips the flag, so either bit alone means the encounter was spent.
+    The script hides Snorlax as the battle starts and sets the flag once it ends. A blackout skips the flag.
     """
     return flag('EVENT_BEAT_ROUTE12_SNORLAX'), toggle('ROUTE_12', named('ROUTE_12', 'SNORLAX'))
 
 
 def named(room, label):
-    """The index of the room object whose text names it, since Yellow adds objects before some."""
+    """Yellow adds objects before some, so the index differs by game."""
     objects = WORLD[MAPS[room]]['objects']
     return next(i for i, row in enumerate(objects) if label in row[4])
 
@@ -62,7 +60,6 @@ def write(memory, bit, value):
 
 
 def trade_flags(memory):
-    """The bytes that hold which in-game trades are done."""
     return tuple(memory[TRADE_FLAGS + byte] for byte in sorted({index // 8 for index, _, _ in TRADES}))
 
 
@@ -106,7 +103,6 @@ def activities(choice='helix', dojo=106):
 
 
 def choices(snapshot):
-    """Prefer missing families, then the weakest known natural potential."""
     from dataclasses import asdict
     mons = [asdict(mon) for mon in snapshot.party if not mon.pending] + snapshot.storage_entries()
     def rank(dexes):
@@ -123,13 +119,12 @@ def choices(snapshot):
 
 
 def new_clock(total, every, fossil='helix', dojo=106):
-    """An activity's first walking clock at ``total`` steps walked, with the fossil and dojo gift it offers."""
     return {'next_at': total + every, 'interval': every, 'cycle': 0, 'choice': fossil, 'dojo': dojo}
 
 
 def eligible(default, row, snapshot, memory):
-    """Whether this game has reached the activity, so its clock counts. ``row`` is its claim, if it has one.
-    A restart clears the claims and keeps the clocks, so a new game's activity waits for its story."""
+    """Whether this game has reached the activity. ``row`` is its claim or None.
+    A restart clears the claims but keeps the clocks, so a clock alone proves nothing."""
     if row is not None:
         return True
     if default.key == 'fossil':
@@ -138,13 +133,10 @@ def eligible(default, row, snapshot, memory):
 
 
 def observe(store, snapshot, memory, keeps=None):
-    """Open, close and journal each activity's walking return, and say whether the cartridge changed.
+    """Returns (events, whether game memory changed).
 
-    ``keeps(dex)`` says whether the PC would keep one more copy, rated with no DVs as the battle rates
-    one with its own (collection.improves). A returning encounter it would release is skipped until the
-    next walking milestone and journaled once, as Gen II skips one (gen2/returns.py). Snorlax's DVs are
-    rolled in the battle, which catches only a copy the PC keeps. Blue and Yellow walked to Route 12
-    for every return, knocked out the copy they met and found Snorlax back the moment they left.
+    ``keeps(dex)`` says whether the PC would keep one more copy. An encounter it would release is skipped
+    until the next walking milestone, or the run would walk there again and again.
     """
     walking = store.read(STEPS) or {}
     if not snapshot.valid or not snapshot.started or not walking.get('available'):
@@ -175,15 +167,14 @@ def observe(store, snapshot, memory, keeps=None):
             if clock['interval'] != every:
                 clock.update(interval=every, next_at=total + every)
             if state == ledger.OPEN and safe and snapshot.map not in (default.room, spec.room):
-                # A reload went back to before the visit opened, so it opens again with no second notice.
+                # A reload went back to before the visit opened, so open it again without a second notice.
                 for bit in spec.bits:
                     changed |= write(memory, bit, False)
                 return_claims.mark(db, spec.key, ledger.DELIVERED, now, spec.dex)
                 state = ledger.DELIVERED
             if (state == ledger.DELIVERED and safe and snapshot.map == spec.room
                     and not any(read(memory, bit) for bit in spec.done)):
-                # PC preparation may release a spare before the visit. Compare the
-                # acquisition with inventory at the venue, not at the walking milestone.
+                # Count at the venue, since PC preparation may release a spare before the visit.
                 clock['baseline'] = population(snapshot, spec)
             if (state == ledger.DELIVERED and safe and any(read(memory, bit) for bit in spec.done)
                     and not (spec.encounter and snapshot.map == spec.room)):
@@ -233,8 +224,7 @@ def observe(store, snapshot, memory, keeps=None):
                            for activity in activities(clock['choice'], clock['dojo']) if activity.key == key
                            for bit in activity.bits}
             for name, guard in value.get('guards', {}).items():
-                # Every guard is set with a claim, and a restart clears the claims but not the guards.
-                # So a guard holds only an activity this game has claimed, never the last game's.
+                # A restart clears the claims but not the guards, so a guard without a claim is the last game's.
                 if snapshot.map != guard['room'] and name.split(':')[0] in found:
                     for bit, closed in zip(guard['bits'], guard['closed']):
                         if tuple(bit) not in opened_bits:
@@ -245,7 +235,7 @@ def observe(store, snapshot, memory, keeps=None):
 
 
 def skipped(db, spec, state, events, keeps, now):
-    """Whether a returning encounter is declined because the PC would release it, journaled once per run of skips."""
+    """Whether the PC would release the encounter. Journaled once per run of skips."""
     if keeps is None or not spec.encounter or keeps(spec.dex):
         return False
     if state != ledger.DECLINED:
@@ -257,7 +247,7 @@ def skipped(db, spec, state, events, keeps, now):
 
 
 def hold_closed(value, spec, memory):
-    """Keep the activity's bits as they are now while it is closed, so an older checkpoint cannot reopen it."""
+    """Guard the activity's bits as they are now, so an older checkpoint cannot reopen it."""
     value['guards'] = {**value.get('guards', {}), f'{spec.key}:{spec.room}': {
         'room': spec.room, 'bits': spec.bits, 'closed': [int(read(memory, bit)) for bit in spec.bits]}}
 
@@ -274,8 +264,7 @@ def population(snapshot, spec):
 
 @kept
 def available(store):
-    """The activities whose flags wait cleared in the cartridge, with the Pokémon, room and item each
-    gives and when its claim was delivered."""
+    """The activities whose flags wait cleared in the cartridge."""
     if not getattr(config, 'EVENT_RETURN_STEPS', 100000):
         return {}
     clocks = (store.read(KEY) or {}).get('clocks', {})
@@ -288,9 +277,8 @@ def available(store):
 
 
 def next_return(store, snapshot, memory):
-    """The return whose walking clock ends first, as its name and the steps left, or None when no clock runs.
-    A clock that ended waits for a visit or a League win, not for steps. One the last game left brings
-    this game nothing until it is eligible."""
+    """(name, steps left) of the return whose walking clock ends first, or None. A clock that ended waits
+    for a visit or a League win, not for steps."""
     from . import legendary_returns, mew_returns
     walking = store.read(STEPS) or {}
     if not walking.get('available'):

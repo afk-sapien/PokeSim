@@ -23,7 +23,7 @@
   if (!$('#ledger-search').value) $('#ledger-search').value = params.get('q') || ''
   $('#ledger-filter').value = params.get('show') === 'recorded' ? 'recorded' : 'all'
   if ([...$('#ledger-sort').options].some(option => option.value === params.get('sort'))) $('#ledger-sort').value = params.get('sort')
-  // Columns counted from receipts. Held now and In bag now are read from the running game instead.
+  // Columns counted from receipts. Held now and In bag now come from the running game.
   const counted = new Set(['wild', 'trainer', 'defeated', 'caught', 'gift', 'traded_in', 'traded_out', 'bought', 'used'])
   const date = value => new Date(value * 1000).toLocaleString(undefined, {dateStyle: 'medium'})
   let ledger = {}
@@ -45,7 +45,7 @@
     : `Purchased counts quantities bought at shops and vending machines. Used counts consumed items, including balls thrown, healing items, stones, and TMs. Reusable items show “Not counted”. Moving, selling, discarding, or giving items away does not count as use.`
   $('#ledger-help').textContent = help(1)
   function blank(cell, key) {
-    // Say why a cell has no number, so a missing count never reads as zero.
+    // A missing count must not read as zero.
     if (key === 'per_catch') {
       cell.textContent = 'No catches'
       cell.title = 'Shown once this species is caught while wild encounters are counted.'
@@ -111,7 +111,6 @@
     if (!selected.length) add(add(fragment, 'tr'), 'td', 'No matching records.').colSpan = columns.length + 1
     $('#ledger-rows').replaceChildren(fragment)
     $('#ledger-status').textContent = `${selected.length} of ${rows.length} ${pokemon ? 'Pokémon' : 'items'}`
-    // The pressed key names the order shown, and a screen reader hears the same.
     for (const key of $('#ledger-order').querySelectorAll('[data-order]'))
       key.setAttribute('aria-pressed', String((key.dataset.order === 'desc') === descending))
   }
@@ -153,7 +152,6 @@
           itemArtwork = artwork?.active === 'community' ? artwork.revision : null
         } catch (_) { /* Keep the last known artwork setting while reconnecting. */ }
       }
-      // The Champion shop sits under the filters, one row per offer, with the rules after them.
       const shop = data.champion_shop
       $('#champion-shop').hidden = pokemon || !shop
       if (!pokemon && shop) {

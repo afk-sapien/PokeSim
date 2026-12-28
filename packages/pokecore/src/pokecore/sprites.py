@@ -1,15 +1,12 @@
 """Decode the 151 front portraits out of a Red, Blue or Yellow cartridge.
 
-The artwork is in the ROM the owner supplied, so there is nothing to ship and nothing to
-download. Pictures come back as rows of colour indices 0 (lightest) to 3 (darkest), and
-:func:`png` writes any such picture as a PNG with the standard library alone. Ported from pret/pokered `home/uncompress.asm`: a picture is two 1bpp chunks,
-each written two bits at a time down byte-columns over four passes, then differentially
-decoded row by row and merged into one 2bpp image.
+Pictures come back as rows of colour indices 0 (lightest) to 3 (darkest). Ported from
+pret/pokered `home/uncompress.asm`: a picture is two 1bpp chunks, each written two bits at a
+time down byte-columns over four passes, then differentially decoded row by row and merged
+into one 2bpp image.
 
-Verified against pret's own reference PNGs at the pinned revision: all 151 decode
-pixel-for-pixel, including Mew, whose header sits outside the base-stats table because it
-was squeezed into 300 bytes of leftover space late in development. Yellow keeps the
-same table and picture banks, with Mew's header inside the table and its picture in bank 9.
+Red and Blue keep Mew's header outside the base-stats table. Yellow has it inside, with the
+picture in bank 9.
 """
 from __future__ import annotations
 
@@ -25,13 +22,11 @@ MEW_DEX = 151
 ENTRY = 28
 MEW_INTERNAL = 0x15
 
-# Lightest to darkest RGBA, the default palette for :func:`png`. The lightest shade is
-# transparent so one portrait works on any background.
+# Lightest to darkest RGBA. The lightest is transparent so a portrait works on any background.
 SHADES = ((255, 255, 255, 0), (168, 168, 160, 255), (88, 88, 84, 255), (16, 16, 16, 255))
 
 
 def sprite_bank(internal: int, yellow: bool = False) -> int:
-    """Which ROM bank holds a species' picture, keyed by its internal index."""
     if internal == MEW_INTERNAL and not yellow:
         return 0x01
     if internal < 0x1F:
@@ -130,7 +125,7 @@ def _xor(target, source):
 
 
 def base_stats(rom: bytes, dex: int, yellow: bool = False) -> bytes:
-    """The 28-byte base stats entry for ``dex``. Red and Blue keep Mew's outside the table."""
+    """The 28-byte base stats entry for ``dex``."""
     if dex == MEW_DEX and not yellow:
         return rom[MEW_BASE_STATS:MEW_BASE_STATS + ENTRY]
     offset = BASE_STATS + (dex - 1) * ENTRY
@@ -177,11 +172,7 @@ def decode(rom: bytes, bank: int, pointer: int) -> tuple[list[list[int]], int, i
 
 
 def front_sprite(rom: bytes, dex: int, internal: int | None = None, yellow: bool | None = None):
-    """Decode Pokédex number ``dex``: colour indices, then width and height in tiles.
-
-    ``internal`` is the species index and defaults to :data:`identity.GEN1_INDEX`. ``yellow``
-    defaults to whether ``rom`` is the Yellow cartridge.
-    """
+    """(colour index rows, width in tiles, height in tiles). ``internal`` is the species index."""
     if yellow is None:
         yellow = is_yellow(rom)
     if internal is None:
@@ -193,7 +184,7 @@ def front_sprite(rom: bytes, dex: int, internal: int | None = None, yellow: bool
 
 
 def png(pixels, palette=SHADES) -> bytes:
-    """A minimal RGBA PNG of rows of palette indices, so no imaging library is needed."""
+    """An RGBA PNG of rows of palette indices."""
     height, width = len(pixels), len(pixels[0])
     raw = bytearray()
     for row in pixels:
@@ -211,6 +202,6 @@ def png(pixels, palette=SHADES) -> bytes:
 
 
 def portraits(rom: bytes) -> dict[int, list[list[int]]]:
-    """Every front portrait the cartridge holds, as Pokédex number -> colour index rows."""
+    """{Pokédex number: colour index rows}."""
     yellow = is_yellow(rom)
     return {dex: front_sprite(rom, dex, GEN1_INDEX[dex], yellow)[0] for dex in range(1, MEW_DEX + 1)}

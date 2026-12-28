@@ -1,11 +1,3 @@
-"""Synthetic full-sequence tests for the Gold, Silver and Crystal shortcuts. No ROM needed.
-
-``Game2`` is a scripted stand-in for a Gen 2 cartridge. It keeps a small model of
-the party, pack, PC and battle, writes it to WRAM through the version's symbol
-map, and draws each screen into the 20x18 tilemap the way the game lays it out.
-The shortcuts read only that memory: the screen comes from Core's own classifier.
-Every input goes through ``port.send``. ``port.choose`` fails the test if called.
-"""
 from collections import defaultdict
 from functools import lru_cache
 
@@ -98,7 +90,10 @@ class BankedMemory:
 
 
 class Game2:
-    """A menu-level model of a Gen 2 game. ``screen`` is the fake's own state name."""
+    """A menu-level model of a Gen 2 game that writes WRAM and draws each screen as the game does.
+
+    ``screen`` is the fake's own state name.
+    """
 
     def __init__(self, version='crystal', *, party=None, items=(), balls=(), key=(), tms=(), pc=(), box=(),
                  battle=0, screen='overworld', stock=(), badges=0xFF, towns=('VIOLET CITY', 'CHERRYGROVE CITY'),
@@ -149,7 +144,6 @@ class Game2:
             self.go_pc()
         self.sync()
 
-    # Port ---------------------------------------------------------------------------
     def port(self, **extra):
         def choose(label):
             raise AssertionError(f'Gen 2 run() must not call port.choose ({label})')
@@ -170,7 +164,6 @@ class Game2:
             self.sync()
         return True
 
-    # Model helpers ------------------------------------------------------------------
     def pocket_name(self, item):
         return gen2_pocket(item, self.version)
 
@@ -195,7 +188,6 @@ class Game2:
     def mon_name(self, index):
         return self.party[index]['nick']
 
-    # Screens ------------------------------------------------------------------------
     def say(self, *pages, then):
         self.pages, self.after, self.screen = list(pages), then, 'text'
 
@@ -253,7 +245,6 @@ class Game2:
         elif button == 'b':
             self.go_overworld()
 
-    # Pack
     def entries(self):
         return self.pockets[gen2ui.POCKETS[self.pocket]]
 
@@ -349,7 +340,6 @@ class Game2:
         else:
             self.say("OAK: KRIS! This isn't the time to use that!", then=lambda: self.go_bag(self.bag_mode))
 
-    # Party
     PROMPTS = {'use': 'Use on which POKéMON?', 'teach': 'Teach which POKéMON?', 'give': 'Give to which POKéMON?',
                'switch': 'Move to where?', 'battle': 'Choose a POKéMON.', 'field': 'Choose a POKéMON.',
                'deleter': 'Choose a POKéMON.', 'daycare': 'Which one should I raise?', 'show': 'Show me which one?'}
@@ -559,7 +549,6 @@ class Game2:
             self.remove(self.item)
             self.say('1, 2 and... Poof!', f"{member['nick']} learned the move!", then=lambda: self.go_bag('field'))
 
-    # Field moves
     def field_move(self, slot, move):
         nick = self.mon_name(slot)
         back = lambda: self.go_party('field', slot)  # noqa: E731
@@ -591,7 +580,6 @@ class Game2:
             self.map = (self.map[0] + 1 + self.town, 3)
             self.go_overworld()
 
-    # Battle
     def go_battle_menu(self):
         self.screen, self.battle_cursor = 'battle_menu', getattr(self, 'battle_cursor', (9, 14))
 
@@ -639,7 +627,6 @@ class Game2:
         self.yes_no('Will KRIS change POKéMON?', yes=lambda: self.go_party('battle', self.active),
                     no=self.go_battle_menu)
 
-    # Quantities
     def go_quantity(self, mode, top):
         self.qty_mode, self.qty_top, self.qty, self.screen = mode, top, 1, 'quantity'
 
@@ -678,7 +665,6 @@ class Game2:
                 self.add(item, amount)
                 self.say('Withdrew the item.', then=self.go_pc_items)
 
-    # Mart
     def go_mart(self):
         self.open_menu(['BUY', 'SELL', 'QUIT'], {'BUY': self.go_mart_list, 'SELL': lambda: self.go_bag('sell'),
                                                 'QUIT': self.go_overworld}, self.go_overworld)
@@ -697,7 +683,6 @@ class Game2:
             self.item = self.stock[self.index]
             self.go_quantity('buy', 99)
 
-    # PC
     def go_pc(self):
         self.open_menu(["BILL'S PC", "KRIS'S PC", 'TURN OFF'],
                        {"BILL'S PC": self.go_bills_pc, "KRIS'S PC": self.go_players_pc,
@@ -793,7 +778,6 @@ class Game2:
             else:
                 self.go_quantity('withdraw', qty)
 
-    # Memory -------------------------------------------------------------------------
     def put(self, symbol, data, offset=0):
         bank, address = self.symbols[symbol]
         self.memory.banks[bank][address + offset:address + offset + len(data)] = bytes(data)
@@ -864,7 +848,6 @@ class Game2:
         getattr(self, 'draw_' + self.screen)()
         put('wTilemap', self.tiles)
 
-    # Drawing ------------------------------------------------------------------------
     def text_at(self, x, y, text):
         data = encode(text, self.version)
         self.tiles[y * 20 + x:y * 20 + x + len(data)] = data
@@ -1010,8 +993,6 @@ def refused(result, game, text):
     assert not result['shortcut']['completed'] and game.inputs == []
 
 
-# Items ----------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
 def test_field_heal_turns_to_the_pocket_and_finishes_at_the_overworld(version):
     game = Game2(version, items=[(ESCAPE_ROPE, 1), (POTION, 2)], balls=[(POKE_BALL, 3)])
@@ -1023,9 +1004,8 @@ def test_field_heal_turns_to_the_pocket_and_finishes_at_the_overworld(version):
 
 
 def test_a_phone_call_on_the_way_to_the_start_menu_is_passed_and_the_item_still_used():
-    # Crystal seed 7 on the deep post-game rung: a call rang as the shortcut pressed START. Its 12 pages
-    # printed slowly and used up the start menu's 30 tries, so the stone use stopped as a menu that did not
-    # respond. This fake prints a page at once, one try a page, so 40 pages stand in for that call.
+    # A call's pages must not use up the start menu's 30 tries. This fake prints a page at once, one try
+    # a page, so 40 pages stand in for a slow call.
     game = Game2(items=[(POTION, 1)])
     call = [f'Page {page} of the call.' for page in range(1, 41)]
     rang = []
@@ -1136,8 +1116,6 @@ def test_toss_sets_the_quantity_and_confirms():
     refused(toss_item(game.port(), BICYCLE), game, 'too important')
 
 
-# Held items -----------------------------------------------------------------------------
-
 def test_give_and_take_a_held_item():
     game = Game2(items=[(LEFTOVERS, 1), (POTION, 1)])
     result = give_item(game.port(), LEFTOVERS, 1)
@@ -1156,8 +1134,7 @@ def test_give_swaps_only_when_asked():
 
 
 def test_a_swap_into_a_full_pocket_uses_the_entry_the_given_item_frees():
-    """The game takes the given item out of the bag before it puts the old one back, so a last
-    copy leaves its entry free for the returned item."""
+    """The game takes the given item out of the bag before it puts the old one back."""
     filler = [(item, 1) for item in range(0x20, 0x100)
               if gen2_pocket(item, 'crystal') == 'items' and item not in (POTION, LEFTOVERS)][:19]
     game = Game2(items=[(POTION, 1), *filler], party=[mon('ONE', item=LEFTOVERS), mon('TWO')])
@@ -1180,8 +1157,6 @@ def test_held_item_prechecks_send_nothing():
     refused(give_item(game.port(), POTION, 0), game, 'outside battle')
 
 
-# Registered items -----------------------------------------------------------------------
-
 @pytest.mark.parametrize('version', ['gold', 'crystal'])
 def test_register_item_puts_the_bicycle_on_select(version):
     game = Game2(version, items=[(POTION, 1)], key=[SUPER_ROD, BICYCLE])
@@ -1200,8 +1175,6 @@ def test_register_item_prechecks_send_nothing():
     game = Game2(items=[(POTION, 1)], key=[BICYCLE], battle=1, screen='battle_menu')
     refused(register_item(game.port(), BICYCLE), game, 'outside battle')
 
-
-# Party and battle -----------------------------------------------------------------------
 
 def test_switch_in_battle_from_the_menu_and_from_the_switch_prompt():
     game = Game2(battle=2, screen='battle_menu', party=[mon('ONE'), mon('TWO'), mon('SIX')])
@@ -1332,8 +1305,6 @@ def test_run_away_and_trainer_refusal():
     refused(run_away(game.port()), game, 'trainer')
 
 
-# Field moves ----------------------------------------------------------------------------
-
 @pytest.mark.parametrize('move', ['STRENGTH', 'SURF', 'CUT', 'FLASH', 'WHIRLPOOL', 'WATERFALL', 'ROCKSMASH',
                                   'HEADBUTT'])
 def test_field_moves(move):
@@ -1377,8 +1348,6 @@ def test_fly_needs_the_storm_badge_not_the_mineral_badge():
     refused(use_field_move(game.port(), 'FLY', 0, 'Cherrygrove City'), game, 'badge')
 
 
-# Mart -----------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('version', ['gold', 'crystal'])
 def test_buy_and_sell_at_a_mart(version):
     game = Game2(version, screen='mart', stock=[POKE_BALL, POTION, ESCAPE_ROPE, 0x0E, 0x09], items=[(POTION, 1)])
@@ -1403,8 +1372,6 @@ def test_mart_refusals():
     game = Game2(screen='mart', stock=[POTION], items=[(POTION, 99)])
     refused(buy_item(game.port(), POTION), game, 'more than 99')
 
-
-# PC -------------------------------------------------------------------------------------
 
 def pc_game(**options):
     options.setdefault('party', [mon('ONE'), mon('TWO'), mon('SIX')])
@@ -1455,8 +1422,6 @@ def test_item_pc_deposit_and_withdraw():
     refused(deposit_item(game.port(), TM01), game, 'TMs and HMs')
 
 
-# Queries --------------------------------------------------------------------------------
-
 def test_queries_and_screens_read_gen2_memory():
     game = Game2(items=[(POTION, 2)], balls=[(POKE_BALL, 1)], tms=[(TM01, 1), (HM01, 1)],
                  party=[mon('ONE', item=LEFTOVERS), mon('TWO')], box=[mon('ROCK')])
@@ -1486,7 +1451,7 @@ def test_pre_game_screens_read_the_play_time_flag(version):
     # A soft reset leaves the last game in WRAM but clears the play time flag.
     game.memory.banks[bank][timer] = 0
     assert current_screen(game.memory, version) == 'title'
-    # hMapAnims only runs in the overworld, so an animating map is never the title.
+    # hMapAnims only runs in the overworld.
     anims = 0xFFDE if version == 'crystal' else 0xFFE0
     game.memory.banks[0][anims] = 1
     assert current_screen(game.memory, version) == 'overworld'
@@ -1512,8 +1477,6 @@ def test_list_items_reads_every_pocket(monkeypatch):
         (TM01, 'tms_hms', 'tm', True)]
     assert items[0]['name'] == 'POTION'
 
-
-# Box change, learning and the Move Deleter -----------------------------------------------
 
 @pytest.mark.parametrize('box', [3, 12])
 def test_change_box_switches_and_saves(box):
@@ -1564,8 +1527,6 @@ def test_move_deleter_forgets_the_requested_move():
 
 
 
-# Day Care, showing a partner and the radio ------------------------------------------------
-
 def test_day_care_takes_the_requested_pokemon_and_gives_it_back():
     game = Game2(party=[mon('ONE'), mon('TWO', species=4), mon('SIX')])
     game.day_care(0)
@@ -1581,8 +1542,7 @@ def test_day_care_takes_the_requested_pokemon_and_gives_it_back():
 
 
 def test_day_care_never_counts_a_look_alike():
-    # ONE and TWO share species, trainer and DVs. Only the nickname tells them apart, and the
-    # game leaving ONE where TWO was asked for is no deposit of TWO.
+    # ONE and TWO share species, trainer and DVs. Only the nickname tells them apart.
     game = Game2(party=[mon('ONE'), mon('TWO'), mon('SIX')])
     game.day_care(0)
     game.sync()
@@ -1716,8 +1676,6 @@ def test_party_checks_accept_a_reader_without_the_egg_field():
     assert done(result) and [m['nick'] for m in game.box] == ['ROCK', 'BIRD', 'TWO'], result
 
 
-# A traded nickname holding <CONT> (0x55) ----------------------------------------------
-
 def cont_memory(header):
     """Raw memory holding _ContText at 0x1200, whose PromptButton (0x0A60) call returns to 0x120D.
 
@@ -1741,14 +1699,12 @@ def test_cont_wait_reads_the_prompt_return_from_live_stack_words():
         assert gen2ui.cont_wait(raw, 0xDF00) is waiting, hex(address)
     # Words below the stack pointer are dead, and a stack outside WRAM is never read.
     assert not gen2ui.cont_wait(raw, 0xDF08) and not gen2ui.cont_wait(raw, 0xFFFE)
-    # A cartridge without the routine never reports the wait.
     empty = bytearray(0x10000)
     empty[0x134:0x13C], empty[0xDF00:0xDF02] = b'NOROUTIN', (0x120D).to_bytes(2, 'little')
     assert not gen2ui.cont_wait(empty, 0xDF00)
 
 
 class Reads(bytearray):
-    """Raw memory that counts its reads."""
     count = 0
 
     def __getitem__(self, key):

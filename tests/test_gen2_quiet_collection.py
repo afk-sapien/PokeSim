@@ -1,5 +1,3 @@
-"""A finished Gold, Silver or Crystal run that hatches, catches a better copy or catches for a linked
-adventure is not stalled, in the live stall check and in the replay quiet judge."""
 from types import SimpleNamespace
 
 import pytest
@@ -33,7 +31,7 @@ def collected(previous, snapshot, demand=None):
 
 
 def test_a_hatch_is_the_supervisors_own():
-    # Achievements credits each egg's hatch once (runtime.achievement), and walking an egg is its count too.
+    # Achievements credits each egg's hatch and its walking (runtime.achievement).
     egg = mon(PIKACHU, FAIR, egg=True)
     hatched = mon(PIKACHU, FAIR)
     assert not collected(look([TEAM, egg]), look([TEAM, hatched]))
@@ -49,11 +47,9 @@ def test_other_catches_are_churn():
     held = look([TEAM], [mon(PIKACHU, COMMON)])
     # Rarer than the held copy, but not RARITY_STEP times rarer.
     assert not collected(held, look([TEAM, mon(PIKACHU, FAIR, trainer=2)], held.stored))
-    # As rare as the held copy.
     assert not collected(held, look([TEAM, mon(PIKACHU, COMMON, trainer=2)], held.stored))
     # A first copy beats no copy, and a new Pokédex entry is Supervisor.progressed's count.
     assert not collected(held, look([TEAM, mon(1, RARE)], held.stored))
-    # A received egg is not a catch.
     assert not collected(held, look([TEAM, mon(PIKACHU, RARE, egg=True)], held.stored))
 
 
@@ -148,15 +144,12 @@ def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypat
         emu.supervisor.reloads = 3
         Emulator._note_progress(emu, snapshot, float(now))
         emu.previous = snapshot
-        # The first look only sets the bests, and the catch leaves the ladder where it was.
         assert emu.supervisor.reloads == 3
     assert restarts == [2.0]
 
 
 def test_a_copy_kept_for_any_improve_reason_restarts_the_stall_clock_once(tmp_path, monkeypatch):
-    """The worth oracle also keeps a family member or a needed copy (pcvalue.IMPROVES), whose catch writes an
-    improve row (progress_events.improved) that stalls.collected does not credit. The stall clock counts the row,
-    as the old watchdog did, and leaves the ladder alone."""
+    """A copy kept as family or as needed (pcvalue.IMPROVES) writes an improve row stalls.collected does not credit."""
     from pokesim import progress_events
     from pokesim.gen2.emulator import Emulator
     from pokesim.pcvalue import FAMILY, Worth
@@ -186,9 +179,8 @@ def test_a_copy_kept_for_any_improve_reason_restarts_the_stall_clock_once(tmp_pa
 
 
 def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(monkeypatch):
-    """A glitched reading of a new adventure climbs the ladder (gen2/emulator.py:922-923 calls _unstick, which
-    climbs at 808-810) before any reading set the bests. The first valid reading is no achievement, so the rung
-    stands, and the first new area starts the ladder again (docs/design/achievement-credit.md section 10)."""
+    """A glitched reading climbs the ladder before any reading set the bests, and the first valid reading only
+    sets them. See docs/design/achievement-credit.md, section 10."""
     from test_supervision import never
 
     from pokesim.gen2.emulator import Emulator
@@ -220,8 +212,7 @@ def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_
     assert watch.observe(gen2_look([TEAM, hatched], held)) == ([], False)
     rare = mon(PIKACHU, RARE, trainer=2)
     assert watch.observe(gen2_look([TEAM, hatched, rare], held)) == ([], True)
-    # A common copy no one asked for goes to the PC and counts nothing. In the party its experience would
-    # be a new party high, which restarts the clock live too.
+    # The common copy goes to the PC, since in the party its experience would be a new party high.
     churn = mon(PIKACHU, COMMON, trainer=3)
     assert watch.observe(gen2_look([TEAM, hatched, rare], [*held, churn])) == ([], False)
     policy.demand = {PIKACHU: 4}
@@ -230,8 +221,7 @@ def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_
 
 
 def test_the_replay_judge_names_a_level_up_by_the_pokemon_that_grew(monkeypatch):
-    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as this
-    # Vaporeon and Pikachu.
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key).
     from pokesim.scenarios import Gen2Watch
     monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
     data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
@@ -244,7 +234,6 @@ def test_the_replay_judge_names_a_level_up_by_the_pokemon_that_grew(monkeypatch)
                                   'experience': level ** 3})
 
     assert watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 40, 'PIKA')])) == ([], False)
-    # Nothing grew, so no level line.
     assert watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 40, 'PIKA')])) == ([], False)
     gained, earned = watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 41, 'PIKA')]))
     assert gained == [('level', 'PIKA grew to level 41')] and earned
@@ -274,8 +263,7 @@ def test_the_replay_judge_counts_each_egg_cycle_once(monkeypatch):
 
 
 def live(demand, looks):
-    """The times the live check restarted its stall clock, a None look being a load, which clears the look
-    before (gen2/emulator.py)."""
+    """The times the live check restarted its stall clock. A None look is a load."""
     from pokesim.gen2.emulator import Emulator
     emu, restarts = emulator(demand)
     for now, snapshot in enumerate(looks):
@@ -288,7 +276,7 @@ def live(demand, looks):
 
 
 def judged(looks, demand=None, collection=None):
-    """Whether the replay judge counted each look, a None look being a reload."""
+    """Whether the replay judge counted each look. A None look is a reload."""
     from pokesim.scenarios import Gen2Watch
     data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
     run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF,
@@ -304,8 +292,6 @@ def judged(looks, demand=None, collection=None):
 
 
 def test_a_hatch_replayed_after_a_load_counts_nothing(monkeypatch):
-    """A load back to the egg and the same hatch again is no progress. Achievements credits each egg's hatch
-    once (runtime.achievement), and the live check and the replay judge each counted it again."""
     monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
     egg, hatched = gen2_look([TEAM, mon(PIKACHU, FAIR, egg=True)]), gen2_look([TEAM, mon(PIKACHU, FAIR)])
     assert live({}, [egg, hatched, None, egg, hatched]) == [1.0]
@@ -313,9 +299,7 @@ def test_a_hatch_replayed_after_a_load_counts_nothing(monkeypatch):
 
 
 def test_a_catch_or_an_evolution_replayed_after_a_load_counts_nothing(monkeypatch):
-    """Emulation is deterministic, so a load from before a better copy was caught can catch the very same
-    Pokémon again. It counts once, as a badge won back after a load does. Another copy caught after the load
-    is another Pokémon, so it counts, as a copy caught after one left for a linked adventure does."""
+    """Emulation is deterministic, so a load can catch the very same Pokémon again. Another copy still counts."""
     monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
     held = [mon(PIKACHU, COMMON)]
     before = gen2_look([TEAM], held)
@@ -331,8 +315,6 @@ def test_a_catch_or_an_evolution_replayed_after_a_load_counts_nothing(monkeypatc
 
 
 def test_a_johto_marathon_checkpoint_replayed_after_a_reload_counts_nothing():
-    # A reload restores the race the save held, so the run passes checkpoints it already passed, which the
-    # progress ledger counts once (ledger._read_rows).
     from pokesim.scenarios import Gen2Watch
     race = {'kind': 'marathon', 'checkpoint': 1}
     data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})

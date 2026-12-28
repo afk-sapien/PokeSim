@@ -1,7 +1,6 @@
 """Read-only Gen II exploration for three verified English retail ROMs.
 
-These profiles are deliberately separate from the production ROM allowlist.
-Addresses come from the pinned pret symbol files recorded in
+Separate from the production ROM allowlist. Addresses come from the pinned pret symbol files in
 docs/validation/gen2-symbols.json. Always read WRAM bank 1 explicitly.
 """
 from __future__ import annotations
@@ -57,7 +56,6 @@ def identify(raw: bytes) -> Profile:
 
 
 def load_rom(path: Path) -> tuple[Profile, bytes]:
-    """Read one bounded ROM from a local file or ZIP without extracting paths."""
     path = Path(path)
     if path.suffix.lower() == '.zip':
         with zipfile.ZipFile(path) as archive:
@@ -79,7 +77,6 @@ def load_rom(path: Path) -> tuple[Profile, bytes]:
 
 
 def decode_name(raw: bytes) -> str:
-    """Decode the English name alphabet, preserving unknown bytes visibly."""
     letters = {**{0x80 + i: chr(65 + i) for i in range(26)},
                **{0xA0 + i: chr(97 + i) for i in range(26)},
                **{0xF6 + i: str(i) for i in range(10)}, 0x7F: ' '}
@@ -129,11 +126,7 @@ class Snapshot:
 
 
 def read_snapshot(memory, profile: Profile) -> Snapshot:
-    """Observe initialized game state without changing the CPU's WRAM bank.
-
-    This is a small diagnostic schema, not a production policy snapshot.
-    No menus, collision, inventory, events, boxes or battle opponents are decoded.
-    """
+    """Observe initialized game state without changing the CPU's WRAM bank."""
     layout = profile.layout
 
     def read(address, size):

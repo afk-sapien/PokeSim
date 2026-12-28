@@ -55,8 +55,7 @@ def arrive(policy, snapshot):
     return 'a'
 
 
-# A Game Corner task that makes no visible progress is lost. It ends with `failure` set so the
-# policy can hand it to the stuck path instead of pressing the same button for hours.
+# Steps without visible progress before a task ends with `failure` set, which hands it to the stuck path.
 IDLE_STEPS = 120
 SLOT_IDLE_STEPS = 240
 SLOT_STEPS = SLOT_MAX_STEPS
@@ -66,7 +65,7 @@ SLOT_FLOOR = 9900
 
 
 def watch(menu, key, idle_limit, limit):
-    """Count one decision. True means the task has stopped making progress and has been failed."""
+    """Count one step. True means the task has stopped making progress and has been failed."""
     menu.steps += 1
     key = str(key)
     menu.idle = 0 if key != menu.mark else menu.idle + 1
@@ -132,11 +131,8 @@ class Prize:
 class Slots:
     """Play one slot machine until the prize budget is reached or the credits fall too low.
 
-    Every machine in the Game Corner runs the same state machine, whatever reel layout it draws:
-    bet menu (B backs out), "Start!" while the reels spin (each A stops one reel and B does
-    nothing), a result box that needs A to advance, then "Play again?" (B means NO). Leaving
-    therefore means stopping the reels, not pressing B, and the task fails if the credits and the
-    box text stop changing.
+    Every machine runs the same states: bet menu (B backs out), "Start!" while the reels spin (each A stops one
+    reel and B does nothing), a result box that needs A, then "Play again?" (B means NO).
     """
     target: int
     exiting: bool = False
@@ -153,7 +149,6 @@ class Slots:
         question = 'YES' in snapshot.text and 'NO' in snapshot.text
         if question:
             if self.exiting:
-                # "Play again?" is the only question a machine asks. Anything else is declined too.
                 return choose(snapshot.tiles, 'NO', exact=True) or 'b'
             return choose(snapshot.tiles, 'YES', exact=True) or 'a'
         if not self.exiting:
@@ -161,7 +156,6 @@ class Slots:
         if 'Bet how many' in box:
             return 'b'
         if 'Start!' in box:
-            # The reels are spinning and wait for A. B does nothing here.
             return 'a'
         if not (mem and mem.byte('wScriptRunning')) and '┌' not in snapshot.tiles[12]:
             return None

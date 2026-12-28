@@ -25,10 +25,8 @@ def _badges(mask):
     return lambda snapshot: snapshot.badges & mask == mask
 
 
-# Each story milestone and what the save holds once it is done, in story order. The story notes every one
-# the save holds, with its frame, before it picks a goal. A step it takes at any depth, as the Bicycle loan,
-# so never hides a milestone past it. The Ice Path is noted in the chain on arrival in Blackthorn City,
-# since the story walks it until then.
+# Each story milestone and what the save holds once it is done, in story order. No flag marks the Ice Path, so
+# story_on notes it on arrival in Blackthorn City.
 MILESTONES = (
     ('starter', _flag('EVENT_GOT_A_POKEMON_FROM_ELM')),
     ('mystery_egg', _flag('EVENT_GOT_MYSTERY_EGG_FROM_MR_POKEMON')),
@@ -57,47 +55,33 @@ MILESTONES = (
     ('erika', _badges(2048)),
     ('janine', _badges(4096)),
     ('sixteen_badges', _badges(0xFFFF)),
-    # Red's flag counts only once Oak has opened Silver Cave, as the Kanto story reads it.
+    # Red's flag counts only once Oak has opened Silver Cave.
     ('red', lambda snapshot: snapshot.event('EVENT_OPENED_MT_SILVER') and snapshot.event('EVENT_RED_IN_MT_SILVER')),
 )
 
-# The Strength puzzles of the story, in the order it solves them. Each hole entry is (boulder number, warp of
-# the hole): the boulder whose flag ends in that number falls through that warp of the floor. The Cianwood
-# entries are (boulder, square to push from, facing), and the gym puts its boulders back on every visit.
+# The Strength puzzles, in solving order. A hole entry is (boulder number in its event flag, warp number of the
+# hole). A Cianwood entry is (boulder, square to push from, facing), and that gym resets its boulders on every visit.
 ICE_PATH_HOLES = ((1, 3), (2, 4), (3, 5), (4, 6))
 BLACKTHORN_GYM_HOLES = ((3, 4), (2, 3), (1, 5))
 CIANWOOD_GYM_PUSHES = (((3, 7), (3, 8), 'up'), ((5, 7), (5, 8), 'up'), ((4, 7), (5, 7), 'left'))
 
 
 class StoryPart:
-    """The journey and story goals, boulder puzzles and story prompts."""
-
     def story_step(self, snapshot, key, title, row=None):
-        """The goal for story step ``key`` at the place gen2.json gives it, or at ``row``, a row or place, or
-        None while it stands down (stage)."""
+        """The goal for story step ``key`` at its gen2.json place or at ``row``, or None while it stands down."""
         row = row or facts.row(2, self.data.game, key)
         if 'object' in row:
             return self.stage(self.person(snapshot, key, title, row['map'], row['object']))
         return self.stage(Goal(key, title, row['map'], row['x'], row['y'], row.get('face')))
 
     def story_place(self, place, title, key=None):
-        """The goal ``key`` at a tile off the story chain that gen2.json names ``place``, or None while it
-        stands down (stage)."""
+        """The goal at a gen2.json ``place`` off the story chain, or None while it stands down."""
         spot = facts.place(2, self.data.game, place)
         return self.stage(Goal(key or place, title, spot['map'], spot['x'], spot['y'], spot.get('face')))
 
     def stage(self, goal):
-        """Story step ``goal``, or None while its walk found no route and waits: for its wait to run out
-        (no_route_waiting) and for the story to note another milestone (MILESTONES), since the walls a story
-        walk meets are moved by the story.
-
-        The chain then moves on to the next step it can do. A step that every later step needs ends the
-        chain, and the story keeps the first step set aside, so the walk looks around for it and tries it
-        again when its wait runs out, as before. On a Silver save at Mahogany Town the takeover Rockets
-        walled the bike shop door, and the loan held the story for 717,604 frames while its walk failed every
-        57,600. Once the story moved on past it, the walk still failed 7 times before the Radio Tower was
-        cleared, each time its wait ran out.
-        """
+        """Story step ``goal``, or None after its walk found no route, until its wait runs out and the story notes
+        another milestone, since the story itself moves the walls its walks meet."""
         place = [(goal.x, goal.y)]
         if (self.no_route_waiting(goal)
                 or self.unreachable().walled(goal.key, goal.map_name, place, len(self.completed))):
@@ -106,9 +90,7 @@ class StoryPart:
         return goal
 
     def journey(self, snapshot, mem):
-        """The journey goal: the story goal, or the boss training it needs. Both are offered on the step's
-        ballot, or outside a step on a ballot of their own, and the ballot's pick is the journey goal. Once
-        the story is done, every collection rung offers its own goal (collection.Rungs)."""
+        """The ballot's pick of the story goal and the boss training it needs."""
         ballot = getattr(self, 'ballot', None)
         if ballot is None:
             from ..pipeline import Ballot
@@ -126,8 +108,7 @@ class StoryPart:
         return ballot.goal
 
     def story_site(self, goal):
-        """The site of this decision's story goal ``goal``: an activity under way that holds the collection,
-        the collection's rungs, or else the story."""
+        """Where ``goal`` came from: 'holds' (an activity that holds the collection), 'rung' or 'story'."""
         if getattr(self, 'collection_decision', None) != self.decisions:
             return 'story'
         if getattr(self, 'ladder_hold', None) is not None:
@@ -135,8 +116,6 @@ class StoryPart:
         return 'rung' if goal is getattr(self, 'collection_goal', None) else 'story'
 
     def story_candidate(self, goal, kind):
-        """``goal`` priced as a story goal, in the story tier until Red falls and in the progress tier
-        after, as Gen I prices its story until the Champion falls."""
         from ...planning.arbiter import Tier
         from ..pipeline import story_candidate
         return story_candidate(goal, kind, Tier.PROGRESS if 'red' in self.completed else Tier.STORY)
@@ -151,8 +130,7 @@ class StoryPart:
         for key, done in MILESTONES:
             if key not in self.completed and done(snapshot):
                 self.completed[key] = snapshot.frame
-        # A saved postgame outing waits while an evolution, trade or other collection task takes
-        # priority. Its battle rules resume only when the director chooses its hunting goal again.
+        # A postgame outing's battle rules resume only when its hunting goal is chosen again.
         activity = (self.collection.get('postgame') or {}).get('activity')
         if activity:
             activity['suspended'] = True
@@ -187,8 +165,7 @@ class StoryPart:
             return step('deliver_egg', 'Bring the mystery egg to Elm')
         if not snapshot.badges & 1:
             return step('zephyr', 'Challenge Falkner')
-        # Flash lights the dark caves for viewers. It is taken only while the road is still in Violet City,
-        # so a game already past it never walks back for it.
+        # Flash only lights the dark caves for viewers, so a game past Violet City never walks back for it.
         if not snapshot.event('EVENT_GOT_HM05_FLASH') and not snapshot.event('EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE'):
             goal = step('flash', 'Receive Flash from Elder Li')
             if goal:
@@ -213,17 +190,14 @@ class StoryPart:
                 position = next((int(obj['script'].removeprefix('FarfetchdPosition'))
                                  for obj in forest['objects'] if obj['script'].startswith('FarfetchdPosition')
                                  and not snapshot.event(obj['event'])), 1)
-            # Where to stand to herd it on toward the charcoal maker from each of its places, in order.
+            # Where to stand to herd it on from each of its places, in order.
             row = facts.row(2, self.data.game, 'farfetchd')
             points = row['points']
             x, y, face = points[position - 1] if 1 <= position <= len(points) else points[0]
             return self.stage(Goal(f'farfetchd_{position}', 'Return the lost Farfetch’d', row['map'], x, y, face))
         if not snapshot.event('EVENT_GOT_HM01_CUT'):
             return step('cut', 'Receive Cut from the charcoal maker')
-        # Goldenrod's bike shop lends the Bicycle to anyone who agrees to ride it. A run that never
-        # borrowed it goes back for it at any depth, on a walk that stays in Johto. Kanto and the League
-        # rooms have none, and Silver Cave's one way out is Route 28 into Kanto. Without that walk the
-        # step stood down again and again, or took turns with Red at the Kanto border.
+        # The loan needs a walk that stays in Johto. Silver Cave's one way out is Route 28 into Kanto.
         if not snapshot.event('EVENT_GOT_BICYCLE'):
             walk = self.nav.walk(snapshot, self.data.map_ids['GOLDENROD_BIKE_SHOP'])
             if walk is not None and {self.travel_region(snapshot)} | {
@@ -235,24 +209,16 @@ class StoryPart:
                 loan = step('bicycle', 'Borrow a Bicycle from the Goldenrod bike shop')
                 if loan is None:
                     return goal
-                # The rung's pick did not run, so the ladder's record says no rung ran and the next decision
-                # is a hand-over again, so the loan goes on. The pick, ladder_rung, stays for the replay's rung
-                # marks and the stall give-up.
+                # The picked rung did not run. With no record the next decision is a hand-over again and the loan goes on.
                 self.ladder_record = None
                 return loan
         return self.story_on(snapshot, mem)
 
     def loan_waits(self, snapshot, goal, record):
-        """Whether the Bicycle loan waits for ``goal``, the goal the story picks now. ``record`` is the
-        ladder's record from before this decision, the rung the last decision picked, which a checkpoint keeps.
+        """Whether the Bicycle loan waits for ``goal``. ``record`` is the rung the last decision picked.
 
-        The loan comes when the story's own walk reaches Goldenrod City. Before that the story goal goes
-        first. From a Champion save in New Bark Town the loan went before Elm's ticket, and the run walked
-        to Goldenrod and back for the ticket, then to Goldenrod again for the Radio Card. Past the story an
-        activity that holds the collection runs on. A rung's goal runs on unless the ladder hands over: the
-        pick is another rung than the last decision's, so the ballot already made the cut and the new rung
-        has done no work, or nothing is picked, or the goal says it waits. On Gold post_game the loan cut a
-        Max Elixir errand at Goldenrod, and the errand walked back to the store.
+        A story goal goes first until its own walk passes Goldenrod City. A rung's goal goes first until the
+        ladder hands over to another rung or the goal waits, so the loan never cuts into work half done.
         """
         site = self.story_site(goal)
         if site == 'story':
@@ -278,7 +244,6 @@ class StoryPart:
                 if not snapshot.event('EVENT_TALKED_TO_FLORIA_AT_FLOWER_SHOP'):
                     return step('floria_shop', 'Visit Floria at the flower shop')
             return step('squirtbottle', 'Borrow the SquirtBottle')
-        # The tree also stands again after a fled battle or a walking return.
         if not snapshot.event('EVENT_FOUGHT_SUDOWOODO'):
             return step('sudowoodo', 'Investigate the moving tree')
         if not snapshot.event('EVENT_ROUTE_36_SUDOWOODO'):
@@ -425,8 +390,7 @@ class StoryPart:
             if self.data.game == 'crystal':
                 return step('rising', 'Complete the Dragon Master’s test')
             if not snapshot.event('EVENT_DRAGONS_DEN_B1F_DRAGON_FANG') and not standing_down(self, DRAGON_FANG_KEY):
-                # The fang stays in its ball while the Items pocket is full, and the badge comes after it. With
-                # nothing to put away the walk goes on, since the story never stops.
+                # The fang stays in its ball while the Items pocket is full.
                 goal = make_room(self, snapshot, self.data.items['DRAGON_FANG'], DRAGON_FANG_KEY)
                 if goal:
                     return goal
@@ -495,13 +459,11 @@ class StoryPart:
 
     def partner_goal(self, snapshot, move, shore=None):
         """The goal that fetches a partner for ``move``, or None. ``shore`` is the move whose shore a fishing
-        trip picks, the move the partner is wanted for so far by default."""
+        trip picks, needed_move by default."""
         if any(not mon.egg and move in self.data.species[mon.species]['machines'] for mon in snapshot.party):
             return None
         if self.no_room(snapshot):
-            # A full team, every box full and no spare to release leave nowhere to put a team member
-            # down, so a partner can be neither withdrawn nor caught. A trade that sends the partner
-            # away can leave the run here; visiting the PC would only fail to deposit forever.
+            # A PC visit here would fail to deposit forever.
             return None
         candidates = [mon for mon in snapshot.stored if not mon.egg
                       and move in self.data.species[mon.species]['machines']]
@@ -517,18 +479,14 @@ class StoryPart:
             return None
         return self.fishing(snapshot, shore)
 
-    # Prompts where the adventure should answer YES at once, and prompts it must always decline. The bike
-    # shop clerk lends the Bicycle only to a player who agrees to ride it around town.
+    # The bike shop clerk lends the Bicycle only to a player who agrees to advertise it.
     YES_PROMPTS = re.compile(r'HEAL|BICYCLE AND ADVER')
     NO_PROMPTS = re.compile(r'MONEY|SAVE|CALL|PHONE|REGISTER|NUMBER')
     NO_LIMIT = 3
 
     def unknown_yes_no(self, snapshot):
-        """Decline YES or NO prompts the policy has no plan for, instead of mashing A into YES.
-
-        Mom's savings and phone calls both ask YES or NO in the overworld. A prompt that
-        keeps coming back after repeated refusals is one the story needs, so it gets a YES.
-        """
+        """The B that declines a YES or NO prompt no plan covers, such as Mom's savings or a phone call. A prompt
+        that keeps coming back is one the story needs, so it gets a YES."""
         rows = snapshot.tiles
         yes = next((i for i, row in enumerate(rows[:12]) if menu_label(row) == 'YES'), None)
         if yes is None or yes + 1 >= 12 or menu_label(rows[yes + 1]) != 'NO' or '▶' not in rows[yes] + rows[yes + 1]:
@@ -561,7 +519,7 @@ class StoryPart:
     def returned_encounter(self, snapshot, Goal, name):
         """Prepare for a one-time encounter that came back: a storage goal, False to go now, None to wait."""
         if self.in_league(snapshot) or self.in_transmitter_room(snapshot):
-            # The League rooms only lead forward, so finish the run before going back for it.
+            # The League rooms only lead forward.
             return None
         if not snapshot.can_catch:
             if self.no_room(snapshot):
@@ -569,5 +527,5 @@ class StoryPart:
             goal = self.storage_goal(snapshot)
             return replace(goal, key='collection_box', label=f'Make room for {name}')
         master = self.data.items['MASTER_BALL']
-        # The Master Ball stays reserved for legendaries, and a battle without a ball only knocks it out.
+        # The Master Ball is kept for legendaries, and a battle without a ball only knocks the Pokémon out.
         return False if any(item != master and count for item, count in snapshot.pockets['balls']) else None

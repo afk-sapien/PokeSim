@@ -55,9 +55,8 @@ PERFECT = (15,) * 5
 
 
 def trained_species(*party, demand=(), given=(), offered=(), missing=()):
-    """The Pokédex numbers of the training steps drawn for a party led by a level 100 Chansey. A trade would
-    hand over the ``given`` copies, the owner set the ``offered`` ones to Prefer to trade, and the ``missing``
-    numbers are not registered."""
+    """The Pokédex numbers of the training steps drawn. A trade would hand over the ``given`` copies, the owner
+    set the ``offered`` ones to Prefer to trade, and the ``missing`` numbers are not registered."""
     snapshot = postgame(party=(individual(100, 1), *party))
     snapshot = replace(snapshot, owned=snapshot.owned - set(missing))
     c = Collection()
@@ -74,7 +73,6 @@ def trained_species(*party, demand=(), given=(), offered=(), missing=()):
 
 
 def test_the_only_copy_of_an_early_stage_is_not_trained_into_a_spare():
-    # A Red run trained each early copy into a stage a better copy already held, let it go and caught the next.
     pidgey = individual(15, 2, PIDGEY)
     better = {sid: replace(individual(100, 3, sid), dvs=PERFECT) for sid in (PIDGEOTTO, PIDGEOT)}
     assert trained_species(pidgey) == [PIDGEY]
@@ -83,7 +81,6 @@ def test_the_only_copy_of_an_early_stage_is_not_trained_into_a_spare():
     assert trained_species(pidgey, better[PIDGEOTTO]) == []
     # A linked adventure that lacks the last stage keeps one more copy of it, so the levels are for the trade.
     assert trained_species(pidgey, better[PIDGEOT], demand={PIDGEOT: 1}) == [PIDGEY]
-    # So are those of a copy a trade will hand over.
     assert trained_species(pidgey, better[PIDGEOT], given=[pidgey]) == [PIDGEY]
 
 
@@ -96,8 +93,7 @@ def test_a_copy_that_leads_to_a_missing_species_trains_past_a_better_copy_on_the
 
 
 def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
-    """With every species owned and no search for a better copy spent, a draw prices a high DV hunt
-    at every place one is found. Each hunt walked its map's whole grid for the tiles, every draw."""
+    """With every species owned, a draw prices a high DV hunt at every place one is found."""
     from pokesim.policies import collection
     walks = []
 
@@ -118,7 +114,6 @@ def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
     first = len(walks)
     c.offers(snapshot, nav, random.Random(0))
     assert hunts and first and len(walks) == first
-    # A map swapped for another is read afresh, so a test that swaps the world needs no clearing step.
     route = {'map': MAPS['ROUTE_1'], 'method': 'grass'}
     assert collection.tiles(route)
     monkeypatch.setitem(collection.WORLD, route['map'], dict(collection.WORLD[route['map']], tiles=Rows()))
@@ -206,20 +201,16 @@ def test_safe_trainee_keeps_experience_instead_of_an_unneeded_level100_switch():
     assert choose_battle(snapshot, trainee, enemy, 0).kind == 'switch'
     assert choose_battle(snapshot, trainee, enemy, 0, training_index=0).kind == 'fight'
     unsafe = replace(trainee, hp=1)
-    # Training goals fight on, so a worn party switches rather than running (planner design S5).
     assert choose_battle(replace(snapshot, party=(unsafe, veteran)), unsafe, enemy, 0, training_index=0,
                          kind=TRAIN).kind == 'switch'
 
 
 def test_a_new_pokedex_entry_comes_before_the_level_100_grind():
-    # Two adventures spent most of 400 game hours training in Pokémon Mansion while 27 entries they
-    # could have had, most of them one evolution away, went missing.
     victreebel = {'method': 'evolve', 'key': 'victreebel'}
     tauros = {'method': 'safari', 'key': 'tauros', 'species': sid(128), 'map': 220}
     assert pick(train('grind', 59), victreebel, tauros, MONEY) == 'tauros'
     assert pick(train('grind', 59), victreebel, MONEY) == 'victreebel'
-    # An evolution that only improves a registered species is no new entry, so the last level to a
-    # level 100 credit leads again.
+    # An evolution that only improves a registered species is no new entry.
     better = {'method': 'evolve', 'key': 'better', 'upgrade_evolution': True}
     assert candidate(better, 0, {}, False, set()).value == values.SMALL
     assert pick(train('grind', 99), better, REPEAT) == 'grind'
@@ -227,8 +218,7 @@ def test_a_new_pokedex_entry_comes_before_the_level_100_grind():
 
 def test_a_partner_with_too_few_attacks_between_heals_is_not_trained():
     from pokesim.policies.collection import can_train
-    # Double Slap, 10 uses, was a Red Chansey's only attack, and it walked to the Pokémon Center
-    # a hundred times in one training step.
+    # Double Slap, 10 uses, is this Chansey's only attack, so it would walk to a Center every few battles.
     chansey = replace(individual(53, 1), moves=(39, 135, 3, 107), pp=(30, 10, 10, 20))
     rows = candidates(postgame(party=(chansey,)), searches=3)
     assert not [p for _, p in rows if p['method'] == 'train']
@@ -240,8 +230,7 @@ def test_a_partner_with_too_few_attacks_between_heals_is_not_trained():
 
 def test_a_step_is_priced_by_the_experience_it_needs():
     from pokesim.policies.collection import FRAMES_PER_EXPERIENCE, training_frames
-    # Red trained a level 50 Dragonair on Route 23 ahead of level 25 partners, since a flat price per
-    # level made its step look as cheap, and it walked to the Pokémon Center every few battles.
+    # Dragonair needs 5/4 of the cube of its level in experience.
     dragonair = {**train('dragonair', 50), 'parent': sid(148)}
     pidgeotto = {**train('pidgeotto', 25), 'parent': sid(17)}
     assert training_frames(dragonair) == (5 * 60 ** 3 // 4 - 5 * 50 ** 3 // 4) * FRAMES_PER_EXPERIENCE
@@ -251,8 +240,7 @@ def test_a_step_is_priced_by_the_experience_it_needs():
 
 def test_the_party_trainee_trains_before_a_boxed_one_comes_out():
     from pokesim.policies.collection import party_first
-    # After step 5 Yellow withdrew a new low level partner every few minutes, since its step needs
-    # little experience, and each swap took a PC trip the price did not show.
+    # A boxed partner's low step looks cheap, but the swap takes a PC trip its price does not show.
     party = {**train('party', 60), 'parent': sid(17)}
     boxed = {**train('boxed', 5), 'parent': sid(17), 'box': 3}
     rows = (party, boxed, REPEAT)
@@ -263,7 +251,6 @@ def test_the_party_trainee_trains_before_a_boxed_one_comes_out():
         return AdventureDirector.select(options, projects)['key']
     assert pick(party, boxed) == 'boxed'
     assert chosen(party, boxed, REPEAT) == 'party'
-    # With no trainee in the party the boxed one comes out as before.
     assert chosen(boxed, REPEAT) == 'boxed'
     # A boxed trainee short of a level 100 credit still beats a party trainee whose family has its credit.
     done = {**train('done', 60, mastery=False), 'parent': sid(17)}
@@ -272,7 +259,6 @@ def test_the_party_trainee_trains_before_a_boxed_one_comes_out():
 
 
 def test_training_climbs_in_steps_of_ten_and_resumes_from_where_it_stopped():
-    """A finished step re-enters selection aiming ten higher, not at 100 again."""
     for level, expected in ((37, 40), (40, 50), (60, 70), (95, 100), (99, 100)):
         rows = candidates(postgame(party=(individual(level, 1),)), searches=3)
         projects = [p for _, p in rows if p['method'] == 'train']
@@ -280,13 +266,10 @@ def test_training_climbs_in_steps_of_ten_and_resumes_from_where_it_stopped():
 
 
 def test_a_missing_species_always_wins_over_hunts_rematches_and_the_grind():
-    # Red and Blue passed 1,500 game hours with Dragonite one evolution away: DV hunts, rematches
-    # and the variety rule kept taking turns from the Dragonair.
     rows = [{'method': 'evolve', 'key': 'dragonite'}, train('grind', 90),
             {'method': 'safari', 'key': 'hunt', 'species': sid(128), 'map': 220, 'repeat': True, 'dv_hunt': True},
             MONEY]
     assert pick(*rows, tails={sid(128): 100}) == 'dragonite'
-    # Money still comes first when it has run out.
     assert pick(*rows, short=True) == 'money'
 
 
@@ -303,7 +286,7 @@ def test_a_level_evolution_turn_that_gains_experience_is_progress_not_a_failure(
     c.observe(replace(snapshot, frame=0))
     stronger = replace(dragonair, experience=dragonair.experience + 5000)
     c.observe(replace(snapshot, frame=120, party=(stronger,)))
-    # The experience is progress, so the budget is whole again. It runs out once no more comes.
+    # The experience is progress, so the budget is whole again.
     assert c.project and c.remaining == 180000
     c.remaining = 120
     c.observe(replace(snapshot, frame=240, party=(stronger,)))

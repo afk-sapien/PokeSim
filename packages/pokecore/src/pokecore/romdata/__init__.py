@@ -1,16 +1,5 @@
 """Game data read from the caller's own cartridge, with an override layer for randomizers.
 
-Core ships no game tables. :func:`load` reads species base data, evolutions, level-up
-learnsets, the TM and HM move list, wild encounter and fishing tables, trainer parties
-and starters straight from a ROM, using only the per-version addresses in :mod:`.layouts`.
-A modified or randomized ROM of a supported version reads the same way when ``version``
-is given. :func:`load_cached` reads each ROM once.
-
-:meth:`GameData.with_overrides` returns the effective data after an override map, without
-touching the ROM. With no overrides the effective data is the ROM data, byte for byte in
-:meth:`GameData.canonical`. :func:`effective_data` loads and applies overrides in one
-call, and :func:`patch_rom` writes them into a copy of the ROM.
-
 Species IDs are the values the game stores in memory: the Gen I internal index, or the
 Gen II dex number. TM and HM numbers in ``tmhm`` are 1-based, with HMs (and Crystal's
 tutor moves) numbered after the TMs, matching positions in ``tm_moves``.
@@ -33,14 +22,14 @@ FIELDS = ('species', 'evolutions', 'learnsets', 'tm_moves', 'encounters', 'fishi
           'starters', 'often_flees')
 OPTIONAL = {'fishing': {}, 'fish_groups': {}, 'often_flees': []}
 RODS = ('old_rod', 'good_rod', 'super_rod')
-# GetFishGroupIndex swaps these fish groups for their swarm groups on a swarm day.
+# (fish group, the group that replaces it on a swarm day)
 SWARMS = {'qwilfish': (11, 6), 'remoraid': (12, 7)}
 OVERRIDE_KEYS = ('species_map', 'species', 'evolutions', 'learnsets', 'tm_moves', 'encounters', 'trainers',
                  'starters')
 
 
 class GameData:
-    """One cartridge's game tables. Treat it as read-only. Overrides return a new copy."""
+    """One cartridge's game tables. Treat it as read-only."""
 
     def __init__(self, version, tables, overrides=None):
         self.layout = layout(version)
@@ -54,13 +43,9 @@ class GameData:
         """What ``rod`` can hook on ``map_id``, or None when nothing bites there.
 
         ``rod`` is 'old_rod', 'good_rod' or 'super_rod'. Returns ``{'bite': p, 'slots':
-        [{'level', 'species', 'probability'}]}``. ``bite`` is the chance a cast hooks
-        anything, and a slot's ``probability`` is its chance once something bites, so
-        a cast meets a slot with ``bite * probability``. Gen I's Old and Good Rod hook the
-        same Pokemon on every map. Gen II tables depend on ``time`` ('morn', 'day' or
-        'nite') and, on a swarm day, ``swarm`` ('qwilfish' or 'remoraid').
-
-        The tables are read from the ROM. Overrides do not change them yet.
+        [{'level', 'species', 'probability'}]}``. A cast meets a slot with
+        ``bite * probability``. Gen II tables depend on ``time`` ('morn', 'day' or 'nite')
+        and, on a swarm day, ``swarm`` ('qwilfish' or 'remoraid'). Overrides do not change them.
         """
         if rod not in RODS:
             raise ValueError(f'Unknown rod {rod!r}. Use one of {", ".join(RODS)}')
@@ -199,11 +184,8 @@ def _slots(table):
 def load(rom, version=None) -> GameData:
     """Read game data from ROM bytes.
 
-    Without ``version`` the ROM must be a verified clean cartridge. Pass ``version`` to
-    read a modified ROM of that version with the same layout. Its header title must
-    still name a Pokémon game of that generation. Otherwise, as for an unknown ROM
-    without ``version``, :class:`UnsupportedCartridge` (a ValueError) is raised before
-    anything is read.
+    Pass ``version`` to read a modified ROM with that version's layout. Without it the ROM
+    must be a clean cartridge. Raises :class:`UnsupportedCartridge` (a ValueError) otherwise.
     """
     rom = bytes(rom)
     cartridge = identify(rom)
@@ -234,11 +216,7 @@ _LOADED = {}
 
 
 def load_cached(rom, version=None) -> GameData:
-    """:func:`load`, read once per ROM content and ``version``.
-
-    Repeat calls hash the ROM bytes (about a millisecond) and return the same
-    :class:`GameData`, so treat it as read-only. A handful of ROMs are kept.
-    """
+    """:func:`load`, once per ROM content and ``version``. Repeat calls share one :class:`GameData`."""
     rom = bytes(rom)
     key = (hashlib.sha256(rom).digest(), version)
     data = _LOADED.pop(key, None) or load(rom, version)

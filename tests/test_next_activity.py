@@ -1,4 +1,3 @@
-"""A manager sets the next activity from the planner's own goal list, for one run of it."""
 import random
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -29,7 +28,7 @@ SPECIES_ID = {row['dex']: sid for sid, row in SPECIES.items()}
 
 
 def entry(key, label, tier):
-    """A picker row as the manager's goal list sends it. Every listed goal can run now."""
+    """A picker row of a goal that can run now."""
     return {'key': key, 'label': label, 'tier': tier, 'feasible': True, 'why_not': None}
 
 
@@ -46,7 +45,6 @@ PLAN = Goal('collect_plan', 'Plan', 'Plan')
 
 
 def last_ready(c, s, nav):
-    """The last goal in the picker that can run now. The goals that wait follow it."""
     return [goal for goal in c.goal_list(s, nav, random.Random(3))[0] if goal['feasible']][-1]
 
 
@@ -94,8 +92,7 @@ def test_gen1_a_pin_that_drops_out_of_the_list_is_journaled():
 
 
 def test_gen1_a_pin_that_cannot_run_now_waits_with_why_and_starts_when_that_clears(monkeypatch):
-    # Slice 5 of docs/design/typed-goals.md: a manager can pin a goal that waits. The pin is checked at
-    # each draw and starts at the first one that ranks it.
+    # The pin is checked at each draw and starts at the first one that ranks it.
     c, s, nav = postgame()
     target = last_ready(c, s, nav)['key']
     monkeypatch.setattr(c.director, 'waiting', lambda key, clock: key == target)
@@ -127,7 +124,6 @@ def test_gen1_a_started_pin_that_ends_on_a_failure_is_journaled_with_it():
 
 
 def started_with_progress():
-    """A post-game Red whose plan started a project and made progress on it."""
     c, s, nav = postgame()
     c.choose(s, nav, random.Random(3), PLAN)
     running = c.project
@@ -143,7 +139,6 @@ def started_with_progress():
 
 
 def test_gen1_a_pin_sets_the_running_project_aside_and_it_resumes_intact_after_the_pin():
-    # Rule C of the decide pipeline: a pin runs next and the project under way resumes after it.
     c, s, nav, running, progress, other = started_with_progress()
     c.set_pin(s, nav, random.Random(3), other['key'])
     assert c.project is None and c.paused['project'] is running
@@ -319,7 +314,6 @@ def weigh(owner):
 
 
 def picked(rungs):
-    """The rung the decision over ``rungs`` picks, or None."""
     pick = rungs.decision().pick
     return None if pick is None else pick.source
 
@@ -359,8 +353,7 @@ def test_gen2_a_pin_whose_rung_offers_something_else_is_dropped_and_journaled():
 
 
 def test_gen2_a_pinned_rung_passes_every_check_and_a_parked_pin_says_why(monkeypatch):
-    # Rule B of the decide pipeline: a pin skips no check. A pin parked before it starts waits with the
-    # reason the API state carries, and a run that ends parked is journaled with it.
+    # A pin skips no check.
     owner = gen2_policy(pin=Pin('league:league', 'Label league'))
     owner.monitor_tables[ladder_module.STOOD_DOWN] = {'league': 1}
     monkeypatch.setattr(ladder_module, 'standing_down', lambda policy, key: key == ladder_module.rung_key('league'))
@@ -413,7 +406,6 @@ def test_gen2_a_survey_lists_the_rungs_and_changes_nothing(monkeypatch):
 
 
 def gen2_offer(key, passive=False):
-    """A rung's candidate as the survey ranks it."""
     return SimpleNamespace(key=key, tier=Tier.PROGRESS, passive=passive, expected_frames=ERRAND_FRAMES,
                            value=values.NEW_ENTRY)
 
@@ -460,8 +452,7 @@ def test_gen2_refuses_before_red_and_an_unknown_key_with_a_reason(monkeypatch):
 
 
 def test_gen2_the_picker_leaves_out_passive_goals_and_lists_the_ones_that_wait(monkeypatch):
-    # Slice 5 of docs/design/typed-goals.md: a goal that cannot run now is listed with why, and a pin on it
-    # waits with that reason. The clock wait runs on any walk, so a manager cannot pick it.
+    # The clock wait runs on any walk, so a manager cannot pick it.
     from pokesim.gen2.policy import Policy
     offers = [gen2_offer('clock:wait', passive=True), gen2_offer('hunt:hunt')]
     skipped = [('league', 'Run the League', decide.STOOD_DOWN), ('hunt:hunt', 'Label hunt', decide.NO_ROUTE)]

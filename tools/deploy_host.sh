@@ -18,54 +18,16 @@
 #   CHECK_CORE    pokecore version the image must hold, optional
 #   CHECK_FILE and CHECK_TEXT   a file in the pokesim package that must contain the text, optional
 #   WAL_SAFE_FROM the oldest commit whose image copies a WAL store with its -wal, by default b555ea75
-# The commit must contain the deployed commit, read from the running image's revision label, so a
-# deploy never drops work the app already runs. Only --rollback-to deploys a commit outside that line.
-# Its data schema, the PRAGMA user_version of app.sqlite, must not be older than the live data's,
-# even for a rollback, because an older app refuses newer data. The image carries it as a label.
-# When app.sqlite or any adventure store is in WAL mode, the commit must contain WAL_SAFE_FROM, even for
-# a rollback, because an older image may copy a store without its -wal and lose its newest rows.
-# It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
-# on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
-# The commit must pass `tools/release.py check-gates`: its push runs on main of ci.yml and
-# python-install.yml passed, and for a release version so did a nightly or manual run of python-install.yml
-# with the Apple Silicon jobs, and its GitHub release is published. A commit after its version's release, when
-# the tag v<version> on GitHub names another commit, is an ordinary deploy without those last two checks.
-# A macOS or Windows job that got no runner does not refuse it, and one still going is awaited only
-# after the app runs, where a late failure is told and changes nothing. --before-release drops only the
-# published release check, so the owner can look at a release version on the host before it is public. It is
-# refused for a dev version and once the tag exists, and it says UNRELEASED on its output and in its
-# deploy.log line. A tag that cannot be read refuses the deploy. It needs a passing smoke from
-# tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default reports/smoke in the soak root, for it or for
-# a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
-# a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
-# building it again. The trial of a public release ran 30 minutes, any other 10. The host's compose.yaml
-# must be the one the trial ran. When DEPLOY_DIR has a pages folder, which tools/push_static.sh changes, a
-# deploy and a rollback fill pages/<commit> from the image and remove the older ones. A rollback builds
-# its image here and needs no trial. The script copies the folder but its databases while the app runs,
-# stops the app, copies what changed and every database, starts the new image with up --wait and runs the smoke
-# check, then archives the copy, tests the archive with gzip -t and removes the copy. If any step from
-# the stop to the smoke check fails, it puts .env back and starts the old image again, and the log says
-# when that start failed too. When the new image has started by then, the folder comes back from the
-# copy first, since the new image may have moved the data to a schema the old one refuses. Before then,
-# a failure removes the copy. Otherwise a deploy that does not finish leaves it, and the next one
-# refuses until it is removed.
-# Beside each backup, a json file names the image that wrote its data, the one running before the
-# deploy, since only that image or a newer one can open it.
-# After a healthy deploy, tools/host_backups.py keep copies the host's .tar.gz archives to BACKUP_COPIES, leaves
-# the 2 newest on the host and keeps the 3 newest older ones here. It removes one on the host only when the copy
-# here has the same sha256 and the newest one passes gzip -t, and never a rewind-undo copy. The deploy keeps
-# the images that wrote the pre-* backups on the host and the running one, and removes every other pokesim,
-# pokesim-local and ghcr.io/afk-sapien/pokesim tag. Other images are never touched. A backup from before the
-# json files keeps the image it is named after and the one the backup before it is named after.
-# The host step holds a flock on DEPLOY_DIR, so a second deploy is refused while one runs. It waits up to 10
-# minutes for tools/host_backups.py keep, which holds that flock while it removes older backups. Under it, a
-# deploy is refused when the host no longer runs the commit its schema and ancestry checks read, and
-# the stores' journal modes are read for the WAL_SAFE_FROM check.
-# While it runs, DEPLOY_DIR/deploy.lock names the commit, so the alert watch stays quiet. Each deploy
-# appends one line to DEPLOY_DIR/deploy.log.
-# After a healthy deploy, tools/image_trial.py clean removes the smoke and image trial work folders the
-# commit's reports name on this machine, when the folder's commit file names that report's commit, and keeps
-# the reports, the cold backup and the smoke's inputs. A rollback removes none.
+# A deploy is refused unless the commit
+# - contains the deployed commit, so no work the app already runs is dropped (--rollback-to skips this)
+# - has a data schema (PRAGMA user_version of app.sqlite) no older than the live data's, which an older app refuses
+# - contains WAL_SAFE_FROM when any store is in WAL mode, or its image may lose a store's newest rows
+# - lacks no main commit over a day old (--behind-main and a rollback skip this)
+# - passes `tools/release.py check-gates` and has a passing smoke from tools/live_soak.py
+# - has a passing image trial under a day old, on the compose.yaml the host has (a rollback needs none)
+# --before-release drops only the check that a release version's GitHub release is published.
+# Each deploy appends one line to DEPLOY_DIR/deploy.log. After a failed step the old image starts again.
+# docs/operations.md has the rest.
 set -eu
 ROLLBACK=
 BEHIND_MAIN=
@@ -92,17 +54,15 @@ ROOT=$(git rev-parse --show-toplevel)
 # it would move. Every value a host step takes goes to it single-quoted.
 quote() { for arg; do printf "'%s' " "$(printf '%s' "$arg" | sed "s/'/'\\\\''/g")"; done; }
 
-# rsync copies as root in a container, as the archive does. The host may have no internet, so that copy
-# helper, alpine with rsync, is built here and goes with the image, and every container of the host step
-# runs one of the two.
+# rsync copies as root in a container. The host may have no internet, so its image is built here and sent.
 RSYNC=pokesim-deploy-rsync:1
 build_helper() {
   docker image inspect "$RSYNC" >/dev/null 2>&1 || printf 'FROM alpine\nRUN apk add --no-cache rsync\n' \
     | docker build -q -t "$RSYNC" - >/dev/null || { echo "deploy: the $RSYNC image could not be built" >&2; exit 1; }
 }
 send_images() { docker save "$@" | nice -n 10 gzip -1 | ssh -o BatchMode=yes "$HOST" 'gunzip | docker load' >/dev/null; }
-# The one space calculation, run on the host in the app folder by --check-space and by the host step under its
-# lock. It prints why a deploy has no room there, or nothing. $1 is what the deploy still has to send, in GB.
+# Runs on the host in the app folder and prints why a deploy has no room there, or nothing. $1 is what the
+# deploy still has to send, in GB.
 space_code() { cat <<'SPACE'; }
 space_refusal() {
   # A deploy that did not finish left its copy of the folder, which may be the only backup from before it.
@@ -111,9 +71,8 @@ space_refusal() {
     echo "$left is left by a deploy that did not finish. Read that deploy's line in deploy.log and docs/operations.md, then remove it: docker run --rm -v \"$DIR\":/w $RSYNC rm -rf /w/$left"
     return
   fi
-  # A backup needs room for itself beside the newest archive of any kind, and the host keeps its floor after
-  # that. A rewind-undo copy holds one adventure, not the folder, so it says nothing about a backup's size.
-  # The copy the backup is made from needs the app folder without app/backups, so a size it cannot read refuses.
+  # A backup needs room for itself beside the newest archive, plus the copy it is made from, which is the app
+  # folder without app/backups. A rewind-undo copy holds one adventure, so it does not show a backup's size.
   newest=$(ls -t backups/*.tar.gz 2>/dev/null | grep -v '^backups/rewind-undo-' | head -1)
   need_kb=$(((MIN_FREE_GB + $1) * 1048576))
   if [ -n "$newest" ]; then need_kb=$((need_kb + $(du -k "$newest" | cut -f1) * 2)); fi
@@ -136,7 +95,7 @@ if [ -n "$CHECK_SPACE" ]; then
 set -eu
 DIR=$1 MIN_FREE_GB=$2 RSYNC=$3
 cd "$DIR"
-# The new image takes about 1 GB beside what the deploy itself needs.
+# The new image takes about 1 GB.
 refusal=$(space_refusal 1)
 if [ -n "$refusal" ]; then
   echo "deploy: refused: $refusal"
@@ -159,7 +118,6 @@ git -C "$ROOT" cat-file -e "$SHA^{commit}"
 RELEASE=$(git -C "$ROOT" show "$SHA:pyproject.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
 VERSION=${VERSION:-$RELEASE}
 TAG=pokesim:$VERSION-local-$SHORT
-# The one place that says what this deploy is, read by the release check and the trial length below.
 # public: the version's tag on GitHub names this commit. waiting: that tag does not exist yet. ordinary:
 # the tag names another commit, or a dev version. An annotated tag lists its commit last, under ^{}.
 KIND=ordinary
@@ -172,7 +130,7 @@ case $RELEASE in
        "$SHA") KIND=public ;;
      esac ;;
 esac
-# What deploy.log says after "deployed": empty, or that this build has no GitHub release yet.
+# What deploy.log says after "deployed".
 RELEASE_NOTE=
 if [ -n "$BEFORE_RELEASE" ]; then
   case $RELEASE in
@@ -185,7 +143,6 @@ fi
 SCHEMA=$(git -C "$ROOT" show "$SHA:pokesim/app/registry.py" | sed -n 's/^SCHEMA = \([0-9]*\)$/\1/p' | head -1)
 [ -n "$SCHEMA" ] || { echo "deploy: no SCHEMA in pokesim/app/registry.py at $SHORT" >&2; exit 1; }
 
-# The image the host is set to run, the commit in its revision label, and the schema of the live data.
 # compose run reads the data through the app's own mounts, so this works while the app is stopped too.
 live=$(ssh -o BatchMode=yes "$HOST" "sh -s -- $(quote "$DIR")" <<'LIVE'
 set -eu
@@ -226,7 +183,6 @@ if [ -z "$ROLLBACK" ]; then
     exit 1
   fi
 
-  # Main commits the candidate lacks. One merged over a day ago blocks the deploy.
   behind=$(git -C "$ROOT" log --no-merges --format='%ct %h %s' origin/main "^$SHA")
   if [ -n "$behind" ]; then
     echo "deploy: $SHORT lacks $(echo "$behind" | wc -l | tr -d ' ') commits from main:" >&2
@@ -240,11 +196,8 @@ if [ -z "$ROLLBACK" ]; then
   fi
 fi
 
-# Only a commit whose push runs on main passed the release gate, the one merge, tag and publish run, is
-# deployed. A public or waiting one also needs a nightly or manual run with the Apple Silicon jobs, which a push
-# leaves out, and its GitHub release published. --before-release drops only the published release. An ordinary
-# one ships only the Linux image, so a macOS or Windows job that got no runner does not refuse it and one still
-# going is not awaited here. The end of this script looks at those once more.
+# A public or waiting one also needs a run with the Apple Silicon jobs, which a push leaves out. An ordinary one
+# ships only the Linux image, so a macOS or Windows job still going is awaited only at the end of this script.
 ORDINARY=
 [ "$KIND" != ordinary ] || ORDINARY=--ordinary-deploy
 set --
@@ -259,17 +212,14 @@ if ! python3 "$(dirname "$0")/release.py" check-gates --repo "$REPO" --sha "$SHA
   exit 1
 fi
 
-# Only a commit that booted, played, saved and reloaded a copy of every live adventure is deployed,
-# a rollback too. tools/live_soak.py smoke writes the report, here or in LIVE_SOAK_REPORTS. The check
-# also prints the advisory behaviour comparison from tools/live_soak.py run, which never blocks.
+# A rollback needs the smoke too: the commit booted, played, saved and reloaded a copy of every live adventure.
+# The check also prints the behaviour comparison from tools/live_soak.py run, which never blocks.
 if ! python3 "$(dirname "$0")/live_soak.py" check "$SHA"; then
   echo "deploy: $SHORT has no passing live soak smoke, run tools/live_soak.py smoke --candidate $SHA, refusing" >&2
   exit 1
 fi
 
-# Only the image a trial ran for 10 minutes as a container on a copy of the live data is deployed, 30 for a
-# public release, which is when the gate above got --release. The check prints the sha256 of the compose.yaml
-# the trial ran, which the host must still have.
+# $1 is set when the gate above got --release. The check prints the sha256 of the compose.yaml the trial ran.
 COMPOSE_SHA=
 if [ -z "$ROLLBACK" ]; then
   if ! COMPOSE_SHA=$(python3 "$(dirname "$0")/image_trial.py" check ${1:+--public} "$SHA" "$TAG"); then
@@ -307,7 +257,6 @@ print('image ok, pokesim', m.version('pokesim'), 'pokecore', m.version('pokecore
 
 build_helper
 send_images "$TAG" "$RSYNC"
-# The host step holds the lock from the first check to the last image it removes.
 ARGS=$(quote "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" "$LACKS_WAL_SAFE" "$RSYNC" "$RELEASE_NOTE")
 { space_code; cat <<'REMOTE'; } | ssh -o BatchMode=yes "$HOST" "sh -s -- $ARGS"
 set -eu
@@ -316,9 +265,8 @@ SHORT=$(echo "$SHA" | cut -c1-7)
 cd "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 log() { echo "$TS $SHA $TAG $1" >> deploy.log; echo "deploy: $1"; }
-# A flock on the folder lets in one deploy at a time and lasts until it exits, however long it runs.
-# deploy.lock names its commit for the alert watch. tools/host_backups.py keep takes the same flock without that
-# file while it removes older backups, so that one is waited for.
+# The flock lets in one deploy at a time. deploy.lock names its commit for the alert watch.
+# tools/host_backups.py keep takes the same flock without that file while it removes older backups.
 exec 9<.
 if ! flock -n 9; then
   if [ -e deploy.lock ]; then
@@ -330,8 +278,7 @@ if ! flock -n 9; then
 fi
 echo "$SHA $TS" > deploy.lock
 trap 'rm -f "$DIR/deploy.lock"' EXIT
-# The schema and ancestry checks ran before the lock against the commit the host ran then. Another
-# deploy may have changed that commit and the data schema with it since, so the host must still run it.
+# The schema and ancestry checks ran before the lock, and another deploy may have changed the commit since.
 OLD=$(sed -n 's/^POKESIM_IMAGE=//p' .env)
 WRITER=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$OLD" || true)
 if [ "$WRITER" != "$DEPLOYED" ]; then
@@ -342,9 +289,8 @@ if [ -n "$COMPOSE_SHA" ] && [ "$(sha256sum compose.yaml | cut -d' ' -f1)" != "$C
   log "refused: compose.yaml is not the file the image trial ran"
   exit 1
 fi
-# Each store switches to WAL at its own open, so every one is read, here where no deploy can change them.
-# Bytes 18 and 19 of the header are 2 in WAL mode. A store that is there but cannot be read refuses, because
-# its header says nothing about WAL.
+# Each store switches to WAL at its own open, so every one is read. Bytes 18 and 19 of the header are 2 in
+# WAL mode. A store that cannot be read refuses.
 if [ -n "$LACKS_WAL_SAFE" ]; then
   if ! wal=$(docker run --rm -v "$DIR":/w:ro -w /w "$RSYNC" sh -c '
       for f in app/app.sqlite app/adventures/*/pokesim.sqlite; do
@@ -361,7 +307,7 @@ if [ -n "$LACKS_WAL_SAFE" ]; then
   fi
 fi
 
-# The image is already here, so nothing more is on its way.
+# The image is already here.
 refusal=$(space_refusal 0)
 if [ -n "$refusal" ]; then
   log "refused: $refusal"
@@ -369,9 +315,8 @@ if [ -n "$refusal" ]; then
 fi
 
 # With a pages folder the app serves pages/<its commit>, which tools/push_static.sh changes. The new image's
-# own pages wait here and move in after the stop, so what was pushed onto an older build never sits on it.
-# On a redeploy of the same commit its folder, with the copy --undo needs, waits in pages/<commit>.old until
-# the new image plays, and a failed deploy puts it back.
+# own pages move in after the stop. On a redeploy of the same commit its old folder, with the copy --undo
+# needs, waits in pages/<commit>.old, and a failed deploy puts it back.
 if [ -d pages ]; then
   rm -rf "pages/$SHA.new"
   if ! { mkdir -p "pages/$SHA.new/static" \
@@ -390,15 +335,11 @@ BACKUP=backups/pre-local-$SHORT-$TS.tar.gz
 COPY=backups/pre-local-$SHORT-$TS.copy
 cp .env ".env.bak-$TS-pre-local-$SHORT"
 drop_copy() { docker run --rm -v "$DIR":/w -w /w "$RSYNC" rm -rf "$COPY"; }
-# From the stop on, a failed step puts .env back and starts the old image again, so a failed deploy
-# never leaves the app stopped without saying so. Before the new image starts, the copy is worth nothing
-# and a full disk is the likeliest failure, so it goes first and the games have room to save. Once the
-# new image has started, it may have moved the data to a schema the old image refuses, so a failure from
-# then on names the copy as the second argument, and app/ comes back from it before the old image
-# starts: the files that differ, then every database whatever its size and mtime say. --delete takes
-# the rollback journals, -wal and -shm files the new image left, which SQLite would play back into the
-# restored databases, and the copy brings back its own. app/backups holds users' own backups, which the
-# copy leaves out, so the restore never deletes them.
+# Puts .env back and starts the old image again after a failed step. Before the new image starts, the copy
+# is worth nothing and the disk may be full, so it is removed first. Once the new image has started, it may
+# have moved the data to a schema the old one refuses, so $2 names the copy and app/ comes back from it.
+# --delete takes the journals, -wal and -shm files the new image left, which SQLite would play back into the
+# restored databases. The copy has no app/backups, users' own backups, so the restore must exclude it.
 restore() {
   cp ".env.bak-$TS-pre-local-$SHORT" .env
   [ -n "${2:-}" ] || drop_copy || kept=", and $COPY could not be removed"
@@ -418,11 +359,9 @@ restore() {
   fi
   exit 1
 }
-# The copy takes only what restore puts back: app/ without app/backups, compose.yaml and .env. Failed
-# deploys' folders, backups and releases stay out of it. All but the databases is copied while the games
-# play, at a low CPU weight beside the app's default one and idle disk priority: nice inside a container
-# ranks it only against its own processes. rsync exits 24 when a file goes while it is read, which the
-# stopped pass settles.
+# All but the databases is copied while the games play. nice inside a container ranks it only against its own
+# processes, so the CPU weight is set on the container. rsync exits 24 when a file goes while it is read, which
+# the stopped pass settles.
 rc=0
 docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w "$RSYNC" ionice -c 3 rsync -a --modify-window=-1 \
   --exclude=/app/backups --exclude="*.sqlite" --exclude="*.sqlite-*" app compose.yaml .env "$COPY/" || rc=$?
@@ -432,9 +371,8 @@ if [ "$rc" -ne 0 ] && [ "$rc" -ne 24 ]; then
   exit 1
 fi
 docker compose stop -t 120 || restore "the app did not stop"
-# With the app stopped, what changed goes by size and mtime to the nanosecond. The copy holds no
-# database yet, so every one is copied whole, since the stop's last write can keep its size and mtime.
-# Any error here keeps the old image on its own folder.
+# The stop's last write can keep a database's size and mtime, so the copy above left every one out and this
+# pass copies each whole.
 docker run --rm -v "$DIR":/w -w /w "$RSYNC" rsync -a --delete --modify-window=-1 --exclude=/app/backups \
   app compose.yaml .env "$COPY/" || restore "the copy at the stop failed"
 printf '{\n  "archive": "%s",\n  "writer_image": "%s",\n  "writer_revision": "%s",\n  "image": "%s",\n  "revision": "%s"\n}\n' \
@@ -448,8 +386,8 @@ fi
 docker compose up -d --wait || restore "the new image did not become healthy, copy $COPY" "$COPY"
 docker exec "$(docker compose ps -q pokesim)" pokesim smoke --data-dir /data \
   || restore "the smoke check failed, copy $COPY" "$COPY"
-# The new image plays, so the archive is made beside the games at the copy's priority. Until it passes
-# gzip -t the copy is the only backup from before the deploy, so it stays and the next deploy refuses.
+# Until the archive passes gzip -t, the copy is the only backup from before the deploy, so it stays and the next
+# deploy refuses.
 docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w "$RSYNC" ionice -c 3 sh -c \
   'tar czf "$1" -C "$2" ./app ./compose.yaml ./.env && gzip -t "$1"' sh "$BACKUP" "$COPY" \
   || { log "deployed$RELEASE_NOTE, but backup $BACKUP was not written or does not pass gzip -t, so $COPY stays"; exit 1; }
@@ -459,8 +397,7 @@ for folder in pages/*; do
   if [ -d "$folder" ] && [ "$folder" != "pages/$SHA" ]; then rm -rf "$folder"; fi
 done
 
-# Keep the images that wrote the pre-* backups. tools/host_backups.py removes older backups after this step, so
-# the image of one goes at the next deploy.
+# Keep the images that wrote the pre-* backups, since only that image or a newer one can open the data.
 # Under set -e, a loop whose last command fails would stop the script after a good deploy, so no loop
 # here ends on an and-list.
 writers=$(for backup in backups/pre-*.tar.gz; do
@@ -491,21 +428,17 @@ done
 df -h . | tail -1
 REMOTE
 
-# The new image is healthy on the host, so the smoke's and the image trial's copies of every adventure go. The
-# cold backup, the smoke's inputs and the reports stay. A rollback removes none: it runs no smoke or trial of
-# its own, and the older commit's reports can name a path a later run has reused.
+# A rollback removes no work folder, since the older commit's reports can name a path a later run has reused.
 if [ -z "$ROLLBACK" ]; then
   python3 "$(dirname "$0")/image_trial.py" clean "$SHA" "$TAG" \
     || echo "deploy: a smoke or image trial work folder stays, see above" >&2
 fi
 
-# The host step ended well, so the new archive passed its test. The app already runs, so a failure here only
-# leaves more backups on the host, and the next space check counts them.
+# The app already runs, so a failure here only leaves more backups on the host.
 python3 "$(dirname "$0")/host_backups.py" keep "$HOST" "$DIR" \
   || echo "deploy: WARNING: older backups may still be on the host, see above" >&2
 
-# The macOS and Windows jobs the gate did not wait for. The app already runs, so a late failure is only told.
-# This returns at once when every job had ended.
+# The macOS and Windows jobs the gate did not wait for. A late failure is only told.
 if [ -n "$ORDINARY" ]; then
   echo "deploy: $SHORT runs and is healthy, waiting for any macOS or Windows job still going"
   python3 "$(dirname "$0")/release.py" check-gates --repo "$REPO" --sha "$SHA" $ORDINARY --wait-all --timeout 3600 \

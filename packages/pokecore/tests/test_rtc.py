@@ -1,4 +1,3 @@
-"""Core real-time clock control. Every cartridge here is synthetic."""
 import io
 import struct
 import sys

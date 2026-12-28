@@ -1,17 +1,14 @@
-// Log in, first-run setup and invite pages. All three post JSON with the CSRF token of an
-// anonymous browser session, then move on to the page the person asked for.
+// Log in, first-run setup and invite pages. All three post with the CSRF token of an anonymous session.
 (() => {
   const $ = selector => document.querySelector(selector)
   const page = document.body.dataset.page
   const token = document.body.dataset.token
   let csrf = ''
-  // The page's own session request, which brings the CSRF token.
   let ready = Promise.resolve()
   const next = () => {
     const wanted = new URLSearchParams(location.search).get('next') || '/'
-    // Only a page on this site. Anything else could send a fresh login to another site. The
-    // browser drops a tab or line break from the path, so it is parsed the way the browser will,
-    // and a path that starts with // would read as another site once it is sent back.
+    // Only a page on this site, or a crafted link could send a fresh login to another one. The browser
+    // drops tabs and line breaks from a path, and a path that starts with // names another site.
     try {
       const url = new URL(wanted, location.origin)
       if (url.origin === location.origin && !url.pathname.startsWith('//')) return url.pathname + url.search + url.hash
@@ -48,8 +45,7 @@
     $('#auth-submit').disabled = true
     result('')
     try {
-      // A password manager can send the form before the page has its token, so wait for it, and
-      // ask again when the page's own request failed.
+      // A password manager can send the form before the page has its token.
       await ready.catch(session)
       const response = await fetch(path, {method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type': 'application/json', 'X-PokeSim-CSRF': csrf}, body: JSON.stringify(body)})
@@ -79,8 +75,7 @@
     const methods = data.methods || {}
     $('#oidc-login').hidden = !methods.oidc || page === 'invite'
     $('#auth-form').hidden = page !== 'invite' && methods.password === false
-    // A browser on the same network as PokeSim may skip the code, but it cannot tell here, so
-    // the field stays and an empty code is fine when the server trusts this address.
+    // An empty code is fine from an address the server trusts, which the page cannot tell.
     $('#code-field').hidden = page !== 'setup'
   }
   start().catch(error => result(error.message))

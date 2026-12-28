@@ -16,7 +16,6 @@ from .registry import LIBRARY_OWNER
 log = logging.getLogger(__name__)
 # Bump when extraction changes the portraits it writes for the same cartridge.
 ROM_PORTRAITS = 'rom-portraits-1'
-# Only Generation II has shiny Pokémon, each with its own palette in the cartridge.
 SHINY_VERSIONS = {'gold', 'silver', 'crystal'}
 
 
@@ -46,11 +45,7 @@ class Assets:
         return self.add_cartridge(raw, owner=owner)['rom']
 
     def add_cartridge(self, raw, slot=None, owner=LIBRARY_OWNER):
-        """Verify an uploaded cartridge, store it once and file it under the game it really is.
-
-        `slot` is only the shelf slot the admin aimed at. The hash decides where the cartridge
-        goes, and the result says so when the two differ. `owner` is who uploads it.
-        """
+        """`slot` is only the shelf slot the admin aimed at. The hash decides where the cartridge goes."""
         from ..cartridges import SLOT_TITLES, identify, unsupported_message
         from .validation import unpack
         if slot is not None and slot not in SLOT_TITLES:
@@ -68,11 +63,9 @@ class Assets:
         version = cartridge.version if cartridge else ROM_NAMES[sha1].split()[1].lower()
         sha256 = hashlib.sha256(raw).hexdigest()
         path = self.root / 'roms' / sha256 / 'rom.gb'
-        # Under the lock that removals delete files in, so a file seen here is never deleted
-        # before its row exists.
+        # Removals delete files under this lock, so a file seen here stays until its row exists.
         with self.registry.lock:
-            # An upload still streaming when its owner was deleted would leave a row, and a file,
-            # nobody removes.
+            # Else an upload still streaming would leave a row and a file nobody removes.
             if owner in self.registry.leaving:
                 raise Conflict('This account is being deleted')
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,7 +74,6 @@ class Assets:
                 status = 'repaired' if known else 'added'
                 CheckpointStore.atomic_write(path, raw)
             elif hashlib.sha256(path.read_bytes()).hexdigest() != sha256:
-                # The upload was verified above, so it can safely replace a damaged stored copy.
                 status = 'repaired' if known else 'added'
                 CheckpointStore.atomic_write(path, raw)
             else:
@@ -101,11 +93,7 @@ class Assets:
                 'status': status, 'message': message, 'raw': raw}
 
     def cartridge_slots(self, owner=None):
-        """One entry per Library shelf slot: what is installed there and which adventures use it.
-
-        With `owner`, only their own adventures are listed, so nobody sees the names of
-        another person's adventures.
-        """
+        """One entry per shelf slot. With `owner`, only that person's adventures are named."""
         from ..cartridges import CARTRIDGES, SLOT_GENERATIONS, SLOT_TITLES, SLOTS, supported_versions
         supported = set(supported_versions())
         starters = {cartridge.version: list(cartridge.starters) for cartridge in CARTRIDGES}
@@ -143,7 +131,6 @@ class Assets:
         return slots
 
     def remove_cartridge(self, version):
-        """Take a cartridge off the Library shelf, unless any adventure, of anyone, still plays it."""
         from ..cartridges import SLOT_TITLES
         title = SLOT_TITLES.get(version, f'Pokémon {version.capitalize()}')
         with self.registry.lock:
@@ -166,11 +153,7 @@ class Assets:
             shutil.rmtree(self.root / 'roms' / rom_id, ignore_errors=True)
 
     def install_portraits_quietly(self, raw):
-        """Extract portraits right after an upload when the reference data is already prepared.
-
-        Starting an adventure extracts them anyway, so a library without reference data yet
-        simply waits for that.
-        """
+        """A failure is fine: starting an adventure extracts them anyway."""
         try:
             return self.install_portraits(raw)
         except Exception as error:
@@ -178,11 +161,8 @@ class Assets:
             return 0
 
     def install_portraits(self, raw) -> int:
-        """Decode the 151 front portraits out of the cartridge the owner just supplied.
-
-        The artwork is in their own ROM, so nothing is shipped and nothing is downloaded.
-        An existing file is never replaced, so a hand-installed pack still wins.
-        """
+        """Decode the front portraits out of the owner's cartridge. An existing file is never replaced, so
+        a hand-installed pack wins."""
         from ..cartridges import identify
         cartridge = identify(raw)
         if cartridge and cartridge.generation == 2:
@@ -225,17 +205,8 @@ class Assets:
         return path
 
     def sprite_path(self, adventure_id, dex, shiny=False):
-        """The portrait an adventure shows for `dex`.
-
-        A hand-installed image in the adventure's own `sprites` folder wins. Next comes the
-        community pack set for the adventure's version when the owner installed and enabled
-        it, then the portraits extracted from the owner's own cartridge (per version, with the
-        shared Generation I folder last).
-
-        A shiny portrait looks in each `shiny` subfolder the same way and, when none holds
-        one, is drawn from the cartridge with the species' shiny palette. Generation I has no
-        shiny palettes, so it answers the normal portrait.
-        """
+        """First match wins: the adventure's own `sprites` folder, the enabled community pack, then the
+        cartridge's portraits. Generation I has no shiny palettes, so it answers the normal portrait."""
         if not 1 <= dex <= 251:
             return None
         adventure = self.registry.adventure(adventure_id)
@@ -253,7 +224,6 @@ class Assets:
         path = self.root / 'sprites' / version / f'{dex}.png'
         if path.is_file():
             return path
-        # Yellow redraws most portraits, so it never falls back to the shared Red and Blue folder.
         if version in {'yellow', 'gold', 'silver', 'crystal'}:
             return None
         return self._contained(self.root / 'sprites', dex)
@@ -268,7 +238,6 @@ class Assets:
         path = self.root / 'sprites' / adventure['version'] / 'shiny' / f'{dex}.png'
         if path.is_file():
             return path
-        # Portraits extracted before shiny ones existed are completed on first request.
         try:
             from ..gen2.data import GameData
             from ..gen2.sprites import portrait
@@ -282,13 +251,9 @@ class Assets:
         return path
 
     def sprite_version(self, adventure_id):
-        """A stamp for the portraits an adventure shows, used as their `?v=`.
-
-        Browsers keep a stamped portrait for a year without asking, so anything that can
-        change which image `sprite_path` answers changes the stamp: the community pack being
-        installed, switched or restored, the cartridge portraits being extracted, and
-        hand-installed images, which can be replaced in place, so their own times count.
-        """
+        """The portraits' `?v=` stamp. Browsers keep a stamped portrait for a year, so anything that can
+        change what `sprite_path` answers must change it. Hand-installed images can be replaced in place,
+        so their own times count."""
         version = self.registry.adventure(adventure_id)['version']
         override = self.registry.root / 'adventures' / adventure_id / 'sprites'
         parts = [ROM_PORTRAITS, version]
@@ -327,8 +292,7 @@ class Assets:
                 else:
                     write_bundle(self.game_data_dir, version, data.raw)
             ensure(self.game_data_dir, version, report)
-            # The shared store and tables still read the Gen I reference tables, so a library
-            # that only holds Gen II adventures needs them prepared too.
+            # The shared store reads the Gen I tables, so a Gen II only library needs them too.
             self._prepare_gen1(report)
             if self.cancelled.is_set():
                 raise Refused('Application setup was cancelled')
@@ -381,7 +345,6 @@ class Assets:
         return self.game_data_dir
 
     def _prepare_yellow(self, report):
-        """Prepare Yellow maps, trainers and Pokédex data beside the shared Red and Blue data."""
         if self.reference_source:
             try:
                 for name in game_data.FILES:

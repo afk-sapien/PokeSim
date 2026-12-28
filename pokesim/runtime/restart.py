@@ -1,7 +1,4 @@
-"""An owner restart in either generation: the store's one transaction, then the emulator's new game.
-
-docs/design/adventure-state-store.md section 3.4 gives the order.
-"""
+"""An owner restart in either generation: the store's one transaction, then the emulator's new game."""
 from ..state.domains import RESTART_PENDING
 
 UNFINISHED = 'A restart did not finish. Relaunch this adventure to start the new game.'

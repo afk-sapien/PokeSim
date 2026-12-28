@@ -1,4 +1,3 @@
-"""Keep the app store templates in step with compose.quickstart.yaml and the package version."""
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ElementTree

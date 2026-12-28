@@ -1,13 +1,7 @@
-"""Machine layout checks: every page at every window size, measured instead of eyeballed.
+"""Every page at every window size, measured by layout_audit.js and scanned by test_accessibility.py.
 
-layout_audit.js walks the visible DOM and reports sideways page scroll, boxes that spill or are
-clipped, text that does not fit, overlapping siblings, uneven cards in one row and small tap targets.
-The same page load is scanned for accessibility at three of the sizes, as test_accessibility.py describes.
-One failure lists both kinds of finding.
-
-Set LAYOUT_AUDIT_REPORT to a folder to collect the whole backlog instead of failing on the first
-page. Each test then writes its violations and screenshots there, and report.json plus summary.md
-are rebuilt at the end of the module.
+Set LAYOUT_AUDIT_REPORT to a folder to collect every violation there with screenshots, report.json
+and summary.md, instead of failing on the first page.
 """
 from dataclasses import replace
 import io
@@ -39,22 +33,16 @@ AUDIT = (HERE / 'layout_audit.js').read_text(encoding='utf-8')
 REPORT = os.environ.get('LAYOUT_AUDIT_REPORT')
 WIDTHS = [(320, 800), (360, 800), (390, 844), (520, 900), (700, 900), (768, 1024), (1024, 768), (1100, 900), (1120, 900), (1280, 900),
           (1440, 900), (1920, 1080), (844, 390)]
-# Tap targets are judged on phones, where a finger is the pointer.
 TAP_WIDTH = 390
 
-# Each entry is a deliberate design choice, never a way to hide a broken layout.
+# Deliberate design choices only.
 ALLOW = [
-    # The adventure tabs are one row that scrolls inside its own strip on small screens.
     {'types': ['scroller'], 'selector': '.rail nav[aria-label="Main navigation"]',
      'reason': 'Main tabs scroll sideways inside their strip on phones, with the current tab kept in view'},
-    # Tables with many number columns scroll inside a labelled, focusable region.
     {'types': ['scroller'], 'selector': '.ledger-scroll',
      'reason': 'The stats ledger has up to nine number columns and scrolls inside its own region'},
-    # The Pokédex move table has six columns and scrolls inside a labelled, focusable region on phones.
     {'types': ['scroller'], 'selector': '.move-scroll',
      'reason': 'The six-column move table scrolls inside its own labelled region on phones'},
-    # The lamp glow and other absolutely placed marks are skipped by the audit already. The skip link
-    # sits off screen until it gets focus.
     {'types': ['spill', 'clipped', 'tap'], 'selector': '.skip-link',
      'reason': 'Skip link waits off screen until keyboard focus moves onto it'},
 ]
@@ -172,11 +160,11 @@ def library(tmp_path, monkeypatch):
             manager.registry.transition(row['id'], state, 'test setup',
                                         error='The cartridge file changed since it was added' if state == 'failed' else None,
                                         summary={'collection': {'played_hours': 129_412, 'played_at_least': True}})
-            # One stopped adventure waits in the archive, so the Archived view is audited too.
+            # So the Archived view is audited too.
             if name == 'Silver Rival Rematches':
                 manager.registry.update(row['id'], archived=True)
         from pokesim.app.watchdog import Problem
-        # The watchdog list with a long message, so it is audited at every width.
+        # A long message for the watchdog list.
         manager.watchdog.problems = {'stuck:x': Problem(
             'stuck:x', 'stuck', 'Extraordinarily Mischievous Badge Hunt Expedition has been stuck in '
             'Cerulean Cave Basement Floor Two for 2 hours and 18 minutes.', 1790700000)}

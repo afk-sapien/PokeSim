@@ -1,5 +1,3 @@
-"""tools/nightly_soak.py: the budgets, the load gate's locks and the yield, the floors, the wall limit, the
-verdict, and one real child on a deep fixture when the private data is there."""
 import argparse
 import json
 import os
@@ -214,8 +212,7 @@ def test_a_soak_that_cannot_play_breaks_the_night(tmp_path, quick, monkeypatch, 
 
 @pytest.mark.linux_host
 def test_a_disk_without_room_for_twice_a_full_nights_copies_breaks_the_night(tmp_path, quick, monkeypatch):
-    # A full night's six copies peaked at 2,867 MB on the RAM disk, so 4,000 MB free holds one night with
-    # less than half of it to spare.
+    # A full night's six copies peak at about 2,900 MB on the RAM disk.
     monkeypatch.setattr(nightly_soak, 'COPIES_FLOOR_MB', COPIES_FLOOR_MB)
     monkeypatch.setattr(nightly_soak.shutil, 'disk_usage',
                         lambda path: argparse.Namespace(total=8000 * nightly_soak.MB, used=0, free=4000 * nightly_soak.MB))

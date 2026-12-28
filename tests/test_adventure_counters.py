@@ -1,4 +1,3 @@
-"""Faints, blackouts, trainer wins, evolutions and releases are kept after the journal is pruned."""
 import sqlite3
 import time
 
@@ -33,7 +32,6 @@ def test_each_journal_moment_is_counted_as_it_is_written(tmp_path):
     assert store.events() == []
     assert counts(store) == EXPECTED
     store.close()
-    # Reopening never counts the same entries twice.
     reopened = Store(tmp_path)
     assert counts(reopened) == EXPECTED and adventure_counters.status(reopened)['complete_history']
     reopened.close()
@@ -70,7 +68,6 @@ def test_an_old_journal_backfills_once_and_later_entries_from_an_older_version_c
         store = Store(path)
         assert counts(store) == {**EXPECTED, 'faints': 2}
         store.close()
-    # The original rows are untouched.
     db = sqlite3.connect(path / 'pokesim.sqlite')
     assert db.execute('SELECT COUNT(*) FROM events').fetchone()[0] == len(MOMENTS) + 1
     db.close()

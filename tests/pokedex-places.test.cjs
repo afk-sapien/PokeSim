@@ -163,11 +163,10 @@ test('cards settle into columns that end close together, with base stats on the 
   const spots = cards => Object.fromEntries(cards.map((each, i) => [each.name, ['left', 'right', 'wide'][plan(cards)[i]]]))
   assert.deepEqual(spots([card('sources', 180, 0), card('family', 130, 0), card('base', 300, 1)]),
     {sources: 'left', family: 'left', base: 'right'})
-  // Two short cards would end far above the stats, so the stats go below them.
+  // Two short cards would end far above the stats.
   assert.deepEqual(spots([card('copies', 80, 0, 1), card('base', 300, 1), card('places', 84, 0, 1)]),
     {copies: 'left', base: 'wide', places: 'right'})
-  // Nothing beside it: a card alone is never half a row.
   assert.deepEqual(spots([card('base', 300, 1)]), {base: 'wide'})
-  // A cut list opens to any length, so it never sits in a column.
+  // A cut list opens to any length.
   assert.equal(spots([card('base', 300, 1), card('family', 290, 0), {...card('places', 10, 0), wide: true}]).places, 'wide')
 })

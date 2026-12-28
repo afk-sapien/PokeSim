@@ -16,7 +16,7 @@ SHINY, PLAIN = b'\x2a\xaa', b'\xff\xff'
 
 @pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
 def real_data(request):
-    """As in conftest.py, kept here because tests/test_trade_journal.py imports it."""
+    """tests/test_trade_journal.py imports it from here."""
     return gen2_game(request.param)
 
 
@@ -105,15 +105,14 @@ def test_a_confirmed_collection_is_not_read_again_until_its_party_or_boxes_chang
     store = Store(tmp_path)
     tracker = Tracker(store, real_data, fresh=True)
     party, stored = Rows([mon(152)]), Rows([mon(16)])
-    # Two equal looks confirm the collection, and from then on the same rows are not gone through.
+    # Two equal looks confirm the collection. After that the same rows are not gone through.
     assert [look(party, stored) for _ in range(4)] == [1, 1, 0, 0]
-    # Equal rows from another read are compared once, and are the known ones from there.
+    # Equal rows from another read are compared once.
     party = Rows(party)
     assert [look(party, stored) for _ in range(2)] == [1, 0]
-    # A look that is not trusted leaves the confirmed collection known.
     assert [look(party, stored, valid=False), look(party, stored)] == [0, 0]
     grown, boxed = Rows([mon(152, 100)]), Rows([mon(16), mon(19, 100)])
-    # A change seen once, then gone, then back again is confirmed on its second look, as before.
+    # A change seen once, then gone, then back again is confirmed on its second look in a row.
     assert [look(grown, stored), look(party, stored), look(grown, stored), look(grown, stored)] == [1, 0, 1, 0]
     assert 152 in store.get(MILESTONES)['level_100']
     assert [look(grown, boxed) for _ in range(3)] == [1, 1, 0]
@@ -231,7 +230,6 @@ def party(data, members):
 
 def struct(species, dvs, cycles=0):
     raw = bytearray(48)
-    # The trainer ID tells individuals apart, as a trade fingerprint does.
     raw[0], raw[6], raw[21:23], raw[27], raw[31] = species, species, dvs, cycles, 5
     return bytes(raw)
 
@@ -249,11 +247,10 @@ def test_a_shiny_egg_is_acquired_once_when_it_hatches(real_data, tmp_path):
     tracker.hatching(hatching)  # a reload replays the same hatch
     result = shiny.status(store, 2)
     assert (result['acquired'], result['acquired_species'], result['seen']) == (1, [175], 0)
-    # A later hatch of an identical Egg is a separate one.
+    # An identical Egg that hatches later counts again.
     hatching.memory.put('wPlayerID', b'\x12\x34')
     tracker.hatching(hatching)
     assert shiny.status(store, 2)['acquired'] == 2
-    # A hatch is not a capture.
     assert not store.get('capture-statistics-v1')['total']
     store.close()
 
@@ -277,7 +274,7 @@ def test_a_shiny_odd_egg_is_acquired_when_it_hatches(real_data, tmp_path):
 
 
 def test_no_in_game_trade_gives_a_shiny(real_data):
-    """The in-game trades give fixed DVs from the cartridge, and none of them is shiny, so they need no receipt."""
+    """The cartridge fixes the DVs of its in-game trades."""
     from pokesim.gen2.npc_trades import trades
     rows = rom_table(cartridge(real_data), real_data, 'NPCTrades', 32, len(trades(real_data.game)))
     assert [(row[1], row[2]) for row in rows] == [(trade.request, trade.give) for trade in trades(real_data.game)]
@@ -309,7 +306,6 @@ def test_a_shiny_received_in_a_pokesim_trade_is_acquired_once_on_the_receiving_s
     _promote(store, record)
     _promote(store, record)  # recovery retries the same commit
     assert (shiny.status(store, 2)['acquired'], shiny.status(store, 2)['acquired_species']) == (1, [65])
-    # A plain Pokémon counts nothing.
     plain = committed(store)
     plain['cartridge_generation'] = 2
     receiving(real_data).incoming_record(plain, {'incoming': hexed({'struct': struct(130, PLAIN), 'nickname': trainer,
@@ -349,7 +345,7 @@ def test_gen1_trades_keep_the_gen2_ledger_untouched(tmp_path):
     from pokesim.runtime.participant import _promote
     store = Store(tmp_path)
     record = committed(store)
-    record['incoming_shiny'] = [130]  # a Red, Blue or Yellow record never carries it, and never counts it
+    record['incoming_shiny'] = [130]  # a Red, Blue or Yellow record never carries it
     _promote(store, record)
     assert shiny.status(store, 2)['acquired'] == 0
     store.close()

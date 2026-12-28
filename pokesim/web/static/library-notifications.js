@@ -1,4 +1,4 @@
-// The Notifications page: Discord, Telegram and ntfy integrations and what each one sends.
+// The Notifications page.
 (() => {
   const {$, esc, state, plural, permissions, write, act, notice} = Library
   // Each provider's name, the field that holds its secret, what the server calls it and whether one is saved.
@@ -8,12 +8,10 @@
     telegram: {label: 'Telegram', field: '#notify-telegram-token', saved: 'telegram_token_set', replace: 'Replace token'},
   }
   let data = {integrations: [], categories: [], integration_defaults: {}}
-  // The integration whose dialog is open.
   let integration = null
   let secretChanged = false
   let secretCleared = false
   let adventuresSignature = ''
-  // Checkbox choices on the page, kept apart from the markup that shows them.
   const choices = {categories: {}, adventures: {}}
   const integrationUrl = id => '/api/v1/notifications/integrations' + (id ? '/' + encodeURIComponent(id) : '')
 
@@ -31,7 +29,7 @@
     $('#notify-subscribe').innerHTML = valid ? `<a class="text-link" href="${esc(`${server}/${topic}`)}" target="_blank" rel="noreferrer">${esc(`${server}/${topic}`)}</a>`
       : 'Choose a topic to see its address.'
   }
-  // New adventures notify until they are turned off, so a missing choice counts as on.
+  // A missing choice counts as on.
   const chosen = game => choices.adventures[game.id] ?? $('#notify-include-new').checked
   function renderNotifyAdventures() {
     if (!integration) return

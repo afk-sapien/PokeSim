@@ -1,4 +1,3 @@
-"""Cable attempts must retain each participant's independently verified Center."""
 from types import SimpleNamespace
 
 import pytest

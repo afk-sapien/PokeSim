@@ -63,7 +63,6 @@ def test_limited_tms_and_prices(real_data):
 
 
 def test_the_shop_opens_to_a_champion_with_extra_store_items_off(real_data, monkeypatch):
-    # Red, Blue and Yellow open their Champion shop without the setting, so Gen II does too.
     monkeypatch.setattr(config, 'EXTRA_STORE_ITEMS', False, raising=False)
     tm, ball = real_data.items['TM26'], real_data.items['MASTER_BALL']
     assert shop.catalogue(real_data, {'item': tm}, set()) == {mart: {tm: 50000} for mart in shop.TM_MARTS}
@@ -71,7 +70,6 @@ def test_the_shop_opens_to_a_champion_with_extra_store_items_off(real_data, monk
     policy = policy_for(real_data)
     assert shop.journey(policy, snap(real_data, [mon(154)]), None).map == 'GOLDENROD_DEPT_STORE_5F'
     assert type(shop.use(policy, snap(real_data, [mon(154)], [(tm, 1)]))).__name__ == 'Teach'
-    # The 4F list gains the planned Master Ball but none of the setting's stones.
     emulator = Emulator(real_data)
     assert store_stock.StoreStock(real_data, champion=lambda: shop.catalogue(real_data, {'item': ball}, {ball})).attach(emulator)
     supplies = next(entry for maps in real_data.maps.values() for entry in maps['shops']
@@ -95,7 +93,6 @@ def test_catalogue_routes_tms_to_5f_and_capped_supplies_need_an_offer(real_data,
 
 
 def test_a_headless_replay_offers_the_planned_item_like_the_app(real_data, on):
-    # Replays bought nothing at the Champion shop because their clerks never listed the plan.
     from pokesim.gen2 import store_observe
     tm, ball = real_data.items['TM26'], real_data.items['MASTER_BALL']
     run = SimpleNamespace(data=real_data, store=Store(), policy=policy_for(real_data),
@@ -105,7 +102,6 @@ def test_a_headless_replay_offers_the_planned_item_like_the_app(real_data, on):
     assert store_observe.catalogue(run) == {mart: {tm: 50000} for mart in shop.TM_MARTS}
     run.policy.collection[shop.PLAN] = {'item': ball}
     assert store_observe.catalogue(run) == {}
-    # A run's own store walks the capped offers' countdowns, as an adventure's does.
     snapshot = snap(real_data, [mon(154)])
     store_observe.shop(run, snapshot)
     run.steps.value['total'] = shop.INTERVAL
@@ -137,7 +133,6 @@ def test_best_tm_buys_earthquake_for_typhlosion_and_keeps_hms(real_data, on):
     plan = shop.best_tm(real_data, snapshot, owned=False)
     assert plan['item'] == real_data.items['TM26'] and plan['target'] == 0
     assert plan['replace'] not in (70, 15)
-    # Too little money above the reserve buys nothing.
     assert shop.best_tm(real_data, snap(real_data, [mon(154)], money=60000), owned=False)['item'] != plan['item']
     assert shop.best_tm(real_data, snap(real_data, [mon(154)], money=20000), owned=False) is None
     # Partners under level 50 and a run before the Hall of Fame are left alone.
@@ -166,7 +161,7 @@ def test_ground_balls_hold_the_one_time_tms_once_each(real_data):
     assert len(balls) == 14 and len({event for _, _, event, _ in balls}) == 14
     assert ('VICTORY_ROAD', 'VictoryRoadTMEarthquake', 'EVENT_VICTORY_ROAD_TM_EARTHQUAKE',
             real_data.items['TM26']) in balls
-    # The contest's copy of the park shares the park ball's flag, and Rain Dance is sold again and again.
+    # The contest's copy of the park shares the park ball's flag, and TM18 (Rain Dance) is always on sale.
     assert not any(place.endswith('_BUG_CONTEST') for place, *_ in balls)
     assert real_data.items['TM18'] not in {item for *_, item in balls}
 
@@ -174,14 +169,13 @@ def test_ground_balls_hold_the_one_time_tms_once_each(real_data):
 def test_a_tm_on_the_ground_comes_before_the_counter_and_is_picked_up(real_data, on):
     tm, flag = real_data.items['TM26'], 'EVENT_VICTORY_ROAD_TM_EARTHQUAKE'
     policy = policy_for(real_data)
-    # The ball is free, so a purse the counter would turn away still plans it.
     snapshot = snap(real_data, [mon(154)], money=0, ground={flag})
     goal = shop.journey(policy, snapshot, None)
     assert goal.key == 'collection_fetch_tm' and goal.map == 'VICTORY_ROAD'
     assert goal.label == 'Collect TM26 Earthquake'
     plan = policy.collection[shop.PLAN]
     assert plan['item'] == tm and plan['ground'][2] == flag
-    # No clerk lists it, and the walk's own press at the ball picks it up.
+    # The walk's own press at the ball picks it up.
     assert shop.catalogue(real_data, plan, set()) == {}
     policy.goal = goal
     assert shop.arrive(policy, snapshot) is None
@@ -189,7 +183,7 @@ def test_a_tm_on_the_ground_comes_before_the_counter_and_is_picked_up(real_data,
     assert shop.journey(policy, bought, None) is None and policy.collection[shop.PLAN]['bought']
     task = shop.use(policy, bought)
     assert type(task).__name__ == 'Teach' and task.move == shop.limited_tms(real_data)[tm] and task.slot == 0
-    # A ball another walk picked up, with the TM gone since, is no plan any more.
+    # Another walk picked the ball up.
     assert not shop.valid_plan(real_data, snap(real_data, [mon(154)]), plan, set())
     assert shop.valid_plan(real_data, snap(real_data, [mon(154)], money=0, ground={flag}), plan, set())
 
@@ -200,12 +194,10 @@ def test_a_tm_on_the_ground_waits_for_a_race_past_its_starting_line(real_data, o
 
     def racer(checkpoint):
         return policy_for(real_data, collection={'postgame': {'activity': {'kind': 'marathon', 'checkpoint': checkpoint}}})
-    # The ball keeps while the race clock runs, so the race goes on and no plan starts.
     policy = racer(3)
     assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
-    # The walk to the starting line is not timed, so the ball is fetched first.
+    # The walk to the starting line is not timed.
     assert shop.journey(racer(0), snapshot, None).key == 'collection_fetch_tm'
-    # Once the race is over the next check plans it.
     del policy.collection['postgame']
     policy.decisions += shop.CHECK_DECISIONS
     assert shop.journey(policy, snapshot, None).key == 'collection_fetch_tm'
@@ -232,8 +224,7 @@ def test_a_purchase_that_never_lands_stands_down(real_data, on):
 
 
 def test_a_loaded_plan_whose_item_stood_down_after_its_save_waits_out_the_backoff(real_data, on):
-    """The retry tables outlive a load, so a plan a save brings back after its item stood down is left aside,
-    as a new plan is."""
+    """The retry tables outlive a load."""
     from copy import deepcopy
     from pokesim.gen2.standdown import stand_down
     policy = policy_for(real_data)
@@ -253,22 +244,19 @@ def supplies(monkeypatch):
 
 
 def bag_of(snapshot, entries):
-    """Fill the items pocket with ``entries`` entries."""
     snapshot.pockets['items'] = [(1000 + entry, 1) for entry in range(entries)]
     return snapshot
 
 
 def test_no_purchase_is_planned_while_the_trainee_item_is_handed_over(real_data, on, supplies):
-    """Gold planned a champion shop purchase right after the hatch trip brought out the holder of the trainee's
-    Lucky Egg. The purchase took the bag entry the Take needed, so the Take waited for a trip to put an item in
-    the PC, about 4,120 frames each time. While the holder is in the party the Take and the give go first."""
+    """A purchase would take the bag entry the Take needs."""
     from pokesim.gen2.training import SITE, identity
     trainee = mon(154)
     holder = mon(18, level=60, moves=(17,), held_item=real_data.items['LUCKY_EGG'], trainer_id=2, position=1)
     policy = policy_for(real_data)
     policy.collection.update(training={'identity': identity(trainee), 'species': 154, 'site': SITE},
                              share_holder=identity(holder))
-    # Named while still boxed, the holder takes no bag entry yet, so the purchase is planned.
+    # A boxed holder needs no bag entry yet.
     boxed = bag_of(snap(real_data, [trainee], stored=[holder]), 18)
     assert shop.journey(policy, boxed, None).key == 'collection_champion_shop'
     policy.collection.pop(shop.PLAN)
@@ -280,17 +268,14 @@ def test_no_purchase_is_planned_while_the_trainee_item_is_handed_over(real_data,
     taken = mon(18, level=60, moves=(17,), trainer_id=2, position=1)
     in_bag = bag_of(snap(real_data, [trainee, taken], items=[(real_data.items['LUCKY_EGG'], 1)]), 18)
     assert shop.journey(policy, in_bag, None) is None
-    # Once the give is done training drops the holder's name, and the plan is made on the next decision.
+    # Training drops the holder's name once the give is done.
     policy.collection.pop('share_holder')
     policy.decisions += 1
     assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
 
 
 def test_a_project_that_hatches_before_its_walk_keeps_the_purchase_waiting_for_the_take(real_data, on, supplies):
-    """A fresh project has no map until journey picks one, and a hatching trip can come first and bring out the
-    Lucky Egg holder the fetch named (stored_holder read the map the walk tries first). The shop read the wanted
-    item on the project as it was, found the Exp. Share, and planned a purchase before the Take. Every reader
-    of the wanted item now takes the same map."""
+    """A fresh project has no map until journey picks one, and the wanted item depends on the map."""
     from pokesim.gen2.training import handing_over, identity, stored_holder
     trainee = mon(154)
     holder = mon(18, level=60, moves=(17,), held_item=real_data.items['LUCKY_EGG'], trainer_id=2, position=1)
@@ -306,10 +291,7 @@ def test_a_project_that_hatches_before_its_walk_keeps_the_purchase_waiting_for_t
 
 
 def test_no_purchase_is_planned_while_the_give_has_the_item_in_neither_place(real_data, on, supplies):
-    """The game takes the given Lucky Egg out of the bag a moment before the trainee holds it. In that gap the
-    wanted item read as the Exp. Share, which the bag lacks and a save with no share has nowhere, and the holder
-    gave its egg up in the Take, so a due purchase could be planned in the middle of the give. The shop waits
-    until the give is finished, as the give's goal does (training.giving)."""
+    """The game takes the given item out of the bag a moment before it writes the held byte."""
     from pokesim.gen2.menus import Give
     from pokesim.gen2.training import SITE, identity
     share, lucky = real_data.items['EXP_SHARE'], real_data.items['LUCKY_EGG']
@@ -320,20 +302,16 @@ def test_no_purchase_is_planned_while_the_give_has_the_item_in_neither_place(rea
         policy = policy_for(real_data, goal=SimpleNamespace(key='collection_equip'), menu=Give(lucky, 0))
         policy.collection.update(training={'identity': identity(trainee), 'species': 154, 'site': SITE},
                                  share_holder=identity(taken))
-        # The egg is out of the bag and the held byte is not written yet.
         snapshot = bag_of(snap(real_data, [trainee, taken]), 18)
         assert shop.journey(policy, snapshot, None) is None
         assert shop.PLAN not in policy.collection
-        # The egg lands and training drops the holder's name, and the plan is made.
         trainee.held_item = lucky
         policy.collection.pop('share_holder')
         assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
 
 
 def test_a_lookalike_or_a_holder_of_a_stood_down_egg_keeps_no_purchase_waiting(real_data, on, supplies):
-    """The shop waited while any party Pokémon answered to the holder's name. A copy alike in trainer and DVs
-    that holds nothing, or the Lucky Egg holder once the egg stood down, kept every offer waiting with no Take or
-    give to come. The shop waits only for a holder with the item the trainee wants."""
+    """A lookalike shares the holder's trainer and DVs but holds nothing, so no Take is to come."""
     from pokesim.gen2.standdown import egg_key, stand_down
     from pokesim.gen2.training import SITE, identity
     trainee = mon(154)
@@ -346,7 +324,7 @@ def test_a_lookalike_or_a_holder_of_a_stood_down_egg_keeps_no_purchase_waiting(r
     assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
     policy.collection.pop(shop.PLAN)
     policy.collection.pop('champion_check')
-    # The game kept refusing the egg, so the trainee trains on with the Exp. Share and the holder keeps the egg.
+    # With the egg stood down the trainee trains on with the Exp. Share.
     stand_down(policy, egg_key(project))
     snapshot = bag_of(snap(real_data, [trainee, holder]), 18)
     assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
@@ -354,8 +332,6 @@ def test_a_lookalike_or_a_holder_of_a_stood_down_egg_keeps_no_purchase_waiting(r
 
 def test_a_full_bag_refuses_the_plan_once_per_check_and_makes_it_again_with_room(real_data, on, supplies,
                                                                                   monkeypatch):
-    """After the give the bag has no entry to spare, so the plan is refused. It is looked for once per check, not
-    on every decision, and made again once an entry frees. This guard passes before the change too."""
     snapshot = bag_of(snap(real_data, [mon(154)]), 19)
     policy = policy_for(real_data)
     calls, choose = [], shop.choose
@@ -371,26 +347,21 @@ def test_a_full_bag_refuses_the_plan_once_per_check_and_makes_it_again_with_room
 
 
 def test_no_pp_medicine_is_planned_while_a_training_project_is_active(real_data, on, supplies):
-    """In a Gold replay past the Champion every Max Elixir bought on a training walk went to the partner leading
-    the walk, never the trainee, and the walks that held none healed at the Center and gained more exp per frame.
-    Whether the trip was made hung on whether the bag held 18 entries or 19. While a training project is active
-    the plan offers no PP medicine, with room in the bag or without. The plan outside training, and every other
-    supply, are as before."""
+    """A Max Elixir goes to the partner leading the walk, and healing at the Center gains more exp per frame."""
     from pokesim.gen2.training import identity
     leftovers, egg, candy = (real_data.items[name] for name in ('LEFTOVERS', 'LUCKY_EGG', 'RARE_CANDY'))
     trainee = mon(154, held_item=egg)
     partner = mon(18, level=60, moves=(17,), held_item=leftovers, trainer_id=2, position=1)
     snapshot = bag_of(snap(real_data, [trainee, partner]), 18)
     policy = policy_for(real_data)
-    # With no project the plan buys a Max Elixir for the highest level partner, as before.
+    # With no project the plan buys a Max Elixir for the highest level partner.
     assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
     assert policy.collection[shop.PLAN]['item'] == real_data.items['MAX_ELIXER']
-    # A project starts before the purchase: the plan is dropped, and no PP medicine is planned on later checks.
+    # A project starts before the purchase.
     policy.collection['training'] = {'identity': identity(trainee), 'species': 154}
     assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
     policy.decisions += shop.CHECK_DECISIONS
     assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
-    # Another supply is still bought on the walk.
     policy.shop_offers = {candy}
     policy.decisions += shop.CHECK_DECISIONS
     assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
@@ -407,11 +378,11 @@ def test_supplies_follow_the_capped_offers_then_held_items(real_data, on):
     assert plan['item'] == candy and plan['quantity'] == 5 and plan['target'] == 1
     plan = shop.best_supply(real_data, snapshot, set())
     assert plan['item'] == leftovers and plan['target'] == 0
-    # One Leftovers anywhere is enough; the Lucky Egg goes to the lower level partner.
+    # One Leftovers anywhere is enough. The Lucky Egg goes to the lower level partner.
     snapshot = snap(real_data, party, stored=[mon(25, held_item=leftovers)])
     plan = shop.best_supply(real_data, snapshot, set())
     assert plan['item'] == egg and plan['target'] == 1
-    # PP Up waits for Core to drive the Gen II move list.
+    # Core cannot drive the Gen II move list a PP Up opens.
     assert 'PP_UP' not in shop.ORDER
 
 
@@ -431,8 +402,6 @@ def test_bought_supplies_are_used_or_given(real_data, on):
 
 
 def test_a_refused_give_keeps_the_bought_item_for_its_partner(real_data, on):
-    """The plan went as the Give was chosen, so a Give the game had just refused left the bought
-    Leftovers in the bag with no partner to give them to."""
     leftovers = real_data.items['LEFTOVERS']
     party = [mon(154), mon(18, level=60, moves=(17,))]
     policy = policy_for(real_data, allowed=lambda task, snapshot: False)
@@ -440,7 +409,6 @@ def test_a_refused_give_keeps_the_bought_item_for_its_partner(real_data, on):
     policy.collection[shop.PLAN] = plan
     task = shop.use(policy, snap(real_data, party, [(leftovers, 1)]))
     assert type(task).__name__ == 'Give' and task.slot == 1 and policy.collection.get(shop.PLAN) == plan
-    # Once the game takes the Give again it goes to the same partner, and the plan is done.
     policy.allowed = lambda task, snapshot: True
     task = shop.use(policy, snap(real_data, party, [(leftovers, 1)]))
     assert task.slot == 1 and shop.PLAN not in policy.collection
@@ -469,7 +437,7 @@ def test_buy_list_adds_the_planned_item_and_charges_above_65535(real_data, on):
     bank, address = symbols['SelectQuantityToBuy']
     emulator.hooks[bank, address + 6]()
     assert (emulator.register_file.D, emulator.register_file.E) == (0xFF, 0xFF)
-    # The cartridge multiplies 0xFFFF; the subtotal hook charges the full ₽100,000 instead.
+    # The cartridge's 16-bit price tops out at 0xFFFF, so the subtotal hook charges the full ₽100,000.
     price = symbols['wBuySellItemPrice'][1]
     emulator.memory[0, slice(price, price + 2)] = [0xFF, 0xFF]
     change = symbols['wItemQuantityChange'][1]

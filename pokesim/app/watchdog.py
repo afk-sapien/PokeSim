@@ -1,12 +1,10 @@
 """Watch the library for problems an adventure cannot fix by itself, and tell the owner once.
 
-The supervisor already polls every worker's /api/summary and keeps the latest one on the
-child. The watchdog reads that copy, the registry and the trade records once a minute in its
-own thread, so it never adds requests to a worker or work to the event loop.
+It reads the summary the supervisor keeps on each child, so it never adds requests to a worker.
 
-Each problem has a key. The owner hears about a key when it starts and again when it clears,
-and a key that comes back within the cooldown stays quiet. Problems found during the startup
-grace period are tracked but never announced, so a restart does not repeat old alerts.
+The owner hears about a problem's key when it starts and again when it clears, and a key that comes back
+within the cooldown stays quiet. Problems found during the startup grace period are never announced, so
+a restart does not repeat old alerts.
 """
 from __future__ import annotations
 
@@ -33,13 +31,11 @@ SETTING = 'watchdog'
 # The current problems, kept in the data directory for a watch outside the app (tools/alert_watch.py).
 PROBLEMS_FILE = 'watchdog-problems.json'
 TRADE_WAITING = ('preparing', 'connecting')
-# Failures the owner caused are not problems.
 OWNER_FAILURES = ('Cancelled by the owner', 'Set aside for a trade you chose')
 
 
 def free_bytes(root):
-    """Free bytes on the disk that holds the data folder. The tests set this reading, so a nearly
-    full test machine never raises the disk alert in a test about something else."""
+    """A function of its own so the tests can replace the reading."""
     return shutil.disk_usage(root).free
 
 
@@ -99,7 +95,6 @@ def duration(seconds):
 
 
 def normalise_failure(error):
-    """Compare trade errors without the ids, numbers and spacing that differ between attempts."""
     text = re.sub(r'\(adventure [0-9a-f]{32}\)', '', error or '')
     text = re.sub(r'[0-9a-f]{32}', '', text)
     text = re.sub(r'\d+(?:\.\d+)?', 'N', text)
@@ -128,9 +123,8 @@ def error_signature(kind, frames):
 def stream_drop(kind, frames):
     """Whether this is Windows asyncio failing to shut down a connection the browser already closed.
 
-    Leaving a game page while its live picture streams resets the connection, and on Windows
-    asyncio's proactor logs the reset (WinError 10054) as an error when it closes its end. Nothing
-    is lost, so the Library does not show it (#960). Only that exact frame is left out.
+    Leaving a page while its picture streams resets the connection, and asyncio's proactor logs the reset
+    (WinError 10054) as an error. Nothing is lost.
     """
     if kind != 'ConnectionResetError' or not frames:
         return False
@@ -267,7 +261,6 @@ class Watchdog:
         self.previous_hook = None
         self._published = None
 
-    # Settings ---------------------------------------------------------------------------
     def enabled(self):
         saved = self.manager.registry.setting(SETTING)
         if isinstance(saved, dict) and type(saved.get('enabled')) is bool:
@@ -291,7 +284,6 @@ class Watchdog:
                     'problems': [{'kind': row.kind, 'adventure_id': row.adventure_id, 'message': row.message,
                                   'since': row.since} for row in rows]}
 
-    # Lifecycle ----------------------------------------------------------------------------
     def install(self):
         """Collect unhandled errors from the manager. Only a running application does this."""
         self.handler = _LogHandler(self.errors)
@@ -328,7 +320,6 @@ class Watchdog:
             self.thread.join(timeout=5)
         self.uninstall()
 
-    # Checks -------------------------------------------------------------------------------
     def tick(self, now=None):
         now = self.clock() if now is None else now
         manager = self.manager
@@ -358,8 +349,6 @@ class Watchdog:
         return sent
 
     def _publish(self):
-        """Write the problems the main page shows, only when they change, so a watch can read them
-        without logging in."""
         root = getattr(self.manager, 'root', None)
         if root is None:
             return
@@ -391,7 +380,6 @@ class Watchdog:
     def _adventure(self, row, now, found):
         aid, name = row['id'], row['name']
         if row['desired_state'] != 'running':
-            # The owner stopped it. Nothing about it is a problem until they start it again.
             self.down_since.pop(aid, None)
             self.moved.pop(aid, None)
             self.held[aid] = now
@@ -404,7 +392,7 @@ class Watchdog:
                 found[f'down:{aid}'] = Problem(
                     f'down:{aid}', 'down', f'{name} stopped unexpectedly and has not been running for {duration(now - since)}.',
                     since, aid, f'{name} is running again.')
-            # A worker that is down is the down alert's, so the clock that it stands still starts again.
+            # The down alert covers this, so the not live clock starts again.
             self.moved.pop(aid, None)
             self.held[aid] = now
             return
@@ -425,7 +413,6 @@ class Watchdog:
                 f'{name} cannot rate its PC, so it releases nothing. {rating.rstrip(".")}. Restart it once the cartridge reads.',
                 now, aid, f'{name} rates its PC again.')
         if reserved or status.get('paused') or status.get('manual_mode') or summary.get('trading'):
-            # A pause, manual play or a trade holds the game still on purpose.
             self.moved.pop(aid, None)
             self.held[aid] = now
             return
@@ -442,8 +429,7 @@ class Watchdog:
         progress = status.get('progress') or {}
         quiet = progress.get('quiet_game_minutes')
         if number(quiet) and quiet >= ALERT_GAME_MINUTES and not stuck_now:
-            # The worker's own quiet stretch (StallWatch.game_minutes), which counts no frame a healthy hunt
-            # spent from its budget, so the watchdog keeps no clock of its own.
+            # The worker's own quiet stretch (StallWatch.game_minutes), which leaves out a healthy hunt's frames.
             found[f'progress:{aid}'] = Problem(
                 f'progress:{aid}', 'no_progress',
                 f'{name} has made no progress for {duration(quiet * 60)} of play. It is still playing in {place}.',
@@ -451,16 +437,13 @@ class Watchdog:
         help_request = status.get('help_request')
         if isinstance(help_request, dict):
             reason = str(help_request.get('reason') or 'It needs a hand').rstrip('.')
-            # A help request only shows here and sends nothing. A stall has the worker's own Stuck
-            # notifications, but a tripped invariant counter sends none.
+            # Shown here only. A stall sends the worker's own Stuck notifications.
             found[f'help:{aid}'] = Problem(f'help:{aid}', 'help_request', f'{name} asked for help. {reason}.',
                                            now, aid, announce=False)
 
     def _live(self, row, status, now, found):
-        """While an adventure runs, its PlayClock must advance. This is the one check on real time
-        (goal system, section 6), since a hung worker plays no frames for any frame clock to count.
-        A worker that stops answering counts as standing still. Not live is not a stall and climbs
-        no reload ladder. A worker restart fixes it."""
+        """While an adventure runs, its PlayClock must advance. Checked on real time, since a hung worker plays
+        no frames for a frame clock to count. Not live is not a stall: a worker restart fixes it."""
         aid, name = row['id'], row['name']
         seconds = played(status)
         last = self.moved.get(aid)
@@ -474,9 +457,8 @@ class Watchdog:
                 last[1], aid, f'{name} is playing again.')
 
     def _stalled(self, row, now, found, status=None):
-        """Read the adventure's progress table and journal every few minutes (progress_sweep.py). Time
-        spent stopped, down or held still never counts toward a stall. Two stall entries at one place
-        within an hour count at once, and so does a day with every box full and nothing caught."""
+        """Time spent stopped, down or held still never counts toward a stall (progress_sweep.py). Two stall
+        entries at one place within an hour count at once, and so does a day with every box full."""
         root = getattr(self.manager, 'root', None)
         if root is None:
             return
@@ -585,7 +567,6 @@ class Watchdog:
                 'disk', 'disk', f'The data folder has {free:.1f} GB free, under {self.limits.disk_free_gb:g} GB. '
                 'Free some space before saves and backups fail.', now, recovered='The data folder has room again.')
 
-    # Alerts -------------------------------------------------------------------------------
     def _reconcile(self, found, now):
         sent = []
         in_grace = now - self.started < self.limits.grace

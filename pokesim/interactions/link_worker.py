@@ -74,11 +74,7 @@ def _write(path, data):
 
 
 def run_session(plan: CableSessionPlan, output_dir, progress=None, cancelled=None):
-    """Run one authentic trade on disposable copies and publish a verified paired manifest.
-
-    No participant database or authoritative checkpoint is written. The caller must
-    fence this attempt and stage both verified outputs before deciding to commit.
-    """
+    """Trade on disposable copies. The caller must fence this attempt and stage both outputs before it commits."""
     plan.validate()
     if Path(output_dir).exists():
         raise FileExistsError(output_dir)
@@ -112,7 +108,7 @@ def run_session(plan: CableSessionPlan, output_dir, progress=None, cancelled=Non
             if side.spec.selected_key is not None:
                 from pokesim.ram import read_snapshot
                 from pokesim.web.pokedex import live_status
-                # The rows the collection lists, so twins are told apart and matched as it does.
+                # The rows the collection lists, so twins are told apart the same way.
                 listed = live_status(read_snapshot(side.pb.memory, 0).to_dict())
                 rows = list(listed['party']) + list((listed.get('storage') or {}).get('pokemon') or ())
                 checked(sendable(rows, side.spec.party_slot, side.spec.selected_key),
@@ -209,7 +205,7 @@ def main(argv=None):
         plan = CableSessionPlan.from_dict(json.loads(raw))
         run_session(plan, args.out, lambda value: print(json.dumps(value), flush=True), cancelled)
     except OSError as error:
-        # The trade history names this failure (coordinator._generic_failure_reason).
+        # coordinator._generic_failure_reason matches this text.
         parser.exit(1, f'{FILE_FAILURE}: {error}\n')
     except (CableError, ValueError, TypeError) as error:
         parser.exit(1, f'Cable session failed: {error}\n')

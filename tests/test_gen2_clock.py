@@ -44,18 +44,14 @@ def _elapsed(emulator):
 
 
 def test_real_locked_rebased_clock_reads_zero_elapsed(cartridge):
-    # Core 0.3.0 with pyboy-rs carrying rtc_export_follows_host exports a locked clock as its
-    # host-following equivalent: the file that, read on the host clock now, shows what the locked
-    # clock shows now. The fake locked base (FIXED_CLOCK_EPOCH here) is never written out, because
-    # a real cartridge or an unlocked emulator would read it as a jump of hundreds of days. So a
-    # rebased clock at zero elapsed exports a base of about now, and a fresh emulator still reads zero.
+    # A locked clock is exported as its host-following equivalent, with a base of about now at zero
+    # elapsed. A real cartridge would read the fake locked base as a jump of hundreds of days.
     emulator = core.boot(io.BytesIO(cartridge), sound=False)
     try:
         lock_clock(emulator, at=core.FIXED_CLOCK_EPOCH, rebase=True)
         assert emulator.clock_locked
         assert _elapsed(emulator) == 0
-        # Host readings on each side bound the exported base however slow the runner is, and
-        # 1 s covers the clock's whole seconds.
+        # Host readings on each side bound the base on a slow runner, and 1 s covers the clock's whole seconds.
         earliest = time.time()
         exported = export_clock(emulator)
         latest = time.time()
@@ -96,8 +92,6 @@ def test_source_info_never_lets_git_read_the_terminal(tmp_path, monkeypatch):
     assert len(seen) == 2 and all(options['stdin'] is subprocess.DEVNULL for options in seen)
 
 
-# Game time: live adventures lock the cartridge clock to emulated frames and never let it go back.
-
 class Store:
     def __init__(self, values=None):
         self.values = dict(values or {})
@@ -119,7 +113,7 @@ def test_remembered_clock_follows_the_live_reading_down():
 
 
 def _adventure(cartridge, store=None):
-    """The clock half of a Gen II adventure: a booted cartridge, its store and the emulator's methods."""
+    """An adventure with only what its clock needs: a booted cartridge and a store."""
     from pokesim.gen2.emulator import Emulator
     adventure = Emulator.__new__(Emulator)
     adventure.store = store or Store()
@@ -135,9 +129,7 @@ def _run(emulator, frames):
         emulator.tick()
 
 
-# A cartridge with blank save memory zeroes its clock registers about 80 frames after power-on, and
-# PyBoy RS 0.1.2 and later apply each write exactly. Tests that follow the clock across frames
-# start after that write.
+# Frames to pass before a clock test: blank save memory zeroes the clock registers about 80 frames after power-on.
 BLANK_CARTRIDGE_CLOCK_RESET = 120
 
 
@@ -148,15 +140,13 @@ def test_real_boot_locks_at_the_current_reading_and_follows_frames(cartridge):
         earliest = time.time()
         before = core.host_elapsed(emulator)
         locked_at = core.follow_game_time(emulator)
-        # The host time between the two readings bounds how far the lock moved past `before`, and
         # 1 s covers the clock's whole seconds.
         assert before <= locked_at <= before + time.time() - earliest + 1
         state = emulator.rtc_state()
         assert state['locked'] and state['follow_frames']
         time.sleep(0.2)
         assert core.clock_elapsed(emulator) == pytest.approx(locked_at)  # wall time does not move it
-        # Core counts emulated cycles, so a tick with the screen off (the boot logo) can count more
-        # than one frame, as a console would. With the screen on, one tick is one frame.
+        # Core counts emulated cycles, so a tick with the screen off can count more than one frame.
         _run(emulator, 300)
         warm = core.clock_elapsed(emulator)
         assert warm >= locked_at + 300 * core.SECONDS_PER_FRAME
@@ -202,9 +192,8 @@ def test_real_reload_of_an_older_state_never_goes_back(cartridge):
 
 
 def test_real_game_clock_write_is_remembered_even_when_lower(cartridge):
-    # The game's own clock writes are its time: a blank cartridge zeroes the clock, and every
-    # cartridge takes 140 days off when the day counter reaches 140. A restart must resume from the
-    # written reading, not from the larger reading before the write.
+    # A blank cartridge zeroes the clock, and every cartridge takes 140 days off when the day counter
+    # reaches 140. A restart must resume from the written reading, not the larger one before it.
     from pokesim.gen2.emulator import CLOCK_KEY
     adventure = _adventure(cartridge)
     try:
@@ -221,12 +210,12 @@ def test_real_game_clock_write_is_remembered_even_when_lower(cartridge):
 
 
 def test_real_cable_copy_of_a_saved_state_reads_at_least_game_time(cartridge):
-    # Cable sides, exports and verifiers open a raw state with an unlocked clock. Game time can be
-    # far ahead of the host clock after a fast run, and the copy must still not read less.
+    # Cable sides, exports and verifiers open a raw state with an unlocked clock, and game time can be
+    # far ahead of the host clock after a fast run.
     adventure = _adventure(cartridge)
     try:
         ahead = 9 * 86_400 + 1_234.5
-        # Every host reading below comes after this one, so it bounds them however slow the runner is.
+        # Bounds the host readings below on a slow runner.
         earliest = time.time()
         adventure._sync_clock(running=ahead)
         state = adventure._state_bytes()
@@ -245,8 +234,8 @@ def test_real_cable_copy_of_a_saved_state_reads_at_least_game_time(cartridge):
 
 
 def test_real_trade_result_keeps_its_own_later_reading(cartridge):
-    # A trade result was made on unlocked copies, so its host reading is the game time at the start
-    # of the session plus the session's length. Both sides keep their own clocks this way.
+    # A trade result comes from unlocked copies, so its host reading is the game time at the start of
+    # the session plus the session's length.
     adventure = _adventure(cartridge)
     try:
         adventure._sync_clock(running=50_000.0)
@@ -259,8 +248,7 @@ def test_real_trade_result_keeps_its_own_later_reading(cartridge):
 
 
 def test_real_existing_save_migrates_from_its_current_reading(cartridge):
-    # A save from before game time has no stored reading and no rtc_elapsed in its manifest. It
-    # starts from what it shows on the host clock, and from then on moves only with frames.
+    # An old save has no stored reading and no rtc_elapsed in its manifest, so it starts from the host clock.
     from pokesim.gen2.emulator import CLOCK_KEY
     adventure = _adventure(cartridge)
     try:
@@ -268,7 +256,6 @@ def test_real_existing_save_migrates_from_its_current_reading(cartridge):
         adventure.pb.set_rtc_timezero(set_at - 40 * 86_400)
         adventure._sync_clock({'frame': 10})
         reading = core.clock_elapsed(adventure.pb)
-        # The host time since the clock was set bounds the reading however slow the runner is.
         assert 40 * 86_400 <= reading <= 40 * 86_400 + time.time() - set_at + 1
         assert adventure.store.get(CLOCK_KEY)['elapsed'] == pytest.approx(reading)
         time.sleep(0.2)

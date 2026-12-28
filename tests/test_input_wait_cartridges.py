@@ -1,7 +1,3 @@
-"""Core's ``input_wait`` finds each retail cartridge's menu loop, which a battle press waits on.
-
-Runs on the configured Red, Yellow and Gen II cartridges, and skips each one that is not there.
-"""
 import os
 from pathlib import Path
 

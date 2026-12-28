@@ -1,11 +1,7 @@
 """Where two recorded runs of one rung part.
 
 Both runs start from the rung's start state, so their traces line up record by record until the
-first one that differs. Three places are reported: the first record of any kind (a decide record
-differs there when game memory has already parted), the first action (a press, release, tick,
-write, load or input), and the first goal change. Each comes with the last decide before it on
-both sides, which names the goal, map and position. This compares two recorded traces. It does
-not play either commit again.
+first one that differs. A decide record that differs first means game memory has already parted.
 """
 from __future__ import annotations
 
@@ -43,7 +39,7 @@ def _blank(value):
 def _body(record, clock_values=True):
     body = {key: value for key, value in record.items() if key not in ('index', 'frame', 'hash')}
     if not clock_values and _clock(record):
-        # A wall-clock reading is an input from outside the game. Keep the call and its flags, not the time it read.
+        # Keep the call and its flags, not the wall-clock time it read.
         body['payload'] = _blank(record.get('payload'))
     return body
 
@@ -94,9 +90,8 @@ def _side(stream, position, start):
 def first_difference(a, b, kinds=None, starts=(0, 0), clock_values=True):
     """The first record of ``kinds`` that differs between record lists ``a`` and ``b``, or None.
 
-    ``kinds`` None means every kind but hook registrations. ``starts`` are the segment start
-    frames, since records compare by frame offset. ``clock_values`` False lets clock inputs
-    differ in the time they read, as long as the same call made them.
+    ``kinds`` None means every kind but hook registrations. ``starts`` are the segment start frames.
+    ``clock_values`` False lets clock inputs differ in the time they read.
     """
     left, right = _stream(a, starts[0], kinds), _stream(b, starts[1], kinds)
     for position, (x, y) in enumerate(zip(left, right)):
@@ -113,13 +108,11 @@ def first_difference(a, b, kinds=None, starts=(0, 0), clock_values=True):
 
 
 def clock_readings(a, b):
-    """How many clock inputs the two record lists hold side by side with different readings."""
     return sum(1 for x, y in zip(_stream(a, 0, None), _stream(b, 0, None))
                if _clock(x[1]) and _clock(y[1]) and x[1].get('payload') != y[1].get('payload'))
 
 
 def goal_changes(records, start=0):
-    """Each decide whose goal differs from the one before, as frame offset, goal and place."""
     out, last, seen = [], None, False
     for record in records:
         if record['kind'] == 'decide' and (not seen or record.get('goal') != last):
@@ -129,7 +122,6 @@ def goal_changes(records, start=0):
 
 
 def goal_divergence(a, b, starts=(0, 0)):
-    """The first goal change that differs in frame or goal, with the change before it, or None."""
     left, right = goal_changes(a, starts[0]), goal_changes(b, starts[1])
     for change, (x, y) in enumerate(zip(left, right)):
         if (x['frame'], x['goal']) != (y['frame'], y['goal']):
@@ -143,14 +135,13 @@ def goal_divergence(a, b, starts=(0, 0)):
 
 
 def wasted_rows(run_file, top=TOP_ROWS):
-    """The rows that wasted the most frames, with their share of the run."""
     frames = max(run_file.get('frames') or 0, 1)
     rows = sorted((run_file.get('wasted') or {}).items(), key=lambda item: (-item[1], item[0]))[:top]
     return [{'row': row, 'frames': value, 'share': round(100 * value / frames, 2)} for row, value in rows]
 
 
 def stand_downs(run_file, run_frame=None):
-    """Each stand-down with its frame offset from the segment start, when the header names the run's frame."""
+    """``run_frame`` is the run's own frame at the segment start, or None when the header lacks it."""
     out = []
     for entry in run_file.get('stand_downs') or []:
         frame = entry.get('frame')
@@ -160,7 +151,6 @@ def stand_downs(run_file, run_frame=None):
 
 
 def loops(downs):
-    """Stand-downs per key: how many, the first frame and the frames between one and the next."""
     frames = defaultdict(list)
     for entry in downs:
         frames[entry['key']].append(entry['frame'])
@@ -169,7 +159,7 @@ def loops(downs):
 
 
 def loop_start(changes, downs):
-    """The goal change that began the span the first stand-down ended, from the side's goal changes."""
+    """The goal change that began the span the first stand-down ended."""
     first = next((entry for entry in downs if entry.get('offset') is not None), None)
     if first is None:
         return None
@@ -184,7 +174,6 @@ def _read(folder, name):
 
 
 def side(folder):
-    """What one recorded run says about itself, and its trace."""
     folder = Path(folder)
     trace = Trace.read(folder / SEGMENT)
     summary, run_file = _read(folder, 'summary.json') or {}, _read(folder, 'run.json') or {}
@@ -203,14 +192,12 @@ def side(folder):
 
 
 def compare(a, b):
-    """The diverge report of run folders ``a`` and ``b``."""
     left, ta = side(a)
     right, tb = side(b)
     starts = (ta.header.get('frame', 0), tb.header.get('frame', 0))
     first = first_difference(ta.records, tb.records, None, starts)
     play = first if first is None else first_difference(ta.records, tb.records, None, starts, clock_values=False)
     # The head covers the header, which names the commit, so two commits differ there even when every record agrees.
-    # Before the frame clock work, Gen II reads the wall clock, so two runs of one commit can differ only in those readings.
     return {'a': left, 'b': right, 'same_head': ta.head == tb.head, 'same_records': first is None,
             'clock_only': first is not None and play is None, 'clock_readings': clock_readings(ta.records, tb.records),
             'first_record': first,

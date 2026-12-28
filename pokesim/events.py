@@ -23,9 +23,7 @@ SPECIES_DEX = {sid: row['dex'] for sid, row in SPECIES.items()}
 MONEY_MILESTONES = (10_000, 50_000, 100_000, 250_000, 500_000, 999_999)
 PLAYTIME_MILESTONE_HOURS = 10
 
-# Priority scale (same as ntfy's): 5 urgent, 4 high, 3 normal, 2 low, 1 minimal.
-# Events at NOTABLE_PRIORITY or above are "notable": they go to the feed by default and are
-# pushed to ntfy (subject to NTFY_MIN_PRIORITY). MINIMAL ones only show on the timeline.
+# The scale is ntfy's. Notable events go to the feed and are pushed. The rest only show on the timeline.
 URGENT, HIGH, NORMAL, LOW, MINIMAL = 5, 4, 3, 2, 1
 NOTABLE_PRIORITY = LOW
 LEGENDARY_DEX = {144, 145, 146, 150, 151}       # the birds, Mewtwo, Mew
@@ -37,26 +35,26 @@ class Event:
     type: str
     title: str
     body: str = ""
-    priority: int = NORMAL      # 1..5, see above
+    priority: int = NORMAL
     tags: str = ""              # ntfy emoji tags
     notable: bool = None        # derived from priority unless set explicitly
-    # If set, the event is only emitted when this still holds on the *next* snapshot. Guards against
-    # half-written RAM during cutscenes (e.g. a party struct with species set but HP not yet filled in).
+    # The event is only emitted when this still holds on the next snapshot, since a cutscene can leave
+    # half-written RAM, such as a party struct with its species set but no HP yet.
     still: Callable[[Snapshot], bool] | None = None
-    # The Pokédex number of the Pokémon a receive or release is about, for its progress row.
+    # The Pokédex number for the progress row.
     species: int | None = None
-    # The progress_events kind this entry also writes, such as ``dex`` or ``badge``, or empty.
+    # The progress_events kind this entry also writes, or empty.
     progress: str = ''
-    # For an ``item`` row, whether the item was needed: True for a key item, False for a pickup.
+    # For an ``item`` row: True for a key item, False for a pickup.
     needed: bool | None = None
-    # For a level gain's row, the Pokémon's identity (progress_events.mon_identity) and its new level.
+    # For a level gain: progress_events.mon_identity and the new level.
     identity: str | None = None
     score: int | None = None
     # Run inside the transaction that writes the entry, for state that must be kept with it or not at all.
     on_write: Callable[[], None] | None = None
     # A Marathon row's mark (policies.marathon.place), which marathon.written turns into an on_write.
     race: list | None = None
-    # JSON text for the entry's detail column, such as an evolution's species pair (Store.MILESTONE_KIND), or None.
+    # JSON text for the entry's detail column.
     detail: str | None = None
 
     def __post_init__(self):
@@ -65,13 +63,12 @@ class Event:
 
 
 def release_title(name):
-    """The journal title of a release in both generations. The loop guard and the live soak read it back."""
+    """The loop guard and the live soak parse this title."""
     return f"Said goodbye to a spare {name}"
 
 
 def evolution_detail(before, after):
-    """The detail of an evolution entry in both generations: the Pokédex numbers of the species before and after.
-    The screenshot and save caps count every evolution of one pair as one kind (Store.MILESTONE_KIND)."""
+    """Pokédex numbers. The screenshot and save caps count one pair as one kind (Store.MILESTONE_KIND)."""
     return json.dumps({'kind': 'evolve', 'species': [before, after]})
 
 
@@ -98,10 +95,7 @@ class RunMemory:
 
 
 def league_wins(snapshot, memory):
-    """The League wins of a Red, Blue or Yellow run: the run's own count or the cartridge's Hall of Fame
-    count, whichever is higher. The cartridge stops counting at 255 (pokered hall_of_fame.asm), and the
-    run's count has no cap. A save from before the run counted carries a lower count, or none, so the
-    cartridge's is the floor."""
+    """The cartridge stops counting at 255 (pokered hall_of_fame.asm), and an old save's run count can be lower."""
     return max(getattr(snapshot, 'hall_of_fame_count', 0) or 0, memory.championships)
 
 
@@ -110,14 +104,9 @@ def _mon_label(p) -> str:
 
 
 def _earlier_copies(prev, cur):
-    """(copy in ``prev``, Pokémon) for each party Pokémon of ``cur`` that ``prev`` held exactly once, paired
-    by runtime.ledger.pokemon_key, which stays with a Pokémon through a reorder or a trip to the PC. A reorder then
-    pairs each Pokémon with itself, and one taken out of the PC is compared with its box copy, whose level
-    byte the box record kept. A Pokémon whose DVs were not read is left unpaired.
+    """(copy in ``prev``, Pokémon) for each party Pokémon of ``cur`` that ``prev`` held exactly once.
 
-    The previous read's boxes are searched only when the party holds a Pokémon its previous party did not,
-    so a read with the same party looks at the two parties alone. A Pokémon the previous read never held,
-    such as one received in a trade, has no copy and gains nothing here."""
+    Paired by runtime.ledger.pokemon_key, so neither a reorder nor a PC withdrawal looks like a level gain."""
     keys = [pokemon_key(mon) for mon in cur.party]
     pool = prev.party
     held = [pokemon_key(mon) for mon in pool]
@@ -134,14 +123,14 @@ def _earlier_copies(prev, cur):
 
 
 def _parts(snapshot):
-    """Every part of a snapshot whose change can make an event in ``diff``."""
+    """Must hold every field whose change can make an event in ``diff``."""
     return (snapshot.map, snapshot.in_battle, snapshot.badges, snapshot.money, snapshot.playtime[0], snapshot.party,
             snapshot.owned, snapshot.seen, snapshot.items, snapshot.hidden_objects, snapshot.stored_pokemon,
             snapshot.daycare, snapshot.rival_name)
 
 
 def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
-    """Compare two snapshots. Mutates `mem`. Safe to call with prev=None (only records state)."""
+    """Mutates `mem`. With prev=None it only records state."""
     events: list[Event] = []
     if not cur.started or not cur.valid:
         return events                       # title screen / intro / glitched: nothing to report
@@ -152,7 +141,6 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
         return events
 
     new_owned = cur.owned - prev.owned
-    # Recognize actual evolution pairs and exclude party swaps.
     evolved_species: set[int] = set()
     removed = Counter(p.species for p in prev.party) - Counter(p.species for p in cur.party)
     added = Counter(p.species for p in cur.party) - Counter(p.species for p in prev.party)
@@ -170,7 +158,6 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
                                     progress='dex' if dex in new_owned else '', species=dex,
                                     detail=evolution_detail(SPECIES_DEX.get(a.species), dex)))
 
-    # --- pokedex owned / catches ---
     for dex in sorted(new_owned):
         name = DEX_NAMES.get(dex, f"#{dex}")
         if any(SPECIES_NAMES.get(s) == name for s in evolved_species):
@@ -190,7 +177,6 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
         events.append(Event("seen", f"Saw {DEX_NAMES.get(dex, f'#{dex}')} for the first time", priority=MINIMAL,
                             still=lambda s, d=dex: d in s.seen))
 
-    # --- badges ---
     gained = cur.badges & ~prev.badges
     for i in range(8):
         if gained & (1 << i):
@@ -198,7 +184,6 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
                                 f"{bin(cur.badges).count('1')}/8 badges after {cur.playtime[0]}h of play.",
                                 priority=URGENT, tags="trophy", progress='badge'))
 
-    # --- levels / faints ---
     for a, b in _earlier_copies(prev, cur):
         if a.species == b.species and b.level > a.level:
             dex = SPECIES_DEX.get(b.species)
@@ -209,11 +194,8 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
         if a.species == b.species and (a.hp or 0) > 0 and b.hp == 0 and not cur.all_fainted:
             events.append(Event("faint", f"{_mon_label(b)} fainted", priority=MINIMAL,
                                 still=lambda s, i=len(events): True))
-    # --- the Day Care ---
-    # Each level its Pokémon walks is shown, but it is no progress, since walking earns it whatever the project
-    # is. Its return is the level row a trained copy writes. The cartridge empties the Day Care before the
-    # Pokémon reaches the party, so the read that sees it empty writes the row, and the party copy that
-    # arrives after has no earlier copy to gain on.
+    # Day Care levels are no progress, since any walking earns them. The return writes the level row. The
+    # cartridge empties the Day Care before the Pokémon reaches the party.
     a, b = prev.daycare, cur.daycare
     if a is not None and b is None:
         dex = SPECIES_DEX.get(a.species)
@@ -231,7 +213,6 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
                             (f" fighting a {SPECIES_NAMES.get(cur.enemy_species, '?')}." if cur.in_battle == 1 else "."),
                             priority=LOW, tags="skull", still=lambda s: s.all_fainted))
 
-    # --- storage releases ---
     # PC withdrawal writes can span observations in either order. Remember recent
     # party arrivals until their matching box entries disappear, including across saves.
     mem.party_arrivals = [row for row in mem.party_arrivals if 0 <= cur.frame - row[0] <= 600]
@@ -258,8 +239,7 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
                     count -= withdrawn
                     arrival[3] -= withdrawn
             name = SPECIES_NAMES.get(species, f"#{species}")
-            # If the box clears first, confirm this individual's combined count on
-            # the next observation. Changes to unrelated partners cannot confirm it.
+            # The box can clear before the party fills, so the next observation confirms the combined count.
             population = sum(p.species == species and p.nick == nick for p in cur.party)
             population += sum(row[1] == species and row[3] == nick for row in cur.stored_pokemon)
             for _ in range(count):
@@ -271,7 +251,6 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
                                         + sum(row[1] == sp and row[3] == label for row in s.stored_pokemon) <= n))
     mem.party_arrivals = [row for row in mem.party_arrivals if row[3]]
 
-    # --- trainer battles ---
     if prev.in_battle == 2 and cur.in_battle == 0 and not cur.all_fainted and prev.trainer_class is not None:
         tc = prev.trainer_class
         name = TRAINER_NAMES.get(tc, f"trainer #{tc}")
@@ -280,29 +259,25 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
         prio = URGENT if tc in ELITE_FOUR else HIGH if tc in NOTABLE_TRAINERS else MINIMAL
         events.append(Event("trainer", f"Defeated {name}", f"On {cur.map_name}.", priority=prio, tags="crossed_swords"))
 
-    # Count every completed League journey, independently of the cartridge's capped counter.
     if cur.map == HALL_OF_FAME_MAP and prev.map != HALL_OF_FAME_MAP:
         mem.championships += 1
         events.append(Event("champion", f"Champion! League victory #{mem.championships}",
                             f"Party: {', '.join(f'{_mon_label(p)} L{p.level}' for p in cur.party)}.",
                             priority=URGENT, tags="crown", progress='league'))
 
-    # --- new areas ---
     if cur.map not in mem.seen_maps:
         mem.seen_maps.add(cur.map)
         if cur.map != HALL_OF_FAME_MAP:
             events.append(Event("map", f"Entered {cur.map_name}", f"Area #{len(mem.seen_maps)} discovered.",
                                 priority=LOW, tags="world_map", progress='area'))
 
-    # --- key items ---
     prev_items = {i for i, _ in prev.items}
     for i, _ in cur.items:
         if i in KEY_ITEM_IDS and i not in prev_items:
             events.append(Event("item", f"Got the {ITEM_NAMES.get(i, f'item #{i}')}", f"On {cur.map_name}.",
                                 priority=HIGH, tags="key", progress='item', needed=True))
 
-    # Ordinary ground pickups are useful journal milestones too. Object flags
-    # distinguish them from shopping, PC withdrawals, and failed bag-full prompts.
+    # Object flags tell ground pickups from shopping, PC withdrawals and failed bag-full prompts.
     if (prev.map == cur.map and prev.hidden_objects != cur.hidden_objects
             and len(prev.hidden_objects) == len(cur.hidden_objects)):
         for offset, (map_id, index) in enumerate(STRATEGY_DATA['toggle_objects']):
@@ -317,18 +292,15 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
                                     priority=MINIMAL, progress='item', needed=False,
                                     still=lambda s, byte=byte, bit=bit: byte < len(s.hidden_objects) and bool(s.hidden_objects[byte] & bit)))
 
-    # --- money ---
     for m in MONEY_MILESTONES:
         if cur.money >= m > prev.money and m not in mem.money_milestones:
             mem.money_milestones.add(m)
             events.append(Event("money", f"Wallet passed ${m:,}", priority=NORMAL if m >= 100_000 else MINIMAL,
                                 tags="moneybag"))
 
-    # --- names ---
     if cur.rival_name and not prev.rival_name:
         events.append(Event("name", f"The rival is named {cur.rival_name}", tags="speech_balloon"))
 
-    # --- play time ---
     h = cur.playtime[0]
     if h and h % PLAYTIME_MILESTONE_HOURS == 0 and h not in mem.playtime_milestones and prev.playtime[0] != h:
         mem.playtime_milestones.add(h)

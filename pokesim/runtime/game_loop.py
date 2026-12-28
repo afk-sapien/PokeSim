@@ -1,15 +1,7 @@
 """The one game loop step that the application, headless runs and the tools all play.
 
-A step asks the policy for its next actions, presses each one and runs what is due after it: the
-autosave every ``AUTOSAVE_SECONDS`` of game time and the guards every ``GUARD_FRAMES``. What a host
-keeps for itself is setup, commands, pause, manual input, pacing and frame publishing, all through
-the ``tick`` it passes in. So a test and the application play the same frames.
-
-Both generations ask their policy the same way, with a ``PolicyContext`` (runtime/policy.py). What
-differs is two settings of the ``Decider``: Red, Blue and Yellow write the options byte before every
-decision, and Gold, Silver and Crystal wait 16 frames after a press where Gen I waits 2. In a battle
-a gap ends early once the game waits for a button again (Core's ``input_wait``), unless it is a wait
-with no press that began while the game already waited.
+A host's own pause, manual input, pacing and frame publishing all go through the ``tick`` it passes in, so a
+test and the application play the same frames.
 This module loads no game code, so a Gen II worker never reads Gen I game data.
 """
 from __future__ import annotations
@@ -18,9 +10,8 @@ from .. import config
 from .policy import Action, PolicyContext, stack_pointer
 from .reload import FRAMES_PER_SECOND, Cadence
 
-# The guards look at the run once a second of game time, in both generations.
 GUARD_FRAMES = 60
-# The action a policy that has nothing to do waits with.
+# The wait of a policy that has nothing to do.
 IDLE_FRAMES = 12
 # The frames each generation waits after a press whose action names no gap of its own.
 GEN1_WAIT = 2
@@ -30,17 +21,11 @@ HOLD_CHECK = 4
 
 
 def play(pb, action, tick, wait=GEN1_WAIT, ready=None):
-    """Press, hold, release and wait out one action. ``tick`` advances the emulator and the host's
-    frame count, and ``wait`` is the gap of an action that names none. The button comes up even when a
-    tick fails, so a crash never leaves it held.
+    """Press, hold, release and wait out one action. The button comes up even when a tick fails.
 
-    An action with a ``stop`` (runtime/policy.py ``Hold``) is held in steps of ``HOLD_CHECK`` frames
-    and released at the first step after which ``stop(frames held)`` is true.
-
-    ``ready``, when given, ends the gap at the first frame ``ready()`` is true, the game waiting for a
-    button again. Each check follows a frame, so the game sees the release first. A gap with no press
-    that starts while the game already waits is waited out, since a shortcut counts its waits and
-    would otherwise spend them in a frame each."""
+    ``ready`` ends the gap at the first frame it is true, the game waiting for a button again. Each check
+    follows a frame, so the game sees the release first. A gap with no press that starts while the game
+    already waits is waited out, since a shortcut counts its waits and would spend them in a frame each."""
     if action.button:
         pb.button_press(action.button)
     try:
@@ -69,25 +54,21 @@ def play(pb, action, tick, wait=GEN1_WAIT, ready=None):
 
 
 def gen1_options(value):
-    """The Gen I options byte with fast text and battle animations as the settings ask."""
+    """The low three bits are the text delay, and bit 7 turns battle animations off."""
     if config.FAST_TEXT:
         value = (value & ~7) | 1
     return value & ~128 if config.BATTLE_ANIMATIONS else value | 128
 
 
 def write_gen1_options(pb):
-    """Write the Gen I options byte. Red, Blue and Yellow write it before every decision, so a menu press
-    that slowed the text never lasts a decision. Gen II sets its options after each load and after a play
-    setting changes, since a write before every decision would set every step of a trace apart from every
-    trace before it."""
+    """Written before every decision, so a menu press that slowed the text never lasts a decision."""
     from ..screen import W_OPTIONS
     pb.memory[W_OPTIONS] = gen1_options(pb.memory[W_OPTIONS])
 
 
 class Decider:
-    """Asks a policy of either generation for its next actions. ``clock`` gives the PlayClock frames the
-    policy reads. ``options`` writes the options byte before every decision, or is None where the host
-    writes it after a load. ``wait`` is the gap after a press of an action that names none."""
+    """``clock`` gives the PlayClock frames the policy reads. ``options`` writes the options byte before every
+    decision, or is None. ``wait`` is the gap after a press of an action that names none."""
 
     def __init__(self, clock, options=None, wait=GEN1_WAIT):
         self.clock, self.options, self.wait = clock, options, wait
@@ -102,10 +83,8 @@ class Decider:
 class GameLoop:
     """One host's decisions and the actions they leave to play.
 
-    ``host`` has ``pb``, ``policy`` and ``frame``. ``guards`` runs every ``GUARD_FRAMES`` and keeps
-    its next frame in ``host.guard_frame``, which a host may reset. ``autosave`` runs on the game
-    time cadence when ``ready`` allows it. A reload moves the frame back and both start again from
-    there.
+    ``host`` has ``pb``, ``policy`` and ``frame``. The next guard frame is ``host.guard_frame``, which a host
+    may reset. A reload moves the frame back, and the guards and the autosave start again from there.
     """
 
     def __init__(self, host, decider, tick, guards=None, autosave=None, ready=None):
@@ -119,8 +98,6 @@ class GameLoop:
         self.cadence = Cadence(config.AUTOSAVE_SECONDS * FRAMES_PER_SECOND, host.frame)
 
     def decide(self, snapshot, policy=None):
-        """Ask ``policy``, the host's own by default, for the next actions and queue them. In a battle
-        the gap after each press ends once the game waits for a button again."""
         pb = self.host.pb
         policy = policy or self.host.policy
         self.battle = bool(getattr(snapshot, 'in_battle', False))
@@ -132,7 +109,6 @@ class GameLoop:
         return self.pending
 
     def act(self):
-        """Play the next queued action, then autosave and run the guards when they are due."""
         action = self.pending.pop(0)
         play(self.host.pb, action, self.tick, self.decider.wait, self.waiting if self.battle else None)
         frame = self.host.frame
@@ -152,7 +128,6 @@ class GameLoop:
         return sp is not None and self.input_wait(pb.memory, sp)
 
     def step(self, snapshot):
-        """One decision and every action it asked for, as a headless run plays it."""
         self.decide(snapshot)
         while self.pending:
             self.act()

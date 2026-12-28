@@ -51,10 +51,9 @@ ALLOWED = {
 CRYSTAL_ONLY = {'BURNED_TOWER_1F', 'BURNED_TOWER_B1F', 'TIN_TOWER_1F', 'GOLDENROD_DEPT_STORE_ROOF'}
 # Script commands that end a callback, or return from a routine it called.
 ENDS = {'end', 'endcallback', 'endall', 'return'}
-# Script commands that branch on the last check, and those that branch on a value.
+# IFS branch on the last check, VALUE_IFS on a value.
 IFS = {'iftrue': True, 'iffalse': False}
 VALUE_IFS = {'ifequal', 'ifnotequal', 'ifgreater', 'ifless'}
-# Script commands that test a flag, and the kind of flag each tests.
 CHECKS = {'checkevent': 'EVENT_', 'checkflag': 'ENGINE_'}
 LIMIT = 100_000
 DEPTH = 8
@@ -67,7 +66,6 @@ def _read(src, path):
 
 
 def _code(text):
-    """The source lines without comments."""
     return [line.split(chr(59))[0].rstrip() for line in text.splitlines()]
 
 
@@ -96,7 +94,7 @@ def _split(text):
 def _expand(lines):
     """The script lines with the assembler's DEF, MACRO, for and {d:symbol} worked out.
 
-    It knows the few directives the map scripts use and fails on a macro it cannot follow.
+    It knows only the directives the map scripts use and fails on a macro it cannot follow.
     """
     symbols, macros, out = {}, {}, []
 
@@ -104,7 +102,6 @@ def _expand(lines):
         return re.sub(r'\{d:(\w+)\}', lambda found: str(symbols[found[1]]), line)
 
     def block(lines, start, opener, closer):
-        """The index of the line that closes the block opened at start."""
         depth = 0
         for index in range(start, len(lines)):
             word = lines[index].strip().partition(' ')[0]
@@ -160,8 +157,8 @@ def _expand(lines):
 def _program(path):
     """(instructions, labels, callbacks) of one map script.
 
-    An instruction is (command, arguments, symbols, scope). A local label is named under the
-    global label it sits in.
+    An instruction is (command, arguments, symbols, scope). A local label is named under its
+    global label.
     """
     code, labels, callbacks, scope = [], {}, [], ''
     for line, symbols in _expand(_code(path.read_text(encoding='utf-8'))):
@@ -186,8 +183,7 @@ def _program(path):
 def _simplify(terms):
     """The same set of flag states with fewer terms.
 
-    A term is a frozenset of (flag, set) that all hold. Two terms that differ only in one flag
-    become one without it, and a term that another covers goes.
+    A term is a frozenset of (flag, set) that all hold.
     """
     terms = set(terms)
     while True:
@@ -201,11 +197,11 @@ def _simplify(terms):
 
 
 def _walk(code, labels, starts):
-    """{(x, y, block): terms} for each block swap the callbacks at starts make, with the flag states that make it.
+    """{(x, y, block): terms} for each block swap the callbacks at starts make.
 
-    The walk goes forward through the script, so both sides of a flag test meet where they rejoin
-    and drop that flag, and each swap keeps only the flags that decide it. Branches on anything
-    other than an event or engine flag are followed both ways with no condition.
+    Both sides of a flag test drop that flag where they rejoin, so each swap keeps only the flags
+    that decide it. A branch on anything but an event or engine flag is followed both ways with
+    no condition.
     """
     found, states, done, heap, order = {}, {}, {}, [], itertools.count()
 
@@ -263,7 +259,7 @@ def _walk(code, labels, starts):
 
 
 def _constants(src):
-    """Map script file stem -> map constant, read from the map attributes."""
+    """{map script file stem: map constant}"""
     out = {}
     for line in _code(_read(src, 'data/maps/attributes.asm')):
         if found := re.match(r'\s*map_attributes (\w+), (\w+),', line):
@@ -293,7 +289,7 @@ def _allowed(name, x, y):
 
 
 def facts(src):
-    """Rows of (map, x, y, flag, block once set, block until set), one per swapped block.
+    """Rows of (map, x, y, flag, block once set, block until set).
 
     x and y are walking tiles, as changeblock takes them. None means the callback draws nothing
     in that state, so the map file's block stays.
@@ -305,14 +301,14 @@ def facts(src):
 
 
 def carpets(src):
-    """{collision byte: direction} for each warp carpet, from the collision constants."""
+    """{collision byte: direction} for each warp carpet."""
     text = '\n'.join(_code(_read(src, 'constants/collision_constants.asm')))
     return {int(value, 16): direction.lower() for direction, value in
             re.findall(r'DEF COLL_WARP_CARPET_(DOWN|UP|LEFT|RIGHT)\s+EQU \$([\da-fA-F]+)', text)}
 
 
 def uncovered(src, rows):
-    """The coverage check: flag-gated swaps with no fact and no allowed entry, and allowed entries with no swap."""
+    """Flag-gated swaps with no fact and no allowed entry, and allowed entries with no swap."""
     found = swaps(src)
     have = {(name, x, y) for name, x, y, *_ in rows}
     missing = [f'{name} block ({x}, {y}) swaps on a flag and has no fact'
@@ -345,7 +341,7 @@ def _row(row):
 
 
 def body(src):
-    """The facts without their header, the same for every source that agrees on them."""
+    """The facts without their header, which names the source."""
     lines = [
         '# (map, x, y, flag, block once set, block until set): when the map loads, its callback redraws',
         '# the block at walking tile (x, y) by the flag. None draws nothing, so the map file block stays.',

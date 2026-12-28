@@ -1,4 +1,3 @@
-"""Gen 2 and Time Capsule Cable Club drivers, with snapshots and transport faked."""
 from collections import Counter, deque
 from types import SimpleNamespace
 

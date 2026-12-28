@@ -1,5 +1,3 @@
-"""A manager's pin in the replay log (docs/design/typed-goals.md section 5): a run pinned mid-way replays
-from its trace, with the pin script fed back, to the same records."""
 import os
 
 import pytest
@@ -11,10 +9,8 @@ PIN_STEP = 40
 
 
 def play(generation, rom, checkpoint, folder, pins=None):
-    """Play ``REPLAY_FRAMES`` from ``checkpoint`` into a trace in ``folder``. With no ``pins`` a manager
-    pins the catalogue's first goal at the first step from ``PIN_STEP`` on that lists one, and with
-    ``pins`` the run takes that pin script. Gives the trace head, the frame, the policy's save, the step
-    and key pinned, and the segment read back."""
+    """Play into a trace in ``folder``. With no ``pins`` a manager pins the catalogue's first goal from ``PIN_STEP``
+    on. Returns (trace head, frame, policy save, (step, key) pinned, segment read back)."""
     from pokecore import trace as core
 
     from pokesim.runtime import trace
@@ -55,7 +51,6 @@ def test_a_run_pinned_mid_way_replays_from_its_pin_script(generation, tmp_path):
     assert pinned is not None
     script = trace.pin_script(segment)
     assert script == [pinned]
-    # What play did with the pin is in the log beside the manager's set.
     outcomes = [record['payload'] for record in segment.records if record.get('source') == 'pin_outcome']
     assert outcomes and outcomes[0]['key'] == pinned[1]
     again = play(generation, rom, checkpoint, tmp_path / 'again', pins=script)

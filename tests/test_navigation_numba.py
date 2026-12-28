@@ -1,4 +1,3 @@
-"""The optional integer BFS preserves Python route ordering and bounded searches."""
 from collections import deque
 import sys
 

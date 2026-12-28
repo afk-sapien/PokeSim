@@ -9,8 +9,6 @@ PRESS = Action('a', 8, 36)
 
 
 class Recorder:
-    """Replace ``runner.start`` so a test sees each machine and can finish it by hand."""
-
     def __init__(self, runner, refuse=()):
         self.runner = runner
         self.started = []
@@ -53,7 +51,6 @@ class Recorder:
 
 
 def record_all(monkeypatch):
-    """Record shortcuts on every runner, including ones built inside the code under test."""
     recorders = {}
 
     def start(runner, *args, **kwargs):

@@ -1,6 +1,4 @@
-"""A wild foe a Gen II catch rule wants gets the same answer from the FIGHT menu and the move list: a ball, or the
-gentle hit that weakens it. Never the strongest attack. A refused Throw waits out its block and asks again, and only
-a second refusal in the same battle runs from an ordinary foe."""
+"""A wild foe a Gen II catch rule wants gets a ball or a gentle hit from the FIGHT menu and the move list alike."""
 import logging
 from types import SimpleNamespace
 
@@ -18,15 +16,14 @@ def member(species, level, moves, stats, hp):
                            stats=stats, hp=hp, max_hp=hp, status=0, egg=False, held_item=0)
 
 
-# A level 57 Meganium with one attack, Tackle, which could knock out the target, so a catch throws at once.
+# A level 57 Meganium whose Tackle could knock out the target, so a catch throws at once.
 STRONG = member(154, 57, (TACKLE, 0, 0, 0), (191, 110, 110, 100, 100, 100), 191)
 # A Pidgey whose only attack is Quick Attack, a priority hit too gentle to knock out a Tangela.
 GENTLE = member(16, 14, (QUICK_ATTACK, 0, 0, 0), (35, 20, 18, 25, 18, 18), 35)
 
 
 def meeting(real_data, species, party, text, owned=(), shiny=False):
-    """A policy and a wild battle with ``species`` at full HP and 20 Ultra Balls in the bag, on the screen ``text``.
-    Each Core shortcut answers with its key unless the game refused it recently."""
+    """A wild battle at full HP with 20 Ultra Balls. Each Core shortcut answers with its key unless recently refused."""
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data)
     policy.battle_task = lambda task, snapshot, mem: (
@@ -48,15 +45,13 @@ MOVE_LIST = 'TACKLE\n-\n-\n-\nTYPE/\n NORMAL'
 
 
 def refuse_throw(policy, real_data, at):
-    """The game refused the Throw shortcut at frame ``at``, so it is blocked for a minute from then."""
     from pokesim.runtime.supervision import REFUSED_SHORTCUT
     policy.clock = at
     policy.blocked[('Throw', real_data.items['ULTRA_BALL'])] = REFUSED_SHORTCUT.until(at)
 
 
 def test_the_move_list_backs_out_to_the_menu_for_a_foe_that_gets_a_ball(real_data):
-    # A blind A on the blank box after "Go!" landed on FIGHT and opened this list. The list answered with the
-    # strongest attack, and a level 100 lead knocked out the level 10 target it had 20 Great Balls for.
+    # A blind A on the blank box after "Go!" can land on FIGHT and open this list.
     policy, snapshot, mem = meeting(real_data, TANGELA, (STRONG,), MOVE_LIST)
     assert fight(policy, snapshot, mem) == Action('b', 8, 24)
 
@@ -81,7 +76,6 @@ def test_a_refused_throw_waits_out_its_block_and_asks_again(real_data):
     action = fight(policy, snapshot, mem)
     # The foe does nothing while the menu is open, so the wait costs time and nothing else.
     assert action.button is None and 0 < action.gap <= 3_600
-    # Once the block ends the Throw is asked again.
     policy.clock = 13_600
     assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['ULTRA_BALL'])
 

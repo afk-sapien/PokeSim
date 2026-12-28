@@ -1,4 +1,3 @@
-"""Which held copies answer to a project's trainee (Collection.partner_matches)."""
 import random
 from dataclasses import asdict, replace
 
@@ -24,7 +23,6 @@ def member(species, trainer_id, nick='KEPT', hp=30):
 
 
 def held(party, boxes):
-    """A read of the game holding ``party`` and ``boxes``."""
     return state(party=tuple(party), stored_details=tuple(boxes),
                  stored_pokemon=tuple((mon.box, mon.species, mon.level, mon.nick) for mon in boxes))
 

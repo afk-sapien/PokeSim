@@ -112,8 +112,8 @@ def test_menu_coordinates_without_visible_cursor_do_not_create_one():
     assert screen.kind(snap(textbox=True)) == 'dialogue'
 
 
-# The Pokédex data page a Fuchsia pen sign opened in a traced run, as tile ids. Every letter and digit is blanked but
-# the HT and WT labels, so it holds no name, number or entry. It has no text box and no cursor.
+# A Pokédex data page as tile ids, with every letter and digit blanked but the HT and WT labels.
+# It has no text box and no cursor.
 DEX_PAGE = bytes.fromhex(
     "6364646464646464646464646464646464646465662a231c150e07007f7f"
     "7f7f7f7f7f7f7f7f7f67662b241d160f08017f7f7f7f7f7f7f7f7f7f7f67"
@@ -130,8 +130,7 @@ DEX_PAGE = bytes.fromhex(
 
 
 def test_a_pokedex_page_over_the_overworld_waits_for_a_button():
-    # A sign or a prize ball opens it outside battle. Read as the overworld, the walk went on pressing A at the sign
-    # that opened it, and opened it again.
+    # A sign or a prize ball opens it outside battle.
     from test_events import snap
 
     memory = bytearray(0x10000)
@@ -149,7 +148,6 @@ def test_the_diploma_waits_for_a_button():
 
 
 def test_rows_decodes_every_tile_value_the_old_way():
-    """A screen covering all 256 tile ids decodes as the per-tile implementation did."""
     from pokesim.ram import decode_text
     from pokesim.screen import rows
 

@@ -20,10 +20,8 @@ def test_pc_popup_locks_a_pokemon_and_the_lock_persists_even_when_trading_is_off
     bud = page.locator('#pc-grid .pc-mon').filter(has_text='BUD')
     expect(bud.locator('.pc-lock')).to_have_count(0)
     bud.click()
-    # The lock lives in the popup. Trade… still links to the game's Trading page.
     link = page.locator('#pc-trade-action').get_by_role('link', name='Trade…')
     expect(link).to_have_attribute('href', re.compile(r'/trading\?tab=trade&mon=.+'))
-    # The key's face is the state: an open padlock and Tradeable, or a shut one and Locked. No helper text.
     lock = page.locator('#pc-detail .lock-toggle')
     expect(lock).to_have_text('Tradeable')
     expect(lock).to_have_attribute('data-locked', 'false')
@@ -59,17 +57,15 @@ def test_viewers_cannot_lock(page, game, monkeypatch):
     assert emu.commands == []
 
 
-# The game refuses the first rewind on purpose.
 @pytest.mark.expected_errors(*refused('/api/control', 409))
 def test_rewind_rejection_keeps_event_page_and_retry_navigates(page, game):
     url, store, emu, eid = game
     page.goto(f'{url}/events/{eid}')
     button = page.get_by_role('button', name='Rewind the live game to this moment')
     expect(button).to_be_visible()
-    # A hold can begin after the page was rendered. Exercise the server rejection.
+    # A hold can begin after the page was rendered.
     store.set('trade_hold', {'id': '123'})
     dialog = page.get_by_role('dialog', name='Rewind to this moment?')
-    # The question comes first, and keeping play sends nothing.
     button.click()
     expect(dialog).to_be_visible()
     expect(dialog).to_contain_text('Everything it did after that is lost')
@@ -86,7 +82,6 @@ def test_rewind_rejection_keeps_event_page_and_retry_navigates(page, game):
     expect(page.get_by_role('alert')).to_contain_text('holding this adventure')
     assert page.url == f'{url}/events/{eid}' and emu.commands == []
     store.set('trade_hold', None)
-    # The game could not keep the present first, so it did not rewind, and the page stays to say so.
     emu.replace_game = lambda name, value=None, before=None, since=None: 'The game could not be saved first.'
     button.click()
     dialog.get_by_role('button', name='Rewind and lose progress').click()

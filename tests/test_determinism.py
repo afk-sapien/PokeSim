@@ -1,9 +1,7 @@
 """The same checkpoint and seed play the same game, so a recorded trace replays.
 
-Two headless runs of 20,000 frames from one checkpoint must give the same trace head, and every
-segment they write must verify against the cartridge. One case reloads part way and one receives
-a trade demand, the two things outside the policy that change where a run goes.
-docs/design/replayable-bugs.md section 4.7.
+A reload and a trade demand are the two things outside the policy that change where a run goes, so each has a
+case. docs/design/replayable-bugs.md section 4.7.
 """
 import os
 from pathlib import Path

@@ -1,10 +1,6 @@
 """Use visited Fly destinations when they shorten the walking route, or when no walking route exists.
 
-Fly only works outside, on town and route maps. Indoors, in a cave or in a gate with no walking route
-to the goal, the policy first walks to the nearest outside place it can reach, then flies from there.
-
-The comparison is Kanto's too (policies.flight.pick). Here the costs are region hops on the walking
-route, so a walk of fewer than MINIMUM_HOPS is never flown and a landing must save more than FLIGHT_HOPS.
+Fly only works outside, on town and route maps. Costs are region hops on the walking route.
 """
 from collections import deque
 from dataclasses import replace
@@ -31,8 +27,7 @@ def shortcut(policy, snapshot, mem, destination):
     nav.regions.observe(snapshot.map, nav.collision(snapshot, mem.memory))
     region = tuple(sorted(nav.regions.memberships(snapshot.map, (snapshot.x, snapshot.y), cut, surf)))
     if not region:
-        # Halfway over a ledge the player is reported on the blocked tile it hops across. No region
-        # holds that tile, so no walking route would show and Fly would be chosen for no reason.
+        # Halfway over a ledge the player is reported on the blocked tile it hops across, which no region holds.
         return None
     token = (snapshot.map, region, destination, tuple(targets), visited, hash(snapshot.event_flags), cut, surf)
     cache = getattr(nav, 'flight_cache', None)
@@ -49,7 +44,6 @@ def shortcut(policy, snapshot, mem, destination):
                 landing = replace(snapshot, map=mid, x=point['x'], y=point['y'])
                 remainder = nav.regions.route(landing, destination, targets, cut=cut, surf=surf)
                 yield None if remainder is None else len(remainder), (index, mid)
-        # No walking route (a returned Sudowoodo blocking Route 36, say) still leaves the Fly points.
         selected = pick(None if route is None else len(route), rests(), MINIMUM_HOPS, FLIGHT_HOPS)
         nav.flight_cache = token, selected
     return Fly(slot, selected[0], snapshot.map, selected[1]) if selected else None
@@ -58,8 +52,7 @@ def shortcut(policy, snapshot, mem, destination):
 def destinations(data, mid, visited):
     """The visited Fly points the cartridge's Fly map lists on map ``mid``, as (index, point) in data order.
 
-    The map lists only the points of the region :func:`shown` names, so no flight crosses from Kanto to
-    Johto or back (#124).
+    It lists only one region's points, so no flight crosses from Kanto to Johto or back.
     """
     region = shown(data, mid, visited)
     return [(index, point) for index, point in enumerate(data.fly_points)
@@ -69,10 +62,8 @@ def destinations(data, mid, visited):
 def shown(data, mid, visited):
     """The region whose Fly map the cartridge shows on map ``mid``.
 
-    It is the region ``mid`` is in, except that the cartridge keeps every region after the first shut
-    until the last Fly point, Indigo Plateau, is visited. Kanto's map starts its cursor there, so it
-    shows Johto's map in its place. Route 26 and 27 are Kanto's on the town map, so on the way to the
-    first League visit they show Johto's points.
+    The cartridge shows Johto's map in Kanto too until the last Fly point, Indigo Plateau, is visited.
+    Route 26 and 27 are Kanto's on the town map.
     """
     region = data.maps[mid]['region']
     if not data.fly_points:
@@ -84,7 +75,7 @@ def shown(data, mid, visited):
 
 
 def landings(policy, destination, targets, mid, visited, cut, surf, snapshot):
-    """Whether some visited Fly point the Fly map lists on map ``mid`` has a walking route to the destination."""
+    """Whether some visited Fly point listed on map ``mid`` has a walking route to the destination."""
     data, nav = policy.data, policy.nav
     for _, point in destinations(data, mid, visited):
         landing = replace(snapshot, map=point['map'], x=point['x'], y=point['y'])
@@ -94,12 +85,9 @@ def landings(policy, destination, targets, mid, visited, cut, surf, snapshot):
 
 
 def outside(policy, snapshot, mem, destination):
-    """Where to walk to when no walking route leads to the destination, so Fly can take over.
+    """(map, point) of the nearest reachable outside region from which Fly leads to the destination.
 
-    Fly only works outside and only reaches the Fly points of the map :func:`shown` names, so this is
-    out of a building, or on into the other region (Kanto to Johto, say) when no Fly point here helps.
-    Returns a map and a point there in the nearest reachable town or route region from which a visited
-    Fly point leads to the destination, or None when walking works, Fly cannot be used or does not help.
+    None when walking works, Fly cannot be used or does not help. The place can lie in the other region.
     """
     data, nav = policy.data, policy.nav
     if flyer(snapshot) is None:

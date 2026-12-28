@@ -1,18 +1,8 @@
 """The schema version of an adventure's pokesim.sqlite, and the one way to open it.
 
-``PRAGMA user_version`` holds the version. Each migration runs once, in order, in a transaction of
-its own, and sets the version as it commits. A database from a newer PokeSim is refused before
-anything reads it, as the registry refuses a newer app.sqlite. Before a migration past version 1
-changes a database, a copy of it is kept beside it, since the older PokeSim cannot open it after.
-
-Version 1 is the shape every database had before versions. A database from before them may lack
-any part of it, so migration 1 creates what is missing and runs the column checks and the one-time
-changes that each start used to run. Version 2 adds the claims ledger (pokesim/state/claims.py).
-Version 3 moves the legendary returns' tickets into its rows (pokesim/return_claims.py), version 4
-the event returns' tickets, and version 5 the Mew returns' delivered counts. Version 6 dates each
-delivered claim (claims.delivered_at).
-
-Indexes take no version. Each writable open adds any index in INDEXES the file lacks.
+``PRAGMA user_version`` holds the version. Each migration runs in a transaction of its own and sets the
+version as it commits. A migration past version 1 first keeps a copy of the database beside it, since the
+older PokeSim cannot open the migrated one. An unversioned database may lack any part of version 1.
 """
 from contextlib import closing
 import logging
@@ -30,8 +20,6 @@ log = logging.getLogger(__name__)
 NEWER = 'This adventure was saved by a newer PokeSim version'
 # SQLite's primary codes for a database another connection held past the busy timeout.
 BUSY = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
-# How long a write waits for another connection's lock before it fails busy. The adventure stores, the
-# registry and the accounts all wait this long. Only the manager's two readers pass a shorter wait.
 BUSY_SECONDS = 5.0
 
 TABLES = (
@@ -101,7 +89,7 @@ TABLES = (
     '(kind TEXT NOT NULL, fingerprint TEXT NOT NULL, dex INTEGER NOT NULL, PRIMARY KEY(kind,fingerprint))',
     'CREATE TABLE IF NOT EXISTS gen2_shiny_receipts '
     '(kind TEXT NOT NULL, fingerprint TEXT NOT NULL, dex INTEGER NOT NULL, PRIMARY KEY(kind,fingerprint))',
-    # The legacy two-container trade's idempotency markers.
+    # Nothing writes these two now.
     'CREATE TABLE IF NOT EXISTS completed_trades (id TEXT PRIMARY KEY)',
     'CREATE TABLE IF NOT EXISTS completed_events (id TEXT PRIMARY KEY)',
 )
@@ -113,12 +101,10 @@ INDEXES = (
     "CREATE INDEX IF NOT EXISTS statistics_johto_marathons ON events(id) "
     "WHERE type='marathon' AND title='Johto Marathon finished!'",
     'CREATE INDEX IF NOT EXISTS progress_events_kind ON progress_events(kind, species)',
-    # The autosave's prune passes (Store.prune_attachments, prune_milestone_saves and prune_milestone_shots)
-    # read only entries that still have a file. Without these they read every entry of a long journal.
+    # Without these the autosave's prune passes read every entry of a long journal.
     "CREATE INDEX IF NOT EXISTS events_attachments ON events(id) WHERE shot IS NOT NULL OR state IS NOT NULL",
     'CREATE INDEX IF NOT EXISTS events_shots ON events(id) WHERE shot IS NOT NULL',
     'CREATE INDEX IF NOT EXISTS events_states ON events(id) WHERE state IS NOT NULL',
-    # The Stats page's recent moments (journal.newest_highlights), which repeat its WHERE.
     f'CREATE INDEX IF NOT EXISTS events_highlights ON events(type, ts) WHERE {journal.HIGHLIGHTS}',
 )
 
@@ -133,10 +119,8 @@ def _version_1(db):
         db.execute(statement)
     events = _columns(db, 'events')
     if 'detail' not in events:
-        # Entries written before events could carry structured detail keep their text and have none.
         db.execute('ALTER TABLE events ADD COLUMN detail TEXT')
     if 'priority' not in events:
-        # Entries from before priorities get the ones their kinds used to have.
         db.execute('ALTER TABLE events ADD COLUMN priority INTEGER NOT NULL DEFAULT 3')
         db.execute("""UPDATE events SET priority = CASE
             WHEN notable = 0 THEN 1
@@ -144,14 +128,13 @@ def _version_1(db):
             WHEN type IN ('catch', 'evolve', 'obtain', 'item') THEN 4
             WHEN type IN ('map', 'blackout', 'playtime') THEN 2
             ELSE 3 END""")
-    # 0.4.0 progress rows predate the long goals and keep none, so those lines start at the upgrade.
     progress = _columns(db, 'progress')
     for name in ('level100', 'perfect'):
         if name not in progress:
             db.execute(f'ALTER TABLE progress ADD COLUMN {name} INTEGER')
     for table in ('shiny_receipts', 'gen2_shiny_receipts'):
         if 'ts' not in _columns(db, table):
-            # Receipts from before dates were kept stay undated. Their dates are never guessed.
+            # Old receipts stay undated. Their dates are never guessed.
             db.execute(f'ALTER TABLE {table} ADD COLUMN ts REAL')
     for statement in INDEXES:
         db.execute(statement)
@@ -169,8 +152,7 @@ def _version_2(db):
 
 
 def _delivered_at(db):
-    """The claims column version 6 adds, on a ledger an older PokeSim made. Versions 3 to 5 write rows
-    as claims.put writes them now, which fills it, so they add it first too."""
+    """The column of version 6. Versions 3 to 5 need it first too, since they write rows with claims.put."""
     if 'delivered_at' not in _columns(db, 'claims'):
         db.execute('ALTER TABLE claims ADD COLUMN delivered_at REAL')
 
@@ -197,9 +179,8 @@ def _version_5(db):
 
 
 def _version_6(db):
-    """When each delivered claim was delivered. A delivered row's last write was its delivery, since no
-    write rewrote a delivered row in place, so its ts is the date. A row a version 3 to 5 migration moved
-    has that migration's time, so its age only counts from then."""
+    """A delivered row's last write was its delivery, so its ts is the date. A row that version 3 to 5
+    moved has that migration's time."""
     _delivered_at(db)
     db.execute("UPDATE claims SET delivered_at=ts WHERE state='delivered'")
 
@@ -213,7 +194,6 @@ def version(db):
 
 
 def refuse_newer(db):
-    """The database's version, or Conflict when a newer PokeSim wrote it."""
     current = version(db)
     if current > VERSION:
         raise Conflict(NEWER)
@@ -238,11 +218,8 @@ def _keep(db, path, current):
 
 
 def migrate(db, path=None):
-    """Bring a writable connection's database to VERSION. ``path`` names its file, which is copied
-    first when the database already has a version older than this one. Returns the connection.
-
-    Every index in INDEXES is added if missing, whatever the version. An index needs no version of its
-    own: an older PokeSim reads the file with it, and a release can go back without a copy."""
+    """Bring a writable connection's database to VERSION, after a copy of ``path``. Returns the connection.
+    An index takes no version, since an older PokeSim can open a file that has it."""
     current = refuse_newer(db)
     if current and current < VERSION and path is not None:
         _keep(db, Path(path), current)
@@ -257,29 +234,22 @@ def migrate(db, path=None):
         except BaseException:
             db.rollback()
             raise
-    # Each is a lookup once it exists. Building one on a long Red journal took 0.03 s.
     for statement in INDEXES:
         db.execute(statement)
     return db
 
 
 def busy(error):
-    """Whether an error is the database held by another connection past the busy timeout.
-
-    A Gen I worker's encounter commit waited out the timeout while the host's disk was slow. The error
-    failed that pass of the emulator loop, and the pass skipped its journal entries. The failed
-    transaction rolls back, so the next try can write the same rows once.
-    """
+    """Whether another connection held the database past the busy timeout. The failed transaction rolls
+    back, so the next try can write the same rows once."""
     return isinstance(error, sqlite3.OperationalError) and (getattr(error, 'sqlite_errorcode', 0) & 0xFF) in BUSY
 
 
 def wal(db, path):
-    """Put a writable connection's database in WAL, so another connection's read never holds up its
-    commits, and read the mode back. The mode stays in the file once set. ``synchronous`` is set to FULL
-    on the connection, whatever the SQLite build's WAL default, so ``durable()`` still survives a power cut.
+    """Switch to WAL, so another connection's read never holds up a commit. ``synchronous`` must be FULL,
+    whatever the build's WAL default, or ``durable()`` does not survive a power cut.
 
-    The switch needs the file to itself. A database another connection holds past the busy timeout
-    stays in its old mode, which loses nothing, and its next open tries again.
+    The switch needs the file to itself. A busy database keeps its old mode until its next open.
     """
     db.execute('PRAGMA synchronous=FULL')
     try:
@@ -295,9 +265,8 @@ def wal(db, path):
 def connect(path, *, read_only=False, timeout=None, **options):
     """Open an adventure's pokesim.sqlite, the only way to outside ``pokesim.store.Store``.
 
-    A writable connection migrates the database first, then puts it in WAL (``wal``). A read-only one
-    leaves the file as it is and reads an older version in its older shape. Either refuses a database
-    from a newer PokeSim. ``timeout`` is ``BUSY_SECONDS`` unless given.
+    A writable connection migrates the database first. A read-only one leaves the file as it is and reads
+    an older version in its older shape. Either raises Conflict for a database from a newer PokeSim.
     """
     path = Path(path)
     timeout = BUSY_SECONDS if timeout is None else timeout
@@ -318,8 +287,7 @@ def connect(path, *, read_only=False, timeout=None, **options):
 
 
 def intact(path):
-    """Whether a copied adventure database opens and passes SQLite's integrity check. A database
-    from a newer PokeSim is refused with Conflict. The file is not changed."""
+    """Whether the database opens and passes SQLite's integrity check. A newer PokeSim's raises Conflict."""
     try:
         with closing(connect(path, read_only=True)) as db:
             return db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
@@ -328,9 +296,6 @@ def intact(path):
 
 
 def copy(source, target, *, read_only=False):
-    """Copy an adventure database whole into a new file, as a trade keeps the game before it.
-
-    A read-only copy leaves the source as it is, so the new file keeps the source's version.
-    """
+    """A read-only copy does not migrate the source, so the new file keeps the source's version."""
     with closing(connect(source, read_only=read_only)) as db, closing(sqlite3.connect(target)) as destination:
         db.backup(destination)

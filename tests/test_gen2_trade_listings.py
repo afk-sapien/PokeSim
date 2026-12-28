@@ -39,9 +39,7 @@ def test_every_party_and_boxed_pokemon_has_a_trade_state(emu):
     assert rows['k8']['setting'] == 'first' and rows['k1']['setting'] == 'auto'
     assert not rows['k7']['editable']
     assert rows['p1']['box'] == 0 and rows['p1']['editable']
-    # Only the fields the Trading page draws, no per-row lock or listing state.
     assert not {'listed', 'locked', 'reason', 'can_offer', 'source'} & set().union(*rows.values())
-    # The coordinator's eligibility list is unchanged.
     assert [row['trade_key'] for row in trading.offers(emu, payload())] == ['k1', 'k8']
 
 
@@ -105,8 +103,7 @@ def test_manual_inventory_offers_everyone_and_explains_time_capsule_limits(tmp_p
 
 
 def test_a_full_party_and_full_pc_offer_nothing_and_block_boxed_manual_picks(emu):
-    """Regression: Gold and Silver held six in the party and 280 in the PC, so preparation could not
-    deposit anyone to withdraw the offer. Each trade still got proposed and failed, over 100 times."""
+    """Preparation deposits a party member before it withdraws the offer, so it needs one free slot."""
     emu.snapshot.party = tuple(SimpleNamespace(species=9) for _ in range(6))
     emu.snapshot.box_counts = (20,) * 13 + (19,)
     assert [row['trade_key'] for row in trading.offers(emu, payload())] == ['k1', 'k8']
@@ -144,7 +141,7 @@ def test_a_sealed_pc_blocks_boxed_manual_picks_but_not_the_party(tmp_path, monke
 
 
 def playing(emu):
-    """Give the stub ``emu`` a running game thread that serves EmulatorBase.call, as a playing Gen II game does."""
+    """Give the stub ``emu`` a running game thread that serves EmulatorBase.call."""
     import queue
     import threading
     from types import MethodType
@@ -166,8 +163,7 @@ def playing(emu):
 
 
 def borrowing(emu, payload):
-    """The offers as the cartridge's memory lets them be read: pyboy lends it to one thread at a time, and the game
-    thread holds it while it plays (policy.release_owners reads the player's trainer ID there)."""
+    """pyboy lends the cartridge's memory to one thread at a time, and the game thread holds it while it plays."""
     import threading
     if emu.thread.is_alive() and threading.current_thread() is not emu.thread:
         raise RuntimeError('Already mutably borrowed')
@@ -175,8 +171,6 @@ def borrowing(emu, payload):
 
 
 def test_the_trading_page_reads_the_offers_on_the_game_thread(tmp_path, monkeypatch):
-    # The Trading page asked for the offers from the request thread while the game played, and 42 of 60 tries
-    # answered 500.
     from fastapi.testclient import TestClient
     from pokesim.store import Store
     from pokesim.web.app import create_app

@@ -1,9 +1,7 @@
 """Every ``tools/`` path that CI, the container, the deploy units, the docs or the code names exists.
 
-Moving or deleting a tool must update each place that runs or documents it. History stays as it was
-written, so the changelog, ``docs/history`` and the records in ``docs/validation`` are not read. This
-file is not read either, because RECORDS would name itself. A few notes name a tool that is gone on
-purpose, and RECORDS lists each one with where it went.
+The changelog, ``docs/history`` and ``docs/validation`` are history and are not read. A few notes name a
+tool that is gone on purpose, and RECORDS lists each one with where it went.
 """
 import re
 from pathlib import Path
@@ -29,7 +27,6 @@ RECORDS = {
 
 
 def sources():
-    """Each file that runs or documents a tool, outside the history, and its text."""
     paths = {path for pattern in SOURCES for path in ROOT.glob(pattern) if path.is_file()}
     for path in sorted(paths):
         name = path.relative_to(ROOT).as_posix()
@@ -54,7 +51,6 @@ def test_every_tool_a_file_names_exists():
 
 @pytest.mark.parametrize('path', RECORDS)
 def test_each_record_still_names_a_tool_that_is_gone(path):
-    """A record that stops naming its tool, or a tool that comes back, leaves RECORDS."""
     assert any(path in named(text) for _, text in sources())
     assert not exists(path)
 

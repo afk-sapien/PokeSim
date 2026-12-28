@@ -1,4 +1,3 @@
-"""Money earned and spent, by source, as both generations count it."""
 from contextlib import closing
 from dataclasses import replace
 import json

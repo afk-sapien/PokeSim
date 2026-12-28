@@ -1,14 +1,10 @@
-"""Trade keys tell apart species that share a trainer and DVs, and survive evolution.
-
-Ported from PokeSim's tests/test_trade_identity.py and tests/test_sprites.py fixtures. The species
-tables are checked against the cartridges in test_sprites_roms.py.
-"""
+"""The species tables are checked against the cartridges in test_sprites_roms.py."""
 from pokecore import formulas, identity
 from pokecore.gen2 import ram
 from pokecore.identity import dex_of, family, family_key, find, legacy, pokemon_identity, same
 
 TRAINER, DVS = 4321, [7, 9, 3, 12, 6]
-# Red, Blue and Yellow species indexes.
+# Gen I species indexes.
 RATTATA, PIDGEY, PIKACHU, RAICHU, ONIX = 165, 36, 84, 85, 34
 
 
@@ -27,7 +23,7 @@ def key(mon):
 def test_different_species_with_the_same_trainer_and_dvs_get_different_keys():
     keys = [key(mon) for mon in (gen1(RATTATA), gen1(PIDGEY), gen2(152), gen2(155))]
     assert len(set(keys)) == 4
-    # The trainer and DV signature is still the start of every key.
+    # Every key starts with the trainer and DV signature.
     assert {legacy(value) for value in keys} == {pokemon_identity(TRAINER, DVS)}
 
 
@@ -95,8 +91,7 @@ def test_experience_curves_are_shared_by_both_generations():
 
 
 def test_day_care_fee_is_shared_by_both_generations():
-    # 100, plus 100 for each level the experience has reached past the level it was left at,
-    # counted up to level 100, as pret's Red, Blue and Yellow Day Care script charges.
+    # 100, plus 100 for each level gained past the level it was left at, up to level 100.
     from pokecore.gen2 import breeding
     assert breeding.day_care_fee is formulas.day_care_fee
     assert formulas.day_care_fee(20, 20 ** 3, 'MEDIUM_FAST') == 100
@@ -107,7 +102,7 @@ def test_day_care_fee_is_shared_by_both_generations():
 
 
 def test_level_at_is_the_highest_level_the_experience_reaches():
-    # pret's CalcLevelFromExperience, which a withdraw from the PC or the Day Care runs, stops at level 100.
+    # The game's CalcLevelFromExperience stops at level 100.
     assert formulas.level_at(23 ** 3, 'MEDIUM_FAST') == 23 and formulas.level_at(23 ** 3 - 1, 'MEDIUM_FAST') == 22
     assert formulas.level_at(0, 'MEDIUM_SLOW') == 1 and formulas.level_at(0, 'MEDIUM_FAST') == 1
     assert formulas.level_at(117360, 'MEDIUM_SLOW') == 50 and formulas.level_at(10 ** 7, 'SLOW') == 100

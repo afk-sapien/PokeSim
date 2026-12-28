@@ -1,7 +1,4 @@
-"""One instance's Pokédex status, normalised for trade planning.
-
-Spare duplicates come from the same PC value score the player releases by (pcvalue.py).
-"""
+"""One instance's Pokédex status, normalised for trade planning."""
 from __future__ import annotations
 
 from collections import Counter
@@ -15,13 +12,7 @@ from ..milestones import is_perfect
 
 @dataclass(frozen=True)
 class Copy:
-    """One boxed Pokémon, addressed the way a save-level trade has to find it.
-
-    Box and position are both 1-BASED — the convention the executor consumes, and the one the API
-    already uses (`Snapshot.to_dict` emits `box + 1`, `live_status` emits `slot + 1`). The
-    snapshot-level `team.spare_copies` counts positions from zero; the only place the two meet is
-    the parity test, which converts explicitly.
-    """
+    """One boxed Pokémon. Box and position are 1-based, unlike `team.spare_copies`, which counts from zero."""
     instance: str
     dex: int | None
     species: int
@@ -57,29 +48,22 @@ class Inventory:
     party: tuple[dict, ...] = ()
     stored: tuple[Copy, ...] = ()
     spares: tuple[Copy, ...] = ()
-    # Every boxed Pokémon a trade may spend, keepers included. A trade is not a release: giving
-    # away the last Nidoking loses the specimen but not the Pokédex entry, which stays registered
-    # once it is. Party members are deliberately absent — the party is off limits entirely, and
-    # that is also what keeps HM carriers safe, because the policy keeps HM users in the party and
-    # never calls on a boxed Pokémon for a field move.
+    # Every boxed Pokémon a trade may spend, keepers included: the Pokédex entry stays registered.
+    # Party members are never offered, which also keeps HM carriers safe.
     tradeable: tuple[Copy, ...] = ()
 
-    # The fields never change, so each derived view is built once, on first use.
     @cached_property
     def spare_slots(self) -> frozenset[tuple[int, int]]:
         return frozenset((copy.box, copy.position) for copy in self.spares)
 
     @cached_property
     def held(self) -> Counter:
-        """How many of each species this run has anywhere — the party included."""
+        """Copies of each species in the boxes and the party."""
         return Counter(mon['species'] for mon in self.party) + Counter(copy.species for copy in self.stored)
 
 
 def placed(stored) -> list[dict]:
-    """Stamp each stored entry with its 1-based slot in its box.
-
-    Use explicit positions when available. Older payloads use order within each box.
-    """
+    """Stamp each entry with its 1-based box slot. Older payloads have no position, only order."""
     positions, out = {}, []
     for mon in stored:
         slot = mon.get('position', positions.get(mon['box'], 0) + 1)
@@ -89,9 +73,8 @@ def placed(stored) -> list[dict]:
 
 
 def normalise(instance: str, url: str, payload: dict, protected=(), demand=None, gives=None) -> Inventory:
-    """One adventure's copies. Spares are the boxed copies a trade may give (trade/worth.py):
-    ``gives`` holds their (box, position) slots from the adventure's own PC rows, or without it the
-    payload is rated here with the linked adventures' ``demand``."""
+    """``gives`` holds the (box, position) slots of the spares. Without it the payload is rated here
+    with the linked adventures' ``demand`` (trade/worth.py)."""
     if not payload.get('started'):
         return Inventory(instance=instance, url=url, started=False)
     party = [{**mon, 'species': mon['species'], 'level': mon['level'], 'dex': mon.get('dex'),
@@ -111,8 +94,7 @@ def normalise(instance: str, url: str, payload: dict, protected=(), demand=None,
     boxes = placed(stored)
     investment_slots = {(mon['box'], mon['position']) for mon in boxes
                         if mon['species'] not in off_limits and automatic_trade_protected(mon, party + boxes)}
-    # A boxed twin that shares its key with a party copy is not offered: a trade of that key picks
-    # the party copy first, and party members stay home.
+    # A trade of a key picks a party copy first, so never offer a boxed twin of a party member.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     available = [mon for mon in boxes if not is_perfect(mon) and not is_shiny(mon) and mon.get('trade_preference') not in ('withdrawn', 'locked')
                  and not mon.get('trade_ambiguous') and mon.get('trade_key') not in party_keys

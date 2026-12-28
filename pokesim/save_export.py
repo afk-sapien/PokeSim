@@ -1,8 +1,4 @@
-"""Export current progress through the cartridge's own Save menu on a private clone.
-
-Core saves and verifies the result (``pokecore.gen1_save``). PokeSim adds the checks that
-belong to a running adventure.
-"""
+"""Export current progress through the cartridge's own Save menu on a private clone."""
 import logging
 import zlib
 
@@ -19,8 +15,8 @@ log = logging.getLogger(__name__)
 def export_stopped(emu, make):
     """What ``make`` returns for a stopped adventure's newest save the cartridge can save from.
 
-    The files are only read. The cartridge cannot save in a battle or dialogue, so an older save
-    stands in for a newest one made there, but never one from before the last trade or reward.
+    The cartridge cannot save in a battle or dialogue, so an older save may stand in, but never one
+    from before the last trade or reward.
     """
     if emu.store.get('trade_hold'):
         raise ValueError('This adventure has a trade to finish. Start it, then download its save.')
@@ -39,7 +35,7 @@ def export_stopped(emu, make):
 
 
 def capture(emu):
-    """Called on the live emulator thread. No input or game memory is changed."""
+    """Runs on the live emulator thread."""
     if emu.store.get('trade_hold'):
         raise ValueError('Wait for the trade to finish before exporting a save.')
     snapshot = read_snapshot(emu.pb.memory, emu.frame)

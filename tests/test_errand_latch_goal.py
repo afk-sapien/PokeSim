@@ -1,8 +1,4 @@
-"""An errand under way stays the goal on the walking, warp, menu and battle steps between overworld decisions.
-
-In red-randomized the steps between decisions ran under the story pick, so the goal flipped between
-restock and the story goal at every warp, and the mart purchases were credited to the story goal.
-"""
+"""An errand under way stays the goal on the walking, warp, menu and battle steps between overworld decisions."""
 from pokesim.planning import values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.runtime.policy import PolicyContext
@@ -41,7 +37,6 @@ def test_a_walking_step_keeps_the_errand_under_way():
 
 
 def test_a_battle_on_the_way_is_decided_under_the_pick_and_keeps_the_errand():
-    # Blue's restock walk through Victory Road changed goal twice in every wild battle.
     policy = restocking()
     decided = []
     step = policy._step
@@ -74,15 +69,12 @@ def training():
 
 
 def test_a_walking_step_keeps_the_development_excursion_under_way():
-    # Yellow badges_6 seed 8: one excursion changed goal 96 times in 21,280 frames, between the excursion on
-    # each decision and the pick behind it on each step between, and its battles ran under the pick.
     assert walk(training()) is TRAIN
     assert walk(training(), in_battle=1) is TRAIN
 
 
 def test_a_step_that_ends_before_the_pick_keeps_the_excursion_for_the_steps_after_it():
-    # A battle's run away menu steps end before the step picks a goal. The excursion went on, but the steps
-    # after one ran under the pick again.
+    # A battle's run away menu steps end before the step picks a goal.
     policy = training()
     policy.settle_until = 2000
     assert walk(policy) is TRAIN
@@ -97,15 +89,13 @@ def test_an_ended_excursion_leaves_the_walking_step_to_the_pick():
 
 
 def test_a_held_excursion_names_the_goal_it_stands_over_for_the_gate():
-    # The ladder gate reseeds on the goal a tree without the hold shows (replay/rung.py run_one): the pick on
-    # a held step, and on a step that ends before the pick, the one the held step before stood over.
+    # The ladder gate reseeds on the pick behind the hold (replay/rung.py run_one).
     policy = training()
     assert walk(policy) is TRAIN
     pick = policy.held_pick
     assert pick is not None and pick is policy.pick and pick.key != 'train_partner'
     policy.settle_until = 2000
     assert walk(policy) is TRAIN and policy.pick is None and policy.held_pick is pick
-    # Without a held label there is none.
     policy.settle_until = 0
     policy.detour.excursion = None
     assert walk(policy).key != 'train_partner' and policy.held_pick is None
@@ -127,7 +117,6 @@ def plan(s):
 
 
 def test_a_dungeon_does_not_start_a_restock_for_a_crowded_bag_or_few_balls():
-    # Red-randomized badges_4: a hideout pickup made 18 entries, and the restock walked to Lavender.
     hideout = snap(map=MAPS['ROCKET_HIDEOUT_B3F'], money=20000, items=bag(18))
     assert plan(hideout) == 'lift_rocket'
     assert not Pickups.has_space(hideout, ITEMS['MAX_ETHER'])

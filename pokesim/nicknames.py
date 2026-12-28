@@ -10,12 +10,9 @@ TRAINER_NAMES = (
     "MORGAN", "PARKER", "QUINN", "REESE", "RILEY", "ROBIN", "ROWAN", "SAGE",
     "SAM", "SKYE", "TAYLOR", "TOBY", "WREN", "ZIGGY",
 )
-# The naming screen only types A-Z and the cartridge keeps ten characters, so every name has to
-# be upper case letters and no longer than that.
+# The cartridge keeps ten characters, and the bot types only A-Z.
 NAME_LIMIT = 10
 
-# Keep the original written names and append valid combinations for more variety.
-# Pool order does not give written names extra weight during random selection.
 CURATED_NAMES = (
     "TAXFRAUD", "MEATWIFI", "SOUPCRIME", "LORDHONK", "WETSOCK",
     "BEEFCHIEF", "HAMWIZARD", "EGGLORD", "SIRBURPS", "TOEMAYOR",
@@ -66,9 +63,7 @@ NAME_SUFFIXES = (
 )
 
 
-# Words the screen classifiers look for as whole words. A nickname that equals
-# one of these can be shown beside a menu (HUD, party list, naming field) and
-# read as that menu, so such names are never generated or accepted.
+# Words the screen classifiers look for. A nickname equal to one could be read as that menu.
 MENU_WORDS = frozenset((
     # Gen 2 battle, party, pack and storage menus
     'FIGHT', 'PACK', 'RUN', 'ITEM', 'SWITCH', 'STATS', 'CANCEL', 'QUIT', 'USE', 'TYPE',
@@ -80,7 +75,6 @@ MENU_WORDS = frozenset((
 
 
 def _paired_names():
-    """Every prefix and suffix join that the cartridge can actually hold."""
     seen = set(CURATED_NAMES)
     names = []
     for prefix in NAME_PREFIXES:
@@ -97,8 +91,7 @@ POKEMON_NAMES = CURATED_NAMES + _paired_names()
 
 POOL_FIELDS = ('nickname_prefixes', 'nickname_suffixes', 'nickname_names',
                'nickname_excluded_prefixes', 'nickname_excluded_suffixes', 'nickname_excluded_names')
-# The words that mark a shiny or perfect Pokémon's name. A saved list replaces its default, so a
-# user can empty it.
+# A saved list replaces its default, so a user can empty it.
 SPECIAL_WORDS = {
     'nickname_shiny_prefixes': ('SHINY', 'STAR', 'GLOW', 'SPARK', 'PRISM'),
     'nickname_shiny_suffixes': ('SHINE', 'STAR', 'GLOW', 'SPARK', 'GLEAM'),
@@ -121,7 +114,6 @@ def validate_parts(values):
 
 
 def validate_words(field, parts):
-    """The words of one nickname list in upper case, each once, or a ValueError for one the bot cannot type."""
     full_names = field.endswith('_names')
     maximum = 500 if full_names else 100
     limit = NAME_LIMIT if full_names else 7
@@ -142,11 +134,8 @@ def validate_words(field, parts):
 
 
 def saved_parts(registry):
-    """The nickname lists the Library saved, without any it never saved.
-
-    The marker words have their own key. A release before them refuses to start an adventure when
-    ``nickname_parts`` holds a field it does not know, so a rollback would stop them all.
-    """
+    """The marker words have their own key: an older release refuses to start with an unknown field in
+    ``nickname_parts``, so a rollback would stop every adventure."""
     return {**registry.setting('nickname_parts', {}), **registry.setting('nickname_markers', {})}
 
 
@@ -157,10 +146,7 @@ def save_parts(registry, parts):
 
 @lru_cache(maxsize=16)
 def name_pool(prefixes=(), suffixes=(), full_names=(), excluded_prefixes=(), excluded_suffixes=(), excluded_names=()):
-    """The names a pool gives. User parts add to the built-ins, so only exclusions can empty it.
-
-    A Library that never saved a pool sends six empty lists, which is the built-in pool.
-    """
+    """User parts add to the built-ins, so only exclusions can empty the pool."""
     if not any((prefixes, suffixes, full_names, excluded_prefixes, excluded_suffixes, excluded_names)):
         return tuple(name for name in POKEMON_NAMES if name not in MENU_WORDS)
     names = dict.fromkeys(name for name in (*CURATED_NAMES, *full_names) if name not in MENU_WORDS)
@@ -174,10 +160,7 @@ def name_pool(prefixes=(), suffixes=(), full_names=(), excluded_prefixes=(), exc
 
 
 def configured_pool():
-    """Names the bot may give in this adventure. Empty means keep the species name.
-
-    It is empty when the adventure turns nicknames off or the saved pool leaves no names.
-    """
+    """Empty means keep the species name."""
     from . import config
     if not getattr(config, 'NICKNAMES', True):
         return ()
@@ -190,7 +173,7 @@ def _configured(fields):
 
 
 def special_kind(dvs):
-    """'shiny' or 'perfect' for the two stored DV bytes, by the badge's own rules, else None."""
+    """'shiny', 'perfect' or None for the two stored DV bytes."""
     if dvs is None:
         return None
     return 'shiny' if shiny_bytes(dvs) else 'perfect' if bytes(dvs) == b'\xff\xff' else None
@@ -198,7 +181,7 @@ def special_kind(dvs):
 
 @lru_cache(maxsize=16)
 def _special_pool(marker_prefixes, marker_suffixes, pool_parts):
-    """A marker word joined to any word of the normal pool, never a name the normal pool can give."""
+    """Never holds a name the normal pool can give."""
     prefixes, suffixes, _, excluded_prefixes, excluded_suffixes, excluded_names = pool_parts
     excluded = {*excluded_prefixes, *excluded_suffixes}
     words = dict.fromkeys(word for word in (*NAME_PREFIXES, *prefixes, *NAME_SUFFIXES, *suffixes)
@@ -210,10 +193,9 @@ def _special_pool(marker_prefixes, marker_suffixes, pool_parts):
 
 
 def special_name(dvs, ordinary, occupied=()):
-    """The name that shows a shiny or perfect Pokémon, or None to keep its ``ordinary`` name.
+    """The name that marks a shiny or perfect Pokémon, or None to keep ``ordinary``.
 
-    ``ordinary`` is the name already drawn for it. The choice hashes that name instead of drawing
-    again, so it repeats on a retry and every later ordinary name stays the same.
+    Hashes ``ordinary`` instead of drawing again, so a retry and every later name stay the same.
     """
     kind = special_kind(dvs)
     if kind is None or not configured_pool():
@@ -236,7 +218,7 @@ def nickname_catalog(values):
 
 
 def validate_trainer_name(value):
-    """Empty names retain random selection for older adventures and clients."""
+    """An empty name means a random one."""
     if not isinstance(value, str):
         raise ValueError('Trainer and rival names must be text')
     value = value.strip()

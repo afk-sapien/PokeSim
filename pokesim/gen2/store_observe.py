@@ -1,24 +1,17 @@
-"""The part of a Gold, Silver or Crystal observation that an adventure store keeps: the walked steps, the
-Champion counter's offers and purchases, the legendary and event returns and the legendary retries, with
-the policy inputs read back from them.
-
-The application (Emulator._observe) and a headless run (adapter.py) both observe through ``shop`` and
-``observe``, so a headless run plays the offers and returns the application would, from a store of its own.
-"""
+"""The part of a Gen II observation that an adventure store keeps, shared by the application (Emulator._observe)
+and a headless run (adapter.py) so both play the same offers and returns."""
 from __future__ import annotations
 
 from . import champion_shop
 
 
 def catalogue(host):
-    """The planned Champion counter item for the clerk who opens the BUY list, as ``host`` holds it."""
     plan = host.policy.collection.get(champion_shop.PLAN)
     return champion_shop.catalogue(host.data, plan, champion_shop.ready(host.store, host.data, host.steps.value))
 
 
 def shop(host, snapshot):
-    """Keep the walked steps, start the offers' walking countdowns, spend the purchases that landed and
-    share the ready offers with the policy. Returns the purchases, each ``(item, count, price)``."""
+    """Update the Champion counter's offers. Returns the purchases that landed, each ``(item, count, price)``."""
     host.steps.flush()
     walking = host.steps.value
     champion_shop.observe(host.store, snapshot, walking)
@@ -36,10 +29,10 @@ def shop(host, snapshot):
 
 
 def observe_returns(host, snapshot):
-    """Move the walking returns on for ``snapshot``: ``(events, changed)``, as ``observe`` returns them.
+    """Move the walking returns on: ``(events, changed)``, as in ``observe``.
 
-    They run only when something they read moved since a look that changed nothing (``returns.inputs``),
-    when the store did, or when the walked steps bring a clock due or were taken back."""
+    Skipped after a look that changed nothing, until ``returns.inputs`` or the store changes, a clock comes due
+    or a load takes walked steps back."""
     from . import returns
     store, walking = host.store, host.steps.value
     epoch, total = store.epoch(), walking.get('total', 0)
@@ -64,11 +57,10 @@ def _move_returns(host, snapshot):
 
 
 def observe(host, snapshot, now):
-    """Observe the returns and the legendary retries for the store of ``host``, an application emulator
-    or a headless run, at PlayClock frame ``now``.
+    """Observe the returns and the legendary retries at PlayClock frame ``now``.
 
-    Returns ``(events, changed)``. A return or retry that restores an encounter writes the cartridge,
-    so ``changed`` says the snapshot must be read again."""
+    Returns ``(events, changed)``. ``changed`` says cartridge RAM was written, so the snapshot must be read
+    again."""
     from . import returns
     from .. import return_claims
     from .emulator import Event

@@ -28,12 +28,11 @@ def text(problem):
 
 
 def new_alerts(problems, seen):
-    """The problems whose keys were not present on the last run."""
     return [problem for problem in problems if problem['key'] not in seen]
 
 
 def hand_over(command, message):
-    """Whether COMMAND took the alert. One that timed out may have passed it on already, so it can arrive twice."""
+    """Whether COMMAND took the alert. One that timed out may have passed it on, so it can arrive twice."""
     try:
         return subprocess.run(command, input=message, text=True, timeout=HANDOVER_SECONDS).returncode == 0
     except subprocess.TimeoutExpired:
@@ -46,7 +45,7 @@ def load(path):
 
 
 def save(path, keys):
-    """Replace the file in one step, so a run stopped midway leaves one the next run can read."""
+    """Replace the file in one step, so a run stopped midway leaves a readable one."""
     part = path.with_name(path.name + '.part')
     part.write_text(json.dumps(keys), encoding='utf-8')
     part.replace(path)
@@ -64,10 +63,10 @@ def main(argv):
         for problem in alerts:
             print(text(problem))
         return 0
-    # The alerts tried and not handed over, the one waiting longest first.
+    # Tried and not handed over, longest waiting first.
     tried_state = state.with_name(state.stem + '-tried.json')
     tried = load(tried_state)
-    # While the app is down its alerts cannot be read, so what is known about them stays.
+    # While the app is down its alerts cannot be read.
     if not any(row['kind'] == 'app_down' for row in problems):
         present = {row['key'] for row in problems}
         seen &= present
@@ -75,7 +74,7 @@ def main(argv):
     state.parent.mkdir(parents=True, exist_ok=True)
     save(state, sorted(seen))
     save(tried_state, tried)
-    # The ones not tried yet go first, so alerts that keep failing cannot use up every run.
+    # Untried ones go first, so alerts that keep failing cannot use up every run.
     order = {key: place for place, key in enumerate(tried)}
     alerts.sort(key=lambda problem: order.get(problem['key'], -1))
     failed = False
@@ -83,11 +82,10 @@ def main(argv):
     for problem in alerts:
         key, message = problem['key'], text(problem)
         print(message, flush=True)
-        # One that fails, or that there is no time left for, stays unseen, so a later run hands it over.
         if time.monotonic() + HANDOVER_SECONDS > deadline:
             failed = True
             continue
-        # Noted before the try, so a run stopped during it counts too.
+        # Saved before the try, so a run stopped during it counts too.
         tried = [other for other in tried if other != key] + [key]
         save(tried_state, tried)
         if hand_over(command, message):

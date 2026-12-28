@@ -1,4 +1,3 @@
-"""Two adventures whose link cable sessions keep failing stop trying each other for a while (#960)."""
 import json
 import logging
 import sys
@@ -15,7 +14,7 @@ from pokesim.interactions.cable_metadata import FILE_FAILURE
 
 from test_managed_coordinator import setup  # noqa: F401  (fixture)
 
-# How the Windows report's sessions ended: the preview Windows would not replace ended each one.
+# A session that ended on a preview file Windows would not replace.
 WINDOWS = (f'Cable Club session failed: {FILE_FAILURE}: [WinError 5] Access is denied: '
            "'.left.jpg.pending' -> 'left.jpg'")
 
@@ -50,12 +49,10 @@ def test_only_failed_sessions_since_the_pair_last_traded_count():
     owner = [row(now - 30, error='Cancelled by the owner'), row(now - 20, error='Cable Club session was cancelled'),
              row(now - 15, error='The PC is full'), row(now - 10)]
     assert pair_backoff(owner, now) == {}
-    # Another partner's failures leave this pair alone.
     assert pair_backoff([row(now - 30, right='c' * 32), row(now - 10)], now) == {}
 
 
 def test_the_scheduler_stops_pairing_two_adventures_whose_sessions_keep_failing(setup, monkeypatch):  # noqa: F811
-    """The loop in the report: walk to the Cable Club, fail, walk back, and try again five minutes later."""
     c = setup.coordinator
     left, right = setup.data['left_id'], setup.data['right_id']
     for index in range(2):
@@ -83,9 +80,7 @@ def two_failed_sessions_then_later(setup, monkeypatch):
 
 @pytest.mark.parametrize('code', [1, 0])
 def test_a_diagnostics_file_windows_will_not_write_leaves_the_session_result(setup, monkeypatch, caplog, code):  # noqa: F811
-    """The coordinator keeps the worker's lines in diagnostics.json after every session. When Windows
-    denies that write, a failed session still names its own failure, which is what the history and the
-    pair's wait read, and a session that worked still trades. The denied write is only logged."""
+    """The history and the pair's wait read the session's own failure, not the denied write's."""
     from pokesim.app import coordinator as module
     from pokesim.checkpoints import CheckpointStore
     popen, write = module.subprocess.Popen, CheckpointStore.atomic_write
@@ -159,7 +154,7 @@ REPORT = 'print(json.dumps({"phase": "connecting", "steps": 0}), flush=True)'
 
 @pytest.mark.parametrize('worker', [
     'time.sleep(60)',
-    # What Windows showed: the session says nothing of its own, and only a library's lines arrive.
+    # The session says nothing of its own, and only a library's lines arrive.
     'while True: print("a warning", json.dumps({"level": "info"}), 7, flush=True); time.sleep(0.05)',
     f'{REPORT}; time.sleep(60)',
 ])
@@ -207,8 +202,6 @@ def test_closing_with_a_cable_worker_that_outlives_its_kill_still_ends_the_sched
 
 
 def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_failed(setup, monkeypatch, caplog):  # noqa: F811
-    """Each session failed on its files, and one game could not take the abort the first two times.
-    Once the abort lands, the history still names the files and both failures count towards the wait."""
     c = setup.coordinator
     left, right = setup.data['left_id'], setup.data['right_id']
 
@@ -235,8 +228,7 @@ def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_faile
 
 
 def test_cancelling_an_exchange_that_already_failed_keeps_why_it_failed(setup, monkeypatch):  # noqa: F811
-    """The owner cancels while one game still cannot take the abort of a failed session. The failure
-    counts towards the pair's wait as before, so the pair does not try again five minutes later."""
+    """The owner cancels while one game still cannot take the abort of a failed session."""
     c = setup.coordinator
     left, right = setup.data['left_id'], setup.data['right_id']
 
@@ -302,8 +294,7 @@ def test_a_cancel_and_a_failure_at_the_same_moment_keep_the_first_reason(setup, 
 
 
 def test_a_pair_kept_apart_offers_each_other_no_supply(setup, monkeypatch):  # noqa: F811
-    """A Gen II store purchase waits while a linked game offers the species it would buy. While the
-    pair's sessions keep failing, the trade cannot happen, so the purchase must not wait for it."""
+    """A Gen II store purchase waits while a linked game offers the species it would buy."""
     c = setup.coordinator
     left, right = setup.data['left_id'], setup.data['right_id']
     for index in range(2):
@@ -321,7 +312,6 @@ def test_a_pair_kept_apart_offers_each_other_no_supply(setup, monkeypatch):  # n
 
 
 def test_failures_behind_a_thousand_other_exchanges_still_keep_the_pair_apart(setup, monkeypatch):  # noqa: F811
-    """The two failures need not be among the library's newest 1,000 exchanges, only the pair's own since it last traded."""
     c, registry = setup.coordinator, setup.registry
     left, right = setup.data['left_id'], setup.data['right_id']
     others = identifier(), identifier()
@@ -363,7 +353,6 @@ def test_a_pass_reads_only_its_own_pairs_and_only_after_they_changed(setup, monk
     searched = []
     registry.db.set_trace_callback(lambda sql: searched.append(sql) if 'instr(plan' in sql else None)
     try:
-        # The other pair's game is not in this pass, so nothing asks about it.
         assert set(c.pairs_apart([left, right])) == {frozenset((left, right))}
         assert len(searched) == 1 and stopped not in searched[0]
         assert set(c.pairs_apart([left, right])) == {frozenset((left, right))}
@@ -371,7 +360,6 @@ def test_a_pass_reads_only_its_own_pairs_and_only_after_they_changed(setup, monk
         fail(right, left)
         assert len(registry.pair_transactions(left, right)) == 3
         assert len(searched) == 2
-        # Another pair's exchange leaves this one's history as it was read.
         fail(left, stopped)
         assert len(registry.pair_transactions(right, left)) == 3
         assert len(searched) == 2

@@ -58,7 +58,6 @@ def test_only_needed_items_are_bought(real_data, on):
     assert store_stock.needs(policy, snapshot) == {leaf: 1}
     snapshot.items = [(leaf, 2)]
     assert store_stock.needs(policy, snapshot) == {}
-    # Raichu is registered, so Pikachu never asks for a Thunderstone.
     assert thunder not in store_stock.needs(policy, snapshot)
     snapshot.owned = frozenset({25, 44, 102, 182})
     assert store_stock.needs(policy, snapshot) == {thunder: 1}
@@ -87,7 +86,6 @@ def test_legitimate_sources_win(real_data, on):
     # A linked peer offers Exeggutor, so the trade comes first.
     policy, snapshot = case(real_data, party=[mon(102)], owned={102}, peer_supply={103})
     assert store_stock.needs(policy, snapshot) == {}
-    # A stone in the bag is used before buying another.
     policy, snapshot = case(real_data, party=[mon(102)], owned={102}, items=[(leaf, 1)])
     assert store_stock.needs(policy, snapshot) == {}
     # In Crystal, Picnicker Gina still calls with a Leaf Stone. Gold and Silver have no such call.
@@ -116,7 +114,7 @@ def test_the_funding_and_store_rungs_share_one_scan_of_the_partners(real_data, o
     assert not store_stock.shortfall(policy, snapshot)
     assert store_stock.journey(policy, snapshot, None) is None
     assert asked == [103]
-    # A change to what the scan reads asks again: a peer now wants an Exeggutor.
+    # A peer now wants an Exeggutor, so the scan runs again.
     policy.demand = {103: 1}
     assert store_stock.needs(policy, snapshot) == {leaf: 1}
     assert store_stock.shortfall(policy, snapshot)
@@ -141,7 +139,6 @@ def test_a_purchase_that_never_lands_stands_down(real_data, on):
     assert standing_down(policy, store_stock.store_key(leaf))
     assert store_stock.journey(policy, snapshot, None) is None
     assert not store_stock.shortfall(policy, snapshot)
-    # An errand that runs too long also stands down.
     policy, snapshot = case(real_data, party=[mon(102)], owned={102})
     store_stock.journey(policy, snapshot, None)
     policy.decisions += store_stock.STORE_DECISIONS + 1
@@ -150,8 +147,6 @@ def test_a_purchase_that_never_lands_stands_down(real_data, on):
 
 
 def test_an_errand_that_bought_some_closes_on_the_purse_without_standing_down(real_data, on):
-    # The errand buys what the purse covers. Once a purchase lands and the purse is under the price, the stone
-    # bought is its gain, so it closes with no stand-down and comes back when the purse covers one again.
     leaf = real_data.items['LEAF_STONE']
     cost = store_stock.price(real_data, leaf)
     policy, snapshot = case(real_data, party=[mon(102), mon(44)], owned={44, 102, 182}, money=cost + cost // 2)
@@ -169,8 +164,6 @@ def test_an_errand_that_bought_some_closes_on_the_purse_without_standing_down(re
 
 
 def test_an_errand_that_bought_nothing_stands_down_as_before(real_data, on):
-    # The purse fell under the price with nothing bought, so there is no gain. The errand waits out its decisions
-    # and stands down, as it always did.
     leaf = real_data.items['LEAF_STONE']
     cost = store_stock.price(real_data, leaf)
     policy, snapshot = case(real_data, party=[mon(102)], owned={102})
@@ -181,7 +174,7 @@ def test_an_errand_that_bought_nothing_stands_down_as_before(real_data, on):
     policy.decisions += store_stock.STORE_DECISIONS + 1
     assert store_stock.journey(policy, snapshot, None) is None
     assert standing_down(policy, store_stock.store_key(leaf))
-    # An errand saved before the start count was kept reads as no gain too.
+    # Older saves hold an errand with no start count.
     policy, snapshot = case(real_data, party=[mon(102), mon(44)], owned={44, 102, 182}, money=cost + cost // 2)
     store_stock.journey(policy, snapshot, None)
     policy.collection['store'].pop('held', None)
@@ -248,7 +241,6 @@ def test_buy_list_gains_the_stones_once_and_charges_2100(real_data, monkeypatch)
     monkeypatch.setattr(config, 'EXTRA_STORE_ITEMS', True, raising=False)
     extended = open_list(real_data, emulator, shop['items'])
     assert extended == list(shop['items']) + stones
-    # Reopening an already extended list adds nothing.
     assert open_list(real_data, emulator, extended) == extended
     prices = real_data.symbols['wMartItem1BCD'][1] + 3 * len(shop['items'])
     assert emulator.memory[0, slice(prices, prices + 3)] == [0x00, 0x21, 0x00]

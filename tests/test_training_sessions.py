@@ -148,7 +148,7 @@ def train_parents(c, s):
 
 
 def test_a_pokemon_that_refuses_to_evolve_trains_as_if_fully_evolved(monkeypatch):
-    # Yellow's Pikachu refuses the Thunder Stone, so with Raichu unregistered it was never trained either.
+    # Yellow's Pikachu refuses the Thunder Stone.
     pikachu = sid(25)
     s = state(map=MAPS['ROUTE_1'], money=100000, hall_of_fame_count=1, owned=frozenset(range(1, 152)) - {26},
               party=(mon(species=pikachu, level=44, nick='PIKACHU'), mon(species=sid(113), level=65)),
@@ -157,7 +157,6 @@ def test_a_pokemon_that_refuses_to_evolve_trains_as_if_fully_evolved(monkeypatch
     assert [e['to'] for e in Collection().describe(s)['evolutions']] == ['Raichu']
     monkeypatch.setattr(collection_module, 'REFUSES_EVOLUTION', {25})
     assert pikachu in train_parents(Collection(), s)
-    # Nor does the dashboard list an evolution that never comes.
     assert Collection().describe(s)['evolutions'] == []
 
 

@@ -16,7 +16,6 @@ def test_the_last_fighter_close_to_falling_revives_the_strongest_fainted_fighter
     party = (mon(hp=12, level=50), mon(hp=0, level=48), mon(hp=0, level=55), mon(hp=30, level=20))
     decision = decide(party)
     assert (decision.kind, decision.index, decision.target) == ('item', 1, 2)
-    # A low member left standing alone revives a fighter too.
     low = (mon(hp=30, level=20), mon(hp=0, level=55), mon(hp=0, level=50))
     assert (decide(low).kind, decide(low).target) == ('item', 1)
 

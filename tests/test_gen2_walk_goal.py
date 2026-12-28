@@ -203,7 +203,6 @@ def test_a_load_and_a_goal_set_aside_ask(walk):
 
 @pytest.mark.parametrize('give_up', [False, True])
 def test_a_hunt_the_stuck_guard_sets_aside_on_a_kept_walk_is_the_hunts(walk, monkeypatch, give_up):
-    # The guards read the pick and the ladder's record of it from the last asking, which the walk still runs.
     from pokesim.gen2.emulator import Emulator
     from tests.test_gen2_kept_goal import hunting_rung
     from tests.test_gen2_park import ZUBAT, hunting
@@ -233,7 +232,6 @@ def test_a_hunt_the_stuck_guard_sets_aside_on_a_kept_walk_is_the_hunts(walk, mon
 
 
 def test_a_save_a_stall_report_and_a_pin_on_a_kept_walk_name_the_goal_it_runs(walk):
-    # A save, the stall report and the pins read the last asking's record, which the walk still runs.
     from pokesim.gen2.policy import Policy
     from pokesim.runtime import capture
     from tests.test_gen2_kept_goal import hunting_rung
@@ -260,7 +258,6 @@ def test_a_save_a_stall_report_and_a_pin_on_a_kept_walk_name_the_goal_it_runs(wa
     host = SimpleNamespace(policy=policy, snapshot=walk.snapshot, frame=policy.clock)
     ladder = capture.reload_detail(host, 'stuck', None, None)['ladder']
     assert (ladder['record'], ladder['rung'], ladder['pick']) == ('hunt', 'hunt', PLACE.key)
-    # The save names the hunt to a new policy, and the policy that loads it asks before it walks on.
     saved = json.loads(json.dumps(policy.state_dict()))
     other = Policy(walk.data, seed=2, starter='cyndaquil')
     other.load_state_dict(saved)

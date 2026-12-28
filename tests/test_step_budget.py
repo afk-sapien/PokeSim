@@ -1,10 +1,8 @@
 """Per-step decision budget on large synthetic states.
 
 The policy decides once per step, so work that grows with the dex, the party, the PC, the map
-or the navigation graph has to be cached on the inputs it reads. These states are built in
-memory with no cartridge or save: a full dex, a full PC, a navigation graph the size of a long
-run and no breeding project. Each step after the first must stay inside the budget, the first
-being the one that builds the caches.
+or the navigation graph has to be cached on the inputs it reads. The first step builds the caches
+and has no budget.
 """
 import gc
 import math
@@ -26,9 +24,8 @@ MAX_MS = 50
 STEPS = 60
 # CPU time of this thread, so a runner that deschedules the test mid-step does not count as a slow step.
 clock = time.thread_time
-# The budgets above are workstation milliseconds. A step is timed next to a fixed piece of pure Python
-# work, and the budget grows by how much slower that work ran than on the workstation, so a slow or
-# busy runner gets a larger budget while a policy that got slower for itself still fails anywhere.
+# The budgets above are workstation milliseconds. They grow by how much slower than the workstation
+# a fixed piece of pure Python work next to each step ran.
 REFERENCE_MS = 0.25
 
 
@@ -62,11 +59,8 @@ class Reference:
 def settle():
     """Collect the garbage that setup and earlier tests left behind before the clock starts.
 
-    A full collection walks every live object in the process, and in a full pytest run that is
-    the whole suite's heap (about 1.8 million objects, 270 ms locally and close to 500 ms on a
-    CI runner). Left pending, it lands in whichever step happens to cross the collector's
-    threshold, which measures the test suite and not the policy. The policy's own garbage is
-    still collected, and timed, inside the steps that make it.
+    A full collection walks the whole suite's heap, which can take half a second. Left pending, it lands in
+    whichever step happens to cross the collector's threshold.
     """
     gc.collect()
 
@@ -132,7 +126,6 @@ def gen1_storage(rng):
 
 
 def walked_graph():
-    """Every walkable step of every map, as a long run observes them."""
     edges = {}
     steps = {'up': (0, -1), 'down': (0, 1), 'left': (-1, 0), 'right': (1, 0)}
     for m, world in WORLD.items():
@@ -150,7 +143,6 @@ def walked_graph():
 
 
 def walk(policy, snapshot, action):
-    """Move the player along an observed edge, as the cartridge would for a free step."""
     target = policy.nav.edges.get((snapshot.map, snapshot.x, snapshot.y), {}).get(action.button)
     if target is None:
         return snapshot
@@ -232,7 +224,6 @@ def gen2_mon(data, rng, species, level, moves=(33, 45, 52, 55), box=None, positi
 
 
 def gen2_walk(policy, snapshot, memory, button):
-    """Take a free step if the square is walkable, then follow any warp underfoot."""
     data = snapshot.data
     entry = data.maps[snapshot.map]
     grid = policy.nav.collision(snapshot, memory)

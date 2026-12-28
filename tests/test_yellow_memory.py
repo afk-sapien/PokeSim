@@ -24,7 +24,7 @@ class Raw:
 
 
 def machine(red):
-    """A Yellow emulator stand-in whose raw RAM holds the Red-layout bytes `red` at Yellow addresses."""
+    """A stand-in whose raw RAM holds the Red-layout bytes `red` at Yellow addresses."""
     from types import SimpleNamespace
     raw = Raw()
     raw.data[:] = red

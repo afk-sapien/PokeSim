@@ -76,7 +76,6 @@ def test_twins_whose_stats_differ_get_a_stamped_key_each():
     assert preferences.tagged(keys[0]) == preferences.tagged(keys[1]) == f'{preferences.identity(listed[0])}~d'
     assert keys[0] == f'{preferences.tagged(keys[0])}~{preferences.stamp(listed[0])}'
     assert [preferences.find(listed, key) for key in keys[:2]] == listed[:2]
-    # An evolved copy and a nicknamed pair are stamped the same way.
     evolved = rows(collection(gen1(PIKACHU), gen1(RAICHU, level=30)))
     assert len({mon['trade_key'] for mon in evolved}) == 2 and not any(mon['trade_ambiguous'] for mon in evolved)
     named = rows(collection(gen1(RATTATA, nick='RATS'), gen1(RATTATA, nick='RATS', level=9)))
@@ -87,7 +86,6 @@ def test_twins_whose_stamps_collide_stay_blocked_with_a_plain_reason(monkeypatch
     monkeypatch.setattr(preferences, 'stamp', lambda mon: 'f00000000')
     listed = rows(collection(gen1(RATTATA), gen1(RATTATA, level=9), gen1(PIDGEY)))
     assert [mon['trade_ambiguous'] for mon in listed] == [True, True, False]
-    # Their levels differ, so the reason never claims identical stats.
     assert preferences.blocked(listed[0]) == ("Another Rattata from the same trainer has the same DVs and "
                                               "no nickname, so this one can't be picked out safely")
     evolved = rows(collection(gen1(PIKACHU), gen1(RAICHU, level=30)))
@@ -119,7 +117,6 @@ def old_find(rows, wanted, field='trade_key'):
 def test_an_older_reader_given_a_stamped_key_names_nothing():
     listed = rows(collection(gen1(RATTATA), gen1(RATTATA, level=9), gen1(PIDGEY)))
     stamped = [mon['trade_key'] for mon in listed[:2]]
-    # An older release lists the same copies under its two part twin keys.
     old = [{**mon, 'trade_key': preferences.tagged(mon['trade_key'])} for mon in listed]
     for key in stamped:
         assert not any(old_answers(mon, key) for mon in old)
@@ -155,7 +152,6 @@ def test_interchangeable_twins_share_a_key_and_can_be_picked():
     assert preferences.sendable(grown, 0, differing[0]['trade_key'])
     # A two part key from before the copies differed names two that are no longer interchangeable.
     assert not preferences.sendable(differing, 0, preferences.tagged(differing[0]['trade_key']))
-    # The party Pokémon must answer to the key the trade agreed on.
     named = rows(collection(gen1(RATTATA, nick='RATS'), gen1(RATTATA, nick='FANG')))
     assert not preferences.sendable(named, 0, named[1]['trade_key'])
     assert preferences.sendable(named, 0, named[0]['trade_key'])
@@ -194,7 +190,6 @@ def test_saved_settings_move_to_the_new_key_only_when_unambiguous(tmp_path):
     assert saved[shared]['state'] == preferences.KEEP
     applied = rows(collection(rattata, pidgey, onix), saved)
     assert [mon['trade_preference'] for mon in applied] == [preferences.KEEP, preferences.KEEP, preferences.FIRST]
-    # The move runs once per process.
     store.upgrade_trade_preferences(lambda: pytest.fail('ran twice'))
     store.close()
 
@@ -207,7 +202,6 @@ def test_settings_wait_for_a_fully_readable_collection(tmp_path, monkeypatch):
     store.set_trade_preference(preferences.signature(onix), {'state': preferences.KEEP})
     store.upgrade_trade_preferences(lambda: [onix, {'species': ONIX, 'box': 1}])
     assert preferences.signature(onix) in store.trade_preferences()
-    # Every observed frame offers the move, but it waits before reading the collection again.
     clock[0] += store_module.TRADE_KEY_RETRY_SECONDS - 1
     store.upgrade_trade_preferences(lambda: pytest.fail('retried too soon'))
     clock[0] += 1
@@ -217,7 +211,7 @@ def test_settings_wait_for_a_fully_readable_collection(tmp_path, monkeypatch):
 
 
 def old_release_locked(store, mon):
-    """Whether 0.4.20 sees a Pokémon as locked: it reads only the trainer and DV row's state."""
+    """0.4.20 reads only the trainer and DV row's state."""
     row = store.db.execute('SELECT v FROM kv WHERE k=?', (preferences.PREFIX + preferences.signature(mon),)).fetchone()
     return bool(row) and json.loads(row[0]).get('state') == 'locked'
 
@@ -230,7 +224,6 @@ def test_moved_lock_still_reads_in_the_older_release_after_a_rollback(tmp_path):
     store.upgrade_trade_preferences(lambda: [onix, rattata, pidgey])
     assert store.trade_preferences() == {preferences.identity(onix): {'state': 'locked', 'name': 'Onix'}}
     assert old_release_locked(store, onix)
-    # Unlocking and locking again in this release reaches the older row too.
     store.set_trade_preference(preferences.identity(onix), {'state': preferences.stored('auto')})
     assert not old_release_locked(store, onix)
     store.set_trade_preference(preferences.identity(onix), {'state': preferences.stored('keep')})
@@ -277,5 +270,4 @@ def test_families_match_gen2_evolutions():
         for evolution in row.get('evolutions', ()):
             assert individual.family(int(dex)) == individual.family(evolution['species'])
             linked[int(dex)] = linked[evolution['species']] = True
-    # Every listed family is a real evolution line, and every evolving species is listed.
     assert set(linked) == set(individual.FAMILY_ROOTS)

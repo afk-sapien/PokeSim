@@ -1,4 +1,4 @@
-"""League families do not keep a Gen I worker's discarded copies of the Gen II data (issue #111)."""
+"""League families do not keep a Gen I worker's discarded copies of the Gen II data."""
 import gc
 import weakref
 

@@ -1,6 +1,4 @@
-// Page chrome for the Bench Instrument pages: the theme switch, and how much of
-// the rail stays pinned. Loaded in <head> so the saved theme applies before the
-// first paint instead of flashing the system one.
+// Loaded in <head> so the saved theme applies before the first paint.
 (() => {
   const KEY = 'pokesim-panel-theme'
   const root = document.documentElement
@@ -19,9 +17,8 @@
     mark()
   }
 
-  // On a phone the rail stacks to three rows. Pinning all of it would cost a
-  // fifth of the screen, or a third of one held sideways, so it sticks at a negative offset that leaves only the
-  // tab strip showing. Sticky column headers read --rail-h to sit below it.
+  // On a phone the rail stacks to three rows, a fifth of the screen or more, so it sticks at a negative
+  // offset that leaves only the tab strip showing. Sticky column headers read --rail-h to sit below it.
   function wireRail() {
     const rail = document.querySelector('.rail')
     // The first nav on a game page is the Library breadcrumb, not the tab strip.
@@ -39,9 +36,8 @@
     new ResizeObserver(measure).observe(rail)
     addEventListener('resize', measure)
     measure()
-    // On a phone the tabs scroll sideways, so bring the current one into view. The strip starts on a
-    // whole tab, never part way through a label: it scrolls to the first tab from which the current
-    // one still fits, and gains room after the last tab when it cannot otherwise scroll that far.
+    // On a phone the tabs scroll sideways. The strip starts on the first tab from which the current one
+    // still fits, and gains room after the last tab when it cannot otherwise scroll that far.
     const current = nav.querySelector('[aria-current]')
     if (current && nav.scrollWidth > nav.clientWidth) {
       const pad = getComputedStyle(nav), start = parseFloat(pad.paddingLeft)
@@ -58,12 +54,9 @@
     }
   }
 
-  // Portraits come in two sizes: 56px art read from the owner's cartridge, and
-  // 96px packs that are usually that same 56px art centred on a bigger canvas.
-  // A pack whose drawing stays inside the centred 56px square is scaled as the
-  // 56px picture it is, so it is not shown at half size. Either way the scale is
-  // the largest whole number that fits the frame, so a pixel is always a square
-  // of pixels, and every species keeps its size relative to the others.
+  // Portraits are 56px art from the owner's cartridge, or 96px packs that are usually the same 56px art
+  // centred on a bigger canvas. Such a pack is scaled as the 56px picture it is. The scale is always the
+  // largest whole number that fits the frame, so pixels stay square.
   const GB_PORTRAIT = 56
   const spriteCells = new Map()
   function spriteCell(img) {
@@ -92,12 +85,10 @@
     spriteCells.set(img.src, cell)
     return cell
   }
-  // A plate can be hidden or still settling its size when its image loads, so
-  // each plate is watched and its portrait refitted whenever the plate resizes.
+  // A plate can be hidden or still settling its size when its image loads.
   const plates = new ResizeObserver((entries) => fitAll(entries.flatMap(({target}) => [...target.querySelectorAll('img')])))
   const watched = new WeakSet()
-  // Measure every plate first and only then resize the portraits, so a grid
-  // of hundreds lays out once rather than once per sprite.
+  // Measure every plate before resizing any portrait, so a grid of hundreds lays out only once.
   function measure(img) {
     const frame = img.closest('.plate')
     if (!frame || !img.complete || !img.naturalWidth) return null

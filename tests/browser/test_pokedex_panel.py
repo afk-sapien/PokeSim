@@ -42,7 +42,7 @@ def test_pokedex_panel_fits_and_scales_portraits(page, game, width):
     portrait = page.evaluate("(() => { const i = document.querySelector('#detail .plate--bay img'); return parseFloat(i.style.width) / i.naturalWidth })()")
     assert portrait == 2
     box = page.locator('#detail').bounding_box()
-    # A centered popup, with the same space left and right beside the page's 15 pixel scrollbar.
+    # The page's scrollbar is 15 pixels wide.
     assert box['x'] >= 0 and abs(width - box['width'] - 2 * box['x']) <= 16
     assert page.evaluate("document.querySelector('#detail').scrollWidth <= document.querySelector('#detail').clientWidth")
     page.keyboard.press('ArrowRight')
@@ -70,12 +70,11 @@ def test_scrolled_content_never_shows_between_the_rail_and_what_is_pinned_under_
     page.evaluate('window.scrollTo(0, 2400)')
     rail = page.locator('.rail').bounding_box()
     if width < 640:
-        # A phone pins only the tab strip. The game page's first nav is the Library
-        # breadcrumb, which was measured instead, so all three rows stayed pinned.
+        # A phone pins only the tab strip. The game page's first nav is the Library breadcrumb.
         tabs = page.locator('.rail nav:not(.breadcrumb)').bounding_box()
         assert rail['y'] < 0 and abs(tabs['y']) < 2
     else:
-        # The filter strip sits on the rail's lip, with no gap for cards to show through.
+        # Cards would show through a gap between the rail and the filter strip.
         filters = page.locator('.filters').bounding_box()
         assert filters['y'] - (rail['y'] + rail['height']) <= 4
 
@@ -133,7 +132,6 @@ def test_the_entry_leaves_no_empty_column(page, game):
         assert abs(found['stretch']) <= 1, name
         assert found['order'][-1] == 'learns', name
 
-    # A phone has one column, in reading order.
     page.keyboard.press('Escape')
     page.locator('.dex-card[data-dex="1"]').click()
     page.set_viewport_size({'width': 390, 'height': 844})
@@ -180,7 +178,6 @@ def test_show_all_places_opens_by_keyboard_and_stays_open_through_a_live_refresh
     expect(places).to_have_count(8)
     expect(key).to_have_text('Show all 20 places')
     expect(key).to_have_attribute('aria-expanded', 'false')
-    # Names line up in each column, and so do the stamps under them.
     for selector in ('strong', '.tag'):
         lefts = page.locator(f'#detail-body .pc-card-places li:visible {selector}').evaluate_all(
             'nodes => nodes.map(node => Math.round(node.getBoundingClientRect().left))')
@@ -205,7 +202,6 @@ def test_show_all_places_opens_by_keyboard_and_stays_open_through_a_live_refresh
     expect(places).to_have_count(8)
     expect(key).to_be_focused()
 
-    # Another species, or the popup opened again, starts with the short list.
     page.keyboard.press('Enter')
     expect(places).to_have_count(20)
     page.keyboard.press('ArrowRight')
@@ -260,7 +256,6 @@ def test_keyboard_focus_stays_on_the_same_pokemon_through_live_repaints(page, ga
     page.clock.fast_forward('00:13')
     expect(page.locator('.dex-card[data-dex="7"] .shiny-seen-badge')).to_be_visible()
     expect(card).to_be_focused()
-    # The detail sheet's close returns to the redrawn card, not the one it replaced.
     page.keyboard.press('Enter')
     expect(page.locator('#detail')).to_be_visible()
     sightings.append(8)

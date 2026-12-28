@@ -21,8 +21,6 @@ def screen(party, text=''):
 
 
 def test_restored_give_with_a_slot_past_the_party_end_is_finished():
-    # The live Silver checkpoint: Give(Exp. Share, slot 5) was saved, then trade preparation
-    # deposited two Pokémon and the party shrank to four. No Core shortcut is started.
     menu = Give(**{'item': EXP_SHARE, 'slot': 5, 'steps': 29})
     party = [mon(1, (1, 2, 3, 4, 5)), mon(2, (1, 1, 1, 1, 1)), mon(3, (9, 9, 9, 9, 9), EXP_SHARE), mon(4, (0, 0, 0, 0, 0))]
     assert menu.finished(screen(party))
@@ -54,13 +52,11 @@ def test_give_stops_when_another_pokemon_takes_its_slot():
     first, second = mon(1, (1, 1, 1, 1, 1)), mon(2, (2, 2, 2, 2, 2))
     menu = Give(EXP_SHARE, 1)
     assert not menu.finished(screen([first, second]))
-    # A trade or deposit puts someone else in slot 1. The item must not go to them.
     assert menu.finished(screen([second, mon(3, (3, 3, 3, 3, 3))]))
 
 
 def test_give_stops_when_a_pokemon_of_another_family_with_its_trainer_and_dvs_takes_its_slot():
-    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as a Day Care
-    # offspring and its Ditto parent. The item must not go to the Ditto.
+    # A Day Care offspring and its Ditto parent can share trainer and DVs (runtime.ledger.pokemon_key).
     def twin(dex):
         return SimpleNamespace(trainer_id=7, dvs=(8, 15, 10, 10, 10), species=dex, dex=dex, held_item=0, moves=(33,))
 
@@ -112,9 +108,7 @@ def test_trade_preparation_drops_a_half_finished_policy_menu(monkeypatch):
 
 
 def test_trade_preparation_drops_the_battle_shortcut_once_the_battle_ends(monkeypatch):
-    # Live Crystal: a preparation began mid-battle and the policy started Attack. The battle
-    # ended, the coordinator aborted at the PC and the stale Attack waited on the PC text box
-    # until the screen watchdog fired.
+    # A stale Attack would wait on the PC's text box for ever.
     from pokesim.gen2 import preparation
     from pokesim.gen2.menus import Attack
 

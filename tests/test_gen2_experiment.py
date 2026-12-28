@@ -44,7 +44,7 @@ def test_party_uses_gen2_stride_split_special_and_egg_marker(profile):
         start = layout.party_mons + slot * 48
         memory.data[start:start + 6] = bytes([species, 0xAD, 1, 2, 3, 4])
         memory.data[start + 31] = 5 + slot
-        # Big-endian HP above 255 catches accidental one-byte or little-endian reads.
+        # HP above 255 catches one-byte and little-endian reads.
         stats = [258, 300, 10, 11, 12, 13, 14]
         memory.data[start + 34:start + 48] = b''.join(value.to_bytes(2, 'big') for value in stats)
         memory.data[layout.party_nicknames + slot * 11] = 0x50

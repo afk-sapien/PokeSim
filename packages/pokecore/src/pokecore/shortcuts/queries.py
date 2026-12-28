@@ -1,9 +1,7 @@
-"""Read-only queries: bag, party, moves, boxes and the current screen. No input, no writes.
+"""Read-only queries. ``version`` None means Red or Blue.
 
-Every query takes ``memory`` and ``version`` (``None`` means Red or Blue). Gen 1
-names come from the cartridge in memory (``item_names``, ``move_names``) unless
-the caller passes ``labels`` ({item ID or str(ID): name}). Gen 2 reads use the
-``gen2.state`` readers and the cartridge's name tables.
+Names come from the cartridge in memory unless the caller passes ``labels``
+({item ID or str(ID): name}).
 """
 from __future__ import annotations
 
@@ -40,8 +38,8 @@ def _usability(kind, battle):
 def list_items(memory, version=None, *, labels=None):
     """Bag entries as dicts: id, name, qty, kind, pocket, usable (now), reason, target, field, battle.
 
-    ``usable`` is for the current context (battle or not). It does not promise the
-    game will accept the item, for example a Potion on a Pokemon at full HP.
+    ``usable`` is for the current context (battle or not). The game may still refuse
+    the item, for example a Potion at full HP.
     """
     labels = labels or {}
     gen = generation(version)
@@ -138,5 +136,5 @@ def list_box(memory, box=None, version=None):
 
 
 def current_screen(memory, version=None):
-    """The visible screen name, see ``screens.SCREENS``."""
+    """One of ``screens.SCREENS``."""
     return _current_screen(memory, version=version)

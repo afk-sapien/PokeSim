@@ -49,11 +49,9 @@ def test_native_opportunity_requires_new_steps_and_consumes_once(world, key):
     rows, changed = events.observe(store, snapshot, memory)
     assert changed and key in events.available(store)
     assert all(not events.read(memory, bit) for bit in spec.bits)
-    # The reopened event remains available through later milestones.
     steps(store, 5500)
     assert not events.observe(store, snapshot, memory)[0]
     assert store.get(events.KEY)['clocks'][key]['cycle'] == 1
-    # A real native acquisition changes inventory and the native completion bit.
     acquired = (replace(snapshot, items=(*snapshot.items, (ITEMS[spec.item], 1))) if spec.item
                 else replace(snapshot, party=(*snapshot.party, mon(species=sid(spec.dex)))))
     events.write(memory, spec.done[0], True)
@@ -143,7 +141,6 @@ def test_a_restart_lets_the_new_games_events_wait_for_their_story(world):
     assert 'eevee' in events.available(store)
     store.restart(1, {})
     steps(store, 5200)
-    # The last game's open Eevee visit does not send the new game to Celadon before its own story.
     assert events.available(store) == {}
     fresh = bytearray(len(memory))
     assert events.observe(store, replace(snapshot, owned=frozenset()), fresh) == ([], False)
@@ -151,7 +148,6 @@ def test_a_restart_lets_the_new_games_events_wait_for_their_story(world):
 
 
 def test_a_restart_leaves_the_new_games_eevee_where_its_story_put_it(world):
-    # The walking clocks carry into the new game, but the guard that kept the last game's taken Eevee hidden does not.
     store, snapshot, memory = world
     spec = events.activities()[0]
     events.write(memory, spec.done[0], True)
@@ -218,7 +214,6 @@ def test_the_next_return_is_the_running_clock_that_ends_first(world, monkeypatch
         'eevee': {**events.new_clock(5000, 100), 'next_at': 5000},
         'dojo': {**events.new_clock(5000, 100), 'next_at': 5080},
         'snorlax': {**events.new_clock(5000, 100), 'next_at': 5060}}})
-    # An Eevee gift whose clock came round is open, so nothing walks for it.
     assert next_return() == {'name': 'Snorlax', 'steps': 60}
     store.set(legendary_returns.KEY, {'cycle': 0, 'interval': 100, 'next_at': 5050})
     assert next_return() == {'name': 'legendary return', 'steps': 50}
@@ -258,7 +253,6 @@ def test_a_new_game_does_not_walk_for_a_return_it_has_not_earned(world, clock):
     host = planner(store, memory)
     store_observe.observe(host, snapshot, 0)
     assert host.policy.collection.walk is None
-    # The new game reaches the same opportunity, so its clock counts again.
     if clock == 'trade_1':
         events.write(memory, next(a for a in events.activities() if a.key == clock).done[0], True)
     owned = {'trade_1': {1}, 'legendary': {1, 144}, 'mew': {1, 151}}[clock]
@@ -283,7 +277,6 @@ def test_only_the_plan_with_no_project_is_told_the_next_return(world):
 
 @pytest.fixture
 def looks(world, monkeypatch):
-    """A host over ``world`` past its first looks, and the times the return observers ran since."""
     from pokesim import store_observe
     store, snapshot, memory = world
     host = planner(store, memory)
@@ -431,7 +424,7 @@ def test_a_returning_gift_on_the_naming_screen_counts_once_it_has_joined(world, 
     inside = replace(snapshot, map=spec.room)
     events.observe(store, inside, memory)
     joining = replace(inside, party=(*inside.party, mon(species=0, hp=0, level=0)))
-    # The script sets the done flag after the gift, so the slot is read as joining on both sides of it.
+    # The script sets the done flag after the gift.
     events.observe(store, joining, memory)
     events.write(memory, spec.done[0], True)
     assert events.observe(store, joining, memory) == ([], False)
@@ -471,7 +464,6 @@ def test_mew_requires_steps_then_a_new_league_win_and_no_backlog(world):
     assert not mew_returns.ready(store)
     assert store.get(mew_returns.KEY)['next_at'] == 20100
     assert mew_returns.status(store)['delivered'] == 1
-    # Replaying an old Hall of Fame snapshot does not earn another gift.
     rewards.earn(store, 301)
     mew_returns.observe(store, snapshot)
     assert not mew_returns.ready(store)
@@ -593,12 +585,10 @@ def snorlax_open(world):
 
 
 def spare(dex):
-    """The PC would release one more copy of any dex number."""
     return False
 
 
 def kept(dex):
-    """The PC would keep one more copy of any dex number."""
     return True
 
 
@@ -624,8 +614,6 @@ def titles(rows):
 
 
 def test_a_snorlax_the_pc_would_release_waits_for_the_next_milestone(world):
-    # Blue and Yellow walked to Route 12, met a copy the PC would release and knocked it out. Snorlax
-    # was back the moment they left, so the next plan sent them on the same walk.
     store, snapshot, memory = world
     beaten, hidden = snorlax_open(world)
     route = replace(snapshot, map=MAPS['ROUTE_12'])
@@ -644,12 +632,10 @@ def test_a_snorlax_the_pc_would_release_waits_for_the_next_milestone(world):
     events.write(memory, hidden, False)
     assert events.observe(store, snapshot, memory, spare)[1]
     assert events.read(memory, beaten) and events.read(memory, hidden)
-    # The next milestone asks the PC again. Still a spare, so no visit and no second journal entry.
     steps(store, 5200)
     assert events.observe(store, snapshot, memory, spare) == ([], False)
     assert 'snorlax' not in events.available(store)
     assert store.get(events.KEY)['clocks']['snorlax']['next_at'] == 5300
-    # Once the PC would keep one, the milestone after opens the visit.
     steps(store, 5300)
     rows, changed = events.observe(store, snapshot, memory, kept)
     assert titles(rows) == ['Snorlax has returned!'] and changed
@@ -746,7 +732,7 @@ def test_a_gold_silver_or_crystal_save_carries_its_own_rows_and_no_mew_claim(tmp
         carried = rows(db, 2)
     source.close()
     # A headless Gold, Silver or Crystal run keeps no Pokédex goals and earns no League reward, which
-    # alone opens its Mew claims, so neither rides along. Nor does a Red, Blue or Yellow key.
+    # alone opens its Mew claims.
     assert sorted(carried['kv']) == ['cartridge-steps-v1', 'gen2-champion-shop-v1', 'gen2-event-returns-v1',
                                      'gen2-legendary-retry-notices-v1', 'gen2-legendary-returns-v1']
     assert [(row['source'], row['key']) for row in carried['claims']] == [('legendary', '243'),

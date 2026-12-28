@@ -1,7 +1,6 @@
 """Cartridge menu operations for Gold, Silver and Crystal.
 
-Item, mart, PC, party, box change, Move Deleter and battle menus run Core shortcut machines one
-input per policy step. The tasks kept here cover menus Core has no shortcut for: the radio, the
+Most tasks run a Core shortcut machine one input per policy step. Core has no shortcut for the radio, the
 Day Care and showing a Pokémon to a person.
 """
 from dataclasses import KW_ONLY, dataclass, field, fields
@@ -22,17 +21,15 @@ from ..runtime.ledger import pokemon_key
 # A menu task that needs more steps than this is lost. It ends and the stuck path takes over.
 MAX_STEPS = 600
 RADIO_MAX_STEPS = 300
-# A slot session is hundreds of rounds, so it is capped on a long run and on no visible change.
+# A slot session is hundreds of rounds.
 SLOT_MAX_STEPS = 12000
 # Screens before Continue. No menu exists there, so a task ends and leaves the screen alone.
 PRE_GAME = ('title', 'main_menu')
 
 
 def core_ui(mem, battle=False):
-    """Observation hints for a Core machine. With the stack pointer, a Bill's PC list presses
-    A through the wait that a traded nickname holding <CONT> starts, and battle text presses A
-    once its prompt waits. In a battle a press also goes as soon as the game waits for a button,
-    where Core would wait for the screen to stay the same twice."""
+    """Observation hints for a Core machine. A traded nickname holding <CONT> starts a wait in a Bill's PC
+    list that only the stack pointer shows."""
     sp = getattr(mem, 'sp', None)
     if sp is None:
         return None
@@ -53,9 +50,8 @@ def menu_label(row):
 def tracked(task, snapshot):
     """Return the party member a slot task works on, or None once that member has left its slot.
 
-    A task keeps its slot index across checkpoints and handoffs to trade preparation. The first
-    step records who holds the slot (runtime.ledger.pokemon_key), so a later deposit, trade or
-    reorder ends the task instead of indexing past the party or acting on a different Pokémon.
+    A slot index outlives checkpoints, trades and reorders, so the first step records who holds the slot.
+    Without that the task could act on a different Pokémon.
     """
     if not 0 <= task.slot < len(snapshot.party):
         return None
@@ -78,9 +74,8 @@ def choose(rows, label, *, exact=False):
 def close_pc(snapshot):
     """The button that leaves a Pokémon Center PC whose list (BILL's PC ... TURN OFF) is on screen.
 
-    The list stays drawn under messages such as "BILL's PC accessed." and "POKéMON Storage System
-    opened.", and those hold the cursor until they are dismissed. Moving toward TURN OFF works only
-    while the list asks "Access whose PC?". Otherwise B dismisses the message and backs out.
+    The list stays drawn under messages such as "BILL's PC accessed.", which hold the cursor until they are
+    dismissed, so TURN OFF can be reached only while the list asks "Access whose PC?".
     """
     if 'whose PC' in snapshot.text:
         return choose(snapshot.tiles, 'TURN OFF') or 'b'
@@ -180,22 +175,21 @@ def fly_name(data, index):
 class CoreTask:
     """Drive one Core shortcut machine from the policy's per-step loop.
 
-    The machine is rebuilt after a checkpoint restore, since only the dataclass fields are
-    saved. ``finished`` guards against repeating an effect that already happened. Mart and PC
-    tasks first reach the clerk's or the PC's menu and press B back to the overworld afterwards.
+    Only the dataclass fields are saved, so the machine is rebuilt after a checkpoint restore. ``finished``
+    guards against repeating an effect that already happened. ``leave`` presses B back to the overworld.
     """
     _: KW_ONLY
     phase: str = 'start'
     steps: int = 0
     exit_steps: int = 0
-    # The project that asked for this task (training.ask), saved with it so a resumed request still names it.
+    # The project that asked for this task (training.ask).
     asked_by: str | None = field(default=None, compare=False)
 
     battle = False
     # Screens the machine starts from. None lets the machine open the menus itself.
     start = None
     leave = False
-    # Bill's PC tasks and every task in a battle get the stack pointer. Other tasks run without it for now.
+    # A Bill's PC task gets the stack pointer (core_ui).
     pc_list = False
 
     def build(self, snapshot):
@@ -250,8 +244,8 @@ class CoreTask:
         return None
 
     def exit(self, mem):
-        """Press B until the overworld shows on two steps in a row. Another task stops after 40 steps, but one that
-        gives a Pokémon up never leaves its question to the talk code, whose A could answer YES."""
+        """Press B until the overworld shows on two steps in a row. A task that gives a Pokémon up has no step
+        limit, since the talk code's A could answer YES to a question left open."""
         self.exit_steps += 1
         screen = current_screen(mem.memory, mem.data.game)
         if screen in PRE_GAME:
@@ -263,7 +257,7 @@ class CoreTask:
         return 'wait' if resting else 'b'
 
     def back_out(self):
-        """Stop the shortcut and leave every menu with B, which answers NO to a question on the way."""
+        """Leave every menu with B, which answers NO to a question on the way."""
         self.phase = 'exit'
 
     def key(self):
@@ -319,7 +313,6 @@ class Buy(CoreTask):
     def build(self, snapshot):
         from .store_stock import price as store_price
         price = store_price(snapshot.data, self.item)
-        # Never ask for more than the wallet covers or the pack holds.
         amount = min(self.amount, snapshot.money // price if price else self.amount, 99 - self.initial)
         return BuyItem(self.item, amount, **self.options(snapshot)) if amount > 0 else None
 
@@ -359,8 +352,7 @@ class PutAway(CoreTask):
 class StoreOne(CoreTask):
     """Store one copy of a full stack in the player's PC, so the bag takes back the copy a give hands back.
 
-    ``initial`` is the copies over all the item's entries at the start. Core deposits from the first entry, and one
-    copy comes from any entry."""
+    ``initial`` is the copies over all the item's entries at the start."""
     item: int
     initial: int
 
@@ -400,8 +392,7 @@ class Use(CoreTask):
 
 @dataclass
 class Register(CoreTask):
-    """Register a key item, such as the Bicycle, to SELECT from the pack. Once registered, one SELECT
-    press uses it from the overworld with no message."""
+    """Register a key item to SELECT. One press then uses it from the overworld with no message."""
     item: int
 
     def step(self, snapshot, mem):
@@ -414,13 +405,11 @@ class Register(CoreTask):
 
 
 def registered(memory, data):
-    """The key item registered to SELECT, or None."""
     return read_registered_item(memory, data.game)
 
 
 @dataclass
 class UseOn(CoreTask):
-    """Use one item on a party member, such as a PP Up on a move or a Rare Candy."""
     item: int
     slot: int
     initial: int
@@ -459,9 +448,8 @@ class Storage(CoreTask):
 
 
 def block_key(task, box):
-    """The key a refusal of ``task`` is blocked under (policy.menus). A withdrawal takes its slot from the box
-    open at the time (``box``), and a refusal of a slot in one box says nothing of the same slot in another, so
-    the key names the box. The task_repeat count keeps the task's own key, as a repeat is one in any box."""
+    """The key a refusal of ``task`` is blocked under (policy.menus). A withdrawal's slot means nothing
+    without its box, so the key names the box."""
     key = task.key() if hasattr(task, 'key') else (type(task).__name__,)
     return (*key, box) if isinstance(task, Storage) and task.operation != 'DEPOSIT' else key
 
@@ -489,11 +477,10 @@ class Lead(CoreTask):
     species: int | None = None
 
     def finished(self, snapshot):
-        # Follow the Pokémon rather than its old slot, which a deposit or trade may have moved.
+        # A deposit or trade may have moved the Pokémon from its old slot.
         wanted = (self.identity[0], tuple(self.identity[1]))
         slots = [i for i, mon in enumerate(snapshot.party) if (mon.trainer_id, tuple(mon.dvs)) == wanted]
-        # Two party members can share a trainer and DVs, and the first of them must not stand for the
-        # other, or a lead that is already in front hides the one that is not. The species tells them apart.
+        # Two party members can share a trainer and DVs. The species tells them apart.
         if self.species is None and self.slot in slots:
             self.species = getattr(snapshot.party[self.slot], 'species', None)
         if self.species is not None:
@@ -558,8 +545,7 @@ class Take(CoreTask):
         return mon is None or not mon.held_item
 
     def approach(self, screen):
-        # A spare just withdrawn leaves the PC's closing text up, and the machine only starts from
-        # the overworld.
+        # A withdrawal leaves the PC's closing text up, and the machine only starts from the overworld.
         return 'b' if screen == 'dialogue' else super().approach(screen)
 
     def build(self, snapshot):
@@ -568,14 +554,12 @@ class Take(CoreTask):
 
 @dataclass
 class Throw(CoreTask):
-    """Throw a ball in a wild battle."""
     item: int
 
     battle = True
 
     def build(self, snapshot):
-        # The policy names caught Pokémon, so the nickname prompt is handed back to it.
-        # With nicknames off or an empty pool, Core answers NO itself.
+        # 'caller' hands the nickname prompt back to the policy.
         from ..nicknames import configured_pool
         return UseItem(self.item, nickname='caller' if configured_pool() else 'no', **self.options(snapshot))
 
@@ -600,8 +584,7 @@ class ChangeBox(CoreTask):
 class Release(CoreTask):
     """Let the spare at ``position`` of the open box go through BILL's PC. Releasing is permanent.
 
-    ``member`` records who the spare is, so the task ends without input when anyone else sits in
-    that slot. Core releases whoever is there and does not check.
+    Core releases whoever is in the slot, so the task ends without input unless it is ``member``.
     """
     box: int
     position: int
@@ -627,7 +610,7 @@ class Release(CoreTask):
 
 
 def gives_up(menu):
-    """Whether ``menu`` is a task that ends in a Pokémon given up for good, a release or an in-game trade."""
+    """Whether ``menu`` ends in a Pokémon given up for good."""
     from .npc_trades import Trade
     return isinstance(menu, (Release, Trade))
 
@@ -641,8 +624,7 @@ TRADE_QUESTION = re.compile(r'\btrade it for my\b')
 def asks_to_give_up(menu, snapshot):
     """Whether the screen asks to release or trade away a Pokémon and ``menu`` is not the task that asked.
 
-    A load, a resume or a person can leave such a question open with no task, and A at it answers YES. The
-    text names it, since each game draws its YES and NO in another place.
+    A load, a resume or a person can leave such a question open with no task, and A at it answers YES.
     """
     from .npc_trades import Trade
     if any(RELEASE_QUESTION.search(row) for row in snapshot.tiles):
@@ -652,8 +634,8 @@ def asks_to_give_up(menu, snapshot):
 
 
 def drop_menu(policy):
-    """Let go of the policy's menu task. One that gives a Pokémon up stays and backs out, since B answers NO
-    and any other press at its open question could answer YES."""
+    """Let go of the policy's menu task. One that gives a Pokémon up backs out with B, since another press at
+    its open question could answer YES."""
     if gives_up(getattr(policy, 'menu', None)):
         policy.menu.back_out()
     else:
@@ -706,7 +688,6 @@ class Send(CoreTask):
 
 @dataclass
 class Attack(CoreTask):
-    """Choose a move from FIGHT."""
     slot: int
 
     battle = True

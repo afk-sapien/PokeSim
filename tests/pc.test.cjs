@@ -16,7 +16,7 @@ function pc(pokemon, search = '?scope=all', party = [], base = '', refuse = '', 
   }
   let url
   const calls = []
-  // `server.offline` fails later status reads; `server.gate` holds them, answering with the state when asked.
+  // `server.offline` fails later status reads. `server.gate` holds them, answering with the state when asked.
   // `hold.full` holds the answer with PC values and `hold.quick` the one without, from the first visit on.
   const server = {offline: false, gate: null, ...hold}
   const context = vm.createContext({
@@ -227,7 +227,6 @@ test('all 246 partners remain searchable, sortable, and openable on one page', a
   const view = pc(boxed, '?scope=all', party)
   await view.ready()
   assert.equal(view.rows().length, 246)
-  // The first screen of cards paints at once and the rest follow on later frames.
   const painted = (view.element('#pc-grid').innerHTML.match(/data-mon=/g) || []).length
   assert.ok(painted >= 40 && painted < 246, `painted ${painted}`)
   await view.settle()
@@ -344,10 +343,9 @@ test('details list moves and condition without the old record for Gen I partners
   assert.match(detail, /Vine Whip<\/span><span class="pc-move-type"><span class="tag type-badge type-grass">Grass<\/span><\/span><span class="pc-move-specs"><span class="pc-move-kind">Special<\/span>.*?pc-move-pow">35<\/b>.*?pc-move-acc">100%/)
   assert.match(detail, /pc-move-kind">Status<\/span>.*?pc-move-pow">—<\/b>/)
   assert.match(detail, /Tackle<\/span><span class="pc-move-type">.*?Physical/)
-  // A Pokémon knows up to four moves: one blank slot keeps the card's height, and no header row.
+  // One blank slot stands for the unused fourth move.
   assert.equal((detail.match(/class="pc-move-blank"/g) || []).length, 1)
   assert.doesNotMatch(detail, /pc-move-head/)
-  // Healthy is never stamped; a real condition is.
   assert.doesNotMatch(detail, />Healthy</)
   assert.equal((detail.match(/class="pc-move-pp(?: empty)?"><b>/g) || []).length, 2)
   assert.match(detail, /pc-move-pp pc-move-none">—/)
@@ -471,7 +469,6 @@ test('a slot in the address opens that Pokémon once the fresh PC has loaded', a
   await view.ready()
   assert.match(view.element('#pc-detail-body').innerHTML, /<h2 id="pc-detail-name">WANTED<\/h2>/)
   assert.match(view.element('#pc-detail-body').innerHTML, /Box 3, slot 7/)
-  // The address keeps the box but not the slot, so a reload does not reopen it.
   assert.doesNotMatch(view.url(), /slot=/)
   const party = pc([], '?box=party&slot=2', [mon(undefined, undefined, 20, {slot: 1, nick: 'LEAD'}), mon(undefined, undefined, 20, {slot: 2, nick: 'SECOND'})])
   await party.ready()
@@ -509,7 +506,6 @@ test('a first visit draws the boxes before the PC values and adds them when they
   release()
   await view.settle()
   assert.match(view.element('#pc-grid').innerHTML, /pc-release-tag[^>]*>Next 1</)
-  // Once the full PC has loaded, a refresh asks only for it.
   const asked = view.calls.length
   await view.refresh()
   assert.deepEqual(view.calls.slice(asked).map(call => call.path), ['/api/pokedex/status?view=pc'])
@@ -608,7 +604,6 @@ test('a party change on a poll leaves the open box drawn and a change in that bo
   await view.refresh()
   await view.settle()
   assert.match(view.element('#pc-grid').innerHTML, /Lv. 21/)
-  // The picker counts the party, so a new member still redraws it.
   party.push(mon(undefined, undefined, 5, {slot: 2}))
   await view.refresh()
   assert.match(view.element('#box-picker').innerHTML, /2 \/ 6/)
@@ -633,15 +628,12 @@ test('a copy at the Day Care stays on the page, in the all view and its own plac
   assert.match(body, /At the Day Care/)
   assert.match(body, /₽6,300/)
   assert.doesNotMatch(body, /pc-release-button/)
-  // It is never traded while it is there, so it has no lock to set either.
   assert.doesNotMatch(body, /lock-toggle/)
   assert.doesNotMatch(own.element('#pc-trade-action').innerHTML, /pc-trade-link/)
-  // Once it is taken back the place stays open and shows it empty.
   const empty = pc([mon(1, 1, 20)], '?box=daycare')
   await empty.ready()
   assert.match(empty.element('#pc-grid').innerHTML, /pc-empty-slot"><span class="pc-slot">Empty</)
   assert.match(empty.element('#box-picker').innerHTML, /Day Care<\/span><small>0 \/ 1/)
-  // With nothing inside and another box open, the picker has no Day Care.
   const none = pc([mon(1, 1, 20)], '?box=1')
   await none.ready()
   assert.doesNotMatch(none.element('#box-picker').innerHTML, /Day Care/)

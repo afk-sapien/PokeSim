@@ -1,4 +1,3 @@
-"""Completed exchanges count once, including the verified received evolution."""
 from contextlib import closing
 from types import SimpleNamespace
 

@@ -11,13 +11,13 @@ RETURNS = 'gen2-mew-returns-v1'
 
 class StepTracker:
     def __init__(self, store, data, clock=time.monotonic):
-        """``clock`` gives the seconds the writes are spaced by. A headless run counts them on its frames."""
+        """``clock`` gives seconds, which space the writes."""
         self.store, self.data, self.clock = store, data, clock
         self.read()
         self.last_flush = 0
 
     def read(self):
-        """Take the walked steps the store holds, at the start or after a load put a save's rows in it."""
+        """Take the walked steps the store holds. Call it again after a load puts a save's rows in the store."""
         self.value = self.store.get(STEPS) or {'total': 0, 'started_at': time.time(), 'available': True}
 
     def attach(self, pb):
@@ -35,8 +35,7 @@ class StepTracker:
 
 
 def observe_mew(store, snapshot, total):
-    """Keep the Mew walking clock, and open the Mew claim once a League win follows its walk
-    (return_claims.py). The clock waits while the claim is open."""
+    """Open the Mew claim once the walk is done and a League win follows it."""
     if not snapshot.valid or not snapshot.started or not snapshot.hall_of_fame_count:
         return
     if 151 not in snapshot.owned and not store.read('gen2-mythical-gift-v1'):
@@ -61,14 +60,13 @@ def observe_mew(store, snapshot, total):
 
 
 def ready(db):
-    """The open Mew claim, while Mew returns are on."""
     if getattr(config, 'MEW_EVENT', False) and config.MEW_RETURN_STEPS:
         return return_claims.open_mew(db)
     return None
 
 
 def deliver(db, number, total, *, frame, seed, reward_id=None, reasons=''):
-    """Mark claim ``number`` delivered in the gift's transaction, and walk again from step ``total``."""
+    """Mark claim ``number`` delivered and walk again from step ``total``. Must run in the gift's transaction."""
     return_claims.deliver_mew(db, number, 2, frame=frame, seed=seed, reward_id=reward_id, total=total,
                               every=config.MEW_RETURN_STEPS, reasons=reasons)
 

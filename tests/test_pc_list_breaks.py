@@ -1,9 +1,6 @@
-"""Bill's PC list reaches every stored slot when Core reads the stack, and pc_list guards the rest.
-
-Core 0.9.5 presses through all nine text commands a traded nickname can hold, in every game, once
-it has the stack pointer. Without it, Gen I stops at five of them and Gen II has no table, so
-pc_list keeps storage cleanup and trades away from the slots that list cannot reach.
-"""
+"""A traded nickname can hold nine text commands. Core presses through all of them in Bill's PC list once it has
+the stack pointer. Without it, Gen I stops at five of them and Gen II has no table, so pc_list guards the slots
+that list cannot reach."""
 from dataclasses import asdict, replace
 from types import SimpleNamespace
 
@@ -64,9 +61,8 @@ def test_a_red_slot_behind_a_breaking_name_is_guarded_without_sp_and_pickable_wi
     # In Red and Blue the list stops at the name, so that slot and every one after it are out of reach.
     assert s.unlisted == ((0, 1), (0, 2), (0, 3))
     assert pc_list.guarded(s, None) == {(0, 1), (0, 2), (0, 3)} and pc_list.guarded(s, SP) == set()
-    # With the stack pointer the weakest copy goes, though it sits behind the name.
+    # The weakest copy sits behind the name.
     assert release_with(s, SP) == (0, 2) == release_target(s)
-    # Without it no spare the list can reach is left, so nothing is released.
     assert release_with(s, None) is None
 
 
@@ -86,7 +82,7 @@ def test_yellow_without_sp_guards_the_whole_box():
 
 
 def test_the_live_red_wetfund_slot_leaves_box_11_pickable_with_sp():
-    # The bytes Red held in Box 11 slot 0: nickname WETFUND ended by <CONT>, from trainer ROWAN.
+    # Bytes from a real save: nickname WETFUND ended by <CONT>, from trainer ROWAN.
     nickname = bytes.fromhex('96849385948d83558b8b50')
     trainer = bytes.fromhex('918e96808d50') + bytes((0x50,) * 5)
     assert boxes.decode_text(nickname).startswith('WETFUND') and boxes.decode_text(trainer) == 'ROWAN'
@@ -98,7 +94,6 @@ def test_the_live_red_wetfund_slot_leaves_box_11_pickable_with_sp():
         boxes.write_slot(memory, 11, position, slot)
     s = read_snapshot(memory, 1)
     assert s.unlisted == ((10, 0), (10, 1), (10, 2))
-    # Red's release used to stop at WETFUND. With the stack pointer it lets go of the weakest copy behind it.
     assert release_with(s, SP) == (10, 1)
     assert release_with(s, None) is None
 
@@ -114,14 +109,11 @@ def test_a_failed_release_lets_another_spare_go_first():
     assert decision.request == ('release', 2)
     # A reload sets the emulator frame back, but the wait counts on the play clock.
     assert policy._release_target(replace(s, frame=0)) == (0, 2)
-    # The failed slot is offered again once its retry time has passed on the play clock.
     policy.clock = REFUSED_SHORTCUT.until(50000)
     assert policy._release_target(s) == (0, 1)
 
 
 def test_a_trade_offers_a_partner_behind_a_breaking_name_only_with_sp(participant, monkeypatch):
-    # Red offered Muk and Kabutops stored after WETFUND in Box 11. With the stack pointer either can
-    # be prepared. Without it the list stops at the name, so the one behind it is held back.
     emu, snap, _ = participant
     first = stored(0, species=SPECIES_BY_DEX[64], trainer_id=101, nick='WETFUND')
     behind = stored(1, species=SPECIES_BY_DEX[67], trainer_id=303)
@@ -137,9 +129,7 @@ def test_a_trade_offers_a_partner_behind_a_breaking_name_only_with_sp(participan
 
 
 def test_a_trade_never_offers_the_spare_the_game_is_releasing(participant):
-    # Blue offered the Pidgey, Squirtle and Bulbasaur it was letting go at the PC. Each release
-    # landed seconds after the trade was chosen, so preparation found the Pokémon gone and every
-    # trade failed as "cannot be identified uniquely".
+    # A spare being released at the PC would be gone before the trade's preparation looks for it.
     emu, snap, _ = participant
     copies = [stored(0, level=30, trainer_id=101), stored(1, level=5, trainer_id=202),
               stored(2, level=6, trainer_id=303)]
@@ -154,7 +144,6 @@ def test_a_trade_never_offers_the_spare_the_game_is_releasing(participant):
 
 
 def test_every_gen1_game_passes_the_stack_pointer():
-    # Core 0.9.5 reads Yellow's stack too, so Red, Blue and Yellow all pass it.
     assert gen1_ui(SP) == {'sp': SP}
     assert gen1_ui(None) is None
 

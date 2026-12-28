@@ -18,7 +18,6 @@ def mon(level, nick=''):
 
 
 def held(*party, boxed=()):
-    """The party and boxed rows as the preparation lists them, party first."""
     listed = preferences.apply({'party': [dict(row, slot=i + 1) for i, row in enumerate(party)],
                                 'storage': {'pokemon': [dict(row, box=1, position=i + 1)
                                                         for i, row in enumerate(boxed)]}}, {})
@@ -65,7 +64,6 @@ def test_a_stamped_pick_follows_its_party_slot_as_it_gains_levels(rows, generati
     with pytest.raises(ValueError):
         pick(generation, first)
     assert pick(generation, first, slot=0) == ('party', 0)
-    # A slot now holding a copy with another nickname is refused.
     rows[:] = [held(mon(11, 'RATS'), mon(10))]
     with pytest.raises(ValueError):
         pick(generation, first, slot=0)

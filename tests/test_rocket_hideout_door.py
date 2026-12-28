@@ -1,8 +1,5 @@
-"""The Rocket Hideout B1F door to the elevator stays shut until the Rocket behind it is beaten.
-
-The map draws the door open, so routes to the elevator walked into it and bounced between B1F and B2F
-until the rung ended. The map script closes it while EVENT_BEAT_ROCKET_HIDEOUT_1_TRAINER_4 is unset.
-"""
+"""The map data draws the Rocket Hideout B1F door to the elevator open, but the map script keeps it shut while
+EVENT_BEAT_ROCKET_HIDEOUT_1_TRAINER_4 is unset."""
 from pokesim.policies.navigation import Navigator
 from pokesim.strategy_data import MAPS
 from test_events import snap
@@ -40,7 +37,6 @@ def way_out(event_flags):
 
 
 def test_the_lift_leaves_for_b2f_while_the_door_is_shut():
-    # A heal from Giovanni's floor rode down to the B1F stop and walked back into the lift until a fight opened the door.
     nav, maps = way_out(flags())
     assert nav.hideout_lift_floor() == 'B2F'
     assert MAPS['ROCKET_HIDEOUT_B2F'] in maps

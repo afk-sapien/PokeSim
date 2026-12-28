@@ -61,7 +61,6 @@ def test_complete_release_checksums_cover_every_download_and_manifest(assets):
     assert set(sums) == {path.name for path in assets.iterdir()} - {'SHA256SUMS'}
     for name, checksum in sums.items():
         assert digest(assets / name) == checksum
-    # Local assembly can be repeated before a draft is uploaded.
     before = (assets / 'SHA256SUMS').read_bytes()
     assemble(assets, VERSION, REVISION)
     assert (assets / 'SHA256SUMS').read_bytes() == before

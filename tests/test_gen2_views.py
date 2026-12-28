@@ -53,7 +53,6 @@ def test_mon_view_rates_an_egg_shown_the_way_the_game_does():
 
 
 def test_a_team_key_is_the_trade_key_of_the_view_and_changes_with_trainer_or_dvs():
-    # The key reads trainer, DVs and species straight from the Pokémon instead of building its rated view.
     from pokesim.gen2.teams import key
     from pokesim.trade.preferences import identity
     data, keys = tables(), set()

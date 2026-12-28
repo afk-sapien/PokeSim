@@ -36,7 +36,7 @@ def test_reward_retries_soon_but_success_keeps_gifts_spaced(monkeypatch, deliver
 
 
 def test_a_new_game_spaces_its_gifts_on_its_own_clock(tmp_path):
-    # The new game's PlayClock starts at zero, so the last game's gift frame held back every gift for as long as that game ran.
+    # The new game's PlayClock starts at zero, far behind the last game's gift frame.
     from pokesim.store import Store
     store = Store(tmp_path)
     try:
@@ -52,7 +52,6 @@ def test_a_new_game_spaces_its_gifts_on_its_own_clock(tmp_path):
 
 
 def test_gift_pacing_counts_frames_not_wall_seconds(monkeypatch):
-    """An uncapped run must not starve gifts, and a reload neither restarts the spacing nor ends it."""
     emu = Emulator.__new__(Emulator)
     emu.play_clock = PlayClock({'frames': 1000, 'initialized': True})
     assert reward_due(emu)
@@ -261,14 +260,14 @@ def test_a_stall_where_the_last_park_left_the_player_reloads_from_before_it_bega
     emu.frame = 10 ** 6
     emu.stuck_frame = emu.frame - limit
     emu._check_guards()
-    # The player moved after the first park, so the next stall parks again.
+    # The player moved after the first park.
     emu.frame += 100
     began = emu.stuck_frame = emu.frame
     emu.frame += limit
     emu._check_guards()
     emu._unstick.assert_not_called()
     assert emu.policy.recoveries == 2
-    # Nothing moved after the second park, so the stall after it reloads from before the second stall.
+    # Nothing moved after the second park.
     emu.frame += limit
     emu._check_guards()
     emu._unstick.assert_called_once_with(began, 'stuck')

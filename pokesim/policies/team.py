@@ -39,10 +39,8 @@ FLASH = 148
 def stays_in_party(s, mon):
     """Whether this party member is Yellow's starter Pikachu, which never leaves the party.
 
-    pret/pokeyellow IsStarterPikachuAliveInOurParty treats a Pikachu as the starter only when its
-    trainer ID is the player's. A Pikachu traded in from another game can go to the PC like any
-    other Pokémon. Kept for every Pikachu, a party of HM holders and a traded Pikachu had no one
-    left to deposit, so every trade into Yellow failed to make room.
+    pret/pokeyellow IsStarterPikachuAliveInOurParty treats a Pikachu as the starter only when its trainer ID
+    is the player's, so a traded one can go to the PC.
     """
     species = mon['species'] if isinstance(mon, dict) else mon.species
     if species not in STAYS_IN_PARTY:
@@ -59,12 +57,11 @@ def potential(species, teammates=()):
 
 
 def storage_headroom(s):
-    """Free slots across every box."""
     return sum(BOX_CAPACITY - count for count in s.box_counts)
 
 
 def evolutions():
-    """Each Pokédex number's next stages from the game data, for pcvalue.Inputs.evolutions."""
+    """{Pokédex number: Pokédex numbers of its next stages}."""
     if not _EVOLUTIONS:
         from .collection import EVOS
         dex = lambda sid: SPECIES.get(sid, {}).get('dex', 0)  # noqa: E731
@@ -76,8 +73,7 @@ _EVOLUTIONS = {}
 
 
 def hunt_focus(project):
-    """The Pokédex number an open DV hunt works on, for pcvalue.Inputs.focus. Its best copy is locked
-    until the hunt ends."""
+    """The Pokédex number an open DV hunt works on. Its best copy is locked until the hunt ends."""
     project = project or {}
     found = SPECIES.get(project.get('species'), {}).get('dex') if project.get('dv_hunt') else None
     return frozenset({found}) if found else frozenset()
@@ -87,10 +83,9 @@ def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(),
                   rewards=frozenset(), requested=None, demand=None, favor=None, extra=(), team=frozenset(),
                   focus=frozenset()):
     """Every Pokémon scored with pcvalue.rate. ``demand`` maps a Pokédex number to the linked adventures
-    missing it, which keeps that many copies and counts as trade demand. ``favor`` is the Favor shiny or
-    Favor DVs setting, ``extra`` adds rows such as an incoming trade, ``team`` and ``focus`` are as in
-    pcvalue.Inputs and the rest are as in ``entries``. The snapshot's Pokédex is Inputs.owned, so a
-    family keeps copies for its missing stages."""
+    missing it, which keeps that many copies. ``favor`` is the Favor shiny or Favor DVs setting, ``extra``
+    adds rows such as an incoming trade, ``team`` and ``focus`` are as in pcvalue.Inputs and the rest are as
+    in ``entries``."""
     from collections import Counter
     from ..investment import dex_rarity
     from ..pcvalue import Inputs, rate
@@ -102,16 +97,13 @@ def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(),
 
 
 def team_keys(party):
-    """The (dex, DVs) of each party member with known DVs, for pcvalue.Inputs.team."""
+    """The (dex, DVs) of each party member with known DVs."""
     return frozenset((SPECIES.get(mon.species, {}).get('dex', 0), tuple(mon.dvs)) for mon in party
                      if len(getattr(mon, 'dvs', ())) == 5)
 
 
 def spare_copies(s, stock=()):
-    """Boxed duplicates that may be given up, lowest value first, as (box, position, level).
-
-    Species in ``stock`` hold a plan role for their best copies (pcvalue.ROLE_COPIES).
-    """
+    """Boxed duplicates that may be given up, lowest value first, as (box, position, level)."""
     from ..pcvalue import queue
     return [(*row.entry.slot, row.entry.level) for row in queue(release_rated(s, stock=stock))
             if row.status == 'spare' and not row.entry.requested]
@@ -125,13 +117,11 @@ _RELEASE = [None, None, None]
 def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozenset(), preferences=None,
                    demand=None, rewards=frozenset(), requested=None, roles=(), favor=None, team=frozenset(),
                    focus=frozenset()):
-    """The next Pokémon to release as (box, position), or None (pcvalue.py). Only a stored spare may go:
-    the party, a plan's trainee or partner and a ``team`` member deposited at this visit are floors.
+    """The next Pokémon to release as (box, position), or None. Only a stored spare may go. The party, a plan's
+    trainee or partner and a ``team`` member deposited at this visit never do.
 
-    The lowest-value Pokémon that may go is chosen among the ones a refill needs, ordered for one PC
-    visit: the open box first, then the box holding the most of them. This ranks every stored copy and
-    is asked on every step while storage is tight, so the answer is kept until the party, the PC or the
-    inputs change. A slot the PC list cannot reach, or whose release just failed, belongs in
+    This ranks every stored copy and is asked on every step while storage is tight, so the answer is kept
+    until an input changes. A slot the PC list cannot reach, or whose release just failed, belongs in
     ``reserved``. The other inputs are as in ``entries``.
     """
     reserved = frozenset(reserved)
@@ -155,7 +145,7 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
 
 def release_note():
     """The last release_target answer's (species, PC value text), None when it found none, and whether
-    nothing at all may go, so the journal can say why and say once that the PC is full."""
+    nothing at all may go."""
     note = _RELEASE[2]
     return (note[0] if note else None), bool(note and note[1])
 
@@ -171,13 +161,11 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
             requested=None):
     """The party and PC as pcvalue rows.
 
-    ``preferences`` are the stored trade preferences: Keep locks a Pokémon, and an offered one is
-    capped stock. ``roles`` are the trade keys of the Pokémon a running project relies on and ``stock``
-    the species it works with (a dict from plan_inputs marks a trade's give 'trade', which holds a role
-    but no floor), ``partners`` the linked adventures' trainer ids, ``gifts`` the species this version
-    gives only as a gift or fossil, ``rewards`` the League reward marks (rewards.marks) and
-    ``requested`` maps a trade key to an owner's release request, which goes to the one Pokémon it
-    names (named_requests).
+    ``preferences`` are the stored trade preferences. ``roles`` are the trade keys of the Pokémon a running
+    project relies on and ``stock`` the species it works with (a dict marks a trade's give 'trade', which
+    holds a role but no floor), ``partners`` the linked adventures' trainer ids, ``gifts`` the species this
+    version gives only as a gift or fossil, ``rewards`` the League reward marks and ``requested`` maps a trade
+    key to an owner's release request.
     """
     from ..pcvalue import Entry, held_origin
     from ..rewards import mark
@@ -208,7 +196,7 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
 
 
 def held(s):
-    """The party, then the boxed rows, as entries rates them."""
+    """The party, then the boxed rows."""
     return [*(asdict(mon) | {'box': None} for mon in s.party), *s.storage_entries()]
 
 
@@ -271,7 +259,7 @@ def _release_target(s, stock, reserved, partners, gifts, preferences, demand, re
     every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor, team=team,
                           focus=focus)
     rated = [row for row in every if row.entry.slot not in reserved]
-    # The visit takes every owner request, as in Gold, Silver and Crystal (gen2/ledger.py).
+    # The visit takes every owner request.
     chosen = releases(rated, max(box_wanted(storage_headroom(s), True), len(asked(rated)), 1),
                       getattr(s, 'active_box', None))
     row = chosen[0] if chosen else None
@@ -281,19 +269,15 @@ def _release_target(s, stock, reserved, partners, gifts, preferences, demand, re
 
 
 def dark_cave_ahead(s):
-    """Whether Rock Tunnel, Kanto's only dark cave and the road to Lavender Town, is still ahead.
-
-    A snapshot without the towns entered (a Gen II one) has no Rock Tunnel to light.
-    """
+    """Whether Rock Tunnel, Kanto's only dark cave and the road to Lavender Town, is still ahead. A Gen II
+    snapshot has no towns_visited."""
     visited = getattr(s, 'towns_visited', None)
     return visited is not None and not visited >> MAPS['LAVENDER_TOWN'] & 1
 
 
 def reserve_to_deposit(s, *, prefer_completed=False):
     strongest = max(range(len(s.party)), key=lambda i: s.party[i].level, default=None)
-    # The party's only Flash user stays until the run reaches Lavender Town. A Clefairy taught Flash
-    # on Route 2 was swapped at a Pokémon Center for a stronger Diglett before Rock Tunnel, and the
-    # run walked the cave dark after making the trip for the HM.
+    # The party's only Flash user stays until the run is through Rock Tunnel.
     kept = (15, 19, 57, 70) + ((FLASH,) if dark_cave_ahead(s) else ())
     candidates = [i for i, p in enumerate(s.party) if i != strongest and not stays_in_party(s, p)
                   and not any(move in kept
@@ -313,17 +297,15 @@ def battles_to_level(mon, gain):
 def development_candidate(s, encounter_level, gain=None):
     """The party slot a development excursion on this map trains, or None.
 
-    ``gain`` is the experience one wild battle here pays at the map's top encounter level, from the
-    cartridge's tables. A trainee the worth oracle says is not worth the battles (pcvalue.trains) is not
-    trained here. Without the tables the rule is not applied.
+    ``gain`` is the experience one wild battle here pays at the map's top encounter level. Without it a trainee
+    is not weighed against the battles it needs.
     """
     from ..pcvalue import trains
     if len(s.party) < 2:
         return None
     lead_level = max(p.level for p in s.party)
     worth = lambda p: trains(None if gain is None else battles_to_level(p, gain))
-    # Yellow's Pikachu cannot be boxed, so it is trained first. Battle switching covers a tougher opponent
-    # and shares the experience.
+    # Yellow's Pikachu cannot be boxed, so it is trained first.
     candidates = [i for i, p in enumerate(s.party)
                   if p.level < lead_level * 0.8 and stays_in_party(s, p) and p.level + 12 >= encounter_level
                   and p.hp >= p.max_hp * 0.85 and not p.status and worth(p)
@@ -354,17 +336,14 @@ _READINESS = {}
 
 
 def rested(mon):
-    """``mon`` as the nurse hands it back: full HP, no status and full PP."""
+    """``mon`` as the nurse hands it back."""
     return replace(mon, hp=mon.max_hp, status=0,
                    pp=tuple(mon.max_pp) or tuple(MOVES.get(move, {}).get('pp', 0) for move in mon.moves))
 
 
 def readiness(s, bit=None):
-    """Estimate the party against the next opponent, or the one ``bit`` names.
-
-    The planner asks several times per step, so each answer is kept until the opponent, the
-    party or the bag changes. Callers get their own copy, as a fresh estimate would give them.
-    """
+    """Estimate the party against the next opponent, or the one ``bit`` names. The planner asks several times per
+    step, so answers are cached, and callers get their own copy."""
     bit = bit or next_opponent(s)
     tables = (id(SPECIES), id(MOVES), id(OPPONENTS), id(HEALING), id(ITEMS), damage, ranked_moves, effectiveness)
     if _READINESS.get('tables') != tables or len(_READINESS) > 64:
@@ -374,7 +353,7 @@ def readiness(s, bit=None):
     try:
         hash(key)
     except TypeError:
-        # Stand-in party members that cannot be hashed are estimated every time.
+        # Unhashable stand-in party members, as tests use.
         return _readiness(s, bit)
     result = _READINESS.get(key)
     if result is None:

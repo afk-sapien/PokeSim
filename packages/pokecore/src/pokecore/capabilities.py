@@ -29,11 +29,9 @@ _SPECS = {
 
 
 def capabilities(version='red'):
-    """Return detached descriptors for this control family, not an exhaustive Core API list.
+    """Return copied descriptors keyed by control name.
 
-    Starts describe normal entry screens, not permission to act or proof a target
-    is available. Controls validate the actual game state when called. Consumers
-    must intersect these capabilities with their own task permissions.
+    ``starts`` lists normal entry screens. It does not prove a target is available.
     """
     if version not in ('red', 'blue', 'yellow', 'gold', 'silver', 'crystal'):
         raise ValueError('Unsupported cartridge version')
@@ -41,7 +39,6 @@ def capabilities(version='red'):
 
 
 def capability(name, version='red'):
-    """Return one descriptor, rejecting unsupported commands or game versions."""
     options = capabilities(version)
     if name not in options:
         raise ValueError(f'{name} is not supported for {version}')

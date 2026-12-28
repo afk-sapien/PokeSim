@@ -1,8 +1,6 @@
 """Export and verify Gold, Silver and Crystal cartridge saves on a private emulator.
 
-The cartridge writes its own save through the Save menu on a clone of the run, so the file
-is exactly what a console would hold. ``data`` is the consumer's game tables, as for
-:func:`pokecore.gen2.read_snapshot`. ROMs are paths or bytes. Nothing is written beside them.
+A clone of the run saves through the game's own menu. ROMs are paths or bytes.
 """
 from __future__ import annotations
 
@@ -17,7 +15,6 @@ BUTTONS = ('up', 'down', 'left', 'right', 'a', 'b', 'start', 'select')
 
 
 def press(emulator, button=None, wait=40):
-    """Hold ``button`` for eight frames, release it and wait. No button only waits."""
     if button:
         emulator.button_press(button)
     emulator.tick(8, render=False)
@@ -27,7 +24,7 @@ def press(emulator, button=None, wait=40):
 
 
 def progress(snapshot):
-    """The fields a save must restore exactly: party, boxes, dex, badges, money, items, names and place."""
+    """The fields a save must restore exactly."""
     return (snapshot.party, snapshot.stored, snapshot.box_counts, snapshot.active_box,
             snapshot.owned, snapshot.seen, snapshot.badges, snapshot.money, snapshot.items,
             snapshot.player_name, snapshot.rival_name, snapshot.map, snapshot.x, snapshot.y,
@@ -43,10 +40,7 @@ def _rom_bytes(rom):
 
 
 def capture(emulator, data):
-    """The raw state of a running emulator, refused unless the trainer is walking with a party.
-
-    No input or game memory is changed. Call it between steps on the emulator's own thread.
-    """
+    """The raw state of a running emulator. Call it between steps on the emulator's own thread."""
     snapshot = read_snapshot(emulator.memory, data)
     if not _walking(snapshot):
         raise ValueError('Export is available while the trainer is walking, outside battles and dialogue.')
@@ -54,15 +48,12 @@ def capture(emulator, data):
 
 
 def export(rom, state, data):
-    """The verified 32 KiB cartridge save for a raw state.
-
-    This is the save alone. Use export_with_clock so the clock travels with it.
-    """
+    """The verified 32 KiB save for a raw state, without the clock file of export_with_clock."""
     return export_with_clock(rom, state, data)[0]
 
 
 def clock_archive(save, clock, name='game'):
-    """A zip holding the save and its clock file side by side, named so an emulator finds both."""
+    """A zip holding ``name``.sav and ``name``.rtc, so an emulator finds both."""
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
         for suffix, content in (('sav', save), ('rtc', clock)):
@@ -73,11 +64,10 @@ def clock_archive(save, clock, name='game'):
 
 
 def export_with_clock(rom, state, data):
-    """The verified cartridge save and the ten-byte clock file that belongs with it.
+    """The verified cartridge save and its ten-byte clock file.
 
-    A Gen II save without its clock is read as having lost the time: the cartridge asks for it again.
-    The state is opened with an unlocked clock, so it reads host time against its zero point.
-    Rebase a game-time run to the host first (``clock.rebase_to_host``).
+    Without the clock file the cartridge asks for the time again. The state is opened with an
+    unlocked clock, so rebase a game-time run first (``clock.rebase_to_host``).
     """
     rom_bytes = _rom_bytes(rom)
     emulator = boot(rom_bytes, sound=True)
@@ -128,7 +118,7 @@ def export_with_clock(rom, state, data):
 
 
 def verify(rom, save, data, expected, *, rtc=None):
-    """Boot the save from scratch and check that Continue restores ``expected`` (see ``progress``)."""
+    """Boot the save and check that Continue restores ``expected``, a ``progress`` result."""
     emulator = boot(_rom_bytes(rom), ram=save, rtc=rtc, sound=True)
     try:
         continued = False
@@ -153,7 +143,7 @@ def verify(rom, save, data, expected, *, rtc=None):
 
 
 def checkpoint_clock(rom, state):
-    """The ten-byte clock file a raw state reads as, without changing the source."""
+    """The ten-byte clock file of a raw state."""
     clone = boot(_rom_bytes(rom), sound=False)
     try:
         clone.load_state(io.BytesIO(state))
@@ -163,10 +153,9 @@ def checkpoint_clock(rom, state):
 
 
 def continue_save(rom, save, data, *, rtc=None):
-    """Boot a battery save, choose Continue and return the running emulator once the trainer walks.
+    """Boot a battery save and return the emulator once the trainer walks. The caller stops it.
 
-    The caller owns the returned emulator and stops it. Raises ValueError if the save never
-    reaches the overworld. Checks of where the trainer stands stay with the caller.
+    Raises ValueError if the save never reaches the overworld.
     """
     emulator = boot(_rom_bytes(rom), ram=save, rtc=rtc, sound=False)
     try:

@@ -2,9 +2,9 @@
   const meta = name => typeof document === 'undefined' ? '' : document.querySelector?.(`meta[name="${name}"]`)?.content || ''
   const base = meta('pokesim-base')
   const adventureId = meta('pokesim-adventure')
-  // The library stamps the portraits this adventure shows, so a stamped portrait is kept for a year.
+  // The browser keeps a stamped portrait for a year.
   const spriteVersion = meta('pokesim-sprites') || 'rom-portraits-1'
-  // A shiny Pokémon gets its shiny portrait. The library answers the normal one where there is none (Generation I).
+  // The library answers the normal portrait where there is no shiny one (Generation I).
   const sprite = (dex, shiny = false) => `${base}/sprites/${shiny ? 'shiny/' : ''}${Number(dex) || 0}.png?v=${encodeURIComponent(spriteVersion)}`
   let csrf = ''
   let sessionRequest = null
@@ -40,7 +40,7 @@
     return response
   }
   const gameFetch = (path, options = {}) => request(url(path), options)
-  // A manager changes speed too, so it has its own route rather than the owner's settings.
+  // A manager changes speed too, and may not use the owner's settings route.
   const setSpeed = speed => base && adventureId
     ? request(`/api/v1/adventures/${encodeURIComponent(adventureId)}/speed`, {
       method: 'PATCH', headers: {'Content-Type': 'application/json'},
@@ -50,9 +50,8 @@
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({action: 'speed', value: speed}),
     })
-  // The last data a page drew, kept per adventure in IndexedDB so a reload can paint it at
-  // once while fresh data loads. Only for display: anything that acts waits for the server.
-  // Storage can be missing, blocked or full, and then pages simply wait as before.
+  // The last data a page drew, kept per adventure in IndexedDB so a reload can paint it at once. Only for
+  // display: anything that acts waits for the server. Storage can be missing, blocked or full.
   const SAVED = 'pokesim-saved'
   const SAVED_SHAPE = 1
   let savedStore = null
@@ -86,9 +85,8 @@
       await new Promise(resolve => { write.oncomplete = write.onerror = write.onabort = resolve })
     } catch (_) {}
   }
-  // The adventures this person may open, the same list the switcher shows, for any page that names
-  // them. Null without the switcher: a view link, a standalone install or a page outside an adventure.
-  // Readers within a few seconds of each other share one answer.
+  // The adventures this person may open. Null without the switcher: a view link, a standalone install or
+  // a page outside an adventure. Readers within a few seconds of each other share one answer.
   let listed = null
   function adventures() {
     if (!base || !adventureId || !document.querySelector('#adventure-switcher')) return Promise.resolve(null)
@@ -99,8 +97,7 @@
     }
     return listed.answer
   }
-  // How long ago something happened, from its age in seconds: hours up to two days, then days, and past
-  // about two months the date, so a long-stopped adventure never reads as hundreds of hours.
+  // From an age in seconds: hours up to two days, then days, and past about two months the date.
   function ago(seconds) {
     if (seconds < 60) return 'just now'
     if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`

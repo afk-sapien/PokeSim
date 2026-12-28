@@ -1,7 +1,7 @@
-"""Periodic memory figures for a worker, to tell a Python leak from a native one (issue #111).
+"""Periodic memory figures for a worker, to tell a Python leak from a native one.
 
-The line separates three things. Python objects that are still alive, memory the C
-allocator holds but has freed (fragmentation), and what the process holds in total.
+The line separates live Python objects, memory the C allocator holds but has freed (fragmentation), and what
+the process holds in total.
 """
 from __future__ import annotations
 
@@ -99,7 +99,6 @@ def _owner(obj, skip, depth=16):
 
 
 def lists(sample=2000, owners=12):
-    """Shapes of a random sample of live lists, and what holds a few of them."""
     found = [obj for obj in gc.get_objects() if type(obj) is list]
     picked = random.sample(found, min(sample, len(found)))
     shapes = Counter(f'{len(x)}:{type(x[0]).__name__ if x else "-"}' for x in picked)

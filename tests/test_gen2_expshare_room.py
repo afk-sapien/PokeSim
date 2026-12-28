@@ -1,9 +1,8 @@
 """A Gen II trainee that holds an item gets the share from a full bag in one give.
 
 The replay needs a private Gold checkpoint, kept as a stuck scenario under the data folder: the postgame
-Goldenrod Pokémon Center with Shellder in training, holding a Pearl, and an items pocket with every entry
-taken. The game once refused the Exp. Share swap there, and the plan used to name it again after every refusal.
-The share's last copy leaves the bag before the held item comes back, so the held item takes its entry.
+Goldenrod Pokémon Center with Shellder in training, holding a Pearl, and a full items pocket. The share's
+last copy leaves the bag before the held item comes back, so the held item takes its entry.
 """
 from collections import Counter
 import os
@@ -18,8 +17,7 @@ from pokesim.scenarios import cartridge as checkpoint_cartridge
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO_ROOT = Path(os.environ.get('POKESIM_SCENARIOS') or Path(os.environ.get('DATA_DIR', ROOT / 'data')) / 'scenarios')
 FOLDER = SCENARIO_ROOT / 'gold-expshare-full-bag-20261027'
-# The checkpoint has 3 free box slots, below the release reserve, so a release visit first frees seven
-# spares, up to the refill mark.
+# The checkpoint has 3 free box slots, below the release reserve, so a release visit comes first.
 FRAMES = 72000
 SHELLDER = 90
 
@@ -44,8 +42,6 @@ def test_a_full_bag_takes_the_share_swap_in_one_give_from_a_real_checkpoint():
         frames[goal.key if goal else run.policy.mode] += run.frame - before
         if goal:
             labels.add(goal.label)
-    # The swap loop took most of these frames before. The share's last copy frees its entry, so no spare goes to
-    # the PC first and the swap succeeds.
     assert not frames['collection_tidy'], frames.most_common(5)
     assert frames['collection_equip'] < FRAMES // 8, frames.most_common(5)
     share = run.policy.data.items['EXP_SHARE']

@@ -1,4 +1,3 @@
-"""Polled routes build only the boxed records they send, and each record works out its stats once."""
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -60,8 +59,6 @@ def test_the_live_popup_and_pokedex_build_no_boxed_record_and_answer_as_before(t
         built.clear()
         party = client.get('/api/pokedex/status', params={'view': 'party'}).json()
         dex = client.get('/api/pokedex/status', params={'view': 'dex'}).json()
-    # The popup sends no boxes and no Day Care, and the Pokédex only who holds each species, so neither
-    # needs a full record.
     assert built == []
     assert {key: value for key, value in party.items() if key != 'viewer_only'} == {
         key: value for key, value in full.items() if key not in ('plan', 'storage', 'daycare')}
@@ -83,7 +80,7 @@ def test_managed_trading_reads_only_the_participant_inventory(tmp_path, monkeypa
                                                        inventory=lambda: inventory)
         response = client.get('/api/trading')
     assert response.status_code == 200 and response.json()['managed'] is True
-    # The route answers from the participant's inventory, so the page's own Pokédex status was thrown away.
+    # The route answers from the participant's inventory.
     assert calls == []
 
 

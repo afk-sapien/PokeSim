@@ -12,11 +12,9 @@ UTILITY = {'HEAL_EFFECT': 0.12, 'SLEEP_EFFECT': 0.08,
 
 
 def moveset_score(mon, moves=None):
-    """Expected damage per turn across equal single-type reference opponents.
+    """Percent of a reference opponent's HP per turn, plus at most 20 percent for distinct utility effects.
 
-    References have 3L + 10 HP and 2L + 5 defenses. Score is percent HP per
-    turn, with at most 20 percent extra credit for distinct utility effects.
-    Full health and restored PP make this independent of temporary condition.
+    Reference opponents have one type, 3L + 10 HP and 2L + 5 defenses.
     """
     moves = tuple(dict.fromkeys(mon.moves if moves is None else moves))
     return _moveset_score(mon.species, mon.level, tuple(mon.types), mon.attack,
@@ -36,7 +34,7 @@ def _utility(moves):
 
 @lru_cache(maxsize=16384)
 def _outcomes(species, level, types, attack, physical_defense, speed, special, max_hp, moves):
-    """The percent of a reference opponent's HP per turn, one for each of REFERENCE_TYPES in that order."""
+    """Percent of HP per turn against each of REFERENCE_TYPES, in that order."""
     from .policies.battle import damage
     mon = PartyMon(species, max_hp, max_hp, level, '', types=types, moves=moves,
                    attack=attack, defense=physical_defense, speed=speed, special=special)
@@ -49,7 +47,7 @@ def _outcomes(species, level, types, attack, physical_defense, speed, special, m
         for mid in moves:
             move = MOVES.get(mid, {})
             effect = move.get('effect')
-            # Not the data power: Night Shade's is 0 though it deals the user's level, and damage() knows that.
+            # Do not test the data power: Night Shade's is 0 though it deals the user's level.
             if not move or effect in ('OHKO_EFFECT', 'BIDE_EFFECT'):
                 continue
             connected = damage(mid, mon, enemy)
@@ -83,15 +81,13 @@ def battle_power(mon):
 
 
 def type_outcomes(mon):
-    """The percent of a reference opponent's HP ``mon`` takes per turn, one for each of REFERENCE_TYPES in that
-    order, or None when battle_power is None. Battle Power rates their average."""
+    """_outcomes for ``mon``, or None when battle_power is None."""
     key = _key(mon)
     return None if key is None else _outcomes(*_stats(_mon(*key)))
 
 
 def type_powers(mon):
-    """The Battle Power ``mon`` would have if every opponent were each of REFERENCE_TYPES in turn, or None when
-    battle_power is None."""
+    """Battle Power if every opponent had each of REFERENCE_TYPES in turn, or None when battle_power is None."""
     key = _key(mon)
     return None if key is None else _type_powers(*key)
 
@@ -110,7 +106,7 @@ def _mon(species, level, dvs, training, moves):
 
 
 def _stats(mon):
-    """moveset_score's cache key for ``mon`` and its own moves."""
+    """The arguments of _moveset_score and _outcomes."""
     return (mon.species, mon.level, tuple(mon.types), mon.attack, mon.defense, mon.speed, mon.special, mon.max_hp,
             tuple(dict.fromkeys(mon.moves)))
 
@@ -130,13 +126,12 @@ def _type_powers(species, level, dvs, training, moves):
 
 
 def _rating(score, mon):
-    """Battle Power for a moveset score: with bulk and speed."""
     durability = 2 * mon.defense * mon.special / (mon.defense + mon.special)
     return int(score * sqrt(mon.max_hp * durability) * (1 + mon.speed / 500) / 10)
 
 
 def best_replacement(mon, new_move, protected=()):
-    """Find a meaningful improvement while retaining protected field moves."""
+    """The slot to overwrite, or None without a real improvement."""
     if new_move not in MOVES or new_move in mon.moves:
         return None
     slots = [i for i, mid in enumerate(mon.moves) if mid not in protected]
@@ -145,6 +140,5 @@ def best_replacement(mon, new_move, protected=()):
     score = moveset_score(mon)
     def improved(slot):
         return moveset_score(mon, tuple(new_move if i == slot else mid for i, mid in enumerate(mon.moves)))
-    # Prefer an empty slot or a weaker old move on equal outcomes.
     slot = max(slots, key=lambda i: (improved(i), mon.moves[i] == 0, -moveset_score(mon, (mon.moves[i],))))
     return slot if improved(slot) > score * 1.03 + 0.1 else None

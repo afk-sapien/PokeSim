@@ -46,21 +46,17 @@ from .strategy_data import ITEMS, MAPS
 
 LEAGUE = {MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')}
 LEAGUE_ENTRY = MAPS['LORELEIS_ROOM']
-# The playtime hours already announced. A reload keeps them, so a rewound game does not announce an hour twice.
+# A reload keeps these, so a rewound game does not announce an hour twice.
 PLAYTIME_MILESTONES = 'playtime-milestones-v1'
-# The phases of an exchange's preparation that hold back every command but stop, speed and pause.
+# Phases that hold back every command but stop, speed and pause.
 PREPARING = {'travelling', 'storage', 'rendezvous'}
-# Game frames, as in Generation II: no guard runs for a minute after a reload, and a glitched state
-# gets 5 seconds, or a minute in a Pokémon Center while the healing trip finishes.
+# Game frames. A glitched state gets longer in a Pokémon Center, so the healing trip can finish.
 RELOAD_QUIET_FRAMES = 60 * FRAMES_PER_SECOND
 INVALID_GRACE_FRAMES = 5 * FRAMES_PER_SECOND
 CENTER_GRACE_FRAMES = 60 * FRAMES_PER_SECOND
-# A stall away from battle sets the running project aside with no reload. Red, Blue and Yellow do not
-# climb to a reload after a park (runtime/supervision.py), and the project comes back once its
-# stand-down on the PlayClock runs out (policies/director.RETRY). The one exception is a player who
-# has not moved since the last park, which reloads (Emulator._check_guards).
+# A stall away from battle only sets the project aside, except when the player has not moved since the
+# last park, which reloads (Emulator._check_guards).
 RELOAD_AFTER_PARK = False
-# The story step the journal last said waits on bag room (Emulator._bag_wait_journal).
 BAG_WAIT_KEY = 'story_bag_wait'
 
 log = logging.getLogger("pokesim.emu")
@@ -71,15 +67,14 @@ BLANK_SHARE = 0.98        # a frame this much one colour shows nothing worth kee
 
 
 def blank_frame(image) -> bool:
-    """True for a frame caught mid-fade or mid-warp: nearly every pixel one colour."""
+    """True for a frame caught mid-fade or mid-warp."""
     pixels = image.width * image.height
     colors = image.getcolors(pixels)
     return bool(colors) and max(count for count, _ in colors) >= BLANK_SHARE * pixels
 
 
 def boss_attempt(policy, before, snap):
-    """The boss a Red, Blue or Yellow run is attempting in ``snap``, by the key its losses are kept
-    under, or None, and whether the party blacked out since ``before`` (Supervisor.watch_boss).
+    """(boss key or None, whether the party blacked out since ``before``).
 
     An attempt runs while the party is inside the League or on the map of the boss its goal challenges.
     """
@@ -114,9 +109,8 @@ class Gen1Unstick(Unstick):
         self.note_lost_boss()
 
     def league_over(self):
-        """The entry save is in Lorelei's room and nobody leaves the League part way, so a restart would only
-        begin the same attempt again. A live Red run did that twelve times. The run gives up where it stands,
-        and the battle ends in a black out that sends the team to train."""
+        """The entry save is in Lorelei's room and nobody leaves the League part way, so a restart only begins
+        the same attempt again. The run gives up where it stands, and the black out sends the team to train."""
         over = self.game.supervisor.call_off_league(league_wins(self.snapshot, self.game.mem),
                                                     lambda: self.give_up(self.rung.reloads - 1))
         if over:
@@ -146,12 +140,12 @@ class Gen1Unstick(Unstick):
 
 class Emulator(EmulatorBase):
     generation = 1
-    # Journal entries whose screenshot caught a blank frame, as (event id, event), and the
-    # frame after which whatever is on screen is kept anyway.
+    # (event id, event) of entries whose screenshot caught a blank frame, and the frame after which
+    # whatever is on screen is kept.
     _retakes = ()
     _retake_until = 0
     STALL_NOTE = ' The saved moment is attached to this journal entry.'
-    # The last park of a stall as (the frame the stall began, the frame of the park), or None.
+    # (the frame the stall began, the frame of its last park), or None.
     parked = None
 
     def __init__(self, store, ntfy=None, *, isolated_ram=False):
@@ -182,7 +176,7 @@ class Emulator(EmulatorBase):
         self.frame = 0
         self.executed_frames = 0
         self.play_clock = PlayClock(store.get("play_clock", {}))
-        # A reset replaces the clock, so the store asks for the current one each time.
+        # A reset replaces the clock, so look it up each time.
         store.clock = lambda: self.play_clock.frames
         store.exempt = lambda: self.play_clock.exempt
         store.settled = lambda: self.play_clock.settled
@@ -190,12 +184,10 @@ class Emulator(EmulatorBase):
         invariants.attach(self, self.policy)
         self.snapshot: Snapshot | None = None
         self.prev_snapshot: Snapshot | None = None
-        # The newest autosave's manifest replaces this, and the policy's state, when start() loads it.
         self.mem = RunMemory()
         self.legendary_recovery = LegendaryRecovery()
         achievements = store.events(limit=1, types=('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'trainer', 'level', 'map', 'trade'))
         self.last_achievement = achievements[0] if achievements else None
-        # A worker restart goes on with the quiet stretch, and the running hunt's rate it is judged on.
         self.stall = worker_watch(store, store.get(STALL_KEY))
         self.goal_watch.restore(store.get(progress_events.WATCH_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
@@ -207,8 +199,8 @@ class Emulator(EmulatorBase):
         self.fatal_error = None
         self.stopping = False
         self.consecutive_errors = 0
-        # The guards count emulator frames, which a reload rewinds with the save, so they fire on the
-        # same frames in a replay at any pace. ``last_reload`` is wall time for the status page only.
+        # The guards count emulator frames, which a reload rewinds with the save. ``last_reload`` is wall
+        # time for the status page only.
         self.stuck_frame = 0
         self.last_pos = None
         self.last_reload = 0.0
@@ -234,14 +226,13 @@ class Emulator(EmulatorBase):
         if hasattr(self.policy, "collection"):
             self.policy.collection.version = ("yellow" if "Yellow" in self.rom_note
                                               else "blue" if "Blue" in self.rom_note else "red")
-            # The cartridge's own encounter odds, with a randomized run's overrides, read once.
             from .planning.cost import wild_odds
             self.policy.collection.wild = wild_odds(self.rom, self.policy.collection.version)
         if hasattr(self.policy, "nav"):
             self.policy.nav.use_world = not self.rom_note.startswith("unverified")
         self.input_epoch = 0
         if hasattr(self.policy, 'nav'):
-            # Pay optional compilation cost during startup, before gameplay begins.
+            # Compile before gameplay begins.
             from .policies.navigation_numba import kernel
             kernel()
         self.tracer = trace.for_store(store, 1)
@@ -249,7 +240,6 @@ class Emulator(EmulatorBase):
         self._audio_enabled = False
         self.thread = threading.Thread(target=self._run, name="emulator", daemon=True)
 
-    # ---------------- lifecycle ----------------
     def _check_rom(self) -> str:
         sha = hashlib.sha1(self.rom.read_bytes()).hexdigest()
         self.rom_sha1 = sha
@@ -261,14 +251,12 @@ class Emulator(EmulatorBase):
         return f"unverified ROM (sha1 {sha[:12]})"
 
     def _boot(self, *, sound=True, tracer=None) -> CoreEmulator:
-        """A new emulator. The game's own boots pass the ``tracer``, and a clone for a gift passes none."""
+        """A clone for a gift passes no ``tracer``."""
         options = {'color_palette': PALETTES['original']}
         if getattr(self, 'isolated_ram', False):
             import io
             options['ram_file'] = io.BytesIO(bytes(32768))
         from .randomized import rom_stream
-        # A snapshot emulator copies work RAM once per step, so the many reads between steps
-        # cost no native calls, and ram.read_snapshot decodes once per step.
         pb = open_emulator(rom_stream(self.rom), default=CoreEmulator, window="null", sound_emulated=sound,
                            yellow=self.rom_sha1 == YELLOW_SHA1, snapshot=True, **options)
         if tracer is not None:
@@ -293,7 +281,6 @@ class Emulator(EmulatorBase):
         saves = self.store.autosaves()
         if saves:
             self._restore_first_valid(reversed(saves))
-        # The battle a restart lands back in keeps its start and reload count (runtime/same_battle.py).
         same_battle.restore(self, self.store.get(same_battle.KEY))
         rewards.initialize(self.store, self.mem.championships)
         self.paused = bool(self.store.get("trade_hold"))
@@ -311,9 +298,9 @@ class Emulator(EmulatorBase):
         self.frozen = self.paused = True
         self._publish_frame()
 
-    # ---------------- public controls (thread-safe) ----------------
+    # Public controls. Each must stay safe to call from any thread.
     def held_back(self, name):
-        """Why the game drops this command now, or None when it runs it."""
+        """Why the game drops this command now, or None."""
         if not getattr(self, 'store', None) or name in ('stop', 'speed', 'pause'):
             return None
         if (self.store.get('interaction_preparation') or {}).get('phase') in PREPARING:
@@ -330,17 +317,14 @@ class Emulator(EmulatorBase):
         preparation = getattr(self, 'preparation', None)
         if preparation:
             strategy = preparation.details(strategy)
-        # The party slot in training, which the Stats page marks, and the level it trains to, which the page
-        # counts toward, as the last decision recorded them.
         trainee, goal = trained(paged(self, self.store), snap.party if snap else ())
         strategy = {**strategy, 'trainee': trainee, 'trainee_goal': goal}
         return {
             **self._shared_status(),
-            # Yellow renders its own Game Boy Color palettes, so like Generation II it reports none.
+            # Yellow renders its own Game Boy Color palettes.
             "palette": None if self._color_cartridge() else getattr(self, 'palette', 'original'),
             "fair_wild_dvs": getattr(config, 'FAIR_WILD_DVS', False) is True,
             "help_request": stall_truth.observe_help(self, self.help_request(strategy)),
-            # Why the PC cannot rate or release, for the library watchdog (investment.rating_problem).
             "rating_problem": rating_problem(),
             "game": snap.to_dict() if snap else None,
             "areas_discovered": len(self.mem.seen_maps),
@@ -350,7 +334,6 @@ class Emulator(EmulatorBase):
         }
 
     def help_request(self, strategy):
-        """Ask the owner for a hand when live play has stopped making game progress (Supervisor.help_request)."""
         from .pcvalue import boxes_full
         from .policies.collection import catch_room
 
@@ -365,7 +348,6 @@ class Emulator(EmulatorBase):
                                             battle=same_battle.of(self).refused)
 
     def progress_status(self):
-        """The status page's progress line (Supervisor.progress)."""
         guard = getattr(self, 'loop_guard', None)
         return self.supervisor.progress(
             getattr(self, 'stall', None), self.play_clock.frames, time.time(),
@@ -373,7 +355,6 @@ class Emulator(EmulatorBase):
             loop=guard and guard.reason, glitched=self.invalid_frame is not None, last_reload=self.last_reload,
             mode=self.policy.details().get('action', ''))
 
-    # ---------------- internals ----------------
     def _restore_first_valid(self, paths):
         """Load the first of ``paths`` that loads and return it."""
         errors = {}
@@ -389,7 +370,7 @@ class Emulator(EmulatorBase):
                 self.pb.stop(save=False)
                 self.pb = self._boot(tracer=getattr(self, 'tracer', None))
                 self._audio_enabled = False
-        # The reasons travel to the Library and the server log, where the adventure's own log is out of reach.
+        # The Library and the server log show the reasons, where the adventure's own log is out of reach.
         tried = sum(map(len, errors.values()))
         reasons = ''.join(f" {reason} ({len(names)} {'save' if len(names) == 1 else 'saves'}, first {names[0]})."
                           for reason, names in list(errors.items())[:3])
@@ -414,11 +395,9 @@ class Emulator(EmulatorBase):
             watch.loaded(getattr(self.policy, 'goal', None))
         if getattr(self, "audio", None) is not None:
             self.audio.clear()
-        # A checkpoint can be captured while a direction is held. The next
-        # policy action must not inherit that button from the saved joypad.
+        # A checkpoint can be captured while a button is held.
         for button in BUTTONS:
             self.pb.button_release(button)
-        # The load clears the pin, which belongs to the moment it was set.
         if metadata:
             self.policy.load_state_dict(metadata["policy_state"])
             before = getattr(self, 'mem', RunMemory())
@@ -428,28 +407,27 @@ class Emulator(EmulatorBase):
             with self.store.reading() as db:
                 self.mem.championships = max(self.mem.championships, rewards.championship_count(rewards.ledger(db)))
             self.mem.playtime_milestones.update(announced)
-            # A reload keeps the areas this game has entered, so a replay journals no area again. The sweep
-            # reads the newest area row as progress before the League (app/progress_sweep.py).
+            # A replay must journal no area again: app/progress_sweep.py reads a new area row as progress.
             self.mem.seen_maps |= before.seen_maps
             self.frame = metadata.get("frame", self.frame)
         else:
-            # A save from before checkpoint manifests rewinds the cartridge alone. Its policy takes the last kv
-            # copy, the one case docs/design/adventure-state-store.md section 3.5 keeps that copy readable for.
+            # A save without a manifest rewinds the cartridge alone, so its policy takes the last kv copy
+            # (docs/design/adventure-state-store.md section 3.5).
             self.policy.load_state_dict(self.store.get('policy_state', {}))
         self._reset_transient(clear_observation=True)
         self.legendary_recovery = LegendaryRecovery((metadata or {}).get('legendary_recovery'))
         self.play_clock.restore(metadata.get("play_clock") if metadata else None)
-        # A League gift, legendary return or event return delivered after this save is not in it, so its claim opens again.
+        # A gift or return delivered after this save is not in it, so its claim opens again.
         rewards.rewound(self.store, metadata)
         self.snapshot = read_snapshot(self.pb.memory, self.frame)
         if self.snapshot.started:
             self.play_clock.seed(self.snapshot.playtime_seconds)
-        # A restart empties the gift ledger. Loading a game from before it would otherwise count
-        # every earlier League win as new on the next win, and pay each gift out again.
+        # A restart empties the gift ledger. Without this, a game from before it would count every earlier
+        # League win as new and pay each gift out again.
         rewards.initialize(self.store, getattr(self, 'mem', RunMemory()).championships)
 
     def _reset_transient(self, *, clear_observation=False):
-        """Discard queued input and recovery timers without erasing durable progress."""
+        """Must not erase durable progress."""
         self.policy.on_restore()
         if hasattr(self.policy, 'collection') and hasattr(self, 'store'):
             from .legendary_returns import claims
@@ -491,7 +469,7 @@ class Emulator(EmulatorBase):
         return {'palette': self.palette}
 
     def set_fair_wild_dvs(self, value):
-        """Called on the emulator thread, so the next wild encounter already follows the new setting."""
+        """Called on the emulator thread."""
         from . import fair_dvs
         config.FAIR_WILD_DVS = value is True
         tracker = self.shiny_tracker
@@ -506,7 +484,7 @@ class Emulator(EmulatorBase):
         return buf.getvalue()
 
     def current_frame(self, timeout: float = 1.0) -> bytes:
-        """The latest frame, waiting for the first one if the run has only just started."""
+        """The latest frame as PNG. Waits for the first one."""
         self.watch()
         if self.frame_image:
             return self.frame_image
@@ -515,8 +493,7 @@ class Emulator(EmulatorBase):
             return self.frame_image
 
     def _frame_png(self) -> bytes:
-        # Native size, lossless: about 3 KB against 90 KB for an upscaled JPEG, and
-        # quicker to encode. The page scales it up with crisp pixels.
+        # Native size, about 3 KB. The page scales it up with crisp pixels.
         buf = io.BytesIO()
         self._image().save(buf, "PNG", compress_level=1)
         return buf.getvalue()
@@ -552,7 +529,7 @@ class Emulator(EmulatorBase):
         self._observe_snapshot()
 
     def _watch_boss(self, before, snap):
-        """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss)."""
+        """A loss drops the progress of its boss attempt (Supervisor.watch_boss)."""
         stall = getattr(self, 'stall', None)
         if stall is None or not snap.valid:
             return
@@ -560,11 +537,9 @@ class Emulator(EmulatorBase):
         self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None))
 
     def _note_progress(self, snap):
-        """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
-        ladder again. A journal entry alone is not one, so neither a replay after a reload nor a gift
-        loop restarts them. A rise in Pokémon held is one until stalls.GEN1_HELD_RISE goes. A goal run that
-        ended normally (stalls.run_ended) restarts the stall clock and the quiet stretch and leaves the
-        ladder alone."""
+        """Restart the stall clocks and the ladder on any achievement (Supervisor.progressed). A journal entry
+        alone is not one, so neither a replay after a reload nor a gift loop restarts them. A goal run that
+        ended normally restarts the clocks and leaves the ladder alone."""
         reasons = self.supervisor.progressed(snap, len(self.mem.seen_maps), self.mem.championships,
                                              held(snap) if GEN1_HELD_RISE else None)
         invariants.achieved(self, reasons)
@@ -590,19 +565,17 @@ class Emulator(EmulatorBase):
         Emulator._note_progress(self, snap)
         if (snap.valid and snap.map == LEAGUE_ENTRY and came_from is not None and came_from not in LEAGUE
                 and not snap.in_battle):
-            # Nobody can leave the League, and no trade happens inside it, so this is the one save that
-            # can undo an attempt that reaches a battle neither side can finish.
+            # Nobody can leave the League, so only this save can undo an attempt that reaches a battle
+            # neither side can finish.
             try:
                 self.store.write_checkpoint(self._state_bytes(), self._manifest(), name=LEAGUE_CHECKPOINT)
             except OSError:
                 log.exception("cannot write the League entry checkpoint")
-        # Party structures briefly fail validation while a PC transfer writes them.
-        # Keep a recent valid event baseline across that write, while publishing the
-        # actual snapshot to health and policy below. Longer invalid gaps start fresh.
+        # Party structures briefly fail validation while a PC transfer writes them, so keep a recent valid
+        # event baseline across that write. A longer invalid gap starts fresh.
         if (snap.valid or self.prev_snapshot is None
                 or not 0 <= snap.frame - self.prev_snapshot.frame <= GAP):
             self.prev_snapshot = snap
-        # confirm last round's tentative events against this snapshot, then hold this round's tentative ones
         events = [ev for ev in self.pending if ev.still(snap)]
         dropped = len(self.pending) - len(events)
         if dropped:
@@ -646,9 +619,8 @@ class Emulator(EmulatorBase):
             self._autosave()
 
     def _time_battle(self, snap):
-        """Start the battle clock at a battle's first read and clear it outside one. A reload or hold that left
-        the run in the same battle keeps the battle's start (runtime/same_battle.py). A ball thrown restarts
-        the clock the timeout counts (runtime.battle_clock)."""
+        """A reload or hold into the same battle keeps the battle's start (runtime/same_battle.py). A ball thrown
+        restarts the clock the timeout counts (runtime.battle_clock)."""
         if snap.in_battle and snap.started:
             if self.battle_frame is None:
                 self.battle_frame = (same_battle.of(self).land(snap, self.frame) or (self.frame,))[0]
@@ -666,15 +638,11 @@ class Emulator(EmulatorBase):
         image = self._image()
         blank = blank_frame(image)
         png = self._shot_png(image)
-        # A journal entry keeps its screenshot, not a save state. Going back to a moment is what
-        # the rotating autosaves are for, and on any adventure that has completed a trade the
-        # rewind is refused anyway, because every earlier checkpoint predates the trade barrier.
         for ev in events:
             eid = self._journal(ev, snap, png, push=not blank)
             log.info("event #%d %s p%d: %s", eid, ev.type, ev.priority, ev.title)
             if blank:
-                # Badges, warps and catches often land during a fade. Keep the entry now and
-                # take its picture, and push it, once the screen shows something again.
+                # Badges, warps and catches often land during a fade, so take the picture and push it later.
                 self._retakes = (*self._retakes, (eid, ev))
                 self._retake_until = self.frame + RETAKE_FRAMES
 
@@ -703,7 +671,7 @@ class Emulator(EmulatorBase):
             self._push(eid, ev, png)
 
     def _enforce_options(self):
-        """Keep text speed FAST (random menu presses can set it to SLOW) and optionally animations off."""
+        """Stray menu presses can set the text speed to SLOW."""
         want = gen1_options(self.pb.memory[W_OPTIONS])
         if want != self.pb.memory[W_OPTIONS]:
             self.pb.memory[W_OPTIONS] = want
@@ -714,8 +682,7 @@ class Emulator(EmulatorBase):
     def _autosave(self, trade_prepare=False):
         if self.store.get("trade_hold") and not trade_prepare:
             return
-        # So do the quiet stretch and the running hunt's rate, so a worker restart goes on with both. The clock
-        # carries the exempt frames the stretch counts from, so all three commit together or not at all.
+        # The clock carries the exempt frames the quiet stretch counts from, so these must commit together.
         with self.store.transaction():
             self.store.set("play_clock", self.play_clock.state_dict())
             if (stall := getattr(self, 'stall', None)) is not None:
@@ -723,7 +690,6 @@ class Emulator(EmulatorBase):
             if (watch := getattr(self, 'goal_watch', None)) is not None:
                 self.store.set(progress_events.WATCH_KEY, watch.state_dict())
             self.store.set(same_battle.KEY, same_battle.kept(self))
-        # The goals' stand-downs and spent frames sit beside the clock they count on, not in the save.
         if (tables := getattr(self.policy, 'monitor_tables', None)) is not None:
             tables.flush()
         if hasattr(self, 'step_tracker'):
@@ -735,8 +701,7 @@ class Emulator(EmulatorBase):
         if battle_frame is not None and not trade_prepare and (
                 self.frame - battle_frame > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND // 3
                 or self.policy.hopeless_battle(snap)):
-            # A battle this long may never end, and the only way out is a save from before it began.
-            # Rotating autosaves during it would push that save out before the timeout reloads it.
+            # A battle this long may never end, and more autosaves would push out the save from before it.
             return
         if snap is not None and not snap.valid:
             log.warning("skipping autosave: game state looks glitched")
@@ -744,10 +709,8 @@ class Emulator(EmulatorBase):
         return self._write_autosave()
 
     def _reset_watch(self):
-        """Restart the guard clocks from the current frame, which a reload has just rewound, and the invariant
-        counters' reads of the policy and party it restored. The goal runs ended are counted afresh from the
-        restored policy, so a reload never counts as one (stalls.run_ended). The battle's start is cleared too,
-        and kept aside for a reload or hold that leaves the run in the same battle (runtime/same_battle.py)."""
+        """Restart the guard clocks from the frame a reload has just rewound. The battle's start is kept aside
+        for a reload or hold into the same battle (runtime/same_battle.py)."""
         same_battle.of(self).leave(getattr(self, 'snapshot', None), getattr(self, 'battle_frame', None), (),
                                    self.frame)
         self.stuck_frame = self.last_reload_frame = self.frame
@@ -757,11 +720,10 @@ class Emulator(EmulatorBase):
             counters.reset()
 
     def _give_up(self, why, reloads=None):
-        """Abandon the collection project that every reload left stuck, so the next goal runs instead.
+        """Stand down the collection project that every reload left stuck, so the next goal runs instead.
 
-        The project stands down in the director and comes back later, and the reloads start over for
-        whatever runs next. A story goal has no project to abandon, so it stays flagged as stalled.
-        ``reloads`` is how many reloads were spent, the ladder's count when None.
+        A story goal has no project, so it stays flagged as stalled. ``reloads`` is how many were spent, or
+        None for the ladder's count.
         """
         policy, snapshot = getattr(self, 'policy', None), getattr(self, 'snapshot', None)
         collection = getattr(policy, 'collection', None)
@@ -785,11 +747,8 @@ class Emulator(EmulatorBase):
         Gen1Unstick(self, since_frame, why).run()
 
     def _check_guards(self):
-        """Reload or replan a run that is stuck, glitched or in a battle that never ends.
-
-        Every limit counts emulator frames, so a guard fires on the same frame in a replay and at
-        any pace. The configured limits are in game seconds.
-        """
+        """Every limit counts emulator frames, so a guard fires on the same frame in a replay at any pace.
+        The configured limits are in game seconds."""
         if guard := getattr(self, 'loop_guard', None):
             guard.looping(self.store)
             if why := guard.take_trip():
@@ -803,17 +762,15 @@ class Emulator(EmulatorBase):
             snapshot = self.snapshot
             if (snapshot is not None and snapshot.map in CENTERS and not snapshot.in_battle
                     and snapshot.hp_overflow_only and hasattr(getattr(self.policy, 'heal', None), 'latched')):
-                # Give the normal healing trip time to finish. The state remains invalid for saving
-                # and the grace is still bounded.
+                # Give the normal healing trip time to finish.
                 invalid_grace = CENTER_GRACE_FRAMES
         if self.invalid_frame is not None and frame - self.invalid_frame > invalid_grace:
             self._unstick(self.invalid_frame, "game state glitched")
         elif config.STUCK_RELOAD_SECONDS and frame - self.stuck_frame > config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND:
             recover = getattr(self.policy, 'recover_stall', None)
             if self.parked is not None and self.parked[1] == self.stuck_frame:
-                # The player has not moved since the last park, so setting a project aside did not free
-                # it. A screen the policy misreads held a Red run in the link cable help this way for
-                # hours. Go back to a save from before the stall began.
+                # The player has not moved since the last park, as on a screen the policy misreads, so go
+                # back to a save from before the stall began.
                 self._unstick(self.parked[0], "stuck")
             elif (recover and self.snapshot and self.snapshot.valid and not self.snapshot.in_battle
                     and self.supervisor.may_park(RELOAD_AFTER_PARK)):
@@ -830,13 +787,11 @@ class Emulator(EmulatorBase):
               > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND):
             self._unstick(self.battle_frame, NEVER_ENDED)
         elif self.battle_frame is not None and self.policy.hopeless_battle(self.snapshot):
-            # The player has worked out that neither side can finish, so the timeout has nothing to wait for.
             self._unstick(self.battle_frame, CANNOT_END)
         self._check_stall()
 
     def _release_journal(self, events, snap):
-        """Quote the PC value of a spare the policy let go, and say once when the PC is full with nothing
-        that may go, with the box counts and the objective waiting for room (pcvalue.full_alert)."""
+        """Quote the PC value of a released spare, and say once when the PC is full with nothing that may go."""
         from .pcvalue import full_alert, full_notice
         policy = getattr(self, 'policy', None)
         # The note of the release the policy started, not the next target's.
@@ -854,9 +809,8 @@ class Emulator(EmulatorBase):
                                 priority=HIGH, tags='warning'))
 
     def _bag_wait_journal(self, events, snap):
-        """Say once that the story waits on bag room, while a story step stands down for a full bag with
-        nothing to store or sell and the team trains in its place (progression.bag_full_training). The step
-        said is kept in the store, so a restart does not repeat it, and a free bag entry clears it."""
+        """Say once that the story waits on bag room (progression.bag_full_training). The step said is kept in
+        the store, so a restart does not repeat it, and a free bag entry clears it."""
         from .policies.progression import BAG_SLOTS
         waits = getattr(getattr(self, 'policy', None), 'story_waits', None)
         said = self.store.read(BAG_WAIT_KEY)
@@ -908,7 +862,7 @@ class Emulator(EmulatorBase):
         return response['result']
 
     def _trade(self, action, transaction):
-        """One step of an exchange that holds this game. Gold, Silver and Crystal exchange in gen2/trading.py."""
+        """One step of an exchange that holds this game. Gen II exchanges in gen2/trading.py."""
         hold = self.store.get('trade_hold')
         if hold and hold['id'] != transaction:
             raise ValueError('Another exchange holds this game')
@@ -948,7 +902,6 @@ class Emulator(EmulatorBase):
         return hold
 
     def _trade_load(self, hold, transaction):
-        """Load the save the committed exchange wrote."""
         if hold['phase'] == 'loaded':
             return hold
         path = self.store.state_path(f'auto-v1-trade-{transaction}.state')
@@ -974,7 +927,6 @@ class Emulator(EmulatorBase):
             self._load_state_file(source)
 
     def _trade_release(self, transaction):
-        """Give the game back to the policy."""
         self.store.set('trade_hold', None)
         self.paused = False
         self.policy.on_restore()
@@ -1025,8 +977,8 @@ class Emulator(EmulatorBase):
             self.statistics.flush()
 
     def _new_game(self):
-        """The rows the new game starts with, which the restart's transaction writes. The trade and
-        reward barriers stay, so a named checkpoint from before a trade or a gift still cannot load."""
+        """The rows the restart's transaction writes. The trade and reward barriers stay, so a named checkpoint
+        from before a trade or a gift still cannot load."""
         from . import adventure_records, catches, milestones, shiny
         values = {'play_clock': PlayClock().state_dict(), milestones.KEY: milestones.empty(),
                   adventure_records.KEY: adventure_records.fresh()}
@@ -1037,12 +989,11 @@ class Emulator(EmulatorBase):
         return values
 
     def _start_new_game(self):
-        """Boot the committed new game, with trackers that hold nothing of the old one in memory."""
+        """Every tracker must be rebuilt, so none holds the old game in memory."""
         from .goal_time import GoalTime
         self.pb.stop(save=False)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
         self.invariants = invariants.worker(self, 1)
-        # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
         self.goal_time = GoalTime(self.store)
         if hasattr(self, 'milestones'):
@@ -1063,9 +1014,8 @@ class Emulator(EmulatorBase):
         self.legendary_recovery = LegendaryRecovery()
         self.last_achievement = None
         self.play_clock = PlayClock()
-        # The old game's quiet stretch counted on its clock, which the new game starts again at 0.
+        # The PlayClock starts again at 0, so no frame counted on the old one may stay.
         self.stall = worker_watch(self.store)
-        # Gift spacing counts on the PlayClock, so the last game's gift frame means nothing on the new clock.
         self._reward_frame = None
         self.snapshot = None
         # The restart's transaction dropped the old seed, so the new game draws its own starter and choices.
@@ -1080,7 +1030,7 @@ class Emulator(EmulatorBase):
         self._reset_transient(clear_observation=True)
 
     def _guards(self):
-        """The stuck, battle and glitch guards, which stand aside while a person or a trade has the game."""
+        """The guards stand aside while a person or a trade has the game."""
         if not self.manual_mode and not self.paused and not getattr(self, 'preparation', None):
             self._check_guards()
 
@@ -1136,7 +1086,6 @@ class Emulator(EmulatorBase):
                     interrupted=bool(after.in_battle or after.textbox or after.start_menu))
 
     def _deliver(self):
-        """Finish a TM purchase the policy planned and hand over a reward that is due."""
         from .runtime.reward_delivery import deliver, reward_due, schedule
         if getattr(self.policy, 'tm_plan', None):
             from .runtime.tm_purchase import purchase

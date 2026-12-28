@@ -1,8 +1,7 @@
 """The order and pace in which one sender's notifications go out.
 
-An alert goes first. One that is refused is kept, in the store too, and sent again with a growing wait. A kind
-of event that came within the last hour already is routine: it is counted and goes out in one summary an hour.
-A push service limits the messages of a day, so without this a busy adventure uses up the alerts' share.
+Push services limit the messages of a day. So alerts go first and are kept until accepted, and a kind of event
+that already came within the last hour is only counted, for one summary an hour.
 """
 from __future__ import annotations
 
@@ -14,14 +13,12 @@ import time
 
 log = logging.getLogger(__name__)
 
-# The kinds that ask a person to look.
 ALERTS = frozenset({'stall', 'pc_full', 'bag_full'})
-# The kv key and Library setting that hold the alerts not yet accepted.
+# Both a kv key and a Library setting.
 KEY = 'alerts-waiting-v1'
 HOUR = 3600
 FIRST_WAIT = 60
 KEPT_ALERTS = 20
-# An alert older than this no longer says how things are.
 ALERT_AGE = 2 * 24 * HOUR
 NAMES = {'champion': ('League win', 'League wins'), 'trainer': ('trainer beaten', 'trainers beaten'),
          'evolve': ('evolution', 'evolutions'), 'level': ('level milestone', 'level milestones'),
@@ -32,7 +29,7 @@ NAMES = {'champion': ('League win', 'League wins'), 'trainer': ('trainer beaten'
 
 
 def key(target):
-    """A name for one destination that gives nothing of its address away."""
+    """Hashed, since a destination's address holds its credentials."""
     parts = (target.get('provider', 'ntfy'), target['url'], target.get('token', ''), target.get('chat_id', ''))
     return hashlib.sha256('\n'.join(map(str, parts)).encode()).hexdigest()[:16]
 
@@ -44,26 +41,24 @@ def summary(counts):
 
 
 class Outbox:
-    """``targets(kind, priority, adventure)`` gives the destinations that want an event, or None while they are
-    not known yet. ``deliver(target, title, body, tags, priority, image, click)`` sends or raises."""
+    """``targets(kind, priority, adventure)`` gives destinations, or None while they are not known yet.
+    ``deliver(target, title, body, tags, priority, image, click)`` sends or raises."""
 
     def __init__(self, targets, deliver, *, clock=time.time, home=None):
         self.targets, self.deliver, self.clock, self.home = targets, deliver, clock, home
-        # The adventure's name, in front of every title.
         self.name = ''
         self.lock = threading.Lock()
         self.alerts, self.fresh = [], []
-        # The routine events since the last summary by (kind, priority), and when the next one is due.
+        # Routine events since the last summary, by (kind, priority).
         self.counts, self.summary_at = Counter(), 0
         self.seen = {}
-        # The destinations that refuse: how many messages each held back, its wait and when that ends.
+        # key(target): {held, wait, until} of each destination that refuses.
         self.refusing = {}
         self.save = lambda rows: None
         self.sending = self.again = False
         self.timer = None
 
     def keep_in(self, load, save):
-        """Keep the alerts that wait across a restart, through ``load()`` and ``save(rows)``."""
         self.alerts, self.save = list(load() or ()), save
         if self.alerts:
             self.kick()
@@ -75,7 +70,7 @@ class Outbox:
         with self.lock:
             last, self.seen[kind] = self.seen.get(kind), now
             if kind in ALERTS:
-                # None until its first try, then the destinations that still owe it.
+                # 'to' is None until the first try, then the destinations that have not accepted it.
                 self.alerts = [*self.alerts, {**message, 'to': None}][-KEPT_ALERTS:]
             elif kind is not None and last is not None and now - last < HOUR:
                 if not self.counts:
@@ -88,7 +83,6 @@ class Outbox:
         return self.kick()
 
     def kick(self):
-        """Send what is due on a thread of its own, or leave it to the one at work."""
         with self.lock:
             if self.sending:
                 self.again = True
@@ -107,7 +101,6 @@ class Outbox:
                     self._send_routine(message)
                     continue
             except Exception:
-                # The next message starts a new try. What waits stays.
                 log.exception('Cannot send notifications')
             with self.lock:
                 if self.again:
@@ -176,12 +169,11 @@ class Outbox:
                                 'click': self.home() if self.home else None, 'at': self.clock()})
 
     def _post(self, target, message):
-        """Send one message to one destination. False when it did not go out. A destination that refused is left
-        alone until its wait is over, which doubles up to an hour."""
+        """False when it did not go out. A refusing destination's wait doubles up to an hour."""
         now, name = self.clock(), key(target)
         refusal = self.refusing.get(name)
         if refusal and now < refusal['until']:
-            # A waiting alert is looked at again and again, so only the routine messages count here.
+            # A waiting alert is tried again and again, so only routine messages count.
             refusal['held'] += 'to' not in message
             return False
         body = message['body']

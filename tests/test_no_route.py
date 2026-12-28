@@ -1,10 +1,5 @@
-"""A walk with no route ends its turn and records a failed attempt, with no reload and no stall event.
-
-A Gen II walk with no route explored for 60 turns and then failed its menu-task count, and three of
-those reloaded the save. The reload replayed the same missing route after a full stall timeout and fed
-the stall watchdog. Both generations now record the attempt on the goal, with its map and target, and
-the picker leaves that target until the wait runs out.
-"""
+"""A reload would replay the same missing route, so a walk with no route only records a failed attempt on its
+goal, with its map and target, and the picker leaves that target until the wait runs out."""
 import time
 from types import SimpleNamespace
 
@@ -17,7 +12,6 @@ ROUTE_23, OLIVINE = 1, 99
 
 
 def gen2_walk():
-    """A Gold, Silver and Crystal policy whose walk to Olivine finds no route, and the attempts it records."""
     from pokesim.gen2.policy import Goal, Policy
     policy = Policy.__new__(Policy)
     policy.data = SimpleNamespace(map_ids={'OLIVINE_CITY': OLIVINE})
@@ -40,7 +34,6 @@ def gen2_walk():
 
 
 def gen1_walk():
-    """A Red, Blue and Yellow policy whose walk to the Pewter Gym finds no route, and the attempts it records."""
     from pokesim.policies.progression import Goal
     from pokesim.policies.strategic import StrategicPolicy
     from pokesim.strategy_data import MAPS
@@ -56,7 +49,6 @@ def gen1_walk():
     policy._overworld(where, bytearray(65536))
     assert policy.mode == 'no route' and not explored and policy.recoveries == recoveries
     assert policy.no_route_waiting(policy.goal)
-    # While it waits, the walk looks around instead of recording the same target again.
     policy._overworld(where, bytearray(65536))
     assert explored and len(NoRoute(policy.collection.director.progress, FRAMES).attempts()) == 1
     policy.clock += FRAMES.wait(1)
@@ -65,7 +57,7 @@ def gen1_walk():
 
 
 def gen2_guards(policy):
-    """Run Gen II's stuck and stall watchdogs once over ``policy``. The reloads and stall events they ask for."""
+    """The (reloads, stall events) one pass of Gen II's stuck and stall watchdogs asks for."""
     from pokesim.gen2.emulator import Emulator
     reloads, events = [], []
     frame = 10 ** 6
@@ -85,7 +77,7 @@ def gen2_guards(policy):
 
 
 def gen1_guards(policy):
-    """Run Gen I's stall watchdog once over ``policy``. The stall events it reports."""
+    """The stall events one pass of Gen I's stall watchdog reports."""
     from pokesim.emulator import Emulator
     events = []
     emu = SimpleNamespace(snapshot=SimpleNamespace(valid=True, started=True), play_clock=SimpleNamespace(frames=1000),
@@ -104,8 +96,6 @@ def test_a_walk_with_no_route_records_the_attempt_without_a_reload_or_a_stall(wa
 
 
 def test_a_gen1_step_tried_while_a_trainer_engages_is_not_a_failed_step():
-    """Blue badges_2 stalled on Route 25. While a trainer walked up, every step tried failed and was blocked,
-    so the walk to Bill found no route four times in a row and tripped the retry loop stall."""
     from dataclasses import replace
 
     from pokesim.runtime.policy import PolicyContext
@@ -125,15 +115,12 @@ def test_a_gen1_step_tried_while_a_trainer_engages_is_not_a_failed_step():
             policy.step(PolicyContext(replace(where, frame=frame + 30), 0, memory))
         return policy.nav.failures.get((here, 'left')), (here, 'left') in policy.nav.blocked
 
-    # Two steps that fail on their own block that side, and the same two tried while held do not.
     assert tried(False) == (2, True)
     assert tried(True) == (None, False)
 
 
 def test_a_gen1_step_tried_while_a_scene_ignores_the_d_pad_is_not_a_failed_step():
-    """A fresh Yellow game walked into Bill's House while Pikachu walked up to Bill. The game ignored the D-pad
-    for about 500 frames, every side of the door was blocked, and the walk to Bill found no route on each
-    entry for about 40 game minutes."""
+    """In Yellow's Bill's House the game ignores the D-pad for about 500 frames while Pikachu walks up to Bill."""
     from dataclasses import replace
 
     from pokesim.runtime.policy import PolicyContext
@@ -153,16 +140,14 @@ def test_a_gen1_step_tried_while_a_scene_ignores_the_d_pad_is_not_a_failed_step(
             policy.step(PolicyContext(replace(where, frame=frame + 30), 0, memory))
         return policy.nav.failures.get((here, 'up')), (here, 'up') in policy.nav.blocked
 
-    # Every button ignored, as in the Yellow scene, holds the player. Only A and B ignored does not.
+    # 0xFF ignores every button. 0x03 ignores only A and B, which does not hold the player.
     assert tried(0) == (2, True)
     assert tried(0xFF) == (None, False)
     assert tried(0x03) == (2, True)
 
 
 def test_the_champion_ceremony_is_the_game_s_walk_and_keeps_the_won_rematch():
-    """Blue's League rematches each ended with no route to the Hall of Fame and stood down, longer each time,
-    until nothing left could make progress. The game walks the new Champion there, so the step presses on
-    through the ceremony text, records no failed walk and keeps the rematch running until it is finished."""
+    """The game itself walks the new Champion to the Hall of Fame, and the map has no route there."""
     from pokesim.policies.progression import Goal
     from pokesim.policies.strategic import StrategicPolicy
     from pokesim.strategy_data import MAPS
@@ -179,10 +164,7 @@ def test_the_champion_ceremony_is_the_game_s_walk_and_keeps_the_won_rematch():
 
 
 def test_a_gen1_route_only_timed_blocks_close_keeps_the_project():
-    """Red stood a League rematch down after two failed steps on a Celadon street closed every way out for
-    340 frames, and stood down six projects in a row beside the Fighting Dojo's balls. Timed blocks run out
-    by themselves, so the walk records its short wait and keeps the project. A route that stays missing
-    once they run out still stands the project down."""
+    """Timed blocks run out by themselves. A route that stays missing once they do stands the project down."""
     from pokesim.policies.navigation import DIRS
     from pokesim.policies.progression import Goal
     from pokesim.policies.strategic import StrategicPolicy
@@ -214,6 +196,5 @@ def test_a_target_that_keeps_failing_waits_longer_each_time():
     first = record.record('olivine', 'OLIVINE_CITY', [(5, 6)], 0)
     second = record.record('olivine', 'OLIVINE_CITY', [(5, 6)], first)
     assert second - first == 2 * (first - 0)
-    # Another tile of the same goal is another target.
     assert not record.waiting('olivine', 'OLIVINE_CITY', [(7, 6)], first)
     assert len(record.attempts()) == 1

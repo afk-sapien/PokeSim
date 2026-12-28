@@ -4,13 +4,10 @@ A withdraw from the PC or the Day Care (pret's _MoveMon) raises the party count,
 copies the 33 bytes the box keeps into the new slot: species, trainer ID, experience, DVs and the rest.
 It then works the level out of the experience one level at a time, about half a frame a level, and only
 after that writes the party level byte and the stats. So for up to about 47 frames the slot holds the
-new copy with the level of the Pokémon that sat there before. An observation in that window paired the
-copy with its box self by trainer ID and DVs and wrote a level row at the old level, a false 100 when a
-level 100 had left the slot. Every other reader saw the same torn party.
+new copy with the level of the Pokémon that sat there before.
 
-The read now checks each counted slot, its species against the species list and its level against
-its experience, and a party that fails is not used: the last whole party stands in for it, if one was
-read in the last 120 frames, and the machine counts the read in ``torn_party_reads``.
+A party that fails the check of each slot's species and level is not used. The last whole party stands
+in for it, if one was read in the last 120 frames.
 """
 import io
 import os
@@ -33,7 +30,7 @@ RED_ROM = Path(os.environ.get('ROM_PATH', 'roms/pokered.gb'))
 
 
 def put(memory, slot, species, level, *, experience=None):
-    """Party slot ``slot`` (from 0): its species list entry and its 44-byte struct."""
+    """Write a species list entry and its 44-byte struct. ``slot`` counts from 0."""
     exp = experience_at(level, SPECIES[species]['growth']) if experience is None else experience
     struct = bytearray(ram.PARTY_STRUCT)
     struct[0] = species
@@ -48,7 +45,7 @@ def put(memory, slot, species, level, *, experience=None):
 
 
 def game(*members):
-    """A game whose party is ``members``, each a (species, level) with that level's experience."""
+    """``members`` are (species, level) pairs."""
     memory = populate(Memory(), contents=())
     memory[ram.W_PARTY_COUNT] = len(members)
     for slot, (species, level) in enumerate(members):
@@ -129,7 +126,6 @@ def test_a_gift_on_a_long_naming_screen_is_joining_and_not_the_last_occupant():
     memory[ram.W_PARTY_SPECIES + 1] = ABRA
     party = ram.read_snapshot(memory, 131).party
     assert party[0].species == ABRA and party[1].pending and party[1].name == 'Joining the team'
-    # The screen closes and the struct is written.
     put(memory, 1, ABRA, 15)
     party = ram.read_snapshot(memory, 1900).party
     assert (party[1].species, party[1].level) == (ABRA, 15)
@@ -223,7 +219,7 @@ def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
         assert all(mon.level == level_at(mon.experience, SPECIES[mon.species]['growth'])
                    for mon in party), f'frame {frame}'
         torn = memory.torn_party_reads if hasattr(memory, 'torn_party_reads') else 0
-    # The window was really there: about 14 frames for this copy, each one kept back.
+    # The window is about 14 frames for this copy.
     assert torn >= 10
     assert len(party) == before + 1
 
@@ -232,9 +228,7 @@ def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
 def test_the_withdraw_confirm_never_sees_the_party_that_stands_in():
     # Core's WithdrawPokemon confirms on the raw party and box counts, and pret's RemovePokemon takes the
     # copy out of the box only after _MoveMon has written its level. So on every frame the confirm holds,
-    # the party read is whole and holds the copy. The Day Care take confirms by identity through Core's
-    # own party read, which has no stand-in. The policy decides again only after the shortcut settles,
-    # so it never reads the party that stands in as a withdraw that did not happen.
+    # the party read is whole and holds the copy.
     from types import SimpleNamespace
     from pokecore.shortcuts.actions import WithdrawPokemon
     confirm = WithdrawPokemon(0, version='red')
@@ -252,7 +246,6 @@ def test_the_withdraw_confirm_never_sees_the_party_that_stands_in():
 
 
 def repeat_of(species, held, catch_goal=1):
-    """A Collection running a repeat catch of ``species`` that started with ``held`` copies."""
     from pokesim.policies.collection import Collection
     collection = Collection()
     collection.project = {'method': 'grass', 'species': species, 'key': 'repeat', 'repeat': True,
@@ -264,9 +257,8 @@ def repeat_of(species, held, catch_goal=1):
 @needs_saffron
 def test_no_project_is_judged_while_a_shortcut_moves_a_pokemon():
     # pret's _MoveMon copies the withdrawn Pokémon into the party before RemovePokemon takes it out of
-    # the box, so for a frame the game holds it twice, and that read is whole. A repeat of its species
-    # counted the second copy as a catch there and finished. The policy tells observe that a shortcut
-    # runs, and no project is judged until it settles.
+    # the box, so for a frame the game holds it twice, and that read is whole. No project is judged
+    # until the shortcut settles.
     from pokesim.policies.collection import held_count
     frames = saffron_withdraw()
     _, memory = next(frames)
@@ -274,8 +266,8 @@ def test_no_project_is_judged_while_a_shortcut_moves_a_pokemon():
     species = s.boxed_pokemon[0][0]
     held = held_count(s, species)
     collection = repeat_of(species, held)
-    # The catch count in gains keeps the most catches ever seen, and progress reads it. With two
-    # catches to go the latch shows without the repeat finishing: judged mid-move, it keeps a catch.
+    # The catch count in gains keeps the most catches ever seen. With two catches to go that shows
+    # without the repeat finishing.
     latched, settled = repeat_of(species, held, catch_goal=2), repeat_of(species, held, catch_goal=2)
     twice = 0
     for frame, memory in frames:
@@ -305,7 +297,6 @@ def test_a_shortcut_that_never_settles_ends_at_its_own_budget_and_projects_are_j
 
     memory = game((ABRA, 30))
     s = ram.read_snapshot(memory, 0)
-    # The repeat holds one copy more than it started with, so it is finished once it is judged.
     collection = repeat_of(ABRA, held_count(s, ABRA) - 1)
     runner = ShortcutRunner()
     runner.start(Stuck(version='red', max_steps=5), 'stuck', 0, memory)

@@ -21,16 +21,13 @@ from pokesim.web.security import LEASE_HEADER, role_allows
 
 from test_accounts import library, people  # noqa: F401
 
-# How long a page waits for the worker's answer, as the library sets it and as these tests do.
 FULL_ANSWER_SECONDS = lease_module.ANSWER_SECONDS
 QUICK_ANSWER_SECONDS = 2
-# A wait for a background step ends as soon as the step lands. The ceiling only stops a test whose
-# step never lands, so it is wide enough that a slow runner never reaches it.
+# Only stops a test whose background step never lands, so it is wide enough for a slow runner.
 SETTLE_SECONDS = 60
 
 
 def settles(condition):
-    """Wait until `condition()` holds, and give whether it did before SETTLE_SECONDS ran out."""
     deadline = time.monotonic() + SETTLE_SECONDS
     while not condition():
         if time.monotonic() >= deadline:
@@ -41,8 +38,6 @@ def settles(condition):
 
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
-    """A worker that never answers is given up on sooner, since no test here needs the full wait. It
-    applies before the library starts."""
     monkeypatch.setattr(lease_module, 'ANSWER_SECONDS', QUICK_ANSWER_SECONDS)
 
 
@@ -58,9 +53,8 @@ class Clock:
 def game(library, people, monkeypatch):  # noqa: F811
     """Alice owns Red. Bob can play it, Carol can manage it and Dave can watch it."""
     calls = []
-    # What Red's worker made of the control changes it heard, as the worker's control route keeps
-    # it, and the newest generation each other worker heard. `defer` is the reason the game holds
-    # a control back, and `refuse` the reason it says no.
+    # What Red's worker made of the control changes it heard, and in `fences` the newest generation each other
+    # worker heard. `defer` is the reason the game holds a control back, and `refuse` the reason it says no.
     worker = SimpleNamespace(seen=0, manual=False, action=None, down=False, boot='first', defer=None, refuse=None,
                              told=threading.Condition())
     fences = {}
@@ -115,7 +109,6 @@ def control(client, aid, action):
 
 
 def worker_down(game):
-    """The worker answers nobody, whether the library or a page asks."""
     def unreachable(request):
         raise httpx.ConnectError('the worker is restarting')
     game.worker.down = True
@@ -129,7 +122,6 @@ def worker_up(game):
 
 
 def settle(leases):
-    """Wait until no send to a worker is under way."""
     with leases.settled:
         assert leases.settled.wait_for(lambda: not leases.converging, timeout=10)
 
@@ -164,7 +156,6 @@ def test_a_press_needs_the_lease_and_the_first_request_wins(game):
     assert granted['you_hold'] and granted['role'] == 'player'
     assert (game.red, '/api/control', 'take_control') in game.calls
     assert press(game.bob, game.red).status_code == 200
-    # A second person queues and cannot press.
     queued = lease(game.carol, game.red, 'request').json()
     assert not queued['you_hold'] and queued['queued']
     assert press(game.carol, game.red).status_code == 409
@@ -222,7 +213,6 @@ def test_quiet_pages_and_idle_hands_lose_control(game, monkeypatch):
     leases.sweep()
     assert leases.holder(game.red) is None
     assert game.calls[-1] == (game.red, '/api/control', 'resume')
-    # Heartbeats alone do not keep control: buttons must be pressed.
     monkeypatch.setenv('CONTROL_IDLE_SECONDS', '60')
     lease(game.bob, game.red, 'request')
     game.clock.now += 40
@@ -252,7 +242,6 @@ def test_losing_can_manage_ends_what_it_allowed(game, monkeypatch):
     monkeypatch.setattr(ownership, 'unshare', lambda manager, aid, uid, actor=None: unshared.append(uid))
     lease(game.bob, game.red, 'request')
     assert lease(game.carol, game.red, 'take').json()['you_hold']
-    # Sharing Red with Bob again as a player changes nothing, so Carol keeps control.
     game.alice.post(f'/api/v1/adventures/{game.red}/grants', json={'user_id': game.ids.bob, 'role': 'player'})
     assert leases.holder(game.red) == game.ids.carol and unshared == []
     game.alice.post(f'/api/v1/adventures/{game.red}/grants', json={'user_id': game.ids.carol, 'role': 'player'})
@@ -260,7 +249,7 @@ def test_losing_can_manage_ends_what_it_allowed(game, monkeypatch):
 
 
 def test_a_grant_change_ends_the_lease_off_the_event_loop(game, monkeypatch):
-    """Ending a lease can wait on a slow worker, which must never stall every other page."""
+    """Ending a lease can wait on a slow worker."""
     import asyncio
     leases, on_loop = game.library.manager.leases, []
     forget = leases.forget
@@ -287,13 +276,12 @@ def test_a_demotion_or_a_disable_ends_what_the_old_role_allowed(game, people):  
     admin = game.library.login('admin')
     lease(game.bob, game.red, 'request')
     assert lease(admin, game.red, 'request').json()['queued']
-    # The admin sent an offer from Red, which only admins and its managers may do.
+    # Only admins and Red's managers may send an offer from it.
     sent = registry.create_trade_offer({'id': identifier(), 'from_id': game.red, 'from_key': '0', 'to_id': people.blue,
                                         'to_key': '1', 'sender_id': people.admin['id']})
     assert second.patch(f"/api/v1/users/{people.admin['id']}", json={'role': 'member'}).status_code == 200
     assert registry.trade_offer(sent['id'])['status'] == 'withdrawn'
     assert [entry['user_id'] for entry in leases.current(game.red).queue] == []
-    # Disabling the person in control hands control on.
     lease(game.carol, game.red, 'request')
     assert second.patch(f'/api/v1/users/{game.ids.bob}', json={'disabled': True}).status_code == 200
     assert leases.holder(game.red) == game.ids.carol
@@ -327,7 +315,6 @@ def test_a_resume_the_worker_never_got_is_sent_once_it_answers(game, monkeypatch
     worker_down(game)
     waiting = control(game.carol, game.red, 'resume')
     assert waiting.status_code == 202 and 'when the game answers' in waiting.json()['detail']
-    # Nobody holds control while the Resume waits for the worker.
     assert leases.holder(game.red) is None
     worker_up(game)
     assert press(game.bob, game.red).status_code == 409
@@ -351,7 +338,6 @@ def test_a_slow_worker_holds_up_only_its_own_adventure(game, monkeypatch):
     asking.start()
     try:
         assert entered.wait(5)
-        # Another page reads and sweeps while Red's worker has not answered.
         assert leases.lock.acquire(timeout=1)
         leases.lock.release()
         assert lease(game.dave, game.red).json()['holder'] == {'name': 'bob'}
@@ -379,24 +365,23 @@ def test_a_quiet_queued_page_leaves_the_line(game):
     leases = game.library.manager.leases
 
     def wait(seconds):
-        # Bob keeps his page open and presses buttons, so only Carol's page is quiet.
+        # Only Carol's page is quiet.
         game.clock.now += seconds
         lease(game.bob, game.red, 'heartbeat')
         press(game.bob, game.red)
     lease(game.bob, game.red, 'request')
     lease(game.carol, game.red, 'request')
-    # A hidden tab runs its timers about once a minute, so two minutes of silence keeps her place.
+    # A hidden tab runs its timers about once a minute.
     for _ in range(4):
         wait(30)
     leases.sweep()
     status = lease(game.carol, game.red).json()
     assert status['queued'] and 'left_line' not in status
-    # Carol closed her tab. When Bob lets go nobody is waiting, so control is not passed to her.
+    # Carol closed her tab.
     wait(lease_module.QUEUE_GRACE_SECONDS - 120 + 1)
     leases.sweep()
     status = lease(game.carol, game.red).json()
     assert not status['queued'] and status['left_line'] == 'quiet'
-    # Her page hears it once.
     assert 'left_line' not in lease(game.carol, game.red).json()
     lease(game.bob, game.red, 'release')
     assert leases.holder(game.red) is None
@@ -414,7 +399,7 @@ def test_a_refused_page_hears_why(game):
 def test_a_page_in_line_that_can_no_longer_play_hears_why(game, people):  # noqa: F811
     lease(game.bob, game.red, 'request')
     lease(game.carol, game.red, 'request')
-    # Carol can only watch now, and nothing took her out of the line before Bob let go.
+    # Granted past the route, so nothing takes Carol out of the line before Bob lets go.
     game.library.manager.auth.grant(game.red, game.ids.carol, 'viewer', people.alice['id'])
     lease(game.bob, game.red, 'release')
     status = lease(game.carol, game.red).json()
@@ -456,10 +441,9 @@ def test_a_backup_during_a_lease_change_does_not_hang(game, monkeypatch):
 
 
 def test_a_grant_while_the_worker_resumes_wins(game, monkeypatch):
-    """Resume ends the lease before the worker hears it, so a request meanwhile is a fresh grant,
-    and the worker ends up in the newest state, Carol's take_control."""
-    # Carol's request waits for an answer that this Resume's send holds up. With a short wait she
-    # would give up first and the Resume would reach the worker while the last check runs.
+    """Resume ends the lease before the worker hears it, so a request meanwhile is a fresh grant."""
+    # Carol's request waits for an answer that this Resume's send holds up. With a short wait she would give up
+    # first.
     monkeypatch.setattr(lease_module, 'ANSWER_SECONDS', FULL_ANSWER_SECONDS)
     manager = game.library.manager
     leases, worker = manager.leases, manager.leases.worker
@@ -473,9 +457,8 @@ def test_a_grant_while_the_worker_resumes_wins(game, monkeypatch):
     def resumed(aid, action, generation):
         sent.append(action)
         if action == 'resume':
-            # The worker call holds no turn, so Carol's grant lands while it is under way. Her answer
-            # waits for this send to end, so only the grant is awaited here. The send thread logs
-            # what it raises, so what it saw is checked below.
+            # Carol's answer waits for this send to end, so only the grant is awaited here. The send thread only
+            # logs what it raises, so what it saw is checked below.
             asking.start()
             granted.append(settles(lambda: leases.holder(game.red) == game.ids.carol))
         return worker(aid, action, generation)
@@ -524,8 +507,7 @@ def test_a_press_from_the_old_holder_never_reaches_the_new_one(game, monkeypatch
 
 
 def test_a_held_key_against_a_slow_worker_holds_no_threads_and_keeps_its_order(game, monkeypatch):
-    """A held arrow key sends a press every 140 ms. A slow worker must not use up the request
-    threads that every page and sign in share, and the presses must reach it in order."""
+    """A held arrow key sends a press every 140 ms, and every page and sign in share the request threads."""
     import anyio.to_thread
     app, arrived = game.library.app, []
     lease(game.bob, game.red, 'request')
@@ -552,7 +534,6 @@ def test_a_held_key_against_a_slow_worker_holds_no_threads_and_keeps_its_order(g
                         break
                     await asyncio.sleep(0.01)
             try:
-                # A full line of presses waits on the worker, and a page still reads who holds control.
                 status = await asyncio.wait_for(page.get(f'/games/{game.red}/api/lease'), 3)
                 assert status.status_code == 200 and status.json()['holder'] is not None
             finally:
@@ -563,10 +544,9 @@ def test_a_held_key_against_a_slow_worker_holds_no_threads_and_keeps_its_order(g
 
 
 def line_against_a_stalled_worker(game, requests, between=None):
-    """Send control requests to a worker that answers none until the last one is in line. Returns
-    the status codes and the actions or buttons in the order the worker heard them. The line times
-    its wait on the test clock, so a request is dropped only once `between` moves it on, however
-    slow the runner. The library sends Resume and Pause itself, and those are heard too."""
+    """Send control requests to a worker that answers none until the last one is in line. Returns the status
+    codes and the actions or buttons in the order the worker heard them, with the library's own Resume and
+    Pause. The line times its wait on the test clock, so a request is dropped only once `between` moves it."""
     app, arrived, leases = game.library.app, [], game.library.manager.leases
     worker = leases.worker
 
@@ -597,7 +577,6 @@ def line_against_a_stalled_worker(game, requests, between=None):
                         break
                     await asyncio.sleep(0.01)
             if between:
-                # The first request is at the worker before anything changes.
                 for _ in range(500):
                     if arrived:
                         break
@@ -630,7 +609,6 @@ def test_a_full_press_line_turns_the_next_press_away(game):
     lease(game.bob, game.red, 'request')
     buttons = ['down', 'a', 'up', 'b', 'left', 'right', 'start', 'select']
     codes, arrived = line_against_a_stalled_worker(game, presses(game.bob, *buttons, 'a'))
-    # Eight presses wait, the ninth is refused at once, and only the eight reach the game.
     assert codes == [200] * 8 + [429]
     assert arrived == buttons
 
@@ -673,7 +651,6 @@ def test_a_take_control_the_worker_refused_is_sent_again(game, monkeypatch):
     converge_in_place(leases, monkeypatch)
     lease(game.bob, game.red, 'request')
     worker_down(game)
-    # Carol holds control at once, and Bob's presses are refused from then on.
     assert lease(game.carol, game.red, 'take').json()['you_hold']
     worker_up(game)
     assert press(game.bob, game.red).status_code == 409
@@ -684,7 +661,7 @@ def test_a_take_control_the_worker_refused_is_sent_again(game, monkeypatch):
 
 def test_someone_who_cannot_press_never_takes_a_place_in_the_line(game):
     lease(game.bob, game.red, 'request')
-    # Dave only watches. His presses are turned away before the line, so Bob's next press still joins it.
+    # Dave only watches.
     codes, arrived = line_against_a_stalled_worker(
         game, [*presses(game.bob, 'a'), *presses(game.dave, *'abcdefgh'), *presses(game.bob, 'b')])
     assert codes == [200] + [403] * 8 + [200] and arrived == ['a', 'b']
@@ -705,7 +682,6 @@ def test_a_take_control_the_game_made_without_answering_still_grants_control(gam
         game.worker.seen, game.worker.manual = generation, action == 'take_control'
         return False
     monkeypatch.setattr(leases, 'worker', made_without_answering)
-    # Nobody held control, and the game is in manual mode, so Bob holds it.
     assert lease(game.bob, game.red, 'request').json()['you_hold']
     assert leases.holder(game.red) == game.ids.bob and game.worker.manual
     assert press(game.bob, game.red).status_code == 200
@@ -732,7 +708,6 @@ def test_a_take_control_that_got_no_answer_is_sent_until_the_worker_answers(game
             return answer
         return SimpleNamespace(url=worker.url, token=worker.token, request=send)
     monkeypatch.setattr(manager.supervisor, 'child', going_down)
-    # Nobody guesses what the worker did: Bob holds control, and the take_control is sent again.
     assert lease(game.bob, game.red, 'request').json()['you_hold']
     leases.sweep()
     assert leases.holder(game.red) == game.ids.bob and not leases.desired[game.red].confirmed
@@ -764,7 +739,6 @@ def test_a_resume_the_game_made_without_answering_reports_success(game, monkeypa
             return answer
         return SimpleNamespace(url=worker.url, token=worker.token, request=send)
     monkeypatch.setattr(game.library.manager.supervisor, 'child', answers_late)
-    # The game is back on its autopilot, which is what Resume asked for, so the page hears it worked.
     assert control(game.alice, game.red, 'resume').status_code == 200
     assert leases.holder(game.red) is None and not game.worker.manual
     assert press(game.bob, game.red).status_code == 409
@@ -813,7 +787,6 @@ def test_a_later_pause_wins_over_a_resume_that_got_no_answer(game, monkeypatch):
     assert control(game.alice, game.red, 'resume').status_code == 202
     worker_up(game)
     assert control(game.alice, game.red, 'pause').status_code == 200
-    # The sweep never sends the older Resume after the Pause.
     leases.sweep()
     assert game.calls[-1] == (game.red, '/api/control', 'pause')
     assert game.worker.action == 'pause' and game.worker.seen == leases.generation(game.red)
@@ -849,7 +822,7 @@ def test_a_pass_on_that_got_no_answer_keeps_the_owners_end_choice(game, monkeypa
     lease(game.bob, game.red, 'request')
     lease(game.carol, game.red, 'request')
     worker_down(game)
-    # Bob's page went quiet, so control passes to Carol while the worker answers nobody.
+    # Bob's page went quiet.
     game.clock.now += lease_module.HEARTBEAT_GRACE_SECONDS + 1
     lease(game.carol, game.red, 'heartbeat')
     leases.sweep()
@@ -857,7 +830,7 @@ def test_a_pass_on_that_got_no_answer_keeps_the_owners_end_choice(game, monkeypa
     worker_up(game)
     leases.sweep()
     assert game.calls[-1] == (game.red, '/api/control', 'take_control') and game.worker.manual
-    # Carol lets go with nobody waiting while the worker is down. It pauses, as the owner chose.
+    # The owner chose that the game pauses when nobody is waiting.
     worker_down(game)
     lease(game.carol, game.red, 'release')
     worker_up(game)
@@ -868,7 +841,7 @@ def test_a_pass_on_that_got_no_answer_keeps_the_owners_end_choice(game, monkeypa
 
 def test_only_the_holder_takes_a_place_in_the_press_line(game):
     lease(game.bob, game.red, 'request')
-    # Carol may play but does not hold control. She is turned away before the line, so Bob's next press joins it.
+    # Carol may play but does not hold control.
     codes, arrived = line_against_a_stalled_worker(
         game, [*presses(game.bob, 'a'), *presses(game.carol, *'abcdefgh'), *presses(game.bob, 'b')])
     assert codes == [200] + [409] * 8 + [200] and arrived == ['a', 'b']
@@ -902,7 +875,6 @@ def test_a_hung_worker_never_holds_up_the_sweep_or_its_turn(game, monkeypatch):
         sweeping.start()
         sweeping.join(5)
         assert not sweeping.is_alive() and asked.wait(5)
-        # The Resume is on its way to the hung worker, and the adventure's turn is free.
         def take_turn():
             with leases.turn(game.red):
                 pass
@@ -943,7 +915,6 @@ def test_a_resume_without_a_lease_waits_for_a_grant_under_way(game, monkeypatch)
     granting.wait(5)
     resumed = game.alice.post(f'/games/{game.red}/api/control', json={'action': 'resume'})
     granter.join(5)
-    # The Resume waited for the grant, found Carol in control and never reached the game.
     assert resumed.status_code == 409 and not sent
     assert leases.holder(game.red) == game.ids.carol and all(call[2] != 'resume' for call in game.calls)
 
@@ -951,8 +922,7 @@ def test_a_resume_without_a_lease_waits_for_a_grant_under_way(game, monkeypatch)
 def test_a_slow_press_keeps_the_usual_time_limit(game):
     lease(game.bob, game.red, 'request')
     assert press(game.bob, game.red).status_code == 200
-    # A press that takes longer than five seconds still works, so the page never shows a 503
-    # for a press the game made.
+    # With httpx's five second default the page would show a 503 for a press the game made.
     sent = game.library.forwarded[-1]
     assert sent.url.path == '/api/control' and sent.extensions['timeout']['read'] == 30
 
@@ -998,7 +968,6 @@ def test_a_take_control_sent_again_keeps_the_holders_presses(tmp_path, monkeypat
             return worker.post('/api/control', json={'action': action}, headers={LEASE_HEADER: str(generation)})
         assert control('take_control', 3).status_code == 200
         assert control('take_control', 3).status_code == 200
-        # A new grant still runs.
         control('take_control', 5)
     assert [call.args for call in emu.command.call_args_list] == [('take_control',), ('take_control',)]
 
@@ -1035,7 +1004,6 @@ def test_a_grant_the_worker_refuses_is_undone(game):
     refused = lease(game.bob, game.red, 'request')
     assert refused.status_code == 409 and refused.json()['detail'] == 'An exchange is holding this adventure'
     assert leases.holder(game.red) is None and game.red not in leases.desired
-    # A handover the worker refuses leaves Bob in control, and his presses still go through.
     game.worker.refuse = None
     lease(game.bob, game.red, 'request')
     lease(game.carol, game.red, 'request')
@@ -1089,7 +1057,7 @@ def test_a_backup_tells_every_worker_at_once(game, people, monkeypatch):  # noqa
     both, worker = threading.Barrier(2), leases.worker
 
     def together(aid, action, generation):
-        # Each Resume answers only once both were sent, which a send after the other never sees.
+        # Each Resume answers only once both were sent.
         if action == 'resume':
             both.wait(10)
         return worker(aid, action, generation)
@@ -1099,7 +1067,7 @@ def test_a_backup_tells_every_worker_at_once(game, people, monkeypatch):  # noqa
 
 
 def test_a_backup_brings_back_the_pause_the_library_sent(game, monkeypatch):
-    """The worker's summary may lag a Pause it has not run yet, so the backup goes by the desired state."""
+    """The worker's summary may lag a Pause it has not run yet."""
     from pokesim.app import backup
     manager = game.library.manager
     lease(game.bob, game.red, 'request')
@@ -1263,12 +1231,11 @@ def test_a_proxy_that_lowers_a_role_ends_what_the_old_role_allowed(game, people,
     assert lease(frank, game.red, 'request').json()['queued']
     uid = manager.auth.identity_user('proxy', 'header', 'frank')['id']
     sent = sent_from(manager, game.red, people.blue, uid)
-    # The same role on every request rechecks nothing.
     lease(frank, game.red)
     assert checks == []
     named[0] = 'member'
     frank.get('/api/v1/session')
-    # The recheck runs in the background, so wait for its last step.
+    # The recheck runs in the background.
     settles(lambda: not manager.leases.current(game.red).queue)
     assert manager.registry.trade_offer(sent['id'])['status'] == 'withdrawn'
     assert manager.leases.current(game.red).queue == []
@@ -1311,7 +1278,7 @@ def test_deleting_an_adventure_ends_its_lease_and_tells_its_line(game, people): 
 
 
 def test_a_take_control_that_timed_out_runs_once(tmp_path, monkeypatch):
-    """The game thread was slow, so the send timed out, the library sent it again, and both ran later."""
+    """A slow game thread lets the send time out, and the library sends it again."""
     from pokesim.emulator import Emulator
     monkeypatch.setattr(config, 'VIEWER_ONLY', False)
     queued, ran = [], []
@@ -1341,7 +1308,6 @@ def test_a_take_control_that_timed_out_runs_once(tmp_path, monkeypatch):
         assert send('take_control', 3).status_code == 200
         while queued:
             queued.pop(0)()
-        # The old holder's presses stop once the game ran the grant.
         assert send('press', 2, 'a').status_code == 409
     assert ran == ['take_control']
 
@@ -1469,7 +1435,6 @@ def test_a_state_the_worker_refuses_is_sent_less_often_and_logged_once(game, mon
     assert resumes() == 2
     game.clock.now += 10
     leases.sweep()
-    # The wait doubled.
     assert resumes() == 2
     warnings = [record for record in caplog.records if game.red in record.getMessage()]
     assert len(warnings) == 1

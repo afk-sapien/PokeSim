@@ -48,7 +48,6 @@ def test_failed_event_write_rolls_back_and_allows_retry(store, monkeypatch, atta
     eid = store.add_event(event, snap(), b'image', b'state', MEMORY)
     assert len(store.events()) == 1
     assert (store.shots / store.event(eid)['shot']).read_bytes() == b'image'
-    # The state is stored compressed, so read it the way the emulator does.
     from pokesim.checkpoints import open_state
     with open_state(store.states / store.event(eid)['state']) as handle:
         assert handle.read() == b'state'
@@ -70,12 +69,7 @@ def test_failed_event_update_rolls_back_attachments(store):
 
 
 def test_event_save_states_are_stored_compressed(store):
-    """A notable entry keeps a full 167 KB save state so the journal can rewind to it.
-
-    They are only ever added to, never rewritten, so uncompressed they dominate an
-    adventure's disk: a live server was carrying 456 MB of them across two adventures.
-    A PyBoy state is mostly zeroed RAM and compresses about ten to one.
-    """
+    """A PyBoy state is about 167 KB of mostly zeroed RAM and compresses about ten to one."""
     from pokesim.checkpoints import GZIP_MAGIC, open_state
 
     raw = bytes(256) * 655
@@ -90,7 +84,6 @@ def test_event_save_states_are_stored_compressed(store):
 
 
 def test_an_event_save_without_a_manifest_is_written_as_before_manifests(store):
-    """The four-argument call with a save raised TypeError from dict(None, format=1), so the event was lost."""
     from pokesim.checkpoints import open_state
 
     eid = store.add_event(Event('badge', 'Beat Brock!', priority=4), snap(), b'png-bytes', b'state')
@@ -98,12 +91,11 @@ def test_an_event_save_without_a_manifest_is_written_as_before_manifests(store):
     assert store.event(eid)['state'] == written.name
     with open_state(written) as handle:
         assert handle.read() == b'state'
-    # With no manifest a rewind loads the state unchecked, as for a save from before manifests.
+    # With no manifest a rewind loads the state unchecked.
     assert store.checkpoint_metadata(written) is None
 
 
 def test_save_states_written_before_compression_still_load(tmp_path):
-    """An existing library must keep resuming and every old journal entry keep its rewind."""
     from pokesim.checkpoints import open_state
 
     raw = bytes(range(256)) * 32
@@ -114,13 +106,7 @@ def test_save_states_written_before_compression_still_load(tmp_path):
 
 
 def test_a_journal_entry_costs_its_screenshot_and_nothing_else(store):
-    """Going back to a moment is what the rotating autosaves are for.
-
-    A per-entry save state was 167 KB each, and the rewind it powered is refused outright on
-    any adventure that has completed a trade, because every earlier checkpoint predates the
-    trade barrier. Two live adventures were holding 456 MB of them for a button that could
-    not appear on either.
-    """
+    """Going back to a moment is what the rotating autosaves are for."""
     eid = store.add_event(Event('badge', 'Beat Brock!', priority=4), snap(), b'png-bytes', None)
 
     row = store.event(eid)
@@ -137,7 +123,6 @@ def test_a_write_inside_a_transaction_joins_it(store, tmp_path):
             db.execute("INSERT INTO kv(k,v) VALUES ('outer', '1')")
             store.set('inner', 2)
             raise RuntimeError('stop')
-    # The inner write neither committed the outer one early nor stayed when the outer rolled back.
     assert store.get('outer') is None and store.get('inner') is None
     with store.transaction():
         store.set('inner', 2)

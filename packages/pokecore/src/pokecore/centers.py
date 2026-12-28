@@ -1,8 +1,7 @@
-"""Verified retail Red, Blue and Yellow Cable Club preparation locations.
+"""Red, Blue and Yellow Pokémon Centers with a Cable Club attendant.
 
-A cable session starts with each trainer standing in a Pokémon Center that has a
-Cable Club attendant. ``CENTERS`` maps each supported map ID to its PC tile and the
-tile in front of the attendant (``rendezvous``). The Celadon hotel has no attendant.
+``CENTERS`` maps each map ID to its PC tile and the tile in front of the
+attendant (``rendezvous``). The Celadon hotel has no attendant.
 """
 from types import SimpleNamespace
 
@@ -29,28 +28,25 @@ CENTERS = {map_id: {'name': name, 'pc': (map_id, 13, 4),
                     'rendezvous': (map_id, 11, 3)} for map_id, name in _STANDARD.items()}
 CENTERS[174] = {'name': 'Indigo Plateau lobby', 'pc': (174, 15, 8),
                 'rendezvous': (174, 13, 7)}
-# The highest Red and Blue map ID. Higher values in wCurMap are not a loaded map.
+# Higher values in wCurMap are not a loaded map.
 LAST_MAP = 0xF7
-# wUpdateSpritesEnabled is 1 while the overworld runs and 0xFF while the title or
-# Continue screen shows the save that was just loaded.
+# 1 while the overworld runs, 0xFF on the title and Continue screens.
 W_UPDATE_SPRITES_ENABLED = 0xCFCB
 W_TOP_MENU_Y = 0xCC24
 W_TOP_MENU_X = 0xCC25
 
 
 def screen(memory):
-    """The raw screen text and menu cursor. ``text`` matches whole words with ``in``."""
+    """``text`` matches whole words with ``in``."""
     view = read_screen(memory, raw_text=True)
     return SimpleNamespace(rows=view['rows'], text=ScreenText('\n'.join(view['rows'])), cursor=view['cursor'],
                            menu_index=view['menu_index'], top_x=memory[W_TOP_MENU_X], top_y=memory[W_TOP_MENU_Y])
 
 
 def location(memory):
-    """The fields ``safe_center`` reads, decoded from Red-layout memory without game tables.
+    """The snapshot fields ``safe_center`` reads, from Red-layout memory.
 
-    ``valid`` is a table-free sanity check: a real map ID, a known battle mode, a
-    playtime clock below 60, and party levels and HP in range. ``started`` is true once
-    the trainer has a map, playtime or a party.
+    ``started`` is true once the trainer has a map, playtime or a party.
     """
     in_battle = memory[W_IS_IN_BATTLE]
     count = memory[W_PARTY_COUNT]
@@ -72,7 +68,7 @@ def location(memory):
 
 
 def _overworld(view):
-    """No naming keyboard and no quantity prompt. The caller has ruled out every cursor and text box."""
+    """The caller has already ruled out every cursor and text box."""
     naming = any(row[2:19:2] in ('ABCDEFGHI', 'abcdefghi') for row in view.rows)
     return not naming and 'HOW MANY' not in ScreenText(view.text.upper())
 
@@ -80,8 +76,7 @@ def _overworld(view):
 def safe_center(snapshot, map_id, memory):
     """Require a loaded overworld in Center ``map_id``, not the save data shown by Continue.
 
-    ``snapshot`` needs ``valid``, ``started``, ``map``, ``in_battle``, ``textbox`` and
-    ``start_menu``, as ``location(memory)`` gives. ``memory`` is Red-layout memory.
+    ``snapshot`` has the fields of ``location(memory)``. ``memory`` is Red-layout memory.
     """
     view = screen(memory)
     return (type(map_id) is int and map_id in CENTERS and snapshot.valid and snapshot.started

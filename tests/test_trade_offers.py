@@ -33,8 +33,7 @@ def offers(setup):  # noqa: F811
     setup.manager.auth_mode = 'accounts'
     setup.manager.coordinator = setup.coordinator
     setup.manager.offers = TradeOffers(setup.manager)
-    # These tests answer offers by hand. Offers between two adventures of one owner start at once,
-    # which test_an_offer_between_one_owners_adventures_starts_at_once covers.
+    # These tests answer offers by hand. Offers between two adventures of one owner start at once.
     setup.manager.offers.auto_accept = False
     # The actor as the accounts hold it now. Tests that revoke a grant meanwhile replace this.
     setup.manager.fresh_actor = lambda actor: actor
@@ -98,7 +97,6 @@ def test_limits_cap_open_daily_and_incoming_offers(offers, monkeypatch):
     service.create(offer_request(offers, to_key='party-1'), alice)
     with pytest.raises(LimitReached, match='2 offers a day'):
         service.create(offer_request(offers, to_key=None), alice)
-    # The receiver's owner has 2 offers waiting, so a third person is turned away too.
     monkeypatch.setattr(offers_module, 'MAX_INCOMING', 2)
     with pytest.raises(LimitReached, match='too many offers waiting'):
         service.create(offer_request(offers, to_key=None), member(CAROL, **{offers.data['left_id']: 'manager'}))
@@ -165,7 +163,6 @@ def test_an_offer_from_an_adventure_that_changed_hands_meanwhile_is_refused(offe
 
     def transferred_meanwhile(*args, **kwargs):
         found = sides(*args, **kwargs)
-        # The owner gives the adventure away while their offer reads both Pokémon.
         offers.registry.set_owner(left, CAROL)
         return found
     monkeypatch.setattr(service, '_sides', transferred_meanwhile)
@@ -185,7 +182,6 @@ def test_an_offer_from_a_manager_whose_grant_ended_meanwhile_is_refused(offers):
     offers.manager.fresh_actor = lambda actor: None
     with pytest.raises(PermissionError, match='no longer offer trades'):
         service.create(offer_request(offers), stale)
-    # The receiver's grant ended the same way while they accepted.
     offers.manager.fresh_actor = lambda actor: actor
     offer = service.create(offer_request(offers))
     offers.manager.fresh_actor = lambda actor: member(actor.id)
@@ -206,7 +202,6 @@ def test_a_trade_that_finished_before_accept_never_blocks_it_when_settled_meanwh
 
     def swept(*args, **kwargs):
         found = check(*args, **kwargs)
-        # The sweep settles the first offer while the accept reads both games.
         service.refresh()
         return found
     monkeypatch.setattr(service, '_check', swept)
@@ -340,7 +335,6 @@ def test_routes_need_open_to_offers_for_someone_elses_adventure(library, people)
     assert alice.get(pokemon).status_code == 200
     targets = alice.get(f'/api/v1/interactions/trade-offers/targets?from_id={people.red}').json()
     assert [(row['id'], row['offer'], row['owner_name']) for row in targets['adventures']] == [(people.blue, True, 'bob')]
-    # Offers sent from an adventure need its manager, and its offers list stays private.
     assert bob.get(f'/api/v1/interactions/trade-offers?adventure_id={people.red}').status_code == 404
     assert bob.get(f'/api/v1/interactions/trade-offers/targets?from_id={people.red}').status_code == 404
 
@@ -355,7 +349,6 @@ def test_open_to_offers_shows_nothing_to_someone_it_is_not_shared_with(library, 
     assert alice.get(f'{offers}/limits?from_id={people.red}&from_key=0&to_id={people.blue}').status_code == 404
     assert alice.post(offers, json={'from_id': people.red, 'from_key': '0', 'to_id': people.blue}).status_code == 404
     assert alice.get(f'{offers}/targets?from_id={people.red}').json()['adventures'] == []
-    # Sharing it, even to watch, is what lets her see it and offer.
     library.manager.auth.grant(people.blue, people.alice['id'], 'viewer', people.bob['id'])
     assert alice.get(f'{offers}/pokemon?adventure_id={people.blue}').status_code == 200
     assert [row['id'] for row in alice.get(f'{offers}/targets?from_id={people.red}').json()['adventures']] == [people.blue]

@@ -1,4 +1,4 @@
-"""The Gen I gate table is generated from the disassembly, and navigation closes the same gates as before."""
+"""The Gen I gate table is generated from the disassembly."""
 import importlib.util
 import itertools
 import os
@@ -19,7 +19,7 @@ _spec = importlib.util.spec_from_file_location('gen1_gates_tool', ROOT / 'tools'
 tool = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tool)
 
-# The lists navigation kept by hand before the table, to show it closes the same gates.
+# Lists kept by hand, to check the generated table against.
 FORMER_ROUTE_23 = ((136, 2), (119, 4), (105, 8), (96, 16), (85, 32), (56, 64), (35, 128))
 FORMER_CYCLING_ROAD = (('ROUTE_16_GATE_1F', ((4, 7), (4, 8), (4, 9), (4, 10))),
                        ('ROUTE_18_GATE_1F', ((4, 3), (4, 4), (4, 5), (4, 6))))
@@ -36,7 +36,7 @@ def checkout(name, env):
 
 
 def former_gates(s):
-    """The gate tiles and Cinnabar door tiles navigation closed before it read the table."""
+    """The gate tiles and Cinnabar door tiles the hand lists close."""
     blocks, overrides = set(), {}
     held = {item for item, qty in s.items if qty}
     gym = MAPS['CINNABAR_GYM']
@@ -46,7 +46,7 @@ def former_gates(s):
     for row, badge in FORMER_ROUTE_23:
         if not s.badges & badge:
             blocks.update((MAPS['ROUTE_23'], x, row) for x in range(WORLD[MAPS['ROUTE_23']]['width']))
-    # The former list opened Cycling Road for a Bicycle. Navigation now keeps it closed, see test_cycling_road_gates.
+    # Closed even with a Bicycle, see test_cycling_road_gates.
     blocks.update((MAPS[name], x, y) for name, coords in FORMER_CYCLING_ROAD for x, y in coords)
     if not s.saffron_open and not held & {ITEMS[name] for name in FORMER_DRINKS}:
         blocks.update((MAPS[name], x, y) for name, coords in FORMER_SAFFRON for x, y in coords)
@@ -92,7 +92,6 @@ def test_every_name_in_the_table_is_a_known_map_or_item():
     assert gates.DRINKS == FORMER_DRINKS and gates.CINNABAR_GYM_DOORS == FORMER_CINNABAR
     # Only the Earth Badge guard by the Victory Road exit checks part of its row.
     assert [limit for _, _, limit in gates.ROUTE_23_GUARDS] == [13, None, None, None, None, None, None]
-    # Five switches across the three Victory Road floors, each with a flag of its own.
     assert all(name in MAPS for name, _, _, _ in gates.BOULDER_SWITCHES)
     assert len({flag for _, flag, _, _ in gates.BOULDER_SWITCHES}) == 5
     assert {name for name, _, _, _ in gates.BOULDER_SWITCHES} == {
@@ -114,7 +113,7 @@ def test_the_table_is_what_the_tool_generates_from_the_pinned_source(name, env, 
     if tool.source(src)[1] != revision:
         pytest.skip(f'{name} checkout is not at the pinned commit')
     table = TABLE.read_text(encoding='utf-8')
-    # Red and Yellow agree on every gate, so both give the same table under the header.
+    # Red and Yellow agree on every gate.
     assert table.endswith(tool.body(src)), 'regenerate pokesim/policies/gates.py with tools/gen1_gates.py'
     if name == 'pokered':
         assert table == tool.render(src)

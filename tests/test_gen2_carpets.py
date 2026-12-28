@@ -34,7 +34,6 @@ def test_the_corner_behind_the_counter_is_joined_to_the_room_by_the_carpet():
     assert labels[0, 0] == labels[0, 2] == labels[1, 2] == labels[2, 2]
     route = regions.route(here(0, 0), 1, [(3, 0)])
     assert route == []
-    # The carpet still leads into the park.
     assert regions.route(here(0, 0), 2, [(0, 0)])[0][3] == 'warp'
 
 
@@ -47,13 +46,12 @@ def test_a_walk_crosses_a_carpet_without_walking_off_it_the_warp_way():
 
 def test_an_inner_carpet_is_never_walked_off_its_warp_way():
     nav = Navigator(gate())
-    # The carpet at (3, 3) warps when walked left from, so reaching (2, 3) goes around it.
+    # The carpet at (3, 3) warps when walked left from.
     assert nav.local(here(3, 3), [(2, 3)]) == ['up', 'left', 'down']
 
 
 def test_a_carpet_tile_with_no_warp_is_plain_ground():
-    # Olivine Port's gangway has a down carpet tile with no warp on it, and the pier past it looked
-    # cut off, so boarding the S.S. Aqua walked back and forth at the port entrance (#241).
+    # Olivine Port's gangway has a down carpet tile with no warp on it.
     data = gate()
     data.maps[1]['warps'] = [warp for warp in data.maps[1]['warps'] if (warp['x'], warp['y']) != (3, 3)]
     nav = Navigator(data)
@@ -63,8 +61,7 @@ def test_a_carpet_tile_with_no_warp_is_plain_ground():
 
 
 def test_the_route_36_gate_officer_corner_has_a_way_out(real_data):
-    # The live Silver run stood at (3, 1) behind the counter after a Bug-Catching Contest and every
-    # route from there, to training or to a Pokémon Center, came back empty.
+    # A Bug-Catching Contest ends with the player at (3, 1), behind the counter.
     gate_map = real_data.map_ids['ROUTE_36_NATIONAL_PARK_GATE']
     regions = Regions(real_data)
     corner = here(3, 1, gate_map)

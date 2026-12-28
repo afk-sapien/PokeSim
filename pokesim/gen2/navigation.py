@@ -11,20 +11,13 @@ from .routes import CARPETS, Regions, Search, walk_crossings, walk_links
 
 
 class HeldWalk:
-    """The stop of one held direction: ``tiles`` steps along ``button``, or fewer where the one-tile walk
-    would have decided again. play asks it every few frames (runtime/game_loop.py).
+    """The stop of one held direction: ``tiles`` steps along ``button``, or fewer when something changes.
+    play asks it every few frames (runtime/game_loop.py).
 
     A step commits about a frame after the coordinates show the step before it, so the press comes up at
-    the check after the one that first saw the next to last tile, a few frames inside the window that
-    lands the last one. It comes up at once on a map change, a battle, any party HP lost (poison, a faint),
-    a place off the planned line, a script that holds the pad once the first step is taken (a turn in
-    place sets wScriptRunning for a few frames), and a person on the line ahead, such as one that loads
-    as the screen scrolls or walks into the way, so the next decision routes around them. After ``STUCK``
-    frames with no new tile it comes up too, and the tile it stopped on is where the next decision looks
-    for a wall, as a one-tile press there would.
-
-    Each tile passed on the way is a visit, as a decision on it would have counted. The tile the hold ends
-    on is counted by the next decision. ``moved`` and ``reason`` say how it went.
+    the check after the one that first saw the next to last tile. A turn in place sets wScriptRunning for a
+    few frames, so a script ends the hold only once the first step is taken. The tile the hold ends on is
+    counted as a visit by the next decision.
     """
 
     STUCK = 48
@@ -72,7 +65,7 @@ class HeldWalk:
             return self.end('person')
         if self.ending:
             if self.moved < self.tiles:
-                # The press comes up on the way into the last tile, so this one was passed.
+                # The press comes up on the way into the last tile.
                 self.visit(self.moved)
             return self.end('done')
         if self.moved >= self.tiles:
@@ -82,7 +75,7 @@ class HeldWalk:
 
 
 def field_moves(snapshot):
-    """The field moves the player can use, as a frozenset of 'cut' and 'surf'."""
+    """A frozenset of 'cut' and 'surf'."""
     moves = set()
     if snapshot.badges & 2 and any(15 in mon.moves for mon in snapshot.party):
         moves.add('cut')
@@ -154,13 +147,11 @@ class Navigator:
         self.visits[point] = self.visits.get(point, 0) + 1
         if self.previous:
             before, button, frame = self.previous
-            # A script, such as a phone ringing or a trainer walking up, ignores the pad, so standing still is
-            # no wall.
+            # A script such as a phone call ignores the pad, so standing still is no wall.
             if point == before and snapshot.frame - frame >= 24 and not snapshot.in_battle and not interrupted:
                 dx, dy = DIRS[button]
                 ahead = (snapshot.x + dx, snapshot.y + dy)
-                # A boulder push, or the Strength question, leaves the player in place without the
-                # tile being a wall, and the boulder's old tile is free once it has moved on.
+                # A boulder push, or the Strength question, leaves the player in place with no wall there.
                 pushing = snapshot.frame - self.moved_frame <= 120 or any(
                     point == ahead for index, point in known.items()
                     if 1 <= index <= len(objects) and objects[index - 1]['sprite'] == 'SPRITE_BOULDER')
@@ -181,15 +172,13 @@ class Navigator:
         stride = width // 2 + 6
         mem = Memory(memory, self.data)
         blocks = mem.read('wOverworldMapBlocks', stride * (height // 2 + 6))
-        # The grid is a function of the map, its loaded blocks, and the flags and items the travel
-        # rules read, so it is decoded again only when one of those changes.
-        # Stand-in snapshots without flags or items are decoded every time.
+        # The key must hold everything the travel rules read. Stand-in snapshots are decoded every time.
         key = (snapshot.map, blocks, snapshot.event_flags, snapshot.items) if isinstance(snapshot, Snapshot) else None
         cached = getattr(self, '_collision', None)
         if key is None or cached is None or cached[0] != key:
             grid = decode_blocks(blocks, width, height, entry['block_collision'])
             cached = self._collision = key, travel_collision(self.data, snapshot, snapshot.map, grid)
-        # Each caller gets its own list, as a fresh decode would give it.
+        # A copy, so no caller edits the cached grid.
         return list(cached[1])
 
     def passable(self, collision, *, surf=False):
@@ -223,10 +212,10 @@ class Navigator:
         warps = {(warp['x'], warp['y']) for warp in entry['warps']
                  if 0x60 <= grid[warp['y'] * width + warp['x']] <= 0x7F
                  and grid[warp['y'] * width + warp['x']] not in CARPETS} - targets if avoid_warps else set()
-        # Objects out of sight still stop a slide, so ice maps also count the ones the map data places.
+        # Objects out of sight still stop a slide.
         occupied |= self.regions.solids.get(snapshot.map, frozenset()) if snapshot.map in self.regions.ice_maps else set()
         bumped = {(nx, ny) for (mid, nx, ny) in self.blocked if mid == snapshot.map}
-        # Only a warp ends a slide on the spot. Passing over any other target does not stop the player there.
+        # Only a warp ends a slide on the spot.
         doors = {(warp['x'], warp['y']) for warp in entry['warps']}
         origin = (snapshot.x, snapshot.y)
         queue = deque([origin])
@@ -297,10 +286,8 @@ class Navigator:
     def walk(self, snapshot, target):
         """The map route a walk takes from the player's map to target, or None.
 
-        The storage, heal, shop, roamer, postgame and collection choices rank places by its length.
-        A walk crosses a map only with the field moves walk_crossings lists for that crossing, so
-        before Cut no walk goes through Ilex Forest. Its search nodes are (map, map the walk came
-        from), and the walk leaves the player's own map by any way out.
+        A walk crosses a map only with the field moves walk_crossings lists for that crossing. Its search
+        nodes are (map, map the walk came from).
         """
         moves, failed = field_moves(snapshot), frozenset(self.failed_edges)
         key = ('walk', snapshot.map, failed, moves)
@@ -346,7 +333,7 @@ class Navigator:
         return search.find({target})
 
     def explore(self, snapshot, memory=None, *, surf=False):
-        """Head for the least visited way out of the current region, keeping to one choice until it is reached."""
+        """Head for the least visited way out of the region, keeping to one choice until it is reached."""
         cut = bool(snapshot.badges & 2) and any(15 in mon.moves for mon in snapshot.party)
         grid = self.collision(snapshot, memory)
         self.regions.observe(snapshot.map, grid)
@@ -388,7 +375,7 @@ class Navigator:
             if route == []:
                 return self.local(snapshot, targets, memory, surf=surf)
             origin, destination = route[0][:2]
-            # The route names one crossing. Someone may stand on it while another ledge or door leads there too.
+            # Someone may stand on the route's crossing while another ledge or door leads there too.
             for target, points, kind in self.regions.edges(origin, cut, surf):
                 if target != destination:
                     continue

@@ -1,4 +1,3 @@
-"""python -m pokesim.replay validate-progress replays a copied Gen I checkpoint."""
 import hashlib
 
 import pytest
@@ -14,7 +13,7 @@ ROM = b'not a cartridge'
 
 @pytest.fixture
 def opened(monkeypatch):
-    """The emulators the replay opens. They play no cartridge and read as a new game in Pallet Town."""
+    """The emulators the replay opens, which read as a new game in Pallet Town."""
     emulators = []
 
     class Emulator:
@@ -62,7 +61,6 @@ def test_a_compressed_journal_checkpoint_reaches_the_emulator_as_its_raw_state(t
 
 def test_a_yellow_checkpoint_replays_as_yellow_on_the_yellow_emulator(tmp_path, monkeypatch, opened):
     monkeypatch.setattr(yellow, 'YELLOW_SHA1', hashlib.sha1(ROM).hexdigest())
-    # Under Red's game data a Yellow replay is refused, as a scripted run refuses it.
     with pytest.raises(ValueError, match='POKESIM_GEN1_VARIANT=yellow'):
         replay(tmp_path / 'red')
     monkeypatch.setattr(progression, 'YELLOW', True)

@@ -11,8 +11,8 @@ from ..strategy_data import DATA, WORLD, object_hidden
 
 def bag_takes(s, obj):
     """Whether the game puts item ball ``obj``'s item in the bag: onto its stack while under 99, or into a
-    free entry of the bag's 20. A full bag leaves the ball in place. A TM ball counts as a new entry. Unlike
-    has_space, no entry is kept free, since this is the ball the only way on needs."""
+    free entry of the bag's 20. Unlike has_space it keeps no entry free, since the only way on needs this
+    ball."""
     bag = dict(s.items)
     item = ground_item(obj)['item']
     if item in bag:
@@ -48,8 +48,7 @@ class Pickups:
         bag = dict(s.items)
         if item in bag:
             return bag[item] < 99
-        # The Safari Zone keeps two entries free for its prizes, so a pickup never forces a trip out to sell.
-        # A dungeon keeps two free for its story items the same way.
+        # Keep entries free for story items, so a pickup never forces a trip out to sell.
         if s.map in SAFARI_INTERIOR:
             return len(bag) < 20 - SAFARI_PRIZE_SLOTS
         return len(bag) < (20 - DUNGEON_KEY_SLOTS if s.map in DUNGEONS else 20)
@@ -100,13 +99,8 @@ class Pickups:
         return goal
 
     def pick(self, s, nav, main, now):
-        """The pickup against ``main``, the goal it is handed, as ``(goal, start)``, or None.
-
-        A new pickup is found here but not started: ``start`` makes it the pickup under way, which the
-        overworld decision runs only when the step ends with the pickup running (decide pipeline rule A).
-        The scan and its wait are observations, so they are written here. A pickup under way has nothing
-        to start.
-        """
+        """The pickup against ``main`` as ``(goal, start)``, or None. ``start`` makes a new one the pickup under way,
+        and the caller runs it only when the step ends with the pickup running."""
         if (not nav.use_world or not s.party or s.in_battle
                 or main.key.startswith(('heal', 'restock', 'party_', 'teach_', 'league', 'champion'))):
             return None

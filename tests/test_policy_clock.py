@@ -1,4 +1,3 @@
-"""Policies read time only from the context clock in PlayClock frames, never from the wall."""
 import pytest
 
 from pokesim.runtime.policy import PolicyContext, Stillness
@@ -44,8 +43,7 @@ def test_stillness_ignores_battles_and_the_intro():
 
 
 def test_a_request_stands_on_a_fast_adventure_until_the_next_note():
-    # The coordinator's notes come on the wall clock. An adventure nine times faster than another
-    # plays 19,000 frames between two of them, and its request must stand through all of them.
+    # The coordinator's notes come on the wall clock, and a fast adventure can play 19,000 frames between two.
     c = Collection()
     for note in range(0, 95_000, 19_000):
         c.clock = note

@@ -1,10 +1,7 @@
 """``python -m pokesim.replay capture``: keep a stall bundle as a stuck scenario and list it in scenarios/index.toml.
 
-The save goes to the private scenarios folder that ``stuck-scenarios`` replays. The tracked index row
-names it by its cartridge and save hash, with the frames from that save to the moment the stall was noticed,
-what the replay is expected to do and the issue or pull request. A scenario for an open stall expects
-``stuck``. The fix flips it to ``passes``, and from then on the preflight fails when it gets stuck again.
-docs/design/replayable-bugs.md section 4.8.
+A scenario for an open stall expects ``stuck``. The fix flips it to ``passes``, and from then on the preflight
+fails when it gets stuck again.
 """
 from __future__ import annotations
 
@@ -70,16 +67,15 @@ def parse_party(values):
 
 
 def state_sha256(path):
-    """The SHA-256 of a save state's bytes, unpacked when it is kept gzipped, as a trace names its start."""
+    """The hash of the unpacked bytes, as a trace names its start."""
     with open_state(path) as stream:
         return hashlib.sha256(stream.read()).hexdigest()
 
 
 def source(path):
-    """The save a scenario starts from, the bundle's report, and the frames from that save to the notice.
+    """(the save a scenario starts from, the bundle's report, the frames from that save to the notice).
 
-    A bundle starts from its save from before the stall, or from the noticed moment when it has none.
-    A plain save is its own window."""
+    A bundle starts from its save from before the stall, or from the noticed moment when it has none."""
     path = Path(path)
     report, noticed, start = {}, None, path
     if path.is_dir():
@@ -97,7 +93,6 @@ def source(path):
 
 
 def rows(index=INDEX):
-    """The index's scenario rows, none when it does not exist."""
     index = Path(index)
     return tomllib.loads(index.read_text(encoding='utf-8')).get('scenario', []) if index.exists() else []
 
@@ -159,9 +154,8 @@ def capture(args):
             shutil.copyfile(args.fallback.with_suffix(suffix), folder / f'fallback{suffix}')
         scenario['fallback'] = 'fallback.state'
     (folder / 'scenario.json').write_text(json.dumps(scenario, indent=2) + '\n', encoding='utf-8')
-    # The tracked row names the clean cartridge only. The bytes the save was played on stay in the
-    # private start.json, since a patched cartridge's sha256 depends on nothing but its settings and
-    # the clean ROM, so a small setting could be found from it by trying them.
+    # The tracked row names the clean cartridge only. A patched cartridge's sha256 depends only on its
+    # settings and the clean ROM, so a private setting could be guessed from it.
     row = {'name': args.name, 'rom_sha1': read_manifest(start.with_suffix('.json')).get('rom_sha1', ''),
            'state_sha256': state_sha256(folder / 'start.state'), 'frames': frames, 'expect': args.expect}
     if report.get('kind'):

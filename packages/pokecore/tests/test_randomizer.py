@@ -1,4 +1,3 @@
-"""The seeded randomizer, on small synthetic game data."""
 import hashlib
 import json
 

@@ -1,8 +1,4 @@
-"""Portraits decoded from the owner's own cartridge.
-
-The pixel-exact check needs a ROM and a pret/pokered checkout, so it is skipped where
-either is missing. Everything else runs anywhere.
-"""
+"""The pixel-exact check needs a ROM and a pret/pokered checkout. Everything else runs anywhere."""
 import os
 from pathlib import Path
 

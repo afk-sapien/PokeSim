@@ -1,4 +1,4 @@
-"""Gen II hook signatures and setup writes on real cartridges. Collected only when POKESIM_CORE_GEN2_ROMS is set.
+"""Collected only when POKESIM_CORE_GEN2_ROMS is set.
 
 Set POKESIM_CORE_GEN2_DATA to a directory of <version>/data.json game tables to also check the
 hooks against the consumer's full symbol table.
@@ -16,7 +16,7 @@ from pokecore.gen2 import hooks, resets
 pytest.importorskip('pyboy_rs')
 
 FOUGHT, SHOWN, GS = 'EVENT_FOUGHT_LUGIA', 'EVENT_WHIRL_ISLAND_LUGIA_CHAMBER_LUGIA', 'EVENT_GOT_GS_BALL_FROM_GOLDENROD_POKEMON_CENTER'
-# Indexes from the pinned pret event constants, the same in all three games.
+# pret event constants, the same in all three games.
 EVENTS = {FOUGHT: 792, SHOWN: 1853, GS: 832}
 CHIKORITA = {'name': 'Chikorita', 'growth': 'MEDIUM_SLOW', 'stats': [45, 49, 65, 45, 49, 65],
              'learnset': [[1, 33], [1, 45], [8, 75], [12, 115]]}

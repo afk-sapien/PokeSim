@@ -1,14 +1,7 @@
 """Play a cartridge of either generation with its policy and no application around it.
 
-The stall finder, the stuck scenarios, the ladder and the replay tools share this, so a checkpoint one of
-them writes replays in the others and in the application. The cartridge picks its generation's adapter
-(runtime/adapter.py), and only that generation's code is imported.
-
-A Gen II run keeps the parts of the runtime that decide where the run goes: the clock locked to game
-time, the League count past the cartridge's cap, the Mart stock and the recovery the guards start when
-the screen stops changing. Like a Red, Blue or Yellow run, it also keeps the walked steps, the returns,
-the Champion counter's offers and the legendary retries in a store of its own (``open_store``).
-Rewards, statistics, trades and notifications stay out.
+A run keeps every part of the runtime that decides where it goes, so its checkpoints replay in the
+application. Rewards, statistics, trades and notifications stay out.
 """
 from __future__ import annotations
 
@@ -27,9 +20,8 @@ from .supervision import Tables
 
 
 class RunClock:
-    """The run's frames as the PlayClock the counters read, which a reload never takes back, and the frames
-    a healthy hunt spent from its budget, which no quiet clock counts (invariants.spare), with each hunt's
-    share of them (invariants.allowance)."""
+    """The run's frames as the PlayClock the counters read, which a reload never takes back. ``exempt`` is the
+    frames a healthy hunt spent from its budget, which no quiet clock counts."""
 
     def __init__(self, run):
         self.run, self.exempt, self.settled = run, 0, None
@@ -40,8 +32,7 @@ class RunClock:
         return self.run.frame
 
     def take_hunts(self, data):
-        """Go on from the hunt counts a save's PlayClock kept, as a live worker does, so a hunt taken up
-        from that save spares only what is left of its cap."""
+        """Go on from a save's hunt counts, so a hunt taken up again spares only what is left of its cap."""
         from ..play_clock import PlayClock
         clock = PlayClock(data)
         self.hunts, self.spared = clock.hunts, clock.spared
@@ -54,11 +45,10 @@ class HeadlessRun(runtime_trace.HeadlessPins):
 
     def __init__(self, rom, checkpoint=None, seed=7, rng=None, trace=None, pins=None, reseed=False,
                  fair_wild_dvs=None, data_root=None):
-        """``trace`` is a folder to record the run in, one segment from the start, as an adventure's
-        trace folder keeps them. None records nothing. ``pins`` is a trace segment's ``pin_script``, the
-        pins a replay of it sets. ``reseed`` gives a loaded checkpoint's policy ``seed`` in place of the
-        random state it saved. ``fair_wild_dvs`` rerolls wild DVs in Red, Blue and Yellow, keyed from the
-        seed when True or by the bytes given. ``data_root`` is where Gen II reads its game data."""
+        """``trace`` is a folder to record the run in. ``pins`` is a trace segment's ``pin_script``. ``reseed``
+        gives a loaded checkpoint's policy ``seed`` in place of the random state it saved. ``fair_wild_dvs``
+        rerolls Gen I wild DVs, keyed from the seed when True or by the bytes given. ``data_root`` is where
+        Gen II reads its game data."""
         rom = Path(rom)
         self.adapter = adapter_for(rom.read_bytes(), data_root)
         self.generation, self.rom_sha1 = self.adapter.generation, self.adapter.sha1
@@ -66,11 +56,10 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         self.rng, self.seed = rng, seed
         self.frame = 0
         self.play_clock = RunClock(self)
-        # The journal entries the last read confirmed, which the read wrote to the run's store.
+        # The journal entries the last read confirmed.
         self.events = []
         self.adapter.boot(self, rom, trace=trace, fair_wild_dvs=fair_wild_dvs)
         from ..invariants import Invariants
-        # The waste counters the application's worker keeps, counted at each decision (adapter.decided).
         self.invariants = Invariants(self.generation, exempt=lambda: self.play_clock.exempt,
                                      settled=lambda frame: progress_events.settled(getattr(self, 'store', None), frame))
         self.policy = self.adapter.new_policy(self, seed)
@@ -80,9 +69,8 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         options = self.adapter.options if settings.options_each_decision else None
         self.loop = GameLoop(self, Decider(lambda: self.frame, options, wait=settings.wait), self.tick)
         if checkpoint:
-            # A checkpoint carries the policy's own random state, so every run of one checkpoint
-            # makes the same choices whatever seed is asked for. Exploring needs the seed to matter;
-            # replaying a saved stall needs the original choices, so this is the caller's decision.
+            # A checkpoint carries the policy's random state, so without ``reseed`` every run of it makes the
+            # same choices whatever seed is asked for.
             self._load(Path(checkpoint), reseed=reseed, first=True)
         else:
             self.adapter.start_fresh(self)
@@ -97,8 +85,7 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         self.adapter.check(metadata)
         self.adapter.before_load(self, first)
         if first:
-            # The run counts its frames on from the save's, before the policy reads a wait timed on them.
-            # A reload keeps counting, so the frames never go back.
+            # Set before the policy reads a wait timed on it. A reload keeps counting, so the frames never go back.
             self.frame = metadata.get('frame', 0)
             # A reload keeps the run's own hunt counts, as PlayClock.restore does live.
             if metadata.get('play_clock'):
@@ -119,21 +106,18 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         self.adapter.after_load(self, metadata, first)
 
     def reload(self, path, why):
-        """Go back to a checkpoint as the application's guards do for ``why`` (runtime/supervision.py),
-        idling a moment so the trouble differs. As there, the reload writes its progress row first and the
-        counters forget their last reads after it."""
+        """Go back to a checkpoint as the application's guards do (runtime/unstick.py)."""
         frame = self.frame
         progress_events.reload(self.store, why)
         with runtime_trace.reason(self, 'reload'):
             self._load(Path(path))
         self.invariants.reset()
-        # The same save and the same choices would replay the same trouble. A scenario's own
-        # generator picks the idle, and otherwise the reload stream does, so a rerun idles the same.
+        # The same save and the same choices would replay the same trouble. The idle comes from a seeded
+        # stream, so a rerun idles the same.
         self.tick(1 + self.rng.randrange(RELOAD_IDLE) if self.rng else reload_idle(self.seed, frame))
 
     def open_store(self):
-        """A store of the run's own, in a folder ``stop`` removes. Its claims count on the run's frames,
-        as an adventure's on its PlayClock."""
+        """A store of the run's own, in a folder ``stop`` removes. Its claims count on the run's frames."""
         import tempfile
 
         from ..store import Store
@@ -144,25 +128,21 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         self.store.settled = lambda: self.play_clock.settled
 
     def manifest(self):
-        """The manifest a checkpoint of this moment carries."""
         return checkpoint_manifest(self.policy, rom_sha1=self.rom_sha1, rom_sha256=self.pb.rom_sha256,
                                    frame=self.frame, **self.adapter.manifest_fields(self))
 
     def state(self):
-        """The save state of this moment."""
         self.adapter.before_save(self.pb)
         stream = io.BytesIO()
         self.pb.save_state(stream)
         return stream.getvalue()
 
     def save(self, path, compress=False):
-        """Write a checkpoint the application and the replay tools both accept. ``compress`` writes
-        the state and its manifest gzipped, as the library keeps journal saves."""
+        """``compress`` gzips the state and its manifest, as the library keeps journal saves."""
         return CheckpointStore(path.parent).write_checkpoint(self.state(), self.manifest(), name=path.name,
                                                              compress=compress)
 
     def read(self):
-        """The snapshot of the game as it is now."""
         return self.adapter.read(self)
 
     def tick(self, frames):
@@ -171,8 +151,6 @@ class HeadlessRun(runtime_trace.HeadlessPins):
             self.frame += frames
 
     def step(self, snapshot):
-        """One decision, counted as the application's worker counts it, and its actions, through the loop
-        the application plays."""
         self.feed_pins(snapshot)
         self.loop.decide(snapshot)
         self.adapter.decided(self, snapshot)

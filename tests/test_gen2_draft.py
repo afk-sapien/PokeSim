@@ -30,8 +30,6 @@ def no_deep_copy(monkeypatch):
 
 
 def edit(p):
-    """A build that replaces slots, adds one and removes one, and adds a stand-down and a milestone, as a
-    rung's build may."""
     p.collection['failures'] = {**p.collection['failures'], 'Abra': [1, 2, 3]}
     p.collection['phase'] = 'train'
     p.collection['new'] = [1]
@@ -49,7 +47,6 @@ def test_a_rejected_draft_leaves_the_live_state_untouched(no_deep_copy):
     assert set(writes) == {('collection', 'failures'), ('collection', 'phase'), ('collection', 'new'),
                            ('collection', 'order'), ('monitor', 'no_route'), 'completed'}
     assert writes[('collection', 'order')] is collection._MISSING
-    # Not landing the writes leaves the state as it was, with the slots no build touched kept as they were.
     assert state(p) == before
     assert p.completed is completed and p.collection['target'] is hunt
     collection.write(p, writes)
@@ -77,13 +74,12 @@ def test_a_picked_rung_keeps_the_stand_down_a_later_rung_landed():
     rungs = Rungs(p, SimpleNamespace(map=1))
 
     def sources():
-        # One source stalled and the rung offers the next, as item_sources does.
         stand_down(p, 'source:a')
         p.completed['source_tried'] = True
         return SimpleNamespace(key='next-source', label='next', map_name='HERE', x=1, y=1, face=None)
 
     def store():
-        # This errand stalled and offers nothing, so its stand-down lands at once.
+        # An errand that offers nothing lands its stand-down at once.
         stand_down(p, 'store:b')
         p.completed['store_tried'] = True
 
@@ -98,6 +94,6 @@ def test_a_picked_rung_keeps_the_stand_down_a_later_rung_landed():
 
 def test_a_table_the_build_makes_is_a_write(no_deep_copy):
     p = policy()
-    # The monitor makes a missing table as it reads, as standing_down does.
+    # standing_down makes a missing table as it reads.
     _, writes = collection.draft(p, lambda: p.monitor_tables.setdefault('stood_down', {}))
     assert writes == {('monitor', 'stood_down'): {}} and 'stood_down' not in p.monitor_tables

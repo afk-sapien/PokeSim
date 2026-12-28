@@ -1,8 +1,4 @@
-"""The trade builder: the owner picks a Pokémon in two adventures, and only hard limits stop the trade.
-
-In 0.5.0 trading is automatic or built by hand, so trade offers, manual Cable Club
-sessions and Ask me first suggestions have no routes and no tab.
-"""
+"""The trade builder: the owner picks a Pokémon in two adventures, and only hard limits stop the trade."""
 import re
 
 import pytest
@@ -52,7 +48,6 @@ def test_targets_grey_out_games_that_cannot_take_the_chosen_pokemon(built):
     service, left, right = built.manager.builder, built.data['left_id'], built.data['right_id']
     row = service.targets(left, '0')['adventures'][0]
     assert row['id'] == right and row['available'] is True and row['reason'] == ''
-    # A Gen II-only Pokémon cannot go to a Red game, so Red is greyed out before its PC opens.
     make_crystal(built.peers[left], compatible=False)
     row = service.targets(left, '0')['adventures'][0]
     assert row['available'] is False
@@ -122,11 +117,10 @@ def test_a_trade_with_a_busy_game_is_queued_and_runs_once_the_hold_clears(built,
     assert trade['state'] == 'queued' and trade['position'] == 1 and trade['cancellable'] is True
     card = c.adventure_status(left)['queued'][0]
     assert card['busy'] is True and card['cancellable'] is True and card['peer_name'] == 'Second Red'
-    # It waits while the other exchange runs, and nothing is prepared for it yet.
     assert c.drain_manual() is None and c.schedule_once() is None
     assert c.manual_status(trade['id'])['state'] == 'queued'
     assert built.cable_calls == [] and all(peer.prepared == [] for peer in built.peers.values())
-    # The exchange finished but the worker still holds the game: still in line, not refused.
+    # The exchange finished but the worker still holds the game.
     built.registry.update_transaction(tid, phase='aborted', decision='ABORT')
     assert c.drain_manual() is None
     assert c.manual_status(trade['id'])['state'] == 'queued'
@@ -150,7 +144,6 @@ def test_a_queued_trade_whose_pokemon_left_is_cancelled_at_its_turn(built, monke
     status = c.manual_status(trade['id'])
     assert status['state'] == 'rejected'
     assert status['error'] == 'Cancelled: Pikachu is no longer in First Red’s party or boxes'
-    # Neither save was touched: no exchange was recorded and no worker prepared anything.
     assert [row['id'] for row in built.registry.transactions()] == [tid]
     assert built.cable_calls == [] and all(peer.prepared == [] for peer in built.peers.values())
 
@@ -197,8 +190,7 @@ def test_only_a_trade_still_in_line_can_be_cancelled(built):
 
 
 def test_a_request_id_returns_only_the_trade_it_queued_for_the_same_choice(built):
-    """Sending a request again returns its trade. Another choice under a trade's ID, as someone who only
-    saw that ID on a shared adventure could send, learns nothing about that trade."""
+    """Someone who only saw a trade's ID on a shared adventure must learn nothing about that trade."""
     service, c = built.manager.builder, built.coordinator
     left, right = built.data['left_id'], built.data['right_id']
     choice = {'from_id': left, 'from_key': '0', 'to_id': right, 'to_key': '1'}
@@ -282,10 +274,7 @@ def test_builder_routes_pass_through_and_refuse_view_only(managed, monkeypatch):
 
 
 def test_offer_and_cable_session_routes_are_gone(managed):  # noqa: F811
-    """An open Library has no trade offers, which need another person, and no Cable Club session.
-
-    The reads that fill the Make a trade picker stay, so they answer here too.
-    """
+    """An open Library has no trade offers, which need another person. The picker's reads stay."""
     client, aid, oid = managed.client, managed.aid, identifier()
     routes = {path for _, path in writes(managed.app, aid)}
     assert not any('trade-offers' in path or 'cable-sessions' in path for path in routes)
@@ -299,7 +288,6 @@ def test_offer_and_cable_session_routes_are_gone(managed):  # noqa: F811
             ('POST', f'/api/v1/interactions/trade-offers/{oid}/accept'),
             ('POST', f'/api/v1/interactions/trade-offers/{oid}/decline'),
             ('POST', f'/api/v1/interactions/trade-offers/{oid}/cancel'),
-            # The old name for cancelling an offer.
             ('POST', f'/api/v1/interactions/trade-offers/{oid}/withdraw'),
             ('GET', f'/api/v1/interactions/cable-sessions/partners?adventure_id={aid}'),
             ('GET', f'/api/v1/interactions/cable-sessions/{oid}'),
@@ -344,7 +332,7 @@ def test_trading_page_with_accounts_adds_the_offers_tab_and_people_switches(view
 
 
 def test_automatic_trades_start_on_their_own_whatever_ask_me_first_said(setup):  # noqa: F811
-    # A library from rc44 may have Ask me first on and suggestions waiting. Both are ignored.
+    # An old library may have Ask me first on and suggestions waiting.
     setup.registry.set_setting('trade_auto_library', {'ask_first': True})
     setup.registry.set_setting('trade_requests', {'requests': [
         {'id': identifier(), 'status': 'pending', 'left_id': setup.data['left_id'], 'left_key': '0',

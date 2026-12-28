@@ -105,13 +105,10 @@ def test_tower_challenge_stands_down_when_its_team_cannot_be_assembled(real_data
     assert 'tower' not in policy.collection
     assert 'tower' not in policy.completed
     assert policy.collection['training'] == previous
-    # No timer holds the next challenge back. The collection arbiter weighs it as filler.
     assert 'tower_after' not in policy.collection
 
 
 def test_tower_trip_stays_home_while_a_full_party_has_nowhere_to_deposit(real_data):
-    """With six in the party and every box full, the Tower team cannot be put together. The trip to
-    Olivine stands down at once and is not started again until a box slot frees up."""
     if real_data.game != 'crystal':
         pytest.skip('Only Crystal has the Battle Tower')
     from pokesim.gen2.policy import Goal as RealGoal, Policy as RealPolicy
@@ -132,24 +129,18 @@ def test_tower_trip_stays_home_while_a_full_party_has_nowhere_to_deposit(real_da
     assert journey(policy, full, RealGoal) is None
     assert 'tower' not in policy.collection
     assert policy.collection['training'] == previous
-    # A new challenge waits for the storage stand-down, not a timer.
     assert 'tower_after' not in policy.collection
     from pokesim.gen2.standdown import standing_down
     from pokesim.gen2.tower import ROOM_KEY
     assert standing_down(policy, ROOM_KEY)
     assert journey(policy, full, RealGoal) is None
-    # Three freed slots let the three spare party members be deposited again.
     roomy = SimpleNamespace(**{**vars(full), 'box_counts': (20,) * 13 + (17,)})
     assert not no_room(policy, roomy, [key(m) for m in party[:3]])
-    # So does a spare that can be released.
     policy.release_target = lambda _: mon('spare', box=3, position=7)
     assert not no_room(policy, full, [key(m) for m in party[:3]])
 
 
 def test_tower_trip_counts_the_slots_its_swaps_need(real_data):
-    """One free slot let a Crystal Tower trip travel to Olivine, where the party of six still had four
-    Pokémon to deposit for one withdrawal. The boxes filled up, the challenge stood down and the trip
-    was planned again after the wait, only to stand down at the same PC."""
     from pokesim.gen2.teams import no_room
     policy = Policy()
     party = [mon(name) for name in 'abcdef']
@@ -158,7 +149,6 @@ def test_tower_trip_counts_the_slots_its_swaps_need(real_data):
     for free, blocked in [(0, True), (1, True), (2, True), (3, False)]:
         boxes = (20,) * 13 + (20 - free,)
         assert no_room(policy, snapshot(party, [partner], boxes=boxes), wanted) is blocked, free
-    # A releasable spare still makes room as it is needed.
     policy.spare = mon('spare', box=3, position=7)
     assert not no_room(policy, snapshot(party, [partner], boxes=(20,) * 14), wanted)
     # A full party deposits before it withdraws, so it needs a free slot even when the swaps even out.

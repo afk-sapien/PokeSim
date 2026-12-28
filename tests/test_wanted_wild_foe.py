@@ -1,15 +1,4 @@
-"""What a Red, Blue or Yellow battle does with a wild foe it wants to catch.
-
-A missing entry and a copy the PC would keep meet the same rules (battle.wanted_wild_foe): a foe that can
-end the battle gets a ball first, a status move or a partner helps, then a hit whose worst ordinary roll
-leaves the foe standing weakens it whenever that beats a ball as it stands with a critical knockout priced in,
-before or after a status lands. A shiny or a legendary prices the same hit over every ball in the bag, and a
-partner with such a hit comes in when the battler has none. A critical is judged on the stats the cartridge
-uses for it, so a stat stage or a badge never hides a knockout. A long shot nobody can weaken waits for later,
-and anything else gets a ball as it stands on any goal. A copy the PC
-would keep also asks that its catcher is safe, and inside the throw band safe means only that the catcher
-survives the foe's next hit plus its own poison or burn.
-"""
+"""What a Red, Blue or Yellow battle does with a wild foe it wants to catch (battle.wanted_wild_foe)."""
 from dataclasses import asdict, replace
 
 import pytest
@@ -43,7 +32,6 @@ def test_a_kept_long_shot_brings_in_the_partner_that_can_weaken_it_on_any_goal(k
     assert not any(0 < damage(mid, STRONG, enemy) < enemy.hp for mid in STRONG.moves if mid)
     decision = choose_battle(s, s.party[0], enemy, 0, kind=kind, keeps=lambda: True)
     assert (decision.kind, decision.index, decision.catch) == ('switch', 1, True)
-    # Nobody here can weaken it, so it waits for a new move, member or ball, as a missing entry does.
     s, enemy = meeting(114, (STRONG,), owned=frozenset({1, 114}))
     decision = choose_battle(s, s.party[0], enemy, 0, kind=kind, keeps=lambda: True)
     assert (decision.kind, decision.defer) == ('run', True)
@@ -90,8 +78,7 @@ def test_a_critical_that_could_knock_the_foe_out_is_priced_not_banned():
 
 def test_a_two_hit_move_risks_one_critical_roll():
     # Generation I rolls the critical and the damage once a move, and each hit repeats them, so both kicks
-    # are critical or neither is. One roll at about 1 in 5 leaves the hit worth more than a ball as it
-    # stands, and two rolls would not.
+    # are critical or neither is.
     worn = replace(PIDGEY, hp=30)
     kicker = mon(species=sid(125), level=32, hp=120, max_hp=120, moves=(24, 0, 0, 0), pp=(30, 0, 0, 0), attack=55)
     assert gentle_hit(24, kicker, worn) and damage(24, kicker, worn, worst=True, critical=True) >= worn.hp
@@ -102,7 +89,6 @@ def test_a_two_hit_move_risks_one_critical_roll():
 def test_a_foe_with_a_status_gets_the_same_hit_test_before_a_ball():
     asleep = replace(PIDGEY, status=2)
     assert (kept((TACKLER,), asleep).kind, kept((TACKLER,), asleep).index) == ('fight', 0)
-    # With no hit that leaves it standing, the sleeping copy gets a ball as it stands.
     assert kept((STRONG_TACKLE,), asleep).kind == 'item'
     # Poison takes a sixteenth of the foe's HP after its turn, so the hit must leave room for it.
     poisoned = replace(PIDGEY, hp=31, status=8)
@@ -121,10 +107,8 @@ POISON = CATCHER.max_hp // 16
 @pytest.mark.parametrize('kind', [STORY, TRAIN])
 def test_a_poisoned_or_worn_catcher_throws_inside_the_band_when_it_survives_the_next_turn(kind):
     assert kept((CATCHER,), HURT, kind).kind == 'item'
-    # Its HP is over the foe's next hit plus the poison, by one.
     edge = replace(CATCHER, hp=int(INCOMING) + POISON + 1)
     assert kept((edge,), HURT, kind).kind == 'item'
-    # A healthy catcher at a sliver over the foe's next hit throws too.
     worn = replace(CATCHER, status=0, hp=int(INCOMING) + 1)
     assert kept((worn,), HURT, kind).kind == 'item'
 
@@ -134,11 +118,9 @@ def test_a_catcher_the_next_turn_would_knock_out_switches_or_leaves_and_never_th
     fainting = replace(CATCHER, hp=int(INCOMING) + POISON)
     decision = kept((fainting,), HURT, kind)
     assert (decision.kind, decision.catch) == ('run', True)
-    # A partner that survives the foe's next hit comes in to throw instead.
     partner = mon(level=30, hp=90, max_hp=90)
     decision = kept((fainting, partner), HURT, kind)
     assert (decision.kind, decision.index) == ('switch', 1)
-    # A partner the next hit would knock out is no help.
     weak = replace(partner, hp=1)
     assert kept((fainting, weak), HURT, kind).kind == 'run'
 
@@ -152,7 +134,6 @@ def test_the_band_judges_the_worst_ordinary_hit_not_the_mean_one(kind):
     assert mean < catcher.hp <= worst
     assert kept((catcher,), fury, kind).kind == 'run'
     assert kept((replace(catcher, hp=int(worst) + 1),), fury, kind).kind == 'item'
-    # A single hit at the top damage roll, which the mean roll sits under.
     strong = replace(HURT, attack=100)
     mean, worst = damage(33, strong, CATCHER), damage(33, strong, CATCHER, worst=True)
     catcher = replace(CATCHER, status=0, hp=int(mean) + 1)
@@ -163,7 +144,6 @@ def test_the_band_judges_the_worst_ordinary_hit_not_the_mean_one(kind):
 
 
 def test_outside_the_band_a_poisoned_catcher_is_no_catcher():
-    # Nothing changes above the band: the catch rule passes and the stance decides.
     assert not kept((CATCHER,), PIDGEY, TRAIN).catch
 
 
@@ -174,19 +154,17 @@ LEGENDS = frozenset({1, 144, 145, 146, 150})
 
 
 def thrown(balls, attempts, enemy=PIDGEY, owned=OWNED):
-    """The decision for a kept copy after ``attempts`` throws, with ``balls`` Ultra Balls left."""
     s = state(in_battle=1, owned=owned, party=(STRONG_TACKLE,), items=((ITEMS['ULTRA_BALL'], balls),))
     return choose_battle(s, s.party[0], enemy, 0, catch_attempts=attempts, keeps=lambda: True)
 
 
 def test_a_kept_copy_throws_past_five_while_the_balls_above_the_reserve_hold_a_catch():
-    # A Red run threw five Ultra Balls at a full-HP foe, then fought it with the rest in the bag, and hosted
-    # Red runs gave ten foes up the same way with 5 to 24 left. Past the first five a ball goes while the
-    # balls above the shop's reserve of 10 hold the throws one catch is expected to take at the foe's HP.
+    # Past the first five a ball goes while the balls above the shop's reserve of 10 hold the throws one
+    # catch is expected to take at the foe's HP.
     assert throw_chance(SPECIES[PIDGEY.species]['catch_rate'], ITEMS['ULTRA_BALL'], PIDGEY) > 1 / 3
     assert (thrown(24, 5).kind, thrown(24, 5).catch) == ('item', True)
     assert thrown(13, 9).catch
-    # At the reserve the first five are all, as before, so a throw past them never starts a restock.
+    # At the reserve the first five are all, so a throw past them never starts a restock.
     assert not thrown(12, 5).catch and not thrown(10, 5).catch
     assert thrown(10, 4).catch
 
@@ -203,8 +181,6 @@ def test_the_throws_past_five_follow_the_catch_chance_at_the_foe_hp():
 
 
 def once(party, enemy=SHINY, balls=14, ball='ULTRA_BALL', shiny=True, attempts=0, **changes):
-    """The decision for a wild shiny, or a legendary, with ``party[0]`` out, ``balls`` of ``ball`` and
-    ``attempts`` throws made this battle."""
     changes.setdefault('items', ((ITEMS[ball], balls),))
     s = state(in_battle=1, party=party, enemy_shiny=shiny, enemy_species=enemy.species, enemy_level=enemy.level,
               **changes)
@@ -213,8 +189,7 @@ def once(party, enemy=SHINY, balls=14, ball='ULTRA_BALL', shiny=True, attempts=0
 
 @pytest.mark.parametrize('ball', ['POKE_BALL', 'ULTRA_BALL'])
 def test_a_full_hp_shiny_gets_a_hit_that_cannot_knock_it_out_before_a_ball(ball):
-    # A full-HP shiny missed 14 Ultra Balls, about 1 in 5 for the whole bag. A Tackle whose critical at the
-    # top roll leaves it standing risks nothing and raises the chance of every throw after it.
+    # A Tackle whose critical at the top roll leaves it standing risks nothing.
     assert 0.10 < throw_chance(SPECIES[SHINY.species]['catch_rate'], ITEMS['ULTRA_BALL'], SHINY) < 0.11
     assert gentle_hit(33, TACKLER, SHINY) and damage(33, TACKLER, SHINY, worst=True, critical=True) < SHINY.hp
     decision = once((TACKLER,), ball=ball)
@@ -222,11 +197,9 @@ def test_a_full_hp_shiny_gets_a_hit_that_cannot_knock_it_out_before_a_ball(ball)
 
 
 def test_a_shiny_brings_in_the_partner_whose_hit_cannot_knock_it_out():
-    # Every move of the battler out knocks the shiny out or does nothing, so the partner with the Tackle comes in.
     assert not any(gentle_hit(mid, STRONG, SHINY) for mid in STRONG.moves if mid)
     decision = once((STRONG, TACKLER))
     assert (decision.kind, decision.index, decision.catch) == ('switch', 1, True)
-    # With nobody who can weaken it, the ball is thrown.
     assert once((STRONG,)).kind == 'item'
 
 
@@ -238,8 +211,7 @@ def test_a_shiny_prices_a_critical_knockout_over_the_whole_bag():
     assert damage(33, hitter, small, worst=True) < small.hp <= damage(33, hitter, small, worst=True, critical=True)
     assert once((hitter,), small).kind == 'fight'
     assert (once((hitter,), small, balls=40).kind, once((hitter,), small, balls=40).reason) == ('item', PRICED_OUT)
-    # A Master Ball the shiny may take catches it for sure, so the hit that risks a knockout gives way,
-    # and the one that risks nothing still saves balls.
+    # A Master Ball catches it for sure, so only the hit that risks nothing is worth making.
     master = dict(items=((ITEMS['ULTRA_BALL'], 14), (ITEMS['MASTER_BALL'], 1)), owned=LEGENDS)
     assert once((hitter,), small, **master).reason == PRICED_OUT
     assert once((TACKLER,), **master).reason == WEAKEN
@@ -259,8 +231,7 @@ OWN_DVS = (11, 15, 12, 15, 15)
 
 def test_a_critical_ignores_a_raised_defense_and_a_lowered_attack():
     # A critical hit uses the battler's party copy and the foe's stats from its species, level and DVs, so
-    # two raised Defense stages on the foe, or a halved Attack on the battler, hide its knockout only from
-    # the battle stats. With 40 balls the ball as it stands wins, as it does with no stage at all.
+    # stat stages do not change it.
     small = replace(SHINY, hp=30, max_hp=30)
     hitter = replace(TACKLER, attack=100)
     raised = replace(small, defense=small.defense * 2, dvs=OWN_DVS)
@@ -276,8 +247,7 @@ def test_a_critical_ignores_a_raised_defense_and_a_lowered_attack():
 
 
 def test_a_partner_is_judged_with_its_badge_boost():
-    # Sent out, a partner's Attack rises by an eighth with the Boulder Badge, and then its Tackle at the top
-    # roll knocks the shiny out, so it is no partner for the catch.
+    # Sent out, a partner's Attack rises by an eighth with the Boulder Badge.
     small = replace(SHINY, hp=30, max_hp=30)
     partner = replace(TACKLER, attack=143)
     assert damage(33, partner, small, worst=True) < small.hp <= damage(33, replace(partner, attack=160), small, worst=True)
@@ -286,8 +256,6 @@ def test_a_partner_is_judged_with_its_badge_boost():
 
 
 def test_the_policy_uses_the_priced_hit_on_a_shiny_or_a_legendary_rather_than_leaving(monkeypatch):
-    # A full-HP shiny got the priced hit and the battle ended on turn one with no ball thrown, because the
-    # policy still left whenever a shiny or an uncaught legendary met any move but sleep or paralysis.
     from pokesim.policies.battle import Decision
     from pokesim.policies.strategic import StrategicPolicy
     bird = replace(SHINY, species=sid(144), types=(25, 2))
@@ -306,9 +274,7 @@ def test_the_policy_uses_the_priced_hit_on_a_shiny_or_a_legendary_rather_than_le
 
 
 def test_when_the_priced_hit_cannot_start_the_policy_throws_the_ball(monkeypatch):
-    # The fallback loop tried every other move when the chosen one would not start. That other move was
-    # never priced and can knock the foe out, and a run loses a foe the catch rule wanted, so the best ball
-    # is thrown. The same holds for a capture the PC would keep.
+    # When the chosen move will not start, any other move is unpriced and can knock the foe out.
     from pokesim.policies.battle import Decision
     from pokesim.policies.strategic import StrategicPolicy
     two = replace(TACKLER, moves=(33, 98, 0, 0), pp=(35, 30, 0, 0))
@@ -325,7 +291,6 @@ def test_when_the_priced_hit_cannot_start_the_policy_throws_the_ball(monkeypatch
         monkeypatch.setattr(policy, '_start_shortcut', lambda s, machine, key, purpose, on_done=None:
                             None if key[:2] == ('move', chosen) else list(key[:2]))
         assert policy._battle_shortcut(s, two, enemy) == ['item', ITEMS['ULTRA_BALL']]
-    # Any other wild battle still falls back to the next move.
     policy = StrategicPolicy(seed=1)
     monkeypatch.setattr(policy, '_run', lambda snapshot: ['run'])
     monkeypatch.setattr(policy, '_start_shortcut',
@@ -336,9 +301,7 @@ def test_when_the_priced_hit_cannot_start_the_policy_throws_the_ball(monkeypatch
 
 
 def test_a_ball_counts_against_the_throw_limit_once_it_leaves_the_bag(monkeypatch):
-    # A ball input the game refused, a bag that never opened, spends no ball, so it must not use up the last
-    # of the throw limit and end the catch in a retreat. The decided ball and the fallback's ball both count
-    # when the shortcut sees the ball leave the bag.
+    # A bag that never opened spends no ball, so it must not use up the last of the throw limit.
     from types import SimpleNamespace
     from pokesim.policies.battle import Decision
     from pokesim.policies.strategic import StrategicPolicy
@@ -368,11 +331,9 @@ def test_a_ball_counts_against_the_throw_limit_once_it_leaves_the_bag(monkeypatc
 
 def test_damage_quarters_attack_and_defense_once_either_is_over_255():
     # The cartridge quarters both stats once either is over 255 and doubles the level for a critical
-    # (pokered GetDamageVarsForPlayerAttack). A critical Swift at level 75 from an Attack of 256 on a Defense
-    # of 139 does 142, where Attack over Defense unquartered priced 139.5.
+    # (pokered GetDamageVarsForPlayerAttack). Unquartered, this critical Swift would do 139.5.
     assert damage(129, mon(level=75, attack=256), replace(SHINY, defense=139), worst=True, critical=True) == 142
-    # A top ordinary Pay Day at level 100 from an Attack of 256 on a Defense of 27 does 360, so it is no gentle
-    # hit on a foe with 350 HP. Unquartered it priced about 346 with the critical share.
+    # Unquartered, this Pay Day would do about 346 and look safe on a foe with 350 HP.
     payer = mon(level=100, attack=256, moves=(6, 0, 0, 0), pp=(20, 0, 0, 0))
     foe = replace(SHINY, hp=350, max_hp=350, defense=27)
     assert damage(6, payer, foe, worst=True) >= 360
@@ -461,8 +422,6 @@ def test_a_confused_or_seeded_shiny_gets_no_hit_its_own_turn_could_finish():
 
 @pytest.mark.parametrize('mid', [52, 40, 93, 60])
 def test_a_kept_copy_gets_no_hit_that_can_wear_it_further_or_confuse_it(mid):
-    # The ordinary wanted foe meets the shiny's rules: a new burn or poison, or a confusion whose self-hit can
-    # knock it out after the hit, get the ball as it stands, and so does a foe already confused.
     from pokesim.policies.battle import Foe
     hitter = replace(TACKLER, moves=(mid, 0, 0, 0), pp=(25, 0, 0, 0))
     assert gentle_hit(mid, hitter, PIDGEY)
@@ -495,8 +454,7 @@ def test_a_shiny_whose_recoil_would_knock_it_out_after_the_hit_gets_no_hit():
 
 def test_a_critical_that_leaves_the_foe_to_its_own_recoil_is_priced_as_a_knockout():
     # At 46 HP the worst ordinary Tackle leaves the shiny out of its Double-Edge recoil's reach, but a critical
-    # at the top roll leaves it where the recoil finishes it. That critical counts against the hit as a
-    # critical knockout does, so 40 balls, or a Master Ball it may take, are thrown as it stands.
+    # at the top roll leaves it where the recoil finishes it.
     low = replace(RECOILER, hp=46)
     assert gentle_hit(33, TACKLER, low)
     assert not knocks_itself_out(low, TACKLER, low.hp - damage(33, TACKLER, low, worst=True))
@@ -509,7 +467,7 @@ def test_a_critical_that_leaves_the_foe_to_its_own_recoil_is_priced_as_a_knockou
 
 def test_the_bag_after_a_hit_counts_the_poison_that_keeps_ticking():
     # Seismic Toss leaves a poisoned bird at 11 HP, and its poison takes 10 after each turn, so one ball
-    # gets a throw at 1 HP and the second never does. Priced at 11 HP, both balls made the hit look worth it.
+    # gets a throw at 1 HP and the second never does.
     bird = replace(SHINY, species=sid(144), types=(25, 2), hp=80, max_hp=160, status=8)
     tosser = replace(TACKLER, level=69, moves=(69, 0, 0, 0), pp=(20, 0, 0, 0))
     assert gentle_hit(69, tosser, bird)
@@ -544,7 +502,6 @@ def test_no_switch_gives_a_foe_whose_recoil_can_knock_it_out_a_free_turn():
     sleeper = mon(level=30, hp=90, max_hp=90, moves=(47, 33, 0, 0), pp=(15, 35, 0, 0), attack=40, defense=40)
     assert (once((STRONG, sleeper), RECOILER).kind, once((STRONG, sleeper), RECOILER).index) == ('switch', 1)
     assert once((STRONG, sleeper), replace(RECOILER, hp=20)).kind != 'switch'
-    # The same holds for a partner that weakens a long shot the PC would keep.
     chipper = mon(level=30, hp=200, max_hp=200, defense=30, attack=20, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0))
     s, enemy = meeting(113, (STRONG, chipper), owned=frozenset({1, 113}))
     foe = replace(enemy, moves=(38, 0, 0, 0), pp=(15, 0, 0, 0), attack=150, max_hp=100)
@@ -558,16 +515,14 @@ SCRATCHER = mon(level=30, hp=200, max_hp=200, attack=5, defense=200, moves=(33, 
 
 
 def test_a_partner_must_beat_the_bag_thrown_from_the_current_menu():
-    # The switch turn's poison tick costs the bag a throw before the foe faints. Against the bag after that
-    # turn the partner's hit looked worth it, against throwing now it is not.
+    # The switch turn's poison tick costs the bag a throw before the foe faints.
     rate, items = SPECIES[SHINY.species]['catch_rate'], ((ITEMS['POKE_BALL'], 20),)
     assert bag_catch(items, rate, POISONED) > bag_catch(items, rate, replace(POISONED, hp=36))
     assert once((STRONG, SCRATCHER), POISONED, items=items).kind == 'item'
 
 
 def test_a_wearing_shiny_gets_the_master_ball_before_its_wear_can_knock_it_out():
-    # Thrown after 30 Poké Balls, the Master Ball found a foe its poison had knocked out after 19 turns.
-    # It goes on the last turn the foe stands, so a bag with one catches it for sure.
+    # The poison knocks the foe out after 19 turns. The Master Ball goes on the last turn it stands.
     rate = SPECIES[SHINY.species]['catch_rate']
     assert bag_catch(((ITEMS['POKE_BALL'], 30),), rate, POISONED, master=True) == 1.0
     master = dict(items=((ITEMS['POKE_BALL'], 10), (ITEMS['MASTER_BALL'], 1)), owned=LEGENDS)
@@ -578,8 +533,7 @@ def test_a_wearing_shiny_gets_the_master_ball_before_its_wear_can_knock_it_out()
 
 def test_a_hit_that_brings_the_master_ball_forward_loses_the_tie_to_the_ball():
     # A level 34 Seismic Toss leaves the poisoned shiny at 4 HP, so its poison makes the Master Ball due on
-    # the next throw. With the Master Ball both plans are sure, and throwing now has 18 ordinary throws
-    # before it where the hit has none, so the ball goes first.
+    # the next throw. Throwing now leaves 18 ordinary throws before it.
     tosser = mon(level=34, hp=200, max_hp=200, moves=(69, 0, 0, 0), pp=(20, 0, 0, 0))
     master = dict(items=((ITEMS['POKE_BALL'], 30), (ITEMS['MASTER_BALL'], 1)), owned=LEGENDS)
     rate = SPECIES[SHINY.species]['catch_rate']

@@ -1,7 +1,7 @@
-// Splits the live screen stream (multipart/x-mixed-replace) into its frames. Pure logic with no
-// browser objects, so it runs under Node.
+// Splits the live screen stream (multipart/x-mixed-replace) into its frames. No browser objects, so it
+// runs under Node.
 (function (root) {
-  // A part this large is not a Game Boy frame. Drop what is held rather than grow without end.
+  // A part this large is not a Game Boy frame.
   const LIMIT = 4 * 1024 * 1024
 
   function boundaryOf(contentType) {
@@ -29,7 +29,7 @@
     const between = bytes('\r\n--' + boundary)
     let held = new Uint8Array(0)
 
-    // The next whole part in what is held, with how many bytes it used, or null to wait for more.
+    // The next whole part and how many bytes it used, or null to wait for more.
     function next() {
       const at = find(held, start)
       if (at < 0) return null
@@ -52,7 +52,7 @@
     }
 
     return {
-      // Add bytes from the stream. Returns the frames they complete, oldest first.
+      // Returns the frames these bytes complete, oldest first.
       push(chunk) {
         const joined = new Uint8Array(held.length + chunk.length)
         joined.set(held)

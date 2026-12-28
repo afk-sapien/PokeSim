@@ -61,12 +61,10 @@ from ..pc_list import guarded
 from ..shortcuts import ShortcutRunner, gen1_ui
 from .. import config
 
-# A trip to buy a TM or Champion shop supplies is expected to take 20000 frames. It is dropped once it
-# spent three times that, counted only while the trip is under way, without the item.
+# Expected frames of a trip to buy a TM or Champion shop supplies, dropped at three times that.
 TM_TRIP_FRAMES = 20000
-# Teaching an owned HM takes only menus. Red's seeded batch taught Strength in 1250 frames.
 TEACH_FRAMES = 1250
-# The HMs whose battle moves ``hm_upgrade`` weighs, Surf and Strength.
+# Surf and Strength.
 HM_TEACH_ITEMS = frozenset((ITEMS['HM03'], ITEMS['HM04']))
 
 W_REPEL_STEPS = W_MOVE_NUM - 5  # wRepelRemainingSteps precedes the four-byte wMoves array
@@ -102,23 +100,15 @@ def ride_ahead(path):
 
 
 def ready_to_climb(snapshot):
-    """True once Victory Road 2F's own boulder is on its switch and 3F's work is outstanding.
-
-    The mirror of ready_to_drop. Without it the ascent overrides whatever the run actually came
-    here for — a standing encounter, an unbeaten trainer — with "climb to 3F", which cannot be
-    routed from the entrance pocket, so the run shuttles back out to Route 23 and returns.
-    """
+    """True once Victory Road 2F's own boulder is on its switch and 3F's is not. Before that 3F cannot be
+    reached from the entrance pocket."""
     return (event_set(snapshot.event_flags, "EVENT_VICTORY_ROAD_2_BOULDER_ON_SWITCH1")
             and not event_set(snapshot.event_flags, "EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH2"))
 
 
 def ready_to_drop(snapshot):
-    """True once Victory Road 3F's own boulder sits on its switch and 2F's still does not.
-
-    Without the first half the two Victory Road goals mirror each other — 2F sends the run up to
-    3F, 3F sends it straight back down — and it rides the ladder forever while everything else,
-    including healing a hurt party, is starved.
-    """
+    """True once Victory Road 3F's own boulder sits on its switch and 2F's still does not. Checking only 2F's
+    would send the run up and down the ladder forever."""
     return (event_set(snapshot.event_flags, "EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH2")
             and not event_set(snapshot.event_flags, "EVENT_VICTORY_ROAD_2_BOULDER_ON_SWITCH2"))
 
@@ -129,14 +119,9 @@ def victory_ladders(snapshot, goal):
     southbound = goal.key == 'collect_passage' or bool(goal.targets) and all(
         m not in VICTORY_MAPS | north_maps and (m != MAPS['ROUTE_23'] or y >= 40)
         for m, x, y in goal.targets)
-    # Any trip south takes the ladders a collection trip takes, a purchase at the Celadon
-    # counter as well. Without them a purchase trip dropped through the third floor's hole
-    # and found no way on from the second floor.
     if not southbound and not goal.key.startswith('collect_'):
         return ()
-    # Reach a puzzle from its accessible ladder instead of repeatedly following an optimistic route through
-    # another floor's closed gate. Once a switch opens the next pocket, a trip south continues toward the
-    # southern exit instead of returning through a solved section.
+    # The ladder a puzzle is reached from, since the optimistic route runs through another floor's closed gate.
     onward, ladders = {
         MAPS['VICTORY_ROAD_2F']: ((MAPS['VICTORY_ROAD_1F'], 1, 1),
                                   ((MAPS['VICTORY_ROAD_3F'], 23, 7), (MAPS['VICTORY_ROAD_3F'], 27, 15))),
@@ -154,10 +139,8 @@ def individual(mon):
     return mon.species, mon.level, mon.nick, mon.max_hp, tuple(mon.moves)
 
 
-# The Pokémon Center maps, the Indigo Plateau lobby among them. Stepping into one starts a boss heal leg.
 CENTER_MAPS = frozenset(center[0] for center in CENTERS)
-# The kind of a goal, by key prefix, in the order they are tried. Each kind's candidate is built once,
-# here, and the arbiter weighs it against the others. The first match wins.
+# (key prefix, kind). The first match wins.
 GOAL_KINDS = (('heal', 'heal'), ('party_collection', 'collection'), ('party_league', 'collection'),
               ('party_', 'party'), ('teach_', 'moves'), ('buy_tm', 'moves'), ('fetch_tm', 'moves'),
               ('restock', 'supplies'),
@@ -174,13 +157,8 @@ def goal_kind(key):
 
 
 def goal_candidate(goal, collection, kind=None, inner=None):
-    """The arbiter's candidate for ``goal``.
-
-    A collection goal stands for the project the collection pick chose, with that candidate's tier,
-    value and frames: ``inner``, or the one the collection kept for its project. The plan placeholder is
-    worth nothing, so any real goal beats it. A story goal is worth a new entry in the story tier until
-    the Champion is beaten. An errand is short upkeep.
-    """
+    """The arbiter's candidate for ``goal``. ``inner`` is the candidate of a collection goal's project, the
+    one the collection kept unless given."""
     key = goal.key
     kind = kind or goal_kind(key)
     if kind == 'collection':
@@ -197,16 +175,11 @@ def goal_candidate(goal, collection, kind=None, inner=None):
 
 
 def trip_key(plan):
-    """The goal key of the trip for the TM ``plan``: a fetch from the ball on the ground, or a purchase."""
     return 'fetch_tm' if plan.get('ground') else 'buy_tm'
 
 
 def ball_at_hand(s, goal, nav):
-    """Whether ``goal`` picks up an item ball on this map at most ``BALL_STEPS`` steps away.
-
-    Giovanni leaves the Silph Scope one step from where his battle ends, and a heal latched by that
-    battle took the run to Celadon and back down the hideout for it.
-    """
+    """Whether ``goal`` picks up an item ball on this map at most ``BALL_STEPS`` steps away."""
     world = WORLD.get(s.map)
     if world is None or goal is None or not goal.interact:
         return False
@@ -219,7 +192,7 @@ def ball_at_hand(s, goal, nav):
 
 class StrategicPolicy(Policy):
     name = "strategic"
-    # The emulator's progress_events.GoalWatch, where a catch kept for an improve reason is noted.
+    # The emulator's progress_events.GoalWatch.
     goal_watch = None
 
     def __init__(self, seed=None, starter=None):
@@ -232,8 +205,7 @@ class StrategicPolicy(Policy):
         self.reason = self.goal.reason
         self.completed = {}
         self.recoveries = 0
-        # B presses that backed out of a screen, and the screen kind, cause and goal of the last one
-        # (pokesim.invariants).
+        # B presses that backed out of a screen, and the (screen kind, cause, goal) of the last one.
         self.backouts, self.backed_out = 0, None
         self.decisions = 0
         self.journey = []
@@ -245,22 +217,20 @@ class StrategicPolicy(Policy):
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: self.release_requests() if hasattr(self, 'release_requests') else {}
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
-        # Store.attach gives the policy the hunt floors' refusal count, and the collection's floor_check adds to it.
         self.collection.floor_refused = lambda floor: self.floor_refused(floor) if hasattr(self, 'floor_refused') else None
-        # Always the adventure-choices stream, so a run with no seed still replays the same choices.
+        # A string seed, so a run with no seed still replays the same choices.
         choices = random.Random(f'{seed}:adventure-choices')
         self.fossil = choices.choice(('HELIX_FOSSIL', 'DOME_FOSSIL'))
         self.collection.eevee_choice = choices.choice((134, 135, 136))
         self.collection.dojo_choice = choices.choice((106, 107))
         self.pickups = Pickups()
-        # The bag each item ball in the way was last pressed with (_ball_in_the_way). Not saved, so a restart
-        # costs at most one more press.
+        # The bag each item ball in the way was last pressed with. Never saved.
         self.ball_presses = {}
         self.personality = self.rng.choice(('Sociable', 'Collector', 'Explorer'))
         self.starter_setting = starter if starter is not None else config.STARTER
         if self.starter_setting not in (*GAME_STARTERS, 'random'):
             raise ValueError('Unknown starter choice')
-        # A separate draw preserves the existing naming and navigation sequences.
+        # A separate draw, so the starter setting does not shift the naming and navigation sequences.
         self.starter = random.Random(seed).choice(STARTERS) if self.starter_setting == 'random' else self.starter_setting
         if YELLOW:
             self.starter = GAME_STARTERS[0]
@@ -269,45 +239,41 @@ class StrategicPolicy(Policy):
         self.failures = {}
         self.readiness = {}
         self.next_goal = None
-        # The goal a held development excursion label stands over on this step, else None (StrategicPolicy.step).
+        # The goal a held development excursion label stands over on this step, else None.
         self.held_pick = None
         self.shop_offers = set()
         self.map_view = None
         self.escape_attempted = False
         self.shortcut = ShortcutRunner()
-        # One battle input repeated with no turn passing (runtime/battle_still.py). Not saved: a reload starts
-        # the count again, as a turn does.
+        # Never saved.
         self.battle_still = BattleStill()
-        # Run attempts the battle stance made over the whole run, which the replay audit reads.
+        # Run attempts of the battle stance, which the replay audit reads.
         self.flees = Counter()
         self.catch_watch = CatchWatch(hunt=lambda: hunt_name(self.collection.project, gen1_name))
-        # The PlayClock frame of the latest decision, never saved. The detour's waits count on it, so a
-        # reload neither restarts nor stretches them.
+        # The PlayClock frame of the latest decision, never saved. It never rewinds, so a reload neither
+        # restarts nor stretches the detour's waits.
         self.clock = 0
         self.detour = Detour()
-        # The TM trip under way (_commit_purchase), which a save keeps, and the frame of its last step.
+        # The TM trip under way, which a save keeps, and the frame of its last step.
         self.tm_plan = None
         self.tm_frame = None
         self.on_restore()
 
     def reset(self):
         moves, compatible, tables = self.tm_moves, self.tm_compatible, self.monitor_tables
-        # What the emulator read from the cartridge once: the version, its encounter odds and
-        # whether the world map fits it. A new game plays the same cartridge, so it keeps them.
+        # The emulator reads these from the cartridge only once, so a new game keeps them.
         version, wild, world = self.collection.version, self.collection.wild, self.nav.use_world
         store = self.losses.store
         self.__init__(self.seed, self.starter_setting)
-        # The restart emptied the store's losses, and the new game keeps its own there.
         self.losses = Losses(store)
         self.tm_moves, self.tm_compatible = moves, compatible
         self.collection.version, self.collection.wild, self.nav.use_world = version, wild, world
-        # The new game keeps the store's tables, empty, as the restart emptied the store's copy.
+        # The same object, since the store holds it too.
         tables.clear()
         self.monitor_tables = tables
 
     @property
     def tm_moves(self):
-        """The cartridge's TM moves (tm_shop.cartridge_data), kept on the collection, which plans teaches too."""
         return self.collection.tm_moves
 
     @tm_moves.setter
@@ -316,7 +282,6 @@ class StrategicPolicy(Policy):
 
     @property
     def tm_compatible(self):
-        """The TMs each species learns on this cartridge, kept on the collection as ``tm_moves`` is."""
         return self.collection.tm_compatible
 
     @tm_compatible.setter
@@ -324,16 +289,13 @@ class StrategicPolicy(Policy):
         self.collection.tm_compatible = compatible
 
     def hunt_casts(self, menu):
-        """Whether ``menu``, a shortcut's machine, is the running hunt's own cast: the rod a fish hunt casts. Grass
-        and Surf hunts walk into their encounters, so a rod is the only one. The invariants leave its casts to the
-        hunt's budget."""
+        """Whether ``menu``, a shortcut's machine, is the running fish hunt's own rod."""
         project = self.collection.project
         return bool(getattr(self.goal, 'key', None) == 'collect_hunt' and project and project['method'] == 'fish'
                     and getattr(menu, 'item', None) == ITEMS[project['rod']])
 
     @property
     def monitor_tables(self):
-        """The director's stand-downs and spent frames (runtime.supervision.Tables), which a reload keeps."""
         return self.collection.director.progress
 
     @monitor_tables.setter
@@ -341,8 +303,7 @@ class StrategicPolicy(Policy):
         self.collection.director.attach(tables)
 
     def hopeless_battle(self, snapshot):
-        """The battle under way cannot end, so waiting out the battle timeout gains nothing. The battle
-        decision already found it, so the snapshot is not read again."""
+        """The battle under way cannot end, so waiting out the battle timeout gains nothing."""
         return bool(self.intent and self.intent.hopeless)
 
     def on_restore(self):
@@ -369,17 +330,14 @@ class StrategicPolicy(Policy):
         self.flee_tries, self.fleeing = 0, False
         # Every run chosen so far, and whether the reserve refused this battle's catch.
         self.runs, self.reserve_refused = 0, False
-        # The errands (policies/errands.py): the heal, the shop visit and the detour, none of them under
-        # way after a reload, and the one an overworld decision picked with its offer as it was picked.
         self.heal = Heal()
         self.shop = ShoppingController()
         self.detour.reset()
         self.trip = Trip()
-        # The boss check before a leader, the Elite Four or the Champion (planning/boss.py).
         self.boss_gate = boss.Gate()
-        # The map where the last search found no way to a Pokémon Center (_rest_in_reach).
+        # The map where the last search found no way to a Pokémon Center.
         self.no_nurse = None
-        # The PC menu ranks releases with the same call as the planner, so the two never disagree.
+        # The same ranking as the planner's, so the two never disagree.
         self.pc = StorageController(ranker=self._release_target)
         self.visit_team = VisitTeam()
         # The spare the run lets go next as (box, position). Trading never offers it.
@@ -390,7 +348,6 @@ class StrategicPolicy(Policy):
         self.story_waits = None
         # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
         self.boxes_full = False
-        # The note of the release last started, which the journal quotes once it lands.
         self.released_note = None
         self.pending_trade_key = None
         self.observed_map = None
@@ -414,22 +371,20 @@ class StrategicPolicy(Policy):
         self.flash_map = None
         # Flights landed and the town of the last, for the scenario watch. Never saved.
         self.flights, self.flown = 0, None
-        # The HM teach last scored, and the party and HMs it was scored for.
+        # Each option last scored, and the token of what it was scored for.
         self.hm_token = None
         self.hm_option = None
-        # The TM and supply options last scored, and the party, bag and purse they were scored for.
         self.tm_token = None
         self.tm_options = None
-        # The step's ballot, which the overworld decision goes on filling, and the one whose running offer
-        # writes when the step ends.
+        # The step's ballot, and the one whose running offer writes when the step ends.
         self.choice = None
         self.committing = None
         # The step's pick before any errand, and whether this step reached the overworld decision.
         self.pick = None
         self.decided = False
-        # The decide pipeline's pick at this step's overworld decision, for the trace, or None.
+        # For the trace only.
         self.pipeline_pick = None
-        # The offer the goal ran under when a ballot last chose it, which the goal record reads.
+        # The offer the goal ran under when a ballot last chose it.
         self.goal_offer = None
 
     def describe(self):
@@ -459,8 +414,7 @@ class StrategicPolicy(Policy):
         self.collection.pin = pin
 
     def catalogue(self, snapshot, query=None, limit=catalogue.LIMIT):
-        """The goal catalogue (planning/catalogue.py). Serving it draws on a copy of the RNG and writes
-        no state."""
+        """The goal catalogue. Serving it must write no state and draw on a copy of the RNG."""
         kinds_list = [catalogue.kind(name, rules.about, rules.params) for name, rules in kinds.RULES.items()]
         if snapshot is None or not snapshot.valid:
             rows, reason = [], 'Not available now'
@@ -469,9 +423,8 @@ class StrategicPolicy(Policy):
         return catalogue.body(1, kinds_list, rows, self.collection.pin, reason, query, limit)
 
     def goal_record(self):
-        """The goal that runs now in the shape both generations share (docs/design/typed-goals.md
-        section 4). A collection goal is known by its project, and the offer's kind and tier count only
-        while the goal is still the one its ballot chose."""
+        """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4).
+        The offer's kind and tier count only while the goal is still the one its ballot chose."""
         goal = self.goal
         if goal is None:
             return None
@@ -515,9 +468,8 @@ class StrategicPolicy(Policy):
                 "tm_plan": self.tm_plan}
 
     def load_state_dict(self, data):
-        # A pin belongs to the moment it was set, so it never outlives a load, even of a save it cannot read.
+        # A pin never outlives a load, even of a save that cannot be read.
         self.collection.clear_pin()
-        # The frames before the save are not this run's, so the trip's count starts again at its next step.
         self.tm_plan, self.tm_frame = None, None
         if data.get("version") != 1:
             self.on_restore()
@@ -533,7 +485,7 @@ class StrategicPolicy(Policy):
         self.interactions = {key: True for key in data.get("interactions", [])}
         self.interaction_count = data.get("interaction_count", len(self.interactions))
         self.personality = data.get('personality', self.personality)
-        # Earlier policies always chose Bulbasaur. Do not reroll an old lab checkpoint.
+        # A save with no starter always chose the first one.
         self.starter = data.get('starter', GAME_STARTERS[0])
         if self.starter not in GAME_STARTERS:
             self.starter = GAME_STARTERS[0]
@@ -544,7 +496,7 @@ class StrategicPolicy(Policy):
             return tuple(tuples(v) for v in value) if isinstance(value, (list, tuple)) else value
         if "rng" in data:
             self.rng.setstate(tuples(data["rng"]))
-        # The trip under way goes on, its partner's signature and ball place as tuples again (tm_shop.valid_plan).
+        # JSON turned the tuples into lists.
         plan = data.get('tm_plan')
         if plan:
             self.tm_plan = {**plan, **{key: tuples(plan[key]) for key in ('signature', 'ground') if plan.get(key)}}
@@ -561,7 +513,6 @@ class StrategicPolicy(Policy):
         held_pick, self.held_pick = self.held_pick, None
         actions = self._step(ctx)
         if ctx.snapshot.in_battle:
-            # The one owner of a battle that is not advancing (runtime/battle_still.py).
             actions = still.watch(self, ctx, actions)
         else:
             self.battle_still.left()
@@ -569,25 +520,17 @@ class StrategicPolicy(Policy):
         if (self.detour.ran is None and not self.decided and self.detour.excursion
                 and (self.pick is None or self.goal is self.pick)):
             # The detour the last decision walked stays the goal on the walking, text, menu and battle steps
-            # until the next decision ends it, as an errand under way does. A Yellow partner excursion changed
-            # goal 96 times, and the battles that trained the partner ran under the goal behind it.
+            # until the next decision ends it.
             self.detour.ran = held
             if held is not None:
-                # The goal the label stands over, which a tree without the hold shows on this step: the pick,
-                # or on a step that ends before the pick, the one the held step before stood over. The ladder
-                # gate reseeds on it, so the hold alone moves no random numbers (replay/rung.py run_one).
+                # The ladder gate reseeds on this goal, so the hold alone moves no random numbers
+                # (replay/rung.py run_one).
                 self.held_pick = self.goal if self.pick is not None else (held_pick or self.goal)
         if self.detour.ran is not None:
-            # A detour the walk ran is the goal, with the goal behind it next. The step's commit can still
-            # name another goal behind its pick.
             self.goal, self.next_goal = self.detour.ran
         if ballot is not None and self.trip.goal is not None and not self.decided and self.goal is self.pick:
-            # An errand under way is the goal until the next overworld decision ends it. Otherwise each
-            # walking, warp, dialogue, menu and battle step on the way ran under the pick behind it. A
-            # restock walk through Victory Road changed goal twice in every wild battle, 121 times in 60
-            # game minutes. The step has already decided under that pick, so menus and battles read the
-            # same goal as before. It is offered again as it was picked, so a reserve swap is still the
-            # enabler of the goal it serves and a lift exit is still forced.
+            # An errand under way stays the goal until the next overworld decision ends it. The step has
+            # already decided under the pick behind it.
             self.goal = self.trip.resume(ballot)
         if ballot is not None:
             # Only the offer the step ends with writes, so an offer a later site overrides leaves nothing.
@@ -602,8 +545,7 @@ class StrategicPolicy(Policy):
         kind = scr.kind(s)
         pos = (s.map, s.x, s.y)
         self.decisions += 1
-        # The journal speaks only for a story wait this decision finds, and a step that returns before the
-        # story is planned finds none (Emulator._bag_wait_journal).
+        # The journal speaks only for a story wait this decision finds.
         self.story_waits = None
         self._observe(s, kind, mem)
         actions = self._before_planning(s, scr, kind, ctx)
@@ -611,7 +553,6 @@ class StrategicPolicy(Policy):
             return actions
         self._know_world(s, kind, mem)
         choice = self._plan(s, kind)
-        # The step ends with this choice's writes unless the overworld decision goes on weighing it.
         self.choice = self.committing = choice
         self._describe(s, kind)
         signature = (pos, kind, scr.text, scr.menu_index, scr.scroll, s.in_battle,
@@ -633,16 +574,10 @@ class StrategicPolicy(Policy):
         return actions
 
     def _observe(self, s, kind, mem):
-        """Let the parts that follow the party, the project and the catches read this step."""
         pos = (s.map, s.x, s.y)
-        # A team member deposited at this PC visit stays until a later one (pcvalue.VisitTeam).
         self.pc.team = self.visit_team.observe(s.map, team_keys(s.party))
-        # PC transfers briefly combine a new partner with the old slot's level.
-        # Accept training gains in battle or after returning to the overworld.
-        # A release visit to the PC is storage work, so its frames do not count against the project.
-        # Nor do the heals, restocks and box changes the project needs, or the walk back from them.
-        # No project is judged while a shortcut moves Pokémon (settling).
-        # A repeat counts the catch receipts of the targets its keep test took (CatchWatch.receipt).
+        # PC transfers briefly combine a new partner with the old slot's level, so training gains count only
+        # in battle or back in the overworld.
         self.collection.observe(s, caught=self.catch_watch.receipt(s), overworld=kind == 'overworld',
                                 settling=self.shortcut.active,
                                 suspended=self.pickups.active is not None or self.tm_plan is not None
@@ -661,7 +596,6 @@ class StrategicPolicy(Policy):
         """The actions of a step that needs no goal: a ceremony, a name, a shortcut under way or a map change."""
         mem, pos = ctx.mem, (s.map, s.x, s.y)
         if self.collection.completed_champion and s.map == MAPS['HALL_OF_FAME']:
-            # The game forces the ceremony, so it is the only offer.
             ceremony = Goal('collect_ceremony','Celebrate the Champion victory','Finish the ceremony and continue the saved adventure')
             self.goal = Ballot(ceremony, goal_candidate(ceremony, self.collection, 'ceremony'), site='ceremony').goal
             self.mode = 'Hall of Fame ceremony'
@@ -689,13 +623,11 @@ class StrategicPolicy(Policy):
                 self.last_action = (pos, actions[0].button)
                 return actions
             if self.intent and self.shortcut.last.completed:
-                # The game took the battle decision. The turn that follows can run past the
-                # pending limit with knockouts, switches and level ups, and that is not a stuck action.
+                # The turn that follows can run past the pending limit with knockouts, switches and level ups.
                 self.intent_since = None
         return self._change_map(s, kind)
 
     def _change_map(self, s, kind):
-        """Wait while the game loads the next map."""
         if s.map != self.observed_map:
             self.observed_map = s.map
             self.settle_until = s.frame + 60
@@ -725,8 +657,7 @@ class StrategicPolicy(Policy):
             self.starter_confirmed = True
 
     def _plan(self, s, kind):
-        """The ballot of this step, with ``goal`` set to its pick: the story or the plan, what is under way,
-        room to catch and a heal."""
+        """The ballot of this step, with ``goal`` set to its pick."""
         choice = self._first_offer(s)
         self._offer_under_way(s, choice)
         self.goal = self.pick = choice.goal
@@ -738,20 +669,15 @@ class StrategicPolicy(Policy):
             self.heal.update(self, s)
         heal, _ = self.heal.offer(self, s)
         if heal is not None and not in_league and not ball_at_hand(s, choice.goal, self.nav):
-            # The heal under way is the goal of every step, not only the overworld ones. Otherwise each
-            # dialogue box, battle and poison tick on the way to the nurse ran under the story goal.
+            # The heal under way is the goal of every step, not only the overworld ones.
             self.goal = choice.offer(heal, choice.errand_candidate('heal', 'heal'), site='heal_latch')
         return choice
 
     def _first_offer(self, s):
-        """Collection projects only start once the Champion is beaten, so the story and a project never
-        meet: the story is the pick until then and inside the League, and the plan placeholder after."""
-        # A stall sets the visit that stores spent key items aside, and the fetch it served then waits.
+        """The story until the Champion is beaten and inside the League, the plan placeholder after."""
         room = not self._room_parked('bag_room')
         if self.collection.completed_champion and s.map not in LEAGUE:
-            # A run that reached the League without the Bicycle fetches it before planning the next project,
-            # once the passage has taken it south of Victory Road. Against a project under way the errand and
-            # the project took turns at every decision. HM02 Fly comes next, as in Gold, Silver and Crystal.
+            # Never against a project under way, or the errand and the project take turns at every decision.
             bike = None if self.collection.project else bicycle_goal(s, room) or fly_goal(s, room)
             if bike and self.north_of_victory_road(s):
                 bike = None
@@ -760,7 +686,6 @@ class StrategicPolicy(Policy):
         base = story_goal(s, self.starter, self.fossil, room) if s.started else self.goal
         self._bag_full_wait(base)
         choice = Ballot(base, goal_candidate(base, self.collection), source='story' if s.started else 'current')
-        # Training for the next boss is the enabler the story goal needs.
         trained = boss_training(s, base, self.losses, lambda: self._rest_in_reach(s, base.key))
         if trained:
             choice.offer(trained, goal_candidate(trained, self.collection), site='boss')
@@ -771,8 +696,6 @@ class StrategicPolicy(Policy):
         if self.collection.project and s.map not in LEAGUE:
             project_goal = self.collection.goal(s)
             if project_goal:
-                # The collection weighed the project against the plan when it committed it, and any real
-                # goal outranks the plan placeholder, so the project under way is the pick.
                 choice.offer(project_goal, goal_candidate(project_goal, self.collection, 'collection'), site='project',
                              pinned=self.collection.pinned())
         if self.pickups.active and s.map not in LEAGUE:
@@ -783,36 +706,30 @@ class StrategicPolicy(Policy):
                 self.pc.species = None
                 self.pc.destination = None
             else:
-                # The swap is under way, and the reserve it withdraws is the one the goal behind it needs.
                 choice.offer(Goal('party_upgrade', 'Bring a stronger reserve onto the team',
                                   'Swap an underused reserve for a useful Pokémon already in storage',
                                   ((self.pc.destination, 13, 4),), 'up', True),
                              choice.errand_candidate('party_upgrade', 'party'), site='swap')
 
     def _make_room(self, s, choice):
-        """A PC visit that releases a spare or switches the box, since room is a precondition of every catch."""
+        """A PC visit that releases a spare or switches the box."""
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
         owned_box = self.pc.withdraw_box(s, self.goal.key, self.collection.project, self.collection) is not None
-        # A release visit under way keeps going to the refill mark, so the next catch does not send the
-        # run back to the PC for one more slot. The full PC notice is worked out again on every check.
+        # A release visit under way keeps going to the refill mark, so the next catch needs no new visit.
         self.pc_deadlock = False
         release = (self._release_target(s) if box_wanted(storage_headroom(s), self.release_spare is not None)
                    or self.release_pending(s) else None)
         if release is None:
-            # With no spare to let go, no release visit is under way.
             self.release_spare = None
         if owned_box or s.map in LEAGUE_ROOMS:
             return
         if release and not self._room_parked('party_release'):
-            # Its spare and the swap it ends are written only when the step ends with the release running
-            # (decide pipeline rule A).
             self.goal = choice.offer(Goal('party_release', 'Make room in storage',
                                           'Let a spare duplicate go so there is room for new catches',
                                           CENTERS, 'up', True), choice.errand_candidate('party_release', 'party'),
                                      site='release', commit=partial(self._commit_release, release))
         elif ((s.box_full and s.next_free_box is not None or s.switch_box is not None)
               and not self._room_parked('party_box')):
-            # A full party switches boxes before the active one runs out too (Snapshot.switch_box).
             self.goal = choice.offer(Goal('party_box', 'Make room for new catches',
                                           f'Box {s.active_box + 1} is '
                                           f'{"full" if s.box_full else "down to its last slot"}. Visit a PC and '
@@ -821,8 +738,6 @@ class StrategicPolicy(Policy):
                                      commit=self._end_swap)
 
     def _describe(self, s, kind):
-        """What the page shows of this step."""
-        # The opponent covers the badges, the League room and its defeat flag, as readiness reads them.
         token = (next_opponent(s), tuple((p.species, p.level, p.hp, p.status, p.moves, p.pp) for p in s.party), s.items)
         if s.party and token != self.assessment_token:
             self.readiness = readiness(s)
@@ -854,13 +769,8 @@ class StrategicPolicy(Policy):
             self.progress_frame = frame
             return wait()
         walking = bool(mem[W_WALK_COUNTER]) and not s.in_battle
-        # A trainer who spots the player holds them still until the battle starts. A step tried then did not
-        # meet a wall. Counted as failed steps, they blocked every side of the player while a Route 25 trainer
-        # walked up, and the walk to Bill found no route. A scene that ignores the D-pad holds them the same
-        # way. In Yellow, Pikachu walks up to Bill on each entry to his house while the player stands still for
-        # about 500 frames, and the steps tried then blocked all four sides of the door. Every other state in
-        # which the game ignores the D-pad holds them too: a Pokémon Tower fight about to start, with
-        # wCurOpponent set, taught the walk walls beside the ladder (movement_ignored).
+        # A trainer who spots the player, a scene or a battle about to start holds the player still, so a step
+        # tried then did not meet a wall. In Yellow, Pikachu's scene in Bill's house takes about 500 frames.
         held = movement_ignored(mem) is not None
         self.nav.observe(pos, frame, walking, interrupted=kind != "overworld" or bool(s.in_battle) or held)
         if walking and kind == "overworld":
@@ -888,7 +798,7 @@ class StrategicPolicy(Policy):
             if kind == "overworld":
                 return wait()
             return self._back_out(kind, 'action timed out')
-        # In a battle the backstop owns a screen that does not change (runtime/battle_still.py).
+        # In a battle runtime/battle_still.py owns a screen that does not change.
         if not s.in_battle and self.unchanged_since is not None and frame - self.unchanged_since > 1800:
             self.recoveries += 1
             self.intent = None
@@ -1003,7 +913,6 @@ class StrategicPolicy(Policy):
         return self._battle_shortcut(s, me, enemy)
 
     def _choose_turn(self, s, me, enemy, mem):
-        """Set the intent for this turn (choose_battle), and note what it means for a catch."""
         project = self.collection.project
         repeat = self.collection.repeat_target(enemy.species, s.map, s, enemy_dvs(mem),
                                                self.catch_rating(s), self.goal_watch)
@@ -1018,8 +927,7 @@ class StrategicPolicy(Policy):
                          keeps=self._keeps(s, enemy.species, mem), reserve=self._reserve(s, enemy.species, mem),
                          pick=mem[W_PLAYER_SELECTED_MOVE])
         self.intent = decide(catch_attempts=self.catch_attempts)
-        # The ball limit alone gave the catch up when the same battle with no ball thrown would still try
-        # to catch. A run from a catch rule, the throw band's safety run or a long shot's, gives it up anyway.
+        # The ball limit alone gave the catch up when the same battle with no ball thrown would still try.
         probe = decide(catch_attempts=0) if self.catch_attempts and not self.intent.catch else None
         limit = probe is not None and probe.catch and probe.kind != 'run'
         self.catch_watch.decided(s, self.intent, hunt_label(project, enemy.species),
@@ -1027,8 +935,6 @@ class StrategicPolicy(Policy):
                                  roll=self.collection.refusal_roll, species=enemy.species)
         self.intent_since = s.frame
         if self.intent.defer:
-            # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a
-            # new move, member or ball, and a hunt that came for it ends (planning.throws).
             self.collection.defer(s, enemy.species)
             if project and project.get('species') == enemy.species and kinds.rules(project['method']).own_balls:
                 self.collection.abandon('Leave a catch nobody here can weaken for a new move, member or ball',
@@ -1036,11 +942,10 @@ class StrategicPolicy(Policy):
 
     @staticmethod
     def _active(s, mem):
-        """The party index of the Pokémon that is out."""
         return min(mem[W_PLAYER_MON_NUMBER], max(0, len(s.party) - 1))
 
     def _close_menu(self, s, scr, kind, mem):
-        """Core shortcuts open these menus themselves. One left open is closed before the next request."""
+        """Core shortcuts open these menus themselves, so one left open is only closed."""
         return tap("b")
 
     def _on_party(self, s, scr, kind, mem):
@@ -1060,7 +965,6 @@ class StrategicPolicy(Policy):
         return actions
 
     def _replace_fainted(self, s, scr, mem):
-        # A partner that can hurt the foe comes before one that cannot, then the most HP.
         foe, active = read_battler(mem, W_ENEMY_MON), self._active(s, mem)
         alive = [(hurts(p, foe), p.hp, i) for i, p in enumerate(s.party) if p.hp and i != active]
         if not alive and s.party and s.party[active].hp:
@@ -1127,26 +1031,18 @@ class StrategicPolicy(Policy):
     def note_boss_loss(self, s):
         """Remember the best fighter level that lost to the boss the goal names, which raises its bar.
 
-        A loss is a black out or a battle that cannot end in the boss's gym, or anywhere in the League.
-        A reload into a battle leaves no boss goal yet, so then the room alone names the boss. A loss
-        to the rival or Giovanni elsewhere counts against the goal under way, which waits on the win.
-
-        The first rival fight in Oak's Lab is no loss. The game lets the player lose it, with no black
-        out, and the story carries on. A fresh Red that lost it was told to train for Brock beyond the
-        old man, who blocks the road north until the parcel is delivered, and stood in Viridian City
-        for four game hours."""
+        The first rival fight in Oak's Lab is no loss. The game lets the player lose it, with no black out,
+        and the story carries on."""
         if s.map == MAPS['OAKS_LAB']:
             return
         league.note_loss(BOSS_TABLE, self.losses, getattr(self.goal, 'key', None), s.map, s, power)
 
     def _nurse_in_reach(self, s):
-        """Whether the walk reaches a Pokémon Center. It searches the map, so ask only when the answer counts."""
+        """Searches the map, so ask only when the answer counts."""
         return self.nav.distance_lookup((s.map, s.x, s.y), s.frame)(healing_goal(s).targets) is not None
 
     def _rest_in_reach(self, s, key):
-        """Whether a hurt party can still heal before the boss goal ``key`` instead of training for it.
-
-        A trip under way found its nurse when it started, and spent trips send the party to train. The
+        """Whether a hurt party can still heal before the boss goal ``key`` instead of training for it. The
         search costs most when it finds no way, so that answer is kept until the map changes."""
         if self.boss_gate.healing:
             return True
@@ -1156,7 +1052,6 @@ class StrategicPolicy(Policy):
         return self.no_nurse is None
 
     def _boss_check(self, s, goal, in_league):
-        """The boss check before ``goal`` (planning/league.check), shared with Gold, Silver and Crystal."""
         verdict, rows = league.check(
             BOSS_TABLE, self, goal, fighters(s.party), lambda: not in_league and self._nurse_in_reach(s),
             where=s.map, inside=in_league, champion=league.won(BOSS_TABLE.league_row, s), center=s.map in CENTER_MAPS,
@@ -1177,8 +1072,8 @@ class StrategicPolicy(Policy):
                                          and self.nav.open_route(s, VICTORY_SOUTH) is None)
 
     def _overworld(self, s, mem):
-        """One step outside battles and menus: every source offers its goal, the pick runs, and the walk
-        follows it. A part returns the actions it takes, or nothing when the next one goes on."""
+        """One step outside battles and menus. A part returns the actions it takes, or nothing when the next
+        one goes on."""
         if movement_ignored(mem) is not None:
             return self._held(s)
         self.menu_context = None
@@ -1198,20 +1093,15 @@ class StrategicPolicy(Policy):
         return self._pursue(s, mem, choice.goal, in_league)
 
     def _held(self, s):
-        """The game ignores the D-pad (movement_ignored, the hold the step count reads), so a scene, a trainer
-        or a battle about to start moves the player, not the walk."""
-        # A walk that planned on found no route when the scene before the hideout's boss door walked a guard
-        # onto its target tile, and recorded one on every Yellow run. While held, the walk starts no errand or
-        # detour, records nothing against its goal and presses nothing, and its progress clock waits as in a
-        # battle. A text box reads as dialogue, whose press goes out before this step.
+        """The game ignores the D-pad, so a scene, a trainer or a battle about to start moves the player."""
+        # A scene can park a guard on the target tile, so nothing is planned or recorded against the goal.
         self.mode = 'held by the game'
         self.reason = 'The game is moving the player, so wait until it hands control back'
         self.progress_frame = s.frame
         return wait()
 
     def _offer_goals(self, s, choice, in_league):
-        """Put every source's goal on the ballot, in this order. An item the party needs where it stands is
-        used at once, and its actions end the step."""
+        """Put every source's goal on the ballot, in this order. Returns the actions of an item used at once."""
         heal, _ = self.heal.offer(self, s)
         if heal is not None and not in_league and not ball_at_hand(s, choice.goal, self.nav):
             choice.offer(heal, choice.errand_candidate('heal', 'heal'), site='heal')
@@ -1242,11 +1132,8 @@ class StrategicPolicy(Policy):
         return None
 
     def _offer_upgrade(self, s, choice):
-        """A stronger reserve from storage for the weakest member, in a Pokémon Center."""
         swap = choice.errand_candidate('party_upgrade', 'party')
-        # A box change waiting for this PC visit goes first, the early switch (Snapshot.switch_box) as much
-        # as a full box. A swap that cut into the early switch let a restock in, the walk to the Mart took
-        # the run out of the Center, and outside the switch won again, so the two traded places at the door.
+        # A box change waiting for this PC visit goes first, or the two trade places at the Center's door.
         if (not s.box_full and s.switch_box is None and not self.heal.latched and not choice.owns_party
                 and choice.wins(swap)
                 and 'Pokecenter' in WORLD.get(s.map, {}).get('name', '') and WORLD[s.map]['width'] == 14):
@@ -1257,7 +1144,6 @@ class StrategicPolicy(Policy):
                             if level >= max(mon.level for mon in s.party) * 0.5
                             and not any(mon.species == sid for mon in s.party)]
                 if upgrades and max(upgrades)[0] > potential(p.species, [mon for i, mon in enumerate(s.party) if i != weakest]) + p.level * 10 + 80:
-                    # The swap is set only when the step ends with it running (decide pipeline rule A).
                     choice.offer(Goal('party_upgrade', 'Bring a stronger reserve onto the team',
                                       'Swap an underused reserve for a useful Pokémon already in storage',
                                       ((s.map, 13, 4),), 'up', True), swap, site='upgrade',
@@ -1265,15 +1151,12 @@ class StrategicPolicy(Policy):
 
     def _treat_where_it_stands(self, s, in_league):
         if in_league:
-            # Between rooms the bag heals toward the boss check's bar (planning/boss.py treatment), the same
-            # rule Gold, Silver and Crystal use.
             found = league_treatment(s.party, s.items)
             if found is not None:
                 target, item, move = found
                 actions = self._use_item(s, item, target, move=move)
                 if actions:
                     return actions
-        # A cure clears a status where the party stands, so the walk budget counts its HP again.
         for target, mon in enumerate(s.party):
             cure = field_cure(s.items, mon, league=in_league)
             actions = cure is not None and self._use_item(s, cure, target, "Cure a status in the field")
@@ -1282,8 +1165,7 @@ class StrategicPolicy(Policy):
         return None
 
     def _spend_vitamins(self, s):
-        """A bag this full cannot take a new kind of item, Poké Balls included, so spend the vitamins and
-        Rare Candies that fill it, whether or not a collection project is under way."""
+        """The bag holds 20 kinds of item, so one near that cannot take new ones, Poké Balls included."""
         candidates = [i for i, p in enumerate(s.party) if p.level < 100] if len(s.items) >= 18 else []
         if not candidates:
             return None
@@ -1307,15 +1189,11 @@ class StrategicPolicy(Policy):
                                   completed_champion=self.collection.completed_champion,
                                   reach=partial(self.nav.open_target, s))
         if supplies.goal is not goal:
-            # The shop plans a restock only for supplies the goal cannot go on without. What the plan
-            # writes on the project is written only when the step ends with it running (decide pipeline
-            # rule A).
             choice.offer(supplies.goal, choice.errand_candidate(supplies.goal.key, 'supplies'), site='supplies',
                          commit=partial(self._commit_supplies, supplies) if supplies.prepared or supplies.abandon
                          else None)
         else:
-            # A plan that keeps the goal reads the bag and the purse as they are: the supplies are ready,
-            # or a hunt cannot pay for its balls.
+            # The supplies are ready, or a hunt cannot pay for its balls.
             self._commit_supplies(supplies)
 
     def _treat_before_walk(self, s):
@@ -1338,8 +1216,7 @@ class StrategicPolicy(Policy):
                 attempt = ('hm', item, target, individual(mon))
                 teach = Goal('teach_battle', f'Teach {move_name(move)}',
                              f'Improve {mon.nick or mon.name} using an owned HM')
-                # Each teach is tried once for a party member and its moves, so one that fails does not
-                # start again until the moves change. A teach that cannot start is not offered.
+                # Each teach is tried once for a party member and its moves.
                 candidate = self.teach_candidate(choice, upgrade)
                 if attempt not in self.supply_attempts and choice.wins(candidate):
                     self.supply_attempts.add(attempt)
@@ -1353,9 +1230,7 @@ class StrategicPolicy(Policy):
     def _offer_collection(self, s, choice, in_league):
         goal = choice.goal
         if not self.heal.latched and not in_league and not choice.errand:
-            # The collection pick weighs its own projects on the arbiter against the goal it is handed, so
-            # its pick is taken as it is. A new project starts only when the step ends with it running
-            # (decide pipeline rule A). An errand under way is never handed to it.
+            # The pick already weighed its projects against the goal it is handed, so it is taken as it is.
             picked = self.collection.pick(s, self.nav, self.rng, goal)
             if picked:
                 collection_goal, inner, start = picked
@@ -1388,7 +1263,6 @@ class StrategicPolicy(Policy):
                          choice.errand_candidate('collect_passage', 'passage'), site='passage')
 
     def _ride_lift(self, s, choice):
-        """Leave a lift that has arrived, or offer the ride to the floor the goal needs."""
         if s.map not in LIFTS:
             self.elevator_exit = False
             return None
@@ -1399,7 +1273,6 @@ class StrategicPolicy(Policy):
             return tap("left" if s.x > door else "right" if rocket_lift and s.x < door else way_out, 8, 12)
         self.elevator_floor = ("B4F" if choice.goal.key == "hideout_elevator"
                                else self.nav.hideout_lift_floor() if rocket_lift else "B1F")
-        # Inside a lift, the only way on is to ride it.
         choice.offer(Goal("hideout_elevator", "Use the Rocket Hideout elevator",
                           f"Select {self.elevator_floor} and leave the lift",
                           ((s.map, 1, 2) if rocket_lift else (s.map, 3, 1),), "up", True),
@@ -1407,7 +1280,6 @@ class StrategicPolicy(Policy):
         return None
 
     def _run_goal(self, s, choice):
-        """Make the ballot's pick the goal, with its writes, and start its progress clock over when it is new."""
         goal = choice.goal
         self.goal = goal
         if choice.errand:
@@ -1418,24 +1290,20 @@ class StrategicPolicy(Policy):
         self.decided = True
         choice.commit()
         self.committing = None
-        # The trace's decide record names the pick, its source and the rule that made it.
         self.pipeline_pick = choice.decision.record()
         if self.next_goal and self.next_goal['id'] == goal.key:
             next_badge = next((row['title'] for row in self.journey if not row['done']), 'Celebrate the Champion victory')
             self.next_goal = {'id': 'milestone', 'title': next_badge}
         self.reason = goal.reason
         if self.progress_goal != goal.key or self.progress_targets != frozenset(goal.targets):
-            # This local navigation timer supplements the expedition's cumulative idle budget.
-            # A goal that keeps its key but moves its targets starts over too. The Fighting Dojo gift
-            # first walks to the Karate Master and then to a ball, and the distance kept from the first
-            # leg made the timer run out on arrival at the ball, so recovery pressed A beside it.
+            # A goal that keeps its key but moves its targets starts over too, as the Fighting Dojo gift does
+            # after the Karate Master.
             self.progress_goal = goal.key
             self.progress_targets = frozenset(goal.targets)
             self.progress_frame = s.frame
             self.goal_distance = None
 
     def _pursue(self, s, mem, goal, in_league):
-        """Follow the goal that runs: what it does where the party stands, then the walk to it."""
         pos = (s.map, s.x, s.y)
         if goal.key == 'collect_plan':
             return self._wander(s, pos)
@@ -1460,7 +1328,6 @@ class StrategicPolicy(Policy):
         return self._walk(s, mem, goal, pos)
 
     def _wander(self, s, pos):
-        """The walk between expeditions, to the neighbor visited least."""
         self.mode = 'exploring between expeditions'
         self.watch.expected = None
         options = [(dr, target) for dr, target in self.nav.neighbors(pos, s.frame)
@@ -1475,9 +1342,8 @@ class StrategicPolicy(Policy):
         if goal.key == 'collect_ceremony' and s.map == MAPS['CHAMPIONS_ROOM']:
             self.mode = "continuing after the Champion"
             self.reason = "Finish the Hall of Fame ceremony and continue the saved adventure"
-            # The game walks the new Champion to the Hall of Fame, so there is no route to search for. A walk
-            # with no route stands the project down, and every League rematch Blue won ended that way, each
-            # waiting longer than the last, until nothing left made progress.
+            # The game walks the new Champion to the Hall of Fame. A walk with no route would stand the project
+            # down.
             return tap('a', 6, 24)
         elif goal.key == "champion":
             self.mode = "continuing after the Champion"
@@ -1490,7 +1356,6 @@ class StrategicPolicy(Policy):
         return None
 
     def _follow_project(self, s, mem, goal, project, pos):
-        """What an evolution, a training or a fishing project does where the party stands."""
         if not project:
             return None
         if goal.key == 'collect_evolve':
@@ -1515,7 +1380,7 @@ class StrategicPolicy(Policy):
             candidates = [i for i, p in enumerate(s.party) if move in SPECIES.get(p.species, {}).get("hms", [])
                           and (0 in p.moves or replacement_slot(p, move) is not None)]
             if candidates:
-                # The best fighter learns a field move only when no other member can (planning/losses.py).
+                # The best fighter learns a field move only when no other member can.
                 ace = ace_slot(s.party, lambda move: MOVES.get(move, {}).get('power'))
                 target = max(candidates, key=lambda i: (i != ace, s.party[i].level))
                 action = self._use_item(s, ITEMS[hm], target)
@@ -1534,7 +1399,6 @@ class StrategicPolicy(Policy):
         return None
 
     def _lead_fight(self, s, goal, in_league):
-        """Put the best member first for a gym, the League or a legendary."""
         if (WORLD.get(s.map, {}).get('name', '').endswith('Gym') or in_league) and not goal.key.startswith(('heal', 'restock', 'collect_', 'train_', 'catch_', 'party_', 'teach_')):
             target = self.readiness.get('lead', 0)
             if target and target < len(s.party) and s.party[target].hp:
@@ -1546,7 +1410,6 @@ class StrategicPolicy(Policy):
         return None
 
     def _repel(self, s, mem, goal):
-        """Use a Repel on the way to the legendary of Cerulean Cave."""
         if (legendary_project(self.collection.project) and goal.key == 'collect_static'
                 and WORLD.get(s.map, {}).get('symbol', '').startswith('CERULEAN_CAVE')
                 and not mem[W_REPEL_STEPS]):
@@ -1572,9 +1435,6 @@ class StrategicPolicy(Policy):
 
     def _push_boulder(self, s, mem, direction, purpose, mode, reason):
         """Press one push of a boulder plan, with Strength first."""
-        # Plan the push before reaching for Strength. A boulder in another section of the
-        # floor is only reachable by ladder, so there is no push to make from here, and
-        # activating Strength first opened the menu on every step without moving anything.
         if not mem[W_STATUS_FLAGS1] & (1 << BIT_STRENGTH_ACTIVE):
             target = next((i for i, p in enumerate(s.party) if 70 in p.moves), None)
             actions = self._field(s, 'STRENGTH', target, purpose)
@@ -1586,7 +1446,6 @@ class StrategicPolicy(Policy):
         return self._push(s, mem, direction)
 
     def _slow_current(self, s, mem, goal):
-        """Push the boulders of the Seafoam Islands into the holes that stop the current."""
         if goal.key == 'collect_seafoam_current' and s.map == MAPS['SEAFOAM_ISLANDS_B3F']:
             task = seafoam_current_task(s, self.nav)
             direction = self.boulders.route(s, self.nav, task) if task else None
@@ -1598,8 +1457,7 @@ class StrategicPolicy(Policy):
 
     def _victory_road(self, s, mem, goal, pos):
         """A step through Victory Road's gates and boulders, or nothing when the walk goes on by itself."""
-        # Every expedition must use currently open gates before assuming
-        # another floor's puzzle can be solved along the route.
+        # A route through gates open now goes before one that assumes another floor's puzzle gets solved.
         direction = self.nav.open_route(s, goal.targets)
         if direction is not None:
             return self._move(s, mem, direction)
@@ -1608,21 +1466,18 @@ class StrategicPolicy(Policy):
         push = partial(self._push_boulder, s, mem, purpose='Use Strength to move the boulder',
                        mode="moving a boulder onto the switch",
                        reason="Find legal pushes and keep room to walk around the boulder")
-        # Any loose boulder can go on any open switch, so a return trip that reaches the
-        # second switch or the hole first solves it first, and a boulder in the way of every
-        # switch is pushed aside before one of them.
+        # Any loose boulder can go on any open switch.
         _, direction = self.boulders.switch_push(s, self.nav)
         if direction:
             return push(direction)
-        # Prefer the ladder into the upper puzzle whenever it is reachable.
-        # The nearer east ladder otherwise undoes the lower switch detour.
+        # In order, since the nearer east ladder undoes the lower switch detour.
         for target in victory_ladders(s, goal):
             direction = self.nav.open_route(s, (target,))
             if direction is not None:
                 return self._move(s, mem, direction)
         if goal.targets:
-            # Returning from the Plateau enters the east corridor of the third floor, where a
-            # loose boulder walls off every ladder that leads on. Push one aside to reach one.
+            # In the third floor's east corridor, entered from the Plateau, a loose boulder walls off every
+            # ladder that leads on.
             _, direction = self.boulders.exit_push(s, self.nav, goal.targets)
             if direction:
                 return push(direction)
@@ -1633,8 +1488,7 @@ class StrategicPolicy(Policy):
         if pos in goal.targets:
             return goal
         upper_ladder = ((MAPS["VICTORY_ROAD_3F"], 23, 7),)
-        # Reentry can strand the party beyond the lower switch. Reach the upper
-        # puzzle by ladder when the lower boulder and the destination are inaccessible.
+        # Reentry can strand the party beyond the lower switch.
         upper_detour = (open_switches(s) and s.map == MAPS["VICTORY_ROAD_2F"]
                         and not event_set(s.event_flags, 'EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH2')
                         and self.nav.route(pos, goal.targets, s.frame) is None
@@ -1646,7 +1500,6 @@ class StrategicPolicy(Policy):
         return goal
 
     def _arrived(self, s, mem, goal, project, pos):
-        """What the goal does on its own tile."""
         if legendary_project(project) and goal.key == 'collect_static' and (
                 not s.can_catch or not dict(s.items).get(ITEMS['MASTER_BALL'])
                 and dict(s.items).get(ITEMS['ULTRA_BALL'], 0) < 5):
@@ -1680,11 +1533,9 @@ class StrategicPolicy(Policy):
         return tap("a")
 
     def _walk(self, s, mem, goal, pos):
-        """One step toward the goal, or a look around when no route leads there."""
         actions = self._side_trip(s, mem, goal)
         if actions:
             return actions
-        # A goal whose walk found no route lately (_no_route) looks around instead of walking it again.
         waiting = self.no_route_waiting(goal)
         direction, actions = (None, None) if waiting else self._route(s, mem, goal, pos)
         if actions:
@@ -1698,9 +1549,8 @@ class StrategicPolicy(Policy):
             self.mode = "exploring obstacle"
             self.reason = "The route is blocked or unknown, explore and learn a reachable path"
             direction = self.nav.explore(pos, s.frame, self.rng, goal.targets)
-            # A Center that cannot be routed to is not worth insisting on: the run flees every
-            # battle while it holds the heal goal, so it can neither heal nor black out, and a
-            # blackout is itself the game's way back to a Center. Play on with who is standing.
+            # The run flees every battle while it holds the heal goal, so without a route it could neither
+            # heal nor black out, and a blackout is itself the way back to a Center.
         if s.frame - self.progress_frame > 2400:
             return self._recover(s)
         return self._move(s, mem, direction)
@@ -1711,7 +1561,6 @@ class StrategicPolicy(Policy):
         return kinds.rules((project or {}).get('method')).own_clock or legendary_project(project)
 
     def _side_trip(self, s, mem, goal):
-        """A detour or a chat on the way, for a goal that has the time."""
         if goal.key in ("heal", "restock", "buy_tm", "fetch_tm"):
             return None
         social = None if goal.key.startswith(("collect_", "party_collection", "party_league")) else self.detour.act(self, s, mem, goal)
@@ -1728,10 +1577,8 @@ class StrategicPolicy(Policy):
                 return None, tap("up", 4, 12) if mem[W_FACING] != FACING["up"] else tap("a")
             return direction, None
         curiosity = 0 if goal.key in ("heal", "restock", "buy_tm", "fetch_tm", "collect_pickup", "collect_hunt") or self._hurried() else EXPLORATION_CHANCE
-        # Route 23 is the way into Victory Road, and a search from here assumes each floor's
-        # boulder switch can be solved on the way. Inside, the run follows only open gates, so
-        # a nearer target past an unsolved switch sent it in and straight back out, again and
-        # again. Take the same open route here and keep the hopeful one for when none exists.
+        # The route search assumes Victory Road's switches get solved on the way, while the run inside follows
+        # only open gates, so from Route 23 a target past an unsolved switch would send it in and out forever.
         direction = (self.nav.open_route(s, goal.targets)
                      if s.map == MAPS['ROUTE_23'] and goal.targets else None)
         if direction is None:
@@ -1760,7 +1607,6 @@ class StrategicPolicy(Policy):
             self.progress_frame = s.frame
 
     def _move(self, s, mem, direction):
-        """Follow one route step, opening field-move menus when needed."""
         pos = (s.map, s.x, s.y)
         dx, dy = DIRS[direction]
         world = WORLD.get(s.map, {})
@@ -1809,9 +1655,7 @@ class StrategicPolicy(Policy):
         return tap(direction, 4, 8) if state == 1 else tap(direction, 8, 12)
 
     def _push(self, s, mem, direction):
-        """Press one step of a boulder plan, on foot. The plan moves a square per press, and on the Bicycle this
-        press covers two, so on Victory Road the walk to the square behind a boulder stepped over it and back
-        again. A rider gets off first."""
+        """Press one step of a boulder plan, on foot, since on the Bicycle this press covers two squares."""
         if mem[W_WALK_BIKE_SURF_STATE] == 1:
             actions = self._use_item(s, ITEMS['BICYCLE'], purpose='Get off the Bicycle to push the boulder')
             if actions:
@@ -1883,37 +1727,33 @@ class StrategicPolicy(Policy):
         return self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
 
     def _release_target(self, snapshot):
-        # A release that just failed is skipped until its retry time, so another spare goes first
-        # instead of the same menu failing again and again.
-        # Without the stack pointer a nickname can stop the PC list short of a slot, so that slot waits too.
+        # A release that just failed waits for its retry time. Without the stack pointer a nickname can stop the
+        # PC list short of a slot, so that slot waits too.
         self.pc.avoid = frozenset(key[1:] for key, until in self.shortcut.failures.items()
                                   if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp)
         self.pc.partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         target = self.pc.release_target(snapshot, self.collection.project, self._preferences(), self.collection,
                                         self.pc.avoid, self.pc.partners, *self.release_inputs(), team=self.pc.team)
-        # The journal quotes the chosen Pokémon's PC value, and says once when nothing may go.
         self.release_note, self.pc_deadlock = release_note()
         return target
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
-        """Every Pokémon scored as the next release scores it (pcvalue.py), for the PC tab. Extra League
-        reward ``marks`` rate a gift before it is delivered, and ``extra`` rows an incoming trade."""
+        """Every Pokémon scored as the next release scores it. Extra League reward ``marks`` rate a gift before
+        it is delivered, and ``extra`` rows an incoming Pokémon."""
         partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         rewards, requested, favor = self.release_inputs()
         return self.pc.rated(snapshot, self.collection.project, self._preferences(), self.collection, partners,
                              frozenset(rewards) | marks, requested, favor, extra, self.pc.team)
 
     def catch_rating(self, snapshot):
-        """The PC rated with a wild catch's extra rows as the next release rates it (collection.improves)."""
         return lambda extra: self.pc_rated(snapshot, extra=extra)
 
     def _keeps(self, snapshot, species, mem):
-        """Whether the PC would keep the wild ``species`` in battle, asked only when a catch rule needs it."""
+        """Rating the PC is slow, so a catch rule calls this only when it needs the answer."""
         return lambda: improves(snapshot, species, enemy_dvs(mem), self.catch_rating(snapshot), self.goal_watch)
 
     def _reserve(self, snapshot, species, mem):
-        """Whether a catch with its own rule may take the upgrade slot (collection.reserve_allows), asked
-        only when a catch rule needs it. A missing entry refused asks the owner for help (boxes_full)."""
+        """As _keeps, for a catch with its own rule that would take the upgrade slot."""
         def allows():
             allowed = reserve_allows(snapshot, species, enemy_dvs(mem), self.catch_rating(snapshot))
             self.boxes_full = not allowed and SPECIES.get(species, {}).get('dex') not in snapshot.owned
@@ -1921,12 +1761,11 @@ class StrategicPolicy(Policy):
             return allowed
         return allows
 
-    # The writes a source makes when a step ends with its offer running (decide pipeline rule A,
-    # docs/design/decide-pipeline.md). An offer a later site overrides leaves nothing behind.
+    # A source writes only through these, when a step ends with its offer running, so an offer a later site
+    # overrides leaves nothing behind (docs/design/decide-pipeline.md).
 
     def _commit_pick(self, start, behind):
-        """Start the collection project or the pickup the step ends with, and show ``behind``, the goal it
-        cuts into, as the next goal."""
+        """``behind`` is the goal the pick cuts into, shown as the next goal."""
         if start is not None:
             start()
         if behind is not None:
@@ -1949,8 +1788,8 @@ class StrategicPolicy(Policy):
             self.collection.abandon(supplies.abandon)
 
     def release_pending(self, snapshot):
-        """Whether an owner's release request waits for the next PC visit. A request that names no one
-        held Pokémon, because it has gone or its key fits several copies, is dropped."""
+        """Whether an owner's release request waits for the next PC visit. One that does not name exactly one
+        held Pokémon is dropped."""
         requests = self.release_requests() if hasattr(self, 'release_requests') else {}
         if not requests:
             return False
@@ -1960,15 +1799,13 @@ class StrategicPolicy(Policy):
         return bool(requested_slots(snapshot, requests, self._preferences(), self.pc.avoid))
 
     def release_inputs(self):
-        """The League reward marks, the owner's release requests and the Favor setting, from the emulator's hooks."""
+        """(League reward marks, the owner's release requests, the Favor setting), from the emulator's hooks."""
         return (self.league_marks() if hasattr(self, 'league_marks') else frozenset(),
                 self.release_requests() if hasattr(self, 'release_requests') else {},
                 self.pc_favor() if hasattr(self, 'pc_favor') else None)
 
     def _tm_options(self, s, standing):
-        """The owned supplies and TMs the party could use and the purchase it could make, as
-        ``(supplies, owned, purchase)``. They are scored again only when the party, the bag, the purse,
-        the Champion counter's offers or the items standing down change, not on a timer."""
+        """``(supplies, owned, purchase)``, scored again only when something they read changes."""
         from .. import tm_shop, champion_shop
         from .collection import champion
         project = self.collection.project
@@ -1990,8 +1827,6 @@ class StrategicPolicy(Policy):
         return self.tm_options
 
     def _purchases(self, s, first, bag, standing):
-        """The purchases to try, best first. _tm_options takes the first whose item is not standing down, so
-        no source can start a trip during its item's backoff."""
         from .. import tm_shop, champion_shop
         if first and not bag.get(first['item']):
             yield first
@@ -2001,8 +1836,8 @@ class StrategicPolicy(Policy):
         yield champion_shop.choose(s, self.shop_offers, skip=standing)
 
     def _teach_first(self, s, project):
-        """The plan to teach the training project's trainee the machine it needs before it can train
-        (tm_shop.teach_first), with the move slot it replaces as ``forget``, or None."""
+        """The plan for the machine the trainee needs before it can train, with the move slot it replaces as
+        ``forget``, or None."""
         from .. import tm_shop
         if not project or project.get('method') != 'train':
             return None
@@ -2017,12 +1852,7 @@ class StrategicPolicy(Policy):
                 'teach_first': True}
 
     def purchase_candidate(self, plan):
-        """The arbiter's candidate for a trip to the Champion counter to buy ``plan``, or to the ball on
-        the ground that holds it.
-
-        A TM is worth the move it gives: its share of a level 100 credit by the battle power it adds.
-        Supplies are filler. Leaving a project under way costs the trip again, the walk back to it.
-        """
+        """The trip counts twice when it leaves a project under way, for the walk back to it."""
         interrupt = TM_TRIP_FRAMES if self.collection.project else 0.0
         if plan.get('supply'):
             return Candidate('buy_tm', Tier.FILLER, values.SMALL, TM_TRIP_FRAMES, interrupt_frames=interrupt,
@@ -2031,12 +1861,7 @@ class StrategicPolicy(Policy):
                          TM_TRIP_FRAMES, interrupt_frames=interrupt, goal='moves')
 
     def teach_candidate(self, choice, upgrade):
-        """The arbiter's candidate for teaching an owned HM, from ``hm_upgrade``.
-
-        The teach serves the goal under way, so it takes the pick's tier, and it is worth the move it
-        gives: its share of a level 100 credit by the battle power it adds. It runs in the menus, and
-        cutting into a project under way pays its frames again, as a purchase pays its trip again.
-        """
+        """The teach of ``upgrade`` (hm_upgrade) serves the goal under way, so it takes the pick's tier."""
         gain, _, _, _, before = upgrade
         interrupt = TEACH_FRAMES if self.collection.project else 0.0
         return Candidate('teach_battle', choice.pick.tier, values.move_gain(before, before + gain), TEACH_FRAMES,
@@ -2070,9 +1895,8 @@ class StrategicPolicy(Policy):
                     (tm_shop.COUNTER,))
 
     def _tm_development(self, s, goal, in_league, choice=None):
-        """Offer what the party could gain from its bag and the Champion counter on the ballot ``choice``,
-        and return the goal that runs and the action that starts it, if any. With no ballot it weighs
-        ``goal`` alone and writes what it picks."""
+        """(the goal that runs, the actions that start it or None) after offering what the bag and the
+        Champion counter could give. With no ballot it weighs ``goal`` alone and writes what it picks."""
         if choice is not None:
             return self._tm_offers(s, goal, in_league, choice)
         choice = Ballot(goal, goal_candidate(goal, self.collection))
@@ -2083,14 +1907,12 @@ class StrategicPolicy(Policy):
     def _tm_offers(self, s, goal, in_league, choice):
         from .. import tm_shop, champion_shop
         teach = choice.errand_candidate('teach_tm', 'moves')
-        # Every option here is an errand or an upgrade, and neither cuts into an errand under way.
         if not self.tm_moves or self.heal.latched or in_league or not choice.wins(teach):
             return goal, None
         monitor = self.collection.director.monitor
         now = self.clock
         if self.tm_plan and self.tm_frame is None and monitor.standing_down('tm:' + str(self.tm_plan['item']), now):
-            # A load brought back a trip that stood down after its save. The retry table outlives the load
-            # (supervision.Tables.adopt), so the item waits out its backoff, as a new purchase does (_tm_options).
+            # A load brought back a trip that stood down after its save. The retry table outlives the load.
             self.tm_plan = None
         if self.tm_plan:
             key = 'tm:' + str(self.tm_plan['item'])
@@ -2101,7 +1923,6 @@ class StrategicPolicy(Policy):
                 monitor.clear(key)
                 self.tm_plan = None
             elif monitor.observe(key, delta, now=now).stand_down:
-                # The monitor's backoff keeps this item aside, and the next best purchase may go instead.
                 self.tm_plan = None
         stood = monitor.stood_down()
         standing = frozenset(int(key[3:]) for key in stood if key.startswith('tm:') and monitor.standing_down(key, now))
@@ -2111,7 +1932,6 @@ class StrategicPolicy(Policy):
             mon = s.party[target]
             attempt = (item, bag[item], champion_shop.signature(mon), mon.level, tuple(mon.max_pp))
             if attempt not in self.supply_attempts:
-                # A use that cannot start is not offered, so it holds nothing back.
                 self.supply_attempts.add(attempt)
                 supply = Goal('teach_supply', f'Use {champion_shop.NAMES[item]}',
                               f'Improve {mon.nick or mon.name} using an owned item')
@@ -2127,9 +1947,8 @@ class StrategicPolicy(Policy):
             if attempt not in self.supply_attempts:
                 self.supply_attempts.add(attempt)
                 # The bag holds the TM, so the trip that bought it is over whether or not the teach starts.
-                # This is an observation, so it stays outside rule A.
                 self.tm_plan = None
-                # Only a trainee that needs a machine to train is taught an HM here (_teach_first).
+                # Only a trainee that needs a machine to train is taught an HM here.
                 name = (tm_shop.label(item, self.tm_moves) if item in self.tm_moves
                         else move_name(HM_ITEM_MOVES[item]))
                 taught = Goal('teach_tm', f'Teach {name}', f'Improve {mon.nick or mon.name} using an owned TM')
@@ -2142,12 +1961,10 @@ class StrategicPolicy(Policy):
         if self.tm_plan:
             if bag.get(self.tm_plan['item']):
                 return choice.goal, None
-            # A trip under way is an errand, so only another errand's precondition stops it.
             return choice.offer(self._buy_goal(s, self.tm_plan),
                                 choice.errand_candidate(trip_key(self.tm_plan), 'moves'), site='tm_trip'), None
         if purchase:
-            # The trip starts only when the step ends with it running (decide pipeline rule A). A TM the
-            # trainee needs to train serves the project under way, so it takes the pick's tier and value.
+            # A TM the trainee needs serves the project under way, so it takes the pick's tier and value.
             candidate = (choice.errand_candidate(trip_key(purchase), 'moves', TM_TRIP_FRAMES)
                          if purchase.get('teach_first') else self.purchase_candidate(purchase))
             return choice.offer(self._buy_goal(s, purchase), candidate, site='tm',
@@ -2155,7 +1972,6 @@ class StrategicPolicy(Policy):
         return choice.goal, None
 
     def _commit_purchase(self, purchase, frame):
-        """Start the trip to buy ``purchase``."""
         self.tm_plan, self.tm_frame = purchase, frame
 
     @staticmethod
@@ -2181,8 +1997,7 @@ class StrategicPolicy(Policy):
         return gen1_ui(self.sp)
 
     def _day_care(self, s, scr, kind):
-        """The Day Care errand's talk with the gentleman, which the Core shortcut answers: leave the party
-        member the errand names, or take the copy back. A prompt the errand has no move for is refused."""
+        """The talk with the Day Care gentleman. A prompt the errand has no move for is refused."""
         project = self.collection.project
         if s.map != MAPS['DAYCARE'] or not project or project.get('method') != 'day_care':
             return None
@@ -2197,10 +2012,8 @@ class StrategicPolicy(Policy):
     def _start_shortcut(self, s, machine, key, purpose, on_done=None):
         """Begin a Core shortcut. None when it refuses, failed here recently, or memory is unavailable."""
         if self.mem is None or self.mem[W_JOY_IGNORE] & JOY_DPAD:
-            # The game ignores the D-pad while it moves the player itself: the map reload after a battle or a
-            # warp, a fall through a hole, a pushed boulder, a ledge hop, a scene's walk. Gold, Silver and
-            # Crystal read the same from their running script. No menu opens until it ends. A Max Potion started
-            # as the new Champion was walked to the Hall of Fame held its bag use through the ceremony and credits.
+            # The game ignores the D-pad while it moves the player itself, as in a map reload, a fall, a ledge
+            # hop or a scene, and no menu opens until it ends.
             return None
 
         def finished(result, finished_machine):
@@ -2220,15 +2033,14 @@ class StrategicPolicy(Policy):
         return actions
 
     def _learn(self, s, slot):
-        """Answer a learn-a-new-move prompt through Core: replace ``slot``, or keep the moves when None."""
+        """Replace ``slot``, or keep the moves when None."""
         forget = 'keep' if slot is None else slot
         return self._start_shortcut(s, LearnMove(forget), ('learn', forget),
                                     "Keep useful coverage and protect HM moves")
 
     def _use_item(self, snapshot, item, target=0, purpose=None, move=None, slot=None, on_done=None):
-        """Use ``item`` on party slot ``target``, and on its move slot ``move`` for an Ether. A PP Up
-        with no ``move`` picks its own slot. A TM or HM replaces move ``slot`` when every slot is full,
-        or the one replacement_slot picks. ``on_done`` is as in _start_shortcut."""
+        """Use ``item`` on party slot ``target``. ``move`` is the move slot for an Ether or PP Up, and ``slot``
+        the one a TM or HM replaces. Both are picked when not given."""
         if not any(mid == item and qty for mid, qty in snapshot.items):
             return None
         kind = item_kind(item)
@@ -2253,15 +2065,13 @@ class StrategicPolicy(Policy):
                                     purpose or self.goal.reason, on_done)
 
     def _throw(self, snapshot, ball, purpose):
-        """Throw ``ball``. It counts against the battle's throw limit once it leaves the bag, so an input the
-        game refused spends none of the limit."""
+        """The ball counts against the battle's throw limit only once it leaves the bag."""
         def thrown(result, machine):
             if result.completed:
                 self.catch_attempts += 1
         return self._use_item(snapshot, ball, 0, purpose, on_done=thrown)
 
     def _reorder(self, s, target, purpose):
-        """Move party slot ``target`` to the lead outside battle."""
         def done(result, machine):
             if result.completed and self.detour.development_index is not None:
                 self.detour.development_index = 0
@@ -2281,11 +2091,8 @@ class StrategicPolicy(Policy):
         return self._start_shortcut(s, FieldMove(move, target), ('field', move, pos, direction), purpose, done)
 
     def _fly(self, s, goal):
-        """Fly to a visited town when the walk on from its landing is shorter by more than the flight costs.
-
-        A Kanto Marathon under way is run on foot, so it never flies. A refused flight is not tried again
-        from here for a while, and the walk goes on.
-        """
+        """Fly to a visited town when the walk on from its landing is shorter by more than the flight costs. A
+        Kanto Marathon is run on foot."""
         project = self.collection.project or {}
         if project.get('method') == 'marathon' and project.get('checkpoint'):
             return None
@@ -2305,8 +2112,7 @@ class StrategicPolicy(Policy):
     def _flash(self, s):
         """Light a dark Rock Tunnel with Flash so viewers can see it, once per map entered.
 
-        The light carries to the next floor and goes out outdoors, so one use lights the cave. A refusal
-        never holds up the walk, and a party without Flash or the Boulder Badge walks it dark.
+        The light carries to the next floor and goes out outdoors, so one use lights the cave.
         """
         if not s.dark:
             self.flash_map = None
@@ -2358,8 +2164,7 @@ class StrategicPolicy(Policy):
 
     def _fight(self, s, me, enemy):
         intent = self.intent
-        # A shiny is run from until the stance has failed FLEE_TRIES runs, then fought like any battle. A move a
-        # catch rule chose, a status move or a hit priced over the bag (battle.wanted_wild_foe), is used. The
+        # A shiny is run from until the stance has failed FLEE_TRIES runs, then fought like any battle. The
         # story's ghost cannot be caught, shiny or not.
         protected = (s.in_battle == 1 and not story_ghost(s) and (s.enemy_shiny and self.flee_tries < FLEE_TRIES
                      or SPECIES.get(enemy.species, {}).get('dex') in (144, 145, 146, 150)
@@ -2376,7 +2181,7 @@ class StrategicPolicy(Policy):
         slots = ([preferred] if preferred in available else []) + available or [0]
         caught = s.in_battle == 1 and intent is not None and intent.kind == 'fight' and intent.catch
         if protected or caught:
-            # Only the move the catch rule priced may land on a foe it wants, a shiny or an uncaught legendary.
+            # Any other move could knock out the wanted foe.
             slots = [preferred] if preferred in available else []
         for slot in dict.fromkeys(slots):
             reason = f"Use {MOVES.get(me.moves[slot], {}).get('name', 'an available move')}"
@@ -2391,8 +2196,6 @@ class StrategicPolicy(Policy):
                 return actions
         balls = [i for ball in reversed(BALLS) for i, (item, qty) in enumerate(s.items) if item == ball and qty]
         if caught and s.can_catch and balls:
-            # A run loses the foe the catch rule wanted, so its priced move that cannot start gives way to the
-            # best ball.
             reason = 'Throw the best ball, since the move the catch rule priced cannot start'
             actions = self._throw(s, s.items[balls[0]][0], reason)
             if actions:
@@ -2411,8 +2214,8 @@ class StrategicPolicy(Policy):
                 and not self.escape_attempted):
             action = self._use_item(snapshot, ITEMS['ESCAPE_ROPE'])
             if action:
-                # One ordinary item attempt per healing episode survives checkpoints
-                # and trades. A failed attempt must not spend additional ropes.
+                # One attempt per healing episode, kept over checkpoints and trades, so a failure spends no more
+                # ropes.
                 self.escape_attempted = True
                 # The rope lands by a Center of its own, so the walk to the first one ends here.
                 self.heal.center = None
@@ -2429,7 +2232,6 @@ class StrategicPolicy(Policy):
         return self._recovery_step(snapshot)
 
     def unreachable(self):
-        """The walks that found no route lately (planning/unreachable.py), kept with the director's record."""
         from ..planning.unreachable import FRAMES, NoRoute
         return NoRoute(self.collection.director.progress, FRAMES)
 
@@ -2438,16 +2240,11 @@ class StrategicPolicy(Policy):
         return '+'.join(sorted({str(target[0]) for target in goal.targets}))
 
     def no_route_waiting(self, goal):
-        """Whether ``goal`` found no route lately and waits before it is walked again."""
         return self.unreachable().waiting(goal.key, self._place(goal), goal.targets, self.clock)
 
     def _ball_in_the_way(self, s, mem, goal):
         """The step toward a shown item ball that is the only way to ``goal``, or the press that picks it up,
-        or None when no ball opens a route (Navigator.ball_route).
-
-        A ball the bag has no room for stays shut (bag_takes), so the walk does not press A at it. One that a
-        press left in place stays shut while the bag is the same, so one refusal costs one press. Either opens
-        again once the bag changes. With every ball shut the walk has no route (_no_route), as at any wall."""
+        or None. A ball the bag refused is not pressed again until the bag changes."""
         bag = tuple(s.items)
         found = self.nav.ball_route((s.map, s.x, s.y), goal.targets, s.frame,
                                     lambda tile, obj: self.ball_presses.get(tile) != bag and bag_takes(s, obj))
@@ -2465,16 +2262,11 @@ class StrategicPolicy(Policy):
         return tap('a')
 
     def _no_route(self, snapshot, goal):
-        """End the turn of a walk with no route and record the failed attempt, with its map and targets.
+        """End the turn of a walk with no route and record the failed attempt. A reload would only replay the
+        same missing route.
 
-        Nothing reloads. A reload replayed the same missing route after a full stall timeout and fed the
-        stall watchdog. A collection project stands down as well, so the director picks another one.
-
-        When only timed blocks close the way (Navigator.opens_at), the pickup and the project stay,
-        and the attempt's own short wait covers the blocks. On Red, two failed steps on a Celadon street
-        stood a League rematch down, and steps that kept failing beside the Fighting Dojo's balls stood
-        down six projects in a row, one for each goal the director tried next. A heal has no other goal to
-        go first, so it walks again as soon as the way opens.
+        When only timed blocks close the way, the pickup and the project stay, and the attempt's own short
+        wait covers the blocks.
         """
         opens = self.nav.opens_at((snapshot.map, snapshot.x, snapshot.y), goal.targets, snapshot.frame)
         lasting = opens is None
@@ -2492,17 +2284,14 @@ class StrategicPolicy(Policy):
     def recover_stall(self, snapshot):
         """Change the plan in the current world before considering a save rewind.
 
-        Only the goal the last decision ran is set aside, never another: a pickup defers, the project
-        stands down, and a visit that makes room in storage stands down under its own key (hold_key). A
-        story goal or another errand sets nothing aside and keeps the recovery walk. With no decision
-        known, the pickup under way or else the project is set aside.
+        Only the goal the last decision ran is set aside, never another. A story goal or another errand sets
+        nothing aside and keeps the recovery walk.
         """
         offer = self.goal_offer if self.goal_offer is not None and self.goal_offer.goal is self.goal else None
         kind = None if offer is None else offer.kind
         if offer is not None and offer.goal.key in ROOM_GOALS:
             self.collection.director.monitor.stand_down(hold_key(offer.goal.key), self.collection.clock,
                                                         failure=decide.STUCK.kind)
-            # The visit is no longer the errand under way, so no step resumes it.
             self.trip.end()
         elif self.pickups.active and kind in (None, 'pickup'):
             self.pickups.defer(self.clock, 'Pickup approach was stationary too long')
@@ -2516,9 +2305,8 @@ class StrategicPolicy(Policy):
         self.mode = 'finding another approach'
 
     def _bag_full_wait(self, base):
-        """Stand the story step down for a full bag while training stands in for it (bag_full_training),
-        so the record names why it waits, and keep the step and the reason for the journal. The step is set
-        aside again each time its wait runs out with the bag still full."""
+        """Stand the story step down for a full bag while training stands in for it, and keep the step and the
+        reason for the journal."""
         key = bag_full_step(base)
         if key is None:
             return
@@ -2528,16 +2316,14 @@ class StrategicPolicy(Policy):
             monitor.stand_down(key, now, failure=decide.BAG_FULL.kind)
 
     def _room_parked(self, key):
-        """Whether a stall set the storage visit ``key`` aside (recover_stall) and its wait has not run out."""
+        """Whether a stall set the storage visit ``key`` aside and its wait has not run out."""
         return self.collection.director.waiting(hold_key(key), self.collection.clock)
 
     def _recovery_step(self, snapshot):
         self.mode = "finding another approach"
         self.reason = "Try nearby paths and interactions, then return to the objective"
         pos = (snapshot.map, snapshot.x, snapshot.y)
-        # A press can talk a person out of the way, but a sign only shows its text again. A Fuchsia pen sign opens a
-        # Pokédex page, and the random A read it each time the walk stood facing it. A starter or gift ball, or a
-        # disguised wild one, is its own goal's pick or battle, and an A at it never clears the way either.
+        # A press can talk a person out of the way. A sign or a starter, gift or disguised ball never moves.
         if self.rng.random() < 0.2 and not self._facing_no_way(snapshot):
             return tap("a")
         direction = self.nav.explore(pos, snapshot.frame, self.rng)
@@ -2545,8 +2331,7 @@ class StrategicPolicy(Policy):
         return tap(direction, 8, 12)
 
     def _facing_no_way(self, snapshot):
-        """Whether the player faces a sign or other background text of the map (WORLD backgrounds), or a ball that
-        holds no supply (goal_ball)."""
+        """Whether the player faces a sign or a ball that holds no supply."""
         step = None if self.mem is None else next((DIRS[d] for d, byte in FACING.items() if byte == self.mem[W_FACING]), None)
         if step is None:
             return False
@@ -2556,8 +2341,7 @@ class StrategicPolicy(Policy):
                 or any(tuple(o[:2]) == tile and goal_ball(o) for o in world.get('objects', ())))
 
     def _back_out(self, kind, cause):
-        """Press B to leave a ``kind`` screen, and note the back-out with its screen, cause and goal for the
-        invariant counters (pokesim.invariants)."""
+        """Press B to leave a ``kind`` screen, noted for the invariant counters."""
         self.backouts += 1
         self.backed_out = (kind, cause, self.goal.key)
         return tap('b')
@@ -2577,7 +2361,7 @@ class StrategicPolicy(Policy):
         self.reason = message
 
 
-# What answers each kind of screen (Screen.kind). No row means no screen is open.
+# By Screen.kind. No row means no screen is open.
 SCREENS = {
     'yes_no': StrategicPolicy._on_yes_no, 'prize': StrategicPolicy._on_prize, 'heal': StrategicPolicy._on_heal,
     'learn_move': StrategicPolicy._on_learn_move, 'safari': StrategicPolicy._on_safari,

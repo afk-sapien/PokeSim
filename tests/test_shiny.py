@@ -141,7 +141,6 @@ def test_uncatchable_shiny_is_reported_once_per_battle_with_the_reason():
     assert (event.type, event.priority) == ('shiny_missed', LOW)
     assert event.title == 'Shiny Pikachu could not be caught: no storage space'
     assert not emu.paused
-    # Battle over, then a new shiny without balls is a new report.
     assert not emu._report_missed_shiny(replace(shiny, in_battle=0, enemy_shiny=False))
     assert emu._report_missed_shiny(replace(shiny, party=(me,), boxed_pokemon=(), items=()))
     assert emu._handle_events.call_args[0][0][0].title == 'Shiny Pikachu could not be caught: no balls'
@@ -192,7 +191,6 @@ def test_transform_uses_original_dvs_for_capture_and_report(original, copied, ex
     assert emu._report_missed_shiny(replace(s, items=())) is expected
     assert not emu.paused
     # A successful catch also sets TRANSFORMED while restoring the original DVs.
-    # It must finish its dialogue even when it fills the last available slot.
     memory[0xd11c] = 76
     assert not read_snapshot(memory, 2).enemy_shiny
     memory[0xd11c] = 0

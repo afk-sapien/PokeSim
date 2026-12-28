@@ -57,8 +57,7 @@ def test_start_line_and_ordered_checkpoints_are_required():
 
 
 def test_release_visit_frames_do_not_idle_out_the_marathon():
-    # A release visit suspends the marathon but it is still observed. A visit of over two minutes
-    # deferred it as idle once the PC list could reach every slot. Its race clock still runs.
+    # A release visit suspends the marathon but it is still observed, and its race clock still runs.
     kept = {}
     for suspended in (True, False):
         c = race()
@@ -180,7 +179,6 @@ def test_marathon_never_displaces_missing_entries_or_urgent_supplies():
         return AdventureDirector.select(options, {project['key']: project for project in projects})
     assert pick(recreation, missing) == missing
     assert pick(recreation, supplies, short=True) == supplies
-    # Nothing else to do, so the race runs.
     assert pick(recreation) == recreation
 
 
@@ -267,8 +265,7 @@ def test_marathon_details_distinguish_preparation_running_and_inactive():
 
 
 def run(emu, c, indexes, monkeypatch):
-    """Reach the checkpoints at ``indexes``, writing what each decision queued as the worker does
-    (invariants.decided). The decision count is not under test."""
+    """Reach the checkpoints at ``indexes``, writing what each decision queued as the worker does."""
     from types import SimpleNamespace
 
     from pokesim import invariants
@@ -281,7 +278,7 @@ def run(emu, c, indexes, monkeypatch):
 
 
 def written(emu):
-    """The race's journal titles and checkpoint scores, oldest first."""
+    """(journal titles, checkpoint scores), oldest first."""
     titles = [row['title'] for row in reversed(emu.store.events())]
     scores = [score for (score,) in emu.store.db.execute(
         "SELECT score FROM progress_events WHERE kind = 'checkpoint' ORDER BY id")]
@@ -289,8 +286,7 @@ def written(emu):
 
 
 def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(tmp_path, monkeypatch):
-    """The race keeps its number in the save, so the rows it wrote before the reload are not written again. Its
-    records still count the finish (docs/design/trained-out-adventure.md, item 3)."""
+    """The race keeps its number in the save."""
     emu = game(tmp_path, [scene()])
     c = race()
     run(emu, c, range(3), monkeypatch)
@@ -305,9 +301,8 @@ def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(tmp_path, 
 
 
 def test_a_rewind_past_a_restart_writes_the_rest_of_its_race(tmp_path, monkeypatch):
-    """An owner restart keeps the journal and the game before it as a save to rewind to, so it keeps the race
-    marks too. Marks the restart emptied gave the new game's first race the old race's number, and the rows
-    that race wrote under it dropped the rest of the old race's rows after a rewind to it."""
+    """An owner restart keeps the game before it as a save to rewind to, so it must keep the race marks too, or
+    the new game's first race takes the old race's number."""
     emu = game(tmp_path, [scene()])
     c = race()
     run(emu, c, range(3), monkeypatch)

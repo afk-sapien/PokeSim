@@ -1,9 +1,6 @@
-"""Table-free Gen II reads: raw Pokémon structures, player, clock, items and Day Care.
+"""Gen II reads that need no species or move tables.
 
-Everything here needs only the version's memory map, never species or move tables,
-so it works on any Gold, Silver or Crystal machine. ``memory`` is anything that
-supports banked reads ``memory[bank, start:stop]`` (Core's emulator memory, a snapshot
-memory, or a synthetic fixture). Reads never write memory or change banks.
+``memory`` is anything that supports banked reads ``memory[bank, start:stop]``.
 """
 from __future__ import annotations
 
@@ -23,7 +20,6 @@ BOX_CAPACITY = 20
 BOX_COUNT = 14
 BOX_SIZE = 1102
 PC_ITEM_CAPACITY = 50
-# Event flags at wEventFlags, eight to a byte.
 NUM_EVENTS = 0x800
 TIME_OF_DAY = ('morning', 'day', 'night', 'darkness')
 WEEKDAYS = ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')
@@ -39,18 +35,17 @@ def _tables(version):
 
 
 def memory_reader(memory, version):
-    """A :class:`pokecore.gen2.ram.Memory` that resolves names through Core's memory map."""
+    """A :class:`pokecore.gen2.ram.Memory` on Core's own memory map."""
     return Memory(memory, _tables(version))
 
 
 def pokerus(value):
-    """Decode the Pokérus byte: strain in the high nibble, days left in the low nibble."""
     strain, days = value >> 4, value & 15
     return {'strain': strain, 'days': days, 'infected': bool(value) and days > 0, 'cured': strain > 0 and days == 0}
 
 
 def caught_data(raw, version):
-    """Crystal's caught time, level, trainer gender and location. Gold and Silver do not record them."""
+    """Only Crystal records where and when a Pokémon was caught."""
     if version != 'crystal':
         return None
     first, second = raw[29], raw[30]
@@ -61,9 +56,9 @@ def caught_data(raw, version):
 
 
 def decode_struct(raw, version, *, nickname=b'', ot_name=b'', egg=False):
-    """Every field of a 48-byte party or 32-byte box structure, with no table lookups.
+    """Every field of a 48-byte party or 32-byte box structure, not validated.
 
-    Values are not validated. Eggs keep their remaining egg cycles in the friendship byte.
+    Eggs keep their remaining egg cycles in the friendship byte.
     """
     raw = bytes(raw)
     if len(raw) not in (BOX_STRUCT, PARTY_STRUCT):
@@ -122,10 +117,10 @@ def read_box_structs(memory, version, box=None):
 
 
 def named_dvs(mem):
-    """The two DV bytes of the Pokémon on the naming keyboard, or None when it cannot be told.
+    """The two DV bytes of the Pokémon on the naming keyboard, or None. ``mem`` is a :func:`memory_reader`.
 
-    ``mem`` reads symbols, as :func:`memory_reader` returns. The games set ``wMonType`` before every
-    Pokémon keyboard: 0 names party slot ``wCurPartyMon``, 2 names the first Pokémon of the open box.
+    The games set ``wMonType`` before the keyboard: 0 names party slot ``wCurPartyMon``, 2 the first
+    Pokémon of the open box.
     """
     source = mem.byte('wMonType')
     if source == 0:
@@ -137,7 +132,7 @@ def named_dvs(mem):
 
 
 def read_box_counts(memory, version):
-    """Pokémon count of each of the 14 boxes, and the active box index."""
+    """(the counts of the 14 boxes, the active box index)."""
     mem = memory_reader(memory, version)
     active = min(mem.byte('wCurBox') & 0x7F, BOX_COUNT - 1)
     return tuple(min(mem.read(box_symbol(box, active), 1)[0], BOX_CAPACITY) for box in range(BOX_COUNT)), active
@@ -165,7 +160,6 @@ def read_items(memory, version):
 
 
 def read_player(memory, version):
-    """Trainer, position, badges, money and play time."""
     mem = memory_reader(memory, version)
     johto, kanto = mem.byte('wJohtoBadges'), mem.byte('wKantoBadges')
     badges = johto | kanto << 8
@@ -187,7 +181,7 @@ def read_player(memory, version):
 
 
 def read_pokedex(memory, version):
-    """Seen and caught Pokédex numbers, and the Unown forms in the order they were caught."""
+    """Unown forms come in the order they were caught."""
     mem = memory_reader(memory, version)
     seen = frozenset(dex_flags(mem.read('wPokedexSeen', 32)))
     caught = frozenset(dex_flags(mem.read('wPokedexCaught', 32)))
@@ -198,9 +192,8 @@ def read_pokedex(memory, version):
 def read_clock(memory, version):
     """The game clock as the cartridge last computed it, plus the RTC base it was set from.
 
-    ``day`` counts days since the clock was set, so ``day % 7`` is the weekday from Sunday.
-    Hours, minutes and seconds are the cartridge's last update in HRAM, refreshed every
-    overworld frame. Read the hardware RTC through the emulator's ``rtc_registers``.
+    ``day % 7`` is the weekday from Sunday. The cartridge refreshes hours, minutes and seconds
+    every overworld frame. The emulator's ``rtc_registers`` reads the hardware clock.
     """
     mem = memory_reader(memory, version)
     day, time_of_day = mem.byte('wCurDay'), mem.byte('wTimeOfDay')
@@ -216,7 +209,6 @@ def read_clock(memory, version):
 
 
 def read_daycare(memory, version):
-    """Both Day Care parents, the egg flags and the step counter, without table lookups."""
     mem = memory_reader(memory, version)
     man, lady = mem.byte('wDayCareMan'), mem.byte('wDayCareLady')
     parents = []
@@ -243,17 +235,12 @@ def read_roamers(memory, version):
 
 
 def script_running(memory, version):
-    """Whether an overworld script holds the pad, as an incoming phone call does while it rings.
-
-    The script engine sets bit 2 of ``wScriptFlags`` while a script runs, in all three games.
-    """
+    """Whether an overworld script holds the pad, as an incoming phone call does while it rings."""
     return bool(memory_reader(memory, version).byte('wScriptFlags') & 0b100)
 
 
-# Each state in which the overworld reads no D-pad, as (name, symbol, mask), by pret/pokecrystal name. The script
-# engine sets bit 2 of wScriptFlags while a script command runs (StartScript, engine/overworld/scripting.asm).
-# A script that waits on a movement or a delay clears that bit, but wScriptRunning holds the player event
-# until the script ends, and PlayerEvents reads no input while it is set (engine/overworld/events.asm).
+# (name, symbol, mask) of each state in which the overworld reads no D-pad. A script that waits on a
+# movement or a delay clears its wScriptFlags bit, but wScriptRunning stays set until the script ends.
 MOVEMENT_HOLDS = (
     ('a script runs', 'wScriptFlags', 0b100),
     ('a script waits', 'wScriptRunning', 0xFF),
@@ -267,16 +254,12 @@ def movement_ignored(memory, version):
 
 
 def sliding(memory, version):
-    """Whether a step the player cannot steer is under way, as CheckStandingOnIce reads it.
-
-    ``wPlayerTurningDirection`` is neither 0 nor $f0 while a step is under way. On an ice tile the game then
-    holds the d-pad to the slide's direction until the player stops. The caller checks the tile.
-    """
+    """Whether a step is under way. On an ice tile, which the caller checks, the player cannot steer it."""
     return memory_reader(memory, version).byte('wPlayerTurningDirection') not in (0, 0xF0)
 
 
 class Walking(NamedTuple):
-    """The few bytes a held direction is checked against, from :func:`walking`."""
+    """What :func:`walking` returns."""
     map: int
     x: int
     y: int
@@ -288,22 +271,17 @@ class Walking(NamedTuple):
 
 # The current HP's place in a party structure, big-endian.
 PARTY_HP = 34
-# Object structures after the player's, each OBJECT_SIZE bytes, with the tile an object stands on or is
-# stepping to at OBJECT_MAP_X and OBJECT_MAP_Y and the tile it is stepping from just after them. A person
-# has its map object's index at OBJECT_INDEX. An effect the game spawns for a moment has NO_INDEX there.
+# Object structures after the player's. OBJECT_MAP_X starts the x and y an object stands on or steps to,
+# then the x and y it steps from. An effect the game spawns for a moment has NO_INDEX at OBJECT_INDEX.
 OBJECT_SLOTS, OBJECT_SIZE, OBJECT_INDEX, OBJECT_FLAGS, OBJECT_MAP_X, NO_INDEX = 12, 40, 1, 4, 16, 0xFF
 
 
 def walking(memory, version):
-    """The map, coordinates, battle mode, script state, party HP and people, cheap enough to read every few
-    frames.
+    """A read cheap enough for every few frames.
 
-    ``map`` is ``group * 256 + number``, as :func:`read_player` gives it. ``script`` is true while a
-    script holds the pad (bit 2 of ``wScriptFlags``, as :func:`script_running` reads it) or while
-    ``wScriptRunning`` is set, as it is when a wild battle begins. ``hp`` is each party Pokémon's
-    current HP in party order, eggs included. ``people`` holds every map tile a loaded, visible map
-    object stands on, steps to or steps from, in the player's coordinates. An effect the game spawns
-    beside the player for a moment has no map object and is left out.
+    ``map`` is ``group * 256 + number``. ``script`` is also true when a wild battle begins.
+    ``hp`` is each party Pokémon's current HP, eggs included. ``people`` holds every map tile a
+    visible map object stands on, steps to or steps from, in the player's coordinates.
     """
     mem = memory_reader(memory, version)
     count = min(mem.byte('wPartyCount'), PARTY_CAPACITY)
@@ -323,40 +301,35 @@ def walking(memory, version):
 
 
 def trainer_id(memory, version):
-    """The player's trainer ID, from ``wPlayerID``, without the rest of :func:`read_player`."""
     return memory_reader(memory, version).word('wPlayerID')
 
 
 def npc_trade_flags(memory, version):
-    """The ``wTradeFlags`` byte. Bit ``trade.index`` is set once that in-game trade has happened."""
+    """Bit ``trade.index`` is set once that in-game trade has happened."""
     return memory_reader(memory, version).byte('wTradeFlags')
 
 
 def npc_trade_done(memory, version, trade):
-    """Whether the in-game trade ``trade`` (an :class:`NpcTrade` or its index) has happened."""
+    """``trade`` is an :class:`NpcTrade` or its index."""
     index = trade if isinstance(trade, int) else trade.index
     return bool(npc_trade_flags(memory, version) >> index & 1)
 
 
 def npc_trades_done(memory, version):
-    """The in-game trades of ``version`` that have happened, in bit order."""
     flags = npc_trade_flags(memory, version)
     return tuple(trade for trade in npc_trades(version) if flags >> trade.index & 1)
 
 
-# sBattleTowerChallengeState once all seven opponents are beaten. The receptionist sets 4 when the prize is
-# in the bag, and keeps 3 while the Items pocket refuses it.
+# sBattleTowerChallengeState once all seven opponents are beaten, until the prize is in the bag.
 TOWER_PRIZE_OWED = 3
-# Copies of the prize the receptionist hands over.
 TOWER_PRIZE_COPIES = 5
 
 
 def battle_tower_prize(memory, version):
     """The item the Crystal Battle Tower receptionist still owes for a won challenge, or None.
 
-    While it is owed, talking to the receptionist only offers the prize, never a new challenge. She hands it
-    over when the Items pocket has a free entry or a stack of it below 95 (99 less the copies, plus one),
-    and otherwise says the Pack is full and keeps it. Gold and Silver have no Battle Tower."""
+    While it is owed she offers no new challenge. She hands it over when the Items pocket has a
+    free entry or a stack of it below 95."""
     if version != 'crystal':
         return None
     mem = memory_reader(memory, version)
@@ -366,12 +339,8 @@ def battle_tower_prize(memory, version):
 
 
 def npc_trade_qualifies(mon, trade):
-    """Whether ``mon`` is a Pokémon the person accepts: the requested species, not an Egg,
-    and female when the trade asks for one.
-
-    ``mon`` is a :class:`pokecore.gen2.ram.Mon`, or a mapping with ``species``, ``egg``
-    and ``gender``. Core cannot tell gender without species tables, so a female-only trade
-    needs ``gender`` filled in.
+    """Whether the person accepts ``mon``, a :class:`pokecore.gen2.ram.Mon` or a mapping with
+    ``species``, ``egg`` and ``gender``.
     """
     field = mon.get if isinstance(mon, dict) else lambda name: getattr(mon, name, None)
     return (field('species') == trade.request and not field('egg')
@@ -382,11 +351,9 @@ CONTEST_STATS = ('Attack', 'Defense', 'Speed', 'SpclAtk', 'SpclDef')
 
 
 def contest_score(memory, version, prefix='wContestMon'):
-    """The Bug-Catching Contest judge's score for the caught Pokémon, or ``prefix='wEnemyMon'``
-    for the wild one in battle. 0 when the slot is empty.
+    """The Bug-Catching Contest judge's score (pret ContestScore) for the caught Pokémon, or 0 without one.
 
-    The judge (pret ContestScore) adds four times max HP, plus the other five stats,
-    plus a DV bonus, plus an eighth of current HP, plus one for a held item.
+    ``prefix='wEnemyMon'`` scores the wild one in battle.
     """
     mem = memory_reader(memory, version)
     if not mem.byte(prefix + 'Species'):

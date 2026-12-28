@@ -1,4 +1,4 @@
-"""The Gen 2 naming keyboard on a real cartridge. Collected only when POKESIM_CORE_GEN2_ROMS is set."""
+"""Collected only when POKESIM_CORE_GEN2_ROMS is set."""
 import os
 from pathlib import Path
 

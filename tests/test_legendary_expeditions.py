@@ -1,4 +1,3 @@
-"""Legendary trips preserve capture resources and have meaningful travel budgets."""
 import random
 from dataclasses import replace
 from unittest.mock import Mock
@@ -42,7 +41,6 @@ def test_mewtwo_project_has_a_longer_budget_and_new_retry_key(monkeypatch):
     c.choose(state(), nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
     assert c.project['species'] == sid(150)
     assert c.project['key'] == 'legendary:131:227'
-    # Three times the walk and the special project's own frames.
     assert c.remaining == 3 * (900 * FRAMES_PER_TILE + EXPECTED_FRAMES['special'])
 
 
@@ -97,9 +95,8 @@ def test_legendary_kit_buys_no_repel_weaker_than_one_held():
 
 
 def test_fuchsia_mart_does_not_buy_back_the_repels_it_sells_as_spare():
-    """A Red run back for Zapdos held three Max Repels at Fuchsia Mart, which sells none. Its kit
-    bought Super Repels, the crowded bag sold them as spare, and the kit bought them again until
-    most of 254,000 money was gone. The bag is the one the run held."""
+    """Fuchsia Mart sells no Max Repels. Buying Super Repels as kit and selling them as spare in a loop
+    drains the money. The bag is from a real run."""
     from pokesim.policies.shopping import ShoppingController
     from pokesim.strategy_data import PRICES
     bag = tuple((ITEMS[name], count) for name, count in (
@@ -140,9 +137,7 @@ def test_crowded_bag_can_sell_a_booster_but_keeps_key_items():
 
 
 def test_a_bag_full_of_key_items_sells_a_spare_repel_for_legendary_supplies():
-    """A Red run dropped Articuno, Zapdos and Moltres with "Need money or bag space for legendary
-    capture supplies" while it held 60,958 money. Its bag, copied from the live run, had no room
-    for Ultra Balls and nothing the shop rules would sell."""
+    """The bag, from a real run, has no room for Ultra Balls and no other item the shop rules would sell."""
     from pokesim.policies.shopping import ShoppingController
     bag = tuple((ITEMS[name], count) for name, count in (
         ('S_S_TICKET', 1), ('HM01', 1), ('LIFT_KEY', 1), ('SILPH_SCOPE', 1), ('POKE_FLUTE', 1), ('CARD_KEY', 1),
@@ -155,16 +150,13 @@ def test_a_bag_full_of_key_items_sells_a_spare_repel_for_legendary_supplies():
     plan = ShoppingController().plan(s, goal, project, requested_goal=goal.key, healing=False, in_league=False,
                                      has_pokedex=True)
     assert plan.abandon is None and plan.goal.key == 'restock'
-    # The weaker repel goes, since the Max Repels are used first and are what the trip restocks.
+    # The Max Repels are used first and are what the trip restocks.
     assert bag[ShoppingController.sale_index(s)][0] == ITEMS['SUPER_REPEL']
-    # The best repel stays even in a full bag, and so does a lone one.
     assert ShoppingController.sale_index(replace(s, items=bag[:17] + bag[18:] + ((ITEMS['ULTRA_BALL'], 5),))) is None
 
 
 def test_a_new_legendary_trip_sets_out_with_the_ultra_balls_it_holds():
-    """A Red run that caught Mewtwo walked out of Cerulean Cave to Cinnabar to buy 1 Ultra Ball for
-    Articuno while it held 19, since each new legendary project shopped for the full kit. Like Gold, Silver
-    and Crystal, a trip now walks to a Mart only below 10 Ultra Balls."""
+    """A new trip walks to a Mart only below 10 Ultra Balls."""
     from pokesim.policies.shopping import ShoppingController
     project = {'method': 'static', 'species': sid(144), 'legendary': True, 'key': 'articuno'}
     goal = Goal('collect_seafoam_current', 'Slow the current for Articuno', 'Push the boulders into the current')
@@ -194,8 +186,7 @@ def test_a_mart_without_ultra_balls_does_not_finish_legendary_preparation():
 
 
 def test_a_plan_that_gives_up_on_supplies_abandons_only_when_it_runs():
-    # A source writes only when its goal is picked (decide pipeline rule A): the lift a lift ride puts
-    # first leaves the expedition under way until the plan to earn supplies runs.
+    # A source writes only when its goal is picked, and the lift ride's goal comes first here.
     from pokesim.policies.shopping import SupplyPlan
     from pokesim.policies.strategic import StrategicPolicy
     from test_strategy import fake_mem

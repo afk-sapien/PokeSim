@@ -4,22 +4,8 @@
     python -m pokesim.replay diverge A B --rung silver/badges_6 --roms ROMS [--a-pyboy own]
     python -m pokesim.replay bisect --rung silver/badges_6 --good A --bad B --suspects 344,346 --roms ROMS
     python -m pokesim.replay capture BUNDLE --name seafoam-boulders [--issue N]
-    python -m pokesim.replay find-stalls --rom ROM --output OUT [--checkpoint STATE] [--until-champion]
-    python -m pokesim.replay stuck-scenarios run [WORD...] | show SCENARIO
-    python -m pokesim.replay audit run ROM STATE FRAMES OUT_JSON | report BEFORE_DIR AFTER_DIR
-    python -m pokesim.replay check-endurance --rom ROM --checkpoint STATE --output OUT [--baseline CHECKOUT]
-    python -m pokesim.replay validate-progress --rom ROM --checkpoint STATE --output OUT_JSON
-    python -m pokesim.replay progress run STORES_DIR --days 14 --out REPORT_JSON | report REPORT_JSON
-    python -m pokesim.replay play-gen2 ROM --game crystal --output OUT [--load STATE]
-    python -m pokesim.replay profile-simulation capture --source DIR ... | run --fixture DIR --output OUT
-    python -m pokesim.replay soak-release --image ID --rom ROM --source DIR --output OUT [--hours H]
-    python -m pokesim.replay summarize-soak OUT
 
-Each run plays the rung as the ladder gate does, with the commit's own code and lock, and keeps
-its trace. pyboy-rs is held at the running checkout's version unless ``--pyboy own`` asks for
-each commit's own. Reports go beside the runs as JSON and Markdown. ``capture`` keeps a stall
-bundle as a stuck scenario with its row in scenarios/index.toml. The commands from
-``find-stalls`` on keep their own options, which ``--help`` after the command lists.
+The commands in TOOLS list their options with ``--help`` after the command.
 """
 from __future__ import annotations
 

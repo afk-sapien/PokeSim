@@ -25,9 +25,9 @@ KEY = 'interaction_preparation'
 ACTIVE = {'travelling', 'storage', 'rendezvous'}
 CENTER = 89
 PC = (CENTER, 13, 4)
-# The field moves a sole holder keeps the party for. Flash is not one: a dark cave is walkable without it.
+# Cut, Fly, Surf and Strength. Flash is not one: a dark cave is walkable without it.
 FIELD_MOVES = (15, 19, 57, 70)
-# Field moves the game brings back from the PC, cheapest to lose first: Cut, Strength, Surf.
+# Field moves the game brings back from the PC, cheapest to lose first.
 RECOVERABLE = (15, 70, 57)
 
 
@@ -35,10 +35,8 @@ SEALED = 'The party and every PC box are full and no spare duplicate can be rele
 
 
 def sealed(snapshot, preferences, partners=frozenset(), sp=None):
-    """Whether preparation could not make room for a boxed offer, as _storage_make_room would decide.
-
-    ``sp`` is the stack pointer the release would run with, since without it pc_list guards some slots.
-    """
+    """Whether preparation could not make room for a boxed offer. Without the stack pointer ``sp`` pc_list
+    guards some slots."""
     if (len(getattr(snapshot, 'party', ())) < 6 or not getattr(snapshot, 'box_full', False)
             or getattr(snapshot, 'next_free_box', 0) is not None):
         return False
@@ -64,11 +62,10 @@ def answering(snapshot, preferences, key):
 def selection(snapshot, preferences, key, copies=None, slot=None):
     """The slot of the Pokémon a trade key names, a party copy first.
 
-    Interchangeable twins share a twin key, so any of them may go. ``copies`` is how many answered when
-    the preparation began. A PC transfer in flight shows a Pokémon twice or not at all for a few frames,
-    and the count keeps such a frame from passing for a set of twins. ``slot`` is the party slot a copy
-    picked by a stamped key was held in. Its stats change as it is played, so that slot must still hold
-    a copy with its family key and nickname.
+    Interchangeable twins share a twin key, so any of them may go. A PC transfer in flight shows a Pokémon
+    twice or not at all for a few frames, and ``copies``, how many answered when the preparation began, keeps
+    such a frame from passing for twins. ``slot`` is the party slot of a copy picked by a stamped key, whose
+    stats change as it is played, so it is matched by family key and nickname.
     """
     if slot is not None:
         matches = [match for match in answering(snapshot, preferences, tagged(key)) if match[:2] == ('party', slot)]
@@ -94,7 +91,7 @@ def begin(emu, trade_key, transaction_id, max_frames=PREPARATION_FRAMES, manual=
             raise ValueError('The preparation ID already names another Pokémon')
         return previous
     if previous and previous.get('restore'):
-        # A new trade outranks putting the last partner back. The game still withdraws it when a route needs it.
+        # A new trade outranks putting the last partner back.
         previous = None
     if emu.store.get('trade_hold') or previous and previous.get('phase') in ACTIVE:
         raise ValueError('Another interaction has reserved this adventure')
@@ -120,7 +117,6 @@ def begin(emu, trade_key, transaction_id, max_frames=PREPARATION_FRAMES, manual=
     state = {'id': transaction_id, 'trade_key': trade_key, 'phase': 'travelling',
              'started_at': time.time(), 'copies': copies,
              'elapsed_frames': 0, 'max_frames': max_frames, 'party_slot': None, 'selected_key': trade_key,
-             # Hand-picked Pokémon and wished species the PC must keep if it has to release one to make room.
              'protect': sorted(set(protect)), 'wished': sorted(set(wished))}
     if manual:
         state.update(manual=True, from_party=location == 'party')
@@ -141,9 +137,8 @@ def begin(emu, trade_key, transaction_id, max_frames=PREPARATION_FRAMES, manual=
 def begin_restore(emu, prepared):
     """After a released trade, swap the received Pokémon for the field-move holder the trade stored.
 
-    Without it the next Cut, Strength or Surf on a route withdrew the holder into a party where no one
-    else may go. Returns the new state, or None when there is nothing to restore or the received
-    Pokémon is locked in the party.
+    Without it the next field move on a route withdraws the holder into a party where no one else may go.
+    Returns the new state, or None when there is nothing to restore.
     """
     holder = prepared.get('stored_holder')
     if not holder or prepared.get('manual') or emu.paused or emu.manual_mode:
@@ -230,7 +225,7 @@ class Preparation:
         return {} if self.state.get('manual') else self.emu.store.trade_preferences()
 
     def _selection(self, snap):
-        """selection for this trade. A copy a stamped key names is followed by its slot once it is in the party."""
+        """A copy a stamped key names is followed by its slot once it is in the party."""
         found = selection(snap, self._preferences(), self.state['trade_key'], self.state.get('copies'),
                           self.state.get('slot'))
         if found[0] == 'party' and stamped(self.state['trade_key']) and self.state.get('slot') is None:
@@ -289,8 +284,7 @@ class Preparation:
         if moving:
             return [Action(None, 0, 4)]
         self.nav.update_story(snap)
-        # This controller handles walking and PC menus. Avoid choosing a water
-        # or Cut shortcut until field-move choreography is supported here.
+        # This controller only walks and works PC menus. It cannot use a field move.
         self.nav.can_surf = False
         self.nav.can_cut = False
         self.nav.update_live(snap, ctx.mem)
@@ -367,15 +361,13 @@ class Preparation:
                     return [Action('b', 6, 18)]
                 if runner is self.shortcut and self.operation == 'deposit' and len(snap.party) >= 6:
                     self._storage_reserve(snap)     # Fails when the reserve moved or became protected.
-                # A PC transfer in flight updates party and box records on different frames.
                 actions = runner.step(ctx.mem, gen1_ui(ctx.sp), snap.frame)
                 if actions:
                     return actions
         try:
             location, index, mon = self._selection(snap)
         except ValueError as error:
-            # Cartridge PC transfers update party and box records on different frames.
-            # Let an in-flight operation settle without sending another menu input.
+            # A PC transfer updates party and box records on different frames, so let it settle with no input.
             if (str(error) != 'The selected Pokémon cannot be identified uniquely'
                     or self.operation not in {'deposit', 'withdraw', 'change_box'}
                     or snap.map not in CENTERS or kind == 'overworld'):
@@ -388,7 +380,6 @@ class Preparation:
         self.selection_wait_since = None
         pos = (snap.map, snap.x, snap.y)
         if location == 'party' and self.state.get('manual') and pos[0] not in CENTERS:
-            # A party member picked for a manual trade travels with the party to the nearest Center.
             self._phase('travelling')
             return list(self.traveller.step(ctx))
         if location == 'party' and self.state.get('restore'):
@@ -473,7 +464,6 @@ class Preparation:
         return [Action('b', 6, 18)]
 
     def _transfer(self, ctx, snap):
-        """Deposit the reserve or withdraw the offered partner with a Core shortcut."""
         operation = self.operation
         machine = (DepositPokemon(self._storage_reserve(snap)) if operation == 'deposit'
                    else WithdrawPokemon(self._selection(snap)[1]))
@@ -562,16 +552,15 @@ class Preparation:
         safe = [i for i in free if not only[i]]
         rank = {}
         if not safe and not self.state.get('manual'):
-            # A party of the strongest battler, Yellow's Pikachu and sole field-move holders had no one
-            # to store, so every trade into it failed. The game withdraws a Cut, Strength or Surf partner
-            # from the PC when it needs one, so a holder of only those may wait there. Fly stays.
+            # The game withdraws a Cut, Strength or Surf partner from the PC when it needs one, so a holder of
+            # only those may wait there. Fly stays.
             safe = [i for i in free if only[i] <= set(RECOVERABLE)]
             rank = {i: max(RECOVERABLE.index(move) for move in only[i]) for i in safe}
         if not safe and self.state.get('manual'):
             # A manual trade may send any reserve to the PC. It only has to be identifiable.
             safe = [i for i in range(len(snap.party)) if keys[i] and keys.count(keys[i]) == 1]
         if self.state.get('restore'):
-            # Only the received Pokémon goes back to the PC. It never belonged to the party it joins.
+            # Only the received Pokémon goes back to the PC.
             safe = [i for i in range(len(snap.party)) if keys[i] and keys.count(keys[i]) == 1
                     and states[i] != KEEP]
         if self.deposit_key is not None:

@@ -37,7 +37,7 @@ def role_from_groups(groups, admin_group, member_group, default_role):
 
 
 def default_gateways():
-    """Default gateway addresses from the Linux routing table. Elsewhere there are none to read."""
+    """From the Linux routing table. Empty elsewhere."""
     gateways = set()
     try:
         with open('/proc/net/route', encoding='ascii') as table:
@@ -52,7 +52,6 @@ def default_gateways():
 
 
 def proxy_networks(text):
-    """The networks in AUTH_TRUSTED_PROXIES, comma separated."""
     networks = []
     for part in (text or '').split(','):
         if part.strip():
@@ -68,9 +67,8 @@ def proxy_networks(text):
 def host_address(text):
     """The address in a peer or X-Forwarded-For hop, or None.
 
-    Proxies may add a port (`203.0.113.5:4711`, `[2001:db8::1]:4711`) or brackets, and a dual
-    stack socket reports IPv4 clients as `::ffff:203.0.113.5`, so all of these become the plain
-    address.
+    Proxies may add a port (`203.0.113.5:4711`, `[2001:db8::1]:4711`) or brackets, and a dual stack
+    socket reports IPv4 clients as `::ffff:203.0.113.5`.
     """
     if not isinstance(text, str):
         return None
@@ -96,8 +94,8 @@ def in_networks(host, networks):
 def forwarded_client(peer, header, networks):
     """The client a trusted proxy names in X-Forwarded-For, or `peer` itself.
 
-    Hops are read from the right, so a client cannot hide behind an address it wrote at the
-    left. The first hop that is not a trusted proxy is the client.
+    Hops are read from the right, since a client can write any address at the left. The first hop that is
+    not a trusted proxy is the client.
     """
     address = host_address(peer)
     if address is not None:
@@ -114,8 +112,8 @@ def forwarded_client(peer, header, networks):
 
 
 class ProxyAuth:
-    """A login proxy that names the user in a header. Headers count only from a trusted address
-    that also sends the shared secret, so a client that reaches PokeSim directly cannot claim one."""
+    """A login proxy that names the user in a header. The header counts only from a trusted address that also
+    sends the shared secret."""
 
     SECRET_HEADER = 'x-pokesim-proxy-secret'
 
@@ -177,7 +175,7 @@ def pkce_pair():
 
 
 class OIDC:
-    """Authorization code flow with state, nonce and PKCE S256. ID tokens are checked with joserfc."""
+    """Authorization code flow with state, nonce and PKCE S256."""
 
     def __init__(self, issuer, client_id, client_secret, redirect_uri, *, scopes='openid profile email',
                  groups_claim='groups', admin_group='pokesim-admins', member_group='pokesim',

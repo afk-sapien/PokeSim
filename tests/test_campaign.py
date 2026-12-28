@@ -86,7 +86,7 @@ def test_guidance_keeps_goal_bias_but_allows_seeded_detours():
 
 
 def test_a_detour_never_jumps_a_ledge():
-    # South of this Route 22 tile is a ledge. Jumping it sent a League return around the whole route.
+    # South of this Route 22 tile is a ledge. Jumping it means a walk around the whole route.
     nav = Navigator()
     start = (MAPS['ROUTE_22'], 20, 12)
     target = (MAPS['ROUTE_22'], 8, 12)
@@ -99,7 +99,6 @@ def test_a_detour_never_jumps_a_ledge():
 
 def test_a_detour_never_steps_back_to_the_tile_just_left():
     # On this Route 22 tile the wall is above and a ledge below, so the only side step is the one back.
-    # Back and forth three times read as a movement cycle, which blocked the way on for 1,800 frames.
     nav = Navigator()
     here, there = (MAPS['ROUTE_22'], 12, 12), (MAPS['ROUTE_22'], 11, 12)
     target = (MAPS['ROUTE_22'], 2, 12)
@@ -144,7 +143,6 @@ def test_league_supplies_use_remaining_bag_space_and_buy_the_kit():
     from pokesim.policies.battle import shopping_item
     bag = tuple((item, 1) for item in range(200, 218))
     stock = [ITEMS['FULL_RESTORE'], ITEMS['HYPER_POTION'], ITEMS['REVIVE']]
-    # The kit's restores come first, in the cheapest strong restore, then its Revives.
     assert shopping_item(bag, stock, 30000, league=True) == ITEMS['HYPER_POTION']
     assert shopping_item(bag, stock, 30000) is None
     bag += ((ITEMS['HYPER_POTION'], 5),)
@@ -167,11 +165,7 @@ def test_league_restores_depleted_attacks_before_the_next_battle():
 
 
 def test_no_menu_task_starts_while_a_scene_walks_the_player():
-    """A Yellow League rematch won the Champion's battle with its Pokémon worn down and opened the bag for a
-    Max Potion. The game was walking the new Champion to the Hall of Fame and ignored every button, so the
-    menu never opened and the use held through the ceremony and the credits, more than 3.6 game minutes.
-    While a scene ignores the D-pad no menu task starts, and the step keeps its goal and waits until the scene
-    hands control back."""
+    """After the Champion's battle the game walks the player to the Hall of Fame and ignores every button."""
     from pokecore.gen1 import W_JOY_IGNORE
     from pokesim.policies.strategic import StrategicPolicy
     from pokesim.runtime.policy import PolicyContext
@@ -253,8 +247,7 @@ def test_mansion_plan_accounts_for_switches_and_floor_drops():
 
 
 def test_mansion_plan_knows_the_game_walks_the_player_off_the_stairs_door():
-    # Coming up from B1F the game itself takes one step down off the door square. The plan believed the
-    # player stayed on the door, so it kept going down and up again to step north from there.
+    # Coming up from B1F the game itself takes one step down off the door square.
     from pokesim.policies.puzzles import MansionPlanner
     house, cellar = MAPS['POKEMON_MANSION_1F'], MAPS['POKEMON_MANSION_B1F']
     below = replace(ready(badges=63, map=house, x=21, y=24),
@@ -286,8 +279,7 @@ def test_victory_road_boulder_plan_preserves_a_walkable_push_route():
 
 
 def test_victory_road_boulder_plan_never_pushes_onto_stairs_or_another_elevation():
-    # Blue stalled on Victory Road 3F for hours pushing a boulder at (17, 6) up onto the stairs
-    # tile at (17, 5), which the cartridge refuses, so the boulder never moved (#242).
+    # The cartridge refuses to push the Victory Road 3F boulder at (17, 6) up onto the stairs tile at (17, 5).
     from pokesim.policies.navigation import DIRS, PAIR_COLLISIONS
     from pokesim.policies.puzzles import STAIRS_TILE, BoulderPlanner
     from pokesim.strategy_data import WORLD
@@ -310,18 +302,16 @@ def test_victory_road_boulder_plan_never_pushes_onto_stairs_or_another_elevation
 
 
 def test_mt_moon_stays_the_goal_wherever_a_side_project_leads():
-    # Training for Misty happens on Route 24, beyond the mountain. A run that went back to Viridian
-    # Forest to evolve a Metapod was given that goal and wandered for hours of game time.
+    # Training for Misty happens on Route 24, beyond the mountain.
     for name in ('VIRIDIAN_FOREST', 'ROUTE_2', 'ROUTE_22', 'ROUTE_1', 'PALLET_TOWN', 'PEWTER_POKECENTER', 'MT_MOON_B1F'):
         assert story_goal(ready(badges=1, map=MAPS[name], x=5, y=5)).key == 'moon_trainer', name
-    # East of the mountain the fossil no longer matters.
+    # East of the mountain.
     assert story_goal(ready(badges=1, map=MAPS['CERULEAN_CITY'], x=5, y=5)).key.endswith('cascade')
     assert story_goal(ready(badges=1, map=MAPS['ROUTE_4'], x=40, y=6)).key.endswith('cascade')
 
 
 def test_every_training_place_has_somewhere_to_train():
-    # Route 23 draws its grass with the Plateau tileset's tile. Looking for the overworld's found
-    # nothing, so preparing for the League had no destination.
+    # Route 23 draws its grass with the Plateau tileset's tile, not the overworld's.
     from pokesim.policies.progression import GYMS, training_goal
     routes = {(row[6],) if isinstance(row[6], str) else row[6] for row in GYMS}
     for place in {name for route in routes for name in route} | {'ROUTE_23', 'POKEMON_MANSION_1F'}:

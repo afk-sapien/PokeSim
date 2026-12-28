@@ -1,8 +1,6 @@
 """Every Gen II move effect the code names is one the cartridges' move tables use.
 
 A name that is not in the table never matches a move, so the rule it guards silently never applies.
-Hyper Beam's recharge penalty once tested EFFECT_RECHARGE and the tower's Dig penalty EFFECT_DIG,
-neither of which exists, and Explosion shares Selfdestruct's effect, so EFFECT_EXPLOSION never matched.
 """
 import ast
 from pathlib import Path
@@ -10,8 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (ROOT / 'pokesim', ROOT / 'packages' / 'pokecore' / 'src')
 
-# The effects Gold, Silver and Crystal's move tables (data/moves/moves.asm) give their moves. The
-# three share them.
+# From data/moves/moves.asm, the same in Gold, Silver and Crystal.
 MOVE_EFFECTS = frozenset('''
     EFFECT_ACCURACY_DOWN EFFECT_ACCURACY_DOWN_HIT EFFECT_ALL_UP_HIT EFFECT_ALWAYS_HIT EFFECT_ATTACK_DOWN
     EFFECT_ATTACK_DOWN_2 EFFECT_ATTACK_DOWN_HIT EFFECT_ATTACK_UP EFFECT_ATTACK_UP_2 EFFECT_ATTACK_UP_HIT
@@ -41,7 +38,6 @@ MOVE_EFFECTS = frozenset('''
 
 
 def named_effects():
-    """Each string in the package sources that is a whole effect name, with where it is."""
     for source in SOURCES:
         for path in sorted(source.rglob('*.py')):
             for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):

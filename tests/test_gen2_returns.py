@@ -1,4 +1,3 @@
-"""Walking returns for Gen II's one-time legendary and overworld encounters."""
 from copy import deepcopy
 import json
 from types import SimpleNamespace
@@ -93,7 +92,7 @@ def test_lugia_returns_only_away_from_its_chamber_and_stays_closed_after_capture
     assert claims(world.store) == ({249}, set())
     capture(world.store, 249)
     assert claims(world.store) == (set(), {249})
-    # Restoring a checkpoint taken while the claim was open cannot bring Lugia back.
+    # The memory is as a checkpoint taken while the claim was open would restore it.
     observe(world.store, snap, world.memory)
     assert world.event('EVENT_FOUGHT_LUGIA') and world.event('EVENT_WHIRL_ISLAND_LUGIA_CHAMBER_LUGIA')
     world.walk(250)
@@ -142,7 +141,7 @@ def test_a_refused_lugia_return_closes_until_the_next_milestone(world, monkeypat
     assert legends(planner, plan, Goal, returned={249}).key == 'legend_lugia'
     planner.returned = ready
     assert legends(planner, plan, Goal, returned=ready) is None
-    # The declined encounter is hidden again, and the #217 retry timers leave it hidden however long the wait.
+    # The declined encounter is hidden again, and the retry timers leave it hidden however long the wait.
     observe(world.store, snap, world.memory)
     assert world.event('EVENT_FOUGHT_LUGIA') and world.event('EVENT_WHIRL_ISLAND_LUGIA_CHAMBER_LUGIA')
     recovery = Recovery({'pending': {'249': 0}, 'attempts': {'249': 1}})
@@ -284,7 +283,6 @@ def test_recovery_restarts_the_gs_ball_quest_after_a_first_celebi_miss(world, mo
     for flag in ('EVENT_GOT_GS_BALL_FROM_GOLDENROD_POKEMON_CENTER', 'EVENT_GAVE_GS_BALL_TO_KURT'):
         world.flag(flag)
     recovery = Recovery({'pending': {'251': 0}, 'attempts': {'251': 1}})
-    # Without the custom GS Ball event there is no quest to restart.
     assert recovery.observe(snap, world.memory, 0) == []
     monkeypatch.setattr(config, 'CELEBI_EVENT', True, raising=False)
     world.memory.raw[data.symbols['sGSBallFlag'][1]] = 0x0b
@@ -294,7 +292,6 @@ def test_recovery_restarts_the_gs_ball_quest_after_a_first_celebi_miss(world, mo
     assert recovery.observe(snap, world.memory, 0) == [251]
     assert not world.event('EVENT_GOT_GS_BALL_FROM_GOLDENROD_POKEMON_CENTER')
     assert not world.event('EVENT_GAVE_GS_BALL_TO_KURT')
-    # A quest still in progress is left alone.
     recovery = Recovery({'pending': {'251': 0}, 'attempts': {'251': 1}})
     assert recovery.observe(snap, world.memory, 0) == [] and '251' not in recovery.pending
 
@@ -315,7 +312,6 @@ def test_a_headless_run_reopens_returns_and_retries_from_its_own_store(world):
                           steps=SimpleNamespace(value={'total': 0, 'available': True}), legendary_recovery=retries)
     world.walk(0)
     assert store_observe.observe(run, snap, 7) == ([], False)
-    # The walked steps the run's store keeps bring Lugia back, as an adventure's do.
     run.steps.value['total'] = 100
     events, changed = store_observe.observe(run, snap, 7)
     assert changed and [event.title for event in events] == ['Lugia has returned!']
@@ -323,10 +319,7 @@ def test_a_headless_run_reopens_returns_and_retries_from_its_own_store(world):
 
 
 def test_a_scenario_return_survives_the_store_observe_and_a_reload(world):
-    """A replay's returned edit set the policy's returns, and the next store observe read them back from the
-    run's empty claims ledger, so a Silver replay never offered the trips back its adventure had. The edit
-    opens the claims in the run's own ledger, which delivers them as an adventure's does, and a reload to the
-    checkpoint opens them again."""
+    """A store observe reads the returns back from the run's claims ledger, so the edit must open them there."""
     from pokesim.gen2 import store_observe
     from pokesim.gen2.legendary import Recovery
     from pokesim.scenarios import apply_gen2_edits
@@ -342,7 +335,6 @@ def test_a_scenario_return_survives_the_store_observe_and_a_reload(world):
     apply_gen2_edits(run, {'returned': [249]})
     store_observe.observe(run, snap, 7)
     assert 249 in policy.returned and not world.event('EVENT_FOUGHT_LUGIA')
-    # Caught, then a reload to the checkpoint, where the encounter is spent again.
     capture(world.store, 249)
     store_observe.observe(run, snap, 8)
     assert 249 not in policy.returned
@@ -355,8 +347,8 @@ def test_a_scenario_return_survives_the_store_observe_and_a_reload(world):
 
 @pytest.fixture
 def looks(world, monkeypatch):
-    """A run over ``world`` past its first looks, and the times the returns ran since. Walking brings the
-    fought Sudowoodo back at step 50 and Lugia at step 100."""
+    """A run past its first looks, and the times the returns ran since. The fought Sudowoodo comes back at
+    step 50 and Lugia at step 100."""
     from pokesim import config
     from pokesim.gen2 import release, returns, store_observe
     from pokesim.gen2.legendary import Recovery
@@ -470,8 +462,7 @@ def test_walking_steps_that_cannot_be_read_run_the_returns_again(world, looks):
 
 
 def test_the_walk_to_the_edge_of_route_37_runs_the_returns_again(world, looks):
-    """On one map only the height tells whether the next load needs the twins' sprite or the returned
-    Sudowoodo's."""
+    """On Route 37 only y tells whether the next map load needs the twins' sprite or the returned Sudowoodo's."""
     from pokesim.gen2 import store_observe
     (run, ran), snap = looks, world.snapshot
     run.steps.value['total'] = 50
@@ -551,7 +542,7 @@ def test_a_reload_does_not_repeat_return_or_retry_notices(world):
     snap.owned = {249}
     world.walk(100)
     assert [event.title for event in observe(world.store, snap, world.memory)[0]] == ['Lugia has returned!']
-    # A stuck-recovery reload restores RAM from before the return; the claim is already announced.
+    # A reload restores RAM from before the return, whose claim is already announced.
     saved = bytes(world.memory.raw)
     for flag in flags:
         world.flag(flag)
@@ -586,7 +577,6 @@ def test_overworld_statics_return_after_walking_until_caught(world, key, dex, fl
     if key == 'sudowoodo':
         assert world.byte('wVariableSprites', 4) == 0x52
     assert event_status(world.store)['activities'][0]['ready']
-    # A knocked out encounter waits again on the next visit.
     world.flag(flags[1])
     observe_events(world.store, snap, world.memory)
     assert not world.event(flags[1])
@@ -617,9 +607,7 @@ def test_a_reload_from_before_an_event_return_writes_it_again_without_a_second_n
     events, changed = observe_events(world.store, snap, world.memory)
     assert changed and events[0].title == 'Sudowoodo has returned!'
     returned = bytes(world.memory.raw)
-    # A save from after the return already holds its encounter.
     assert rewards.rewound(world.store, {'play_clock': {'frames': 600}}) == []
-    # A save from before it does not, so the claim opens and the encounter is written again.
     world.memory.raw[:] = original
     assert rewards.rewound(world.store, {'play_clock': {'frames': 400}}) == [('event', 'sudowoodo')]
     assert returned_events(world.store) == set()
@@ -641,7 +629,6 @@ def test_a_restart_lets_the_new_games_sudowoodo_wait_for_its_story_battle(world)
     world.store.restart(2, {})
     world.walk(110)
     assert returned_events(world.store) == set()
-    # A new game that has not fought Sudowoodo keeps its tree where the story put it.
     for flag in ('EVENT_FOUGHT_SUDOWOODO', 'EVENT_ROUTE_36_SUDOWOODO'):
         world.flag(flag, False)
     before = bytes(world.memory.raw)
@@ -664,7 +651,6 @@ def test_route_37_twins_keep_their_sprite_while_sudowoodo_is_out(world):
         snap.map, snap.y = data.map_ids[name], y
         observe_events(world.store, snap, world.memory)
         assert world.byte('wVariableSprites', 4) == sprite, (name, y)
-    # Once it is caught again, the sprite belongs to the twins.
     capture(world.store, 185)
     world.flag('EVENT_ROUTE_36_SUDOWOODO')
     observe_events(world.store, snap, world.memory)
@@ -722,11 +708,9 @@ def test_policy_returns_to_catch_returned_legendaries(data):
                                party=[], stored=[], pockets={'balls': [(data.items['ULTRA_BALL'], 20)]})
     assert legends(policy, snapshot, Goal) is None
     policy.returned = {249}
-    # The rung for legendaries missing from the Pokédex leaves a walking return to its own priced rung.
     assert legends(policy, snapshot, Goal) is None
     goal = legends(policy, snapshot, Goal, returned={249})
-    # The trip is a hunt, so it runs from the other wild battles on its way. As a story goal it fought
-    # each one, ran its lead's strong attacks out on Route 41 and turned back to heal, again and again.
+    # A hunt runs from the other wild battles on its way, so its lead keeps its strong attacks.
     assert goal.key == 'legend_lugia' and goal.kind == HUNT
     assert stance(goal.kind, Encounter(wild=True), ledger=None) is FLEE
     assert stance(goal.kind, Encounter(wild=True, wanted=True), ledger=None) is CATCH
@@ -739,7 +723,7 @@ def test_policy_returns_to_catch_returned_legendaries(data):
         flags -= {'EVENT_FOUGHT_SUICUNE'}
         flags |= {'EVENT_KOJI_ALLOWS_YOU_PASSAGE_TO_TIN_TOWER'}
         policy.returned = {245}
-        # A walking return of an owned Suicune clears its fought flag, but only its own trip goes back for it.
+        # A walking return of an owned Suicune clears its fought flag.
         assert legends(policy, snapshot, Goal) is None
         goal = legends(policy, snapshot, Goal, returned={245})
         assert goal.key == 'legend_suicune' and goal.kind == HUNT
@@ -772,8 +756,6 @@ def test_the_rainbow_wing_waits_for_beasts_the_player_holds(data):
 
 
 def test_a_walking_return_of_an_owned_legendary_waits_behind_open_work(data, monkeypatch):
-    """Issue #651: a Gold run went to each walking return of an owned legendary ahead of all other work,
-    started the battle and fled at once, since the battle keeps such a return only for a better roll."""
     from pokesim.gen2 import quests
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
@@ -796,10 +778,8 @@ def test_a_walking_return_of_an_owned_legendary_waits_behind_open_work(data, mon
     stub_activities(monkeypatch, **{'training.journey': train})
     monkeypatch.setattr(quests, 'legends', legends)
     assert journey(plan(), state, clock(), Goal).key == 'collection_train'
-    # The rung for legendaries missing from the Pokédex never plans the return, and the training goal
-    # is priced ahead of the return's own rung, so that rung is not built.
+    # The training goal is priced ahead of the return's own rung, so that rung is not built.
     assert asked == [set()]
-    # With nothing else open, the return's own rung plans the trip, ahead of a patrol.
     asked.clear()
     patrols = stub_activities(monkeypatch)
     monkeypatch.setattr(quests, 'legends', legends)
@@ -816,10 +796,9 @@ def test_a_walking_return_is_priced_as_a_better_roll_unless_a_plan_needs_the_cop
     policy = SimpleNamespace(data=data, demand={})
     state = snapshot([lead()], [mon(249, box=2, dvs=(12, 12, 12, 12, 12), level=60)])
     tier, value = return_price(policy, state, 249)
-    # Delivered with no date read, it is new: one better-DV catch with no weeks of wait added.
+    # A return with no delivery date counts as new, with no weeks of wait added.
     assert (tier, value) == (Tier.UPGRADE, values.quality_catch(best_tail(data, state, 249)))
     assert value < values.NEW_ENTRY
-    # A trade or breeding plan that asks for another Lugia makes the copy itself the work.
     policy.demand = {249: 1}
     assert return_price(policy, state, 249) == (Tier.PROGRESS, values.NEW_ENTRY)
 
@@ -842,7 +821,7 @@ def test_returned_statics_make_room_and_need_a_ball_before_the_trip(data):
     # Only the reserved Master Ball is left, so the trip waits instead of knocking Snorlax out.
     snapshot.pockets = {'balls': [(data.items['MASTER_BALL'], 1)]}
     assert kanto(policy, snapshot, mem, Goal).key != 'snorlax'
-    # Inside the League the rooms only lead forward, so the run finishes first.
+    # Inside the League the rooms only lead forward.
     snapshot.pockets = {'balls': [(data.items['POKE_BALL'], 5)]}
     snapshot.map = data.map_ids['LANCES_ROOM']
     assert kanto(policy, snapshot, mem, Goal).key != 'snorlax'
@@ -868,8 +847,7 @@ def test_static_legendary_trip_waits_for_an_affordable_ultra_ball_stock(data):
     ultra = data.items['ULTRA_BALL']
     snapshot = SimpleNamespace(owned={245, 249, 250}, roamers=(), money=50000, pockets={'balls': [(ultra, 3)]},
                                event=lambda name: False)
-    # Every static legendary is owned and Lugia walks back. That return is worth only a better roll, so it
-    # never starts a League run for money.
+    # Every static legendary is owned, so Lugia's return is worth only a better roll.
     assert not static_wanted(policy, snapshot)
     policy.returned, snapshot.owned = set(), set()
     assert static_wanted(policy, snapshot)
@@ -906,9 +884,9 @@ def test_a_gift_returns_after_walking_and_waits_for_the_new_copy(world):
     assert changed and events[0].title == 'Eevee gift available' and not world.event('EVENT_GOT_EEVEE')
     row = next(row for row in event_status(world.store)['activities'] if row['key'] == 'gift_eevee')
     assert row['ready'] and row['name'] == 'Eevee gift'
-    # Gifts are walked to, never caught, so the policy's catch list stays as it was.
+    # Gifts are walked to, never caught, so they are not on the catch list.
     assert returned_events(world.store) == set()
-    # Bill hands over Eevee in his house. The visit completes once the new copy is held.
+    # The visit completes once the new copy is held.
     snap.map = data.map_ids['BILLS_FAMILYS_HOUSE']
     observe_events(world.store, snap, world.memory)
     world.flag('EVENT_GOT_EEVEE')
@@ -959,7 +937,6 @@ def test_a_gift_flag_without_a_new_copy_opens_again_away_from_the_room(world):
     ('EVENT_GOT_EEVEE', 133, 'Skipped the Eevee gift', True),
     ('EVENT_FOUGHT_SUDOWOODO', 185, 'Skipped the returning Sudowoodo', False)])
 def test_a_return_or_gift_the_pc_would_release_is_skipped_and_journaled_once(world, flag, dex, title, gift):
-    # Live, Gold released the returning Sudowoodo 11 seconds after catching it, and Eevee every 20 hours.
     from pokesim import return_claims
     from pokesim.gen2.returns import observe_events
     from pokesim.state import claims as ledger
@@ -976,9 +953,7 @@ def test_a_return_or_gift_the_pc_would_release_is_skipped_and_journaled_once(wor
         assert [event.title for event in events] == ([title] if total == 60 else [])
         assert not changed and world.event(flag)
     rows = return_claims.events(world.store.db).values()
-    # A gift is rated as the gift it arrives as, a returning encounter as the catch it becomes.
     assert asked == [(dex, gift)] * 2 and any(row['state'] == ledger.DECLINED for row in rows)
-    # Once the PC would keep it, the next milestone opens it as before.
     world.walk(160)
     events, _ = observe_events(world.store, snap, world.memory, keeps=lambda species, gift=False: True)
     assert events[0].type == 'event_return' and events[0].title.endswith(('available', 'has returned!'))
@@ -987,8 +962,7 @@ def test_a_return_or_gift_the_pc_would_release_is_skipped_and_journaled_once(wor
 
 
 def test_the_emulators_pc_rating_does_not_freeze_the_return_check(world, monkeypatch):
-    # A Gold adventure froze and stopped answering once a walking return came due: the PC rating
-    # the emulator passes reads the store, and it ran inside the return check's own transaction.
+    # The PC rating reads the store, so running it inside the return check's own transaction deadlocks.
     import threading
     from pokesim.gen2.release import BOX_CAPACITY, keeps_another
     from pokesim.gen2.returns import observe_events

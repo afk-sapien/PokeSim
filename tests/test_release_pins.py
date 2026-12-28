@@ -1,4 +1,3 @@
-"""A public release must not carry the temporary wheel pins, and its pins must agree with each other."""
 import hashlib
 import io
 import json
@@ -107,7 +106,7 @@ def test_remote_check_reports_unreachable_assets(tmp_path):
 
 
 def workspace_tree(root, member_version='0.2.0', fragment=True):
-    """Today's shape: uv locks pokecore from packages/pokecore, and the URL pin is the released wheel for pip."""
+    """uv locks pokecore from packages/pokecore, and the URL pin is the released wheel for pip."""
     final_tree(root)
     core = FINAL_BASE + CORE + (('#sha256=' + HASHES[CORE]) if fragment else '')
     (root / 'pyproject.toml').write_text(
@@ -218,7 +217,7 @@ def test_finalize_refuses_an_incomplete_or_malformed_manifest(tmp_path):
 
 
 def path_sourced_tree(root):
-    """The 0.5.0 candidate's shape: Core locked from tools/temp-wheels through [tool.uv.sources]."""
+    """Core locked from tools/temp-wheels through [tool.uv.sources]."""
     (root / 'tools/temp-wheels').mkdir(parents=True)
     (root / 'tools/temp-wheels' / CORE).write_bytes(BLOBS[CORE])
     (root / 'TEMP_REMOVE_BEFORE_RELEASE.md').write_text('# TEMP\n', encoding='utf-8')

@@ -24,9 +24,7 @@ def snapshot(data, name, x, y):
 
 
 def test_a_center_past_ice_path_is_never_the_healing_trip(data, monkeypatch):
-    # Randomized Gold, badges_8 rung: the trip kept Blackthorn, whose walk goes through Ice Path, where
-    # healing stands down. The party stepped into the cave, stepped out again for Will and chose
-    # Blackthorn again, for 29000 frames.
+    # Healing stands down in Ice Path.
     policy = policy_at(data, monkeypatch, {
         'BLACKTHORN_POKECENTER_1F': ['ROUTE_42', 'MAHOGANY_TOWN', 'ROUTE_44', 'ICE_PATH_1F', 'ICE_PATH_B1F',
                                      'BLACKTHORN_CITY', 'BLACKTHORN_POKECENTER_1F'],
@@ -49,9 +47,6 @@ def mon(data, species, level, moves, pp):
 
 
 def test_a_spare_weak_attack_does_not_hide_spent_strong_ones(data):
-    # Gold after the League: a lone level 84 Typhlosion carried Kanto with Flamethrower and Strength.
-    # Both ran out, but 30 PP of Cut kept the heal walk away, so it met Misty and Brock with Cut and
-    # Swift alone. It fainted and the weak rest of the party could not finish either battle.
     from pokesim.gen2.ledger import battle_room, walk_spent
     from pokesim.planning.ledger import PP
     moves = ('FLAMETHROWER', 'STRENGTH', 'CUT', 'SWIFT')
@@ -59,7 +54,6 @@ def test_a_spare_weak_attack_does_not_hide_spent_strong_ones(data):
     spent = SimpleNamespace(party=(mon(data, 157, 84, moves, (0, 0, 30, 20)), farfetchd))
     assert battle_room(data, spent)[PP] == 0
     assert walk_spent(data, spent)
-    # One use of Strength left is still an attack worth fighting with.
     left = SimpleNamespace(party=(mon(data, 157, 84, moves, (0, 1, 30, 20)), farfetchd))
     assert battle_room(data, left)[PP] == 1
     assert not walk_spent(data, left)
@@ -68,8 +62,6 @@ def test_a_spare_weak_attack_does_not_hide_spent_strong_ones(data):
 
 
 def test_one_spent_member_does_not_turn_a_strong_party_back(data):
-    # Crystal after Red: the level 100 lead's one strong attack had 5 uses, so five wild battles sent the party
-    # from a deep cave to the nurse, about 590 times in a row, while two more level 100 members held 45 and 30.
     from pokesim.gen2.ledger import battle_room, walk_spent
     from pokesim.planning.ledger import PP
     lead = mon(data, 157, 100, ('FIRE_BLAST', 'CUT'), (0, 30))
@@ -77,7 +69,6 @@ def test_one_spent_member_does_not_turn_a_strong_party_back(data):
     party = SimpleNamespace(party=(lead, second))
     assert battle_room(data, party)[PP] == 15
     assert not walk_spent(data, party)
-    # Its own wear still counts: HP and status are as they were.
     second.hp = 20
     assert walk_spent(data, party)
     second.hp, second.pp = 200, (0, 30)
@@ -115,14 +106,12 @@ def test_a_move_the_battle_scores_zero_is_no_pp_for_a_walk(data, moves):
     assert walk_spent(data, party)
     # Alone it has no attack, and no nurse gives it one.
     assert members_room(data, [second])[PP] == 1
-    # The boss check reads its moves as before.
     if moves != ('BIDE',):
         assert fighter(data, second).strong_pp > 0
 
 
 @pytest.mark.parametrize('level', (5, 40, 94))
 def test_a_member_too_low_to_lead_never_keeps_a_spent_party_walking(data, level):
-    # A partner or a field-move carrier the level reorder would never leave in front (level_lead_slot).
     from pokesim.gen2.ledger import battle_room, walk_spent
     from pokesim.gen2.training import level_lead_slot
     from pokesim.planning.ledger import PP

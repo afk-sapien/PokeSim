@@ -1,4 +1,3 @@
-"""Frames are encoded only for an audience, and no faster than the stream shows them."""
 import time
 from unittest.mock import Mock
 
@@ -63,8 +62,7 @@ def test_a_fast_run_does_not_encode_faster_than_the_stream():
     started = time.monotonic()
     emu._tick(6000)                            # 100 seconds of game time, run flat out
     elapsed = time.monotonic() - started
-    # Bounded by the wall clock, not by how many frames went past: the old behaviour would have
-    # encoded 6000 / CHUNK = 1500 of them.
+    # Bounded by the wall clock, not by how many frames went past.
     assert emu._publish_frame.call_count <= elapsed * config.STREAM_FPS / 0.8 + 2
 
 

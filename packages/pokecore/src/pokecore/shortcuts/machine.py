@@ -1,26 +1,19 @@
 """Resumable shortcut machines: one controller input per ``step``.
 
-A shortcut is a small state machine. ``step(memory, ui)`` looks at the current
-memory and returns exactly one of
+``step(memory, ui)`` returns exactly one of
 
 * a button name (``'a'``, ``'b'``, ``'start'``, ``'select'``, ``'up'``, ...) to tap once,
 * ``None`` to let the game run without input for a moment, or
 * a :class:`Done` with the outcome, once the shortcut has finished.
 
 The caller presses the button, advances the emulator, and calls ``step`` again
-with fresh memory. Nothing is written to memory. ``run`` is the blocking wrapper
-that drives a machine through a ``ControllerPort``.
+with fresh memory.
 
-Every machine refuses before its first input when the request cannot work, and
-after its effect it keeps going until the game rests: the overworld (or the
+After its effect a machine keeps going until the game rests: the overworld (or the
 menu it started from) outside battle, or the battle menu, the move menu, a
 YES/NO switch prompt or the forced-switch party screen in battle. If the game
 never settles within the step budget, the result is ``completed=True`` and
-``settled=False``. A machine never reports success it did not observe.
-
-Every :class:`Done` also carries a :class:`StopReason` and ``can_continue``.
-The reason says why the machine stopped. ``can_continue`` says whether the game
-rests at a known screen, so the caller may start another command at once.
+``settled=False``.
 """
 from __future__ import annotations
 
@@ -60,10 +53,7 @@ NICKNAME_ANSWERS = ('no', 'caller')
 
 
 class StopReason(str, Enum):
-    """Why a shortcut stopped. The value is the string that goes into result dicts.
-
-    Shared by every machine, so a consumer can branch on one field.
-    """
+    """Why a shortcut stopped. The value is the string that goes into result dicts."""
     COMPLETED = 'completed'        # the requested effect happened and the game rests
     PROMPT = 'prompt'              # stopped at a game prompt left for the caller
     UNSETTLED = 'unsettled'        # the effect happened, but the screen never came to rest
@@ -88,9 +78,9 @@ STOP_REASONS = tuple(reason.value for reason in StopReason)
 class Done:
     """Final result of a shortcut. ``completed`` means the requested effect was observed.
 
-    ``reason`` is a :class:`StopReason`. When it is left out, ``stop_reason`` derives one
-    from the other fields. ``can_continue`` is True when the game rests at a known
-    screen, so another command can safely start.
+    Without a ``reason``, ``stop_reason`` derives one from the other fields.
+    ``can_continue`` is True when the game rests at a known screen, so another command
+    can safely start.
     """
     outcome: str
     completed: bool = False
@@ -192,7 +182,6 @@ class Shortcut:
         self._seen_tiles = None
         self.recent = []
 
-    # Readers ---------------------------------------------------------------
     def party(self, obs=None):
         obs = obs or self.obs
         if self._read_party is not None:
@@ -212,7 +201,6 @@ class Shortcut:
     def quantity(self, item, obs=None):
         return sum(qty for entry, qty in self.bag(obs) if entry == item)
 
-    # Hooks -----------------------------------------------------------------
     def validate(self, obs):
         """Refuse before any input by raising Abort(..., cleanup=False)."""
 
@@ -246,7 +234,6 @@ class Shortcut:
         return Done(self.success_outcome() + ' The effect happened, but the screen did not settle. '
                     'Inspect current state before continuing.', True, False, details, StopReason.UNSETTLED)
 
-    # Observation -----------------------------------------------------------
     def observe(self, memory, ui=None):
         ui = dict(ui or {})
         if self.gen == 2:
@@ -275,9 +262,8 @@ class Shortcut:
         return Observation(memory, view, ui, screen, rows, extra['cursor'], extra['battle'], ready,
                            normalize(' '.join(rows)), gen2ui.text_box(view), extra)
 
-    # Generation-neutral reads ------------------------------------------------
     def menu_y(self, obs=None):
-        """The menu cursor row (Gen 1 wCurrentMenuItem, Gen 2 wMenuCursorY)."""
+        """The menu cursor row, counted from 0 in Gen 1 and from 1 in Gen 2."""
         obs = obs or self.obs
         return obs.memory.byte('wMenuCursorY') if self.gen == 2 else obs.memory[0xCC26]
 
@@ -292,22 +278,18 @@ class Shortcut:
         """Whether A only continues printed text.
 
         A known readiness is trusted on any screen, since text can print over a menu
-        that still shows its cursor. Unknown readiness presses only on a dialogue
-        screen, after the text stops changing.
+        that still shows its cursor.
         """
         obs = self.obs
         if obs.ready is not None:
             return bool(obs.ready)
         return obs.screen == 'dialogue' and self._stable_text >= 2
 
-    # Stepping --------------------------------------------------------------
     def step(self, memory, ui=None):
-        """Return one button, None (wait) or a Done. See the module docstring.
+        """Return one button, None (wait) or a Done.
 
-        Gen 2 menus drop a press that lands while they still draw or print, so on
-        Gold, Silver and Crystal a button waits until two observations in a row show
-        the same tilemap (at most four waits), or until ``ui['input_wait']`` says the
-        game waits for a button.
+        Gen 2 menus drop a press that lands while they still draw or print, so there a
+        button waits for a settled tilemap or ``ui['input_wait']``, at most four steps.
         """
         if self._held is not None and self.result is None:
             self.obs = self.observe(memory, ui)
@@ -339,11 +321,7 @@ class Shortcut:
         return action
 
     def _settled_tiles(self):
-        """Gen 2: whether the tilemap matches the previous observation, ignoring the blinking text arrow.
-
-        A game already waiting in a menu's input loop or at a text prompt reads a press at once,
-        so a caller's ``ui['input_wait']`` (from ``input_wait``) counts as settled too.
-        """
+        """Gen 2: whether the tilemap matches the previous observation, ignoring the blinking text arrow."""
         tiles = bytearray(self.obs.memory.tiles)
         tiles[17 * 20 + 18] = 0
         settled, self._seen_tiles = tiles == self._seen_tiles, tiles
@@ -393,7 +371,6 @@ class Shortcut:
                     self._flow = self._cleanup(abort.done)
                     continue
                 if self.inputs and abort.done.reason is not StopReason.PROMPT:
-                    # Inputs went out and nothing backed out, so the screen is not known to rest.
                     return self._finish(replace(abort.done, settled=False))
                 return self._finish(abort.done)
             return action
@@ -401,7 +378,7 @@ class Shortcut:
     def _cleanup(self, done):
         settled = yield from self.settle(limit=80, answer_prompts=False)
         if settled == 'prompt' and done.reason is None:
-            # Cleanup cannot back out of a YES/NO, so report the prompt the caller now faces.
+            # Cleanup cannot back out of a YES/NO.
             return replace(done, reason=StopReason.PROMPT)
         return replace(done, settled=settled is not False)
 
@@ -463,7 +440,6 @@ class Shortcut:
             return 'down' if cursor[1] < target[1] else 'up'
         return 'right' if cursor[0] < target[0] else 'left'
 
-    # Flow helpers (generators) -------------------------------------------
     def wait(self, count=1):
         for _ in range(count):
             yield None
@@ -472,7 +448,7 @@ class Shortcut:
         yield 'a' if self.ready() else None
 
     def until(self, predicate, limit=40, press_text=True):
-        """Wait (pressing A on continue-only text) until predicate(obs). Returns whether it held."""
+        """Wait, pressing A on continue-only text. Returns whether predicate(obs) held."""
         for _ in range(limit):
             if predicate(self.obs):
                 return True
@@ -493,7 +469,7 @@ class Shortcut:
                 raise Abort(f'{label} did not open the expected menu. Stopped.')
 
     def move_index(self, index, current, spacing_ok=True, tries=None):
-        """Move a list cursor to ``index`` with up/down. ``current`` reads the cursor index."""
+        """``current`` reads the cursor index."""
         stuck = 0
         for _ in range(tries or 120):
             if self.list_wait():
@@ -514,10 +490,9 @@ class Shortcut:
     def list_wait(self):
         """Whether a list stopped mid-draw at a nickname holding <CONT> (0x55) until A or B.
 
-        Gen 1 trusts the stack when the caller passes ``sp``. Yellow draws the list off
-        screen during the wait, so without ``sp`` only a wait read as dialogue counts.
-        Gen 2 keeps the box list on screen, so it reads the stack when the caller
-        passes ``sp`` and otherwise the blinking ▼ on a PC list.
+        Yellow draws the list off screen during the wait, so without ``sp`` only a wait
+        read as dialogue counts. Gen 2 keeps the box list on screen, so without ``sp``
+        the blinking ▼ on a PC list counts.
         """
         obs = self.obs
         if self.gen == 1:
@@ -527,7 +502,7 @@ class Shortcut:
         return obs.screen in ('pc_box', 'pc_party') and bool(obs.ready)
 
     def pick_list(self, index):
-        """Highlight list entry ``index`` (0 based, including scroll) and press A."""
+        """``index`` is 0 based and includes scroll."""
         yield from self.move_index(index, self.list_position)
         yield 'a'
 
@@ -537,10 +512,7 @@ class Shortcut:
         yield 'a'
 
     def pick_move(self, slot, learn=False):
-        """On a move list, highlight move ``slot`` (0 based) and press A.
-
-        Gen 1 counts the forget-a-move list from 0 and the others from 1. Gen 2 counts every list from 1.
-        """
+        """``slot`` is 0 based. Gen 1's forget-a-move list counts from 0, every other move list from 1."""
         offset = 0 if learn and self.gen == 1 else 1
         yield from self.move_index(slot + offset, self.menu_y)
         yield 'a'
@@ -548,8 +520,7 @@ class Shortcut:
     def open_pause(self):
         """From the overworld or a field menu, reach the start menu.
 
-        Text the game prints on the way, such as a Gen 2 phone call, is passed and uses none of the 30 tries.
-        It is the game talking, not the menu refusing. The step budget still ends text that never stops.
+        Text on the way, such as a Gen 2 phone call, uses none of the 30 tries.
         """
         tries = 0
         while tries < 30:
@@ -582,7 +553,6 @@ class Shortcut:
                 raise Abort('Unsupported starting menu. No further input sent.', cleanup=False)
         raise Abort(NO_RESPONSE)
 
-    # Settling ------------------------------------------------------------
     def resting(self, obs, seen):
         if obs.battle:
             if obs.screen in ('battle_menu', 'move_menu', 'switch_prompt'):
@@ -644,7 +614,7 @@ class Shortcut:
         return None
 
     def prompt_answer(self, obs):
-        """Answer YES/NO prompts that follow an effect. None stops for the caller."""
+        """None stops for the caller."""
         words = normalize(' '.join(self.recent[-3:] + [obs.text]))
         if 'NICKNAME' in words:
             if self.nickname == 'caller':
@@ -665,13 +635,13 @@ class Shortcut:
 
 
 def runner_ui(port, memory):
-    """Observation dict for a ControllerPort: the port's panel and continue_ready when it has its own."""
+    """The ``ui`` dict for ``step``, with the port's panel and continue_ready when it has its own."""
     from ..controls import _never_ready, panel as default_panel
     ui = port.observe() or {}
     ui = dict(ui) if isinstance(ui, dict) else {}
     version = getattr(port, 'version', None)
     if generation(version) == 2:
-        # Gen 2 screens always come from Core's classifier, since port panels read Gen 1 menus.
+        # Port panels read Gen 1 menus.
         ui.pop('screen', None)
         ui['continue_ready'] = None if port.continue_ready is _never_ready else bool(port.continue_ready())
         return ui
@@ -702,7 +672,7 @@ def run(port, machine, **extra):
             done = machine._finish(Done(STOP_OUTCOME, False, False, dict(machine.details), StopReason.BUDGET))
             break
         ui = runner_ui(port, memory)
-        # Gen 2 menus are resolved to single buttons here, since a port's choose reads Gen 1 menus.
+        # A port's choose reads Gen 1 menus.
         action = machine.step(memory, ui) if machine.gen == 2 else machine._advance(memory, ui)
         if isinstance(action, Done):
             done = action
@@ -734,10 +704,9 @@ def run(port, machine, **extra):
 
 
 def drive(machine, emulator, *, max_inputs=None, hold=8, gap=24, wait=30):
-    """Run ``machine`` directly on a Core ``Emulator`` (or anything with press/release/tick/memory).
+    """Run ``machine`` on a Core ``Emulator``, or anything with press/release/tick/memory.
 
-    For scripts and tests. Applications with their own input budget should call
-    ``step`` themselves or use ``run`` with a ``ControllerPort``.
+    ``hold``, ``gap`` and ``wait`` are in frames.
     """
     memory = emulator.memory
     while True:

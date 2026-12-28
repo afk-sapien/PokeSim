@@ -1,12 +1,6 @@
 """A Pokédex hunt's spent count belongs to the site its bound is priced for: its species, map and method.
 
-On Dec 15 a Gold Good Rod hunt spent 881 decisions on one map without a catch. Its build stood it down for
-having no tile there, but another rung's goal was picked, so draft() threw that stand-down away and the
-count stayed. The target was later dropped while still wanted and not refused, which touches no count. The
-next pick sent the hunt to another map with a bound of 643, and its first read made 882, so it stood down at
-once. The count was kept per species while each pick's bound is priced for its own site. Now a pick at
-another site starts at 0, and the same site picked again keeps its count, so a hunt dropped and picked again
-each night still reaches its bound.
+A pick at another site starts at 0, and the same site picked again keeps its count.
 """
 from types import SimpleNamespace
 
@@ -58,7 +52,6 @@ def pick(hunt, time):
 
 
 def search(hunt, reads):
-    """``reads`` decisions searching the target's map."""
     view = SimpleNamespace(**{**vars(hunt.view), 'map': hunt.policy.collection['target']['map']})
     for _ in range(reads):
         hunt.policy.clock, hunt.policy.decisions = hunt.policy.clock + 60, hunt.policy.decisions + 1
@@ -70,8 +63,6 @@ def Goal(key, *args, **kwargs):
 
 
 def test_a_build_stand_down_another_rung_outranked_carries_no_count_to_the_next_site(hunting):
-    """The Dec 15 Magikarp hunt: the build that stood the hunt down was not picked, so its writes
-    were thrown away and the count stayed. The hunt then moved on to its next site, which starts from 0."""
     hunt = hunting
     assert pick(hunt, 'day') == 16 and hunt.policy.collection['target']['map'] == NEAR
     search(hunt, bound(EXPECTED) - 1)
@@ -96,8 +87,6 @@ def test_a_build_stand_down_another_rung_outranked_carries_no_count_to_the_next_
 
 
 def test_the_same_site_picked_again_each_night_still_reaches_its_bound(hunting):
-    """The count stays with its site across a drop, so a night hunt dropped each morning and picked again
-    each night stands down once its nights together spent its bound, and not before."""
     hunt = hunting
     for night in range(3):
         assert pick(hunt, 'night') == 16 and hunt.policy.collection['target']['map'] == FAR
@@ -109,8 +98,6 @@ def test_the_same_site_picked_again_each_night_still_reaches_its_bound(hunting):
 
 
 def test_an_older_saves_count_by_species_alone_is_dropped_on_load():
-    """A save from before the count moved to its site kept it under the species alone. It belongs to no site,
-    so loading drops it and keeps every other count."""
     from pokesim.runtime.supervision import Tables
     policy = SimpleNamespace(collection={}, clock=1000)
     policy.monitor_tables = Tables(clock=lambda: policy.clock)

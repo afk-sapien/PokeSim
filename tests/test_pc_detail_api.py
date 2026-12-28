@@ -1,4 +1,3 @@
-"""The PC detail popup reads moves, experience and Gen II extras from /api/pokedex/status."""
 from types import SimpleNamespace
 
 import pytest

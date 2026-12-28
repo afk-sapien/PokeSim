@@ -1,10 +1,7 @@
 """A ledge jump in progress is not a missing route.
 
 In a Gen II ledge jump the coordinates read the wall tile jumped over until the player lands. That tile
-is in no region, so the regions found no route from it, and the walk recorded a missing route on the
-goal and looked around for 150 decisions. On the gold/new_game ladder rung this happened on Route 29
-on the way to Mr. Pokémon, and on silver/badges_6 the waiting Lake of Rage goal left the bot pacing
-inside the Olivine Mart door.
+is in no region, so the regions find no route from it.
 """
 from types import SimpleNamespace
 

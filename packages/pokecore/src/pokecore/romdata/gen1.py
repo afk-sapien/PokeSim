@@ -1,7 +1,6 @@
 """Read Red, Blue and Yellow game data from the cartridge.
 
-Species are keyed by the internal index the game stores in memory (RHYDON is 1),
-as in every other Gen I decoder in Core. Each species also carries its ``dex`` number.
+Species are keyed by the internal index the game stores in memory (RHYDON is 1).
 """
 from __future__ import annotations
 
@@ -102,10 +101,9 @@ def fishing(rom, layout):
     """Rod tables. ``bite`` is the chance a cast hooks anything, and each slot's
     ``probability`` is its chance once something bites.
 
-    The Old and Good Rod hook the same Pokemon on every map. The Good Rod draws a random
-    byte until bit 0 is set (no bite) or bits 1 and 2 pick one of its two slots, so it
-    bites a third of the time. Red and Blue's Super Rod does the same over a map's 2 to
-    4 slots. Yellow's bites half the time and weighs its 4 slots by the cutoffs in its code.
+    The Good Rod draws a random byte until bit 0 is set (no bite) or bits 1 and 2 pick one
+    of its two slots. Red and Blue's Super Rod does the same over a map's 2 to 4 slots.
+    Yellow's bites half the time and weighs its 4 slots by the cutoffs in its code.
     """
     old_rod = layout.old_rod
     tables = {'old_rod': {'kind': 'old_rod', 'bite': 1.0, 'slots': [fish(rom[old_rod + 1], rom[old_rod], 1.0)]},
@@ -135,7 +133,7 @@ def slots_at(rom, offset, count):
 
 
 def party_sites(rom, offset, end):
-    """(offset, party) for each party from ``offset`` up to ``end``."""
+    """(offset, party) for each party."""
     while offset < end:
         start = offset
         if rom[offset] == 0xFF:
@@ -160,7 +158,7 @@ def parties(rom, offset, end):
 
 
 def encode_party(trainer, first):
-    """Party bytes in the format the ROM uses now. ``first`` is the party's first ROM byte."""
+    """Party bytes in the format of ``first``, the party's first byte in the ROM."""
     party = trainer['party']
     if not party:
         raise ValueError('A trainer party needs at least one Pokemon')

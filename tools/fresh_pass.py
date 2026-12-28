@@ -37,12 +37,12 @@ FIRST_SEED = 7
 JOBS = 8
 GAME_HOURS = 40
 HELD = 'POKESIM_FRESH_PASS_HELD'
-# One thread a game, since eight games already fill the machine.
+# Eight games already fill the machine.
 THREADS = {name: '1' for name in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMBA_NUM_THREADS')}
 
 
 def cartridges(folder):
-    """The clean cartridge of each game in ``folder``, whatever its file is named."""
+    """The cartridge of each game in ``folder``, found by its hash, not its file name."""
     from pokesim.cartridges import CARTRIDGES
     files = stage_ladder._cartridges(folder)
     found = {cartridge.version: (files[cartridge.sha1], cartridge.generation) for cartridge in CARTRIDGES
@@ -54,7 +54,7 @@ def cartridges(folder):
 
 
 def play(args, env, rom, generation, name, seed):
-    """Play one game in its own process and return its snapshot report, or why there is none."""
+    """Play one game in its own process. Returns its snapshot report, or {'failed': why}."""
     folder = args.out / name
     folder.mkdir()
     command = ['nice', '-n', '10', sys.executable, str(LADDER), 'snapshot', str(rom), str(folder), '--seed', str(seed),

@@ -13,15 +13,14 @@ DEBUG_BLOCK =re.compile(r"^IF DEF\(_DEBUG\)\n.*?^(?:ELSE\n(.*?)^)?ENDC\n", re.M 
 def opened_blocks(symbol):
     """(block x, block y, block, flag) for each block the map's script draws once the flag is set.
 
-    Navigation shuts the Rocket Hideout B1F door from the facts itself, and Lance's room draws its hallway
-    shut once the flag is set, so neither swap opens anything here.
+    Navigation shuts the Rocket Hideout B1F door itself, and Lance's room draws its hallway shut.
     """
     return [(bx, by, block, flag) for name, bx, by, flag, block, _ in SWAPS
             if name == symbol and name not in ("ROCKET_HIDEOUT_B1F", "LANCES_ROOM") and block is not None]
 
 
 def switched_blocks(symbol):
-    """(block x, block y, block while the switch is off, block while it is on) for each block a switch flips."""
+    """(block x, block y, block while off, block while on)."""
     return [(bx, by, off, on) for name, bx, by, _, on, off in SWITCHES if name == symbol]
 
 
@@ -192,7 +191,7 @@ def generate(src, revision):
                 match = re.match(r'\s*db\s+(\d+),\s*(\w+)', line)
                 if active and match and match[2] in species:
                     encounters.append([species[match[2]], int(match[1])])
-        # Both Red and Blue land encounters are included for compatible partner searches.
+        # Holds both Red's and Blue's land encounters.
         w['encounters'] = sorted(set(tuple(p) for p in encounters))
     for line in read("data/maps/toggleable_objects.asm").splitlines():
         match = re.match(r"\s*toggleable_objects_for (\w+)", line)

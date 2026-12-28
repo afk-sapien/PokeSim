@@ -1,4 +1,4 @@
-"""Core reports the title screen and the main menu by name. A Gen II menu task presses nothing there."""
+"""Core reports the title screen and the main menu by name (menus.PRE_GAME)."""
 from dataclasses import dataclass
 from types import SimpleNamespace
 

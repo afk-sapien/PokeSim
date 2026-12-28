@@ -1,9 +1,7 @@
-"""Slice S4 of docs/design/adventure-state-store.md: the rewinding state lives once, in each checkpoint's manifest.
+"""The rewinding state lives once, in each checkpoint's manifest (docs/design/adventure-state-store.md).
 
-Boot and reload read the policy state, the run memory and the Gen II history from the manifest. The
-autosaves write no kv copy of them. Two old cases keep reading the last kv copy: a Gen I save with no
-manifest takes the policy copy, and a Gen II boot takes the history copy for a manifest from before it
-carried one. The playtime hours Gen I has announced are their own key, which a reload keeps.
+Two old cases still read a kv copy: a Gen I save with no manifest takes the policy copy, and a Gen II boot
+takes the history copy for a manifest that carries none.
 """
 import ast
 import io
@@ -24,7 +22,6 @@ LOCK = {'base': 1_700_000_000.0, 'offset': 0.0, 'frames': 12, 'follow_frames': T
 
 
 def on_a_store(func):
-    """Whether a call goes to ``self.store`` or a local ``store``, not to a manifest's dict."""
     owner = func.value
     return (isinstance(owner, ast.Attribute) and owner.attr == 'store') or (isinstance(owner, ast.Name) and owner.id == 'store')
 
@@ -87,7 +84,7 @@ def test_a_gen1_reload_takes_the_policy_from_the_manifest_and_not_the_kv_copy(tm
 
 def test_a_gen1_reload_keeps_the_areas_entered_after_its_save(tmp_path, monkeypatch):
     # A reload to a save from before an area's first entry replays the walk into it. The journal holds that
-    # area already, and the sweep reads the newest area row as progress before the League.
+    # area already.
     from pokesim import config
     from pokesim.events import diff
     from test_events import snap
@@ -152,7 +149,7 @@ def test_a_gen2_reload_keeps_the_areas_entered_after_its_save(gen2):
 
 def test_a_gen2_boot_on_a_manifest_with_no_history_takes_the_last_kv_copy(gen2):
     gen2._load_state_file(gen2_save(gen2))
-    # The League count past the cartridge's cap goes, as it did when the boot read the copy first.
+    # A League count past the cartridge's cap goes.
     assert gen2.history == {'maps': [1, 2], 'owned': [152], 'badges': 1, 'league': 0}
     assert gen2.history_loaded
 

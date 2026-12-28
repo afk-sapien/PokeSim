@@ -1,4 +1,3 @@
-"""Lifecycle failures must reach the launcher after resources are closed."""
 from unittest.mock import Mock
 
 import pytest

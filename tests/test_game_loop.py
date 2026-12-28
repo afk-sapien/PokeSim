@@ -1,4 +1,3 @@
-"""The one game loop: how an action is played, and when the autosave and the guards run after it."""
 from types import SimpleNamespace
 
 import pytest
@@ -14,8 +13,6 @@ def act(button, hold, gap):
 
 
 class Pad:
-    """An emulator that only records what was pressed."""
-
     def __init__(self):
         self.log = []
         self.memory = bytearray(0x10000)
@@ -38,7 +35,6 @@ class Host:
 
 
 class Script:
-    """A decider that writes the options and hands out the same actions for every decision."""
     wait = GEN1_WAIT
 
     def __init__(self, actions):
@@ -95,7 +91,7 @@ def test_guards_run_once_a_second_and_again_at_once_after_a_rewind():
     loop = GameLoop(host, Script([act(None, 0, 20)] * 10), host.tick, guards=lambda: ran.append(host.frame))
     loop.step(None)
     assert ran == [20, 20 + GUARD_FRAMES, 20 + 2 * GUARD_FRAMES, 20 + 3 * GUARD_FRAMES]
-    # A reload moves the frame back. The guards watch the restored run from its first action.
+    # A reload moves the frame back.
     host.frame = 30
     loop.decide(None)
     loop.act()
@@ -154,7 +150,6 @@ def test_gen1_options_follow_the_text_and_animation_settings(monkeypatch):
     assert pb.memory[W_OPTIONS] == 0b1000_0001
     monkeypatch.setattr(config, 'FAST_TEXT', False)
     assert gen1_options(0b011) == 0b1000_0011
-    # Turning animations back on while the game runs clears the bit at the next decision.
     monkeypatch.setattr(config, 'BATTLE_ANIMATIONS', True)
     assert gen1_options(0b1000_0011) == 0b011
     Decider(lambda: 0, write_gen1_options).ask(SimpleNamespace(step=lambda ctx: []), 'snapshot', pb)
@@ -162,8 +157,7 @@ def test_gen1_options_follow_the_text_and_animation_settings(monkeypatch):
 
 
 def test_gen2_options_are_written_after_a_load_and_after_a_live_change(monkeypatch):
-    """Gen II writes its options once after each load, so traces keep their steps, and again when a play
-    setting changes while it runs, so the switch reaches the game without a restart."""
+    """Gen II writes its options only once after each load, so traces keep their steps."""
     from pokesim.gen2.emulator import Emulator
     writes = []
 
@@ -208,7 +202,6 @@ def test_a_press_with_a_ready_check_ends_its_gap_at_the_first_frame_the_game_wai
     frames = iter([False, False, True])
     play(pb, act('a', 8, 28), ticks.append, GEN2_WAIT, ready=lambda: next(frames))
     assert pb.log == [('press', 'a'), ('release', 'a')] and ticks == [8, 1, 1, 1]
-    # A game that never waits again keeps the whole gap, one frame at a time.
     ticks.clear()
     play(pb, act('a', 8, 28), ticks.append, GEN2_WAIT, ready=lambda: False)
     assert ticks == [8] + [1] * 28
@@ -229,7 +222,7 @@ def test_a_wait_with_no_press_that_begins_busy_ends_once_the_game_waits():
 
 
 class Battle:
-    """A decider whose snapshot says whether a battle is on, with the same actions every decision."""
+    """A decider whose snapshot says whether a battle is on."""
     wait = GEN1_WAIT
 
     def __init__(self, actions):

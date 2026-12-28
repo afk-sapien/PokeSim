@@ -1,7 +1,5 @@
-"""Explicit trusted setup mutations, separate from read-only decoders.
+"""Direct Gen I memory writes for setup, not for agents.
 
-These helpers are not controller actions. Do not expose them as benchmark agent
-commands. Consumers own ROM verification, event definitions and reset eligibility.
 Call only while the emulator is paused or under its exclusive simulation lock.
 """
 from dataclasses import dataclass
@@ -37,10 +35,9 @@ class Change:
 
 
 def update_flags(memory, changes):
-    """Apply explicit flag values, preserving other bits. Return changed bytes.
+    """Apply (flag, bool) pairs together. Return changed bytes.
 
-    Preflight every read and reject conflicting assignments before any write.
-    On a write failure, attempt to restore every affected byte and re-raise.
+    On a write failure, try to restore every affected byte and re-raise.
     """
     requested = {}
     for flag, value in changes:
@@ -75,11 +72,9 @@ def update_flags(memory, changes):
 
 
 def reset_events(memory, flags, *, rooms):
-    """Clear a caller-defined event group while its maps are unloaded.
+    """Clear event flags while every room they affect is unloaded.
 
-    Supply all rooms affected by the event. Refuse battle, visible menus,
-    dialogue and display transitions. The caller must verify script-idle state
-    and cartridge identity before using this trusted setup API.
+    The caller must check that no script runs and which cartridge it is.
     """
     rooms = tuple(rooms)
     flags = tuple(flags)
@@ -96,5 +91,5 @@ def reset_events(memory, flags, *, rooms):
 
 
 def reset_encounter(memory, *, event, visibility, room):
-    """Reopen a stationary encounter by clearing its event and hide flags."""
+    """Reopen a stationary encounter."""
     return reset_events(memory, (event, visibility), rooms=(room,))

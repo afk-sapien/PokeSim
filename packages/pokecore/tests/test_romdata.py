@@ -1,4 +1,3 @@
-"""ROM-read game data and the randomizer override layer, on small synthetic cartridges."""
 import pytest
 
 from pokecore import romdata

@@ -32,7 +32,7 @@ def test_a_custom_gift_counts_toward_total_caught_once(tmp_path):
         record_gift(store.db, entry, 151)
     captures = store.get(CAPTURES)
     assert (captures['total'], captures['counts']) == (1, {'151': 1})
-    # Dated by its journal entry, like a Red, Blue and Yellow gift.
+    # Dated by its journal entry.
     day = recent(store)['day']
     assert day['catches'] == 1 and not day['undated_gifts']
     store.close()
@@ -60,7 +60,7 @@ def test_a_new_level_100_species_writes_a_progress_row(real_data, tmp_path):
     tracker.observe(snapshot)
     tracker.observe(snapshot)
     rows = store.db.execute('SELECT badges, owned, seen, league, level100, perfect FROM progress ORDER BY rowid').fetchall()
-    # Gyarados at 100 also credits Magikarp, the same way the Pokédex counts it.
+    # Gyarados at 100 also credits Magikarp.
     assert [tuple(row) for row in rows] == [(8, 40, 60, 1, 0, 0), (8, 40, 60, 1, 2, 1)]
     tracker.observe(snapshot)
     assert store.db.execute('SELECT COUNT(*) FROM progress').fetchone()[0] == 2

@@ -5,7 +5,7 @@ from pokesim.app.manager import Manager, create_app
 from conftest import refused, serve
 
 
-# The library refuses the invalid prefix the test types.
+# The test types an invalid prefix.
 @pytest.mark.expected_errors(*refused('/api/v1/settings', 409))
 @pytest.mark.parametrize('width', [320, 1280])
 def test_nickname_settings_save_reload_reset_and_validate(page, tmp_path, monkeypatch, width):

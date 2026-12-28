@@ -32,7 +32,7 @@ def test_flash_is_used_once_on_entering_a_dark_map():
 
 def test_flash_is_not_used_where_it_is_lit_or_cannot_be_used():
     assert flash.task(policy(), snapshot(LIT_MAP)) is None
-    # Flash already lights the cave, for example on a connected floor.
+    # A connected floor can be lit already.
     assert flash.task(policy(), snapshot(lit=True)) is None
     # The game refuses Flash before the Zephyr Badge.
     assert flash.task(policy(), snapshot(badges=0)) is None
@@ -66,7 +66,7 @@ def test_flash_is_fetched_after_falkner_only_while_the_road_is_in_violet(real_da
     assert key() == 'flash'
     assert key('EVENT_GOT_HM05_FLASH') == 'togepi'
     assert owner.completed['flash'] == 100
-    # A game already past Violet City never walks back for Flash.
+    # This event means the game is past Violet City.
     assert key('EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE') != 'flash'
 
 
@@ -76,9 +76,8 @@ def test_the_flash_step_reaches_elder_li(real_data):
     assert (found['map'], found['object']) == ('SPROUT_TOWER_3F', 'SageLiScript')
 
 
-# The hosted champions passed Violet City before the story took Flash there, and the story never walks
-# back for it, so every dark cave stayed dark for them. The postgame gifts rung fetches it instead, but only
-# for a dark trip: standing in an unlit dark cave, or with the goal under way ending in one.
+# The story never walks back for Flash. The postgame gifts rung fetches it, but only for a dark trip: standing
+# in an unlit dark cave, or with the goal under way ending in one.
 DARK, LIT, TOWER = 1, 2, 3
 
 
@@ -119,8 +118,6 @@ def test_a_picked_goal_that_ends_in_a_dark_cave_fetches_flash_first():
 @pytest.mark.parametrize('before', [None, ('collection_equip', 'NEW_BARK_TOWN'), ('collection_train', 'DARK_CAVE_VIOLET_ENTRANCE')])
 @pytest.mark.parametrize('site, key', [('DARK_CAVE_VIOLET_ENTRANCE', 'gift_hm05'), ('ROUTE_27', 'collection_train')])
 def test_the_decision_judges_the_goal_it_picks_and_not_the_one_before(data, monkeypatch, before, site, key):
-    """The gifts rung read the goal of the step before. A menu that kept its goal hid the training trip into
-    a dark cave from it, so the run took one step of the trip and changed its lead before it went for Flash."""
     from test_gen2_less_waiting import clock, expedition, lead, snapshot, stub_activities
     from pokesim.gen2 import quests
     from pokesim.gen2.collection import journey
@@ -136,12 +133,10 @@ def test_the_decision_judges_the_goal_it_picks_and_not_the_one_before(data, monk
     # Everything else the gifts rung could offer is taken.
     state.event = lambda flag: flag != 'EVENT_GOT_HM05_FLASH'
     assert journey(policy, state, clock(), Goal).key == key
-    # The goal list and the replay capture read the same offers, the late one included.
     assert ('gifts:gift_hm05' in [offer.key for offer in policy.ladder_offers]) == (key == 'gift_hm05')
 
 
 def test_the_walk_to_elder_li_goes_on_outside_the_cave():
-    # Once out of the cave the walk to Sprout Tower is still the goal, so it is not dropped halfway.
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import gifts
     run = gift_policy(Goal('gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 0, 0))
@@ -160,12 +155,10 @@ def test_the_walk_to_elder_li_goes_on_after_a_heal_on_the_way():
 
 
 def test_away_from_a_dark_trip_the_flash_gift_waits():
-    # Training, gifts and the PC are never cut into for Flash: outside a dark trip the rung offers nothing for it.
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import gifts
     run = gift_policy(Goal('collection_train', 'Train', 'ROUTE_27', 0, 0))
     assert gifts(run, champion(map=LIT), Goal) is None
-    # A dark cave Flash already lights needs nothing.
     assert gifts(run, champion(flash=True), Goal) is None
     assert gifts(gift_policy(), champion(map=LIT), Goal) is None
     assert run.people == []
@@ -193,8 +186,7 @@ def test_a_flash_gift_that_never_comes_is_set_aside():
 
 
 def test_the_gifts_rung_waits_for_red(monkeypatch):
-    # Gifts are offered only on the collection ladder, which starts once Red is beaten, so a game still on
-    # its story road is never pulled back to Violet City for Flash.
+    # Gifts are offered only on the collection ladder, which starts once Red is beaten.
     from pokesim.gen2 import collection, kanto
     from pokesim.gen2.policy import Goal
     ladder = []

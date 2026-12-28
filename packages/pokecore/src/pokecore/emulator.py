@@ -1,8 +1,4 @@
-"""Explicit emulator operations backed exclusively by PyBoy RS.
-
-The application owns scheduling, files, budgets, and observation policy. Memory
-and register writes are trusted host operations and do not belong in agent APIs.
-"""
+"""Emulator operations on PyBoy RS. Nothing here writes a file or paces itself."""
 from __future__ import annotations
 
 import io
@@ -30,10 +26,8 @@ _CLOCK_FEATURES = ("rtc_file", "clock_lock", "clock_lock_state", "advance_clock"
 def clock_control_supported(backend=None):
     """Whether the PyBoy RS build can import, export and lock cartridge clocks.
 
-    Uses the build's own capability flags when it publishes them: ``HAS_CLOCK_CONTROL`` and
-    ``has_feature(name)`` on the package (pyboy-rs 0.1.1), or a ``has_rtc`` flag that is False
-    on the package or the PyBoy class. It then requires every clock method, so older builds
-    without any flag are still detected. Never raises, and says nothing about the cartridge.
+    Never raises, and says nothing about the cartridge. Builds before pyboy-rs 0.1.1
+    publish no flag, so every clock method is checked too.
     """
     import sys
     module = sys.modules.get("pyboy_rs")
@@ -70,14 +64,13 @@ class Memory:
         return self._owner._backend.memory[key]
 
     def cartridge_memo(self, find):
-        """``find(memory)``, kept for as long as this machine lives. A machine never changes its
-        cartridge, so ``find`` must read nothing but the cartridge's home bank."""
+        """``find(memory)``, cached for the machine's life. ``find`` may read only the cartridge's home bank."""
         if find not in self._cartridge:
             self._cartridge[find] = find(self)
         return self._cartridge[find]
 
     def read_bytes(self, start, stop):
-        """Return detached bytes from the current address-space mapping."""
+        """Return copied bytes from the banks mapped now."""
         self._owner._ensure_open()
         backend = self._owner._backend.memory
         read = getattr(backend, 'read_bytes', None)
@@ -90,11 +83,7 @@ class Memory:
         return bytes(backend[start:stop]) if start != stop else b''
 
     def read_bank_bytes(self, bank, start, stop):
-        """Return detached bytes of ``memory[bank, start:stop]``.
-
-        PyBoy RS 0.1.1 and later serve a range inside one bank window with a single native
-        call. Older bindings fall back to their per-address bank reads with identical values.
-        """
+        """Return copied bytes of ``memory[bank, start:stop]``."""
         self._owner._ensure_open()
         backend = self._owner._backend.memory
         read = getattr(backend, 'read_bank_bytes', None)
@@ -115,8 +104,6 @@ class Memory:
 
 
 class Registers:
-    """Trusted instrumentation registers, independent of the binding's types."""
-
     _names = frozenset(("A", "F", "B", "C", "D", "E", "HL", "SP", "PC"))
 
     def __init__(self, owner):
@@ -179,12 +166,11 @@ class Audio:
 
 
 class Emulator:
-    """One explicitly advanced machine with isolated cartridge RAM.
+    """One machine with its own cartridge RAM, advanced only by the caller.
 
-    Batched tick renders and samples only its final frame. Use single-frame
-    calls for continuous audio or video. No automatic file writes or pacing.
-    Hooks run synchronously on the caller's thread. A hook may operate another
-    machine, but may not recursively advance the same machine.
+    A batched tick renders and samples only its final frame. Use single-frame
+    calls for continuous audio or video. Hooks run on the caller's thread and
+    may operate another machine, but not advance this one.
     """
 
     def __init__(self, rom, *, sound_emulated=True, sound_sample_rate=48000,
@@ -206,7 +192,7 @@ class Emulator:
         if rtc_file is not None:
             if not clock_control_supported(PyBoy):
                 raise CoreCapabilityError(CLOCK_UNAVAILABLE)
-            # The backend keeps this stream and may write it on stop, so give it a private copy.
+            # The backend may write this stream on stop, so give it a private copy.
             data = rtc_file if isinstance(rtc_file, (bytes, bytearray, memoryview)) else rtc_file.read()
             options["rtc_file"] = io.BytesIO(bytes(data))
         self._backend = PyBoy(io.BytesIO(raw), window="null", sound_emulated=sound_emulated,
@@ -226,7 +212,7 @@ class Emulator:
 
     @property
     def _pb(self):
-        """Legacy 0.1.x attribute name for the backend. Core 0.1.x applications read it."""
+        """The backend under the name Core 0.1.x applications read."""
         return self._backend
 
     @property
@@ -236,7 +222,7 @@ class Emulator:
 
     @property
     def frame_count(self):
-        """Completed frames on the Core timeline, including during callbacks."""
+        """Completed frames, counted on across a restored checkpoint."""
         self._ensure_open()
         return self._frame_offset + self._backend.frame_count
 
@@ -268,7 +254,7 @@ class Emulator:
         return self._advance(frames, render, sound)
 
     def tick_read(self, frames, start, stop, *, render=True, sound=True):
-        """Advance and collect a detached range after all synchronous hooks finish."""
+        """Advance, then return a copied memory range read after all hooks finish."""
         import operator
         start, stop = operator.index(start), operator.index(stop)
         if not 0 <= start <= stop <= 65536:
@@ -292,7 +278,6 @@ class Emulator:
 
     @property
     def clock_control_available(self):
-        """Whether the backend build can control cartridge clocks. Never raises while open."""
         self._ensure_open()
         return clock_control_supported(self._backend)
 
@@ -311,10 +296,10 @@ class Emulator:
 
     @property
     def has_rtc(self):
-        """Whether the cartridge has a real-time clock. False on cartridges without one.
+        """Whether the cartridge has a real-time clock.
 
-        Raises CoreCapabilityError on a backend that cannot control clocks, because that
-        build cannot say whether the clock exists. Use clock_control_available to test first.
+        Raises CoreCapabilityError on a backend that cannot control clocks. Test
+        clock_control_available first.
         """
         return self._rtc_property('rtc_present')
 
@@ -322,10 +307,8 @@ class Emulator:
         """Return the ten-byte PyBoy 2.7.0 ``.rtc`` file: little-endian f64 base timestamp, halt, day carry.
 
         The latched registers are not part of the file. Raises ValueError without an RTC.
-        While the clock is locked the file is the host-following equivalent: the one that, read on
-        the host clock now, shows the time the locked clock shows now (so a real cartridge or an
-        unlocked emulator does not see a fake time). The emulator is unchanged. Pair a locked
-        checkpoint's ``rtc_clock`` with the checkpoint, not with this file, to resume exactly.
+        From a locked clock, the file shows the locked time when read on the host clock now.
+        To resume a locked clock exactly, use the checkpoint's ``rtc_clock``, not this file.
         """
         return bytes(self._rtc_method('rtc_export')())
 
@@ -375,7 +358,6 @@ class Emulator:
         self._rtc_method('unlock_clock')()
 
     def advance_clock(self, seconds):
-        """Advance a locked clock by a finite, non-negative number of seconds."""
         self._rtc_method('advance_clock')(seconds)
 
     def clock_lock_state(self):
@@ -451,19 +433,17 @@ class Emulator:
         stream.write(self.save())
 
     def state_body(self, state):
-        """The PyBoy format 15 part of a raw state of this cartridge, without any pyboy-rs section after it.
+        """The PyBoy format 15 part of a raw state, without any pyboy-rs section after it.
 
-        Two builds that emulate the same way save the same body, so compare bodies, never whole
-        states, across builds or with PyBoy.
+        Compare bodies, never whole states, across builds or with PyBoy.
         """
         self._ensure_open()
         return self._backend.state_body(bytes(state))
 
     def load(self, state):
-        """Load raw format-15 hardware state, preserving caller-queued inputs.
+        """Load a raw format-15 hardware state, which holds no pending input.
 
-        Hardware states omit pending input. Use checkpoint/restore_checkpoint
-        to transfer both the hardware and Core's pending input queue.
+        Use checkpoint and restore_checkpoint to transfer Core's input queue too.
         """
         self._ensure_open()
         self._backend.load_state(io.BytesIO(state))
@@ -474,11 +454,8 @@ class Emulator:
     def checkpoint(self):
         from .emulator_state import checkpoint_metadata
         has_clock = self._has_rtc_cartridge()
-        # The base timestamp is in the state, but the lock's virtual time is not.
-        # Always written for clock cartridges, None meaning the clock follows the host.
+        # The state holds the base timestamp but not the lock's virtual time.
         lock = self._backend.clock_lock_state() if has_clock else None
-        # checkpoint_metadata adds pyboy_version "2.7.0" exactly when PyBoy 2.7.0 could load
-        # this checkpoint (format-15 state, no clock lock carried), so PokeSim 0.4.x can roll back to it.
         checkpoint = {"format": 1, **checkpoint_metadata(rtc_clock=lock), "state": self.save(),
                       "pending_inputs": self.pending_inputs, "frames": self.frame_count,
                       "rom_sha256": self.rom_sha256, "settings": deepcopy(self._settings)}
@@ -520,13 +497,11 @@ class Emulator:
                 raise ValueError('Core and backend checkpoint state mismatch')
 
     def _validate_locked_checkpoint(self, checkpoint, lock):
-        """A checkpoint saved with a locked clock needs a backend that can apply that lock."""
         self._require_clock_control()
         from .emulator_state import runtime_provenance
         source, current = checkpoint["emulator"], runtime_provenance()
         if (source.get("backend"), source.get("version")) != (current["backend"], current["version"]):
-            # Another backend or version: the raw state cannot be trusted to carry the lock
-            # semantics, so only proceed when this machine already has the same lock applied.
+            # Another build may read the lock differently, so this machine must already hold it.
             if self._backend.clock_lock_state() != lock:
                 raise ValueError(
                     "Checkpoint was saved with a locked clock by a different emulator build. "
@@ -535,16 +510,12 @@ class Emulator:
     def restore_checkpoint(self, checkpoint, *, match="version"):
         """Restore a checkpoint written by checkpoint().
 
-        match selects how strictly the emulator build must agree: "version" (default)
-        requires the same backend, backend version and state format, "state_format"
-        accepts any build of the same backend and state format, and "exact" also requires
-        the identical compiled binary and binding. A rebuilt or repackaged wheel of the same
-        version restores under the default (and the backend itself checks the state format and
-        the cartridge, not the build).
+        match says how much of the emulator build must agree: "version" the backend, its
+        version and the state format, "state_format" the backend and state format, and
+        "exact" also the compiled binary and binding.
 
-        On a cartridge with a clock the checkpoint's lock is applied. A checkpoint with no clock
-        data (saved with a live clock, or by an older Core) releases any lock the emulator had,
-        without shifting the clock, so the result does not depend on the emulator's earlier state.
+        The checkpoint's clock lock is applied. One without a lock releases any lock this
+        emulator had, without shifting the clock.
         """
         if match not in ("version", "state_format", "exact"):
             raise ValueError("match must be 'version', 'state_format' or 'exact'")
@@ -555,7 +526,6 @@ class Emulator:
         else:
             self.load(checkpoint['state'])
         if self._has_rtc_cartridge():
-            # A missing key means no lock, the same as None: restore never keeps a stale lock.
             self.set_clock_lock_state(checkpoint.get('rtc_clock'))
         self._pending = list(checkpoint.get('pending_inputs', ()))
         self._frame_offset = checkpoint['frames'] - self._backend.frame_count
@@ -574,7 +544,6 @@ class Emulator:
         rtc_file receives the ten-byte clock file and is ignored on cartridges without a clock.
         """
         if not self._closed:
-            # Persistence is explicit. Closing without a stream never writes a file.
             if rtc_file is not None:
                 self._require_clock_control()
             extra = {} if rtc_file is None else {"rtc_file": rtc_file}
@@ -593,7 +562,7 @@ class Emulator:
 
 
 class GameBoy(Emulator):
-    """Verified Red/Blue adapter with isolated saves and silent hardware."""
+    """Silent Red or Blue machine that checks its ROM."""
 
     def __init__(self, rom: str | Path, state: bytes | None = None, *, allowed_games=("red", "blue")):
         self.rom_info = require_rom(rom, allowed_games=allowed_games)
@@ -608,7 +577,6 @@ class GameBoy(Emulator):
 
 
 def check_runtime():
-    """Exercise the installed native wheel using its public demonstration ROM."""
     rom = demo_rom().read_bytes()
     with Emulator(io.BytesIO(rom), sound_emulated=False) as game:
         game.tick(30)
@@ -617,6 +585,6 @@ def check_runtime():
 
 
 def demo_rom():
-    """Path to the redistributable cartridge used by installed-runtime checks."""
+    """Path to PyBoy RS's redistributable demonstration cartridge."""
     from importlib.resources import files
     return Path(str(files("pyboy_rs").joinpath("assets/default_rom.gb")))

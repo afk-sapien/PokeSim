@@ -1,17 +1,11 @@
 """Record everything that changes a running game, one segment per autosave.
 
-Each autosave begins a segment in the adventure's ``states/trace/<autosave name>/`` folder. The
-segment keeps its start state as ``<sha256>.state``, a link to the autosave when it can, and every
-press, tick, write, load, owner command and policy step until the next autosave. A run that has
-not saved yet begins a ``start-<time>`` segment. Segments older than the oldest kept autosave are
-removed with it, so the traces hold about as much game time as the autosaves do.
+A segment lives in ``states/trace/<autosave name>/``, with its start state as ``<sha256>.state``, a link to
+the autosave when it can. A run that has not saved yet begins a ``start-<time>`` segment. A failure to write
+one is logged and never stops the game. ``pokecore.trace.verify`` plays a segment again.
 
-A failure to write a segment is logged and never stops the game. ``pokecore.trace.verify`` plays a
-segment again from its start state. docs/design/replayable-bugs.md section 4.
-
-A manager's pin is an input with source ``pin``, flushed to disk before the policy reads it. What play
-does to the pin, its park, start, end or drop, is a ``pin_outcome`` input after the step that changed
-it. A segment's header carries the pin in force when it began. docs/design/typed-goals.md section 5.
+A manager's pin is an input with source ``pin``. What play does to the pin is a ``pin_outcome`` input after the
+step that changed it. The header carries the pin in force when the segment began.
 """
 from __future__ import annotations
 
@@ -30,7 +24,7 @@ from pathlib import Path
 try:
     from pokecore import trace as core
 except ImportError:
-    # A released pokecore older than its trace module. The game then plays with no trace.
+    # A released pokecore older than its trace module.
     core = None
 
 from .. import config, fair_dvs, rewards, seeds
@@ -44,7 +38,6 @@ RETRY_SECONDS = 600
 # The most segments kept for the save from before a stall, about two and a half game hours at the
 # default autosave pace. A stall is noticed after two.
 HELD_SEGMENTS = 30
-# The decisions a tracer keeps in memory for the row a reload writes (capture.reload_row).
 RECENT_DECISIONS = 8
 
 
@@ -52,7 +45,7 @@ _TAKES_PIPELINE = {}
 
 
 def _takes_pipeline(recorder):
-    """Whether ``recorder.decide`` takes the decide pipeline's pick, read once per recorder class."""
+    """Whether ``recorder.decide`` takes ``pipeline``, which an older pokecore's does not."""
     kind = type(recorder)
     if kind not in _TAKES_PIPELINE:
         try:
@@ -69,7 +62,6 @@ def stamp(name):
 
 
 def segments(folder):
-    """The segment folders under ``folder``, oldest first."""
     folder = Path(folder)
     if not folder.is_dir():
         return []
@@ -77,8 +69,8 @@ def segments(folder):
 
 
 def held_segment(folder, save):
-    """The oldest segment under ``folder`` that starts from the save state at ``save``, or None. A gzipped
-    save, as a ladder rung keeps, is unpacked first, since a segment names its start by the unpacked bytes."""
+    """The oldest segment under ``folder`` that starts from the save state at ``save``, or None. A segment names
+    its start by the unpacked bytes, so a gzipped save is unpacked first."""
     if save is None:
         return None
     try:
@@ -95,7 +87,6 @@ def digest(value):
 
 
 def seed_digests(store):
-    """Digests of the seeds this adventure's choices come from. A missing seed is None."""
     adventure = config.SEED if config.SEED is not None else store.get(seeds.KEY)
     found = {'adventure': adventure, 'fair_dvs': store.get(fair_dvs.KEY), 'league_ledger': store.get(rewards.KEY)}
     return {name: None if value is None else digest(value) for name, value in found.items()}
@@ -116,16 +107,14 @@ _NO_PIN = object()
 
 
 def pin_state(policy):
-    """The pin a policy holds as plain data (``Pin.to_dict``), or None when it holds none."""
     held = getattr(policy, 'pin', None)
     return None if held is None else held.to_dict()
 
 
 def pin_script(trace):
-    """The pins a segment's run was given, as a headless run takes them (``HeadlessRun(pins=...)``): a
-    list of ``(step, pin)``, where ``step`` counts the policy steps logged before it. The pin the segment
-    began with comes first at step 0 as the dict its header holds. Each manager's set or clear follows
-    as the key it named, or None. Outcomes are left out, since play makes them again."""
+    """The pins a segment's run was given: a list of ``(policy steps logged before it, pin)``. The pin the
+    segment began with comes first as a dict, and each manager's set or clear follows as a key or None.
+    Outcomes are left out, since play makes them again."""
     script = [] if trace.header.get('pin') is None else [(0, trace.header['pin'])]
     steps = 0
     for record in trace.records:
@@ -137,12 +126,9 @@ def pin_script(trace):
 
 
 class HeadlessPins:
-    """A headless run's pins, set as a manager sets them in the application: logged, then given to the
-    policy. The run passes a ``pin_script`` to ``take_pins`` once its checkpoint is loaded and calls
-    ``feed_pins`` before each step. Each set or clear is made before the step it was logged before, and
-    the pin a segment began with is in force before the run begins its own."""
+    """A headless run's pins, set as a manager sets them in the application. The run passes a ``pin_script`` to
+    ``take_pins`` once its checkpoint is loaded and calls ``feed_pins`` before each step."""
 
-    # The steps the run has begun, which a pin script counts its pins by.
     _pin_steps = 0
     _pins = ()
 
@@ -165,7 +151,7 @@ class HeadlessPins:
         self._pin_steps += 1
 
     def pin_goal(self, key, snapshot):
-        """Pin ``key`` as the application does. A ValueError says why the policy cannot take it."""
+        """A ValueError says why the policy cannot take ``key``."""
         note(self, 'pin', {'key': key})
         return self.policy.pin_goal(snapshot, key)
 
@@ -174,13 +160,11 @@ class HeadlessPins:
         self.policy.unpin_goal()
 
     def restore_pin(self, data):
-        """Put a logged pin's dict back on the policy, as it was when it was logged."""
         from ..planning.pin import Pin
         self.policy.restore_pin(Pin.from_dict(data))
 
 
 def command(name, arg):
-    """The payload of an owner command's input record."""
     if name == 'runtime_call' and isinstance(arg, tuple) and arg:
         # The rest of the tuple is the caller's reply slot. A call with inputs of its own logs them.
         return {'command': name, 'call': getattr(arg[0], '__qualname__', type(arg[0]).__qualname__)}
@@ -239,7 +223,7 @@ class Tracer:
         self._failed = None
         # The pin as the segment last logged it, so a step that changes it logs the outcome once.
         self._pin = None
-        # The goal key and place of the last few decisions, newest last, kept with or without a segment.
+        # (goal key, map, x, y) of the last few decisions, newest last, kept with or without a segment.
         self.recent = deque(maxlen=RECENT_DECISIONS)
 
     def attach(self, pb):
@@ -255,10 +239,9 @@ class Tracer:
         return self.recorder is not None and self.recorder.sink is not None
 
     def begin(self, name, state, manifest, kept=None, pin=None):
-        """Begin a segment named ``name`` from ``state``. ``kept`` is a file holding those bytes, linked
-        in as the start state instead of a second copy. Its manifest beside it is linked too, and the header
-        carries ``manifest`` only when there is no such file. ``pin`` is the pin in force (``pin_state``),
-        which the header carries since no save keeps it. Returns whether the segment began."""
+        """Begin a segment from ``state``. Returns whether it began. ``kept`` is a file holding those bytes, linked
+        in as the start state with the manifest beside it instead of a second copy. The header carries
+        ``manifest`` only without such a file, and ``pin`` since no save keeps it."""
         recorder = self.recorder
         if recorder is None:
             return False
@@ -276,7 +259,6 @@ class Tracer:
                         linked = True
                         os.link(Path(kept).with_suffix('.json'), start.with_suffix('.json'))
             found = self.seeds() if callable(self.seeds) else self.seeds
-            # A segment with no pin keeps the header it had before pins were logged.
             held = {} if pin is None else {'pin': pin}
             if not start.with_suffix('.json').exists():
                 held['manifest'] = manifest
@@ -292,8 +274,8 @@ class Tracer:
         return True
 
     def ensure(self, manifest, policy=None):
-        """Begin a start segment when none is open, as after power-on or a reboot. ``manifest`` builds the
-        header's manifest, only when one is needed, and the header carries ``policy``'s pin."""
+        """Begin a start segment when none is open, as after power-on or a reboot. ``manifest`` is a function that
+        builds the header's manifest."""
         if self.recording or self.recorder is None:
             return False
         if self._failed is not None and time.monotonic() - self._failed < RETRY_SECONDS:
@@ -311,8 +293,6 @@ class Tracer:
         self.recent.append((key, *where))
         if not self.recording:
             return
-        # The decide pipeline's pick goes in when this step made one. A pokecore release from
-        # before the field has no such argument, so its traces leave it out.
         pipeline = getattr(policy, 'pipeline_pick', None)
         if pipeline is not None and _takes_pipeline(self.recorder):
             self.recorder.decide(key, *where, pipeline=pipeline)
@@ -345,9 +325,8 @@ class Tracer:
     def prune(self, autosaves, hold=None):
         """Remove segments that began before the oldest of ``autosaves``, never the open one.
 
-        ``hold`` is the save kept from before a stall. The segments from the one that starts at it stay
-        too, up to the newest HELD_SEGMENTS, so a stall noticed after its autosaves rotate out still has
-        the trace that led to it."""
+        The segments from the save ``hold`` on, kept from before a stall, stay too, up to the newest
+        HELD_SEGMENTS, so a stall noticed after its autosaves rotate out still has its trace."""
         if not autosaves:
             return
         oldest = min(stamp(Path(path).stem) for path in autosaves)
@@ -370,8 +349,6 @@ class Tracer:
 
 
 def for_store(store, generation):
-    """The tracer for an adventure's store, or None when ``TRACE`` is off, the store keeps no states or
-    the installed pokecore cannot trace."""
     states = getattr(store, 'states', None)
     if not config.TRACE or not isinstance(states, (str, os.PathLike)):
         return None
@@ -382,8 +359,7 @@ def for_store(store, generation):
 
 
 def for_run(folder, generation, pb, seed):
-    """The tracer for a headless run that keeps its segments in ``folder``, attached to ``pb``, or
-    None when ``folder`` is None. Attach it before anything registers a hook on ``pb``."""
+    """A headless run's tracer, attached to ``pb``. Call it before anything registers a hook on ``pb``."""
     if folder is None:
         return None
     if core is None:
@@ -394,13 +370,11 @@ def for_run(folder, generation, pb, seed):
 
 
 def reason(host, why):
-    """The host's tracer's reason block, or nothing when the host keeps no trace."""
     tracer = getattr(host, 'tracer', None)
     return tracer.reason(why) if tracer is not None else contextlib.nullcontext()
 
 
 def note(host, source, payload=None):
-    """Log an input record on the host's trace, when it keeps one."""
     tracer = getattr(host, 'tracer', None)
     if tracer is not None:
         tracer.input(source, payload)

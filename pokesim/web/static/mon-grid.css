@@ -1,7 +1,4 @@
-/* Shared Pokémon grid: the cards, filters, badges and detail popup used by
-   the PC page and the Trading page. Builds on tokens.css and panel.css. */
-
-/* The segmented switch (.segmented) lives in panel.css, shared with the Stats pages' toggles. */
+/* Shared Pokémon grid: cards, filters, badges and the detail popup. Builds on tokens.css and panel.css. */
 
 /* ---- field: a printed label over a recessed control -------------------- */
 .field { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
@@ -18,7 +15,6 @@
   border-radius: 0;
   box-shadow: var(--well-inset);
   appearance: none;
-  /* The same text face and caret as the Pokédex filters. */
   font: var(--f-body) / 1 var(--font-text);
   color: var(--ink);
 }
@@ -86,8 +82,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A bay-sized well: two screen pixels per cartridge pixel, or a 96px pack
-   portrait at 1x. Larger frames only add empty glass. */
+/* Holds a 56px cartridge portrait at 2x or a 96px pack portrait at 1x. */
 .pc-plate { width: min(100%, calc(var(--sprite-2x) + 2px)); aspect-ratio: 1; justify-self: center; }
 .pc-mon-body { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .pc-name {
@@ -126,7 +121,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* All Pokémon: horizontal cards, the plate on the left. */
+/* All Pokémon */
 .pc-all-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)) }
 .pc-all-grid .pc-mon {
   grid-template-columns: calc(var(--sprite-2x) + 2px) minmax(0, 1fr);
@@ -138,7 +133,7 @@
 .pc-all-grid .pc-metrics { grid-column: 1 / -1; }
 
 .dex-empty { grid-column: 1 / -1; padding: var(--s6) 0; color: var(--ink-2); }
-/* A box with no match: the message, then the key that searches every Pokémon. */
+/* A box with no match */
 .pc-no-match { display: grid; justify-items: start; gap: var(--s3); }
 .pc-no-match p { margin: 0; }
 
@@ -160,11 +155,7 @@
 .dv-stars-4 { color: var(--signal); border-color: var(--signal); }
 .dv-unknown { color: var(--ink-3); border-style: dashed; }
 
-/* ---- detail dialog -----------------------------------------------------
-   Four bands on one 4px grid: head, summary strip, two cards, footer keys.
-   Type has three jobs and three faces: the display face for the name and the
-   keys only, mono micro labels for every legend, and text or tabular mono
-   for every reading. */
+/* ---- detail dialog: head, summary strip, two cards, footer keys ---- */
 .pc-detail {
   --pad: var(--s4);
   width: min(880px, calc(100% - 2 * var(--s4)));
@@ -178,17 +169,15 @@
 }
 .pc-detail::backdrop { background: rgba(10, 12, 10, 0.55); }
 .close-detail { position: absolute; top: var(--s3); right: var(--s3); z-index: 1; }
-/* Every key in the popup is the same small size: Close, the links and Trade…. */
 .pc-detail .close-detail,
 .pc-detail-links .key,
 .pc-trade-action .key { min-height: 32px; padding: 0 var(--s3); font-size: 14px; }
-/* Phones get full-size touch targets instead. */
 @media (max-width: 640px) {
   .pc-detail .close-detail, .pc-detail-links .key, .pc-trade-action .key { min-height: 44px; }
 }
 .pc-detail .key-short { display: none; }
 
-/* Head: the portrait, then where it lives, its name, one line of facts and one row of stamps. */
+/* Head */
 .pc-detail-head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -205,7 +194,6 @@
 .pc-detail-id > * { margin: 0; }
 .pc-detail-head h2 { margin: 2px 0; font: var(--f-read) / 1.1 var(--font-panel); letter-spacing: 0.04em; text-transform: uppercase; overflow-wrap: anywhere; }
 .pc-detail-line { font: 14px / 1.4 var(--font-text); color: var(--ink-2); }
-/* One row of stamps, every one the same height: types filled, states outlined. */
 .pc-detail-tags { grid-area: tags; align-self: start; align-items: center; gap: var(--s1); margin: 0; }
 .pc-detail-tags .type-tags { display: contents; }
 .pc-detail-tags > .tag,
@@ -229,8 +217,7 @@
 .pc-detail .trade-tag--keep { color: var(--ok); border-color: var(--ok); }
 .pc-detail .trade-tag--protected { color: var(--ink-2); border-style: dashed; }
 
-/* Summary strip: HP, XP, Stat Power and Battle Power as equal cells on one
-   hairline grid. Each cell is a micro label over its reading. */
+/* Summary strip: HP, XP, Stat Power and Battle Power */
 .pc-detail-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -268,7 +255,7 @@
 .pc-readout dd .unit { font-weight: 400; color: var(--ink-3); }
 .pc-sum-meter .meter { height: 10px; }
 
-/* Moves and Stats: two cards of equal height, each a header band over its body. */
+/* Moves and Stats */
 .pc-detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -296,7 +283,6 @@
 .pc-card-note { font: 12px / 1.2 var(--font-text); color: var(--ink-2); white-space: nowrap; }
 .pc-card-empty { margin: 0; padding: var(--s3); }
 
-/* Each move is two lines: name and type, then kind, power and accuracy with PP at the end. */
 .pc-moves { display: flex; flex-direction: column; flex: 1; margin: 0; padding: 0; list-style: none; }
 .pc-move,
 .pc-move-blank {
@@ -367,7 +353,6 @@
 }
 .pc-facts dd small { flex-basis: 100%; font: 400 12px / 1.3 var(--font-text); color: var(--ink-2); }
 
-/* Stats: the card draws the frame, so the table only rules its rows. */
 .individual-stats {
   flex: 1;
   width: 100%;
@@ -399,8 +384,7 @@
 .individual-stats tfoot td { border-bottom: 0; border-top: var(--hair) solid var(--rule); background: var(--well); color: var(--ink); font-weight: 600; }
 .individual-stats tfoot th { font: 600 14px / 1.2 var(--font-text); }
 
-/* Footer: one row of keys. The PC puts Trade… at the far end; the Trading
-   page shows only the guide and Pokédex keys. */
+/* Footer */
 .pc-trade-action { padding: var(--s3) var(--pad); border-top: var(--hair) solid var(--rule); background: var(--panel-2); }
 .pc-trade-action,
 .pc-detail-links { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2); }
@@ -425,15 +409,12 @@
   .individual-stats th, .individual-stats td { padding-inline: 6px; }
   .individual-stats th:first-child { padding-left: var(--s3); }
   .individual-stats tr > :last-child { padding-right: var(--s3); }
-  /* Footer keys share the row evenly, with short labels. */
   .pc-trade-action .key, .pc-detail-links .key { flex: 1 1 auto; padding: 0 var(--s2); }
   .pc-trade-action .pc-trade-link { margin-left: 0; }
   .pc-detail .key-long { display: none; }
   .pc-detail .key-short { display: inline; }
 }
-/* A phone sets Close, the location and the species line beside the portrait,
-   then gives the name and the stamps the full width, so a ten-letter
-   nickname never breaks. */
+/* The name takes a phone's full width, so a ten-letter nickname never breaks. */
 @media (max-width: 640px) {
   .pc-detail-head {
     grid-template-areas: "plate ." "plate where" "plate line" "name name" "tags tags";
@@ -447,8 +428,7 @@
   .pc-detail-line { grid-area: line; }
   .pc-detail-head h2 { grid-area: name; margin: var(--s3) 0 var(--s2); }
 }
-/* The smallest phones drop the move kind, which Gen I and II derive from the
-   type beside it, tighten the stats table and let footer keys wrap. */
+/* The smallest phones drop the move kind, which Gen I and II derive from the type beside it. */
 @media (max-width: 400px) {
   .pc-move-kind { display: none; }
   .pc-move-specs { grid-template-columns: 7ch 9ch; }
@@ -457,8 +437,7 @@
   .pc-trade-action, .pc-detail-links { flex-wrap: wrap; }
 }
 
-/* ---- locks: a locked Pokémon is never traded automatically ---------------
-   A small pixel padlock on the card, and a toggle under the popup head. */
+/* ---- locks: a locked Pokémon is never traded automatically ---- */
 .lock-icon { display: inline-block; flex: 0 0 auto; width: 12px; height: 12px; vertical-align: -1px; image-rendering: pixelated; }
 .pc-mon { position: relative; }
 .pc-lock {
@@ -493,7 +472,6 @@
   color: var(--ink-2);
   border: var(--hair) solid var(--rule);
   box-shadow: var(--key-inset);
-  /* Set like a .key, so the toggle reads as one of the panel's keys. */
   font: var(--f-legend) / 1 var(--font-panel);
   letter-spacing: var(--track-legend);
   text-transform: uppercase;

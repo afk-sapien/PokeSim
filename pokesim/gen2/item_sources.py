@@ -1,20 +1,12 @@
 """Repeatable sources of evolution stones once the cartridge's one-time stones are spent.
 
-Bill's grandfather and Tohjo Falls give one stone each. A Pokédex or peer request that needs
-another one has these repeatable sources (pret pokecrystal and pokegold):
-
-* Crystal only: Picnicker Gina (Leaf Stone, Route 34), Schoolboy Alan (Fire Stone, Route 36),
-  Lass Dana (Thunderstone, Route 38) and Fisher Tully (Water Stone, Route 42) find a stone after
-  their number is registered. Only their own incoming call sets the daily "has a stone" flag
-  (half the calls before the first gift, 1 in 11 after), it clears at midnight, and talking to
-  them while it is set hands the stone over. Gold and Silver phone trainers never give items,
-  so those cartridges have no repeatable Leaf, Fire, Water or Thunder Stone at all.
+* Crystal only: the PHONE_GIFTS trainers find a stone once their number is registered. Only their own
+  incoming call sets the daily "has a stone" flag (half the calls before the first gift, 1 in 11
+  after). It clears at midnight, and talking to them while it is set hands the stone over. Gold and
+  Silver have no repeatable Leaf, Fire, Water or Thunder Stone.
 * Every game: the Clefairy dance in Mt. Moon Square on Monday night uncovers a rock with a hidden
   Moon Stone under it, once per day.
-* Every game: first prize in the Bug-Catching Contest is a Sun Stone (contest.py runs that).
-
-Every source stands down when it cannot progress, so an exhausted or unreachable one is not
-walked to forever.
+* Every game: first prize in the Bug-Catching Contest is a Sun Stone (contest.py).
 """
 from collections import Counter
 from dataclasses import replace
@@ -34,15 +26,13 @@ PHONE_GIFTS = {
     'WATER_STONE': ('Tully', 29, 'ROUTE_42', 'TrainerFisherTully', 7, 17, 'EVENT_BEAT_FISHER_TULLY'),
 }
 PHONE_SLOTS = 10
-# Decisions spent on one step before it stands down. A wait decision is 24 frames, so 27000 is
-# about three game hours by the phone. Any registered trainer may make the call that comes every 20
-# to 30 game minutes, and a trainer who gave a stone before finds another on few of their own calls,
-# so a wait can spend all of it.
+# Decisions spent on one step before it stands down. A wait decision is 24 frames, so 27000 is about three
+# game hours. Any registered trainer may make the call that comes every 20 to 30 game minutes.
 REGISTER_DECISIONS = 6000
 WAIT_DECISIONS = 27000
 PICKUP_DECISIONS = 8000
 SQUARE_DECISIONS = 8000
-# Decisions away from a step after which its count starts over, as after a battle or a detour.
+# Decisions away from a step after which its count starts over.
 GAP = 2000
 MONDAY, NIGHT = 1, 2
 SQUARE_ROCK = 3
@@ -53,18 +43,12 @@ def phone_key(item):
 
 
 def wait_key(item):
-    """The budget of the wait for the call about ``item``, kept in the monitor's tables."""
     return f'phone_wait:{item}'
 
 
 def item_needs(policy, snapshot):
-    """Evolution items the bag is short of, as {item id: missing count}.
-
-    An item counts for each held partner whose item evolution is missing from the Pokédex, is a
-    prerequisite, or is asked for by a peer, the same rule training.projects uses to spend one. Kept in
-    the facts until the party, a box, the bag, the Pokédex, the demand or the party slots the peer
-    store would box change.
-    """
+    """Evolution items the bag is short of, as {item id: missing count}. An item counts by the same rule
+    training.projects uses to spend one."""
     from .collection import peer_store_slots
     demand = getattr(policy, 'demand', None) or {}
     inputs = (getattr(snapshot, 'party', ()), getattr(snapshot, 'stored', ()), getattr(snapshot, 'items', ()),
@@ -109,15 +93,11 @@ def _registered(mem, contact):
 
 
 def _limited(policy, key, limit):
-    """Whether ``key`` has been the goal for over ``limit`` decisions in a row.
-
-    A step that other work interrupted for a while starts its count again when it comes back.
-    """
+    """Whether ``key`` has been the goal for over ``limit`` decisions in a row."""
     state = policy.collection.get('item_sources') or {}
     start, last = state.get(key) or (policy.decisions, policy.decisions)
     if policy.decisions - last > GAP:
         start = policy.decisions
-    # Other steps keep their counts, short of a gap that would start them again anyway.
     others = {name: row for name, row in state.items() if name != key and policy.decisions - row[1] <= GAP}
     if policy.decisions - start > limit:
         policy.collection['item_sources'] = others
@@ -129,17 +109,14 @@ def _limited(policy, key, limit):
 def _waited(policy, item):
     """Count the decisions since the wait for ``item``'s call last ran, and say when it spent WAIT_DECISIONS.
 
-    The count sits in the monitor's tables, which a reload keeps, and other work does not start it
-    over. A rematch the caller asks for or a trip to heal leaves the wait as long as it was, and the
-    game time that work took counts too, since calls ring anywhere with service. Time away longer than
-    GAP counts one decision.
+    Time other work took counts too, since calls ring anywhere with service. A gap longer than GAP counts
+    one decision.
     """
     marks = policy.collection.get('phone_waits') or {}
     gap = policy.decisions - marks.get(item, policy.decisions - 1)
     marks = policy.collection['phone_waits'] = {**marks, item: policy.decisions}
     if not exhausted(policy, wait_key(item), WAIT_DECISIONS, gap if 0 < gap <= GAP else 1):
         return False
-    # The new marks are this build's own, so dropping one edits nothing the state held.
     del marks[item]
     return True
 
@@ -180,11 +157,10 @@ def moon_square(policy, snapshot, mem, needs, Goal):
         return None
     danced = mem.byte('wDailyFlags2') & 1
     if snapshot.map == square and danced and not snapshot.event('EVENT_MOUNT_MOON_SQUARE_HIDDEN_MOON_STONE'):
-        # The dance uncovered the stone this visit. Leaving the square hides it again.
+        # Leaving the square hides the stone again.
         if _limited(policy, key, SQUARE_DECISIONS):
             stand_down(policy, key)
             return None
-        # The stone stays under the rock while the Items pocket is full.
         goal = make_room(policy, snapshot, item, key)
         if goal is not None:
             return goal or None
@@ -216,7 +192,6 @@ def phones(policy, snapshot, mem, Goal):
     for name, (trainer, contact, route, script, _, _, beaten) in PHONE_GIFTS.items():
         item, key = data.items[name], phone_key(name)
         if item not in needs:
-            # A stone that came, or a need that ended, leaves no wait behind for the next need.
             forget(policy, wait_key(name))
             continue
         if standing_down(policy, key):
@@ -233,13 +208,11 @@ def phones(policy, snapshot, mem, Goal):
             return policy.person(snapshot, 'collection_phone_register',
                                  f'{verb} {trainer}’s number for a {stone}', route, script)
         if _waited(policy, name):
-            # The call never came, so the wait stands down by name and comes back later.
             stand_down(policy, key, failure=NO_CALL.kind)
             continue
-        # Calls ring on any idle overworld step, standing still too, but never on the caller's own
-        # map, on a map without service such as a cave or a Pokémon Center's upper floor, or on a
-        # doorway. A Pokémon Center's ground floor has service, so wait there by the PC, a spot
-        # every town has. The emulator takes standing there for the wait it is (policy.idle).
+        # Calls ring on any idle overworld step, standing still too, but never on the caller's own map, on a
+        # doorway, or on a map without service such as a cave or a Pokémon Center's upper floor. Its ground
+        # floor has service.
         spot = policy.storage_goal(snapshot)
         return replace(spot, key='collection_phone_wait', label=f'Wait by the phone for {trainer} to find a {stone}',
                        waits=True)

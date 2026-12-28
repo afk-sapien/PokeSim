@@ -1,8 +1,4 @@
-/* ==========================================================================
-   Trading, on the Bench Instrument panel.
-   Serves the per-adventure trading page in the library.
-   Builds only on tokens.css and panel.css.
-   ========================================================================== */
+/* The per-adventure trading page. Builds on tokens.css and panel.css. */
 
 main.shell { padding-bottom: var(--s7); }
 
@@ -58,13 +54,11 @@ main.shell { padding-bottom: var(--s7); }
   color: var(--ink-2);
 }
 
-/* Extra stamp tones for trade state. */
 .tag { display: inline-flex; align-items: center; gap: var(--s2); }
 .tag--ok { color: var(--ok); border-color: var(--ok); }
 .tag--signal { color: var(--signal); border-color: var(--signal); }
 
-/* ---- plates: the party's 112px bay, so 56px cartridge art sits at 2x and
-   96px packs at 1x, never resampled. ---------------------------------------- */
+/* ---- plates: 112px holds 56px cartridge art at 2x and a 96px pack at 1x ---- */
 .plate--bay { flex: none; }
 .plate--empty { background: transparent; border-style: dashed; box-shadow: none; }
 
@@ -151,7 +145,6 @@ main.shell { padding-bottom: var(--s7); }
   color: var(--ink-3);
 }
 
-/* Narrow cards stack sender over receiver, the arrow turned to point down. */
 @container (max-width: 479px) {
   .swap { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
   .swap-arrow { width: 32px; height: 32px; margin-left: 41px; transform: rotate(90deg); }
@@ -233,7 +226,7 @@ main.shell { padding-bottom: var(--s7); }
 .offer-owner { color: var(--ink-2) }
 
 /* ---- the tabs under the switch: Make a trade, History and Offers --------- */
-/* They are the house page switch (.filters in panel.css); only their place is set here. */
+/* Styled by .filters in panel.css. Only their place is set here. */
 .trade-tabs { margin: var(--s5) 0 0 }
 .trade-tabs [role="tab"] { gap: var(--s1) }
 .trade-tabs [role="tab"]:focus-visible { outline: 2px solid var(--signal) }
@@ -307,12 +300,10 @@ main.shell { padding-bottom: var(--s7); }
 .mon-toolbar { margin: var(--s3) 0; }
 .pick-grid { margin-top: var(--s2); }
 
-/* The chosen card: a signal edge, like a pressed key. */
 .pc-mon.is-chosen {
   border-color: var(--signal);
   box-shadow: var(--key-inset), inset 4px 0 0 var(--signal);
 }
-/* A card that cannot be picked stays in place, greyed and dashed, with its reason. */
 .pc-mon.is-blocked {
   background: var(--well);
   border-style: dashed;
@@ -334,14 +325,12 @@ main.shell { padding-bottom: var(--s7); }
   overflow-wrap: anywhere;
 }
 
-/* The trade setting stamp. Can trade is the quiet default. */
 .trade-tag { white-space: nowrap; }
 .trade-tag--auto { color: var(--ink-3); border-color: var(--rule-faint); }
 .trade-tag--first { color: var(--signal); border-color: var(--signal); }
 .trade-tag--keep { color: var(--ok); border-color: var(--ok); }
 .trade-tag--protected { color: var(--ink-2); border-style: dashed; }
 
-/* The popup's reason, setting and Choose another key sit under its head. */
 .trade-detail-action { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); }
 .trade-detail-action .key { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .pick-blocked-reason {
@@ -352,14 +341,12 @@ main.shell { padding-bottom: var(--s7); }
   color: var(--ink);
 }
 
-/* A long section name wraps onto clean lines on a phone. */
 .section-head .legend { line-height: 1.3; }
 
-/* Type and DV stamps on offer and history cards. */
 .swap-tags { display: flex; flex-wrap: wrap; gap: var(--s1); margin: 2px 0; }
 .swap-read .type-badge, .swap-read .dv-badge { font-size: 11px; }
 
-/* Game choices: one lamp each, green when it can take the Pokémon. */
+/* Game choices */
 .pick-game { align-items: flex-start; }
 .pick-game .lamp { flex: none; margin-top: 4px; }
 
@@ -387,11 +374,10 @@ main.shell { padding-bottom: var(--s7); }
 }
 .builder-slot { display: grid; gap: var(--s2); min-width: 0; }
 .builder-slot .section-head { margin: 0; }
-/* Centred on the slots, not on the slots plus their headings: the top margin
-   matches the heading row, so the chip and its glyph sit level with the slot middle. */
+/* The top margin matches the heading row, so the chip sits level with the middle of the slots. */
 .builder-arrow { align-self: center; margin-top: calc(var(--s6) + var(--s2)); }
 .slot-body { display: grid; gap: var(--s2); }
-/* Holds the empty Choose card's height until the script draws it, so the Trade key does not jump. */
+/* Holds the empty Choose card's height until the script draws it. */
 .slot-body:empty { min-height: 132px; }
 .slot-body .pick-chosen-grid { grid-template-columns: minmax(0, 1fr); max-width: 380px; }
 .slot-empty {
@@ -419,7 +405,7 @@ main.shell { padding-bottom: var(--s7); }
 .builder-actions .key { min-height: 44px; }
 .builder-next { flex: 1 1 12em; align-self: center; margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.4; }
 
-/* The picker: a modal that fills a phone, keeps its toolbar and scrolls its grid. */
+/* The picker */
 .pick-dialog {
   width: min(1100px, calc(100% - 2 * var(--s4)));
   max-width: none;
@@ -449,7 +435,6 @@ main.shell { padding-bottom: var(--s7); }
 .pick-pane[hidden] { display: none; }
 .pick-pane .pick-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; align-content: start; }
 
-/* Suggested trades wait above the tabs. */
 
 @media (max-width: 640px) {
   .builder-slots { grid-template-columns: minmax(0, 1fr); }

@@ -49,9 +49,7 @@ def test_loading_older_checkpoints_never_rewinds_played_time():
 
 
 def test_a_rewind_keeps_the_live_exempt_count_so_no_saved_count_hides_quiet():
-    """The exempt frames are the ones a healthy hunt spent on this timeline. A rewind to a save from before
-    an owner restart took the old game's count by max, so up to that much quiet after it counted as none.
-    A restore keeps the live count, which on the same game is never below a save's."""
+    """A save from before an owner restart can hold a higher exempt count, which belongs to the old game."""
     from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, StallWatch
     clock = PlayClock()
     clock.seed(0)
@@ -62,7 +60,6 @@ def test_a_rewind_keeps_the_live_exempt_count_so_no_saved_count_hides_quiet():
     assert clock.frames == 200 * MINUTE and clock.exempt == 0
     clock.advance(60 * MINUTE)
     assert stall.game_minutes(clock.frames) == 65 and stall.alerting(clock.frames)
-    # A reload of the same game keeps the live count, which only grows.
     clock.exempt = 40 * MINUTE
     clock.restore({'frames': 220 * MINUTE, 'initialized': True, 'exempt': 30 * MINUTE})
     assert clock.exempt == 40 * MINUTE
@@ -168,6 +165,5 @@ def test_checkpoint_reload_preserves_announced_playtime(tmp_path, monkeypatch):
     monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda memory, frame: snap())
     emu._load_state_file(path)
     assert emu.mem.playtime_milestones == {240, 250}
-    # The reload reads the manifest and the announced hours, and writes no kv copy of the run memory.
     assert emu.store.get('run_memory') is None
     emu.store.close()

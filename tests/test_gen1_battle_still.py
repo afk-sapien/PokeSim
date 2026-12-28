@@ -39,9 +39,7 @@ def refusal(lines):
 
 @pytest.mark.parametrize('lines', [NO_PP, DISABLED])
 def test_a_refused_move_reads_as_a_prompt_and_a_button_closes_it(lines):
-    """A Gold run read its no-PP refusal as the move list and picked the refused move again for 39 hours. In Red,
-    Blue and Yellow the text box covers the list's cursor, so the refusal reads as a prompt: the fight plan that met
-    it is dropped and a button closes it."""
+    """In Red, Blue and Yellow the text box covers the list's cursor, so the refusal does not read as the list."""
     s = snap(in_battle=1, party=(mon(),))
     memory = refusal(lines)
     screen = Screen(memory)
@@ -50,15 +48,15 @@ def test_a_refused_move_reads_as_a_prompt_and_a_button_closes_it(lines):
     policy.intent = Decision('fight', 1, reason='Use Growl')
     assert policy._dispatch(s, screen, 'dialogue', memory)[0].button in ('a', 'b')
     assert policy.intent is None
-    # The move list the game opens again is closed, and the battle menu decides afresh.
+    # The game opens the move list again.
     listing = menu({13: '      TACKLE', 14: '      GROWL'}, (5, 13), 1, (5, 12))
     assert Screen(listing).kind(s) == 'moves'
     assert policy._dispatch(s, Screen(listing), 'moves', listing)[0].button == 'b'
 
 
 def stuck(button='a', in_battle=1, party=(mon(), mon())):
-    """A Red battle whose plan answers every step with ``button`` (None for a wait), and the escalations it is made to
-    take: a run and a switch are recorded and answered with a press."""
+    """A Red battle whose plan answers every step with ``button`` (None for a wait), and the runs and switches it
+    takes, each answered with a press."""
     policy = StrategicPolicy(1)
     taken = []
     policy._step = lambda ctx: wait() if button is None else [Action(button, 6, 12)]
@@ -78,7 +76,6 @@ def stuck(button='a', in_battle=1, party=(mon(), mon())):
 
 
 def press(policy, s, memory, count):
-    """The buttons ``count`` battle steps send."""
     return [policy.step(PolicyContext(s, 0, memory))[0].button for _ in range(count)]
 
 
@@ -104,15 +101,14 @@ def test_a_trainer_battle_never_runs():
 
 
 def test_a_foe_the_run_wants_is_never_run_from():
-    """A shiny, a legendary or a hunt's target lost to a run may never be met again, and a few more minutes in a
-    stuck battle cost only time. While the battle's latest catch verdict (policies.catch_watch) wants the foe, the
-    round skips the run: B, A, then a switch."""
+    """A shiny, a legendary or a hunt's target lost to a run may never be met again, and a stuck battle costs only
+    time."""
     policy, s, memory, taken = stuck()
     policy.catch_watch.decided(s, Decision('item', 1, catch=True), 'no hunt')
     sent = press(policy, s, memory, 4 * N)
     assert [sent[n * N - 1] for n in range(1, 5)] == ['b', 'a', 'a', 'b']
     assert taken == [('switch_pokemon', 1)] and policy.battle_still.fired == Counter(b=2, a=1, switch=1)
-    # A catch rule that runs from the foe itself gives the catch up, so the run stage may take it.
+    # A catch rule that runs from the foe itself gives the catch up.
     policy, s, memory, taken = stuck()
     policy.catch_watch.decided(s, Decision('run', catch=True), 'no hunt')
     press(policy, s, memory, 3 * N)
@@ -133,7 +129,7 @@ def test_a_turn_passing_restarts_the_count_and_the_order():
     policy, s, memory, _ = stuck()
     assert press(policy, s, memory, N)[-1] == 'b'
     press(policy, s, memory, N - 1)
-    # The foe takes damage: a turn passed, so the count and the escalation start again.
+    # The foe takes damage, so a turn passed.
     memory[W_ENEMY_MON + 2] -= 1
     assert press(policy, s, memory, N - 1) == ['a'] * (N - 1)
     assert press(policy, s, memory, 1) == ['b']
@@ -147,7 +143,7 @@ def test_a_ball_thrown_is_a_turn_even_when_the_foe_does_nothing():
 
 
 def test_a_battle_not_advancing_logs_its_first_escalation_and_its_counts_once_left(caplog):
-    """Two lines a battle, whatever its length: a battle that never ends still shows once in the log."""
+    """A battle that never ends must still show in the log."""
     policy, s, memory, _ = stuck()
     with caplog.at_level(logging.INFO, 'pokesim.runtime.battle_still'):
         press(policy, s, memory, 3 * N)
@@ -176,14 +172,13 @@ def test_an_escalation_drops_the_plan_that_repeated_the_input():
 
 
 def test_the_screen_back_out_stands_down_in_battle_for_the_backstop():
-    """The 1800-frame screen back-out pressed B in a battle as a second owner of a battle that is not advancing."""
+    """The screen back-out presses B after 1800 frames, and the backstop owns a battle that is not advancing."""
     policy = StrategicPolicy(1)
     s = snap(in_battle=1, battle_type=0, enemy_species=0x24, enemy_level=5, party=(mon(), mon()))
     listing = menu({13: '      TACKLE', 14: '      GROWL'}, (5, 13), 1, (5, 12))
     for frame in (0, 100, 2000):
         policy.step(PolicyContext(replace(s, frame=frame), frame, listing))
     assert policy.backouts == 0 and policy.backed_out is None
-    # Outside a battle it still backs out of a screen that does not change, here the party list.
     policy = StrategicPolicy(1)
     party = menu({1: ' BULBASAUR', 3: ' BULBASAUR'}, (0, 1), 0, (0, 1))
     assert Screen(party).kind(replace(s, in_battle=0)) == 'party'

@@ -1,8 +1,7 @@
 """The heal errand and the social detour of Red, Blue and Yellow (planning/errand.py).
 
-The shop errand is the ShoppingController (policies/shopping.py). None of their state is saved: a reload
-starts with no heal, shop visit or detour under way, and only the detour's waits, which run on the play
-clock, carry over.
+A reload starts with no heal or detour under way. Only the detour's waits, which run on the play clock, carry
+over.
 """
 from __future__ import annotations
 
@@ -30,8 +29,7 @@ from .shopping import SAFARI_INTERIOR
 from .team import development_candidate
 
 EXPLORATION_CHANCE = 0.12
-# A development excursion lasts until its partner gains a level. It ends sooner once this many frames
-# pass without the partner gaining any experience, so grass without encounters cannot hold it.
+# Frames a development excursion goes on without its partner gaining any experience.
 DEVELOPMENT_STALL = 2400
 
 
@@ -39,12 +37,9 @@ DEVELOPMENT_STALL = 2400
 class Heal(Errand):
     """The walk to a Pokémon Center while the party needs one.
 
-    ``latched`` holds the heal from the step the party needs one until it is whole again, so a heal once
-    started is finished. ``pp`` says the heal is for spent PP, which the journal notes once the nurse is
-    done. ``before_boss`` says the boss check sends the party to heal before the boss, which holds the heal
-    until a later check says otherwise. ``center`` is the tile before the nurse the walk goes to, kept while
-    it stays reachable so the trip does not switch halfway. The nurse's talk is the usual arrival at a
-    person."""
+    ``latched`` holds the heal until the party is whole again. ``pp`` says it is for spent PP, for the journal.
+    ``before_boss`` says the boss check asked for it, until a later check says otherwise. ``center`` is the
+    tile before the nurse, kept while reachable so the trip does not switch halfway."""
     key: ClassVar[str] = 'heal'
     latched: bool = False
     pp: bool = False
@@ -52,12 +47,10 @@ class Heal(Errand):
     center: tuple | None = None
 
     def update(self, policy, snapshot):
-        """Hold the heal while the party needs one, and end it once the party is whole."""
         party = snapshot.party
-        # A status the bag cures is cured in the field (_overworld), so it holds no heal.
+        # A status the bag cures is cured in the field, so it holds no heal.
         if needs_healing(party, snapshot.items):
             if not self.latched:
-                # A heal its spent PP called for says so in the journal once the nurse is done.
                 self.pp = battle_room(party)[PP] == 0
             self.latched = True
         if all(p.hp == p.max_hp and not p.status for p in party) and not needs_healing(party):
@@ -83,20 +76,15 @@ class Heal(Errand):
 @dataclass
 class Detour(Errand):
     """A short walk off the goal under way: to a nearby item, person or sign that catches the player's
-    interest, or a development excursion that trains a promising partner in nearby grass. Beside the path,
-    a person or sign one step away may be talked to as well (``chat``).
+    interest, or a development excursion that trains a promising partner in nearby grass.
 
-    The detour is never offered to the decision. It runs on the walk at the same point of the step as
-    before, so its random draws stay where they were. It notes the goal it runs and the goal behind it in
-    ``ran``, and the step makes them the goal and the next goal once it ends (StrategicPolicy.step), so the
-    walk itself never writes the goal.
+    ``ran`` holds the goal it runs and the goal behind it, which StrategicPolicy.step makes the goal and next
+    goal once the step ends.
 
     ``excursion`` is the detour under way as (goal, expiry frame, key), ``development`` the partner a
-    development excursion trains, with its level and experience at the start and the frame it last gained
-    experience, and ``development_index`` its party slot. ``social_target`` is the chat about to start and
-    ``pending_social`` the talk or read that counts once its text shows. ``next_conversation`` and
-    ``development_cooldown`` are the play clock frames the next detour and the next excursion wait for, so a
-    reload neither restarts nor stretches them.
+    development excursion trains and ``development_index`` its party slot. ``social_target`` is the chat about
+    to start and ``pending_social`` the talk or read that counts once its text shows. ``next_conversation``
+    and ``development_cooldown`` are play clock frames, so a reload neither restarts nor stretches them.
     """
     key: ClassVar[str] = 'detour'
     excursion: tuple | None = None
@@ -115,7 +103,6 @@ class Detour(Errand):
 
     @property
     def developing(self):
-        """Whether a development excursion is under way."""
         return self.excursion is not None and self.excursion[2] == 'development'
 
     def observe(self, policy, snapshot, kind):
@@ -131,10 +118,8 @@ class Detour(Errand):
                 self.pending_social = None
 
     def development_done(self, s):
-        """Whether the development excursion has ended: its partner gained a level, left the party, or went
-        ``DEVELOPMENT_STALL`` frames without gaining experience. The partner is found by who it is, since
-        the excursion moves it to the lead."""
         progress = self.development
+        # The partner is found by who it is, since the excursion moves it to the lead.
         mon = next((p for p in s.party if progress and (p.species, p.nick, p.dvs) == progress['partner']), None)
         if mon is None:
             return True
@@ -145,9 +130,6 @@ class Detour(Errand):
     def act(self, policy, s, mem, main_goal):
         """The press on the walk to ``main_goal`` that starts or follows a detour, or None to walk on."""
         pos = (s.map, s.x, s.y)
-        # The Bicycle fetch is an errand too. After the League it was the one goal that let detours back in,
-        # and partner training on the way stretched one walk to Cerulean to five times its length. The HM02
-        # fetch from the Route 16 house is one as well, and so is the PC visit that makes bag room for them.
         errands = ('heal', 'restock', 'train_', 'catch_', 'party_', 'teach_', 'league', 'collect_', 'bike_voucher', 'bicycle',
                    'fly', 'bag_room')
         if policy.heal.latched or main_goal.key.startswith(errands) or s.map in MANSION_MAPS | VICTORY_MAPS:
@@ -174,8 +156,8 @@ class Detour(Errand):
                     self.next_conversation = DETOUR_REST.until(policy.clock)
                     policy.mode = 'following a curiosity'
                     facing = goal.facing_at(pos)
-                    # A townsperson who walks about may have left the tile the detour set out for. An A at that
-                    # tile talks to no one, or to whoever stepped onto it: in Yellow, the walking partner.
+                    # A townsperson who walks about may have left the tile, and an A there would talk to whoever
+                    # stepped onto it, such as Yellow's walking Pikachu.
                     dx, dy = DIRS[facing]
                     if self.walked_off(policy, s, key, (s.x + dx, s.y + dy)):
                         return None
@@ -199,14 +181,10 @@ class Detour(Errand):
         if any(p.status for p in s.party) or max((p.hp / max(1, p.max_hp) for p in s.party), default=0) < 0.8:
             return None
         encounters = w.get('encounters', [])
-        # The cartridge's grass table prices a battle here. Gen I has no training site picker, so a trainee
-        # this map cannot raise waits for a map on the way that can.
         wild = policy.collection.wild
         trainee = development_candidate(s, max((level for _, level in encounters), default=100),
                                         wild.battle_experience(s.map) if wild is not None else None)
-        # Each tileset draws grass with its own tile, so Route 23 and Viridian Forest have grass too. The
-        # Safari Zone draws its grass with the forest tile, but its battles throw bait and balls and pay
-        # no experience, so it has no grass to train on.
+        # Safari Zone battles pay no experience.
         grass_tile = GRASS_TILES.get(w.get('tileset')) if s.map not in SAFARI_INTERIOR else None
         grass = tuple((s.map, x, y) for y, row in enumerate(w.get('tiles', [])) for x, tile in enumerate(row)
                       if tile == grass_tile and abs(x - s.x) + abs(y - s.y) <= 8)
@@ -233,7 +211,6 @@ class Detour(Errand):
             # A starter or gift ball, or a disguised wild one, is its own goal's pick or battle.
             if goal_ball(o):
                 continue
-            # An item the bag has no room for, including the Safari Zone's kept prize room, is left alone.
             item = ground_item(o)
             if item and not Pickups.has_space(s, item['item']):
                 continue

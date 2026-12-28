@@ -1,4 +1,3 @@
-"""Saved navigation stays small to parse, and older saves still load (issue #111)."""
 import json
 
 from pokesim.policies.navigation import Navigator
@@ -29,7 +28,6 @@ def test_the_saved_edges_are_listed_again_only_after_an_edge_changed():
     nav = _learned()
     town = MAPS['PALLET_TOWN']
     first = nav.state_dict()['edge_cells']
-    # A step over a known edge adds a visit and no edge.
     nav.edges[(town, 4, 5)]['right'] = (town, 5, 5)
     nav.visits[(town, 4, 5)] += 1
     saved = nav.state_dict()

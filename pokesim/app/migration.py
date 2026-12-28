@@ -65,8 +65,8 @@ def import_directory(manager, source, *, rom=None, name=None, stopped=False, own
                 adventure = manager.registry.create(name or source.name, asset['id'], settings, aid_request,
                                                     owner=owner)
                 target = manager.root / 'adventures' / adventure['id']
-                # A process killed during the copy leaves the row and part of the files. The next
-                # start deletes both, so a retried Load makes one copy, not a second.
+                # A process killed during the copy leaves the row and part of the files. The next start
+                # deletes both.
                 with deleted_if_cut_off(manager, adventure['id']):
                     try:
                         shutil.copytree(stage, target, dirs_exist_ok=True)

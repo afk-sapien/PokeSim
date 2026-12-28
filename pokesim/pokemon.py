@@ -12,12 +12,7 @@ STAT_NAMES = ('HP', 'Attack', 'Defense', 'Speed', 'Special')
 
 
 def stored_strength(mon):
-    """Calculate withdrawal stats using the pinned pokered home/move_mon.asm CalcStat.
-
-    Power estimates overall strength from offense, durability, and speed.
-    Stat total preserves the unweighted sum of the five stats.
-    Older snapshots without individual data have no score.
-    """
+    """Stats after withdrawal, as CalcStat in pokered home/move_mon.asm computes them."""
     species = SPECIES.get(mon.get('species'))
     level = mon.get('level')
     dvs, training = mon.get('dvs'), mon.get('stat_exp')
@@ -56,7 +51,6 @@ def experience_at_level(level, growth):
 
 
 def experience_details(total, level, growth):
-    """Progress through the current level on the species' XP curve, or None without one."""
     if not growth or type(total) is not int or type(level) is not int or not 1 <= level <= 100:
         return None
     floor = experience_at_level(level, growth)
@@ -70,7 +64,6 @@ def experience_details(total, level, growth):
 
 
 def move_details(moves, pp=None, max_pp=None):
-    """Name, type, power and accuracy for each known move, with PP where the source has it."""
     rows = []
     for i, mid in enumerate(moves or ()):
         if not mid:
@@ -93,8 +86,7 @@ def status_label(hp, status):
 
 
 def stored_condition(mon, stats):
-    """HP, status and PP for a boxed Gen I record, which stores current HP and PP but not maximum HP.
-    ``stats`` are its calculated stats (stored_strength), or None without them."""
+    """A boxed Gen I record stores current HP and PP but not maximum HP, which comes from ``stats``."""
     hp, pp = mon.get("hp"), mon.get("pp")
     out = {"move_details": move_details(mon.get("moves"), pp or None, mon.get("max_pp") or None)}
     if type(hp) is int and stats:

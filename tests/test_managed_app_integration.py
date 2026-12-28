@@ -1,4 +1,3 @@
-"""Opt-in full manager orchestration and restart recovery on real cartridges."""
 import os
 from pathlib import Path
 

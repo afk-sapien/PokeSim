@@ -6,11 +6,9 @@ Two kinds of read are counted in each module under pokesim/:
 2. Direct symbol reads, a string such as 'wEnemySubStatus5' passed as the first argument of a call
    (mem.byte, mem.word, mem.read, symbols.get) or used as a subscript key.
 
-ALLOWED holds what each module had when this guard was added. A module may go below its allowance
-but never above it, and a module not listed may have none. To fix a failure, name the address in
-pokecore (pokecore.gen1, or a pokecore.state reader for Gen II) and read it by that name. When a
-pull request removes reads, lower the module's numbers here with it. Run this file with Python to
-print the current counts.
+A module not listed in ALLOWED may have none. To fix a failure, name the address in pokecore (pokecore.gen1, or a
+pokecore.state reader for Gen II) and read it by that name. When a pull request removes reads, lower the module's
+numbers here with it. Run this file with Python to print the current counts.
 """
 import ast
 import io
@@ -26,7 +24,6 @@ SYMBOL = re.compile(r'^[wsh][A-Z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)?$')
 ALLOWED = {
     'pokesim/experimental/gen2.py': (18, 0),
     'pokesim/gen2/activity.py': (1, 21),
-    # Moved from gen2/headless.py with this read.
     'pokesim/gen2/adapter.py': (0, 1),
     'pokesim/gen2/cable_verification.py': (0, 5),
     'pokesim/gen2/celebi.py': (0, 4),
@@ -54,7 +51,6 @@ ALLOWED = {
     'pokesim/gen2/trading.py': (0, 3),
     'pokesim/gen2/training.py': (0, 2),
     'pokesim/interactions/verification.py': (0, 6),
-    # Moved from tools/ with these reads.
     'pokesim/replay/play_gen2.py': (0, 3),
     'pokesim/scenarios.py': (0, 5),
 }

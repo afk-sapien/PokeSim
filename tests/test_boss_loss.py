@@ -1,8 +1,4 @@
-"""A loss to a boss is never progress, in both generations.
-
-A live Gen II run lost at Lance for 12 hours. Each run earned experience, levels and trainer wins before
-the blackout, so the stall alert never fired.
-"""
+"""A loss to a boss is never progress, in both generations, whatever the run earned on the way to it."""
 import time
 from types import SimpleNamespace
 
@@ -114,7 +110,6 @@ def test_a_reload_out_of_a_boss_attempt_is_a_loss():
     supervisor.reset()
     supervisor.lost(stall)
     assert supervisor.reloads == 1 and stall.held is None and stall.frame == 10
-    # Outside an attempt there is nothing to lose.
     supervisor.lost(stall)
     assert supervisor.reloads == 1 and stall.frame == 10
 
@@ -136,7 +131,7 @@ def test_a_loss_to_a_named_boss_writes_a_loss_row_and_counts_toward_the_loss_loo
         rows = store.db.execute("SELECT identity, net FROM progress_events WHERE kind = 'loss'").fetchall()
         assert [tuple(row) for row in rows] == [('league', 0)] * 5
         assert supervisor.loss_loop.reason is None
-        # The count outlives a restart, and the sixth loss within two game hours is a loop.
+        # The sixth loss within two game hours is a loop.
         supervisor = Supervisor(store)
         supervisor.watch_boss('league', False, stall)
         clock.now += 3600
@@ -159,7 +154,6 @@ def test_trainer_wins_before_a_blackout_do_not_end_a_loop(tmp_path):
         supervisor.watch_boss(False, True, stall, guard)
         clock.now += SCAN_FRAMES
         assert 'received and released Totodile 6 times' in guard.looping(store)
-        # A won battle outside any boss attempt is real progress again.
         add(store, 'badge', 'Earned the Rising Badge')
         clock.now += SCAN_FRAMES
         assert guard.looping(store) is None

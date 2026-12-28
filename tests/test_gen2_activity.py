@@ -194,7 +194,7 @@ def test_script_sales_count_as_purchases_and_other_payments_do_not(ledger):
     # The RageCandyBar seller in Gold and Silver: waitsfx and playsound SFX_TRANSACTION before paying.
     charge(ram, [0x1F, POTION, 1, *no_space, 0x85, 0x84, 0x22, 0x00, *takemoney()])
     pb.run('Script_takemoney')
-    # The item can come from wCurItem.
+    # Item 0xFF means wCurItem.
     ram.put('wCurItem', TM01)
     charge(ram, [0x1F, 0xFF, 2, *no_space, *takemoney()])
     pb.run('Script_takemoney')
@@ -226,7 +226,6 @@ def test_the_contest_pokemon_kept_counts_as_caught_once_beside_other_catches(tmp
     pb.run('CheckPartyFullAfterContest')  # a reload replays the same moment
     assert counts(store, 'caught') == {123: 1}
     assert (store.get(CAPTURES)['counts'], store.get(CAPTURES)['total']) == ({'123': 1}, 1)
-    # An adventure that starts counting later counts it from its receipt, once.
     later = Store(tmp_path / 'later')
     with later.lock, later.db:
         later.db.executemany('INSERT INTO capture_receipts VALUES (?,?,?)',
@@ -242,7 +241,7 @@ def test_store_stock_reports_every_landed_purchase(real_data, monkeypatch):
     from pokesim.gen2.store_stock import StoreStock
     seen = []
     stock = StoreStock(real_data, on_bought=seen.append)
-    # A plain mart that carries no Champion stock still reports the purchase.
+    # A plain mart carries no Champion stock.
     monkeypatch.setattr(stock, 'mart', lambda pb: None)
     stock.bought('pb')
     assert seen == ['pb']
@@ -347,8 +346,7 @@ def test_real_cartridges_take_every_hook_beside_the_others(real_data, tmp_path):
     try:
         store = Store(tmp_path)
         assert len(activity.hooks(pb.memory, real_data)) == 7
-        # In the emulator's own order. A placed hook changes the code it sits on, so a later
-        # signature that overlapped it would fail here, as would a second hook at one address.
+        # The emulator's own order: a placed hook changes the code it sits on, which a later signature may cover.
         Tracker(store, real_data, fresh=True).attach(pb)
         ledger = activity.Ledger(store, real_data, fresh=True)
         ledger.attach(pb)
@@ -380,7 +378,6 @@ def test_a_bargain_shop_purchase_counts_through_the_buy_menu_hook(real_data, tmp
 
 
 def release_session(store, data):
-    """Stage and release a two-trade cable session through the code a real one runs."""
     from test_gen2_shiny import PLAIN, hexed, receiving, struct
     from test_managed_participant import committed
     from pokesim.runtime.participant import PREFIX, Participant
@@ -412,7 +409,6 @@ def test_every_pokemon_a_cable_session_trades_is_counted_once(real_data, tmp_pat
     activity.start(store, True)
     release_session(store, real_data)
     assert counts(store, 'traded_out') == {4: 1, 7: 1} and counts(store, 'traded_in') == {152: 1, 155: 1}
-    # The backfill of released history finds the same receipts and counts nothing twice.
     with store.lock, store.db:
         assert trade_statistics._history(store.db) == 0
     assert counts(store, 'traded_out') == {4: 1, 7: 1} and counts(store, 'traded_in') == {152: 1, 155: 1}

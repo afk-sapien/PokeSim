@@ -1,6 +1,5 @@
-"""A give is the whole of its goal, so the waste measure credits it (planning/progress.py events). The measure
-moves, the play does not: only the replay reads these events. A give the game refuses stays dry, and a give
-that hands back the item it just took still trips task_repeat."""
+"""A give is the whole of its goal, so the waste measure credits it (planning/progress.py events).
+Only the replay reads these events."""
 from types import SimpleNamespace
 
 import pytest
@@ -28,8 +27,7 @@ def kinds(found):
 
 @pytest.mark.parametrize('hand', ['empty', 'held'])
 def test_an_accepted_give_is_credited_in_every_game(data, hand):
-    # A Gold trainee held the share, so its give swapped and the bag gained the share back. A Silver or Crystal
-    # trainee had an empty hand, so the same give, at the same cost, gained the bag nothing and read as wasted.
+    # A give to a full hand swaps, so the bag gains the old item.
     egg, share, berry = data.items['LUCKY_EGG'], data.items['EXP_SHARE'], data.items['BERRY']
     had = share if hand == 'held' else 0
     before = snapshot([mon(157), mon(16, had)], [(berry, 3), (egg, 1)])
@@ -40,8 +38,6 @@ def test_an_accepted_give_is_credited_in_every_game(data, hand):
 
 
 def test_a_refused_give_stays_dry(data):
-    # The game refused the give, so no hand changed and the bag kept the egg. A guard: it passes on the tree
-    # before this change too.
     egg, berry = data.items['LUCKY_EGG'], data.items['BERRY']
     before = snapshot([mon(157), mon(16)], [(berry, 3), (egg, 1)])
     refused = snapshot([mon(157), mon(16)], [(berry, 3), (egg, 1)])
@@ -50,8 +46,6 @@ def test_a_refused_give_stays_dry(data):
 
 
 def test_an_item_left_in_hand_or_a_new_partner_gains_nothing(data):
-    # Only a slot that keeps its species and holds an item it did not hold before gains it. A guard: it passes
-    # on the tree before this change too.
     egg = data.items['LUCKY_EGG']
     holding = snapshot([mon(157), mon(16, egg)], [])
     assert events(holding, holding) == []
@@ -60,15 +54,14 @@ def test_an_item_left_in_hand_or_a_new_partner_gains_nothing(data):
 
 
 def test_each_pokemon_is_compared_with_itself_not_with_its_slot(data):
-    # A deposit closed the party's gap, so a holder of the same species moved into the slot of an empty-handed
-    # one. Compared by slot, that read as a give and as levels gained, and credited a trip whose give failed.
+    # A deposit closes the party's gap, so a holder of the same species moves into the slot of an empty-handed one.
     egg = data.items['LUCKY_EGG']
     empty, holder = mon(16, dvs=(1, 2, 3, 4), level=30), mon(16, egg, dvs=(5, 6, 7, 8), level=45)
     before = snapshot([mon(157), empty, holder], [])
     after = snapshot([mon(157), holder], [])
     after.box_counts = (6,) + (5,) * 13
     assert events(before, after) == []
-    # A give in the same window as a lead swap is still the give, and so is the level the trainee gained.
+    # The lead is swapped in the same window as the give.
     trainee = mon(16, dvs=(1, 2, 3, 4), level=30)
     given = mon(16, egg, dvs=(1, 2, 3, 4), level=31)
     swapped = kinds(events(snapshot([mon(157), trainee], [(egg, 1)]), snapshot([given, mon(157)], [])))
@@ -76,9 +69,7 @@ def test_each_pokemon_is_compared_with_itself_not_with_its_slot(data):
 
 
 def test_a_give_that_hands_back_the_item_it_just_took_still_trips_task_repeat(data):
-    # Each give and each take of a ping-pong gains an item, the give in the hand and the take in the bag, so
-    # the measure credits both (the give's credit is new). The invariant counts menu tasks started, whatever
-    # they gain, so the loop still trips. The trip is a guard: it passes on the tree before this change too.
+    # The measure credits each give and each take, but the invariant counts menu tasks started, whatever they gain.
     egg = data.items['LUCKY_EGG']
     empty, holding = snapshot([mon(157), mon(16)], [(egg, 1)]), snapshot([mon(157), mon(16, egg)], [])
     assert kinds(events(empty, holding)) == [('item', (egg,))]

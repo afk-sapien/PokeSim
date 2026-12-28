@@ -9,21 +9,19 @@ from urllib.parse import urlsplit
 
 from ..nicknames import SPECIAL_WORDS
 
-# Per-adventure play settings and their defaults. They change while the adventure runs
-# through PATCH /api/v1/adventures/{aid}/play, and a default is stored as absent.
+# Per-adventure play settings and their defaults, which may change while the adventure runs. A default is
+# stored as absent.
 PLAY_SETTINGS = {'nicknames': True, 'battle_animations': True}
-# Settings an earlier release stored that this one no longer has. An adventure that still holds one
-# opens and plays as if it were absent.
+# An old adventure may still hold one of these, and plays as if it were absent.
 RETIRED_SETTINGS = frozenset({'play_style'})
 
 
 def without_retired(values):
-    """``values`` without the settings in RETIRED_SETTINGS."""
     return {name: value for name, value in values.items() if name not in RETIRED_SETTINGS}
 
 
 def validate_play_settings(values):
-    """Check a play settings change. Each value must have its default's type."""
+    """Each value must have its default's type."""
     if not isinstance(values, dict) or not values or set(values) - set(PLAY_SETTINGS):
         raise ValueError(f'Change only these play settings: {", ".join(PLAY_SETTINGS)}')
     for name, value in values.items():
@@ -185,7 +183,7 @@ class SimulationSettings:
         return asdict(self)
 
     def install(self, *, managed=True):
-        """Bridge legacy module constants once inside the owning process."""
+        """Set the config module's constants from these settings, once per process."""
         os.environ['DATA_DIR'] = self.data_dir
         os.environ['GAME_DATA_DIR'] = self.game_data_dir
         from ..cartridges import identify
