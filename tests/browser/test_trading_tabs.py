@@ -471,7 +471,7 @@ def test_trade_link_in_the_pc_opens_the_trade_builder_with_that_pokemon_chosen(p
     library = Library(page, url)
     page.goto(f'{url}/games/{FROM}/pc?scope=all')
     page.locator('#pc-grid .pc-mon').filter(has_text='BUD').click()
-    link = page.locator('#pc-trade-action').get_by_role('link', name='Trade…')
+    link = page.locator('#pc-trade-action').get_by_role('link', name='Trade', exact=True)
     href = link.get_attribute('href')
     assert href.startswith(f'/games/{FROM}/trading?tab=trade&mon=')
     library.mine_key = href.split('mon=', 1)[1]

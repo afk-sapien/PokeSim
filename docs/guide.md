@@ -113,7 +113,7 @@ A previously silent save may need the next music change before all channels play
 | Path | What |
 |---|---|
 | `/` | live view, stats, timeline, controls |
-| `/pokedex`, `/pc`, `/journal`, `/trading` | collection reference, storage and locks, event history, and game-local trading |
+| `/pokedex`, `/pc`, `/queue`, `/journal`, `/trading` | collection reference, storage and locks, requests for the bot, event history, and game-local trading |
 | `/stream` | MJPEG stream of the screen (`/frame.jpg` for a single frame) |
 | `/feed.xml` | Atom feed of notable events; `?all=1` for everything, `?types=badge,catch` or `?min_priority=4` to filter |
 | `/events/{id}` | one event and screenshot, with rewind available when a saved state and access policy allow it |

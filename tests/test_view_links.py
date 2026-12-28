@@ -197,7 +197,7 @@ def test_view_pages_never_link_to_the_library(tmp_path):
     # Anonymous watchers cannot open the Library, so the brandplate returns to the view link.
     client = TestClient(worker(tmp_path))
     viewer = {VIEWER_HEADER: '1'}
-    for path in ('/', '/pokedex', '/pc', '/journal', '/stats', '/stats/pokemon', '/stats/items', '/events/42'):
+    for path in ('/', '/pokedex', '/pc', '/queue', '/journal', '/stats', '/stats/pokemon', '/stats/items', '/events/42'):
         page = client.get(path, headers=viewer).text
         assert 'class="brandplate" href="/view/red-two/"' in page, path
         assert 'href="/"' not in page and 'PokeSim library' not in page, path

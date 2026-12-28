@@ -1,5 +1,5 @@
 // The request queue on every page: the newest queue and its edits, the form and the state of a request in a
-// Pokémon popup, and the line under the header of the Pokédex and the PC.
+// Pokémon popup, and the line on Live, the Pokédex and the PC that leads to the Queue page.
 (() => {
   const $ = selector => document.querySelector(selector)
   const esc = value => globalThis.MonGrid.esc(value)
@@ -12,7 +12,8 @@
   const LAMPS = {running: 'ok', waiting: 'warn', ready: ''}
   const STATES = {running: 'Running', waiting: 'Waiting', ready: 'Waiting its turn'}
   const ENDINGS = {done: 'Done', limit: 'Stopped at its limit', cancel: 'Cancelled'}
-  const KEYS = {hunt: 'Hunt…', train: 'Train…', evolve: 'Evolve…'}
+  const KEYS = {hunt: 'Hunt', train: 'Train', evolve: 'Evolve'}
+  const DOING = {hunt: 'Hunting', train: 'Training', evolve: 'Evolving'}
 
   // ---- words ----
 
@@ -35,7 +36,13 @@
   const timeUsed = row => timed(row) ? `${spent(row.spent)} of ${row.hours} h` : row.kind === 'hunt' || row.spent ? `${spent(row.spent)} used` : ''
   const seenSoFar = row => row.kind !== 'hunt' ? '' : `${row.seen.toLocaleString('en-US')}${row.encounters ? ` of ${row.encounters.toLocaleString('en-US')}` : ''} seen`
   const together = parts => parts.filter(Boolean).join(', ')
-  const used = row => together([timeUsed(row), seenSoFar(row)])
+  const begun = row => row.state === 'running' || row.spent > 0 || row.seen > 0
+  // What a hunt may take before it starts, or nothing when a person set no limit.
+  function most(row) {
+    const limits = row.kind !== 'hunt' ? [] : [row.hours && `${row.hours} h`, row.encounters && plural(row.encounters, 'encounter')].filter(Boolean)
+    return limits.length ? `Up to ${limits.join(' or ')}` : ''
+  }
+  const used = row => begun(row) ? together([timeUsed(row), seenSoFar(row)]) : most(row)
   // How far a request in the queue is. The level is known once the bot looked at the Pokémon.
   const progressOf = row => together([row.kind === 'train' && row.level ? `Level ${row.level} of ${row.target.level}` : '', used(row)])
 
@@ -66,7 +73,7 @@
   }
 
   const meter = row => {
-    if (!timed(row)) return ''
+    if (!timed(row) || !begun(row)) return ''
     const share = Math.min(1, row.spent / (row.hours * HOUR))
     const on = share > 0 ? Math.max(1, Math.floor(share * METER_CELLS)) : 0
     return `<span class="meter" data-level="${share >= 0.9 ? 'warn' : 'ok'}" aria-hidden="true">${Array.from({length: METER_CELLS}, (_, i) => i < on ? '<i class="on"></i>' : '<i></i>').join('')}</span>`
@@ -78,16 +85,29 @@
   // ---- the queue ----
 
   let queue = null
+  // The move that puts the running request where the page shows it, or null when it stands there.
+  let lift = null
   // True once the server said that this adventure has no queue.
   let missing = false
   let edited = 0
   let edits = Promise.resolve()
   const listeners = new Set()
 
+  // The running request comes before those that wait for something. One above it that can run stays there, since
+  // the bot takes it up next.
+  function inOrder(requests) {
+    const at = requests.findIndex(row => row.state === 'running')
+    const [stuck, able] = [true, false].map(waits => requests.slice(0, Math.max(at, 0)).filter(row => (row.state === 'waiting') === waits))
+    return stuck.length ? [...able, requests[at], ...stuck, ...requests.slice(at + 1)] : requests
+  }
+
   // asked is when the answer was asked for. One from before the last edit may show the queue as it was.
   function take(view, asked = Infinity) {
     if (!view || queue && asked <= edited && view.version < queue.version) return
-    queue = view
+    const requests = inOrder(view.requests)
+    const place = requests.findIndex(row => row.state === 'running')
+    lift = requests === view.requests ? null : {op: 'move', id: requests[place].id, place}
+    queue = {...view, requests}
     tell()
   }
   const tell = () => { for (const listener of listeners) listener(queue) }
@@ -116,9 +136,13 @@
     if (newer && again) return send(change, false)
     throw await PokeSim.refusal(response, 'Could not change the queue.')
   }
-  // One edit at a time, so each names the version the one before it made.
+  // One edit at a time, so each names the version the one before it made. A place counts in the order the page
+  // shows, so the server gets that order first.
   function edit(change) {
-    const sent = edits.then(() => send(change))
+    const sent = edits.then(async () => {
+      if (change.op === 'move' && lift) await send(lift)
+      return send(change)
+    })
     edits = sent.catch(() => {})
     return sent
   }
@@ -438,7 +462,7 @@
         + `${progress[request.kind](request)}</dl></div><div class="queue-used">${meter(request)}</div>`
       if (!open.drawn) {
         view.innerHTML = head(open.kind, subject.lines[open.kind]) + '<div class="queue-live"></div><p class="queue-error" role="alert" hidden></p>'
-          + foot(`<a class="key" href="${PokeSim.url('/')}#up-next">Up next</a>${!queue.editable ? '' : '<button type="button" class="key key--danger" data-act="cancel" aria-label="Cancel this request">Cancel</button>'}`)
+          + foot(`<a class="key" href="${PokeSim.url('/queue')}">Open queue</a>${!queue.editable ? '' : '<button type="button" class="key key--danger" data-act="cancel" aria-label="Cancel this request">Cancel</button>'}`)
         globalThis.Panel?.fitSprites?.(view)
       }
       if (body !== open.drawn) view.querySelector('.queue-live').innerHTML = body
@@ -496,24 +520,27 @@
     const running = requests.find(row => row.state === 'running')
     const row = running || requests[0]
     const others = requests.length - 1
-    return `${lamp(running ? 'running' : 'waiting')}<span class="queue-line-text"><strong>${running ? 'Running' : 'Waiting'}</strong> ${esc(row.label)}${others ? `, ${others} more in the queue` : ''}</span><span class="queue-line-go"><span class="queue-line-name">Up next </span><span aria-hidden="true">›</span></span>`
+    const does = running ? row.label.replace(/^\w+/, DOING[row.kind]) : `Waiting: ${row.label}`
+    return `${lamp(running ? 'running' : 'waiting')}<span class="queue-line-text">${esc(does)}${others ? `, ${others} more in the queue` : ''}</span><span class="queue-line-go"><span class="queue-line-name">Queue </span><span aria-hidden="true">›</span></span>`
   }
   function drawLine(line) {
-    if (!queue?.requests.length) {
-      line.hidden = true
-      return
-    }
-    const text = lineText(queue)
-    if (line.dataset.text !== text) line.innerHTML = line.dataset.text = text
-    line.hidden = false
+    const text = queue?.requests.length ? lineText(queue) : ''
+    if ((line.dataset.text || '') === text) return
+    line.innerHTML = line.dataset.text = text
+    line.hidden = !text
   }
   const line = $('#queue-line')
   if (line) {
     listeners.add(() => drawLine(line))
-    refresh()
-    setInterval(() => { if (!document.hidden) refresh() }, 5000)
+    // The Live page reads the queue with its state every 2 seconds.
+    if (document.body.dataset.page === 'index') {
+      document.addEventListener('pokesim:state', ({detail: {state, asked}}) => take(state.strategy?.queue, asked))
+    } else {
+      refresh()
+      setInterval(() => { if (!document.hidden) refresh() }, 5000)
+    }
   }
 
-  globalThis.RequestQueue = {popup, edit, take, listen: listener => listeners.add(listener), current: () => queue,
-    expectation, listed, lasting, spent, used, progressOf, meter, status, ENDINGS}
+  globalThis.RequestQueue = {popup, edit, take, inOrder, listen: listener => listeners.add(listener), current: () => queue,
+    expectation, listed, lasting, spent, begun, used, progressOf, meter, status, ENDINGS}
 })()

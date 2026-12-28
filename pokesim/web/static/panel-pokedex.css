@@ -1,15 +1,5 @@
 /* Pokédex page. Builds on tokens.css and panel.css. */
 
-/* ---- identity ----------------------------------------------------------- */
-.dex-identity { align-items: flex-end; }
-.dex-lede {
-  max-width: 44ch;
-  margin-left: auto;
-  color: var(--ink-2);
-  font-size: var(--f-body);
-  line-height: 1.5;
-}
-
 /* ---- bank: five readings in one strip ---- */
 .bank {
   display: grid;
@@ -285,7 +275,6 @@
 
 /* Four pinned rows of filters would cover a third of a short screen. */
 @media (max-width: 860px) {
-  .dex-lede { margin-left: 0; }
   .filters { position: static; grid-template-columns: repeat(3, minmax(0, 1fr)); box-shadow: none; }
   .field--search { grid-column: 1 / -1; }
 }

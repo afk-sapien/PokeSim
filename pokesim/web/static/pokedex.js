@@ -464,7 +464,7 @@ function showReference(data) {
   document.title = `The ${regions} Pokédex. · pokesim`
   $('.skip-link').textContent = 'Skip to the Pokédex.'
   $('.who .micro').textContent = `${regions}, ${dexTotal} entries`
-  $('.dex-lede').textContent = `Pick any species for its stats, family, where to find it in ${regions}, and the moves it learns.`
+  $('.identity-lede').textContent = `Pick any species for its stats, family, where to find it in ${regions}, and the moves it learns.`
   for (const id of ['#owned-meter', '#seen-meter', '#maxed-meter']) $(id).max = dexTotal
   maxStat = data.generation === 2 ? 255 : 190
   byDex = new Map(entries.map((entry) => [entry.dex, entry]))

@@ -104,7 +104,7 @@
   }
   function tradeLink(mon) {
     if (!mon?.trade_key || mon.egg) return ''
-    return `<a class="key pc-trade-link" href="${base()}/trading?tab=trade&mon=${encodeURIComponent(mon.trade_key)}">Trade…</a>`
+    return `<a class="key pc-trade-link" href="${base()}/trading?tab=trade&mon=${encodeURIComponent(mon.trade_key)}">Trade</a>`
   }
 
   function matches(mon, search, rating = 'all') {
