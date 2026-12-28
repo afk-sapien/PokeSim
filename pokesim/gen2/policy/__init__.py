@@ -12,6 +12,7 @@ from ...planning.losses import ace_slot
 from ..ledger import empty_hunt, no_ball
 from ...runtime import policy as protocol
 from ...runtime.policy import Action
+from .. import requests
 from ..navigation import Navigator, can_surf
 from ..release import free_box
 from pokecore.gen2.ram import Memory
@@ -25,12 +26,12 @@ from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Giv
                      choose, drop_menu, gives_up, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
+from .describe import DescribePart
 from .errands import ErrandPart
 from .items import ItemPart
 from .kept_walk import KeptWalk
 from .menus import MenuPart
 from .navigation import NavigationPart
-from .pins import PinPart
 from .reads import Reads
 from . import still
 from .state import SAVE_VERSION, Goal, Saved
@@ -64,7 +65,7 @@ def back_out(policy):
     return level
 
 
-class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPart, ItemPart, BattlePart, protocol.Policy):
+class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, NavigationPart, ItemPart, BattlePart, protocol.Policy):
     name = 'strategic'
     # The emulator sets its progress_events.GoalWatch here.
     goal_watch = None
@@ -160,7 +161,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.memory = None
         self.sp = None
         self.reads = None
-        self.pin = None
         self.resetting_puzzle = None
         # The dark map Flash was last offered on.
         self.flash_map = None
@@ -191,8 +191,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
     def load_state_dict(self, state):
         from ..gamecorner import Coins, Prize, Slots
         from ..npc_trades import Trade
-        # A pin never outlives a load, even of a save this build cannot read.
-        self.pin = None
         self.catch_watch.reset()
         self.battle_began, self.throw_blocks = None, set()
         saved = Saved.read(state)
@@ -316,8 +314,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self._observe(snapshot, memory)
         mem = Memory(memory, self.data)
         mem.sp = sp
-        action = (self._first_screen(snapshot, mem) or self._facility(snapshot, mem) or self._stray_menu(snapshot)
-                  or self._battle_menu(snapshot, mem))
+        action = (requests.stop_evolution(self, snapshot) or self._first_screen(snapshot, mem)
+                  or self._facility(snapshot, mem) or self._stray_menu(snapshot) or self._battle_menu(snapshot, mem))
         if action:
             return action
         if snapshot.in_battle:
@@ -336,6 +334,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         observe_search(self, snapshot)
         from ..training import observe as observe_training
         observe_training(self, snapshot)
+        requests.observe(self, snapshot)
         self.catch_watch.observe(snapshot, memory)
         self.backing_out = False
         self.shiny_missed = None

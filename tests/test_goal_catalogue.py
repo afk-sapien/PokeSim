@@ -23,10 +23,28 @@ from pokesim.policies import kinds
 from pokesim.policies.progression import Goal
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.web.app import create_app
-from test_next_activity import PLAN, full_postgame, gen2_goal, gen2_policy, postgame, weigh
+from test_next_activity import PLAN, full_postgame, postgame
 
 REPLAY_FRAMES = 20000
 READ_EVERY = 1000
+
+
+def gen2_policy(**extra):
+    data = SimpleNamespace(map_ids={'HERE': 1})
+    nav = SimpleNamespace(walk=lambda snapshot, target: [])
+    return SimpleNamespace(data=data, nav=nav, collection={'target': None}, monitor_tables={}, menu=None,
+                           completed={'red': 1}, decisions=10, clock=10, **extra)
+
+
+def gen2_goal(key):
+    return SimpleNamespace(key=key, label=f'Label {key}', map_name='HERE', x=1, y=1, face=None)
+
+
+def weigh(owner):
+    rungs = ladder_module.Rungs(owner, SimpleNamespace(map=1))
+    rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: gen2_goal('hunt'))
+    rungs.offer('league', Tier.FILLER, values.SMALL, ERRAND_FRAMES * 10, lambda: gen2_goal('league'))
+    return rungs
 
 
 def test_reading_why_a_goal_waits_writes_nothing():
@@ -100,11 +118,11 @@ def test_gen1_the_policy_serves_every_kind_and_finds_goals_by_name():
 
 
 def test_gen2_the_catalogue_lists_the_offers_then_the_rungs_left_out_and_changes_nothing(monkeypatch):
-    owner = gen2_policy(pin=None, rng=random.Random(5))
+    owner = gen2_policy(rng=random.Random(5))
     stand_down(owner, rung_key('tower'), failure=decide.STUCK.kind)
     owner.no_route_waiting = lambda goal: goal.key == 'league'
     before, tables = owner.rng.getstate(), deepcopy(owner.monitor_tables)
-    priced = {offer.key: offer for offer in weigh(gen2_policy(pin=None)).candidates}
+    priced = {offer.key: offer for offer in weigh(gen2_policy()).candidates}
 
     def journey(policy, snapshot, mem, Goal):
         rungs = weigh(policy)
@@ -128,7 +146,7 @@ def test_gen2_the_catalogue_lists_the_offers_then_the_rungs_left_out_and_changes
 
 
 def test_gen2_the_policy_serves_every_rung_as_a_kind():
-    body = Policy.catalogue(SimpleNamespace(memory=None, pin=None), None)
+    body = Policy.catalogue(SimpleNamespace(memory=None), None)
     assert body['generation'] == 2 and body['goals'] == [] and body['reason'] == 'Not available now'
     name, type_, about = GOAL_PARAM
     assert body['kinds'] == [{'kind': rung, 'about': words, 'params': [{'name': name, 'type': type_, 'about': about}]}

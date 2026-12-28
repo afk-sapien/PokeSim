@@ -1,5 +1,5 @@
 """Prepare a legal Crystal Battle Tower team and play a seven-opponent challenge."""
-from functools import cache
+from functools import cache, partial
 from itertools import combinations
 import logging
 from types import SimpleNamespace
@@ -13,6 +13,7 @@ from ..planning.monitor import STAND_DOWNS, STOOD_DOWN, Backoff
 from ..planning.stance import TRAVEL
 from ..stalls import ended
 from .ledger import STACK, make_room
+from .requests import queued, unasked
 from .standdown import DECISION_FRAMES, monitor, stand_down, standing_down
 from . import kinds
 from .teams import assemble, assembled, key, keys, no_room
@@ -146,7 +147,9 @@ def holds_lead(policy):
     return bool(state and state.get('preparation_center') and not state.get('returning'))
 
 
-def select_team(snapshot, skip=()):
+def select_team(snapshot, skip=(), kept=lambda mon: False):
+    """The best level cap with its team. ``kept`` says which Pokémon stay out, since the challenge trains its team
+    and teaches it moves."""
     def strength(mon):
         value = (sum(mon.stats) - mon.level - 35) / mon.level
         data = getattr(mon, 'data', None)
@@ -157,11 +160,12 @@ def select_team(snapshot, skip=()):
                 value *= 1.6 if 92 in mon.moves else 1.3
         return value
     choices = []
+    held = [mon for mon in snapshot.party + snapshot.stored if not kept(mon)]
     for cap in range(10, 101, 10):
         if cap in skip:
             continue
         candidates = []
-        for mon in snapshot.party + snapshot.stored:
+        for mon in held:
             if mon.egg or not cap - 20 < mon.level <= cap or cap < 70 and mon.species in {150, 151, 249, 250, 251}:
                 continue
             expected = forecast(mon, cap)
@@ -228,7 +232,7 @@ def challenge(policy, snapshot, Goal):
                 and not any(mon.held_item == berry for mon in snapshot.party + snapshot.stored)):
             return policy.person(snapshot, 'tower_berry', 'Collect a paralysis-curing berry for the Tower',
                                  'VIOLET_CITY', 'VioletCityFruitTree')
-        selected = select_team(snapshot, resting_caps(policy))
+        selected = select_team(snapshot, resting_caps(policy), partial(queued, policy))
         if not selected:
             return None
         cap, team = selected
@@ -275,7 +279,7 @@ def challenge(policy, snapshot, Goal):
         return None
     if not state.get('trained') and 'previous_training' in state:
         from .training import begin, identity, journey as train
-        mons = snapshot.party + snapshot.stored
+        mons = unasked(policy, snapshot.party + snapshot.stored)
         partner = next((mon for mon, value in zip(mons, keys(mons, state['team']))
                         if value in state['team'] and mon.level < state['cap']), None)
         if partner:
@@ -315,7 +319,8 @@ def challenge(policy, snapshot, Goal):
     options = []
     toxic, machine = TOXIC
     protected = FIELD_MOVES | {105, toxic}
-    for slot, mon in enumerate(snapshot.party):
+    team = [(slot, mon) for slot, mon in enumerate(snapshot.party) if not queued(policy, mon)]
+    for slot, mon in team:
         if (105 in mon.moves and toxic not in mon.moves and toxic in policy.data.species[mon.species]['machines']
                 and dict(snapshot.items).get(policy.data.items[machine])):
             weakest = min((move for move in mon.moves if move not in protected),
@@ -324,7 +329,7 @@ def challenge(policy, snapshot, Goal):
                                                    'tower_toxic', 'Prepare Toxic for opponents that withstand direct attacks')
             if goal:
                 return goal
-    for slot, mon in enumerate(snapshot.party):
+    for slot, mon in team:
         for move in upgrades(policy.data, mon, dict(snapshot.items)):
             kind = policy.data.moves[move]['type']
             same_type = max((attack_value(policy.data, mon, known) for known in mon.moves

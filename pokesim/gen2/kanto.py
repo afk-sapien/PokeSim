@@ -18,6 +18,11 @@ def first(steps):
 def journey(policy, snapshot, mem, Goal):
     step = lambda key, title: policy.story_step(snapshot, key, title)
     name = policy.data.maps[snapshot.map]['constant']
+    if not red_beaten(policy, snapshot):
+        from .requests import before_red
+        goal = before_red(policy, snapshot, mem, Goal)
+        if goal is not None:
+            return goal
     if not snapshot.event('EVENT_GOT_SS_TICKET_FROM_ELM'):
         return step('ticket', 'Receive the S.S. Aqua ticket')
     if not pokegear_cards(mem) & RADIO_CARD:

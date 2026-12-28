@@ -587,7 +587,10 @@ def allowance(clock, record, frames):
     """The part of ``frames`` the hunt kept as ``record`` may still spare, at most HUNT_CAP over its life.
 
     The PlayClock keeps what each hunt number spared, and a load does not rewind it, so a reload or a restart
-    never refills a hunt. A number older than the KEPT_HUNTS newest counts as capped, never as a new hunt."""
+    never refills a hunt. A number older than the KEPT_HUNTS newest counts as capped, never as a new hunt.
+    A person's request has a limit of its own, so it may spare every healthy frame."""
+    if record.get('request') is not None:
+        return frames
     number = record.get('hunt_number')
     if number is None:
         clock.hunts += 1

@@ -10,6 +10,7 @@ from pokesim.gen2.policy import Goal, kept_walk
 from pokesim.planning.errand import Trip
 from pokesim.planning.monitor import SPENT
 from pokesim.runtime.policy import Action, PolicyContext
+from pokesim.runtime.requests import Requests
 from tests.test_gen2_battle_start import Cartridge, policy_on_route
 
 PLACE = Goal('collection_hunt', 'Hunt', 'SILVER_CAVE_ROOM_2', 30, 7)
@@ -69,6 +70,13 @@ def test_a_walk_does_not_ask_the_plan_again(walk):
     assert walk.asks == 0
 
 
+def ask(policy):
+    """Put a person's request in the policy's queue."""
+    policy.requests = Requests()
+    policy.requests.edit({'op': 'add', 'request': {'id': 'a', 'kind': 'hunt', 'hours': 2, 'target': {
+        'species': 25, 'success': 'any', 'rating': None, 'place': None, 'method': 'wild'}}})
+
+
 CHANGES = {
     'party': lambda walk: setattr(walk.snapshot, 'party', (SimpleNamespace(
         egg=False, species=1, level=5, moves=(), held_item=0, hp=9, max_hp=9, status=0, pp=()),)),
@@ -89,8 +97,8 @@ CHANGES = {
     'stand-down': lambda walk: walk.policy.monitor_tables.setdefault('stood_down', {}).update(hunt=1),
     'missing route': lambda walk: walk.policy.unreachable().record('heal', 'ROUTE_36', [(1, 1)], 0),
     'time of day': lambda walk: setattr(walk, 'time', 2),
-    'request': lambda walk: setattr(walk.policy, 'demand', {25: 1}),
-    'pin': lambda walk: setattr(walk.policy, 'pin', object()),
+    'trade request': lambda walk: setattr(walk.policy, 'demand', {25: 1}),
+    'request queue': lambda walk: ask(walk.policy),
     'claim returned': lambda walk: setattr(walk.policy, 'returned', {150}),
     'peer supply': lambda walk: setattr(walk.policy, 'peer_supply', {150}),
     'peers': lambda walk: setattr(walk.policy, 'peers', 2),
@@ -231,7 +239,7 @@ def test_a_hunt_the_stuck_guard_sets_aside_on_a_kept_walk_is_the_hunts(walk, mon
     assert asked == [1] and policy.goal is OTHER
 
 
-def test_a_save_a_stall_report_and_a_pin_on_a_kept_walk_name_the_goal_it_runs(walk):
+def test_a_save_a_stall_report_and_a_request_on_a_kept_walk_name_the_goal_it_runs(walk):
     from pokesim.gen2.policy import Policy
     from pokesim.runtime import capture
     from tests.test_gen2_kept_goal import hunting_rung
@@ -256,7 +264,7 @@ def test_a_save_a_stall_report_and_a_pin_on_a_kept_walk_name_the_goal_it_runs(wa
         assert (policy.goal_record()['kind'], policy.goal_record()['tier']) == ('hunt', 'progress')
     assert asked == [1]
     host = SimpleNamespace(policy=policy, snapshot=walk.snapshot, frame=policy.clock)
-    ladder = capture.reload_detail(host, 'stuck', None, None)['ladder']
+    ladder = capture.reload_detail(host, 'stuck', None)['ladder']
     assert (ladder['record'], ladder['rung'], ladder['pick']) == ('hunt', 'hunt', PLACE.key)
     saved = json.loads(json.dumps(policy.state_dict()))
     other = Policy(walk.data, seed=2, starter='cyndaquil')
@@ -271,7 +279,7 @@ def test_a_save_a_stall_report_and_a_pin_on_a_kept_walk_name_the_goal_it_runs(wa
     asked.clear()
     walk.step()
     assert not asked
-    policy.pin = object()
+    ask(policy)
     walk.step()
     assert asked == [1]
 

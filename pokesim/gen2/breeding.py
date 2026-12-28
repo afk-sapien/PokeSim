@@ -8,6 +8,7 @@ from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, 
 from .menus import ChangeBox, DayCare, Storage, block_key
 from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch
 from .field_keep import fetched, field_keep
+from .requests import queued, reads, unasked
 from ..planning.ledger import FIELD_MOVES
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
@@ -35,6 +36,16 @@ def member(mon, project, index):
 
 def parent(mon, project):
     return any(member(mon, project, index) for index in range(2))
+
+
+def standing(policy, snapshot, project):
+    """``project`` with its species, or None once a person's request asks for a parent that is not in care yet."""
+    if 'species' not in project:
+        project = recorded_species(policy.data, snapshot, project)
+    here = snapshot.party + snapshot.stored
+    if project and any(member(mon, project, index) and queued(policy, mon) for mon in here for index in (0, 1)):
+        return None
+    return project
 
 
 def recorded_species(data, snapshot, project):
@@ -134,11 +145,11 @@ def pairings(policy, snapshot):
         held = (snapshot.party, snapshot.stored)
     else:
         held = (tuple(map(view, snapshot.party)), tuple(map(view, snapshot.stored)))
-    key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), room)
+    key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), room, reads(policy))
     cached = getattr(policy, '_breeding_pairings', None)
     if cached is not None and cached[0] == key:
         return cached[1]
-    mons = [mon for mon in snapshot.party[1:] + snapshot.stored + tuple(mon for mon in parents if mon)
+    mons = [mon for mon in unasked(policy, snapshot.party[1:] + snapshot.stored + tuple(mon for mon in parents if mon))
             if not mon.egg and (mon.box is not None or not FIELD_MOVES.intersection(mon.moves))]
     choices = []
     wanted = {}
@@ -187,8 +198,8 @@ def journey(policy, snapshot, Goal):
     state, data = policy.collection, policy.data
     parents = snapshot.daycare
     project = state.get('breeding')
-    if project is not None and 'species' not in project:
-        project = state['breeding'] = recorded_species(data, snapshot, project)
+    if project is not None:
+        project = state['breeding'] = standing(policy, snapshot, project)
     # Eggs brought from the PC hatch on the walks of other errands, so they do not hold the run here.
     brought = brought_eggs(state, snapshot)
     walk = any(mon.egg and (not brought or egg_key(mon) not in brought) for mon in snapshot.party)

@@ -26,9 +26,10 @@ def kept(policy):
     """The identity keys no NPC trade hands over: the owner's Never trade ones and the ones a running plan
     relies on, except the copy the trade itself withdrew."""
     from .release import plan_partners
+    from .requests import families
     preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
     keys = {key for key, value in preferences.items() if (value or {}).get('state') in (KEEP, 'withdrawn')}
-    return frozenset(keys | plan_partners({**getattr(policy, 'collection', {}), CLAIM: None}))
+    return frozenset(keys | plan_partners({**getattr(policy, 'collection', {}), CLAIM: None}, families(policy)))
 
 
 def guarded(mon, keys):

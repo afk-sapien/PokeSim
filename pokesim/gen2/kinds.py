@@ -1,7 +1,7 @@
 """The rules of each Gen II goal kind (docs/design/typed-goals.md).
 
-Three goal records are a GoalRun: ``collection['target']``, ``collection['training']`` and
-``collection['postgame']['activity']``. ``run`` names the fields written once a goal is under way.
+Four goal records are a GoalRun: ``collection['target']``, ``collection['training']``, ``collection['request']``
+and ``collection['postgame']['activity']``. ``run`` names the fields written once a goal is under way.
 """
 from __future__ import annotations
 
@@ -289,12 +289,42 @@ class League(Activity):
         return league_funding(policy, snapshot, Goal, again=True)
 
 
+class RequestHunt(Activity):
+    """A hunt a person asked for (requests.py), kept as ``collection['request']``. The queue holds its limit, so
+    nothing here ends it."""
+    kind = 'request.hunt'
+    # ``spot`` is the key of the place whose encounter row is ``row``. ``met`` is set once the foe of this battle is
+    # counted, and ``foe`` is what a match looks like once caught: [DVs, copies held before].
+    run = frozenset({'suspended', 'row', 'spot', 'met', 'foe'})
+
+    def goal_key(self, record):
+        return hunt_key(record['species']), ''
+
+    def counters(self, record):
+        return (record['species'],)
+
+    def search_row(self, record):
+        return record.get('row')
+
+
+class RequestTraining(TerminalTraining):
+    """Training of the Pokémon a person asked for."""
+    kind = 'training.request'
+
+    def counters(self, record):
+        # Any wild battle keeps the training healthy (GoalWatch.healthy).
+        return (None,)
+
+
 HUNT = Hunt()
 TRAINING = Training()
 TERMINAL = TerminalTraining()
 OTHER = Activity()
+REQUEST_HUNT = RequestHunt()
+REQUEST_TRAINING = RequestTraining()
 ACTIVITIES = {rules.kind.removeprefix('postgame.'): rules for rules in (Quality(), Shiny(), Train(), Marathon(), League())}
-RULES = {rules.kind: rules for rules in (HUNT, TRAINING, TERMINAL, OTHER, *ACTIVITIES.values())}
+RULES = {rules.kind: rules for rules in (HUNT, TRAINING, TERMINAL, OTHER, REQUEST_HUNT, REQUEST_TRAINING,
+                                         *ACTIVITIES.values())}
 
 
 def rules(kind):
@@ -306,7 +336,9 @@ def activity(record):
 
 
 def training(record):
-    return TERMINAL if record.get('terminal') else TRAINING
+    if not record.get('terminal'):
+        return TRAINING
+    return TERMINAL if record.get('request') is None else REQUEST_TRAINING
 
 
 def start(rules, record):
@@ -323,12 +355,23 @@ def project(record):
     return start(training(record), record)
 
 
+def request(record):
+    """The hunt a person asked for that ran last."""
+    return start(REQUEST_HUNT, record)
+
+
 def running(collection):
     """(rules, record) of the goal running now, or (None, None).
 
     The goal watch (standdown.goal_key and standdown.hunt) and the search read (postgame.running_search) must
     both take this answer, so the frames a read charges and the targets the watch counts land under one key.
     """
+    record = collection.get('request')
+    if record and not record.get('suspended'):
+        return REQUEST_HUNT, record
+    record = collection.get('training')
+    if record and record.get('request') is not None:
+        return training(record), record
     record = (collection.get('postgame') or {}).get('activity')
     if record and not record.get('suspended'):
         return activity(record), record
@@ -340,8 +383,9 @@ def running(collection):
 
 
 def runs(collection):
-    """(postgame activity, hunt target, training project), any of them None."""
-    return (collection.get('postgame') or {}).get('activity'), collection.get('target'), collection.get('training')
+    """(postgame activity, hunt target, training project, a person's hunt), any of them None."""
+    return ((collection.get('postgame') or {}).get('activity'), collection.get('target'), collection.get('training'),
+            collection.get('request'))
 
 
 def adopt(collection):
@@ -350,6 +394,11 @@ def adopt(collection):
         collection['target'] = target(collection['target'])
     if collection.get('training'):
         collection['training'] = project(collection['training'])
+    if collection.get('request'):
+        collection['request'] = request(collection['request'])
+    aside = collection.get('request_aside')
+    if aside:
+        aside['training'] = aside['training'] and project(aside['training'])
     postgame = collection.get('postgame')
     if isinstance(postgame, dict) and postgame.get('activity'):
         postgame['activity'] = start(activity(postgame['activity']), postgame['activity'])
