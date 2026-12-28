@@ -114,7 +114,7 @@ function render() {
 
 // The open popup's Pokémon, by trade key so a refresh can redraw it with fresh data.
 let shown = null
-let shownMarkup = ''
+let shownMarkup = ['', '']
 // A lock change in flight, and the message to show under the toggle.
 let locking = {key: '', note: ''}
 const viewer = () => String(PokeSim.base || '').startsWith('/view/') || latest?.viewer_only === true
@@ -196,15 +196,33 @@ async function setFavor(favor) {
   await refresh()
 }
 
+const requests = globalThis.RequestQueue?.popup({dialog: '#pc-detail', page: '#pc-request', entry: '#pc-entry', heading: 'pc-detail-name', close: '#pc-close'})
+
+// What the queue's keys ask about, or null for one that no request can name.
+function requestSubject(mon) {
+  if (!fresh || !mon.trade_key || mon.egg || mon.day_care) return null
+  const line = `${mon.name}, level ${mon.level}, ${mon.box === 0 ? 'party' : `box ${mon.box}`}, slot ${mon.position}`
+  const place = mon.box === 0 ? {position: mon.position} : {box: mon.box, position: mon.position}
+  return {id: mon.trade_key, kinds: mon.level < 100 ? ['evolve', 'train'] : ['evolve'], asks: {key: mon.trade_key, ...place},
+    target: {key: mon.trade_key, ...place}, name: mon.nick || mon.name, lines: {train: line, evolve: line}}
+}
+
 function detail(mon) {
   shown = mon
   const top = MonGrid.lockControl(mon, {viewer: viewer(), stale: !fresh, busy: locking.key && locking.key === mon.trade_key,
     note: locking.note && locking.key === `done:${mon.trade_key}` ? locking.note : ''})
   const markup = [MonGrid.detail(mon, {links: false, top, trade: false}) + releasePanel(mon) + dayCarePanel(mon), `${MonGrid.detailLinks(mon)}${tradeLink(mon)}`]
   const open = $('#pc-detail').open
-  if (open && markup.join() === shownMarkup) return
-  shownMarkup = markup.join();
-  [$('#pc-detail-body').innerHTML, $('#pc-trade-action').innerHTML] = markup
+  const [body, action] = markup
+  // The footer holds the queue's keys, so it is written only when its own links change.
+  if (action !== shownMarkup[1]) {
+    $('#pc-trade-action').innerHTML = action
+    if (requests) $('#pc-trade-action').insertBefore(requests.keys, $('#pc-trade-action .pc-trade-link'))
+  }
+  requests?.show(requestSubject(mon))
+  if (open && markup.join() === shownMarkup.join()) return
+  shownMarkup = markup
+  $('#pc-detail-body').innerHTML = body
   if (!open) $('#pc-detail').showModal()
   fitSprites($('#pc-detail-body'))
 }
@@ -394,8 +412,15 @@ for (const selector of ['#pc-search', '#pc-scope', '#pc-rating']) {
   $(selector).oninput = render
 }
 $('#pc-close').onclick = () => $('#pc-detail').close()
+// Escape steps back from a request to the Pokémon first.
+$('#pc-detail').oncancel = (event) => {
+  if (!requests?.isOpen()) return
+  event.preventDefault()
+  requests.back()
+}
 $('#pc-detail').onclose = () => {
   shown = null
+  requests?.closed()
   if (!locking.key || locking.key.startsWith('done:')) locking = {key: '', note: ''}
   if (!releasing.key || releasing.key.startsWith('done:')) releasing = {key: '', note: ''}
 }

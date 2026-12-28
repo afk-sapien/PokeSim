@@ -1,7 +1,9 @@
 """A policy that answers ``request_options`` as the bot's contract says, for tests of the pages and their API."""
 from pokesim.runtime.requests import Requests
+from pokesim.strategy_data import SPECIES
 from pokesim.trade import preferences
 
+NAMES = {row['dex']: row['name'].title() for row in SPECIES.values()}
 HOUR = 60 * 3600
 SHINY_OFF = 'Fair wild DVs is off, so no wild Pokémon here can be shiny'
 STONES = [{'into': 134, 'name': 'Vaporeon', 'item': 32, 'item_name': 'Water Stone', 'why': None, 'frames': 6 * 3600},
@@ -38,7 +40,8 @@ class FakePolicy:
 
     def __init__(self, store=None):
         self.requests = Requests(store)
-        self.answers = {'hunt': hunt_options(), 'train': train_options(), 'evolve': evolve_options()}
+        self.answers = {'hunt': lambda target: hunt_options(name=NAMES.get(target['species'], 'Pikachu')),
+'train': train_options(), 'evolve': evolve_options()}
         self.asked = []
 
     def request_options(self, snapshot, kind, target):

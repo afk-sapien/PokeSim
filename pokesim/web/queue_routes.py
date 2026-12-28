@@ -40,12 +40,19 @@ def requests_of(emu):
     return queue_of(getattr(emu, 'policy', None))
 
 
-def with_queue(status, emu):
-    """The live state with the queue in its plan. The queue is in memory, so a poll reads no store."""
-    requests = requests_of(emu)
-    if requests is None or not isinstance(status, dict) or not isinstance(status.get('strategy'), dict):
+def view_of(game):
+    """The queue as the pages draw it, or None when the policy takes no requests. It is in memory, so a poll
+    reads no store."""
+    requests = requests_of(game.emu)
+    return None if requests is None else {**requests.view(), 'editable': not view_only() and not game.frozen}
+
+
+def with_queue(status, game):
+    """The live state with the queue in its plan."""
+    view = view_of(game)
+    if view is None or not isinstance(status, dict) or not isinstance(status.get('strategy'), dict):
         return status
-    return {**status, 'strategy': {**status['strategy'], 'queue': requests.view()}}
+    return {**status, 'strategy': {**status['strategy'], 'queue': view}}
 
 
 def held(game):
@@ -107,7 +114,9 @@ def options(game, kind, target):
     thread."""
     emu = game.emu
     asked, mon = subject(game, kind, target)
-    found = emu.policy.request_options(emu.snapshot, kind, asked)
+    twin = preferences.blocked(mon) if mon else ''
+    found = ({'offered': True, 'why': twin, 'name': mon['name']} if twin
+             else emu.policy.request_options(emu.snapshot, kind, asked))
     queued = next((row.id for row in requests_of(emu) if row.kind == kind
                    and (row.target['species'] == asked['species'] if mon is None
                         else preferences.answers(mon, row.target['key']))), None)
@@ -187,6 +196,7 @@ def limits(edit):
 def added(game, edit, bounds):
     """The change that adds what ``edit`` asks for, checked against what the bot offers now."""
     asked, mon = subject(game, edit.kind, edit.target)
+    need(preferences.blocked(mon) if mon else '')
     if mon is not None and trading(game.store, mon):
         raise ValueError(IN_TRADE)
     found = game.emu.policy.request_options(game.emu.snapshot, edit.kind, asked)
@@ -251,12 +261,12 @@ def install(app, game):
     emu, pace = game.emu, Pace(game.emu)
 
     def view():
-        requests = requests_of(emu)
-        if requests is None:
+        found = view_of(game)
+        if found is None:
             raise HTTPException(409, 'This adventure takes no requests')
         # A look at the pace on each poll, so the form has it when it opens.
         pace.read()
-        return {**requests.view(), 'editable': not view_only() and not game.frozen}
+        return found
 
     @app.get('/api/queue')
     def queue():

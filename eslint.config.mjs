@@ -7,12 +7,12 @@ const readable = names => Object.fromEntries(names.trim().split(/\s+/).map(name 
 const browser = readable(`
   AbortController Blob CustomEvent HTMLImageElement Image Option ResizeObserver URL URLSearchParams addEventListener
   clearTimeout confirm crypto document fetch getComputedStyle history innerHeight localStorage location matchMedia
-  navigator performance setInterval setTimeout window
+  navigator performance requestAnimationFrame scrollBy scrollY setInterval setTimeout window
 `)
 // What one page script leaves for the next one (window.Panel and the like).
 const shared = readable(`
   AdventureTrading Library MonGrid Panel PartyCards PartyPopup PokeSim PokeSimAudioBuffer PokeSimAudioSync PokeSimFrameDelay
-  PokeSimFrameStream PokemonTypes Progress TradeProgress TradeTabs TradeUI
+  PokeSimFrameStream PokemonTypes Progress RequestQueue TradeProgress TradeTabs TradeUI
 `)
 
 export default [

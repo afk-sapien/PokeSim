@@ -1,0 +1,475 @@
+// The request queue on every page: the newest queue and its edits, the form and the state of a request in a
+// Pokémon popup, and the line under the header of the Pokédex and the PC.
+(() => {
+  const $ = selector => document.querySelector(selector)
+  const esc = value => globalThis.MonGrid.esc(value)
+  const HOUR = 60 * 3600
+  const [FEWEST_HOURS, MOST_HOURS] = [1, 72]
+  const METER_CELLS = 20
+  const LAMPS = {running: 'ok', waiting: 'warn', ready: ''}
+  const STATES = {running: 'Running', waiting: 'Waiting', ready: 'Waiting its turn'}
+  const ENDINGS = {done: 'Done', limit: 'Stopped at its limit', cancel: 'Cancelled'}
+  const KEYS = {hunt: 'Hunt…', train: 'Train…', evolve: 'Evolve…'}
+
+  // ---- words ----
+
+  const plural = (count, word) => `${count.toLocaleString('en-US')} ${word}${count === 1 ? '' : 's'}`
+  // An expected time, in the one unit that fits.
+  function lasting(seconds) {
+    const minutes = Math.max(1, Math.round(seconds / 60))
+    if (minutes < 90) return plural(minutes, 'minute')
+    const hours = Math.round(minutes / 60)
+    return hours < 72 ? plural(hours, 'hour') : plural(Math.round(hours / 24), 'day')
+  }
+  // Game time a request spent, such as "3 h 10 m".
+  function spent(frames) {
+    const minutes = Math.floor(frames / 3600)
+    const hours = Math.floor(minutes / 60)
+    return [hours ? `${hours} h` : '', minutes % 60 || !hours ? `${minutes % 60} m` : ''].filter(Boolean).join(' ')
+  }
+  const timeUsed = row => `${spent(row.spent)} of ${row.hours} h`
+  const seenSoFar = row => row.kind !== 'hunt' ? '' : `${row.seen.toLocaleString('en-US')}${row.encounters ? ` of ${row.encounters.toLocaleString('en-US')}` : ''} seen`
+
+  // The line before the button. frames is the game time it takes on average, or null, and each is the game
+  // time to one wild encounter.
+  function expectation({kind = 'hunt', frames, each, hours, encounters, speed}) {
+    if (!(Number.isInteger(hours) && hours >= FEWEST_HOURS && hours <= MOST_HOURS)) return `Choose from ${FEWEST_HOURS} to ${MOST_HOURS} game hours.`
+    const hunting = kind === 'hunt'
+    if (!frames) return hunting ? 'The odds are not known, so nobody can say how long it takes.' : 'How long it takes is not known.'
+    const time = game => lasting(game / 60 / (speed || 1))
+    const about = speed ? `About ${time(frames)} at the current speed on average.` : `About ${time(frames)} of game time on average.`
+    const end = hunting ? 'it will probably end without one' : 'it will probably end before it is done'
+    if (hours * HOUR * 2 < frames) return `${about} The limit of ${plural(hours, 'game hour')}${speed ? `, ${time(hours * HOUR)} at this speed,` : ''} is well under that, so ${end}.`
+    if (encounters && each && encounters * each * 2 < frames) return `${about} The limit of ${plural(encounters, 'encounter')} is well under that, so ${end}.`
+    return hunting ? `${about} It can take much longer.` : about
+  }
+
+  const meter = row => {
+    const share = Math.min(1, row.spent / (row.hours * HOUR))
+    const on = share > 0 ? Math.max(1, Math.floor(share * METER_CELLS)) : 0
+    return `<span class="meter" data-level="${share >= 0.9 ? 'warn' : 'ok'}" aria-hidden="true">${Array.from({length: METER_CELLS}, (_, i) => i < on ? '<i class="on"></i>' : '<i></i>').join('')}</span>`
+      + `<progress class="vh" max="1" value="${share.toFixed(3)}" aria-label="Time used, ${esc(timeUsed(row))}"></progress>`
+  }
+  const lamp = state => `<i class="lamp"${LAMPS[state] ? ` data-on="${LAMPS[state]}"` : ''} aria-hidden="true"></i>`
+  const status = row => `${lamp(row.state)}<span>${STATES[row.state] || ''}${row.why ? `: ${esc(row.why)}` : ''}</span>`
+
+  // ---- the queue ----
+
+  let queue = null
+  // True once the server said that this adventure has no queue.
+  let missing = false
+  let edited = 0
+  let edits = Promise.resolve()
+  const listeners = new Set()
+
+  // asked is when the answer was asked for. One from before the last edit may show the queue as it was.
+  function take(view, asked = Infinity) {
+    if (!view || queue && asked <= edited && view.version < queue.version) return
+    queue = view
+    tell()
+  }
+  const tell = () => { for (const listener of listeners) listener(queue) }
+
+  async function refresh() {
+    const asked = Date.now()
+    try {
+      const response = await PokeSim.fetch('/api/queue', {cache: 'no-store'})
+      missing = !response.ok && !queue
+      if (response.ok) take(await response.json(), asked)
+      else tell()
+    } catch (_) {}
+  }
+
+  // An add or a cancel means the same in a newer queue, so it is sent once more. A move does not.
+  async function send(change, again = change.op !== 'move') {
+    const response = await PokeSim.fetch('/api/queue', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...change, version: queue ? queue.version : 0})})
+    if (response.ok) {
+      edited = Date.now()
+      take(await response.json())
+      return queue
+    }
+    const newer = response.status === 409 ? (await response.clone().json().catch(() => ({}))).queue : null
+    if (newer) take(newer)
+    if (newer && again) return send(change, false)
+    throw await PokeSim.refusal(response, 'Could not change the queue.')
+  }
+  // One edit at a time, so each names the version the one before it made.
+  function edit(change) {
+    const sent = edits.then(() => send(change))
+    edits = sent.catch(() => {})
+    return sent
+  }
+
+  // ---- the form ----
+
+  const field = (label, control, extra = '') => `<label class="field"${extra}><span class="micro">${label}</span>${control}</label>`
+  const select = (name, options) => `<span class="select"><select name="${name}">${options}</select></span>`
+  const option = (value, text, off = false) => `<option value="${esc(value)}"${off ? ' disabled' : ''}>${esc(text)}</option>`
+  const press = (name, value, text, on, off) => `<button type="button" data-${name}="${value}" aria-pressed="${on}"${off ? ' disabled' : ''}>${text}</button>`
+  const group = (name, label, keys, extra = '') => `<div class="field" data-part="${name}"${extra}><span class="micro" id="queue-${name}-label">${label}</span><div class="segmented" role="group" aria-labelledby="queue-${name}-label">${keys}</div></div>`
+  const RATINGS = [[2, '2★ or better'], [3, '3★ or better'], [4, '4★ perfect']]
+  const NAMES = {shiny: 'Shiny', dvs2: '2★', dvs3: '3★', dvs4: '4★'}
+
+  // One line per reason, with every choice it blocks. The setting is not on this page, so say where it is.
+  function reasons(success) {
+    const by = new Map()
+    for (const [name, why] of Object.entries(success || {})) if (why) by.set(why, [...(by.get(why) || []), NAMES[name] || name])
+    return [...by].map(([why, names]) => `<p class="queue-reason"><strong>${esc(names.join(', '))}</strong> ${esc(why.replace(/\.$/, ''))}.${/fair wild dvs/i.test(why) ? ' Change it in this adventure’s settings in the Library.' : ''}</p>`).join('')
+  }
+
+  const placeOptions = (places, wanted) => option('', 'Best place') + places.map(row => {
+    const why = row.why || row.blocked?.[wanted]
+    return option(row.key, why ? `${row.label} (${why})` : row.label, Boolean(why))
+  }).join('')
+
+  const limitFields = kind => `<div class="queue-pair">${field('Stop after', '<span class="queue-unit"><input name="hours" type="number" inputmode="numeric" min="1" max="72" step="1" required><span aria-hidden="true">game hours</span></span>')}`
+    + `${kind === 'hunt' ? field('Or after', '<span class="queue-unit"><input name="encounters" type="number" inputmode="numeric" min="1" step="1" placeholder="No limit"><span aria-hidden="true">encounters</span></span>') : ''}</div>`
+
+  const FIELDS = {
+    hunt(options) {
+      const blocked = options.success || {}
+      const first = RATINGS.find(([rating]) => !blocked[`dvs${rating}`])?.[0]
+      return group('success', 'What counts', press('success', 'any', 'Any catch', true) + press('success', 'shiny', 'Shiny', false, blocked.shiny) + press('success', 'dvs', 'DV rating', false, !first))
+        + group('rating', 'DV rating', RATINGS.map(([rating, text]) => press('rating', rating, text, rating === first, blocked[`dvs${rating}`])).join(''), ' hidden')
+        + reasons(blocked)
+        + field('Place', select('place', placeOptions(options.places || [], 'any')))
+    },
+    train(options) {
+      return field('Train to', select('level', options.levels.map(level => option(level, `Level ${level}`)).join('')))
+        + (options.evolves ? '<label class="queue-check"><input type="checkbox" name="stay"><span>Don’t evolve</span></label>' : '')
+    },
+    evolve(options) {
+      const open = options.choices.find(row => !row.why)
+      const rows = options.choices.map(row => `<label class="queue-choice"><input type="radio" name="into" value="${row.into}"${row.why ? ' disabled' : ''}${row === open ? ' checked' : ''}><span><strong>${esc(row.name)}</strong><small>${esc([row.item_name, row.why].filter(Boolean).join('. '))}</small></span></label>`)
+      const trades = (options.trade || []).map(name => `<p class="queue-reason"><strong>${esc(name)}</strong> needs a trade. Trades are on the <a href="${PokeSim.url('/trading')}">Trading page</a>.</p>`)
+      return (rows.length ? `<fieldset class="queue-choices"><legend class="micro">Evolve into</legend>${rows.join('')}</fieldset>` : '') + trades.join('')
+    },
+  }
+
+  const pressed = (form, name) => form.querySelector(`[data-${name}][aria-pressed="true"]`)?.dataset[name]
+  const wantedOf = form => {
+    const success = pressed(form, 'success')
+    return success === 'dvs' ? `dvs${pressed(form, 'rating')}` : success
+  }
+  const best = (places, wanted) => places.find(row => !row.why && !row.blocked?.[wanted])
+
+  // The target of the form as the server takes it, with the game time it takes on average.
+  const READ = {
+    hunt(form, options) {
+      const wanted = wantedOf(form)
+      const place = form.elements.place.value
+      const row = place ? options.places.find(each => each.key === place) : best(options.places || [], wanted)
+      const target = {success: wanted.startsWith('dvs') ? 'dvs' : wanted, place: place || null}
+      if (target.success === 'dvs') target.rating = Number(pressed(form, 'rating'))
+      return {target, frames: row?.frames?.[wanted], each: row?.frames?.any}
+    },
+    train(form, options) {
+      const level = Number(form.elements.level.value)
+      return {target: {level, evolve: !form.elements.stay?.checked}, frames: options.frames?.[level]}
+    },
+    evolve(form, options) {
+      const row = options.choices.find(each => String(each.into) === form.elements.into?.value)
+      return {target: {into: row?.into}, frames: row?.frames}
+    },
+  }
+
+  const wholeNumber = value => value.trim() === '' ? null : Number(value)
+  function read(kind, form, options) {
+    const encounters = form.elements.encounters ? wholeNumber(form.elements.encounters.value) : null
+    return {kind, ...READ[kind](form, options), hours: Number(form.elements.hours.value), encounters}
+  }
+  // A hunt has fixed limits. The others get about twice the time they take.
+  function usualHours({kind, target, frames}) {
+    if (kind === 'hunt') return target.success === 'shiny' ? 24 : 2
+    return frames ? Math.min(MOST_HOURS, Math.max(2, Math.ceil(frames * 2 / HOUR))) : 24
+  }
+
+  // ---- a popup's keys, form and state ----
+
+  // dialog is the popup, entry its first view and page the one for a request. heading labels the first view,
+  // and shown runs once that shows again.
+  function popup({dialog, page, entry, heading, close, shown = () => {}}) {
+    const box = $(dialog)
+    const view = $(page)
+    const keys = document.createElement('span')
+    keys.className = 'queue-keys'
+    let subject = null
+    let found = {}
+    let asked = null
+    let open = null
+    let run = 0
+    let busy = false
+
+    const requestOf = kind => queue?.requests.find(row => row.id === found[kind]?.queued)
+
+    async function load(kind, ticket) {
+      let options
+      try {
+        const response = await PokeSim.fetch(`/api/queue/options?${new URLSearchParams({kind, ...subject.asks})}`, {cache: 'no-store'})
+        if (!response.ok) throw await PokeSim.refusal(response, 'The game is busy. Try again in a moment.')
+        options = await response.json()
+      } catch (error) {
+        options = {...found[kind], offered: true, why: error.message, failed: true}
+      }
+      if (ticket !== run) return
+      found[kind] = options
+      drawKeys()
+    }
+
+    // The entry view calls this on every draw. The options are asked for again only when they can differ.
+    function show(next) {
+      if (next?.id !== subject?.id) {
+        run++
+        found = {}
+        asked = null
+        // Stepping to the next species keeps the key, and the focus on it.
+        const kinds = next?.kinds || []
+        if (kinds.join() !== [...keys.children].map(holder => holder.dataset.kind).join()) keys.replaceChildren(...kinds.map(makeKey))
+      }
+      subject = next
+      if (!next) return
+      // An edit, a failure and a request that play ended each call for new options.
+      const outdated = Object.values(found).some(options => options.failed || options.queued && !queue.requests.some(row => row.id === options.queued))
+      if (queue && (asked !== queue.version || outdated)) {
+        asked = queue.version
+        for (const kind of next.kinds) load(kind, run)
+      }
+      drawKeys()
+    }
+
+    function makeKey(kind) {
+      const holder = document.createElement('span')
+      holder.className = 'queue-key'
+      holder.dataset.kind = kind
+      holder.innerHTML = `<button type="button" class="key"><i class="lamp" hidden aria-hidden="true"></i><span>${KEYS[kind]}</span><span class="vh"></span></button><span class="queue-why" id="queue-why-${kind}" hidden></span>`
+      holder.querySelector('button').onclick = () => openView(kind)
+      return holder
+    }
+
+    function drawKeys() {
+      for (const holder of [...keys.children]) drawKey(holder, found[holder.dataset.kind], requestOf(holder.dataset.kind))
+    }
+
+    function drawKey(holder, options, request) {
+      const button = holder.querySelector('button')
+      const [light, , note] = button.children
+      // Its place is kept while the options load, so the keys beside it stay where they are.
+      holder.classList.toggle('is-loading', !options)
+      holder.hidden = missing || Boolean(options) && !request && (!options.offered || !queue.editable)
+      const why = request ? '' : options?.why || ''
+      button.setAttribute('aria-disabled', String(Boolean(why)))
+      if (why) button.setAttribute('aria-describedby', `queue-why-${holder.dataset.kind}`)
+      else button.removeAttribute('aria-describedby')
+      holder.lastElementChild.hidden = !why
+      holder.lastElementChild.textContent = why
+      light.hidden = !request
+      light.dataset.on = request ? LAMPS[request.state] : ''
+      note.textContent = request ? ', in the queue' : ''
+    }
+
+    const head = (kind, line) => `<div class="pc-detail-head queue-head">${$(entry).querySelector('.plate')?.outerHTML || ''}<div class="pc-detail-id"><p class="micro">${kind[0].toUpperCase()}${kind.slice(1)}</p><h2 id="queue-name">${esc(subject.name)}</h2><p class="pc-detail-line">${esc(line)}</p></div></div>`
+    const foot = keysHtml => `<div class="pc-trade-action queue-foot"><button type="button" class="key" data-act="back" aria-label="Back to ${esc(subject.name)}">◀ Back</button>${keysHtml}</div>`
+
+    function openView(kind) {
+      const options = found[kind]
+      const request = requestOf(kind)
+      if (!options || !request && options.why) return
+      open = {kind, options, scroll: box.scrollTop, id: request?.id || null, drawn: ''}
+      if (request) drawState()
+      else drawForm()
+      swap(true)
+      box.scrollTop = 0
+      view.querySelector('[data-act="back"]').focus()
+    }
+
+    function swap(on) {
+      view.hidden = !on
+      $(entry).hidden = on
+      box.setAttribute('aria-labelledby', on ? 'queue-name' : heading)
+    }
+
+    function back() {
+      if (!open) return
+      const {kind, scroll} = open
+      open = null
+      swap(false)
+      view.replaceChildren()
+      shown()
+      box.scrollTop = scroll
+      const key = keys.querySelector(`[data-kind="${kind}"]:not([hidden]) button`);
+      (key || $(close)).focus({preventScroll: true})
+    }
+
+    function drawForm() {
+      const {kind, options} = open
+      const possible = kind !== 'evolve' || options.choices.some(row => !row.why)
+      view.innerHTML = head(kind, subject.lines[kind]) + `<form class="queue-form" id="queue-form" novalidate>${FIELDS[kind](options)}${possible ? limitFields(kind) : ''}`
+        + `${possible ? '<p class="queue-expect" id="queue-expect" aria-live="polite"></p>' : ''}<p class="queue-error" role="alert" hidden></p></form>`
+        + foot(possible ? '<button type="submit" form="queue-form" class="key key--primary" data-act="add">Add to queue</button>' : '')
+      globalThis.Panel?.fitSprites?.(view)
+      if (possible) changed()
+    }
+
+    // Any choice in the form changes what to expect. A person's own hours stay as they are.
+    function changed(event) {
+      const form = view.querySelector('form')
+      const {kind, options} = open
+      if (event?.target.name === 'hours') open.ownHours = true
+      if (kind === 'hunt') {
+        const wanted = wantedOf(form)
+        form.querySelector('[data-part="rating"]').hidden = !wanted.startsWith('dvs')
+        const place = form.elements.place
+        const kept = place.value
+        if (event?.target !== place) {
+          place.innerHTML = placeOptions(options.places || [], wanted)
+          place.value = kept
+          if (!place.value || place.selectedOptions[0]?.disabled) place.value = ''
+        }
+      }
+      const asks = read(kind, form, options)
+      if (!open.ownHours) asks.hours = form.elements.hours.value = usualHours(asks)
+      form.querySelector('.queue-expect').textContent = expectation({...asks, speed: options.speed})
+    }
+
+    function choose(button) {
+      for (const other of button.parentElement.children) other.setAttribute('aria-pressed', String(other === button))
+      changed({target: button})
+    }
+
+    function refuse(message) {
+      const line = view.querySelector('.queue-error')
+      if (!line) return
+      line.textContent = message
+      line.hidden = !message
+      if (message) line.scrollIntoView({block: 'nearest'})
+    }
+
+    // Runs one edit with its key held down. A popup that moved on meanwhile is left alone.
+    async function working(button, change, then) {
+      if (busy) return
+      busy = true
+      const at = open
+      button.disabled = true
+      button.setAttribute('aria-busy', 'true')
+      refuse('')
+      try {
+        const answer = await edit(change)
+        if (at === open) then(answer)
+      } catch (error) {
+        if (at === open) refuse(error.message)
+      } finally {
+        busy = false
+        button.disabled = false
+        button.removeAttribute('aria-busy')
+      }
+    }
+
+    function addRequest(button) {
+      const {kind, options} = open
+      const {target, hours, encounters} = read(kind, view.querySelector('form'), options)
+      working(button, {op: 'add', kind, target: {...subject.target, ...target}, hours, encounters}, answer => {
+        open.id = answer.requests.at(-1).id
+        found[kind] = {...options, queued: open.id}
+        drawState()
+        drawKeys()
+        box.scrollTop = 0
+        view.querySelector('[data-act="back"]').focus()
+      })
+    }
+
+    // The state of the request, and how it ended once it has.
+    function drawState() {
+      const row = queue.requests.find(each => each.id === open.id)
+      const ended = queue.ended.find(each => each.request.id === open.id)
+      const request = row || ended?.request
+      if (!request) return back()
+      const reading = (label, value) => `<div class="pc-sum pc-readout"><dt class="micro">${label}</dt><dd>${value}</dd></div>`
+      const line = row ? status(row) : `<i class="lamp" aria-hidden="true"></i><span>${ENDINGS[ended.how]}</span>`
+      const body = `<div class="queue-state"><p class="queue-status" role="status">${line}</p><p class="queue-label">${esc(request.label)}</p></div>`
+        + `<div class="pc-detail-summary queue-readouts"><dl class="pc-readouts">${row ? reading('In the queue', `${queue.requests.indexOf(row) + 1} of ${queue.requests.length}`) : ''}`
+        + `${request.kind === 'hunt' ? reading('Seen so far', `${request.seen.toLocaleString('en-US')}${request.encounters ? ` of ${request.encounters.toLocaleString('en-US')}` : ''}`) : ''}${reading('Time used', esc(timeUsed(request)))}</dl></div>`
+        + `<div class="queue-used">${meter(request)}</div>`
+      if (!open.drawn) {
+        view.innerHTML = head(open.kind, subject.lines[open.kind]) + '<div class="queue-live"></div><p class="queue-error" role="alert" hidden></p>'
+          + foot(`<a class="key" href="${PokeSim.url('/')}#up-next">Up next</a>${!queue.editable ? '' : '<button type="button" class="key key--danger" data-act="cancel" aria-label="Cancel this request">Cancel</button>'}`)
+        globalThis.Panel?.fitSprites?.(view)
+      }
+      if (body !== open.drawn) view.querySelector('.queue-live').innerHTML = body
+      open.drawn = body
+      const cancel = view.querySelector('[data-act="cancel"]')
+      if (cancel) cancel.hidden = !row
+    }
+
+    function cancelRequest(button) {
+      const {kind, id} = open
+      working(button, {op: 'cancel', id}, () => {
+        found[kind] = {...found[kind], queued: null}
+        drawKeys()
+        back()
+      })
+    }
+
+    // The browser lets a page hold back only one close request per click, so Escape is taken before it is one.
+    box.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !open) return
+      event.preventDefault()
+      back()
+    })
+    view.addEventListener('click', event => {
+      const button = event.target.closest('button')
+      if (!button || !open) return
+      if (button.dataset.act === 'back') back()
+      else if (button.dataset.act === 'cancel') cancelRequest(button)
+      else if (button.parentElement.classList.contains('segmented')) choose(button)
+    })
+    view.addEventListener('input', event => { if (open && event.target.form) changed(event) })
+    view.addEventListener('submit', event => {
+      event.preventDefault()
+      addRequest(view.querySelector('[data-act="add"]'))
+    })
+    // The poll draws the state. The form is a person's, so it stays.
+    listeners.add(() => {
+      if (!subject) return
+      show(subject)
+      if (open?.id) drawState()
+    })
+
+    function closed() {
+      if (open) {
+        open = null
+        swap(false)
+        view.replaceChildren()
+      }
+      show(null)
+    }
+    return {keys, show, back, closed, isOpen: () => Boolean(open)}
+  }
+
+  // ---- the line under the header ----
+
+  function lineText({requests}) {
+    const running = requests.find(row => row.state === 'running')
+    const row = running || requests[0]
+    const others = requests.length - 1
+    return `${lamp(running ? 'running' : 'waiting')}<span class="queue-line-text"><strong>${running ? 'Running' : 'Waiting'}</strong> ${esc(row.label)}${others ? `, ${others} more in the queue` : ''}</span><span class="queue-line-go">Up next <span aria-hidden="true">›</span></span>`
+  }
+  function drawLine(line) {
+    if (!queue?.requests.length) {
+      line.hidden = true
+      return
+    }
+    const text = lineText(queue)
+    if (line.dataset.text !== text) line.innerHTML = line.dataset.text = text
+    line.hidden = false
+  }
+  const line = $('#queue-line')
+  if (line) {
+    listeners.add(() => drawLine(line))
+    refresh()
+    setInterval(() => { if (!document.hidden) refresh() }, 5000)
+  }
+
+  globalThis.RequestQueue = {popup, edit, take, listen: listener => listeners.add(listener), current: () => queue,
+    expectation, lasting, spent, timeUsed, seenSoFar, meter, lamp, status, ENDINGS}
+})()

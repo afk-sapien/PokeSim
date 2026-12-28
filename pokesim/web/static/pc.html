@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="${game_base}/static/panel.css?v=switches-1">
 <link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=switches-1">
 <link rel="stylesheet" href="${game_base}/static/panel-pc.css?v=release-1">
+<link rel="stylesheet" href="${game_base}/static/queue.css?v=1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 <link rel="stylesheet" href="${game_base}/static/types.css?v=glow-2">
 </head>
@@ -41,7 +42,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <div class="stat"><span class="micro">New catches</span><strong class="readout" id="pc-active">Box 1</strong></div>
 </div>
 </header>
-
+<a class="panel queue-line" id="queue-line" href="${game_base}/#up-next" hidden></a>
 
 <div class="pc-toolbar panel">
 <div class="field pc-view-field"><span class="micro" id="pc-view-label">View</span><div class="segmented view-switch" role="group" aria-labelledby="pc-view-label"><button type="button" id="pc-boxes-view" aria-pressed="true">Boxes</button><button type="button" id="pc-all-view" aria-pressed="false">All Pokémon</button></div></div>
@@ -68,7 +69,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </section>
 </main>
 
-<dialog id="pc-detail" class="pc-detail" aria-labelledby="pc-detail-name"><button id="pc-close" class="key close-detail" aria-label="Close Pokémon details">Close</button><div id="pc-detail-body"></div><div id="pc-trade-action" class="pc-trade-action"></div></dialog>
+<dialog id="pc-detail" class="pc-detail" aria-labelledby="pc-detail-name"><button id="pc-close" class="key close-detail" aria-label="Close Pokémon details">Close</button><div id="pc-entry"><div id="pc-detail-body"></div><div id="pc-trade-action" class="pc-trade-action"></div></div><div id="pc-request" hidden></div></dialog>
 
 <footer class="plate-foot">
 <div class="shell">
@@ -80,6 +81,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="${game_base}/static/mon-grid.js?v=release-1"></script>
-<script src="${game_base}/static/pc.js?v=release-1"></script>
+<script src="${game_base}/static/queue.js?v=1"></script>
+<script src="${game_base}/static/pc.js?v=queue-1"></script>
 </body>
 </html>

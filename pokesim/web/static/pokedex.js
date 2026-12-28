@@ -310,6 +310,9 @@ function renderDetail(dex, refresh = false) {
     ${project && state !== 'caught' ? `<p class="plan-note"><b>${esc(PLAN_LABELS[project.status] || 'Status')}</b> ${esc(project.reason || '')}</p>` : ''}
     <div class="pc-detail-grid">${cards.join('')}</div>${links}`
   $('#dex-in-pc').href = `${PokeSim.base}/pc?scope=all&q=%23${num(dex)}&sort=power&order=desc`
+  // A species with no wild place is never hunted, so its popup has no key for it.
+  requests?.show({id: String(dex), kinds: entry.locations.length ? ['hunt'] : [], asks: {species: dex}, target: {species: dex},
+    name: entry.name, lines: {hunt: `No. ${num(dex)}`}})
   if (!refresh && !dialog.open) dialog.showModal()
   layOutCards()
   fitSprites($('#detail-body'))
@@ -402,9 +405,15 @@ function closeCopy() {
 
 const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 
+// A card drawn while the form covered it had no height to lay it out by.
+const requests = globalThis.RequestQueue?.popup({dialog: '#detail', page: '#dex-request', entry: '#dex-entry', heading: 'detail-name',
+  close: '#close-detail', shown: layOutCards})
+if (requests) $('#dex-in-pc').before(requests.keys)
+
 // A live repaint may have replaced the card that opened the popup.
 function detailClosed() {
   closeCopy()
+  requests?.closed()
   // An address with a number opens an entry that no card did.
   const dex = detailTrigger?.closest?.('.dex-card')?.dataset.dex || openDex
   openDex = null
@@ -528,11 +537,12 @@ $('#prev-mon').onclick = () => step(-1)
 $('#next-mon').onclick = () => step(1)
 $('#copy-back').onclick = closeCopy
 $('#detail').onclose = detailClosed
-// Escape steps back from a copy to the entry first.
+// Escape steps back from a copy or a request to the entry first.
 $('#detail').oncancel = (event) => {
-  if (!copyOpen) return
+  if (!copyOpen && !requests?.isOpen()) return
   event.preventDefault()
   closeCopy()
+  requests?.back()
 }
 $('#detail').onclick = (event) => {
   if (event.target !== $('#detail')) return
@@ -543,7 +553,7 @@ for (const control of ['#search', '#type-filter', '#status-filter', '#sort']) {
   $(control).oninput = renderGrid
 }
 window.addEventListener('keydown', (event) => {
-  if (openDex === null || copyOpen) return
+  if (openDex === null || copyOpen || requests?.isOpen()) return
   if (event.key === 'ArrowLeft') step(-1)
   if (event.key === 'ArrowRight') step(1)
 })

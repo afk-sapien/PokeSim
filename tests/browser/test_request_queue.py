@@ -1,0 +1,429 @@
+"""The request queue in the Pokédex and PC popups: its keys, forms and states, measured and used.
+
+Set QUEUE_PICTURES to a folder to save a picture of every view.
+"""
+from dataclasses import replace
+import os
+from pathlib import Path
+
+import pytest
+
+from conftest import refused, resize, settle
+from pokesim.ram import PartyMon, StoredMon
+from tests.fake_requests import HOUR, SHINY_OFF, evolve_options, fill, hunt, hunt_options, place, train, train_options
+from test_flows import expect
+
+PICTURES = os.environ.get('QUEUE_PICTURES')
+SIZES = [(1440, 900), (768, 1024), (320, 700)]
+THEMES = ['Light', 'Dark']
+EEVEE, ABRA = 0x66, 0x94
+LONG = "Trainer’s House 1F, Super Rod"
+
+BOX = """selector => [...document.querySelectorAll(selector)].filter(el => el.checkVisibility()).map(el => {
+  const r = el.getBoundingClientRect()
+  return {x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom, text: el.textContent.trim()}
+})"""
+CUT = """root => {
+  const dialog = document.querySelector(root)
+  const edge = dialog.getBoundingClientRect()
+  return [...dialog.querySelectorAll('*')].filter(el => el.checkVisibility() && !el.closest('.vh, .plate')).filter(el => {
+    const r = el.getBoundingClientRect()
+    const clips = (el.matches('button, .key') || getComputedStyle(el).overflowX !== 'visible') && el.tagName !== 'SELECT' && el.scrollWidth > el.clientWidth + 1
+    return r.width && (r.right > edge.right + 0.5 || r.left < edge.left - 0.5 || clips)
+  }).map(el => `${el.tagName}.${el.className} ${el.textContent.slice(0, 40)}`)
+}"""
+
+
+def boxes(page, selector):
+    return page.evaluate(BOX, selector)
+
+
+def same(values, slack=1):
+    assert max(values) - min(values) <= slack, values
+
+
+def picture(page, name):
+    if PICTURES:
+        size, theme = page.viewport_size['width'], page.evaluate('document.documentElement.dataset.theme')
+        if 'up-next' in name and 'drag' not in name:
+            # A whole-page picture draws the pinned header where the page is scrolled to.
+            page.evaluate('scrollTo(0, 0)')
+        page.screenshot(path=str(Path(PICTURES) / f'{name}-{size}-{theme}.png'), full_page='up-next' in name)
+
+
+def check_even(page, root, keys):
+    """Nothing is cut or spills, keys that share a row are equally high, and a phone's keys are 44px and as wide
+    as the row they fill."""
+    page.wait_for_timeout(20)
+    assert page.evaluate(CUT, root) == []
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    rows = {}
+    for box in boxes(page, keys):
+        rows.setdefault(round(box['y']), []).append(box)
+    for row in rows.values():
+        same([box['height'] for box in row])
+        row.sort(key=lambda box: box['x'])
+        if len(row) > 2 and page.viewport_size['width'] <= 640:
+            same([after['x'] - before['right'] for before, after in zip(row, row[1:])])
+        if page.viewport_size['width'] <= 640:
+            assert min(box['height'] for box in row) >= 44
+            same([box['width'] for box in row])
+    if page.viewport_size['width'] <= 640:
+        same([row[0]['x'] for row in rows.values()])
+        same([row[-1]['right'] for row in rows.values()])
+    return rows
+
+
+@pytest.fixture
+def adventure(game, page):
+    """An Eevee in the party and an Eevee and an Abra in the first box. The page is on the PC or the Pokédex."""
+    url, store, emu, _ = game
+    party = (PartyMon(EEVEE, 80, 90, 34, 'BISCUIT', dvs=(12,) * 5, stat_exp=(900,) * 5, trainer_id=100, experience=39304),)
+    boxed = (StoredMon(0, 0, EEVEE, 21, 'EEVEE', (33, 45, 0, 0), 21 ** 3, (3,) * 5, (0,) * 5, 100),
+             StoredMon(0, 1, ABRA, 100, 'SPOON', (100, 0, 0, 0), 10 ** 6, (9,) * 5, (0,) * 5, 100))
+    emu.snapshot = replace(emu.snapshot, party=party, stored_details=boxed, box_counts=(2,) + (0,) * 11,
+                           owned=frozenset({1, 25, 133}), seen=frozenset({1, 25, 63, 133}),
+                           stored_pokemon=tuple((p.box, p.species, p.level, p.nick) for p in boxed))
+    emu.policy.answers['train'] = lambda target: train_options(34 if target['box'] is None else 21)
+    emu.policy.answers['evolve'] = evolve_options()
+    return url, emu
+
+
+def mons(emu):
+    from dataclasses import asdict
+    return [asdict(mon) for mon in (*emu.snapshot.party, *emu.snapshot.stored_details)]
+
+
+def dex(page, url, number=25):
+    # The same page with another number after the # would not load again.
+    page.goto('about:blank')
+    page.goto(f'{url}/pokedex#{number:03}')
+    page.locator('#detail[open]').wait_for()
+    settle(page)
+
+
+def pc(page, url, slot=1, box='party'):
+    page.goto(f'{url}/pc?box={box}&slot={slot}')
+    page.locator('#pc-detail[open]').wait_for()
+    settle(page)
+
+
+def theme(page, name):
+    page.evaluate("name => document.querySelector(`[data-theme-choice='${name}']`).click()", name.lower())
+
+
+def key(page, name):
+    return page.locator('.queue-key button', has_text=name)
+
+
+@pytest.mark.parametrize('look', THEMES)
+@pytest.mark.parametrize('width,height', SIZES)
+def test_the_hunt_form_is_even_at_every_size(page, adventure, width, height, look):
+    url, emu = adventure
+    emu.policy.answers['hunt'] = hunt_options(places=[
+        place('grass:51', 'Viridian Forest, grass'), place('rod:9', LONG, 3, why='Needs a Super Rod first')])
+    page.set_viewport_size({'width': width, 'height': height})
+    dex(page, url)
+    theme(page, look)
+    check_even(page, '#dex-entry .pc-trade-action', '#dex-entry .pc-trade-action .key')
+    picture(page, 'dex-keys')
+    key(page, 'Hunt').click()
+    settle(page)
+    for name in ('Any catch', 'Shiny', 'DV rating'):
+        page.get_by_role('button', name=name, exact=True).click()
+        same([box['width'] for box in boxes(page, '#dex-request .segmented button')])
+        same([box['height'] for box in boxes(page, '#dex-request .segmented button')])
+        fields = boxes(page, '#dex-request .queue-form > .field, #dex-request .queue-pair, #dex-request .queue-expect')
+        same([box['x'] for box in fields])
+        same([box['width'] for box in fields])
+        same([after['y'] - before['bottom'] for before, after in zip(fields, fields[1:])])
+        pair = boxes(page, '#dex-request .queue-pair .field')
+        same([box['width'] for box in pair])
+        check_even(page, '#dex-request', '#dex-request .queue-foot .key')
+        picture(page, 'hunt-'+ name.lower().replace(' ', '-'))
+    controls = boxes(page, '#dex-request :is(.segmented button, input, select)')
+    assert min(box['height'] for box in controls) >= (44 if width <= 640 else 38)
+    # One orange key in the form.
+    assert page.locator('#dex-request .key--primary:visible').count() == 1
+
+
+@pytest.mark.parametrize('look', THEMES)
+@pytest.mark.parametrize('width,height', SIZES)
+def test_the_train_and_evolve_forms_are_even_at_every_size(page, adventure, width, height, look):
+    url, emu = adventure
+    emu.policy.answers['evolve'] = evolve_options(trade=['Espeon'])
+    page.set_viewport_size({'width': width, 'height': height})
+    pc(page, url)
+    theme(page, look)
+    page.locator('#pc-trade-action').scroll_into_view_if_needed()
+    check_even(page, '#pc-detail', '#pc-trade-action .key')
+    picture(page, 'pc-keys')
+    for name in ('Train', 'Evolve'):
+        key(page, name).click()
+        settle(page)
+        check_even(page, '#pc-detail', '#pc-request .queue-foot .key')
+        if name == 'Evolve':
+            rows = boxes(page, '.queue-choice')
+            assert len(rows) == 3
+            same([box['width'] for box in rows])
+            same([after['y'] - before['bottom'] for before, after in zip(rows, rows[1:])])
+            assert min(box['height'] for box in rows) >= 44
+        picture(page, name.lower())
+        page.keyboard.press('Escape')
+        expect(key(page, name)).to_be_focused()
+
+
+@pytest.mark.parametrize('look', THEMES)
+@pytest.mark.parametrize('width,height', SIZES)
+def test_the_state_of_a_request_is_even_at_every_size(page, adventure, width, height, look):
+    url, emu = adventure
+    requests = fill(emu.policy.requests, hunt('a', encounters=9000), train('b', mons(emu)[0]))
+    requests.run('a')
+    requests._clock = 0
+    requests.queue = replace(requests.queue, requests=(replace(requests.queue.requests[0], spent=int(3.2 * HOUR), seen=1284),
+                                                       requests.queue.requests[1]))
+    requests.wait('b', 'After the Champion, because the story comes first')
+    page.set_viewport_size({'width': width, 'height': height})
+    dex(page, url)
+    theme(page, look)
+    page.locator('#detail').evaluate('dialog => dialog.close()')
+    line = boxes(page, '#queue-line')[0]
+    top = boxes(page, '.identity')[0]
+    assert abs(line['x'] - top['x']) <= 1 and line['height'] >= (44 if width <= 640 else 40)
+    assert 'Hunt a shiny Pikachu' in line['text'] and '1 more in the queue' in line['text']
+    picture(page, 'line')
+    dex(page, url)
+    key(page, 'Hunt').click()
+    settle(page)
+    expect(page.locator('#dex-request .queue-status')).to_have_text('Running')
+    check_even(page, '#dex-request', '#dex-request .queue-foot .key')
+    cells = boxes(page, '#dex-request .meter i')
+    assert len(cells) == 20 and page.locator('#dex-request .meter i.on').count() == 2
+    same([box['width'] for box in cells])
+    readings = boxes(page, '#dex-request .pc-sum')
+    assert [box['text'] for box in readings] == ['In the queue1 of 2', 'Seen so far1,284 of 9,000', 'Time used3 h 12 m of 24 h']
+    values = boxes(page, '#dex-request .pc-sum dd')
+    assert all(value['right'] <= cell['right'] - 8 for value, cell in zip(values, readings))
+    same([box['width'] for box in readings])
+    picture(page, 'state-running')
+    pc(page, url)
+    key(page, 'Train').click()
+    settle(page)
+    expect(page.locator('#pc-request .queue-status')).to_contain_text('Waiting: After the Champion')
+    check_even(page, '#pc-detail', '#pc-request .queue-foot .key')
+    picture(page, 'state-waiting')
+
+
+def test_a_hunt_is_added_with_what_the_form_says_and_then_shows_its_state(page, adventure):
+    url, emu = adventure
+    dex(page, url)
+    key(page, 'Hunt').click()
+    expect(page.locator('#copy-back, [data-act="back"]').locator('visible=true')).to_be_focused()
+    hours, line = page.get_by_label('Stop after'), page.locator('#queue-expect')
+    expect(hours).to_have_value('2')
+    expect(line).to_have_text('About 30 minutes at the current speed on average. It can take much longer.')
+    page.get_by_role('button', name='Shiny', exact=True).click()
+    expect(hours).to_have_value('24')
+    expect(line).to_have_text('About 40 hours at the current speed on average. It can take much longer.')
+    page.get_by_role('button', name='DV rating', exact=True).click()
+    expect(hours).to_have_value('2')
+    page.get_by_role('button', name='3★ or better').click()
+    expect(line).to_have_text('About 5 hours at the current speed on average. The limit of 2 game hours, 2 hours at this speed,'
+                              ' is well under that, so it will probably end without one.')
+    page.get_by_role('button', name='4★ perfect').click()
+    expect(line).to_have_text('The odds are not known, so nobody can say how long it takes.')
+    page.get_by_role('button', name='3★ or better').click()
+    hours.fill('9')
+    page.get_by_label('Or after').fill('500')
+    page.get_by_label('Place').select_option('grass:83')
+    # A person's own hours stay when another choice changes.
+    page.get_by_role('button', name='Shiny', exact=True).click()
+    expect(hours).to_have_value('9')
+    page.get_by_role('button', name='DV rating', exact=True).click()
+    page.get_by_role('button', name='Add to queue').click()
+    expect(page.locator('#dex-request .queue-label')).to_have_text('Hunt a Pikachu with 3★ DVs or better (Power Plant, grass)')
+    [row] = emu.policy.requests
+    assert (row.hours, row.encounters, row.target['rating'], row.target['place']) == (9, 500, 3, 'grass:83')
+    expect(page.locator('#dex-request [data-act="back"]')).to_be_focused()
+    page.get_by_role('button', name='Cancel this request').click()
+    expect(page.locator('#dex-entry')).to_be_visible()
+    expect(key(page, 'Hunt')).to_be_focused()
+    assert not emu.policy.requests
+    # The key opens the form again once its options are back.
+    key(page, 'Hunt').click()
+    expect(page.locator('#queue-form')).to_be_visible()
+
+
+def test_training_and_evolving_name_the_right_pokemon(page, adventure):
+    url, emu = adventure
+    pc(page, url, box=1)
+    key(page, 'Train').click()
+    page.get_by_label('Train to').select_option('50')
+    page.get_by_label('Don’t evolve').check()
+    expect(page.locator('#queue-expect')).to_have_text('About 6 hours at the current speed on average.')
+    expect(page.get_by_label('Stop after')).to_have_value('12')
+    page.get_by_label('Stop after').press('Enter')
+    expect(page.locator('#pc-request .queue-label')).to_have_text('Train Eevee to level 50 without evolving')
+    page.get_by_role('button', name='Back to EEVEE').click()
+    key(page, 'Evolve').click()
+    page.get_by_label('Jolteon').check()
+    expect(page.locator('#queue-expect')).to_have_text('How long it takes is not known.')
+    assert page.get_by_label('Flareon').is_disabled()
+    page.get_by_role('button', name='Add to queue').click()
+    expect(page.locator('#pc-request .queue-label')).to_have_text('Evolve Eevee into Jolteon')
+    training, evolving = emu.policy.requests
+    assert emu.policy.requests.protects(mons(emu)[1]) and not emu.policy.requests.protects(mons(emu)[0])
+    assert (training.target['level'], training.target['evolve'], evolving.target['into']) == (50, False, 135)
+
+
+def test_the_poll_and_the_arrow_keys_leave_an_open_form_alone(page, adventure):
+    url, emu = adventure
+    dex(page, url)
+    key(page, 'Hunt').click()
+    page.get_by_label('Stop after').fill('37')
+    page.get_by_label('Or after').fill('12')
+    page.get_by_label('Or after').focus()
+    # Another person's request and a new state both reach the page while the form is open.
+    fill(emu.policy.requests, hunt('z', 'Hunt an Abra', 63))
+    emu.snapshot = replace(emu.snapshot, seen=frozenset({1, 25, 63, 133, 150}), owned=frozenset({1, 25, 63, 133}))
+    page.evaluate('() => refreshStatus()')
+    expect(page.locator('#queue-line')).to_be_visible(timeout=8000)
+    page.keyboard.press('ArrowRight')
+    page.keyboard.press('ArrowLeft')
+    expect(page.get_by_label('Stop after')).to_have_value('37')
+    expect(page.get_by_label('Or after')).to_have_value('12')
+    expect(page.get_by_label('Or after')).to_be_focused()
+    expect(page.locator('#queue-name')).to_have_text('Pikachu')
+    # An add to the queue as it was is sent again to the queue of now.
+    page.get_by_role('button', name='Add to queue').click()
+    expect(page.locator('#dex-request .queue-label')).to_have_text('Hunt a Pikachu')
+    assert len(emu.policy.requests) == 2
+
+
+def test_back_and_escape_return_to_the_same_place_in_the_popup(page, adventure):
+    url, _ = adventure
+    page.set_viewport_size({'width': 768, 'height': 600})
+    dex(page, url)
+    page.locator('#detail').evaluate('dialog => { dialog.scrollTop = 160 }')
+    for leave in (lambda: page.get_by_role('button', name='Back to Pikachu').click(), lambda: page.keyboard.press('Escape')):
+        # A real click would scroll the popup first.
+        key(page, 'Hunt').evaluate('button => button.click()')
+        assert page.locator('#detail').get_attribute('aria-labelledby') == 'queue-name'
+        assert page.locator('#detail').evaluate('dialog => dialog.scrollTop') == 0
+        leave()
+        expect(key(page, 'Hunt')).to_be_focused()
+        assert page.locator('#detail').evaluate('dialog => dialog.scrollTop') == 160
+        assert page.locator('#detail').get_attribute('aria-labelledby') == 'detail-name'
+    page.keyboard.press('Escape')
+    assert not page.locator('#detail').evaluate('dialog => dialog.open')
+    expect(page.locator('#grid [data-dex="25"]')).to_be_focused()
+    # Closing over an open form leaves the next popup on its entry.
+    page.locator('#grid [data-dex="25"]').click()
+    key(page, 'Hunt').click()
+    page.locator('#close-detail').click()
+    page.locator('#grid [data-dex="25"]').click()
+    expect(page.locator('#dex-entry')).to_be_visible()
+    expect(page.locator('#dex-request')).to_be_hidden()
+
+
+def test_a_key_is_left_out_when_it_never_applies_and_disabled_with_the_reason_when_not_now(page, adventure):
+    url, emu = adventure
+    emu.policy.answers['train'] = train_options(why='The Day Care has it')
+    emu.policy.answers['evolve'] = evolve_options(offered=False)
+    pc(page, url)
+    expect(key(page, 'Evolve')).to_be_hidden()
+    train_key = key(page, 'Train')
+    assert train_key.get_attribute('aria-disabled') == 'true'
+    before = boxes(page, '#pc-trade-action .key')
+    train_key.focus()
+    expect(page.locator('#queue-why-train')).to_be_visible()
+    expect(page.locator('#queue-why-train')).to_have_text('The Day Care has it')
+    assert boxes(page, '#pc-trade-action .key') == before
+    assert page.evaluate(CUT, '#pc-detail') == []
+    picture(page, 'key-disabled')
+    train_key.click(force=True)
+    expect(page.locator('#pc-request')).to_be_hidden()
+    # Level 100 has nothing left to train, and a species with no wild place nothing to hunt.
+    pc(page, url, slot=2, box=1)
+    assert page.locator('.queue-key[data-kind="train"]').count() == 0
+    dex(page, url, 150)
+    assert key(page, 'Hunt').count() == 0 or emu.policy.asked[-1] == ('hunt', {'species': 150})
+
+
+def test_the_keys_do_not_move_while_the_options_load(page, adventure):
+    url, _ = adventure
+    waiting = []
+    page.route('**/api/queue/options*', lambda route: waiting.append(route))
+    page.goto(f'{url}/pc?box=party&slot=1')
+    page.locator('#pc-detail[open]').wait_for()
+    page.wait_for_function('() => document.querySelectorAll(".queue-key").length === 2')
+    while len(waiting) < 2:
+        page.wait_for_timeout(20)
+    before = boxes(page, '#pc-trade-action a')
+    assert not key(page, 'Train').is_visible()
+    for route in waiting:
+        route.continue_()
+    expect(key(page, 'Train')).to_be_visible()
+    expect(key(page, 'Evolve')).to_be_visible()
+    assert boxes(page, '#pc-trade-action a') == before
+
+
+@pytest.mark.parametrize('width,height', SIZES)
+def test_a_blocked_choice_says_why_and_where_the_setting_is(page, adventure, width, height):
+    url, emu = adventure
+    emu.policy.answers['hunt'] = hunt_options(success={'shiny': SHINY_OFF, 'dvs2': None, 'dvs3': None, 'dvs4': SHINY_OFF})
+    page.set_viewport_size({'width': width, 'height': height})
+    dex(page, url)
+    key(page, 'Hunt').click()
+    assert page.get_by_role('button', name='Shiny', exact=True).is_disabled()
+    expect(page.locator('.queue-reason')).to_have_text(
+        f'Shiny, 4★ {SHINY_OFF}. Change it in this adventure’s settings in the Library.')
+    page.get_by_role('button', name='DV rating', exact=True).click()
+    assert page.get_by_role('button', name='4★ perfect').is_disabled()
+    assert page.evaluate(CUT, '#dex-request') == []
+    picture(page, 'hunt-blocked')
+
+
+def test_a_refused_add_shows_its_reason_and_keeps_the_form(page, adventure, expected_errors):
+    url, emu = adventure
+    dex(page, url)
+    key(page, 'Hunt').click()
+    page.get_by_label('Stop after').fill('80')
+    expect(page.locator('#queue-expect')).to_have_text('Choose from 1 to 72 game hours.')
+    expected_errors(*refused('/api/queue', 400))
+    page.get_by_role('button', name='Add to queue').click()
+    expect(page.locator('#dex-request .queue-error')).to_have_text('Choose from 1 to 72 game hours')
+    expect(page.get_by_label('Stop after')).to_have_value('80')
+    picture(page, 'hunt-refused')
+    page.get_by_label('Stop after').fill('8')
+    page.get_by_role('button', name='Add to queue').click()
+    expect(page.locator('#dex-request .queue-label')).to_have_text('Hunt a Pikachu')
+
+
+def test_someone_who_only_watches_sees_a_request_and_no_way_to_change_it(page, adventure, monkeypatch):
+    from pokesim import config
+    url, emu = adventure
+    monkeypatch.setattr(config, 'VIEWER_ONLY', True)
+    dex(page, url)
+    expect(key(page, 'Hunt')).to_be_hidden()
+    fill(emu.policy.requests, hunt('a'))
+    page.reload()
+    settle(page)
+    key(page, 'Hunt').click()
+    expect(page.locator('#dex-request .queue-label')).to_have_text('Hunt a shiny Pikachu')
+    assert page.get_by_role('button', name='Cancel this request').count() == 0
+
+
+def test_the_line_goes_when_the_queue_is_empty_and_leads_to_up_next(page, adventure):
+    url, emu = adventure
+    page.goto(url + '/pc')
+    settle(page)
+    expect(page.locator('#queue-line')).to_be_hidden()
+    fill(emu.policy.requests, hunt('a'))
+    expect(page.locator('#queue-line')).to_be_visible(timeout=8000)
+    page.locator('#queue-line').click()
+    page.wait_for_url('**/#up-next')
+    expect(page.locator('#up-next')).to_be_visible()
+    expect(page.locator('#up-next')).to_be_in_viewport()
+    resize(page, 320, 700)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

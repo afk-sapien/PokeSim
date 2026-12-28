@@ -97,11 +97,14 @@ def install_state(app, game):
     emu = game.emu
     live_party = party_reader(game)
 
+    def status_now():
+        return with_queue(emu.status(), game)
+
     @app.get("/api/state")
     def state(storage: bool = Query(False), view: Literal['live'] | None = Query(None)):
         """Live state. `?storage=1` adds the boxed Pokémon list, which the live page never draws.
         `?view=live` trims the plan to the fields the live page draws."""
-        status = with_queue(emu.status(), emu)
+        status = status_now()
         if not storage:
             status = without_stored_pokemon(status)
         if view == 'live':

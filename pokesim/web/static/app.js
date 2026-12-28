@@ -288,6 +288,7 @@ const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 async function refreshState() {
   if (stateBusy) return
   stateBusy = true
+  const asked = Date.now()
   try {
     const response = await PokeSim.fetch('/api/state?view=live', {cache: 'no-store'})
     if (!response.ok) throw new Error('Unavailable')
@@ -374,9 +375,9 @@ async function refreshState() {
       set('#action-tag', 'textContent', action)
       set('#progress', 'textContent', `${action ? ', ' : ''}${fmt(strategy?.visited_tiles)} tiles explored`)
     }
-    // The Stats page listens for this instead of asking again.
+    // The Stats page and the queue listen for this instead of asking again.
     if (typeof CustomEvent === 'function') {
-      document.dispatchEvent?.(new CustomEvent('pokesim:state', {detail: {state, objective: steady, reason: shownReason, playback, planning}}))
+      document.dispatchEvent?.(new CustomEvent('pokesim:state', {detail: {state, asked, objective: steady, reason: shownReason, playback, planning}}))
     }
     if (!game) return
     set('#live-heading', 'textContent', game.map_name)
