@@ -106,17 +106,51 @@ def test_the_rows_say_what_each_request_does(page, live):
         ['Cancelled, 0 m of 24 h, 0 seen', 'Stopped at its limit, 0 m of 24 h, 0 seen', 'Done, 0 m of 24 h, 0 seen'])
 
 
-def test_a_training_shows_the_time_it_used_and_no_meter(page, live):
+@pytest.mark.parametrize('look', THEMES)
+@pytest.mark.parametrize('width,height', SIZES)
+def test_a_request_without_a_time_limit_shows_what_it_did_and_no_meter(page, live, width, height, look):
     url, emu = live
     requests = emu.policy.requests
-    requests.edit({'op': 'cancel', 'id': 'c'})
-    fill(requests, {'id': 't', 'kind': 'train', 'label': 'Train Eevee to level 50', 'hours': 72, 'spent': HOUR + 600 * 60,
-                    'target': {'key': 'k', 'level': 50, 'evolve': True}})
+    for ident in ('b', 'c', 'd'):
+        requests.edit({'op': 'cancel', 'id': ident})
+    held = {'hours': 72, 'spent': HOUR + 600 * 60}
+    fill(requests, hunt('free', 'Hunt a shiny Magikarp', 129, hours=None, spent=52 * HOUR, seen=12840),
+         hunt('met', 'Hunt a Ditto', 132, 'any', None, encounters=500, spent=600 * 60, seen=12),
+         {'id': 't', 'kind': 'train', 'label': 'Train Eevee to level 50 without evolving', 'level': 47, **held,
+          'target': {'key': 'k', 'level': 50, 'evolve': False}},
+         {'id': 'new', 'kind': 'train', 'label': 'Train Abra to level 60', 'level': 34, 'hours': 72,
+          'target': {'key': 'm', 'level': 60, 'evolve': True}},
+         {'id': 'e', 'kind': 'evolve', 'label': 'Evolve Eevee into Jolteon', 'level': 34, **held,
+          'target': {'key': 'n', 'into': 135, 'item': 33}})
+    open_live(page, url, width, height)
+    theme(page, look)
+    expect(page.locator('.queue-row .queue-note')).to_have_text([
+        '3 h 12 m of 24 h, 1,284 of 9,000 seen', '52 h used, 12,840 seen', '10 m used, 12 of 500 seen',
+        'Level 47 of 50, 1 h 10 m used', 'Level 34 of 60', '1 h 10 m used'])
+    expect(page.locator('.queue-row .meter')).to_have_count(1)
+    notes = boxes(page, '.queue-row .queue-note')
+    same([box['x'] for box in notes])
+    same([box['width'] for box in notes])
+    if width <= 860:
+        # A row without a meter leaves no room for one.
+        states = boxes(page, '.queue-row .queue-status')[1:]
+        assert max(note['y'] - state['bottom'] for note, state in zip(notes[1:], states)) <= 10
+    assert page.evaluate(CUT, '#up-next') == []
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    picture(page, 'up-next-no-limit')
+
+
+def test_a_hunt_without_a_time_limit_is_added_again_without_one(page, live):
+    url, emu = live
+    fill(emu.policy.requests, hunt('free', 'Hunt a shiny Magikarp', 129, hours=None, spent=2 * HOUR, seen=40))
+    emu.policy.requests.edit({'op': 'cancel', 'id': 'free'})
     open_live(page, url)
-    row = page.locator('[data-id="t"]')
-    expect(row.locator('.queue-note')).to_have_text('1 h 10 m used')
-    expect(row.locator('.meter')).to_have_count(0)
-    same([box['x'] for box in boxes(page, '.queue-note')])
+    page.locator('#queue-ended summary').click()
+    expect(page.locator('#queue-done .queue-status').first).to_have_text('Cancelled, 2 h used, 40 seen')
+    page.get_by_role('button', name='Add again: Hunt a shiny Magikarp').click()
+    expect(page.locator('#queue-said')).to_have_text('Hunt a shiny Magikarp added again')
+    last = list(emu.policy.requests)[-1]
+    assert (last.target['species'], last.hours, last.spent) == (129, None, 0)
 
 
 def test_the_keys_move_and_remove_and_add_again(page, live):

@@ -139,6 +139,7 @@ def test_the_hunt_form_is_even_at_every_size(page, adventure, width, height, loo
         same([after['y'] - before['bottom'] for before, after in zip(fields, fields[1:])])
         pair = boxes(page, '#dex-request .queue-pair .field')
         same([box['width'] for box in pair])
+        same([box['width'] for box in boxes(page, '#dex-request .queue-pair input')])
         check_even(page, '#dex-request', '#dex-request .queue-foot .key')
         picture(page, 'hunt-'+ name.lower().replace(' ', '-'))
     controls = boxes(page, '#dex-request :is(.segmented button, input, select)')
@@ -215,6 +216,100 @@ def test_the_state_of_a_request_is_even_at_every_size(page, adventure, width, he
     picture(page, 'state-waiting')
 
 
+@pytest.mark.parametrize('look', THEMES)
+@pytest.mark.parametrize('width,height', SIZES)
+def test_the_state_of_a_hunt_without_a_time_limit_has_no_meter(page, adventure, width, height, look):
+    url, emu = adventure
+    fill(emu.policy.requests, hunt('a', hours=None, encounters=500, spent=int(3.2 * HOUR), seen=12))
+    emu.policy.requests.run('a')
+    page.set_viewport_size({'width': width, 'height': height})
+    dex(page, url)
+    theme(page, look)
+    key(page, 'Hunt').click()
+    settle(page)
+    expect(page.locator('#dex-request .pc-sum')).to_have_text(['In the queue1 of 1', 'Seen so far12 of 500', 'Time used3 h 12 m'])
+    expect(page.locator('#dex-request .meter')).to_have_count(0)
+    same([box['width'] for box in boxes(page, '#dex-request .pc-sum')])
+    check_even(page, '#dex-request', '#dex-request .queue-foot .key')
+    picture(page, 'state-no-limit')
+
+
+def shown_places(page):
+    return page.locator('[name="place"] option').all_text_contents()
+
+
+@pytest.mark.parametrize('look', THEMES)
+@pytest.mark.parametrize('width,height', SIZES)
+def test_the_place_list_holds_the_twenty_best_that_can_be_searched(page, adventure, width, height, look):
+    url, emu = adventure
+    open_places = [place(f'grass:{n}', f'Route {n}, grass', n) for n in range(1, 41)]
+    # The slowest for any catch is the quickest for a shiny, and the next one never gives one.
+    open_places[39]['frames']['shiny'] = HOUR
+    open_places[0]['blocked'] = {'shiny': SHINY_OFF}
+    emu.policy.answers['hunt'] = hunt_options(name='Magikarp', places=[
+        *open_places, *(place(f'rod:{n}', LONG, why='Needs a Super Rod') for n in range(80))])
+    page.set_viewport_size({'width': width, 'height': height})
+    dex(page, url, 129)
+    theme(page, look)
+    key(page, 'Hunt').click()
+    settle(page)
+    assert shown_places(page) == ['Best place', *(f'Route {n}, grass' for n in range(1, 21))]
+    if PICTURES:
+        # A closed list shows one place, and no picture holds an open one.
+        page.locator('[name="place"]').evaluate('list => { list.size = 21; list.style.height = "auto" }')
+        picture(page, 'hunt-places')
+        page.locator('[name="place"]').evaluate('list => { list.size = 0; list.style.height = "" }')
+    picture(page, 'hunt-long-list')
+    chosen = page.get_by_label('Place')
+    chosen.select_option('grass:20')
+    page.get_by_role('button', name='Shiny', exact=True).click()
+    assert shown_places(page) == ['Best place', 'Route 40, grass', *(f'Route {n}, grass' for n in range(2, 21))]
+    expect(chosen).to_have_value('grass:20')
+    chosen.select_option('grass:40')
+    page.get_by_role('button', name='Any catch', exact=True).click()
+    # It is far down the list for any catch, and it stays.
+    expect(chosen).to_have_value('grass:40')
+    assert len(shown_places(page)) == 21
+    chosen.select_option('grass:1')
+    page.get_by_role('button', name='Shiny', exact=True).click()
+    expect(chosen).to_have_value('')
+    expect(page.locator('#queue-expect')).to_have_text('About 60 minutes at the current speed on average. It can take much longer.')
+
+
+def test_places_that_cannot_be_searched_are_listed_when_none_can(page, adventure):
+    url, emu = adventure
+    emu.policy.answers['hunt'] = hunt_options(places=[place(f'rod:{n}', f'Route {n}, Super Rod', n, why='Needs a Super Rod') for n in range(1, 31)])
+    dex(page, url)
+    key(page, 'Hunt').click()
+    assert shown_places(page) == ['Best place', *(f'Route {n}, Super Rod (Needs a Super Rod)' for n in range(1, 21))]
+    assert page.locator('[name="place"] option:disabled').count() == 20
+    expect(page.locator('#queue-expect')).to_have_text('No place can be searched right now. The hunt waits until one can.')
+
+
+def test_a_shiny_hunt_is_added_without_a_limit(page, adventure):
+    url, emu = adventure
+    dex(page, url)
+    key(page, 'Hunt').click()
+    page.get_by_role('button', name='Shiny', exact=True).click()
+    page.get_by_role('button', name='Add to queue').click()
+    expect(page.locator('#dex-request .pc-sum')).to_have_text(['In the queue1 of 1', 'Seen so far0', 'Time used0 m'])
+    [row] = emu.policy.requests
+    assert (row.hours, row.encounters) == (None, None)
+
+
+def test_a_field_that_holds_no_number_is_not_taken_for_no_limit(page, adventure, expected_errors):
+    url, emu = adventure
+    dex(page, url)
+    key(page, 'Hunt').click()
+    page.get_by_label('Stop after').fill('')
+    page.get_by_label('Stop after').press_sequentially('1e')
+    expect(page.locator('#queue-expect')).to_have_text('Choose from 1 to 999 game hours, or none.')
+    expected_errors(*refused('/api/queue', 400))
+    page.get_by_role('button', name='Add to queue').click()
+    expect(page.locator('#dex-request .queue-error')).to_have_text('Choose from 1 to 999 game hours, or none')
+    assert not emu.policy.requests
+
+
 def test_a_hunt_is_added_with_what_the_form_says_and_then_shows_its_state(page, adventure):
     url, emu = adventure
     dex(page, url)
@@ -224,7 +319,8 @@ def test_a_hunt_is_added_with_what_the_form_says_and_then_shows_its_state(page, 
     expect(hours).to_have_value('2')
     expect(line).to_have_text('About 30 minutes at the current speed on average. It can take much longer.')
     page.get_by_role('button', name='Shiny', exact=True).click()
-    expect(hours).to_have_value('24')
+    expect(hours).to_have_value('')
+    assert hours.get_attribute('placeholder') == page.get_by_label('Or after').get_attribute('placeholder') == 'No limit'
     expect(line).to_have_text('About 40 hours at the current speed on average. It can take much longer.')
     page.get_by_role('button', name='DV rating', exact=True).click()
     expect(hours).to_have_value('2')
@@ -240,7 +336,11 @@ def test_a_hunt_is_added_with_what_the_form_says_and_then_shows_its_state(page, 
     # A person's own hours stay when another choice changes.
     page.get_by_role('button', name='Shiny', exact=True).click()
     expect(hours).to_have_value('9')
+    # So does a field they emptied.
+    hours.fill('')
     page.get_by_role('button', name='DV rating', exact=True).click()
+    expect(hours).to_have_value('')
+    hours.fill('9')
     page.get_by_role('button', name='Add to queue').click()
     expect(page.locator('#dex-request .queue-label')).to_have_text('Hunt a Pikachu with 3★ DVs or better (Power Plant, grass)')
     [row] = emu.policy.requests
@@ -422,14 +522,14 @@ def test_a_refused_add_shows_its_reason_and_keeps_the_form(page, adventure, expe
     url, emu = adventure
     dex(page, url)
     key(page, 'Hunt').click()
-    page.get_by_label('Stop after').fill('80')
-    expect(page.locator('#queue-expect')).to_have_text('Choose from 1 to 72 game hours.')
+    page.get_by_label('Stop after').fill('1000')
+    expect(page.locator('#queue-expect')).to_have_text('Choose from 1 to 999 game hours, or none.')
     expected_errors(*refused('/api/queue', 400))
     page.get_by_role('button', name='Add to queue').click()
-    expect(page.locator('#dex-request .queue-error')).to_have_text('Choose from 1 to 72 game hours')
+    expect(page.locator('#dex-request .queue-error')).to_have_text('Choose from 1 to 999 game hours, or none')
     # The same sentence is not said twice.
     expect(page.locator('#queue-expect')).to_have_text('')
-    expect(page.get_by_label('Stop after')).to_have_value('80')
+    expect(page.get_by_label('Stop after')).to_have_value('1000')
     picture(page, 'hunt-refused')
     page.get_by_label('Stop after').fill('8')
     page.get_by_role('button', name='Add to queue').click()

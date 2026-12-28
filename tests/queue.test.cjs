@@ -51,9 +51,23 @@ test('a limit well under the expected time is said in the same line', () => {
   assert.match(expectation({...hunt, kind: 'train'}), /end before it is done\.$/)
 })
 
-test('hours that are not allowed are named', () => {
+test('without a limit only the average is said', () => {
   const {expectation} = load().queue
-  for (const hours of [0, 73, 1.5, NaN]) assert.equal(expectation({frames: HOUR, hours, speed: 1}), 'Choose from 1 to 72 game hours.')
+  const hunt = {frames: 4000 * HOUR, each: HOUR / 60, hours: null, encounters: null, speed: 1}
+  assert.equal(expectation(hunt), 'About 167 days at the current speed on average. It can take much longer.')
+  assert.match(expectation({...hunt, hours: 999}), /The limit of 999 game hours, 42 days at this speed, is well under that/)
+  assert.match(expectation({...hunt, encounters: 100}), /The limit of 100 encounters is well under that/)
+})
+
+test('a limit that is not allowed is named in the words of the server', () => {
+  const {expectation} = load().queue
+  const hunt = {frames: HOUR, hours: 2, encounters: null, speed: 1}
+  const server = fs.readFileSync('pokesim/web/queue_routes.py', 'utf8')
+  assert.match(server, /'Choose from \{low\} to \{high\} game hours, or none'/)
+  assert.match(server, /'Choose from 1 to 1,000,000 encounters, or none'/)
+  for (const hours of [0, 1000, 1.5, -1]) assert.equal(expectation({...hunt, hours}), 'Choose from 1 to 999 game hours, or none.')
+  for (const encounters of [0, 1.5, -1, 1000001]) assert.equal(expectation({...hunt, encounters}), 'Choose from 1 to 1,000,000 encounters, or none.')
+  assert.match(expectation({...hunt, hours: 999, encounters: 1000000}), /^About/)
 })
 
 test('times are read in the unit that fits', () => {
@@ -71,11 +85,49 @@ test('the meter fills in twenty cells and turns before the limit', () => {
   assert.match(hunt(0.1), /data-level="ok".*aria-label="Time used, 1 h of 10 h"/)
 })
 
-test('a training has no limit to fill a meter with', () => {
-  const {meter, timeUsed, seenSoFar} = load().queue
-  const row = {kind: 'train', spent: 3 * HOUR, hours: 72, seen: 0}
-  assert.deepEqual([meter(row), timeUsed(row), seenSoFar(row)], ['', '3 h used', ''])
-  assert.equal(timeUsed({...row, spent: 0}), '')
+test('a hunt with no hours limit shows what it used and no meter', () => {
+  const {meter, used} = load().queue
+  const row = {kind: 'hunt', spent: 3 * HOUR, hours: null, encounters: null, seen: 1284}
+  assert.deepEqual([meter(row), used(row)], ['', '3 h used, 1,284 seen'])
+  assert.equal(used({...row, encounters: 5000}), '3 h used, 1,284 of 5,000 seen')
+  assert.equal(used({...row, hours: 24}), '3 h of 24 h, 1,284 seen')
+  assert.equal(used({...row, spent: 0, seen: 0}), '0 m used, 0 seen')
+})
+
+test('a training shows its level and then the time, and neither it nor an evolution has a meter', () => {
+  const {meter, progressOf} = load().queue
+  const train = {kind: 'train', spent: HOUR + 10 * 3600, hours: 72, seen: 0, level: 47, target: {level: 50}}
+  assert.equal(progressOf(train), 'Level 47 of 50, 1 h 10 m used')
+  assert.equal(progressOf({...train, spent: 0}), 'Level 47 of 50')
+  assert.equal(progressOf({...train, level: null}), '1 h 10 m used')
+  assert.equal(progressOf({...train, level: null, spent: 0}), '')
+  const evolve = {...train, kind: 'evolve', target: {into: 134}}
+  assert.equal(progressOf(evolve), '1 h 10 m used')
+  assert.deepEqual([meter(train), meter(evolve)], ['', ''])
+})
+
+const place = (key, any, shiny = any * 80, why = null, blocked = {}) => ({key, why, blocked, frames: {any, shiny}})
+const keysOf = rows => rows.map(row => row.key).join()
+
+test('the places that can be searched come best first for what counts, twenty at most', () => {
+  const {listed} = load().queue
+  const places = [place('a', 1, 900), place('b', 2, 100), place('c', 3, null), place('d', 4, 50, 'Needs a Super Rod'), place('e', 5, 10, null, {shiny: 'Never'})]
+  assert.equal(keysOf(listed(places, 'any')), 'a,b,c,e')
+  // One whose time is not known comes after those with one.
+  assert.equal(keysOf(listed(places, 'shiny')), 'b,a,c')
+  const many = Array.from({length: 30}, (_, i) => place(`p${i}`, i + 1))
+  assert.equal(listed(many, 'any').length, 20)
+  // A place a person chose stays, as long as it can be used.
+  assert.equal(keysOf(listed(many, 'any', 'p25').slice(-2)), 'p18,p25')
+  assert.equal(keysOf(listed(places, 'shiny', 'e')), 'b,a,c')
+})
+
+test('the places that cannot be searched are listed only when none can', () => {
+  const {listed} = load().queue
+  const shut = Array.from({length: 30}, (_, i) => place(`p${i}`, i + 1, null, 'Needs a Super Rod'))
+  assert.equal(listed(shut, 'any').length, 20)
+  assert.equal(keysOf(listed([...shut, place('open', 99)], 'any')), 'open')
+  assert.equal(keysOf(listed([place('a', 1, 1, null, {shiny: 'Never'})], 'shiny')), 'a')
 })
 
 test('an edit names the version seen and an add is sent again to a newer queue', async () => {

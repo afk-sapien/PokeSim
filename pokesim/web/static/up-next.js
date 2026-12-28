@@ -1,6 +1,6 @@
 // "Up next" on the Live page: the request queue in its order, and what ended last.
 (() => {
-  const {edit, take, listen, current, timeUsed, seenSoFar, meter, status, ENDINGS} = globalThis.RequestQueue
+  const {edit, take, listen, current, used, progressOf, meter, status, ENDINGS} = globalThis.RequestQueue
   const $ = selector => document.querySelector(selector)
   const {esc} = MonGrid
   const LIMIT = 20
@@ -57,6 +57,8 @@
     return node
   }
 
+  // A narrow row breaks between two readings and never inside one.
+  const unbroken = readings => esc(readings).replace(/(?<!,) /g, '&nbsp;')
   const number = (node, index) => put(node.querySelector('.queue-place'), String(index + 1))
   function drawRow(node, row, rows) {
     const index = rows.indexOf(row)
@@ -65,7 +67,7 @@
     put(node.querySelector('.queue-label'), esc(row.label))
     put(node.querySelector('.queue-status'), status(row))
     put(node.querySelector('.queue-meter'), meter(row))
-    put(node.querySelector('.queue-note'), esc([timeUsed(row), seenSoFar(row)].filter(Boolean).join(', ')))
+    put(node.querySelector('.queue-note'), unbroken(progressOf(row)))
     mark(node, 'data-state', row.state)
     mark(up, 'aria-label', `Move ${row.label} up`)
     mark(down, 'aria-label', `Move ${row.label} down`)
@@ -83,7 +85,7 @@
   }
   function drawDone(node, {request, how}) {
     put(node.querySelector('.queue-label'), esc(request.label))
-    put(node.querySelector('.queue-status'), `<i class="lamp"${how === 'done' ? ' data-on="ok"' : how === 'limit' ? ' data-on="warn"' : ''} aria-hidden="true"></i><span>${[ENDINGS[how], `${timeUsed(request)}`, seenSoFar(request)].filter(Boolean).join(', ')}</span>`)
+    put(node.querySelector('.queue-status'), `<i class="lamp"${how === 'done' ? ' data-on="ok"' : how === 'limit' ? ' data-on="warn"' : ''} aria-hidden="true"></i><span>${[ENDINGS[how], unbroken(used(request))].filter(Boolean).join(', ')}</span>`)
     mark(node.querySelector('button'), 'aria-label', `Add again: ${request.label}`)
   }
 

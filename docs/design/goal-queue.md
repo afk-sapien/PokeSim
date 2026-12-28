@@ -13,7 +13,7 @@ Status: built. A person asks the bot to hunt, train or evolve a chosen Pokémon,
 
 ## 1. What can be asked
 
-1. **Hunt** a species, from the Pokédex popup. It succeeds with any catch, with a shiny, or with a copy of at least 2, 3 or 4 stars. One star is any catch, so it is not offered. The place is the best one unless the person picks another. Hours from 1 to 72 and a number of encounters are its limits, 24 hours for a shiny and 2 otherwise.
+1. **Hunt** a species, from the Pokédex popup. It succeeds with any catch, with a shiny, or with a copy of at least 2, 3 or 4 stars. One star is any catch, so it is not offered. The place is the best one unless the person picks another. Game hours from 1 to 999 and a number of encounters are its limits, and each may be left empty for none. A shiny starts with no limit and the others with 2 hours. A hunt with no hours limit shows the time it used and no meter.
 2. **Train** one Pokémon, from the PC popup, to a level in steps of 10. With "Don't evolve" the bot presses B at its evolution, in every battle as long as the request is in the queue.
 3. **Evolve** one Pokémon with a stone, from the PC popup. Evolutions that need a trade are named with a pointer to Trading.
 
@@ -42,6 +42,8 @@ A Pokémon in a request is not released, traded away, bred or left at the Day Ca
 ## 5. What the pages ask the policy
 
 `Policy.request_options` answers what can be asked of a species or a held Pokémon, why something cannot be, and the mean number of frames it takes. It draws no random number and changes nothing in the run. The server checks every new request against the same answer.
+
+The form lists the 20 quickest places that can be searched now for what counts. Only when none can, it lists 20 that cannot, each with its reason.
 
 Red, Blue and Yellow with "Fair wild DVs" off roll a walked battle's DVs right after the encounter check, so a shiny or perfect Pokémon never appears in grass, caves, water or the Safari Zone. Each place says so. Fishing plays over a hundred frames of animation in between, so a rod is not blocked, but its odds are not known and no time is shown.
 

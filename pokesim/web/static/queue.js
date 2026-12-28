@@ -4,7 +4,10 @@
   const $ = selector => document.querySelector(selector)
   const esc = value => globalThis.MonGrid.esc(value)
   const HOUR = 60 * 3600
-  const [FEWEST_HOURS, MOST_HOURS] = [1, 72]
+  const [MOST_HOURS, MOST_ENCOUNTERS] = [999, 1000000]
+  // The game hours a training or an evolution gets, which nobody chooses.
+  const HELD_HOURS = 72
+  const PLACES_SHOWN = 20
   const METER_CELLS = 20
   const LAMPS = {running: 'ok', waiting: 'warn', ready: ''}
   const STATES = {running: 'Running', waiting: 'Waiting', ready: 'Waiting its turn'}
@@ -27,30 +30,43 @@
     const hours = Math.floor(minutes / 60)
     return [hours ? `${hours} h` : '', minutes % 60 || !hours ? `${minutes % 60} m` : ''].filter(Boolean).join(' ')
   }
-  // Only a hunt has a limit a person chose.
-  const timeUsed = row => row.kind === 'hunt' ? `${spent(row.spent)} of ${row.hours} h` : row.spent ? `${spent(row.spent)} used` : ''
+  // Only a hunt has a limit a person chose, and it may have none.
+  const timed = row => row.kind === 'hunt' && row.hours !== null
+  const timeUsed = row => timed(row) ? `${spent(row.spent)} of ${row.hours} h` : row.kind === 'hunt' || row.spent ? `${spent(row.spent)} used` : ''
   const seenSoFar = row => row.kind !== 'hunt' ? '' : `${row.seen.toLocaleString('en-US')}${row.encounters ? ` of ${row.encounters.toLocaleString('en-US')}` : ''} seen`
+  const together = parts => parts.filter(Boolean).join(', ')
+  const used = row => together([timeUsed(row), seenSoFar(row)])
+  // How far a request in the queue is. The level is known once the bot looked at the Pokémon.
+  const progressOf = row => together([row.kind === 'train' && row.level ? `Level ${row.level} of ${row.target.level}` : '', used(row)])
 
   function unknown(hunting, closed) {
     if (closed) return 'No place can be searched right now. The hunt waits until one can.'
     return hunting ? 'The odds are not known, so nobody can say how long it takes.' : 'How long it takes is not known.'
   }
+  // Null is no limit.
+  const allowed = (limit, most) => limit === null || Number.isInteger(limit) && limit >= 1 && limit <= most
+  // The limit that ends a request well before the game time it takes on average.
+  function tooShort({frames, each, hours, encounters, speed}, time) {
+    if (hours && hours * HOUR * 2 < frames) return `${plural(hours, 'game hour')}${speed ? `, ${time(hours * HOUR)} at this speed,` : ''}`
+    return encounters && each && encounters * each * 2 < frames ? plural(encounters, 'encounter') : ''
+  }
   // The line before the button. frames is the game time it takes on average, or null, each is the game time to
   // one wild encounter, and closed says that no place can be searched now.
-  function expectation({kind = 'hunt', frames, each, hours, encounters, speed, closed}) {
-    if (!(Number.isInteger(hours) && hours >= FEWEST_HOURS && hours <= MOST_HOURS)) return `Choose from ${FEWEST_HOURS} to ${MOST_HOURS} game hours.`
+  function expectation(asks) {
+    const {kind = 'hunt', frames, hours, encounters = null, speed, closed} = asks
+    if (!allowed(hours, MOST_HOURS)) return `Choose from 1 to ${MOST_HOURS} game hours, or none.`
+    if (!allowed(encounters, MOST_ENCOUNTERS)) return `Choose from 1 to ${MOST_ENCOUNTERS.toLocaleString('en-US')} encounters, or none.`
     const hunting = kind === 'hunt'
     if (!frames) return unknown(hunting, closed)
     const time = game => lasting(game / 60 / (speed || 1))
     const about = speed ? `About ${time(frames)} at the current speed on average.` : `About ${time(frames)} of game time on average.`
-    const end = hunting ? 'it will probably end without one' : 'it will probably end before it is done'
-    if (hours * HOUR * 2 < frames) return `${about} The limit of ${plural(hours, 'game hour')}${speed ? `, ${time(hours * HOUR)} at this speed,` : ''} is well under that, so ${end}.`
-    if (encounters && each && encounters * each * 2 < frames) return `${about} The limit of ${plural(encounters, 'encounter')} is well under that, so ${end}.`
+    const limit = tooShort(asks, time)
+    if (limit) return `${about} The limit of ${limit} is well under that, so it will probably end ${hunting ? 'without one' : 'before it is done'}.`
     return hunting ? `${about} It can take much longer.` : about
   }
 
   const meter = row => {
-    if (row.kind !== 'hunt') return ''
+    if (!timed(row)) return ''
     const share = Math.min(1, row.spent / (row.hours * HOUR))
     const on = share > 0 ? Math.max(1, Math.floor(share * METER_CELLS)) : 0
     return `<span class="meter" data-level="${share >= 0.9 ? 'warn' : 'ok'}" aria-hidden="true">${Array.from({length: METER_CELLS}, (_, i) => i < on ? '<i class="on"></i>' : '<i></i>').join('')}</span>`
@@ -127,13 +143,25 @@
     return [...by].map(([why, names]) => `<p class="queue-reason"><strong>${esc(names.join(', '))}</strong> ${esc(why.replace(/\.$/, ''))}.${/fair wild dvs/i.test(why) ? ' Change it in this adventure’s settings in the Library.' : ''}</p>`).join('')
   }
 
-  const placeOptions = (places, wanted) => option('', 'Best place') + places.map(row => {
-    const why = row.why || row.blocked?.[wanted]
+  const shut = (row, wanted) => row.why || row.blocked?.[wanted]
+  // The places the form lists, quickest to what counts first. A rare Pokémon has hundreds, so the ones that
+  // cannot be searched show only when none can, and a chosen one stays as long as it can be.
+  function listed(places, wanted, chosen) {
+    const open = places.filter(row => !shut(row, wanted))
+    const time = row => row.frames?.[wanted] ?? Number.MAX_VALUE
+    const rows = (open.length ? open : [...places]).sort((a, b) => time(a) - time(b))
+    const top = rows.slice(0, PLACES_SHOWN)
+    const kept = open.find(row => row.key === chosen)
+    if (kept && !top.includes(kept)) top[PLACES_SHOWN - 1] = kept
+    return top
+  }
+  const placeOptions = (places, wanted, chosen) => option('', 'Best place') + listed(places, wanted, chosen).map(row => {
+    const why = shut(row, wanted)
     return option(row.key, why ? `${row.label} (${why})` : row.label, Boolean(why))
   }).join('')
 
-  const LIMITS = `<div class="queue-pair">${field('Stop after', '<span class="queue-unit"><input name="hours" type="number" inputmode="numeric" min="1" max="72" step="1" required><span aria-hidden="true">game hours</span></span>')}`
-    + `${field('Or after', '<span class="queue-unit"><input name="encounters" type="number" inputmode="numeric" min="1" step="1" placeholder="No limit"><span aria-hidden="true">encounters</span></span>')}</div>`
+  const limit = (label, name, most, unit) => field(label, `<span class="queue-unit"><input name="${name}" type="number" inputmode="numeric" min="1" max="${most}" step="1" placeholder="No limit"><span aria-hidden="true">${unit}</span></span>`)
+  const LIMITS = `<div class="queue-pair">${limit('Stop after', 'hours', MOST_HOURS, 'game hours')}${limit('Or after', 'encounters', MOST_ENCOUNTERS, 'encounters')}</div>`
 
   const FIELDS = {
     hunt(options) {
@@ -162,7 +190,7 @@
     const success = pressed(form, 'success')
     return success === 'dvs' ? `dvs${pressed(form, 'rating')}` : success
   }
-  const best = (places, wanted) => places.find(row => !row.why && !row.blocked?.[wanted])
+  const best = (places, wanted) => listed(places, wanted).find(row => !shut(row, wanted))
 
   // The target of the form as the server takes it, with the game time it takes on average.
   const READ = {
@@ -184,10 +212,11 @@
     },
   }
 
-  const wholeNumber = value => value.trim() === '' ? null : Number(value)
+  // The browser reads what is no number, such as "1e", as an empty field, which would mean no limit. Zero is refused.
+  const limitOf = input => input.validity.badInput ? 0 : input.value === '' ? null : Number(input.value)
   function read(kind, form, options) {
-    const limits = kind === 'hunt' ? {hours: Number(form.elements.hours.value), encounters: wholeNumber(form.elements.encounters.value)}
-      : {hours: MOST_HOURS, encounters: null}
+    const limits = kind === 'hunt' ? {hours: limitOf(form.elements.hours), encounters: limitOf(form.elements.encounters)}
+      : {hours: HELD_HOURS, encounters: null}
     return {kind, ...READ[kind](form, options), ...limits}
   }
 
@@ -330,13 +359,14 @@
         const place = form.elements.place
         const kept = place.value
         if (event?.target !== place) {
-          place.innerHTML = placeOptions(options.places || [], wanted)
+          place.innerHTML = placeOptions(options.places || [], wanted, kept)
           place.value = kept
           if (!place.value || place.selectedOptions[0]?.disabled) place.value = ''
         }
+        // A shiny takes far longer than any number a person would guess.
+        if (!open.ownHours) form.elements.hours.value = wanted === 'shiny' ? '' : 2
       }
       const asks = read(kind, form, options)
-      if (kind === 'hunt' && !open.ownHours) asks.hours = form.elements.hours.value = asks.target.success === 'shiny' ? 24 : 2
       form.querySelector('.queue-expect').textContent = expectation({...asks, speed: options.speed})
     }
 
@@ -391,7 +421,7 @@
     const reading = (label, value) => value ? `<div class="pc-sum pc-readout"><dt class="micro">${label}</dt><dd>${esc(value)}</dd></div>` : ''
     // How far the request is: a hunt by its limits, the others by the level and what it has to become.
     const progress = {
-      hunt: request => reading('Seen so far', seenSoFar(request).replace(/ seen$/, '')) + reading('Time used', timeUsed(request)),
+      hunt: request => reading('Seen so far', seenSoFar(request).replace(/ seen$/, '')) + reading('Time used', timeUsed(request).replace(/ used$/, '')),
       train: ({target}) => reading('Level reached', subject.level) + reading('Target', `Level ${target.level}`),
       evolve: ({target}) => reading('Level reached', subject.level) + reading('Target', open.options.choices?.find(row => row.into === target.into)?.name),
     }
@@ -485,5 +515,5 @@
   }
 
   globalThis.RequestQueue = {popup, edit, take, listen: listener => listeners.add(listener), current: () => queue,
-    expectation, lasting, spent, timeUsed, seenSoFar, meter, lamp, status, ENDINGS}
+    expectation, listed, lasting, spent, used, progressOf, meter, status, ENDINGS}
 })()
