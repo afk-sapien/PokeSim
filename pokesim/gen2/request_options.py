@@ -5,9 +5,10 @@ from pokecore.gen2.ram import experience_at
 
 from ..planning.cost import FRAMES_PER_BATTLE
 from ..planning.queue import EVOLVE, HUNT, TRAIN
-from ..trade.preferences import answers, assign, blocked as unclear
+from ..trade.preferences import answers, tagged
 from . import places, stones, store_stock
 from .collection import CONTEST_FRAMES, ERRAND_FRAMES
+from .requests import ALIKE, alike
 from .training import site
 
 GONE = 'That Pokémon is not in the party or the PC'
@@ -43,16 +44,13 @@ def hunt(policy, snapshot, species):
 def subject(snapshot, target):
     """(the held Pokémon ``target`` names, why it cannot be told from another or None). ``box`` and ``position`` count
     from 1 as the pages list them, and a party Pokémon has no box."""
-    mons = [*snapshot.party, *snapshot.stored]
-    rows = [mon.to_dict(egg_view=True) for mon in mons]
-    assign(rows)
-    found = [(mon, row) for mon, row in zip(mons, rows) if answers(row, target['key'])]
+    mons, key = [*snapshot.party, *snapshot.stored], tagged(target['key'])
+    found = [mon for mon in mons if answers(mon.to_dict(egg_view=True), key)]
     if not found:
         raise ValueError(GONE)
     spot = target.get('box'), target.get('position')
-    mon, row = next(((mon, row) for mon, row in found if mon.box is not None and (mon.box + 1, mon.position + 1) == spot),
-                    found[0])
-    return mon, unclear(row) or None
+    mon = next((mon for mon in found if mon.box is not None and (mon.box + 1, mon.position + 1) == spot), found[0])
+    return mon, ALIKE if alike(mons, found) else None
 
 
 def train(policy, snapshot, mon, why):

@@ -14,6 +14,7 @@ from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, search
 from .standdown import bound as standdown_bound
 from . import kinds
 from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
+from .requests import unasked
 
 SHINY_ODDS = 8192
 # A copy below this level with an ordinary DV draw waits for its better-DV hunts before training.
@@ -442,6 +443,11 @@ def pick_trainee(copies, power, sealed, stood_down):
     return best
 
 
+def resting(policy, mon):
+    """Whether training ``mon`` stood down or is up to a person's request."""
+    return standing_down(policy, train_key(ident(mon))) or not unasked(policy, [mon])
+
+
 def trainee(policy, snapshot, current_time):
     """Train the best copy of a species to its next multiple of ten levels.
 
@@ -457,7 +463,7 @@ def trainee(policy, snapshot, current_time):
     choices = []
     for species, copies in groups.items():
         best = pick_trainee(copies, lambda mon: potential(data, mon), sealed,
-                            lambda mon: standing_down(policy, train_key(ident(mon))))
+                            lambda mon: resting(policy, mon))
         if best is None:
             continue
         if best.level < HUNT_FIRST_BELOW and coming:
