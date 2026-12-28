@@ -1,6 +1,6 @@
-// "Up next" on the Live page: the request queue in its order, and what ended last.
+// The Queue page: the requests in their order, and what ended last.
 (() => {
-  const {edit, take, listen, current, used, progressOf, meter, status, ENDINGS} = globalThis.RequestQueue
+  const {edit, take, listen, current, begun, used, progressOf, meter, status, ENDINGS} = globalThis.RequestQueue
   const $ = selector => document.querySelector(selector)
   const {esc} = MonGrid
   const LIMIT = 20
@@ -60,8 +60,12 @@
   // A narrow row breaks between two readings and never inside one.
   const unbroken = readings => esc(readings).replace(/(?<!,) /g, '&nbsp;')
   const number = (node, index) => put(node.querySelector('.queue-place'), String(index + 1))
+  // The running request stays where it is, and one that waits for something cannot pass it.
+  const running = rows => rows.findIndex(row => row.state === 'running')
+  const top = (row, rows) => row.state === 'waiting' ? running(rows) + 1 : 0
   function drawRow(node, row, rows) {
     const index = rows.indexOf(row)
+    const fixed = row.state === 'running'
     const [up, down, remove] = node.querySelectorAll('button')
     number(node, index)
     put(node.querySelector('.queue-label'), esc(row.label))
@@ -73,8 +77,8 @@
     mark(down, 'aria-label', `Move ${row.label} down`)
     mark(remove, 'aria-label', `Remove ${row.label}`)
     // A key at the end of its way keeps the focus, so it is only marked.
-    mark(up, 'aria-disabled', String(index === 0))
-    mark(down, 'aria-disabled', String(index === rows.length - 1))
+    mark(up, 'aria-disabled', String(fixed || index <= top(row, rows)))
+    mark(down, 'aria-disabled', String(fixed || index === rows.length - 1))
   }
 
   function makeDone() {
@@ -85,7 +89,7 @@
   }
   function drawDone(node, {request, how}) {
     put(node.querySelector('.queue-label'), esc(request.label))
-    put(node.querySelector('.queue-status'), `<i class="lamp"${how === 'done' ? ' data-on="ok"' : how === 'limit' ? ' data-on="warn"' : ''} aria-hidden="true"></i><span>${[ENDINGS[how], unbroken(used(request))].filter(Boolean).join(', ')}</span>`)
+    put(node.querySelector('.queue-status'), `<i class="lamp"${how === 'done' ? ' data-on="ok"' : how === 'limit' ? ' data-on="warn"' : ''} aria-hidden="true"></i><span>${[ENDINGS[how], begun(request) && unbroken(used(request))].filter(Boolean).join(', ')}</span>`)
     mark(node.querySelector('button'), 'aria-label', `Add again: ${request.label}`)
   }
 
@@ -99,7 +103,8 @@
     hide(list, !requests.length)
     const empty = $('#queue-empty')
     hide(empty, requests.length > 0)
-    put(empty, editable ? `Nothing is queued. Pick a Pokémon in the <a href="${PokeSim.url('/pokedex')}">Pokédex</a> to hunt it, or in the <a href="${PokeSim.url('/pc')}">PC</a> to train or evolve it.` : 'Nothing is queued.')
+    hide($('#queue-add'), !editable)
+    hide($('#queue-more'), !editable || !requests.length)
     keep(done, ended, row => row.request.id, makeDone, drawDone)
     hide($('#queue-ended'), !ended.length)
     put($('#queue-ended-count'), String(ended.length))
@@ -160,11 +165,12 @@
   }
 
   function start(event) {
-    const node = event.target.closest('.queue-grip')?.closest('.queue-row')
+    const node = event.target.closest('.queue-grip')?.closest('.queue-row:not([data-state="running"])')
     if (!node || drag || waiting || event.button || !queue.editable) return
     event.preventDefault()
     const rows = [...list.children]
-    drag = {node, rows, from: rows.indexOf(node), id: node.dataset.id, pointer: event.pointerId, startY: event.clientY + scrollY, y: event.clientY, offset: 0,
+    const from = rows.indexOf(node)
+    drag = {node, rows, from, least: top(queue.requests[from], queue.requests), id: node.dataset.id, pointer: event.pointerId, startY: event.clientY + scrollY, y: event.clientY, offset: 0,
       boxes: rows.map(row => ({top: row.offsetTop, height: row.offsetHeight}))}
     drag.to = drag.from
     list.setPointerCapture(event.pointerId)
@@ -174,9 +180,9 @@
   }
 
   function follow() {
-    const {rows, from, boxes} = drag
+    const {rows, from, least, boxes} = drag
     const last = boxes.at(-1)
-    drag.offset = Math.min(last.top + last.height - boxes[from].top - boxes[from].height, Math.max(boxes[0].top - boxes[from].top, drag.y + scrollY - drag.startY))
+    drag.offset = Math.min(last.top + last.height - boxes[from].top - boxes[from].height, Math.max(boxes[least].top - boxes[from].top, drag.y + scrollY - drag.startY))
     drag.to = landing(drag)
     const height = boxes[from].height
     rows.forEach((row, index) => {
@@ -231,10 +237,11 @@
   // app.js sends each state it reads. asked is when it asked for it.
   document.addEventListener('pokesim:state', ({detail: {state, asked}}) => {
     const view = state.strategy?.queue
-    const first = panel.hidden && view
     hide(panel, !view)
+    const opening = $('#queue-opening')
+    hide(opening, Boolean(view))
+    hide($('#queue-start'), Boolean(state.league_rewards?.wins ?? state.game?.hall_of_fame_count))
     if (view) take(view, asked)
-    // The line on the other pages links here, and there was nothing to scroll to until now.
-    if (first && location.hash === '#up-next') panel.scrollIntoView()
+    else put(opening, 'This adventure takes no requests right now.')
   })
 })()

@@ -5,6 +5,7 @@ Set QUEUE_PICTURES to a folder to save a picture of every view.
 from dataclasses import replace
 import os
 from pathlib import Path
+import re
 
 import pytest
 
@@ -113,7 +114,7 @@ def theme(page, name):
 
 
 def key(page, name):
-    return page.locator('.queue-key button', has_text=name)
+    return page.locator('.queue-key button', has_text=re.compile(f'^{name}[^…]*$'))
 
 
 @pytest.mark.parametrize('look', THEMES)
@@ -191,7 +192,7 @@ def test_the_state_of_a_request_is_even_at_every_size(page, adventure, width, he
     line = boxes(page, '#queue-line')[0]
     top = boxes(page, '.identity')[0]
     assert abs(line['x'] - top['x']) <= 1 and line['height'] >= (44 if width <= 640 else 40)
-    assert 'Hunt a shiny Pikachu' in line['text'] and '1 more in the queue' in line['text']
+    assert 'Hunting a shiny Pikachu, 1 more in the queue' in line['text']
     assert page.locator('.queue-line-text').evaluate('node => node.scrollWidth <= node.clientWidth')
     picture(page, 'line')
     dex(page, url)
@@ -550,7 +551,7 @@ def test_someone_who_only_watches_sees_a_request_and_no_way_to_change_it(page, a
     assert page.get_by_role('button', name='Cancel this request').count() == 0
 
 
-def test_the_line_goes_when_the_queue_is_empty_and_leads_to_up_next(page, adventure):
+def test_the_line_goes_when_the_queue_is_empty_and_leads_to_the_queue(page, adventure):
     url, emu = adventure
     page.goto(url + '/pc')
     settle(page)
@@ -558,8 +559,17 @@ def test_the_line_goes_when_the_queue_is_empty_and_leads_to_up_next(page, advent
     fill(emu.policy.requests, hunt('a'))
     expect(page.locator('#queue-line')).to_be_visible(timeout=8000)
     page.locator('#queue-line').click()
-    page.wait_for_url('**/#up-next')
-    expect(page.locator('#up-next')).to_be_visible()
-    expect(page.locator('#up-next')).to_be_in_viewport()
+    page.wait_for_url('**/queue')
+    expect(page.locator('.queue-row')).to_be_in_viewport()
     resize(page, 320, 700)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+def test_a_request_just_added_links_to_the_queue(page, adventure):
+    url, _ = adventure
+    dex(page, url)
+    key(page, 'Hunt').click()
+    page.get_by_role('button', name='Add to queue').click()
+    page.get_by_role('link', name='Open queue').click()
+    page.wait_for_url('**/queue')
+    expect(page.locator('.queue-row .queue-label')).to_have_count(1)

@@ -20,6 +20,7 @@ GET /pokedex viewer
 GET /team viewer
 GET /journey viewer
 GET /pc viewer
+GET /queue viewer
 GET /journal viewer
 GET /journal/stats viewer
 GET /stats viewer

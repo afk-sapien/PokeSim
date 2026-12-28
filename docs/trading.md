@@ -22,7 +22,7 @@ adventures. The page has the switch on top and tabs under it, with an
 
 The tab is kept in the address as `#make`, `#history` or `#offers`, so links and reloads
 keep it. `&mon=` with a trade key always opens Make a trade with that Pokémon
-chosen to send, as the PC's **Trade…** link does. Older `?tab=history` links
+chosen to send, as the PC's **Trade** link does. Older `?tab=history` links
 open History, and other older `?tab=` links open Make a trade. A trade completed
 notification opens History, and so does a partner's name on a finished trade.
 

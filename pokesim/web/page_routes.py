@@ -27,6 +27,10 @@ def install(app, game):
     def pc_page():
         return page('pc.html')
 
+    @app.get("/queue", response_class=HTMLResponse)
+    def queue_page():
+        return page('queue.html')
+
     @app.get("/journal", response_class=HTMLResponse)
     def journal_page():
         return page('journal.html')
