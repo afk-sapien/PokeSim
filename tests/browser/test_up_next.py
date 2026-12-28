@@ -93,8 +93,8 @@ def test_the_rows_say_what_each_request_does(page, live):
     url, _ = live
     open_live(page, url)
     expect(page.locator('#queue-count')).to_have_text('4 of 20 requests')
-    expect(page.locator('#queue-now .queue-label')).to_have_text('Hunt a shiny Pikachu')
-    expect(page.locator('#queue-now .queue-whose')).to_have_text('From the queue')
+    # The row says it runs, so the panel names it once.
+    assert page.locator('#up-next').inner_text().count('Hunt a shiny Pikachu') == 1
     status = page.locator('.queue-row .queue-status')
     expect(status).to_have_text(['Running', 'Waiting: Needs a Super Rod first', 'Waiting its turn', 'Waiting its turn'])
     expect(page.locator('.queue-row .queue-note')).to_have_text([
@@ -282,8 +282,6 @@ def test_an_empty_queue_is_one_line_that_says_where_to_add(page, game, width, he
     theme(page, look)
     expect(page.locator('#queue-empty')).to_have_text(
         'Nothing is queued. Pick a Pokémon in the Pokédex to hunt it, or in the PC to train or evolve it.')
-    # The Plan card says what the bot does.
-    expect(page.locator('#queue-now')).to_be_hidden()
     assert not boxes(page, '#queue-list') and not boxes(page, '#queue-ended')
     assert page.evaluate(CUT, '#up-next') == []
     picture(page, 'up-next-empty')

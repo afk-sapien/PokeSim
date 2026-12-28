@@ -1,4 +1,4 @@
-// "Up next" on the Live page: what runs now, the request queue with its order, and what ended last.
+// "Up next" on the Live page: the request queue in its order, and what ended last.
 (() => {
   const {edit, take, listen, current, timeUsed, seenSoFar, meter, status, ENDINGS} = globalThis.RequestQueue
   const $ = selector => document.querySelector(selector)
@@ -93,10 +93,6 @@
     const {requests, ended, editable} = queue
     panel.classList.toggle('is-fixed', !editable)
     put($('#queue-count'), `${requests.length} of ${LIMIT} requests`)
-    // The Plan card says what the bot does on its own.
-    const running = requests.find(row => row.state === 'running')
-    hide($('#queue-now'), !running)
-    put($('#queue-now .queue-label span'), esc(running?.label || ''))
     keep(list, requests, row => row.id, makeRow, drawRow)
     hide(list, !requests.length)
     const empty = $('#queue-empty')
