@@ -625,7 +625,7 @@ def worker(cls, monkeypatch, stop=None):
     emu.play_clock, emu.mem = SimpleNamespace(frames=0), RunMemory()
     emu._read = Mock(return_value=read(LEAD))
     emu._check_guards, emu._autosave = Mock(), Mock()
-    emu._report_missed_shiny = emu._report_marathon = emu._report_pin = Mock()
+    emu._report_missed_shiny = emu._report_marathon = Mock()
     monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda memory, frame: read(LEAD))
 
     def tick(frames):
@@ -822,7 +822,7 @@ def test_a_gen1_park_without_a_reload_is_a_climb(monkeypatch):
                            stuck_frame=start - config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND - 1, input_epoch=0,
                            snapshot=SimpleNamespace(valid=True, started=True, in_battle=0, map=12),
                            supervisor=Supervisor(), policy=SimpleNamespace(recover_stall=noted.append),
-                           _drop_pin=lambda why: None, _unstick=Mock(), _check_stall=Mock())
+                           _unstick=Mock(), _check_stall=Mock())
     Gen1._check_guards(game)
     assert noted == [game.snapshot, PARK] and not game._unstick.called
 
