@@ -13,7 +13,7 @@ from test_flows import expect
 @pytest.fixture
 def live_game(game):
     url, store, emu, eid = game
-    emu.snapshot = replace(emu.snapshot, party=tuple(
+    emu.snapshot = replace(emu.snapshot, seen=frozenset({1, 2}), party=tuple(
         replace(emu.snapshot.party[0], nick=f'PARTNER {index + 1}') for index in range(6)))
     original = emu.status
 
@@ -235,10 +235,76 @@ def test_live_speed_changes_and_failed_updates(page, live_game):
     expect(select).to_be_enabled()
 
 
-def test_plan_action_reads_as_words_apart_from_the_tile_count(page, game):
+def test_plan_leaves_out_the_action_name_and_the_tile_count(page, game):
     url, store, emu, eid = game
     original = emu.status
     emu.status = lambda: {**original(), 'strategy': {'objective': {'title': 'Train the team'}, 'visited_tiles': 31524,
                                                      'action': 'shortcut: choose_move', 'collection': {'version': 'red'}}}
     page.goto(url)
-    expect(page.locator('.plan-meta')).to_have_text('Shortcut: choose move, 31,524 tiles explored')
+    expect(page.locator('#objective')).to_have_text('Train the team')
+    expect(page.locator('.plan-next > *')).to_have_count(2)
+    expect(page.locator('#strategy-panel')).not_to_contain_text('tiles explored')
+    expect(page.locator('#strategy-panel')).not_to_contain_text('choose move')
+
+
+@pytest.mark.parametrize('width,columns', [(1440, 3), (768, 2), (320, 1)])
+def test_the_next_box_shows_only_a_real_next_goal(page, game, width, columns):
+    url, store, emu, eid = game
+    original = emu.status
+    plan = {'objective': {'title': 'Train the team'}, 'collection': {'version': 'red'}}
+    emu.status = lambda: {**original(), 'strategy': dict(plan)}
+    page.set_viewport_size({'width': width, 'height': 1000})
+    page.goto(url)
+    expect(page.locator('#objective')).to_have_text('Train the team')
+    boxes = "() => [...document.querySelectorAll('.plan > div')].map(box => box.getBoundingClientRect()).filter(box => box.width)"
+    for title, shown in ((None, False), ('Train the team', False), ('Cross Mt. Moon', True)):
+        plan['next'] = title and {'title': title}
+        expect(page.locator('#next-objective')).to_have_text(title or '')
+        expect(page.locator('.plan-next')).to_be_visible(visible=shown)
+        row = page.evaluate(boxes)
+        panel = page.locator('#strategy-panel').evaluate('panel => panel.getBoundingClientRect().right')
+        assert len(row) == (3 if shown else 2)
+        assert panel - max(box['right'] for box in row) < 2
+        lines = {round(box['y']) for box in row}
+        assert len(lines) == ((4 - columns) if shown else (1 if columns == 3 else 2))
+
+
+def test_the_line_under_the_screen_holds_facts_and_keeps_its_height(page, game):
+    url, store, emu, eid = game
+    original, extra = emu.status, {}
+
+    def status():
+        state = original()
+        return {**state, 'paused': extra.get('paused', False), 'game': {**state['game'], **extra}}
+    emu.status = status
+    page.set_viewport_size({'width': 320, 'height': 900})
+    page.goto(url)
+    line, foot = page.locator('#game-activity'), page.locator('.bezel-foot')
+    expect(line).to_have_text('')
+    height = foot.bounding_box()['height']
+    for change, text in (({'in_battle': 2, 'opponent': 'BROCK'}, 'Trainer battle, BROCK'),
+                         ({'in_battle': 0, 'opponent': None, 'textbox': True}, ''),
+                         ({'textbox': False, 'start_menu': True}, ''), ({'start_menu': False, 'paused': True}, '')):
+        extra.update(change)
+        expect(page.locator('#control-mode')).to_have_text('Game paused' if extra.get('paused') else 'AI is playing')
+        expect(line).to_have_text(text)
+        assert foot.bounding_box()['height'] == height, change
+
+
+def test_the_live_header_leaves_out_what_repeats(page, game):
+    url, store, emu, eid = game
+    page.goto(url)
+    expect(page.locator('#trainer-name')).to_have_text('RED')
+    expect(page.locator('#journey-progress .who')).to_have_text('TrainerRED')
+    expect(page.locator('#dex-seen')).to_have_text('')
+    expect(page.locator('#coordinates')).to_have_count(0)
+    emu.snapshot = replace(emu.snapshot, seen=frozenset({1, 2}))
+    expect(page.locator('#dex-seen')).to_have_text('2 seen')
+
+
+def test_page_headers_hold_only_the_title(page, game):
+    url = game[0]
+    for path, title in (('/pokedex', 'Pokédex'), ('/pc', 'PC'), ('/journal', 'Journal')):
+        page.goto(url + path)
+        expect(page.locator('.identity .who')).to_have_text(title)
+        expect(page.locator('.identity-lede, .page-head .lede')).to_have_count(0)

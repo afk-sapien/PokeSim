@@ -32,7 +32,7 @@ def build(tmp_path, monkeypatch, states):
 def no_library_chrome(page):
     body = page.locator('body').inner_text()
     for phrase in ('No adventures yet', 'Create an adventure', 'Your adventure library', 'New adventure',
-                   'Show archived', 'A world for every adventure'):
+                   'Show archived'):
         assert phrase not in body, phrase
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 

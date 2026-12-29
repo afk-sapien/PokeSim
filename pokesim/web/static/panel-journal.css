@@ -4,7 +4,6 @@
 
 /* ---- page head --------------------------------------------------------- */
 .page-head { align-items: flex-end; }
-.page-head .lede { margin-top: var(--s3); max-width: 60ch; color: var(--ink-2); }
 .page-head .back {
   display: inline-block;
   margin-bottom: var(--s4);

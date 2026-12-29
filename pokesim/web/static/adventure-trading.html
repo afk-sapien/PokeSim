@@ -16,10 +16,10 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=queue-2">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=plain-1">
 <link rel="stylesheet" href="${game_base}/static/types.css?v=glow-2">
 <link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=switches-1">
-<link rel="stylesheet" href="${game_base}/static/panel-trading.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/panel-trading.css?v=plain-1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 </head>
 <body data-page="trading">
@@ -35,7 +35,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 
 <main id="main" class="shell">
 <header class="identity page-head">
-<div class="who"><p class="micro">${adventure_name}</p><h1>Trading</h1></div>
+<div class="who"><h1>Trading</h1></div>
 </header>
 
 <section class="trade-overview" aria-label="Automatic trading" id="trade-overview">
@@ -59,7 +59,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <section id="make-trade" class="trade-section" aria-labelledby="tab-make">
 <p id="pick-note" class="trade-notice" role="status" aria-live="polite" hidden></p>
 <div class="builder">
-<div class="builder-partner"><label class="field builder-game" for="pick-game"><span class="micro">Trade with</span><span class="select"><select id="pick-game"><option value="">Choose a game</option></select></span></label><p class="builder-from micro">From <b>${adventure_name}</b></p></div>
+<label class="field builder-game" for="pick-game"><span class="micro">Trade with</span><span class="select"><select id="pick-game"><option value="">Choose a game</option></select></span></label>
 <p id="pick-game-reason" class="pick-reason builder-reason" role="note" hidden></p>
 <div class="builder-slots">
 <section class="builder-slot" aria-labelledby="slot-send-label"><div class="section-head"><h2 class="legend legend--ink" id="slot-send-label">You send</h2></div><div id="slot-send" class="slot-body"></div></section>

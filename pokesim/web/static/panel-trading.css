@@ -332,10 +332,8 @@ main.shell { padding-bottom: var(--s7); }
 
 /* ---- trade builder: a game, then one slot each side ------------------- */
 .builder { display: grid; gap: var(--s4); }
-.builder-partner { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s4); }
-.builder-game { display: grid; gap: var(--s1); flex: 1 1 280px; max-width: 460px; }
+.builder-game { display: grid; gap: var(--s1); max-width: 460px; }
 .builder-game select { width: 100%; min-height: 44px; }
-.builder-from { margin: 0 0 var(--s2); color: var(--ink-2); }
 .builder-reason { margin: 0; }
 .builder-reason[hidden] { display: none; }
 .builder-slots {

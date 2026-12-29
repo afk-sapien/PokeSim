@@ -82,16 +82,22 @@
     return ['ok', 'Healthy.', progress.state === 'making_progress' ? 'Making progress.' : 'Exploring.']
   }
 
+  function renderPlaceRows() {
+    const hunt = stoppedNow ? null : latest?.hunt
+    const goal = $('#stats-goal').textContent.toLowerCase()
+    const named = place => Boolean(place) && goal.includes(place.toLowerCase())
+    $('#stats-hunt-where-row').hidden = !hunt || named(hunt.place)
+    // The player can still be on the way to the hunt, and then the place row would name another map.
+    $('#stats-place-row').hidden = Boolean(hunt) || named(live?.state.game?.map_name)
+  }
+
   // A worker restart keeps a hunt's encounter counts and restarts its game time.
   function renderHunt() {
     const hunt = stoppedNow ? null : latest?.hunt
-    for (const id of ['#stats-hunt', '#stats-hunt-where-row', '#stats-hunt-count-row']) $(id).hidden = !hunt
-    // The player can still be on the way to the hunt, and then the place row would name another map.
-    $('#stats-place-row').hidden = Boolean(hunt)
+    $('#stats-hunt-count-row').hidden = !hunt
+    renderPlaceRows()
     if (!hunt) return
     const name = hunt.name || (hunt.species ? `#${hunt.species}` : null)
-    $('#stats-hunt-title').textContent = hunt.kind === 'shiny' ? (name ? `Shiny search for ${name}` : 'Shiny search')
-      : hunt.kind === 'better' ? `Searching for a better ${name || 'copy'}` : `Hunting for ${name || 'a wild Pokémon'}`
     $('#stats-hunt-where').textContent = [hunt.place, hunt.method && hunt.method[0].toUpperCase() + hunt.method.slice(1)].filter(Boolean).join(' · ') || 'Not known yet'
     const met = hunt.species ? `${number(hunt.target)} of them ${name}` : `${number(hunt.target)} on its map`
     // Counts are unknown when the hunt could not read its key's earlier counts as it began.
@@ -138,6 +144,7 @@
       : /^Use ([A-Z0-9_]+|an available move)$/.test(reason || '') ? '' : (reason || '')
     $('#stats-place-label').textContent = stopped ? 'Saved in' : 'Where'
     $('#stats-place').textContent = game?.map_name || 'Not known yet'
+    renderPlaceRows()
     const achievement = state.progress?.last_achievement
     $('#stats-achievement-row').hidden = !achievement
     $('#stats-achievement').textContent = achievement ? `${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}` : ''
@@ -173,9 +180,7 @@
     partySignature = signature
     const eggs = party.filter(mon => mon.egg).length
     const fainted = party.filter(mon => !mon.egg && mon.max_hp && !mon.hp).length
-    const notes = [fainted && `${number(fainted)} fainted`, eggs && plural(eggs, 'Egg')].filter(Boolean)
-    $('#stats-party-count').textContent = !party.length ? 'No party yet'
-      : `${party.length} of 6, ${notes.length ? notes.join(', ') : 'all able to battle'}`
+    $('#stats-party-count').textContent = fainted ? `${party.length} of 6, ${number(fainted)} fainted${eggs ? `, ${plural(eggs, 'Egg')}` : ''}` : ''
     $('#stats-party').innerHTML = party.length ? party.map((mon, index) => monRow(mon, index, index === trainee)).join('')
       : '<li class="ov-party-empty">The first partner will appear here.</li>'
   }
@@ -248,7 +253,7 @@
     const clock = overview.play_clock
     cell($('#stats-long-b'), 'Simulated playtime', clock ? `<span class="ov-px ov-px24 ov-num" id="stats-playtime">${hours(clock.seconds)}${clock.lower_bound ? '+' : ''}</span>`
       : big(null, 24, 'stats-playtime'),
-    `<p>${clock?.lower_bound ? 'At least this much. The cartridge clock had reached its limit before tracking began.' : 'Pauses excluded.'}</p>`)
+    clock?.lower_bound ? '<p>At least this much. The cartridge clock had reached its limit before tracking began.</p>' : '')
     // The strip also holds the other goals still moving, or the badges would hide the Pokédex early on.
     const at = key => {
       const row = milestoneOf(key)

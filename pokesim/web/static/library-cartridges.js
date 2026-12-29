@@ -17,7 +17,7 @@
     return bytes >= 1048576 ? inMiB(bytes) : `${Math.max(1, Math.round(bytes / 1024))} KiB`
   }
   function slotFacts(rom) {
-    return rom ? `<dl class="cartridge-facts"><div><dt>Hash</dt><dd><code title="SHA-1 ${esc(rom.sha1)}">${esc(rom.short_hash)}</code></dd></div><div><dt>Size</dt><dd>${esc(sizeLabel(rom.size))}</dd></div><div><dt>Added</dt><dd>${rom.added_at ? esc(new Date(rom.added_at * 1000).toLocaleDateString()) : 'Unknown'}</dd></div></dl>` : ''
+    return rom ? `<dl class="cartridge-facts"><div><dt>Size</dt><dd>${esc(sizeLabel(rom.size))}</dd></div><div><dt>Added</dt><dd>${rom.added_at ? esc(new Date(rom.added_at * 1000).toLocaleDateString()) : 'Unknown'}</dd></div></dl>` : ''
   }
   const missingFile = slot => Boolean(slot.rom?.file_missing)
   // Returns the slot's status, its hint and its keys.

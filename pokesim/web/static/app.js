@@ -370,10 +370,6 @@ async function refreshState() {
         set('#decision', 'textContent', shownReason)
         set('#decision', 'hidden', repeats)
       }
-      // Actions are internal names like "shortcut: choose_move".
-      const action = (strategy?.action || '').replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase())
-      set('#action-tag', 'textContent', action)
-      set('#progress', 'textContent', `${action ? ', ' : ''}${fmt(strategy?.visited_tiles)} tiles explored`)
     }
     // The Stats page and the queue listen for this instead of asking again.
     if (typeof CustomEvent === 'function') {
@@ -381,8 +377,7 @@ async function refreshState() {
     }
     if (!game) return
     set('#live-heading', 'textContent', game.map_name)
-    set('#coordinates', 'textContent', `${game.x}, ${game.y}`)
-    set('#game-activity', 'textContent', manualMode ? 'Your adventure. Your next move.' : paused ? game.enemy_shiny ? '★ Shiny encounter paused. Take control to choose what happens next.' : 'A moment to take it all in.' : game.in_battle ? game.opponent ? `Trainer battle, ${game.opponent}` : `Wild encounter${game.enemy_shiny ? ', ★ Shiny' : ''}, ${game.enemy || 'Pokémon'}, Lv. ${game.enemy_level}` : game.textbox ? 'A conversation along the way.' : game.start_menu ? 'Checking the essentials.' : 'Onward to the next little discovery.')
+    set('#game-activity', 'textContent', paused && !manualMode && game.enemy_shiny ? '★ Shiny encounter paused. Take control to choose what happens next.' : !game.in_battle ? '' : game.opponent ? `Trainer battle, ${game.opponent}` : `Wild encounter${game.enemy_shiny ? ', ★ Shiny' : ''}, ${game.enemy || 'Pokémon'}, Lv. ${game.enemy_level}`)
     const clock = state.play_clock
     const time = clock?.display || game.playtime
     set('#playtime', 'textContent', time.split(':').slice(0, 2).map((v) => v.padStart(2, '0')).join(':') + (clock?.lower_bound ? '+' : ''))
@@ -407,9 +402,8 @@ async function refreshState() {
     set('#randomizer-code', 'hidden', !state.randomizer)
     // Only the Live page has the share code.
     if (state.randomizer && !$('#randomizer-code')?.dataset.copied) set('#randomizer-code', 'textContent', state.randomizer.code)
-    set('#trainer-rival', 'textContent', game.rival_name ? `Trainer, rival ${game.rival_name}` : 'Trainer, a new story begins')
     set('#dex-count', 'innerHTML', `${fmt(game.owned)}<span class="unit">/${game.dex_total || 151}</span>`)
-    set('#dex-seen', 'textContent', `${fmt(game.seen)} seen`)
+    set('#dex-seen', 'textContent', game.seen === game.owned ? '' : `${fmt(game.seen)} seen`)
     set('#league-wins', 'textContent', fmt(state.league_rewards?.wins ?? game.hall_of_fame_count ?? 0))
     set('#money', 'textContent', `₽${fmt(game.money)}`)
     set('#areas', 'textContent', fmt(state.areas_discovered))
@@ -709,7 +703,8 @@ setInterval(() => { if (!document.hidden) refreshEvents() }, 15000)
 function renderIntent(strategy) {
   const next = strategy.next?.title
   const repeated = Boolean(next) && next === (shownObjective?.title || strategy.objective?.title)
-  set('#next-objective', 'textContent', repeated ? 'Finish the plan first' : next || 'Continue the journey')
+  set('.plan-next', 'hidden', !next || repeated)
+  set('#next-objective', 'textContent', next || '')
 }
 
 $('#party')?.addEventListener('click', (event) => {
