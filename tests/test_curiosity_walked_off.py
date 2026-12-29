@@ -2,6 +2,7 @@
 faces. In Yellow the walking partner can step onto that tile, and the A would open the partner's text."""
 from types import SimpleNamespace
 
+import pytest
 from pokecore.gen1 import W_FACING
 
 from pokesim.policies.navigation import FACING
@@ -50,6 +51,16 @@ def test_a_text_the_bot_opened_out_of_curiosity_is_closed_with_b():
     assert close() == 'b'
     policy.detour.observe(policy, s, 'overworld')
     assert close() == 'a'
+
+
+@pytest.mark.parametrize('key', ['collect_plan', 'collect_explore', 'collect_trainer'])
+def test_a_goal_with_nothing_to_accept_closes_a_text_with_b_and_still_lets_a_pokemon_evolve(key):
+    """Snorlax's one short text opened again on each A, for good, once a reload had forgotten who opened it."""
+    policy, s = StrategicPolicy(42), state(map=MAPS['ROUTE_16'], x=27, y=10, frame=1000)
+    policy.goal = Goal(key, 'Goal', 'Goal')
+    pressed = lambda text: policy._on_dialogue(s, SimpleNamespace(text=text, shop=False, rows=()), 'dialogue', None)[0].button
+    assert pressed('A sleeping POKéMON blocks the way!') == 'b'
+    assert pressed('What? PIDGEY is evolving!') == 'a'
 
 
 def test_the_detour_ends_without_a_press_when_the_walker_walked_off():

@@ -83,6 +83,8 @@ MOUNT_STEPS = 20
 VICTORY_SOUTH = ((MAPS['ROUTE_23'], 8, 138),)
 VITAMINS = frozenset(ITEMS[name] for name in ('RARE_CANDY', 'HP_UP', 'PROTEIN', 'IRON', 'CARBOS', 'CALCIUM'))
 LIFTS = (MAPS['ROCKET_HIDEOUT_ELEVATOR'], MAPS['CELADON_MART_ELEVATOR'], MAPS['SILPH_CO_ELEVATOR'])
+# Goals that accept nothing a text offers.
+NOTHING_TO_ACCEPT = ('collect_plan', 'collect_explore', 'collect_trainer')
 LEAGUE_ROOMS = frozenset(MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM',
                                                  'CHAMPIONS_ROOM'))
 
@@ -1059,7 +1061,8 @@ class StrategicPolicy(Teller, Policy):
             self.reason = 'Finish the chat'
             # The A that closes a short text can open it again.
             return tap('b', 6, 24)
-        if self.goal.key.startswith('collect_') or self.collection.completed_champion and s.map in LEAGUE:
+        wanted = self.goal.key.startswith('collect_') and self.goal.key not in NOTHING_TO_ACCEPT
+        if wanted or self.collection.completed_champion and s.map in LEAGUE:
             self.reason = 'Advance the collection interaction'
             return tap('a', 6, 24)
         self.reason = "Advance dialogue and wait for the next decision"
