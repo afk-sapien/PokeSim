@@ -104,7 +104,7 @@ class Activity(Kind):
         return False
 
     def done(self, policy, snapshot, activity, current_time):
-        if policy.no_room(snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity.get('species')):
+        if policy.no_room(snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity['row'].get('species')):
             return True
         from .collection import matching_time
         if not matching_time(activity['row']['time'], current_time):
@@ -119,7 +119,7 @@ class Activity(Kind):
         data['finished'] += 1
 
     def label(self, policy, activity):
-        return 'Search for a shiny'
+        raise NotImplementedError
 
     def goal(self, policy, snapshot, mem, Goal, data, activity):
         from .collection import hunt
@@ -183,7 +183,8 @@ class Quality(Activity):
 
 
 class Shiny(Activity):
-    """A shiny session on one grass map, which runs until it meets a shiny or stalls."""
+    """One species' turn of the shiny hunt, at one place. It ends at a shiny of any species, after pg.SHINY_TURN or
+    when it stalls."""
     kind = 'postgame.shiny'
     aim = 'shiny'
     run = Activity.run | {'encounters', 'in_battle', 'asked', 'counted'}
@@ -205,11 +206,17 @@ class Shiny(Activity):
         activity['in_battle'] = wild
 
     def picked(self, policy, activity):
-        data = pg.state(policy)
-        data['shiny_maps'] = (data['shiny_maps'] + [activity['row']['map']])[-3:]
+        data, species = pg.state(policy), str(activity['species'])
+        data['shiny_turns'] = {**data['shiny_turns'], species: data['shiny_turns'].get(species, 0) + 1}
+
+    def searched(self, policy, snapshot, activity):
+        return super().searched(policy, snapshot, activity) or policy.clock - activity['since'] >= pg.SHINY_TURN
+
+    def label(self, policy, activity):
+        return f'Search for a shiny {policy.data.species[activity["species"]]["name"]}'
 
     def outranked(self, policy, snapshot, activity, current_time):
-        # A shiny search has no other end short of a shiny. This is asked once after each of its battles.
+        # Any other work goes before it. This is asked once after each of its battles.
         if activity.get('in_battle') or snapshot.in_battle:
             return False
         met = activity.get('encounters', 0)

@@ -317,6 +317,37 @@ def test_shiny_searches_stop_on_a_shiny_and_have_no_time_limit(data):
     assert postgame.done(policy, view, session, 'day')
 
 
+def test_the_shiny_hunt_gives_each_plain_species_a_turn_of_its_own(data, monkeypatch):
+    from pokesim.gen2 import jobs, postgame
+    policy = expedition(data)
+    policy.nav = SimpleNamespace(walk=lambda snapshot, target: [1, 2])
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {
+        16: [row(5)], 19: [dict(row(6, 19), chance=60)], 21: [row(5, 21)], 23: [row(5, 23)]})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    # A shiny is held of the third, and none at all of the fourth.
+    view = snapshot([lead()], [mon(16), mon(19, position=1), mon(21, position=2), mon(21, position=3, shiny=True)])
+    offers = lambda: postgame.shiny(policy, view, 'day')
+    first = offers()
+    assert (first['species'], first['row']['map'], first['row']['species'], first['shinies']) == (19, 6, None, 1)
+    assert jobs.activity(policy, first).title == f'Hunt a shiny {data.species[19]["name"]}'
+    postgame.kinds.activity(first).picked(policy, first)
+    second = offers()
+    assert second['species'] == 16
+    postgame.kinds.activity(second).picked(policy, second)
+    assert offers()['species'] == 19 and postgame.state(policy)['shiny_turns'] == {'19': 1, '16': 1}
+    # A map with no battle stands down for every species in it.
+    postgame.stand_down(policy, 'shiny:6')
+    assert offers()['species'] == 16
+
+
+def test_an_older_shiny_session_ends_and_a_finished_count_stays(data):
+    from pokesim.gen2 import postgame
+    policy = expedition(data)
+    policy.collection['postgame'] = {'activity': {'kind': 'shiny', 'row': row(5, None)}, 'searches': {'16': 2},
+                                     'shiny_maps': [5], 'finished': 7}
+    assert postgame.state(policy) == {'activity': None, 'searches': {'16': 2}, 'shiny_turns': {}, 'finished': 7}
+
+
 def test_shiny_outings_ignore_trainers_and_unrelated_wild_battles(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)

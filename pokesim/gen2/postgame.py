@@ -7,6 +7,7 @@ from pokecore.gen2.ram import calculated_stats, experience_at
 from ..investment import GOOD_TAIL, MIN_UPGRADE, SEARCH_BUDGET
 from ..planning import arbiter, values
 from ..planning.arbiter import Candidate, Tier
+from ..planning.queue import HOUR
 from ..planning.values import quality_catch
 from ..policies.collection import HUNT_TIER
 from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, longest_down, monitor, search_expected,
@@ -17,6 +18,8 @@ from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
 from .requests import unasked
 
 SHINY_ODDS = 8192
+# The most play clock frames of one species' turn of the shiny hunt.
+SHINY_TURN = HOUR
 # A copy below this level with an ordinary DV draw waits for its better-DV hunts before training.
 HUNT_FIRST_BELOW = 80
 # The stand-downs of this module's activities, by the part of their key before the colon.
@@ -25,19 +28,20 @@ SEARCHES = frozenset({'hunt', 'shiny', 'kind', 'train'})
 
 def state(policy):
     data = policy.collection.get('postgame')
-    if data is None or 'finished' not in data:
-        data = policy.collection['postgame'] = migrate(data or {'activity': None, 'searches': {}, 'shiny_maps': []})
+    if data is None or 'shiny_turns' not in data:
+        data = policy.collection['postgame'] = migrate(data or {'activity': None})
     return data
 
 
 def migrate(data):
     """A new record in today's shape, which leaves ``data`` as it was."""
     # Older saves kept only the recent activities, so ``finished`` starts from those.
-    data = {**data, 'finished': len(data.get('recent', ()))}
-    data.pop('recent', None)
-    data.pop('shiny_break', None)
-    data.setdefault('searches', {})
-    data.setdefault('shiny_maps', [])
+    data = {'searches': {}, 'shiny_turns': {}, 'finished': len(data.get('recent', ())), **data}
+    for old in ('recent', 'shiny_break', 'shiny_maps'):
+        data.pop(old, None)
+    # A shiny session of an older save hunts no species, so the next one starts anew.
+    if (data['activity'] or {}).get('kind') == 'shiny' and 'species' not in data['activity']:
+        data['activity'] = None
     return data
 
 
@@ -410,30 +414,25 @@ def quality(policy, snapshot, current_time):
 
 
 def shiny(policy, snapshot, current_time):
-    """A shiny session on a grass map with many species, away from the maps searched lately."""
-    from .collection import encounter_points
-    data = state(policy)
-    maps = {}
-    for rows in huntable(policy, snapshot, current_time).values():
-        for row in rows:
-            if row['method'] == 'grass':
-                maps.setdefault(row['map'], set()).add(row['species'])
+    """A turn of the hunt for a shiny of a species held without one, or None. The species with the fewest turns goes
+    first, then the one met most often."""
+    from .places import blocked
+    turns, kept = state(policy)['shiny_turns'], held(snapshot)
+    plain = {mon.species for mon in kept} - {mon.species for mon in kept if mon.shiny}
     ranked = []
-    for mid, species in maps.items():
-        if standing_down(policy, f'shiny:{mid}'):
-            continue
-        route = policy.nav.walk(snapshot, mid)
-        if route is not None:
-            ranked.append((mid in data['shiny_maps'], -len(species), len(route), mid))
-    for _, _, maps, mid in sorted(ranked)[:4]:
-        points = encounter_points(policy, snapshot, mid, 'grass')
-        if points and policy.nav.regions.route(snapshot, mid, [point[:2] for point in points], cut=True, surf=True) is not None:
-            row = {'map': mid, 'method': 'grass', 'time': 'any', 'species': None,
-                   'chance': 100, 'started': policy.decisions}
-            return {'kind': 'shiny', 'row': row, 'started': policy.decisions, 'maps': maps,
-                    'expected': search_expected(100, maps, odds=1 / SHINY_ODDS),
-                    'encounters': 0, 'in_battle': False,
-                    'shinies': sum(mon.shiny for mon in held(snapshot))}
+    for species, found in huntable(policy, snapshot, current_time).items():
+        rows = [row for row in found if not standing_down(policy, f'shiny:{row["map"]}')]
+        if species in plain and rows and 'shiny' not in blocked(policy, species):
+            ranked.append((turns.get(str(species), 0), -max(row['chance'] for row in rows), species, rows))
+    for _, _, species, rows in sorted(ranked, key=lambda entry: entry[:3])[:6]:
+        row = reachable(policy, snapshot, rows)
+        if row:
+            maps = len(policy.nav.walk(snapshot, row['map']))
+            # The row names no species, since a shiny of any other one is caught as well.
+            return {'kind': 'shiny', 'species': species, 'row': {**row, 'species': None, 'started': policy.decisions},
+                    'started': policy.decisions, 'since': policy.clock, 'maps': maps,
+                    'expected': search_expected(row['chance'], maps, odds=1 / SHINY_ODDS),
+                    'encounters': 0, 'in_battle': False, 'shinies': sum(mon.shiny for mon in kept)}
     return None
 
 

@@ -56,9 +56,8 @@ def activity(policy, row):
                             key_of(row['identity'], row['species']))
     if kind == 'marathon':
         return record.marathon()
-    if kind == 'shiny':
-        # The session walks one map for any shiny, so it has a place and no species.
-        return record.Job(record.SHINY, f'Hunt a shiny at {policy.data.maps[row["row"]["map"]]["name"]}')
+    if kind == 'shiny' and 'species' in row:
+        return record.shiny(name(policy, row['species']), row['species'])
     return None
 
 

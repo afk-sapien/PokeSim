@@ -66,7 +66,7 @@ def describe(goal):
 
 def _hunt(description):
     """(kind, target, title without the place), or None for a description it cannot read."""
-    if re.fullmatch(r'Search for a shiny in .+', description):
+    if re.fullmatch(r'Search for a shiny .+', description):
         return 'shiny', None, 'Search for a shiny'
     if match := re.fullmatch(r'Search for a stronger (.+?) in .+', description):
         return 'quality', match[1], f'Search for a stronger {match[1]}'
