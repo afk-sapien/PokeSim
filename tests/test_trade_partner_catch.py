@@ -1,5 +1,5 @@
 """A ready in-game trade with no copy it may give asks for a catch of the species it wants. The draw offers
-that catch as a partner hunt, never a comeback that waits for a League lap, and the battle keeps the first
+that catch as a partner hunt, which no search budget holds back, and the battle keeps the first
 copy it meets."""
 import random
 from dataclasses import asdict, replace
@@ -7,14 +7,14 @@ from unittest.mock import Mock
 
 from pokesim.investment import SEARCH_BUDGET
 from pokesim.planning.arbiter import Tier
-from pokesim.policies.collection import BELOW_LAP, LAP_ONLY, PARTNER_WAITS, Collection, catalogue_title
+from pokesim.policies.collection import SEARCHED, TAKES_TURNS, Collection, catalogue_title
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.storage import StorageController
 from pokesim.ram import StoredMon
 from pokesim.strategy_data import ITEMS, MAPS, WORLD
 from pokesim.trade.preferences import identity
 from test_collection import sid, state
-from test_strategy import flags, mon
+from test_strategy import mon
 
 # The Route 2 trade house's return: it gives its species for a copy of ASKED.
 ASKED, GIVEN = 63, 122
@@ -69,21 +69,18 @@ def test_a_ready_trade_with_no_copy_to_give_draws_a_needed_catch_of_the_asked_sp
     _, options, projects, skipped = draw(SPENT, SEARCH_BUDGET)
     catches = partner_catches(options, projects)
     assert catches, 'the draw left the ready trade with no way to a partner'
-    assert all(project['partner'] and not project.get('comeback') and project['hunt_chance'] == 1
-               for project in catches)
+    assert all(project['partner'] and project['hunt_chance'] == 1 for project in catches)
     assert all(catalogue_title(project, '', SPENT.owned).endswith('(partner needed)') for project in catches)
     assert not [key for key, (project, why, _) in skipped.items()
-                if project.get('species') == sid(ASKED) and why == BELOW_LAP]
+                if project.get('species') == sid(ASKED) and why == SEARCHED]
 
 
-def test_a_partner_catch_waits_while_the_draw_offers_training():
-    # Training whose level 100 credit is held is filler, the partner hunt's own tier.
+def test_a_partner_catch_comes_before_training_for_a_credit_already_held():
     snapshot = postgame(SPENT.party[:5] + (fighter(130, level=60, dvs=(14, 2, 4, 6, 8)),))
     _, options, projects, skipped = draw(snapshot, SEARCH_BUDGET, credits=range(1, 152))
-    assert any(projects[option.key]['method'] == 'train' and option.tier == Tier.FILLER for option in options)
-    assert not [project for project in partner_catches(options, projects) if project.get('partner')]
-    waiting = [why for key, (project, why, _) in skipped.items() if project.get('partner')]
-    assert waiting and set(waiting) == {PARTNER_WAITS}
+    assert [project for project in partner_catches(options, projects) if project.get('partner')]
+    waiting = [why for project, why, _ in skipped.values() if project['method'] == 'train']
+    assert waiting and set(waiting) == {TAKES_TURNS}
 
 
 def test_the_battle_keeps_the_plainest_copy_a_partner_catch_meets():
@@ -198,40 +195,8 @@ def test_a_blocked_party_swap_does_not_draw_a_partner_catch():
     assert not hunts, f'{len(hunts)} partner catches drawn past the search budget for a trade a catch cannot open'
 
 
-def test_a_waiting_partner_catch_leaves_the_lap_turn_to_a_comeback(monkeypatch):
-    # A partner catch waits while a League lap is offered (PARTNER_WAITS). Here the lap is the draw's only
-    # other filler, and the comebacks qualify to take its turn.
+def test_a_partner_catch_comes_before_every_long_term_hunt(monkeypatch):
     # The rating tables are not read in tests, so every held copy rates at the median.
     monkeypatch.setattr('pokesim.policies.collection.rarity', lambda mon: 0.5)
-    trainee = fighter(130, level=60, dvs=(14, 2, 4, 6, 8))
-    # One plain boxed copy of a wild species that neither trains nor evolves, so its spent hunt is a rated
-    # comeback and nothing else joins the draw.
-    spare = StoredMon(1, 0, sid(132), 100, '', (144,), 1000000, PLAIN, (0,) * 5, trainer_id=1)
-    # The dojo's gift is taken, so no PROGRESS gift outranks the lap.
-    dojo = next(row['flag'] for row in Collection().sources()[sid(106)] if row['method'] == 'gift')
-    snapshot = replace(postgame(SPENT.party[:5] + (trainee,)), event_flags=flags(dojo),
-                       stored_details=(spare,), stored_pokemon=((1, spare.species, spare.level, ''),),
-                       box_counts=(0, 1) + (0,) * 10)
-    # The member below 100 is offered for trade, so it trains nothing and the lap is the draw's filler.
-    offered = {identity(asdict(trainee)): {'state': 'offered'}}
-
-    def lap_turn(ready):
-        """(methods drawn, comebacks left for the lap, partner catches that wait)"""
-        c = collection(snapshot, SEARCH_BUDGET, credits=range(1, 152), preferences=offered)
-        c.returned_events = dict(ready)
-        # Every species has had its searches, so each hunt but the partner's is a comeback.
-        c.quality_searches = {str(sid(number)): SEARCH_BUDGET for number in range(1, 152)}
-        nav = Navigator()
-        nav.visits = {(m, 0, 0): 1 for m in WORLD}
-        nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
-        skipped = {}
-        options, projects, _, _ = c.offers(snapshot, nav, random.Random(0), skipped)
-        drawn = sorted({'comeback' if projects[option.key].get('comeback') else projects[option.key]['method']
-                        for option in options})
-        left = sum(why == LAP_ONLY for _, why, _ in skipped.values())
-        waiting = sum(why == PARTNER_WAITS for _, why, _ in skipped.values())
-        return drawn, left, waiting
-
-    assert lap_turn({}) == (['comeback'], 0, 0)
-    # A partner catch would outrank the lap, but it waits for the lap before the comebacks are judged.
-    assert lap_turn(READY) == (['comeback'], 0, 2)
+    _, options, projects, _ = draw(SPENT, SEARCH_BUDGET)
+    assert partner_catches(options, projects) and not any(project.get('long_term') for project in projects.values())

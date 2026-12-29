@@ -282,7 +282,6 @@ GEN2 = {
                        'collection_hunt', hunts(None, 'shiny', 'grass')),
     'postgame.train': (gen2_train, 'collection_train', trains(0, 40)),
     'postgame.marathon': (lambda emu: activity_goal(emu, MARATHON), ..., NOTHING),
-    'postgame.league': (lambda emu: activity_goal(emu, {'kind': 'league'}), ..., NOTHING),
     # A record of a kind an older save had, which walks its row as a search (kinds.Activity).
     'postgame': (lambda emu: activity_goal(emu, {'kind': 'older', 'row': row_of(emu, None), 'started': 40}),
                  'collection_hunt', NOTHING),

@@ -1,5 +1,5 @@
-"""What a finished Gen II run does once the Pokédex work runs out: better-DV hunts, training, marathons, a
-shiny search, and a League run when the arbiter has nothing else."""
+"""What a finished Gen II run does once the Pokédex work runs out: better-DV hunts, training, marathons and
+a shiny search."""
 from copy import copy
 
 from pokecore.gen2.ram import calculated_stats, experience_at
@@ -9,8 +9,8 @@ from ..planning import arbiter, values
 from ..planning.arbiter import Candidate, Tier
 from ..planning.values import quality_catch
 from ..policies.collection import HUNT_TIER
-from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, search_expected, stand_down, standing_down,
-                        train_key)
+from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, longest_down, monitor, search_expected,
+                        stand_down, standing_down, train_key)
 from .standdown import bound as standdown_bound
 from . import kinds
 from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
@@ -19,6 +19,8 @@ from .requests import unasked
 SHINY_ODDS = 8192
 # A copy below this level with an ordinary DV draw waits for its better-DV hunts before training.
 HUNT_FIRST_BELOW = 80
+# The stand-downs of this module's activities, by the part of their key before the colon.
+SEARCHES = frozenset({'hunt', 'shiny', 'kind', 'train'})
 
 
 def state(policy):
@@ -250,22 +252,34 @@ def offers(policy, snapshot, current_time, shiny_search=True):
             if activity and not standing_down(policy, kind_key(kind))}
 
 
-def choose(policy, snapshot, mem, current_time):
+def available(policy, snapshot, current_time):
+    """What ``offers`` says. With nothing on offer the searches and trainings that stand down come back one by one,
+    the one that stood longest first, and a marathon comes before its turn after them."""
     found = offers(policy, snapshot, current_time)
+    for key in () if found else longest_down(policy, SEARCHES):
+        monitor(policy).lift(key, policy.clock)
+        found = offers(policy, snapshot, current_time)
+        if found:
+            break
+    from . import marathon
+    if not found and marathon.eligible(policy, snapshot, state(policy)['finished'], early=True):
+        found = {'marathon': marathon.candidate(snapshot)}
+    return found
+
+
+def choose(policy, snapshot, mem, current_time):
+    found = available(policy, snapshot, current_time)
     ranked = arbiter.rank([candidate(policy, snapshot, activity) for activity in found.values()])
     policy.postgame_ranking = [found[option.key] for option in ranked]
-    if ranked:
-        pick = ranked[0]
-        activity = found[pick.key]
-        if pick.key == 'quality':
-            chance, full = quality_chance(policy, snapshot, activity)
-            activity.update(hunt_chance=chance, hunt_F=full)
-        kinds.activity(activity).picked(policy, activity)
-        return activity
-    from .collection import postgame_league
-    if not any(mon.egg for mon in snapshot.party) and postgame_league(policy, snapshot, mem, current_time):
-        return {'kind': 'league'}
-    return None
+    if not ranked:
+        return None
+    pick = ranked[0]
+    activity = found[pick.key]
+    if pick.key == 'quality':
+        chance, full = quality_chance(policy, snapshot, activity)
+        activity.update(hunt_chance=chance, hunt_F=full)
+    kinds.activity(activity).picked(policy, activity)
+    return activity
 
 
 def outranked(policy, snapshot, activity, current_time):

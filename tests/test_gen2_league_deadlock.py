@@ -275,18 +275,18 @@ def test_a_league_attempt_restarted_again_and_again_is_called_off(monkeypatch):
         # Each reload restores the entry save's policy, which forgets the attempt.
         emu.snapshot = SimpleNamespace(valid=True, started=True, map_name="Koga's Room", hall_of_fame_count=wins)
         emu.supervisor.reset()
-        emu._load_state_file = lambda path: (calls.append(path.name), run.collection.clear(), run.collection.update(league_loop=wins + 1))
+        emu._load_state_file = lambda path: (calls.append(path.name), run.collection.clear(), run.collection.update(funding=wins + 1))
         Emulator._unstick(emu, 100000, CANNOT_END)
         return 'league_entered' in run.collection
 
     assert [restart() for _ in range(LEAGUE_RESTARTS)] == [False] * (LEAGUE_RESTARTS - 1) + [True]
     assert calls == [LEAGUE_CHECKPOINT] * LEAGUE_RESTARTS
-    # Outside the League the loop then reads it as a lost run, and the team trains before the next.
-    monkeypatch.setattr(collection, 'league_funding', lambda policy, snapshot, Goal, again=False: 'challenge')
+    # Outside the League it then reads as a lost run, and the team trains before the next.
+    monkeypatch.setattr(collection, 'league_funding', lambda policy, snapshot, Goal: 'challenge')
     run.in_league = lambda snapshot: False
     party = (mon(73, 53, 200, (SURF, 0, 0, 0), (15, 0, 0, 0)),)
     lobby = SimpleNamespace(party=party, where='INDIGO_PLATEAU_POKECENTER_1F', hall_of_fame_count=231)
-    assert collection.league_loop(run, lobby, None) is None and run.collection['league_lost'] == 53
+    assert collection.funding_run(run, lobby, None) is None and run.collection['league_lost'] == 53
     # A new Hall of Fame entry starts the count again.
     run.in_league = lambda snapshot: True
     assert not restart(232) and not restart(232)
@@ -320,22 +320,21 @@ def ready(run, snapshot):
     return collection.league_verdict(run, snapshot) is None
 
 
-def test_a_postgame_league_run_waits_for_a_team_with_attacks_for_every_opponent(data, monkeypatch):
-    monkeypatch.setattr(collection, 'clock_wait', lambda *args: None)
+def test_a_league_run_after_a_loss_waits_for_a_team_with_attacks_for_every_opponent(data):
     carrier = mon(73, 39, 123, (SURF, 0, 0, 0), (15, 0, 0, 0))
-    run = SimpleNamespace(data=data, completed={'champion': 1})
+    run = SimpleNamespace(data=data, completed={'champion': 1}, collection={'league_lost': 1})
     # Hydro Pump and Waterfall give 20 attacks against 26 opponents, and the level 39 carrier is too weak to count.
     weak = lance((vaporeon(), carrier), in_battle=0)
     assert collection.league_verdict(run, weak) == Train(STAMINA, 26)
-    assert not collection.postgame_league(run, weak, None, 'day')
+    assert collection.funding_closed(run, weak)
     strong = lance((vaporeon(), mon(73, 50, 150, (SURF, 0, 0, 0), (15, 0, 0, 0))), in_battle=0)
-    assert ready(run, strong) and collection.postgame_league(run, strong, None, 'day')
+    assert ready(run, strong) and not collection.funding_closed(run, strong)
 
 
 def test_a_postgame_league_run_lost_at_lance_waits_for_the_team_to_grow(monkeypatch):
-    monkeypatch.setattr(collection, 'league_funding', lambda policy, snapshot, Goal, again=False: 'challenge')
+    monkeypatch.setattr(collection, 'league_funding', lambda policy, snapshot, Goal: 'challenge')
     league = {'WILLS_ROOM'}
-    run = SimpleNamespace(data=DATA, completed={'champion': 1}, collection={'league_loop': 216},
+    run = SimpleNamespace(data=DATA, completed={'champion': 1}, collection={'funding': 216},
                           in_league=lambda snapshot: snapshot.where in league)
     party = (mon(73, 71, 200, (SURF, 0, 0, 0), (15, 0, 0, 0)), mon(73, 71, 200, (SURF, 0, 0, 0), (15, 0, 0, 0)))
 
@@ -343,17 +342,17 @@ def test_a_postgame_league_run_lost_at_lance_waits_for_the_team_to_grow(monkeypa
         return SimpleNamespace(party=party, where=where, hall_of_fame_count=count)
 
     assert ready(run, at('INDIGO_PLATEAU_POKECENTER_1F'))
-    assert collection.league_loop(run, at('INDIGO_PLATEAU_POKECENTER_1F'), None) == 'challenge'
-    assert collection.league_loop(run, at('WILLS_ROOM'), None) == 'challenge'
+    assert collection.funding_run(run, at('INDIGO_PLATEAU_POKECENTER_1F'), None) == 'challenge'
+    assert collection.funding_run(run, at('WILLS_ROOM'), None) == 'challenge'
     # Blacking out leaves the League without a Hall of Fame entry, which ends the run.
-    assert collection.league_loop(run, at('INDIGO_PLATEAU_POKECENTER_1F'), None) is None
-    assert 'league_loop' not in run.collection and run.collection['league_lost'] == 142
+    assert collection.funding_run(run, at('INDIGO_PLATEAU_POKECENTER_1F'), None) is None
+    assert 'funding' not in run.collection and run.collection['league_lost'] == 142
     # The next run waits until the Pokémon at Lv 40 or over have 10 more levels between them.
     assert collection.league_verdict(run, at('ROUTE_29')) == Train(DEPTH, 152)
     grown = party + (mon(73, 45, 150, (SURF, 0, 0, 0), (15, 0, 0, 0)),)
     assert ready(run, at('ROUTE_29', grown))
-    run.collection.update(league_loop=216, league_entered=True)
-    assert collection.league_loop(run, at('HALL_OF_FAME', grown, 216), None) is None
+    run.collection.update(funding=216, league_entered=True)
+    assert collection.funding_run(run, at('HALL_OF_FAME', grown, 216), None) is None
     assert 'league_lost' not in run.collection and ready(run, at('ROUTE_29'))
 
 

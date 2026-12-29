@@ -268,7 +268,7 @@ def test_the_dojo_gift_outranks_a_quality_hunt_and_its_budget_covers_the_visit()
     source = dict(c.sources()[sid(106)][0], species=sid(106), key='43:gift:177:HITMONLEE')
     hunt = {'method': 'grass', 'species': sid(16), 'map': 12, 'key': 'hunt', 'repeat': True, 'dv_hunt': True,
             'catch_goal': 3}
-    options = [candidate(project, 300, {sid(16): 100}, False, {16, 106}) for project in (source, hunt)]
+    options = [candidate(project, 300, {sid(16): 100}, {16, 106}) for project in (source, hunt)]
     assert AdventureDirector.select(options, {'43:gift:177:HITMONLEE': source, 'hunt': hunt}) is source
     # A real Dojo visit from 300 tiles away takes up to 41000 frames, and the budget is three times the
     # expected frames.

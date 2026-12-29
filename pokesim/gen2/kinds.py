@@ -273,22 +273,6 @@ class Marathon(Activity):
         return marathon.goal(policy, activity, Goal)
 
 
-class League(Activity):
-    """A League run, the fallback once the arbiter has nothing else."""
-    kind = 'postgame.league'
-
-    def done(self, policy, snapshot, activity, current_time):
-        return True
-
-    def step(self, policy, snapshot, mem, Goal, data, activity):
-        # The League loop in collection.journey carries the run on until its Hall of Fame entry.
-        data['activity'] = None
-        data['finished'] += 1
-        policy.collection['league_loop'] = snapshot.hall_of_fame_count + 1
-        from .collection import league_funding
-        return league_funding(policy, snapshot, Goal, again=True)
-
-
 class RequestHunt(Activity):
     """A hunt a person asked for (requests.py), kept as ``collection['request']``. The queue holds its limit, so
     nothing here ends it."""
@@ -322,7 +306,7 @@ TERMINAL = TerminalTraining()
 OTHER = Activity()
 REQUEST_HUNT = RequestHunt()
 REQUEST_TRAINING = RequestTraining()
-ACTIVITIES = {rules.kind.removeprefix('postgame.'): rules for rules in (Quality(), Shiny(), Train(), Marathon(), League())}
+ACTIVITIES = {rules.kind.removeprefix('postgame.'): rules for rules in (Quality(), Shiny(), Train(), Marathon())}
 RULES = {rules.kind: rules for rules in (HUNT, TRAINING, TERMINAL, OTHER, REQUEST_HUNT, REQUEST_TRAINING,
                                          *ACTIVITIES.values())}
 

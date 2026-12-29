@@ -206,6 +206,10 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
             self.rng.setstate(tuples(saved.rng))
         self.completed = saved.completed
         self.collection = saved.collection
+        # Older saves kept a League run for its own sake here. It ends like one for prize money.
+        started = self.collection.pop('league_loop', None)
+        if started is not None:
+            self.collection.setdefault('funding', started)
         # Adopted only when the run has none, as a reload keeps its own, newer tables.
         if saved.progress_clock is not None:
             self.monitor_tables.adopt(saved.progress, saved.progress_clock)

@@ -12,7 +12,9 @@ NEW_ENTRY = 1.0
 LEVEL_100 = 0.5
 # A better copy, per unit of the expected drop in the species' best DV tail.
 QUALITY = 0.5
-# Filler such as a rematch the purse does not need, a marathon, exploring or a shiny search.
+# A species' first shiny.
+SHINY = 0.5
+# Filler such as a marathon, exploring or a Gen II shiny session.
 SMALL = 0.05
 # Self-destructing and one-hit knockout moves, as each generation names their effects.
 NO_PP_UP = frozenset({'EXPLODE_EFFECT', 'OHKO_EFFECT', 'EFFECT_SELFDESTRUCT', 'EFFECT_OHKO'})
@@ -84,11 +86,6 @@ def hunt_frames(per_target, chance, tries):
     if chance <= 0:
         return per_target * max(0, tries) + FRAMES_PER_CATCH
     return per_target * full_chance(chance, tries) / min(chance, 1.0) + FRAMES_PER_CATCH
-
-
-def rematch(short, gain=SMALL):
-    """``short`` says the purse is below what it needs. ``gain`` is what the experience is worth."""
-    return NEW_ENTRY if short else gain
 
 
 def move_gain(before, after):

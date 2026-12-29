@@ -5,7 +5,6 @@ the priced options and which trainees are boxed, with keys and trainees renamed.
 """
 import json
 import random
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,23 +12,21 @@ import pytest
 
 from pokesim import progress_events, tm_shop
 from pokesim.adapter import Gen1Adapter
-from pokesim.events import ELITE_FOUR, RunMemory
+from pokesim.events import RunMemory
 from pokesim.invariants import PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, attach, decided
 from pokesim.planning import arbiter, cost, values
 from pokesim.planning.arbiter import Candidate, Tier
-from pokesim.planning.cost import CHAMPION_CLASS, WildOdds
 from pokesim.policies import collection as collection_module, marathon, strategic
-from pokesim.policies.collection import (Collection, cooled, level_after, party_first, stale_keys)
+from pokesim.policies.collection import SHINY_TURN, Collection, cooled, party_first, stale_keys
 from pokesim.runtime.headless import RunClock
 from pokesim.state.journal import progress_rows
 from pokesim.store import Store
-from pokesim.strategy_data import SPECIES
 from test_collection import state
 from red_postgame import full_postgame
-from test_strategy import mon
 
 DRAWS = json.loads(Path(__file__).with_name('filler-draws.json').read_text(encoding='utf-8'))
 REMATCH, TRAIN, MARATHON = '3:rematch:LORELEIS_ROOM', '2:train:BULBASAUR', '6:marathon:route'
+HUNT = '12:grass:PIDGEY:shiny'
 # Sixty game hours, the soak's judging window.
 SOAK = 12_960_000
 
@@ -40,6 +37,8 @@ def draw(name):
     options, projects, party = [], {}, []
     for key, tier, value, frames, boxed, trainee in DRAWS[name]['options']:
         method = key.split(':')[0]
+        if method == 'rematch':
+            continue
         options.append(Candidate(key, Tier[tier], value, frames))
         projects[key] = {'method': method, 'box': 1 if boxed else None, 'trainee_key': trainee}
         if method == 'train' and not boxed:
@@ -115,7 +114,8 @@ def dry_picks(name, frames, host, step2=True):
         kept = party_first(options, projects, stale_keys(repeats, party) if step2 else ())
         if step2:
             kept = cooled(kept, repeats.dry, clock)
-        pick = arbiter.choose(kept)
+        # With all filler cooling a long-term hunt takes the turn.
+        pick = arbiter.choose(kept) or Candidate(HUNT, Tier.FILLER, values.SMALL, SHINY_TURN)
         if step2:
             repeats.began(pick.key, money)
         picked.append(pick.key)
@@ -142,52 +142,35 @@ def test_a_headless_run_makes_the_workers_picks_and_rows_over_the_captured_draws
     assert rows(run.store) == rows(live[0].store)
 
 
-def rematch_frames(name):
-    return next(frames for key, _, _, frames, _, _ in DRAWS[name]['options'] if key.startswith('rematch'))
-
-
-@pytest.mark.parametrize('name', sorted(DRAWS))
-def test_main_loops_the_rematch_on_both_draws_and_step_2_picks_it_twice(tmp_path, name):
-    budget = (REPEAT_LIMIT + 1) * rematch_frames(name)
-    picked, worst = dry_picks(name, budget, worker(tmp_path / 'main'), step2=False)
-    assert set(picked) == {'rematch:1'} and worst == [REPEAT_LIMIT + 1, 'rematch']
-    picked, worst = dry_picks(name, budget, worker(tmp_path / 'step2'))
-    # A dry rematch cools for a marathon interval, so it comes back once in the same frames.
-    assert worst == [2, 'rematch'] and picked[0] == 'rematch:1' and picked.count('rematch:1') == 2
-    assert len(set(picked)) > 2
-
-
 def test_on_d8571b_the_party_trainee_trains_before_the_boxed_ones_come_out(tmp_path):
-    options, projects, party = draw('d8571b')
-    picked, _ = dry_picks('d8571b', (REPEAT_LIMIT + 1) * rematch_frames('d8571b'), worker(tmp_path))
-    assert party == [('t1', ('trainee', 't1'))] and picked[1] == 'train:1'
+    _, projects, party = draw('d8571b')
+    picked, _ = dry_picks('d8571b', SOAK, worker(tmp_path))
+    assert party == [('t1', ('trainee', 't1'))] and picked[0] == 'train:1'
     # train:1 has no new best in REPEAT_LIMIT picks.
-    picked, _ = dry_picks('d8571b', SOAK, worker(tmp_path / 'soak'))
-    first = next(number for number, key in enumerate(picked) if projects[key]['box'])
-    assert first >= REPEAT_LIMIT
+    assert next(number for number, key in enumerate(picked) if projects.get(key, {}).get('box')) >= REPEAT_LIMIT
 
 
-def test_on_97d34c_every_trainee_is_boxed_so_one_comes_out_after_the_rematch(tmp_path):
+def test_on_97d34c_every_trainee_is_boxed_so_one_comes_out_first(tmp_path):
     _, projects, party = draw('97d34c')
-    picked, _ = dry_picks('97d34c', (REPEAT_LIMIT + 1) * rematch_frames('97d34c'), worker(tmp_path))
-    assert party == [] and projects[picked[1]]['method'] == 'train' and projects[picked[1]]['box']
+    picked, _ = dry_picks('97d34c', SOAK, worker(tmp_path))
+    assert party == [] and projects[picked[0]]['method'] == 'train' and projects[picked[0]]['box']
 
 
 @pytest.mark.parametrize('name', sorted(DRAWS))
 def test_a_fully_dry_draw_stays_under_the_limit_for_sixty_game_hours(tmp_path, name):
     _, worst = dry_picks(name, SOAK, worker(tmp_path))
-    assert worst[1] == 'rematch' and worst[0] < REPEAT_LIMIT
+    assert worst[0] < REPEAT_LIMIT
 
 
 def options(*rows):
     return [Candidate(key, tier, values.SMALL, frames) for key, tier, frames in rows]
 
 
-def test_a_dry_filler_key_sits_out_a_marathon_interval_unless_all_filler_is_cooling():
-    drawn = options((REMATCH, Tier.FILLER, 100), (TRAIN, Tier.FILLER, 300), (MARATHON, Tier.RACE, 200))
-    assert [o.key for o in cooled(drawn, {REMATCH: 1000}, 1000)] == [TRAIN, MARATHON]
-    assert cooled(drawn, {REMATCH: 1000}, 1000 + marathon.INTERVAL) == drawn
-    assert cooled(drawn, {REMATCH: 0, TRAIN: 0}, 10) == drawn
+def test_a_dry_filler_key_sits_out_a_marathon_interval():
+    drawn = options((HUNT, Tier.FILLER, 100), (TRAIN, Tier.FILLER, 300), (MARATHON, Tier.RACE, 200))
+    assert [o.key for o in cooled(drawn, {HUNT: 1000}, 1000)] == [TRAIN, MARATHON]
+    assert cooled(drawn, {HUNT: 1000}, 1000 + marathon.INTERVAL) == drawn
+    assert [o.key for o in cooled(drawn, {HUNT: 0, TRAIN: 0}, 10)] == [MARATHON]
     assert cooled(drawn, {MARATHON: 0}, 10) == drawn
 
 
@@ -212,42 +195,6 @@ def collection(milestones=()):
 BULBASAUR = 0x99
 
 
-def test_the_rematch_at_the_cap_is_worth_what_its_experience_buys_the_party():
-    party = (mon(level=50), mon(level=100))
-    c = collection()
-    # Nobody below 100 can attack.
-    assert c.league_gain(state(party=(mon(level=100), mon(level=50, moves=(0, 0, 0, 0))))) == 0
-    # The cartridge's League parties are not known.
-    assert c.league_gain(state(party=party)) == values.SMALL
-    # The run's experience is shared by both fighters, the one at 100 included.
-    c.wild = SimpleNamespace(league_experience=400000)
-    growth = SPECIES[BULBASAUR].get('growth')
-    assert c.league_gain(state(party=party)) == pytest.approx(values.level_step(50, level_after(50, growth, 200000)))
-    assert c.league_gain(state(party=party)) > values.SMALL
-    # A family that holds its level 100 credit gains nothing the Pokédex counts.
-    assert collection(range(1, 152)).league_gain(state(party=party)) == values.SMALL
-
-
-class Trainers(dict):
-    """A trainer table that counts its walks."""
-    walks = 0
-
-    def values(self):
-        self.walks += 1
-        return super().values()
-
-
-def test_the_league_runs_experience_walks_the_trainer_table_once_per_cartridge():
-    party = [{'species': 1, 'level': 50}]
-    trainers = Trainers({number: {'class': kind, 'party': party}
-                         for number, kind in enumerate([*ELITE_FOUR, CHAMPION_CLASS])})
-    odds = WildOdds(SimpleNamespace(species={1: {'base_exp': 70}}, trainers=trainers))
-    # Four Elite Four parties and the mean of one Champion party, each at 70 * 50 / 7, half again.
-    assert odds.league_experience == pytest.approx(5 * 70 * 50 / 7 * 1.5)
-    assert odds.league_experience == odds.league_experience
-    assert trainers.walks == 1
-
-
 def said_unverified(caplog):
     return sum('cooldown: unverified' in record.getMessage() for record in caplog.records)
 
@@ -267,23 +214,10 @@ def test_a_postgame_draw_with_no_count_attached_says_once_that_its_cooldown_is_u
     assert said_unverified(caplog) == 0
 
 
-def rematches(c, s, nav):
-    drawn, projects, *_ = c.offers(s, nav, random.Random(3))
-    return [o for o in drawn if projects[o.key]['method'] == 'rematch']
-
-
-def test_a_full_party_at_100_is_offered_no_rematch_at_the_cap():
-    c, s, nav = full_postgame()
-    assert [o.tier for o in rematches(c, s, nav)] == [Tier.FILLER]
-    s = replace(s, party=tuple(replace(member, level=100) for member in s.party))
-    assert rematches(c, s, nav) == []
-
-
 def finished(c, owned=151, worth=values.SMALL):
-    drawn = options((REMATCH, Tier.FILLER, 100), ('grass', Tier.FILLER, 300))
+    drawn = options(('grass', Tier.FILLER, 300))
     drawn.append(Candidate('hunt', Tier.UPGRADE, worth, 100))
-    projects = {REMATCH: {'method': 'rematch'}, 'grass': {'method': 'grass'}, 'hunt': {'method': 'grass'}}
-    return c.finished_test(state(owned=frozenset(range(1, owned + 1))), drawn, projects)
+    return c.finished_test(state(owned=frozenset(range(1, owned + 1))), drawn)
 
 
 def test_an_adventure_with_everything_held_and_only_small_filler_left_is_finished():

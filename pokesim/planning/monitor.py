@@ -138,6 +138,10 @@ class Monitor:
         self._table(SPENT).pop(key, None)
         return now + self.backoff.wait(count)
 
+    def lift(self, key, now):
+        """Let ``key`` be tried from ``now``. Its count stays, so the next stand-down still waits longer."""
+        self._table(STOOD_DOWN)[key] = now - self.backoff.wait(self._table(STAND_DOWNS).get(key, 0))
+
     def expire(self, now):
         """Forget the stand-down times that ran out. The counts stay, so the next one still waits longer."""
         stood = self._table(STOOD_DOWN)

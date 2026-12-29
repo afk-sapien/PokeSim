@@ -188,12 +188,12 @@ def test_the_cap_with_an_entry_save_that_fails_to_load_holds_as_the_cap(monkeypa
     assert (rung.kind, rung.reloads, rung.first, rung.repeat) == (HOLD, MAX_RELOADS, True, False)
 
 
-@pytest.mark.parametrize('held', ['league_loop', 'story'])
+@pytest.mark.parametrize('held', ['funding', 'story'])
 def test_a_crystal_league_repeat_keeps_one_capture_whether_it_is_called_off_or_holds(monkeypatch, held):
     # A postgame League run is called off at its entry save, and a first League run holds.
     bundles = kept(monkeypatch)
     steps, _ = crystal_league(CANNOT_END, same=True, held=held)
-    assert steps[-1] == ('called off' if held == 'league_loop' else 'hold')
+    assert steps[-1] == ('called off' if held == 'funding' else 'hold')
     assert bundles == [('repeat', CANNOT_END)]
 
 

@@ -209,7 +209,6 @@ def test_the_old_timers_are_gone():
     shop = inspect.getsource(__import__('pokesim.gen2.errands', fromlist=['Shop']).Shop.offer)
     for name in ('MAHOGANY_MART_1F', 'BLACKTHORN_MART', 'ICE_PATH_', 'len(route) > 5', 'BLACKTHORN_GYM_1F'):
         assert name not in shop
-    assert 'clock_wait(policy' not in inspect.getsource(collection.postgame_league)
 
 
 def test_a_hunt_with_no_tile_stands_down_instead_of_timing_a_retry(monkeypatch):

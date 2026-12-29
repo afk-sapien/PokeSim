@@ -31,7 +31,7 @@ The way to New Bark Town is not timed, so the player may fly or surf there,
 which a player in Kanto needs.
 
 It becomes eligible after becoming Champion and finishing four postgame
-activities (better-copy hunts, training, shiny searches or League runs), with
+activities (better-copy hunts, training or shiny searches), with
 Cut in the party and Sudowoodo cleared from Route 36.
 
 ## The race

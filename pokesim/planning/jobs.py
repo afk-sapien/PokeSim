@@ -12,6 +12,7 @@ KEY = 'bot-jobs-v1'
 SHOWN, KEPT = 3, 12
 
 CATCH, BETTER, SHINY, TRAIN, EVOLVE, MARATHON, STORY = 'catch', 'better', 'shiny', 'train', 'evolve', 'marathon', 'story'
+CATCHES = frozenset({CATCH, BETTER, SHINY})
 CHAMPION = 'Become Champion'
 
 
@@ -46,9 +47,13 @@ class Job:
 
 @dataclass(frozen=True)
 class Now:
-    """What the bot does: its ``job`` or None, with how far a story entry is as a ``note``."""
+    """What the bot does: its ``job`` or None, with a ``note`` on how far a story entry is or that the League pays for
+    the job. A run whose job is not known has the note alone."""
     job: Job | None = None
     note: str | None = None
+
+
+EARNING = 'Earning money for it'
 
 
 # What a catch of a species already owned is for.
@@ -72,6 +77,10 @@ def article(name):
 
 def better(name, species):
     return Job(BETTER, f'Get a better {name}', species)
+
+
+def shiny(name, species):
+    return Job(SHINY, f'Hunt a shiny {name}', species)
 
 
 def train(name, species, level, key):

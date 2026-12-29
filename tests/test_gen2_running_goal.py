@@ -84,7 +84,7 @@ def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_
     assert host.play_clock.exempt == 60
 
 
-@pytest.mark.parametrize('kind', ['shiny', 'marathon', 'train', 'league'])
+@pytest.mark.parametrize('kind', ['shiny', 'marathon', 'train'])
 def test_every_activity_resumes_only_through_its_own_step(monkeypatch, kind):
     """policy.story suspends every activity at the start of a decision."""
     from pokesim.gen2 import kinds

@@ -58,8 +58,7 @@ def test_gen2_a_full_box_switches_to_the_roomiest_box_not_the_first_with_room():
     assert roomiest_box(view) == 13 and roomiest_box(boxes((20,) * 14)) is None
 
 
-def test_gen2_a_full_party_switches_boxes_before_the_last_slot_fills(monkeypatch):
-    monkeypatch.setattr(collection, 'league_loop', lambda *args: None)
+def test_gen2_a_full_party_switches_boxes_before_the_last_slot_fills():
     view = boxes(last_slot())
     assert view.can_catch
     assert collection.holds(Collector(), view, None, Goal).key == 'collection_box'

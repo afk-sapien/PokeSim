@@ -240,7 +240,7 @@ def test_league_pool_has_only_three_starters_with_playable_level_five_data():
     assert selected == set(rewards.POOL)
 
 
-def test_later_eevees_can_fill_remaining_evolutions_and_rematches_stay_available(monkeypatch):
+def test_later_eevees_can_fill_remaining_evolutions(monkeypatch):
     import random
     from unittest.mock import Mock
     from pokesim.policies.collection import Collection
@@ -255,7 +255,7 @@ def test_later_eevees_can_fill_remaining_evolutions_and_rematches_stay_available
     candidates = []
     def select(options, projects):
         candidates.extend(projects.values())
-        return next(project for project in projects.values() if project["method"] == "rematch")
+        return next(project for project in projects.values() if project["method"] == "evolve")
     monkeypatch.setattr(collection.director, 'select', select)
     nav = Mock()
     nav.distance_lookup.return_value = lambda targets: 1
@@ -263,7 +263,6 @@ def test_later_eevees_can_fill_remaining_evolutions_and_rematches_stay_available
     s = state(party=(mon(species=sid(133)),), owned=frozenset({133, 134}), money=90000)
     collection.choose(s, nav, random.Random(1), Goal('champion', 'Continue', 'Collect'))
     assert {SPECIES[p['species']]['dex'] for p in candidates if p['method'] == 'evolve'} == {135, 136}
-    assert any(p['method'] == 'rematch' for p in candidates)
 
 
 def test_mew_is_never_in_any_repeatable_reward_pool():

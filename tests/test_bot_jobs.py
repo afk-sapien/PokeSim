@@ -111,6 +111,7 @@ ABRA, KADABRA, EEVEE = 148, 38, 102
     ({'method': 'gift', 'species': EEVEE}, 'Get another Eevee'),
     ({'method': 'grass', 'species': EEVEE, 'needed_capture': True}, 'Catch an Eevee for a trade'),
     ({'method': 'surf', 'species': EEVEE, 'dv_hunt': True}, 'Get a better Eevee'),
+    ({'method': 'surf', 'species': EEVEE, 'shiny': True}, 'Hunt a shiny Eevee'),
     ({'method': 'train', 'parent': ABRA, 'target_level': 40, 'trainee_key': 'k'}, 'Train Abra to level 40'),
     ({'method': 'day_care', 'parent': ABRA, 'trainee_key': 'k'}, 'Train Abra to level 100'),
     ({'method': 'evolve', 'parent': ABRA, 'species': KADABRA}, 'Evolve Abra into Kadabra'),
@@ -145,8 +146,21 @@ def test_gen1_lists_the_jobs_of_the_draw_it_picked_from_and_never_draws_again(ma
     assert caught and caught == list(wanted)[:len(caught)]
 
 
-def test_gen1_a_league_run_is_no_job():
+def test_a_money_run_with_no_named_job_shows_the_next_catch():
+    policy, jobs = FakePolicy(), Jobs(Kept())
+    policy.now, policy.ranked = record.Now(note=record.EARNING), (TRAIN, BETTER, CATCH)
+    jobs.tick(policy, SNAPSHOT)
+    assert shown(jobs, policy) == [('Get a better Ditto', 'running'), ('Train Eevee to level 50', 'next'),
+                                   ('Catch Abra', 'next')]
+    assert jobs.view(policy, SNAPSHOT)['jobs'][0]['note'] == 'Earning money for it'
+
+
+def test_gen1_a_league_run_shows_the_job_it_earns_money_for():
     policy, state = gen1_policy()
+    policy.collection.project = {'method': 'rematch', 'serves': {'method': 'grass', 'species': ABRA}}
+    found = gen1_jobs.now(policy, replace(state, map=MAPS['LANCES_ROOM']))
+    assert (found.job.title, found.note) == ('Catch Abra', record.EARNING)
+    # A run an older save started names no goal.
     policy.collection.project = {'method': 'rematch'}
     assert gen1_jobs.now(policy, state) == record.Now()
     policy.collection.project = None
@@ -203,7 +217,7 @@ def test_gen2_reads_the_job_of_the_rung_that_runs(data):
 def test_gen2_the_league_and_the_tower_are_no_job(data):
     policy, state = gen2_policy(data), snapshot([lead()])
     policy.collection['funding'] = 4
-    assert gen2_jobs.now(policy, state, 'day') == record.Now()
+    assert gen2_jobs.now(policy, state, 'day') == record.Now(note=record.EARNING)
     policy.collection.clear()
     policy.collection['tower'] = {'phase': 1}
     assert gen2_jobs.now(policy, state, 'day') == record.Now()

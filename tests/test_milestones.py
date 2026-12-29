@@ -197,7 +197,7 @@ def test_perfect_partner_cannot_be_manually_offered(tracking):
 def test_training_prefers_an_unearned_star_over_high_level_completed_species():
     missing = {'method': 'train', 'key': 'new', 'mastery_needed': True, 'initial_level': 50, 'target_level': 60}
     done = {'method': 'train', 'key': 'old', 'mastery_needed': False, 'initial_level': 99, 'target_level': 100}
-    options = [candidate(project, 0, {}, False, set()) for project in (missing, done)]
+    options = [candidate(project, 0, {}, set()) for project in (missing, done)]
     assert AdventureDirector.select(options, {'new': missing, 'old': done}) == missing
 
 

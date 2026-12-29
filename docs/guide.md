@@ -508,7 +508,8 @@ out and enter a cooldown so one unsuccessful hunt cannot take over the adventure
 
 After the Champion, the simulator finishes the ceremony, continues the saved game,
 and looks for more collection projects. It can visit unexplored areas, meet unbeaten
-trainers, and undertake League rematches when funds run low. Captures, time budgets,
+trainers. It runs the League again only for money a goal needs. Once its other work is
+done, it hunts shinies and rare better copies in turns. Captures, time budgets,
 and unfinished projects survive controller restarts.
 
 When storage needs room, duplicate cleanup keeps the best individual of each species.

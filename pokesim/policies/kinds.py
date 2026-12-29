@@ -12,6 +12,7 @@ from ..planning.goals import Abandon, Rules
 from ..planning.monitor import hold_key
 from ..planning.stance import HUNT, TRAIN
 from ..progress_events import Choice
+from ..shiny import is_shiny
 from ..strategy_data import ITEMS, MAPS, WORLD, event_set
 from . import collection as c
 from . import marathon, requests, training
@@ -21,7 +22,11 @@ from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
 # Run fields every kind may write. ``unkept`` ends a hunt for a linked adventure's copy once its battle runs
 # from the target. ``met`` is the wanted copy a request's hunt last met (Collection.meet).
 BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'budget_frames', 'supplies_prepared',
-                      'closest_distance', 'hunt_number', 'capped', 'comeback_start', 'unkept', 'receipts', 'met'})
+                      'closest_distance', 'hunt_number', 'capped', 'unkept', 'receipts', 'met'})
+# What a hunt's copy is for, by the first field its project holds.
+PURPOSES = (('request', 'a request in the queue'), ('partner', 'a partner an in-game trade needs'),
+            ('shiny', 'a shiny one'), ('dv_hunt', 'more chances to find high DV partners'),
+            ('repeat', 'another partner for the collection'))
 # The params the goal catalogue lists, each (name, type, about). A species param is a Pokédex number.
 SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')
@@ -156,21 +161,28 @@ class Hunt(Kind):
     battle_caught = True
     params = (SPECIES, MAP)
 
+    def key(self, p):
+        return super().key(p) + (':shiny' if p.get('shiny') and not p.get('request') else '')
+
     def battle_progress(self, p):
         return True
 
     def finished(self, view, run):
-        # A request ends on the copy it asks for (Collection._caught), not on any catch of the species.
-        return False if run.get('request') else super().finished(view, run)
+        if run.get('request'):
+            # It ends on the copy it asks for (Collection._caught), not on any catch of the species.
+            return False
+        if run.get('shiny'):
+            return self.caught(view.s, run) > 0 and any(
+                mon['species'] == run['species'] and is_shiny(mon) for mon in requests.rows(view.s))
+        return super().finished(view, run)
 
     def target(self, view, p):
         sid = p.get('species')
         points = c.tiles(p)
-        purpose = ('a request in the queue' if p.get('request')
-                   else 'a partner another adventure needs' if view.collection.demand().get(c.dex(sid), 0)
-                   else 'a partner an in-game trade needs' if p.get('partner')
-                   else 'more chances to find high DV partners' if p.get('dv_hunt')
-                   else 'another partner for the collection' if p.get('repeat') else 'a missing Pokédex entry')
+        if not p.get('request') and view.collection.demand().get(c.dex(sid), 0):
+            purpose = 'a partner another adventure needs'
+        else:
+            purpose = next((text for field, text in PURPOSES if p.get(field)), 'a missing Pokédex entry')
         return Goal('collect_hunt', 'Find ' + c.name(sid), f'Search {c.place(p["map"])} for {purpose}',
                     tuple(t[:3] for t in points), approaches=tuple(t for t in points if t[3]), kind=HUNT)
 
@@ -393,15 +405,15 @@ class Rematch(Kind):
         return self.target(view, p)
 
     def target(self, view, p):
-        s = view.s
-        if s.map != MAPS['INDIGO_PLATEAU_LOBBY']:
-            # Money stops at 999,999, so at the cap a rematch earns experience only.
-            purpose = 'Earn prize money and experience for collecting' if s.money < 999999 else 'Earn experience while nothing else is left'
+        # A run started before it kept its goal names none.
+        serves = p.get('serves')
+        purpose = 'Earn prize money' + (f' for {c.name(serves.get("species") or serves.get("parent"))}' if serves else '')
+        if view.s.map != MAPS['INDIGO_PLATEAU_LOBBY']:
             return at('collect_rematch', 'Return for a League rematch', purpose, 'INDIGO_PLATEAU_LOBBY', 8, 10)
         # The title must start with "Challenge", so the boss check guards the walk into Lorelei's room and the
         # party heals first. Inside the League no nurse is in reach.
         return object_goal('league_lorelei', 'Challenge Lorelei in a League rematch',
-                           'Fund the next expeditions' if s.money < 999999 else 'Run the League again', 'LORELEIS_ROOM', 'LORELEI')
+                           purpose, 'LORELEIS_ROOM', 'LORELEI')
 
     def finished(self, view, run):
         super().finished(view, run)

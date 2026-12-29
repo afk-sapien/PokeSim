@@ -190,6 +190,19 @@ def test_the_last_achievement_is_never_a_release_or_a_setback_and_survives_a_sta
     assert last_achievement(store) == emu.last_achievement
 
 
+def test_only_the_first_league_win_is_an_achievement(tmp_path):
+    from pokesim.gen2.emulator import Emulator
+    from pokesim.stalls import last_achievement
+    store = Store(tmp_path)
+    emu = SimpleNamespace(store=store, last_achievement=None)
+    for number, kept in ((1, 1), (2, 1)):
+        event = Event('champion', f'Champion! League victory #{number}')
+        Emulator._note_achievement(emu, event, store.add_event(event, snap(), None, None))
+        assert emu.last_achievement['id'] == kept
+    # A start reads the newest of each, so an old first win no longer shows.
+    assert last_achievement(store) is None
+
+
 def test_gen1_never_counts_a_release_as_an_achievement():
     from pokesim.emulator import Emulator
     emu = SimpleNamespace(last_achievement=None)

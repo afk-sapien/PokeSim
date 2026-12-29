@@ -94,7 +94,7 @@ def test_a_migrated_17_day_old_snorlax_return_outranks_a_level_90_training_step(
     c.returned_events = step_events.available(store)
     c.clock = 10000
     training = candidate({'key': 'train', 'method': 'train', 'mastery_needed': True, 'initial_level': 90,
-                          'target_level': 100, 'parent': sid(143)}, 0, {}, 0, s.owned)
+                          'target_level': 100, 'parent': sid(143)}, 0, {}, s.owned)
     assert training.tier == Tier.UPGRADE
 
     def snorlax():
@@ -123,13 +123,13 @@ def test_both_generations_price_a_waiting_return_with_the_one_rule(gold, monkeyp
     assert tier == Tier.UPGRADE and value == pytest.approx(values.quality_catch(asked[-1][1]) + 2 * values.SMALL)
     assert asked[-1][0] and asked[-1][2] == 14
     option = candidate({'key': 'snorlax', 'method': 'static', 'species': sid(143), 'event_return': 'snorlax',
-                        'repeat': True, 'held': True, 'return_days': 2, 'map': 1}, 0, {sid(143): 25.0}, 0,
+                        'repeat': True, 'held': True, 'return_days': 2, 'map': 1}, 0, {sid(143): 25.0},
                        frozenset(range(1, 152)))
     assert asked[-1] == (True, 0.25, 2)
     assert (option.tier, option.value) == (Tier.UPGRADE, values.quality_catch(0.25) + 2 * values.SMALL / 7)
     assert return_price(policy, snapshot([lead()]), 249) == (Tier.PROGRESS, values.NEW_ENTRY)
     option = candidate({'key': 'snorlax', 'method': 'static', 'species': sid(143), 'event_return': 'snorlax',
-                        'repeat': True, 'held': False, 'return_days': 2, 'map': 1}, 0, {}, 0, frozenset(range(1, 152)))
+                        'repeat': True, 'held': False, 'return_days': 2, 'map': 1}, 0, {}, frozenset(range(1, 152)))
     assert (option.tier, option.value) == (Tier.PROGRESS, values.NEW_ENTRY)
     policy.demand = {249: 1}
     assert return_price(policy, held, 249) == (Tier.PROGRESS, values.NEW_ENTRY)

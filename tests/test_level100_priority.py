@@ -37,9 +37,9 @@ def candidates(snapshot, searches=0):
     return [(option, projects[option.key]) for option in options]
 
 
-def pick(*projects, short=False, tails=None, owned=frozenset(range(1, 152))):
+def pick(*projects, tails=None, owned=frozenset(range(1, 152))):
     """The director's pick among ``projects`` as the collection prices them, each ten tiles away."""
-    options = [candidate(project, 10, tails or {}, short, owned) for project in projects]
+    options = [candidate(project, 10, tails or {}, owned) for project in projects]
     return AdventureDirector.select(options, {project['key']: project for project in projects})['key']
 
 
@@ -172,17 +172,15 @@ MONEY = {'method': 'rematch', 'key': 'money'}
 
 
 def test_director_prioritizes_training_but_keeps_other_activities():
-    rows = [train('near100', 95), train('low', 10), REPEAT, MONEY]
+    rows = [train('near100', 95), train('low', 10), REPEAT]
     # A low partner's step needs the least experience, so it buys the most of the climb per frame.
     assert pick(*rows) == 'low'
     # A hunt for another copy waits for training toward a level 100 credit, however long the climb.
-    assert pick(rows[0], REPEAT, MONEY) == 'near100' and pick(*rows[1:]) == 'low'
-    assert pick(REPEAT, MONEY) == 'repeat'
+    assert pick(rows[0], REPEAT) == 'near100' and pick(*rows[1:]) == 'low'
     # Once the family has its credit, training is filler and the hunt goes first.
     assert pick(train('done', 50, mastery=False), REPEAT) == 'repeat'
-    # A rematch only gets a turn when money is short or nothing else is on offer.
-    assert pick(train('low', 10), MONEY) == 'low' and pick(MONEY) == 'money'
-    assert pick(*rows, short=True) == 'money'
+    # A League run is only offered when a goal waits for its money, so it goes first.
+    assert pick(*rows, MONEY) == 'money'
 
 
 def test_completed_reserve_yields_party_space_while_field_move_carrier_stays():
@@ -208,11 +206,11 @@ def test_safe_trainee_keeps_experience_instead_of_an_unneeded_level100_switch():
 def test_a_new_pokedex_entry_comes_before_the_level_100_grind():
     victreebel = {'method': 'evolve', 'key': 'victreebel'}
     tauros = {'method': 'safari', 'key': 'tauros', 'species': sid(128), 'map': 220}
-    assert pick(train('grind', 59), victreebel, tauros, MONEY) == 'tauros'
-    assert pick(train('grind', 59), victreebel, MONEY) == 'victreebel'
+    assert pick(train('grind', 59), victreebel, tauros) == 'tauros'
+    assert pick(train('grind', 59), victreebel) == 'victreebel'
     # An evolution that only improves a registered species is no new entry.
     better = {'method': 'evolve', 'key': 'better', 'upgrade_evolution': True}
-    assert candidate(better, 0, {}, False, set()).value == values.SMALL
+    assert candidate(better, 0, {}, set()).value == values.SMALL
     assert pick(train('grind', 99), better, REPEAT) == 'grind'
 
 
@@ -247,7 +245,7 @@ def test_the_party_trainee_trains_before_a_boxed_one_comes_out():
     projects = {row['key']: row for row in rows}
 
     def chosen(*rows):
-        options = party_first([candidate(row, 10, {}, False, frozenset(range(1, 152))) for row in rows], projects)
+        options = party_first([candidate(row, 10, {}, frozenset(range(1, 152))) for row in rows], projects)
         return AdventureDirector.select(options, projects)['key']
     assert pick(party, boxed) == 'boxed'
     assert chosen(party, boxed, REPEAT) == 'party'
@@ -265,12 +263,11 @@ def test_training_climbs_in_steps_of_ten_and_resumes_from_where_it_stopped():
         assert [p['target_level'] for p in projects] == [expected], (level, projects)
 
 
-def test_a_missing_species_always_wins_over_hunts_rematches_and_the_grind():
+def test_a_missing_species_wins_over_hunts_and_the_grind_but_not_over_the_money_it_needs():
     rows = [{'method': 'evolve', 'key': 'dragonite'}, train('grind', 90),
-            {'method': 'safari', 'key': 'hunt', 'species': sid(128), 'map': 220, 'repeat': True, 'dv_hunt': True},
-            MONEY]
+            {'method': 'safari', 'key': 'hunt', 'species': sid(128), 'map': 220, 'repeat': True, 'dv_hunt': True}]
     assert pick(*rows, tails={sid(128): 100}) == 'dragonite'
-    assert pick(*rows, short=True) == 'money'
+    assert pick(*rows, MONEY) == 'money'
 
 
 def test_a_level_evolution_turn_that_gains_experience_is_progress_not_a_failure():

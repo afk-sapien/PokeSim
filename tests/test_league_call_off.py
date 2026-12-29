@@ -63,9 +63,9 @@ def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_be
     return steps, emu.supervisor, abandoned
 
 
-def crystal_league(why=NEVER_ENDED, same=False, held='league_loop', entry=lambda stall: 'ok'):
-    """The stalls of a Crystal run that loses the same postgame League run. ``held`` is the run's held goal, a
-    repeat run (``league_loop``) or a run for prize money (``funding``). The rest is as in red_league."""
+def crystal_league(why=NEVER_ENDED, same=False, held='funding', entry=lambda stall: 'ok'):
+    """The stalls of a Crystal run that loses the same postgame League run. ``held`` is the run's held goal,
+    ``funding`` for a run for prize money. The rest is as in red_league."""
     from pokesim.gen2.emulator import Emulator
     steps, at = [], [0]
     run = SimpleNamespace(recoveries=0, menu=None, collection={held: 2}, goal=None, decisions=0,
@@ -145,10 +145,9 @@ def test_both_generations_call_the_league_off_on_the_same_stall_without_a_report
     assert 'report' not in crystal and not supervisor.stalled
 
 
-@pytest.mark.parametrize('held', ['league_loop', 'funding'])
 @pytest.mark.parametrize('why', [NEVER_ENDED, CANNOT_END])
-def test_a_crystal_league_run_that_meets_the_same_battle_still_reaches_its_entry_save_and_call_off(why, held):
-    steps, supervisor = crystal_league(why, same=True, held=held)
+def test_a_crystal_league_run_that_meets_the_same_battle_still_reaches_its_entry_save_and_call_off(why):
+    steps, supervisor = crystal_league(why, same=True)
     first = ['restart'] if why == CANNOT_END else ['reload', 'restart']
     assert steps == first + ['restart', 'called off'] and not supervisor.stalled
     # A first League run has nothing to call off, so it holds.

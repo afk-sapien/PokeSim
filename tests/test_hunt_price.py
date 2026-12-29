@@ -18,7 +18,7 @@ from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
 from pokesim.strategy_data import MAPS
 from test_collection import sid
-from test_comeback_hunts import draw, postgame
+from test_long_term_hunts import draw, postgame
 from test_strategy import flags, mon
 
 HUNT = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
@@ -42,14 +42,14 @@ def test_a_one_percent_hunt_loses_to_a_training_step(monkeypatch):
     per_target(monkeypatch)
     tails = {sid(16): 2.0}
     assert hunt_chance(tails, sid(16)) == 0.01
-    assert arbiter.rank([candidate(HUNT, 0, tails, False, set()), TRAINING])[0] is TRAINING
+    assert arbiter.rank([candidate(HUNT, 0, tails, set()), TRAINING])[0] is TRAINING
 
 
 def test_a_seven_and_a_half_percent_hunt_beats_the_same_training_step(monkeypatch):
     per_target(monkeypatch)
     tails = {sid(16): 15.0}
     assert hunt_chance(tails, sid(16)) == 0.075
-    hunt = candidate(HUNT, 0, tails, False, set())
+    hunt = candidate(HUNT, 0, tails, set())
     assert arbiter.rank([hunt, TRAINING])[0] is hunt
 
 
@@ -57,7 +57,7 @@ def test_a_seven_and_a_half_percent_hunt_beats_the_same_training_step(monkeypatc
 def test_a_hunt_is_priced_for_a_pass_inside_its_bound(monkeypatch, tail, value, frames):
     # F is 0.155 at 1% and 0.729 at 7.5%.
     per_target(monkeypatch)
-    option = candidate(HUNT, 0, {sid(16): tail}, False, set())
+    option = candidate(HUNT, 0, {sid(16): tail}, set())
     assert option.value == pytest.approx(value, rel=0.01)
     assert option.expected_frames == pytest.approx(frames, rel=0.001)
 
@@ -65,12 +65,12 @@ def test_a_hunt_is_priced_for_a_pass_inside_its_bound(monkeypatch, tail, value, 
 def test_a_dv_hunt_with_no_tail_is_refused_while_the_pc_would_keep_no_copy_it_meets(monkeypatch):
     # No Pidgey is held, so the hunt has no tail. With every box full even a perfect copy is not kept.
     from pokesim.policies.collection import KEEPS_NONE
-    import test_comeback_hunts
+    import test_long_term_hunts
     party = tuple(mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
                   for _ in range(6))
-    plain = test_comeback_hunts.postgame
+    plain = test_long_term_hunts.postgame
     for counts, refused in (((0,) * 12, False), ((20,) * 12, True)):
-        monkeypatch.setattr(test_comeback_hunts, 'postgame',
+        monkeypatch.setattr(test_long_term_hunts, 'postgame',
                             lambda p, counts=counts: replace(plain(p), box_counts=counts, active_box=0))
         skipped = {}
         options, projects = draw(party, 0, skipped)[:2]
@@ -104,14 +104,13 @@ def drawn(c, options, projects, floored=None):
 def test_a_floor_refusal_of_a_hunt_the_price_ranks_first_is_logged_and_counted(monkeypatch, caplog):
     per_target(monkeypatch)
     hunt, tails, bars = dict(HUNT), {sid(16): 15.0}, {sid(16): 0.005}
-    option = candidate(hunt, 0, tails, False, set(), bars=bars)
+    option = candidate(hunt, 0, tails, set(), bars=bars)
     refused = {}
-    assert not Collection().passing_hunts([option], {'hunt': hunt}, {'hunt': 0}, tails, gain=0, bars=bars,
-                                          refused=refused)
+    assert not Collection().likely_hunts([option], {'hunt': hunt}, {'hunt': 0}, tails, bars, refused)
     # At 0.5% a pass turns up in 16.75 targets with F 0.0805, under PASS_FLOOR.
     assert refused == {'hunt': UNLIKELY}
     other = {**HUNT, 'key': 'other', 'species': sid(19)}
-    pick = replace(candidate(other, 0, {}, False, set()), value=1e-9)
+    pick = replace(candidate(other, 0, {}, set()), value=1e-9)
     c, counted = Collection(), []
     c.floor_refused = counted.append
     with caplog.at_level(logging.INFO, logger='pokesim.policies.collection'):
@@ -129,8 +128,8 @@ def test_a_floor_refusal_of_a_hunt_the_price_ranks_first_is_logged_and_counted(m
 def test_a_picked_hunt_keeps_its_pass_chance_and_f_in_its_project(monkeypatch, caplog):
     per_target(monkeypatch)
     hunt, tails = dict(HUNT), {sid(16): 15.0}
-    option = candidate(hunt, 0, tails, False, set())
-    assert Collection().passing_hunts([option], {'hunt': hunt}, {'hunt': 0}, tails, gain=0) == [option]
+    option = candidate(hunt, 0, tails, set())
+    assert Collection().likely_hunts([option], {'hunt': hunt}, {'hunt': 0}, tails, None, {}) == [option]
     c = Collection()
     with caplog.at_level(logging.INFO, logger='pokesim.policies.collection'):
         drawn(c, [option], {'hunt': hunt})
