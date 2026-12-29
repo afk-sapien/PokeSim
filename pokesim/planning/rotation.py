@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
+from .jobs import BETTER, BREED, CATCH, EVOLVE, LEAD, MARATHON, SHINY, TRAIN
 
 # Walking to a place never seen or to a trainer never beaten. The queue does not list it.
 EXPLORE = 'explore'
@@ -32,6 +32,10 @@ class Work:
     cost: float = 0.0
     item: object = field(default=None, compare=False)
 
+    @property
+    def name(self):
+        return f'{self.kind}:{self.subject}'
+
 
 class Rotation:
     def __init__(self, data=None):
@@ -40,25 +44,38 @@ class Rotation:
         self.turns, self.last = data.get('turns', 0), dict(data.get('last', {}))
         # The kind of the turn under way, or None, and the frames it used.
         self.kind, self.spent = data.get('kind'), data.get('spent', 0)
+        # The name of its latest work, and whether a person ended the turn.
+        self.name, self.stopped = data.get('name'), data.get('stopped', False)
+        # The names of the works a person moved up, the next one first.
+        self.wanted = list(data.get('wanted', ()))
 
     def to_dict(self):
-        return {'turns': self.turns, 'last': dict(self.last), 'kind': self.kind, 'spent': self.spent}
+        return {'turns': self.turns, 'last': dict(self.last), 'kind': self.kind, 'spent': self.spent,
+                'name': self.name, 'stopped': self.stopped, 'wanted': list(self.wanted)}
 
     def _had(self, name):
         return self.last.get(name, 0)
 
+    def _wish(self, name):
+        return self.wanted.index(name) if name in self.wanted else len(self.wanted)
+
     def kinds(self, found):
-        """The kinds in ``found``, the one that waited longest first. A turn with time left goes on before them."""
-        return sorted(found, key=lambda kind: (not self._goes_on(kind), self._had(kind), KINDS.index(kind)))
+        """The kinds in ``found``, the one that waited longest first. A turn with time left goes on before them, and
+        then come the kinds a person moved up."""
+        def order(kind):
+            wish = min((self._wish(name) for name in self.wanted if name.startswith(f'{kind}:')), default=len(self.wanted))
+            return not self._goes_on(kind), wish, self._had(kind), KINDS.index(kind)
+        return sorted(found, key=order)
 
     def _goes_on(self, kind):
         return kind == self.kind and kind != MARATHON and not self.over
 
     def wait(self, kind, subject, first=False):
         """Orders the species of one kind, the next one lowest."""
-        had = self._had(f'{kind}:{subject}')
+        name = f'{kind}:{subject}'
+        had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
-        return had == self.turns > 0, not first, had
+        return self._wish(name), had == self.turns > 0, not first, had
 
     def place(self, name):
         """Orders the places, the one that waited longest lowest."""
@@ -74,14 +91,30 @@ class Rotation:
         for work in sorted(works, key=self._within):
             rows.setdefault(work.kind, {}).setdefault(work.subject, work)
         queues = [list(rows[kind].values()) for kind in self.kinds(rows)]
-        return [queue[turn] for turn in range(max(map(len, queues), default=0)) for queue in queues if turn < len(queue)]
+        coming = [queue[turn] for turn in range(max(map(len, queues), default=0)) for queue in queues if turn < len(queue)]
+        under_way = 1 if coming and self._goes_on(coming[0].kind) else 0
+        return coming[:under_way] + sorted(coming[under_way:], key=lambda work: self._wish(work.name))
 
     def begin(self, work):
         """Start a turn with ``work``, or go on with the one under way when it caught or trained what it came for."""
         if not self._goes_on(work.kind):
             self.turns += 1
-            self.kind, self.spent = work.kind, 0
-        self.last.update({name: self.turns for name in (work.kind, f'{work.kind}:{work.subject}', f'place:{work.place}')})
+            self.kind, self.spent, self.stopped = work.kind, 0, False
+        self.name = work.name
+        self.wanted = [name for name in self.wanted if name != work.name]
+        self.last.update({name: self.turns for name in (work.kind, work.name, f'place:{work.place}')})
+
+    def steer(self, change):
+        """A person's edit: ``skip`` names a work that counts as having had its turn, and ``lead`` the ones to do next, in
+        order."""
+        if change['op'] == LEAD:
+            self.wanted = list(change['turns'])
+            return
+        name = change['turn']
+        self.turns += 1
+        self.last.update({name: self.turns, name.partition(':')[0]: self.turns})
+        self.wanted = [other for other in self.wanted if other != name]
+        self.stopped = self.stopped or name == self.name and not self.over
 
     def charge(self, frames):
         self.spent += frames
@@ -89,4 +122,4 @@ class Rotation:
     @property
     def over(self):
         length = HUNT_TURN if self.kind in HUNTS else TURN
-        return self.kind is not None and self.kind != MARATHON and self.spent >= length
+        return self.kind is not None and (self.stopped or self.kind != MARATHON and self.spent >= length)

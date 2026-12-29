@@ -50,6 +50,7 @@ GET /api/states manager
 GET /api/catalogue viewer
 GET /api/queue viewer
 GET /api/queue/jobs viewer
+POST /api/queue/jobs manager
 GET /api/queue/options viewer
 POST /api/queue manager
 POST /api/trade manager

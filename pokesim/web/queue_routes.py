@@ -10,6 +10,7 @@ from fastapi import HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from ..planning import jobs
 from ..planning import queue as record
 from ..runtime.requests import queue_of
 from ..trade import preferences
@@ -27,7 +28,7 @@ PACE_SECONDS = 4, 120
 
 class Edit(BaseModel):
     """``version`` is the queue the person saw. An add names a ``kind`` and its ``target``."""
-    op: Literal['add', 'move', 'cancel']
+    op: Literal['add', 'move', 'cancel', 'skip']
     version: Any = None
     id: Any = None
     place: Any = None
@@ -35,6 +36,12 @@ class Edit(BaseModel):
     target: Any = None
     hours: Any = None
     encounters: Any = None
+
+
+class JobEdit(BaseModel):
+    """``id`` names a row of the bot's own jobs."""
+    op: Literal['skip', 'up']
+    id: str
 
 
 def requests_of(emu):
@@ -188,8 +195,8 @@ def limits(edit):
     if edit.kind != record.HUNT:
         if encounters is not None:
             raise HTTPException(400, 'Only a hunt can stop after a number of encounters')
-        # It takes the time it takes, so no one chooses.
-        return {'hours': record.HELD_HOURS, 'encounters': None}
+        # It takes the time it takes, so no one chooses. A marathon has an end of its own.
+        return {'hours': None if edit.kind == record.MARATHON else record.HELD_HOURS, 'encounters': None}
     if hours is not None and (type(hours) is not int or not low <= hours <= high):
         raise HTTPException(400, f'Choose from {low} to {high} game hours, or none')
     if encounters is not None and (type(encounters) is not int or not 1 <= encounters <= 10 ** 6):
@@ -199,6 +206,8 @@ def limits(edit):
 
 def added(game, edit, bounds):
     """The change that adds what ``edit`` asks for, checked against what the bot offers now."""
+    if edit.kind == record.MARATHON:
+        return adding(edit, jobs.marathon().title, {}, bounds)
     asked, mon = subject(game, edit.kind, edit.target)
     need(preferences.blocked(mon) if mon else '')
     if mon is not None and trading(game.store, mon):
@@ -210,9 +219,13 @@ def added(game, edit, bounds):
         raise ValueError(found.get('why') or 'The bot cannot do this for this Pokémon')
     need(found.get('why'))
     label, target = BUILD[edit.kind](found, asked, edit.target)
+    return adding(edit, label, target, bounds, mon['level'] if mon else None)
+
+
+def adding(edit, label, target, bounds, level=None):
     return {'op': 'add', 'version': edit.version,
             'request': {'id': secrets.token_hex(4), 'kind': edit.kind, 'target': target, 'label': label, **bounds,
-                        'level': mon['level'] if mon else None}}
+                        'level': level}}
 
 
 def change_of(game, edit):
@@ -221,7 +234,7 @@ def change_of(game, edit):
     if type(edit.version) is not int:
         raise HTTPException(400, 'Send the version of the queue you saw')
     if edit.op == 'add':
-        if not isinstance(edit.kind, str) or edit.kind not in BUILD or not isinstance(edit.target, dict):
+        if not isinstance(edit.kind, str) or edit.kind not in {*BUILD, record.MARATHON} or not isinstance(edit.target, dict):
             raise HTTPException(400, 'Choose what to ask for')
         bounds = limits(edit)
         return lambda: added(game, edit, bounds)
@@ -280,13 +293,25 @@ def install(app, game):
         """The requests in order, each with its state and why it waits, and the ones that ended last."""
         return view()
 
+    def own_jobs():
+        found = getattr(emu.policy, 'jobs', None)
+        if found is None or emu.snapshot is None or not emu.snapshot.valid:
+            raise HTTPException(409, 'Not available now')
+        return found
+
     @app.get('/api/queue/jobs')
     def bot_jobs():
         """The story while it goes first, and else the bot's own jobs in order."""
-        jobs = getattr(emu.policy, 'jobs', None)
-        if jobs is None or emu.snapshot is None or not emu.snapshot.valid:
-            raise HTTPException(409, 'Not available now')
-        return jobs.view(emu.policy, emu.snapshot)
+        return own_jobs().view(emu.policy, emu.snapshot)
+
+    @app.post('/api/queue/jobs')
+    def steer(edit: JobEdit):
+        """Skip one of the bot's own jobs or move it up. Answers with the new list."""
+        if view_only():
+            raise HTTPException(403, 'Your role on this adventure does not allow this')
+        found = own_jobs()
+        ask(game, lambda: emu.edit_requests(found.change(emu.policy, emu.snapshot, edit.op, edit.id)))
+        return found.view(emu.policy, emu.snapshot)
 
     @app.get('/api/queue/options')
     def queue_options(kind: Literal['hunt', 'train', 'evolve'], species: int | None = None,

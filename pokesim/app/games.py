@@ -39,6 +39,7 @@ LIBRARY_ASSETS = {'routes.js', 'tokens.css', 'panel.css', 'panel.js', 'panel-tra
                   'adventure-trading.js', 'trade-progress.js', 'trade-ui.js', 'trade-tabs.js',
                   'fonts/pokesim-panel.woff2', 'mon-grid.js',
                   'mon-grid.css', 'types.js', 'types.css'}
+QUEUE_EDITS = {'api/queue', 'api/queue/jobs'}
 WORKER_HEADERS = {'content-type', 'cache-control', 'location', 'content-disposition', 'etag',
                   'x-audio-state', 'x-audio-sequence', 'x-audio-rate', 'x-audio-speed',
                   'x-audio-mode', 'x-audio-dropped'}
@@ -48,7 +49,7 @@ def public_game_path(method, path):
     """Checked before the HTTP client's URL normalization can change the path."""
     if method == 'POST':
         return path in {'api/control', 'api/lease', 'api/trading/preferences', 'api/pc/release', 'api/pc/favor',
-                        'api/queue', 'api/export-save'}
+                        *QUEUE_EDITS, 'api/export-save'}
     if method not in {'GET', 'HEAD'}:
         return False
     if path in GAME_READ_PATHS:
@@ -310,7 +311,7 @@ class Games:
             if response is not None:
                 return response
         child = stopped_view or self.manager.supervisor.child(aid)
-        if request.method == 'POST' and path == 'api/queue':
+        if request.method == 'POST' and path in QUEUE_EDITS:
             # The queue does not touch the game, so an edit goes through while a trade holds the adventure.
             if refused := await run_in_threadpool(self.in_trade, aid, body):
                 raise HTTPException(409, refused)

@@ -135,7 +135,8 @@ def test_an_add_is_checked_against_trades_before_the_game_and_a_trade_blocks_no_
     assert not library.forwarded and asked == [(people.red, 'k')]
     for answer in (add({'key': 'other', 'level': 50}), add({'species': 25}), add(None, op='cancel'), add('k')):
         assert answer.status_code == 200, answer.text
-    assert [request.url.path for request in library.forwarded] == ['/api/queue'] * 4
+    assert alice.post(url + '/jobs', json={'op': 'skip', 'id': 'catch:63'}).status_code == 200
+    assert [request.url.path for request in library.forwarded] == ['/api/queue'] * 4 + ['/api/queue/jobs']
     assert alice.post(f'/games/{people.red}/api/control', json={'action': 'pause'}).status_code == 409
 
 
@@ -145,4 +146,5 @@ def test_the_library_lets_only_the_owner_and_managers_edit(library, people, role
     bob, url = library.login('bob'), f'/games/{people.red}/api/queue'
     assert bob.get(url).status_code == bob.get(url + '/options?kind=hunt&species=25').status_code == 200
     assert bob.post(url, json={'op': 'cancel', 'version': 0, 'id': 'a'}).status_code == status
+    assert bob.post(url + '/jobs', json={'op': 'skip', 'id': 'a'}).status_code == status
     assert library.browser().get(url).status_code == 401

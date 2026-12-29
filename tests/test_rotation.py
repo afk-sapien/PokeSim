@@ -4,7 +4,7 @@ from collections import Counter
 
 import pytest
 
-from pokesim.planning.jobs import BETTER, CATCH, MARATHON, SHINY, TRAIN
+from pokesim.planning.jobs import BETTER, CATCH, LEAD, MARATHON, SHINY, SKIP, TRAIN
 from pokesim.planning.rotation import HUNT_TURN, TURN, Rotation, Work
 
 
@@ -104,9 +104,67 @@ def test_a_marathon_has_no_length():
     assert not rotation.over
 
 
+def skip(rotation, work):
+    rotation.steer({'op': SKIP, 'turn': work.name})
+
+
+def lead(rotation, *works):
+    rotation.steer({'op': LEAD, 'turns': [work.name for work in works]})
+
+
+def test_skipping_the_turn_under_way_ends_it_and_another_kind_follows():
+    rotation, works = Rotation(), HUNTS + BETTERS + TRAINING
+    for _ in range(9):
+        work = rotation.order(works)[0]
+        rotation.begin(work)
+        rotation.charge(60)
+        skip(rotation, work)
+        assert rotation.over and rotation.order(works)[0].kind != work.kind
+    rotation.begin(rotation.order(works)[0])
+    assert not rotation.over
+
+
+def test_skipping_the_only_kind_changes_the_species():
+    rotation = Rotation()
+    rotation.begin(HUNTS[0])
+    skip(rotation, HUNTS[0])
+    assert rotation.order(HUNTS)[0].subject != HUNTS[0].subject
+
+
+def test_a_marathon_can_be_skipped():
+    rotation = Rotation()
+    rotation.begin(Work(MARATHON))
+    skip(rotation, Work(MARATHON))
+    assert rotation.over
+
+
+def test_skipping_a_later_turn_leaves_the_one_under_way():
+    rotation, works = Rotation(), HUNTS + BETTERS + TRAINING
+    rotation.begin(rotation.order(works)[0])
+    skipped = rotation.order(works)[1]
+    skip(rotation, skipped)
+    assert not rotation.over
+    rotation.charge(TURN)
+    assert rotation.order(works)[0].kind not in (rotation.kind, skipped.kind)
+
+
+def test_what_a_person_moved_up_comes_right_after_the_turn_under_way():
+    rotation, works = Rotation(), HUNTS + BETTERS + TRAINING
+    rotation.begin(HUNTS[0])
+    last = rotation.order(works)[-1]
+    lead(rotation, last, BETTERS[2])
+    assert rotation.order(works)[0].kind == SHINY
+    rotation.charge(TURN)
+    assert rotation.kinds([SHINY, TRAIN, BETTER])[0] == last.kind
+    done = play(rotation, works, 3)
+    assert done[:2] == [last, BETTERS[2]] and rotation.wanted == []
+
+
 def test_a_save_keeps_whose_turn_it_is():
     rotation = Rotation()
     play(rotation, HUNTS + TRAINING, 3)
+    lead(rotation, TRAINING[1])
+    skip(rotation, HUNTS[0])
     rotation.charge(70)
     again = Rotation(json.loads(json.dumps(rotation.to_dict())))
     assert again.to_dict() == rotation.to_dict() and again.order(HUNTS + TRAINING) == rotation.order(HUNTS + TRAINING)

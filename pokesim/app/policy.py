@@ -42,6 +42,7 @@ GAME_POSTS = {
     'api/pc/release': 'adventure.manage',  # an only-copy release by name too
     'api/pc/favor': 'adventure.manage',
     'api/queue': 'adventure.manage',
+    'api/queue/jobs': 'adventure.manage',
     'api/export-save': 'adventure.own',
 }
 GAME_PATTERNS = re.compile(r'(?:api/events|events)/[0-9]+|(?:sprites|sprites/shiny|shots|item-artwork)/[0-9]+\.png'

@@ -44,7 +44,7 @@ class FakePolicy:
         self.requests = Requests(store)
         self.answers = {'hunt': lambda target: hunt_options(name=NAMES.get(target['species'], 'Pikachu')),
 'train': train_options(), 'evolve': evolve_options()}
-        self.asked = []
+        self.asked, self.steered = [], []
         self.story, self.now, self.ranked, self.done = None, jobs.Now(), (), set()
         self.jobs = Jobs(store) if store else None
 
@@ -62,6 +62,10 @@ class FakePolicy:
 
     def bot_job_met(self, snapshot, job):
         return job.subject in self.done
+
+    def steer(self, change):
+        self.steered.append(change)
+        self.jobs.steer(change)
 
     def request_options(self, snapshot, kind, target):
         self.asked.append((kind, target))

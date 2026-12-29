@@ -1140,8 +1140,7 @@ class Collection:
             return
         self.levels_noted, self.note_again = asked.queue.version, self.clock + requests.LOOK_AGAIN
         for request in tuple(asked):
-            if request.kind != queue.HUNT:
-                key = request.target['key']
+            if key := request.key:
                 found = self.partner_matches(s, {'trainee_key': requests.base(key), 'twin': key})
                 if len(found) == 1:
                     asked.reached(request.id, found[0]['level'])
@@ -1651,7 +1650,7 @@ class Collection:
             project.pop('budget_frames', None)
 
     def _out_of_time(self, project, s):
-        if project.get('request'):
+        if project.get('request') and project['method'] != 'marathon':
             # The request's own limit ends it.
             return False
         # A hunt never ends inside a battle, since that battle's catch is its point.
@@ -1663,6 +1662,7 @@ class Collection:
         budget."""
         if project.get('limit'):
             self.director.monitor.set_spent(budget_key(project), 0)
+        self.finish_marathon(False)
         self.history = (self.history + [f'Its turn is over: {project.rules.label(project)}'])[-6:]
         self.project = None
 
@@ -1676,6 +1676,8 @@ class Collection:
         self.history = (self.history + [f'{done}: {project.rules.label(project)}'])[-6:]
         self.director.finish(project, self.clock, finished, reason, made_progress(project))
         self.project = None
+        if finished and project['method'] == 'marathon' and project.get('request'):
+            self.requests().finish(project['request'])
 
     def gift_species(self):
         return gift_species(self.version)
@@ -1797,7 +1799,7 @@ class Collection:
         return self.clock >= self.next_marathon and self.marathon_open(s, nav)
 
     def marathon_open(self, s, nav):
-        return s.saffron_open and nav.can_cut and sum(self.director.completed.values()) >= 4
+        return marathon.closed(s, nav) is None and sum(self.director.completed.values()) >= 4
 
     def plan_token(self, s):
         """What the plan reads that can turn up a new project."""

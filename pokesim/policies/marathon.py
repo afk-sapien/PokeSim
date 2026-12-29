@@ -66,6 +66,13 @@ KANTO = Course(
 COURSE = KANTO.points
 
 
+def closed(snapshot, nav):
+    """Why the Kanto course cannot be run now, or None."""
+    if not snapshot.saffron_open:
+        return 'The guards of Saffron City let no one through'
+    return None if nav.can_cut else 'Needs a Pokémon that knows Cut'
+
+
 def candidate():
     return {'method': 'marathon', 'checkpoint': 0, 'race_frames': 0,
             'gains': {'steps': 0, 'battles': 0, 'healing_stops': 0, 'checkpoints': 0}}
