@@ -134,6 +134,12 @@ def victory_ladders(snapshot, goal):
     return (onward, *ladders) if southbound and onward else ladders
 
 
+def riding_press(m):
+    """(hold, gap) of one step on the Bicycle. It covers a tile in 8 frames, half a walking step, so a shorter press
+    keeps pace with it. On Cycling Road the hill takes over between two presses, so the button stays down."""
+    return (11, 1) if m == CYCLING_HILL else (4, 8)
+
+
 def wait():
     return [Action(None, 0, 12)]
 
@@ -1540,9 +1546,7 @@ class StrategicPolicy(Teller, Policy):
             self.goal = Goal('collect_plan', 'Prepare another expedition', 'Make room and restock before returning')
             return wait()
         if goal.key == "snorlax" or goal.key == 'collect_static' and snorlax_project(project):
-            if project and event_set(s.event_flags, project['flag']):
-                return wait()
-            action = self._use_item(s, ITEMS["POKE_FLUTE"])
+            action = self._play_flute(s, project)
             if action:
                 return action
         if goal.interact:
@@ -1555,6 +1559,12 @@ class StrategicPolicy(Teller, Policy):
                          else self.nav.explore(pos, s.frame, self.rng, goal.targets))
             return self._move(s, mem, direction)
         return wait()
+
+    def _play_flute(self, s, project):
+        """Wake Snorlax, or wait for the project's end once it left. No project is judged while the flute plays."""
+        if project and event_set(s.event_flags, project['flag']):
+            return wait()
+        return self._use_item(s, ITEMS["POKE_FLUTE"])
 
     def _interact(self, s, mem, goal, pos):
         self.mode = "interacting"
@@ -1686,10 +1696,7 @@ class StrategicPolicy(Teller, Policy):
             if actions:
                 return actions
         self.watch.begin('move', f'Move {direction} or cross into the next area', s, pos)
-        # The Bicycle covers a tile in 8 frames, half a walking step, so a shorter press keeps pace with it. On
-        # Cycling Road the hill takes over between two presses, so the button stays down.
-        press = () if state != 1 else (11, 1) if s.map == CYCLING_HILL else (4, 8)
-        return self.nav.press(pos, direction, s.frame, mem, *press)
+        return self.nav.press(pos, direction, s.frame, mem, *(riding_press(s.map) if state == 1 else ()))
 
     def _push(self, s, mem, direction):
         """Press one step of a boulder plan, on foot, since on the Bicycle this press covers two squares."""

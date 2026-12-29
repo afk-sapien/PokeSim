@@ -2189,22 +2189,29 @@ class Collection:
             self._add(draw, project)
 
     def _draw_spares(self, draw):
-        """The evolutions with nothing to gain but the sight of them, one copy of each species and none while an
-        evolution brings an entry. A form with fewer than two copies goes first."""
-        from .ledger import funds_needed
+        """The evolution with nothing to gain but the sight of it, or none while an evolution brings an entry. A form
+        with fewer than two copies goes first, then the copy with the fewest levels to go, so one begun ends."""
         if any(project['method'] == 'evolve' and not project['upgrade_evolution'] for project in draw.candidates):
             return
-        s, chosen = draw.s, {}
-        for mon in sorted(self._spares(draw), key=lambda mon: (mon['level'], quality(mon))):
-            chosen[mon['species']] = mon
+        drawn = len(draw.candidates)
+        for common, _, _, mon, evo in sorted(self._spare_evolutions(draw), key=lambda row: row[:3]):
+            self._add_evolution(draw, mon, evo, spare='common' if common else 'rare')
+            # One that stands down lets the next one go.
+            if len(draw.candidates) > drawn:
+                return
+
+    def _spare_evolutions(self, draw):
+        """(whether two copies of the form are held, levels to go, quality, the copy, evolution) of each it can pay."""
+        from .ledger import funds_needed
+        s = draw.s
         # What a stone costs must leave the purse that no League run has to fill.
         rich = s.money - PRICES[ITEMS['FIRE_STONE']] >= funds_needed(s)
-        for mon in chosen.values():
+        for mon in self._spares(draw):
             for evo in filter(partial(self._evolves, draw, mon), EVOS[mon['species']]):
-                if dex(evo['species']) in s.owned and (
-                        rich or evo['method'] != 'item' or draw.bag.get(ITEMS[evo['requirement']])):
-                    self._add_evolution(draw, mon, evo,
-                                        spare='rare' if held_count(s, evo['species']) < 2 else 'common')
+                stone = evo['method'] == 'item'
+                if dex(evo['species']) in s.owned and (rich or not stone or draw.bag.get(ITEMS[evo['requirement']])):
+                    levels = 0 if stone else max(1, evo['requirement'] - mon['level'])
+                    yield held_count(s, evo['species']) >= 2, levels, quality(mon), mon, evo
 
     def _spares(self, draw):
         """The boxed copies that may evolve with nothing to gain: the best and the rarest copy of the species stay,
