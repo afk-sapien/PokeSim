@@ -142,6 +142,10 @@ def riding(steps, state=0, items=BIKE, name='ROUTE_1'):
     return policy, shortcuts, snap(map=m, x=9, y=30, items=items), mem
 
 
+def pressed(actions):
+    return [(action.button, action.hold, action.gap) for action in actions]
+
+
 def test_a_long_walk_outdoors_gets_on_the_bicycle_first():
     policy, shortcuts, s, mem = riding(MOUNT_STEPS)
     assert policy._move(s, mem, 'up')
@@ -153,13 +157,13 @@ def test_a_long_walk_outdoors_gets_on_the_bicycle_first():
                          ids=['short_walk', 'no_bicycle', 'indoors'])
 def test_a_short_walk_or_a_walk_indoors_goes_on_foot(steps, items, name):
     policy, shortcuts, s, mem = riding(steps, items=items, name=name)
-    assert policy._move(s, mem, 'up') == tap('up', 8, 12) and shortcuts.started == []
+    assert pressed(policy._move(s, mem, 'up')) == [('up', 8, 12)] and shortcuts.started == []
 
 
-@pytest.mark.parametrize('state, press', [(1, tap('up', 4, 8)), (2, tap('up', 8, 12))], ids=['riding', 'surfing'])
+@pytest.mark.parametrize('state, press', [(1, ('up', 4, 8)), (2, ('up', 8, 12))], ids=['riding', 'surfing'])
 def test_a_rider_presses_half_a_step_and_never_uses_the_bicycle_again(state, press):
     policy, shortcuts, s, mem = riding(MOUNT_STEPS, state=state)
-    assert policy._move(s, mem, 'up') == press and shortcuts.started == []
+    assert pressed(policy._move(s, mem, 'up')) == [press] and shortcuts.started == []
 
 
 def pushing(state):

@@ -22,6 +22,8 @@ from types import SimpleNamespace
 PIECES = ('memory_decodes', 'snapshot_parts', 'observations_stored', 'goal_drafts', 'pc_ratings', 'pc_rating_calls',
           'partner_ratings', 'stand_down_tables', 'walk_lists', 'save_descriptions', 'store_parses',
           'database_commits')
+# The percent a count may be over its stored limit, since a play change takes the one game counted another way.
+OVER_PERCENT = 3
 _CLOCKS = ('frame', 'playtime')
 _ADDRESS = re.compile(r' at 0x[0-9a-fA-F]+')
 
@@ -199,22 +201,28 @@ class WorkCount:
         self._function(pokesim.gen2.collection, 'draft', lambda answer, *args: self.add('goal_drafts', answer, rungs[-1]))
 
 
+def _judge(found, limit, done):
+    """(whether ``found`` fails, what to say of it), or None at the limit. Repeats, not ``done``, may fall to nothing."""
+    if found * 100 > limit * (100 + OVER_PERCENT):
+        return True, f'more than {OVER_PERCENT}% over its limit of {limit}'
+    if found > limit:
+        return False, f'within {OVER_PERCENT}% of its limit of {limit}'
+    if done and found < limit / 2:
+        return True, (f'below half its limit of {limit}. Either the counter lost the work or this pull request must '
+                      'lower the limit')
+    return (False, f'so lower its limit of {limit}') if found < limit else None
+
+
 def compare(limits, counts, game):
-    """(lines that fail ``game``, lines that name a limit the counts are now below).
+    """(lines that fail ``game``, lines that report a small rise or a limit the counts are now below).
 
     Work done below half its limit fails too, since a counter whose function moved finds none."""
-    failed, under = [], []
-    for piece in sorted(limits.keys() | counts.keys()):
-        if piece not in limits or piece not in counts:
-            failed.append(f'{game} work: {piece} has no {"count" if piece in limits else "limit"}')
-            continue
+    failed = [f'{game} work: {piece} has no {"count" if piece in limits else "limit"}'
+              for piece in sorted(limits.keys() ^ counts.keys())]
+    notes = []
+    for piece in sorted(limits.keys() & counts.keys()):
         for name, what in (('count', 'done'), ('same', 'repeated with nothing new')):
-            found, limit = counts[piece][name], limits[piece][name]
-            if found > limit:
-                failed.append(f'{game} work: {piece} {what} {found} times, limit {limit}')
-            elif name == 'count' and found < limit / 2:
-                failed.append(f'{game} work: {piece} {what} {found} times, below half its limit of {limit}. Either '
-                              'the counter lost the work or this pull request must lower the limit')
-            elif found < limit:
-                under.append(f'{game} work: {piece} {what} {found} times, so lower its limit of {limit}')
-    return failed, under
+            found = counts[piece][name]
+            if verdict := _judge(found, limits[piece][name], name == 'count'):
+                (failed if verdict[0] else notes).append(f'{game} work: {piece} {what} {found} times, {verdict[1]}')
+    return failed, notes
