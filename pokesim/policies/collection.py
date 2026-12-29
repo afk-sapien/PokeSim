@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import RARITY_STEP
+from ..pcvalue import BETTER, RARITY_STEP, gives, shiny
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -35,7 +35,7 @@ from . import kinds, training, marathon, league_rotation, requests
 from .. import fair_dvs, progress_events
 from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
-from ..strategy_data import ITEMS, MAPS, MOVES, SPECIES, WORLD, EVENTS, event_set, object_hidden
+from ..strategy_data import ITEMS, MAPS, MOVES, PRICES, SPECIES, WORLD, EVENTS, event_set, object_hidden
 from ..ram import MAP_NAMES
 
 log = logging.getLogger(__name__)
@@ -58,6 +58,10 @@ HUNT_TIER = Tier.FILLER
 HUNT_LIMIT = queue.HOUR
 # Game frames between two looks for a short visit while a longer turn runs.
 VISIT_LOOK = 5 * 3600
+# The coming turns the Queue page shows. Nothing takes the Pokémon one of them raises.
+NEXT_TURNS = 3
+# The plain spares that stay for trades.
+TRADE_STOCK = 4
 # The least the Day Care asks to give a copy back.
 DAY_CARE_FEE = 100
 # Fewest uses a trainee's attacking moves must hold between heals.
@@ -284,6 +288,36 @@ def leaves_for_visit(project):
     return not (visits(project) or project['method'] in ('marathon', 'rematch') or legendary_project(project))
 
 
+# What a Pokémon that stands on the map and battles like a trainer looks like.
+STANDING = frozenset({'SPRITE_BIRD', 'SPRITE_MONSTER', 'SPRITE_POKE_BALL'})
+
+
+@cache
+def people():
+    """(map, flag, number on the map, object) of each trainer outside the League."""
+    found = []
+    for trainer in DATA.get('trainers', []):
+        number, person = next((n, obj) for n, obj in enumerate(WORLD[trainer['map']]['objects'])
+                              if obj[4] == trainer['fragment'])
+        if trainer['map'] not in LEAGUE and person[2] not in STANDING:
+            found.append((trainer['map'], trainer['flag'], number, person))
+    return tuple(found)
+
+
+def unbeaten(s):
+    """{map: (flag, object) of its trainers never beaten}, without those who left, such as the Rockets of Silph Co."""
+    left = {}
+    for m, flag, number, person in people():
+        if not event_set(s.event_flags, flag) and not object_hidden(s, m, number):
+            left.setdefault(m, []).append((flag, person))
+    return left
+
+
+def needed_for_trade(rated, row):
+    """Whether trades count on the held Pokémon ``row``, one of the few plain spares they have to offer."""
+    return gives(row) and sum(map(gives, rated)) <= TRADE_STOCK
+
+
 def takes_turn(project):
     """Whether ``project`` is a turn of the rotation, and not a visit, a request's or a League run for money."""
     return not (visits(project) or project['method'] == 'rematch' or project.get('request'))
@@ -305,7 +339,7 @@ def turn_kind(project):
 def turn(project, option=None):
     """``project`` as the rotation sees it (rotation.Work), with its candidate."""
     first = {jobs.CATCH: not project.get('partner'), jobs.TRAIN: bool(project.get('mastery_needed')),
-             jobs.EVOLVE: not project.get('upgrade_evolution')}
+             jobs.EVOLVE: not project.get('upgrade_evolution') or project.get('spare') == 'rare'}
     kind = turn_kind(project)
     return rotation.Work(kind, project.get('parent') if kind == jobs.TRAIN else project.get('species'), project.get('map'),
                          first.get(kind, False), option.expected_frames if option else 0.0, (option, project))
@@ -425,10 +459,26 @@ SNORLAX = next(sid for sid, row in SPECIES.items() if row['dex'] == 143)
 # The Route 12 Snorlax, woken with the Poké Flute. Walking reopens it after the first battle.
 SNORLAX_SOURCE = {'map': MAPS['ROUTE_12'], 'method': 'static', 'fragment': 'SNORLAX',
                   'flag': 'EVENT_BEAT_ROUTE12_SNORLAX'}
+# The story walks around the other one, which sleeps at the top of Cycling Road.
+SECOND_SNORLAX = dict(SNORLAX_SOURCE, map=MAPS['ROUTE_16'], flag='EVENT_BEAT_ROUTE16_SNORLAX')
 
 
 def snorlax_project(project):
     return bool(project and project.get('method') == 'static' and project.get('fragment') == 'SNORLAX')
+
+
+# The balls in the bag to wake Snorlax with: the shop's full stock, five more than the reserve of ten.
+WAKE_BALLS = 15
+
+
+def wake_balls_short(s):
+    """The balls to buy before Snorlax is woken. The battle keeps the Master Ball for a legendary."""
+    return max(0, WAKE_BALLS - sum(qty for item, qty in s.items if item in BALL_ITEMS and item != ITEMS['MASTER_BALL']))
+
+
+def can_wake(s):
+    """Whether Snorlax may be woken, since a game has no other: with room for the catch and balls to throw."""
+    return s.can_catch and not wake_balls_short(s)
 
 
 def legendary_project(project):
@@ -468,7 +518,7 @@ def catalogue_title(project, title, owned):
     if legendary_project(project):
         return f'Get {who}'
     if method == 'evolve':
-        if project.get('upgrade_evolution'):
+        if project.get('upgrade_evolution') and not project.get('spare'):
             return f'Better {who} (evolve {name(project["parent"])})'
         return f'Evolve {name(project["parent"])} into {who}'
     if project.get('partner'):
@@ -505,6 +555,7 @@ NO_STEP = decide.Failure(decide.NOT_NOW, 'it cannot start from here yet')
 NO_PARTNER = decide.Failure(decide.NOT_NOW, 'no Pokémon to trade for it yet')
 TOO_STRONG = decide.Failure(decide.NOT_NOW, 'the wild Pokémon there are too strong for the party')
 DEFERRED = decide.Failure(decide.NOT_NOW, 'it waits for a new move, party member or ball to catch it')
+NO_WAKE_BALLS = decide.Failure(decide.NOT_NOW, f'it needs {WAKE_BALLS} Poké Balls, or the money for them')
 NO_BETTER = decide.Failure(decide.NOT_NOW, 'not even a perfect wild copy would be kept over the copies held')
 KEEPS_NONE = decide.Failure(decide.NOT_NOW, 'the PC would keep no copy this hunt could meet')
 OTHER_PLACE = decide.Failure(decide.NOT_NOW, 'another place for it comes first')
@@ -762,6 +813,8 @@ class Collection:
         self.report_key = None
         self.eevee_choice = 134
         self.dojo_choice = 106
+        # The spare last begun, by identity. It stays in the party between its turns.
+        self.begun_spare = None
         self.trade_preferences = lambda: {}
         # By identity. A copy with one never goes to the Day Care.
         self.release_requests = lambda: {}
@@ -1028,6 +1081,8 @@ class Collection:
             return species if met else None
         target = self._sought(project, species, map_id)
         self.refusal = self.refusal_roll = None
+        if self.woke(species, map_id):
+            return species
         partner = bool(project.get('partner')) and target == project.get('species')
         found = (target == species and snapshot is not None and dvs is not None
                  and catch_worth(snapshot, species, dvs, rated, watch, partner))
@@ -1046,6 +1101,12 @@ class Collection:
                 self.returned_legendaries = set(self.returned_legendaries) - {dex(species)}
             return None
         return target
+
+    def woke(self, species, map_id):
+        """Whether ``species`` is the Snorlax this project woke. A game has no other, so it is caught whatever the
+        PC thinks of a second copy."""
+        project = self.project or {}
+        return snorlax_project(project) and (species, map_id) == (project.get('species'), project['map'])
 
     def _sought(self, project, species, map_id):
         """The species a battle with ``species`` on ``map_id`` may catch again, or None."""
@@ -1226,7 +1287,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1324,6 +1385,7 @@ class Collection:
     def load(self, data):
         self.met = self.weighed_requests = self.levels_noted = None
         self.paused = data.get('paused')
+        self.begun_spare = data.get('begun_spare')
         self.paused_weighed = None
         self.next_marathon = data.get('next_marathon', 0)
         self.marathon_records = data.get('marathon_records', {})
@@ -1678,13 +1740,16 @@ class Collection:
         self.project = None
         if finished and project['method'] == 'marathon' and project.get('request'):
             self.requests().finish(project['request'])
+        # A stone takes a minute, and one turn could use up every spare.
+        if finished and project.get('spare'):
+            self.rotation.stopped, self.begun_spare = True, None
 
     def gift_species(self):
         return gift_species(self.version)
 
     def sources(self):
         rows = {int(k):v for k,v in DATA['versions'].get(self.version, {}).items()}
-        rows[SNORLAX] = [*rows.get(SNORLAX, ()), SNORLAX_SOURCE]
+        rows[SNORLAX] = [*rows.get(SNORLAX, ()), SNORLAX_SOURCE, SECOND_SNORLAX]
         return rows
 
     def returned_event(self, sid, source):
@@ -1709,12 +1774,8 @@ class Collection:
         if mode in ('gift','static'):
             objects = WORLD[source['map']]['objects']
             index = next((i for i,o in enumerate(objects) if source.get('fragment','') in o[4]),None)
-            if index is not None:
-                try:
-                    if object_hidden(s,source['map'],index):
-                        return False
-                except ValueError:
-                    pass
+            if index is not None and object_hidden(s, source['map'], index):
+                return False
         # Yellow gives Bulbasaur to a trainer whose Pikachu is happy, and Squirtle after the Thunder Badge.
         if YELLOW and source.get('fragment') == 'MELANIE' and getattr(s, 'pikachu_happiness', 0) < 147:
             return False
@@ -1911,6 +1972,8 @@ class Collection:
                                              p=project['hunt_chance'], F=project['hunt_F']))
         if takes_turn(project):
             self.rotation.begin(turn(project))
+        if project.get('spare'):
+            self.begun_spare = project['trainee_key']
         if appearances is not None:
             self.league_appearances = appearances
         if project['method'] == 'marathon':
@@ -1953,6 +2016,7 @@ class Collection:
         lent = self.day_care_errand is not None and self.seat_home(s, self.day_care_errand) is not None
         self._draw_sources(draw)
         self._draw_evolutions(draw)
+        self._draw_spares(draw)
         waiting = self._draw_training(draw, lent)
         self._draw_errands(draw)
         self._draw_items(draw)
@@ -2051,7 +2115,8 @@ class Collection:
             number = dex(sid)
             for source in rows:
                 mode = source['method']
-                again = (mode in REPEATABLE or mode == 'fossil' or self.returned_event(sid, source)
+                again = (mode in REPEATABLE or mode == 'fossil' or source is SECOND_SNORLAX
+                         or self.returned_event(sid, source)
                          or legendary_project(source) and number in returned_legendaries
                          or mode == 'gift' and number in (106, 107) and number == self.dojo_choice)
                 if ((again or number not in s.owned) and self.available(s, source)
@@ -2059,6 +2124,7 @@ class Collection:
                     yield sid, source
 
     def _source_refusal(self, draw, sid, source, found):
+        from .ledger import cash_reserve
         s, mode = draw.s, source['method']
         if not found:
             if found.shortfall is not None or set(found.missing) == {HUNT_BALLS}:
@@ -2066,6 +2132,9 @@ class Collection:
             return needs(found)
         if mode == 'trade' and self.trade_candidate(s, source) is None:
             return NO_PARTNER
+        short = wake_balls_short(s) if snorlax_project(source) else 0
+        if short and s.money - cash_reserve(s) < short * PRICES[ITEMS['ULTRA_BALL']]:
+            return NO_WAKE_BALLS
         if mode == 'grass' and source.get('level', 100) > max(p.level for p in s.party) + 3:
             return TOO_STRONG
         # A catch the battle would only run from waits too.
@@ -2079,7 +2148,7 @@ class Collection:
         event_key = self.returned_event(sid, source)
         if event_key:
             project.update(again, event_return=event_key, needed_capture=number not in s.owned)
-        elif mode == 'fossil' and number in s.owned:
+        elif (mode == 'fossil' or source is SECOND_SNORLAX) and number in s.owned:
             project.update(again)
         elif mode == 'trade':
             from ..trade.preferences import identity
@@ -2139,33 +2208,96 @@ class Collection:
             if mon.get('box') is not None and not partner_exchange_possible(s):
                 continue
             for evo in filter(partial(self._can_evolve, draw, mon), EVOS.get(sid, [])):
-                project = {'species': evo['species'], 'parent': sid, 'method': 'evolve',
-                           'evolution': evo, 'box': mon.get('box'), 'trainee_key': identity(mon),
-                           'family': [sid, evo['species']], 'trainee_nick': mon.get('nick', ''),
-                           'scoped_partner': True, 'upgrade_evolution': dex(evo['species']) in s.owned,
-                           'perfect_partner': is_perfect(mon)}
-                if not project['trainee_key'] or len(self.partner_matches(s, project)) == 1:
-                    self._add(draw, project)
+                self._add_evolution(draw, mon, evo)
+
+    def _add_evolution(self, draw, mon, evo, **more):
+        from ..trade.preferences import identity
+        project = {'species': evo['species'], 'parent': mon['species'], 'method': 'evolve',
+                   'evolution': evo, 'box': mon.get('box'), 'trainee_key': identity(mon),
+                   'family': [mon['species'], evo['species']], 'trainee_nick': mon.get('nick', ''),
+                   'scoped_partner': True, 'upgrade_evolution': dex(evo['species']) in draw.s.owned,
+                   'perfect_partner': is_perfect(mon), **more}
+        if not project['trainee_key'] or len(self.partner_matches(draw.s, project)) == 1:
+            self._add(draw, project)
+
+    def _draw_spares(self, draw):
+        """The evolution with nothing to gain but the sight of it, or none while an evolution brings an entry. A form
+        with fewer than two copies goes first, then the copy with the fewest levels to go, but one begun is finished
+        before either."""
+        if any(project['method'] == 'evolve' and not project['upgrade_evolution'] for project in draw.candidates):
+            return
+        drawn = len(draw.candidates)
+        for _, common, _, _, mon, evo in sorted(self._spare_evolutions(draw), key=lambda row: row[:4]):
+            self._add_evolution(draw, mon, evo, spare='common' if common else 'rare')
+            # One that stands down lets the next one go.
+            if len(draw.candidates) > drawn:
+                return
+
+    def _spare_evolutions(self, draw):
+        """(whether it is a new one, whether two copies of the form are held, levels to go, quality, the copy,
+        evolution) of each it can pay."""
+        from ..trade.preferences import identity
+        from .ledger import funds_needed
+        s = draw.s
+        # What a stone costs must leave the purse that no League run has to fill.
+        rich = s.money - PRICES[ITEMS['FIRE_STONE']] >= funds_needed(s)
+        for mon in self._spares(draw):
+            for evo in filter(partial(self._evolves, draw, mon), EVOS[mon['species']]):
+                stone = evo['method'] == 'item'
+                if dex(evo['species']) in s.owned and (rich or not stone or draw.bag.get(ITEMS[evo['requirement']])):
+                    levels = 0 if stone else max(1, evo['requirement'] - mon['level'])
+                    yield (identity(mon) != self.begun_spare, held_count(s, evo['species']) >= 2, levels, quality(mon),
+                           mon, evo)
+
+    def _spares(self, draw):
+        """The boxed copies that may evolve with nothing to gain, and the one begun: the best and the rarest copy of
+        the species stay, and neither a person, a plan, a linked game nor one of the next turns counts on this one."""
+        from ..trade.preferences import identity
+        if not partner_exchange_possible(draw.s):
+            return []
+        rated, demand = draw.rated(), self.demand()
+        free = {row.entry.slot for row in rated if row.entry.slot is not None and row.reason not in BETTER
+                and not demand.get(row.entry.dex) and not needed_for_trade(rated, row)
+                and not (row.entry.locked or row.entry.role or row.entry.requested or row.entry.friend
+                         or shiny(row.entry))}
+        coming = [self.project, (self.paused or {}).get('project'), *(self.ranking or ())[:NEXT_TURNS]]
+        raised = {project.get('trainee_key') for project in coming if project and project['method'] in ('train', 'rematch')}
+        begun = lambda mon: (mon['box'] is None and identity(mon) == self.begun_spare is not None
+                             and not demand.get(dex(mon['species'])))
+        return [mon for mon in draw.individuals
+                if ((mon['box'], mon.get('position')) in free or begun(mon)) and EVOS.get(mon['species'])
+                and mon['level'] < 100 and dex(mon['species']) not in REFUSES_EVOLUTION
+                and held_count(draw.s, mon['species']) > 1
+                and self._unclaimed(mon, identity(mon), raised)]
+
+    def _unclaimed(self, mon, key, raised):
+        return bool(key) and not (key in raised or self.league_appearances.get(key) or is_perfect(mon) or self.asked_for(mon)
+                                  or self.trade_preferences().get(key, {}).get('state') in ('locked', 'offered', 'friend'))
 
     def _can_evolve(self, draw, mon, evo):
         """Whether ``mon`` can make the evolution ``evo`` now, and the run gains an entry or a better copy."""
         from ..trade.preferences import identity
-        s, evolved = draw.s, dict(mon, species=evo['species'])
+        if not self._evolves(draw, mon, evo):
+            return False
+        if dex(evo['species']) not in draw.s.owned:
+            return True
+        evolved = dict(mon, species=evo['species'])
+        best = max((potential_power(other) or -1 for other in draw.individuals if other['species'] == evo['species']),
+                   default=-1)
+        return bool(identity(mon) and (potential_power(evolved) or -1) > best
+                    and upgrades(evolved, draw.individuals))
+
+    def _evolves(self, draw, mon, evo):
+        """Whether ``mon`` can make the evolution ``evo`` now."""
+        s = draw.s
         if evo['method'] == 'trade' or evo['method'] == 'level' and mon['level'] >= 100:
             return False
         # The counter sells no Moon Stone.
         if (evo['method'] == 'item' and not draw.bag.get(ITEMS[evo['requirement']])
                 and (evo['requirement'] == 'MOON_STONE' or not kinds.stone_sold(s))):
             return False
-        if (dex(mon['species']) == 133 and self.eevee_choice not in s.owned
-                and dex(evo['species']) != self.eevee_choice):
-            return False
-        if dex(evo['species']) not in s.owned:
-            return True
-        best = max((potential_power(other) or -1 for other in draw.individuals if other['species'] == evo['species']),
-                   default=-1)
-        return bool(identity(mon) and (potential_power(evolved) or -1) > best
-                    and upgrades(evolved, draw.individuals))
+        return (dex(mon['species']) != 133 or self.eevee_choice in s.owned
+                or dex(evo['species']) == self.eevee_choice)
 
     def _draw_training(self, draw, lent):
         """Draw the training, and return the first that waits for the purse to cover its TM, or None."""
@@ -2250,11 +2382,14 @@ class Collection:
                              'event_return': 'fossil'})
 
     def _draw_places(self, draw, rng):
-        """The trainers left on this map and one map the run has never seen."""
+        """Each map in reach with trainers left, and one map the run has never seen."""
         s = draw.s
-        for trainer in DATA.get('trainers', []):
-            if trainer['map'] == s.map and s.map not in LEAGUE and not event_set(s.event_flags, trainer['flag']):
-                self._add(draw, dict(trainer, method='trainer'))
+        for m, left in unbeaten(s).items():
+            # Version 0.7.20 and older read one trainer from a trip, so a save can go back to them.
+            flag, person = left[0]
+            trip = {'method': 'trainer', 'map': m, 'fragment': person[4], 'flag': flag}
+            if draw.distance_to(self.goal(s, trip).targets) is not None:
+                self._add(draw, trip)
         seen = {m for m, x, y in draw.nav.visits} | LEAGUE | {s.map}
         unseen = [(m, (m, w['warps'][0][0], max(0, w['warps'][0][1] - 1)))
                   for m, w in WORLD.items() if m not in seen and w['warps']]
@@ -2282,7 +2417,7 @@ class Collection:
         works += [turn(project, option) for option, project in self._priced(draw, unpaid)]
         works = self.rotation.order(works)
         # A hunt with no end of its own and spare training do not keep the adventure unfinished.
-        owed = bool(short) or any(work.first for work in works)
+        owed = bool(short) or any(work.first > bool(work.item[1].get('spare')) for work in works)
         self.finished = not owed and self.nothing_missing(s)
         run = [] if short or lent else self._league_run(draw, works, unpaid)
         order = short + run + [work.item for work in works if not any(work.item[1] is project for project in unpaid)]

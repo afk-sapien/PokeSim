@@ -46,8 +46,8 @@ def former_gates(s):
     for row, badge in FORMER_ROUTE_23:
         if not s.badges & badge:
             blocks.update((MAPS['ROUTE_23'], x, row) for x in range(WORLD[MAPS['ROUTE_23']]['width']))
-    # Closed even with a Bicycle, see test_cycling_road_gates.
-    blocks.update((MAPS[name], x, y) for name, coords in FORMER_CYCLING_ROAD for x, y in coords)
+    if ITEMS['BICYCLE'] not in held:
+        blocks.update((MAPS[name], x, y) for name, coords in FORMER_CYCLING_ROAD for x, y in coords)
     if not s.saffron_open and not held & {ITEMS[name] for name in FORMER_DRINKS}:
         blocks.update((MAPS[name], x, y) for name, coords in FORMER_SAFFRON for x, y in coords)
     if ITEMS['CARD_KEY'] not in held:
@@ -84,6 +84,15 @@ def test_navigation_closes_the_gates_it_closed_before_the_table():
         # The game checks the Earth Badge row only west of x 14, where the Victory Road exit is not.
         assert gate_tiles(nav) == {q for q in blocks if not (q[0] == MAPS['ROUTE_23'] and q[2] == 35 and q[1] >= 14)}
         assert {q: tile for q, tile in nav.tile_overrides.items() if closed.get(q) == tile} == overrides
+
+
+def test_a_run_the_safari_guard_once_turned_back_still_finds_the_way_in():
+    """He walks a player who cannot pay or says no back down, which looks like a step up that leads down."""
+    gate = MAPS['SAFARI_ZONE_GATE']
+    nav = Navigator()
+    nav.update_story(snap(map=gate, badges=255))
+    nav.edges = {(gate, x, 2): {'up': (gate, x, 3)} for x in (3, 4)}
+    assert nav.distance_lookup((gate, 3, 4), 0)([(MAPS['SAFARI_ZONE_CENTER'], 15, 24)]) is not None
 
 
 def test_every_name_in_the_table_is_a_known_map_or_item():

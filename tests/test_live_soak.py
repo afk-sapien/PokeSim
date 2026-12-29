@@ -845,6 +845,31 @@ def test_a_game_copied_in_the_middle_of_a_trade_plays_on(tmp_path):
     assert store.get('managed_interaction:done') == records['done']
 
 
+@pytest.mark.parametrize('phase', ['committed', 'applied'])
+def test_a_game_copied_after_its_trade_was_committed_plays_on_from_the_save_it_had(tmp_path, phase):
+    """Before the swap that is its last own save, and after it the save with the Pokémon that arrived."""
+    from pokesim.runtime.participant import recover_storage
+    from pokesim.store import Store
+    from test_managed_participant import committed
+    store = Store(tmp_path)
+    own = store.write_checkpoint(b'own save', {'policy_state': {}})
+    os.utime(own, (1, 1))
+    record = committed(store)
+    if phase == 'applied':
+        recover_storage(store)
+        store.set(f'managed_interaction:{record["id"]}', {**record, 'phase': phase})
+        store.set('trade_hold', {'id': record['id'], 'phase': 'loaded'})
+    barrier, save = store.get('trade_barrier'), store.latest_state()
+    assert (save == own) is (phase == 'committed') and barrier == (record['id'] if phase == 'applied' else None)
+    live_soak._trim_autosaves(store.states)
+    live_soak.end_trades(tmp_path / 'pokesim.sqlite')
+    recover_storage(store)
+    assert store.get('trade_hold') is None
+    assert store.latest_state() == save and store.get('trade_barrier') == barrier
+    assert barrier is None or store.checkpoint_metadata(save)['trade_id'] == barrier
+    store.close()
+
+
 def test_a_gate_report_counts_its_attempt(tmp_path):
     assert attempt(tmp_path, 'abc') == 1
     for index, commit in enumerate(('abc', 'def', 'abc')):

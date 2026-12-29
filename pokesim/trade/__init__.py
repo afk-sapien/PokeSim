@@ -9,6 +9,10 @@ PREPARATION_FRAMES = (PREPARE_SECONDS - 100) * 60
 SEALED = 'The party and every PC box are full and no spare duplicate can be released, so no boxed Pokémon can join the party for a trade'
 
 
+# Why a game offers nothing while it is in the League. The coordinator's log tells it from a game with no spares.
+LEAGUE_PAUSE = 'Trading pauses during the Pokémon League'
+
+
 def __getattr__(name):
     if name in __all__:
         from . import execute

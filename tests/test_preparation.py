@@ -7,6 +7,7 @@ import pytest
 from pokesim.runtime.policy import Action, PolicyContext
 from pokesim.runtime import preparation
 from pokesim.store import Store
+from pokesim.trade import LEAGUE_PAUSE
 from pokesim.trade.preferences import identity
 from test_duplicates import snapshot, stored
 from test_strategy import mon
@@ -672,9 +673,10 @@ def test_league_inventory_has_no_offers_until_returning_to_a_center(participant)
     emu.status = lambda: {'game': inventory.to_dict()}
     owner = Participant(SimpleNamespace(store=emu.store, emulator=emu),
                         SimpleNamespace(adventure_id='blue', generation=1))
-    assert owner.inventory()['offers'] == []
+    paused = owner.inventory()
+    assert paused['offers'] == [] and paused['trade_pause'] == LEAGUE_PAUSE
     inventory = replace(inventory, map=174)
-    assert owner.inventory()['offers']
+    assert owner.inventory()['offers'] and not owner.inventory()['trade_pause']
 
 
 @pytest.mark.parametrize('phase,expected', [

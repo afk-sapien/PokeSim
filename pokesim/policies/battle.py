@@ -540,6 +540,13 @@ def fighter_revive(snapshot, active):
     return (revive, max(fainted)[1]) if fainted and revive is not None else None
 
 
+def lobby_order(stock, strong, first_ball):
+    """The League counter's ``stock``, its kit first. A first ball sells the cure for its entry
+    (shopping.supply_sale), so it comes before the cure."""
+    kit = (*strong, ITEMS["REVIVE"], *(BALLS if first_ball else ()), ITEMS["FULL_HEAL"])
+    return sorted(stock, key=lambda item: kit.index(item) if item in kit else len(kit))
+
+
 def shopping_item(items, stock, money, league=False, collecting=False, legendary=False, reserve=300,
                   hunt_reserve=None, cure_room=False, restore_room=False, ball_room=False, league_trip=False):
     """The next item to buy, or None. ``hunt_reserve`` is the money kept back while the ball stock grows past
@@ -586,9 +593,7 @@ def shopping_item(items, stock, money, league=False, collecting=False, legendary
     elif ITEMS["ANTIDOTE"] not in stock:
         # Fuchsia, Saffron and Cinnabar sell no Antidote, so their cure is a Full Heal.
         desired[ITEMS["FULL_HEAL"]] = max(0, 2 - counts.get(ITEMS["ANTIDOTE"], 0))
-    kit = (*strong, ITEMS["REVIVE"], ITEMS["FULL_HEAL"]) if league else ()
-    order = sorted(stock, key=lambda item: kit.index(item) if item in kit else len(kit)) if league else stock
-    for item in order:
+    for item in lobby_order(stock, strong, ball_room) if league else stock:
         target = desired.get(item, 0)
         if item in BALLS:
             target = max(0, (15 if collecting else 5) - ball_count + counts.get(item, 0))

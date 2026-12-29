@@ -16,7 +16,7 @@ from pokecore.textmatch import ScreenText
 from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      enemy_dvs, field_cure, healing_item, hurts, needs_healing, ranked_moves, read_battler, replacement_slot,
                      story_ghost, useful_capture)
-from .navigation import DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
+from .navigation import CYCLING_HILL, DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
 from .naming import NamingController
 from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
@@ -39,7 +39,7 @@ from .shopping import ShoppingController, no_ball_for_partner
 from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
-                         legendary_project, reserve_allows, snorlax_project)
+                         can_wake, legendary_project, reserve_allows, snorlax_project)
 from . import kinds
 from ..planning import values
 from ..planning import boss
@@ -83,6 +83,8 @@ MOUNT_STEPS = 20
 VICTORY_SOUTH = ((MAPS['ROUTE_23'], 8, 138),)
 VITAMINS = frozenset(ITEMS[name] for name in ('RARE_CANDY', 'HP_UP', 'PROTEIN', 'IRON', 'CARBOS', 'CALCIUM'))
 LIFTS = (MAPS['ROCKET_HIDEOUT_ELEVATOR'], MAPS['CELADON_MART_ELEVATOR'], MAPS['SILPH_CO_ELEVATOR'])
+# Goals that accept nothing a text offers.
+NOTHING_TO_ACCEPT = ('collect_plan', 'collect_explore', 'collect_trainer')
 LEAGUE_ROOMS = frozenset(MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM',
                                                  'CHAMPIONS_ROOM'))
 
@@ -132,6 +134,12 @@ def victory_ladders(snapshot, goal):
         MAPS['VICTORY_ROAD_3F']: ((MAPS['VICTORY_ROAD_2F'], 1, 1), ((MAPS['VICTORY_ROAD_2F'], 22, 16),)),
     }.get(snapshot.map, (None, ()))
     return (onward, *ladders) if southbound and onward else ladders
+
+
+def riding_press(m):
+    """(hold, gap) of one step on the Bicycle. It covers a tile in 8 frames, half a walking step, so a shorter press
+    keeps pace with it. On Cycling Road the hill takes over between two presses, so the button stays down."""
+    return (11, 1) if m == CYCLING_HILL else (4, 8)
 
 
 def wait():
@@ -655,7 +663,7 @@ class StrategicPolicy(Teller, Policy):
     def _change_map(self, s, kind):
         if s.map != self.observed_map:
             self.observed_map = s.map
-            self.settle_until = s.frame + 60
+            self.settle_until = s.frame + (8 if s.map == CYCLING_HILL else 60)
         world = WORLD.get(s.map)
         outside_map = (self.nav.use_world and world and not s.in_battle
                        and not (0 <= s.x < world["width"] and 0 <= s.y < world["height"]))
@@ -798,7 +806,8 @@ class StrategicPolicy(Teller, Policy):
         # tried then did not meet a wall. In Yellow, Pikachu's scene in Bill's house takes about 500 frames.
         held = movement_ignored(mem) is not None
         self.nav.observe(pos, frame, walking, interrupted=kind != "overworld" or bool(s.in_battle) or held)
-        if walking and kind == "overworld":
+        # The hill of Cycling Road keeps the player moving, so the bot steers on the way down.
+        if walking and kind == "overworld" and s.map != CYCLING_HILL:
             return wait()
         walking_state = mem[W_WALK_BIKE_SURF_STATE] | ((mem[W_STATUS_FLAGS1] >> BIT_STRENGTH_ACTIVE & 1) << 2)
         failure = self.watch.observe(s, kind, scr.cursor, walking_state,
@@ -951,7 +960,8 @@ class StrategicPolicy(Teller, Policy):
                          training_index=self.collection.trainee(s, project) if project and project['method'] == 'train' else None,
                          kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
                          keeps=self._keeps(s, enemy.species, mem), reserve=self._reserve(s, enemy.species, mem),
-                         pick=mem[W_PLAYER_SELECTED_MOVE], prized=bool(self.collection.met))
+                         pick=mem[W_PLAYER_SELECTED_MOVE],
+                         prized=bool(self.collection.met) or self.collection.woke(enemy.species, s.map))
         self.intent = decide(catch_attempts=self.catch_attempts)
         # The ball limit alone gave the catch up when the same battle with no ball thrown would still try.
         probe = decide(catch_attempts=0) if self.catch_attempts and not self.intent.catch else None
@@ -1048,7 +1058,12 @@ class StrategicPolicy(Teller, Policy):
         text = ScreenText(scr.text.upper())
         if self.intent and self.intent.kind == "fight" and ("DISABLED" in text or "NO PP" in text):
             self.intent = None
-        if self.goal.key.startswith('collect_') or self.collection.completed_champion and s.map in LEAGUE:
+        if self.detour.chatting:
+            self.reason = 'Finish the chat'
+            # The A that closes a short text can open it again.
+            return tap('b', 6, 24)
+        wanted = self.goal.key.startswith('collect_') and self.goal.key not in NOTHING_TO_ACCEPT
+        if wanted or self.collection.completed_champion and s.map in LEAGUE:
             self.reason = 'Advance the collection interaction'
             return tap('a', 6, 24)
         self.reason = "Advance dialogue and wait for the next decision"
@@ -1535,7 +1550,7 @@ class StrategicPolicy(Teller, Policy):
             self.goal = Goal('collect_plan', 'Prepare another expedition', 'Make room and restock before returning')
             return wait()
         if goal.key == "snorlax" or goal.key == 'collect_static' and snorlax_project(project):
-            action = self._use_item(s, ITEMS["POKE_FLUTE"])
+            action = self._play_flute(s, project)
             if action:
                 return action
         if goal.interact:
@@ -1548,6 +1563,16 @@ class StrategicPolicy(Teller, Policy):
                          else self.nav.explore(pos, s.frame, self.rng, goal.targets))
             return self._move(s, mem, direction)
         return wait()
+
+    def _play_flute(self, s, project):
+        """Wake Snorlax, or wait for the project's end once it left. No project is judged while the flute plays."""
+        if project and event_set(s.event_flags, project['flag']):
+            return wait()
+        if project and not can_wake(s):
+            self.collection.abandon('Prepare balls and storage before Snorlax is woken')
+            self.goal = Goal('collect_plan', 'Prepare another expedition', 'Make room and restock before returning')
+            return wait()
+        return self._use_item(s, ITEMS["POKE_FLUTE"])
 
     def _interact(self, s, mem, goal, pos):
         self.mode = "interacting"
@@ -1604,7 +1629,8 @@ class StrategicPolicy(Teller, Policy):
                 self.mode = "using the statue switch"
                 return None, tap("up", 4, 12) if mem[W_FACING] != FACING["up"] else tap("a")
             return direction, None
-        curiosity = 0 if goal.key in ("heal", "restock", "buy_tm", "fetch_tm", "collect_pickup", "collect_hunt") or self._hurried() else EXPLORATION_CHANCE
+        curiosity = 0 if goal.key in ("heal", "restock", "buy_tm", "fetch_tm", "collect_pickup", "collect_hunt",
+                                      "collect_trainer") or self._hurried() else EXPLORATION_CHANCE
         # The route search assumes Victory Road's switches get solved on the way, while the run inside follows
         # only open gates, so from Route 23 a target past an unsolved switch would send it in and out forever.
         direction = (self.nav.open_route(s, goal.targets)
@@ -1678,8 +1704,7 @@ class StrategicPolicy(Teller, Policy):
             if actions:
                 return actions
         self.watch.begin('move', f'Move {direction} or cross into the next area', s, pos)
-        # The Bicycle covers a tile in 8 frames, half a walking step, so a shorter press keeps pace with it.
-        return self.nav.press(pos, direction, s.frame, mem, *((4, 8) if state == 1 else ()))
+        return self.nav.press(pos, direction, s.frame, mem, *(riding_press(s.map) if state == 1 else ()))
 
     def _push(self, s, mem, direction):
         """Press one step of a boulder plan, on foot, since on the Bicycle this press covers two squares."""

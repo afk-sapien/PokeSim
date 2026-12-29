@@ -1,10 +1,14 @@
 from dataclasses import replace
 import logging
 import random
+from types import SimpleNamespace
 
 import pytest
+from pokecore.gen1_battle_power import Battler
 
-from pokesim.policies.collection import COINS_PRICE, Collection, DATA, EVOS, dex, kind_frames, project_budget
+from pokesim.policies import kinds
+from pokesim.policies.collection import COINS_PRICE, Collection, DATA, EVOS, can_wake, dex, kind_frames, project_budget
+from pokesim.planning.goals import GoalRun
 from pokesim.planning import cost
 from pokesim.planning.cost import FRAMES_PER_TILE
 from pokesim.policies.ledger import funds_needed
@@ -773,6 +777,18 @@ def test_missing_returning_snorlax_is_a_new_pokedex_entry():
                                  (MAPS['ROUTE_12'], 10, 61), (MAPS['ROUTE_12'], 9, 62)}
 
 
+@pytest.mark.parametrize('beaten, offered', [((), True), (('EVENT_BEAT_ROUTE16_SNORLAX',), False)])
+def test_the_snorlax_the_story_walked_around_is_woken_once_though_one_is_owned(beaten, offered):
+    c, s, _ = snorlax_world(map=MAPS['ROUTE_16'], x=30, y=10, owned=frozenset(range(1, 152)),
+                            event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_BEAT_ROUTE12_SNORLAX', *beaten))
+    c.returned_events = {}
+    nav = Navigator()
+    nav.update_story(s)
+    c.clock = 10000
+    found = [project for project in c.offers(s, nav, random.Random(1))[1].values() if project.get('fragment') == 'SNORLAX']
+    assert [(project['map'], project['repeat']) for project in found] == [(MAPS['ROUTE_16'], True)] * offered
+
+
 def test_snorlax_battle_without_a_catch_ends_the_project():
     c, s, _ = snorlax_world()
     nav = Navigator()
@@ -784,9 +800,54 @@ def test_snorlax_battle_without_a_catch_ends_the_project():
     assert c.history[-1].endswith('Snorlax battle ended without a catch')
 
 
-@pytest.mark.parametrize('balls, woken', [((), False), ((('MASTER_BALL', 1),), False),
-                                          ((('MASTER_BALL', 1), ('POKE_BALL', 1)), True)])
-def test_the_flute_wakes_snorlax_only_with_a_ball_the_battle_throws_at_it(monkeypatch, balls, woken):
+@pytest.mark.parametrize('money, balls, offered', [(100, 14, False), (100, 15, True), (90000, 5, True)])
+def test_snorlax_waits_for_fifteen_balls_or_the_money_for_them(money, balls, offered):
+    c, s, _ = snorlax_world(money=money, items=((ITEMS['POKE_FLUTE'], 1), (ITEMS['POKE_BALL'], balls)))
+    nav = Navigator()
+    nav.update_story(s)
+    c.clock = 10000
+    found = c.offers(s, nav, random.Random(1))[1].values()
+    assert any(project.get('fragment') == 'SNORLAX' for project in found) is offered
+
+
+@pytest.mark.parametrize('changes', [dict(items=((ITEMS['POKE_FLUTE'], 1), (ITEMS['POKE_BALL'], 14))),
+                                     dict(party=(mon(hp=200, max_hp=200, level=60),) * 6, boxed_pokemon=((16, 5, ''),) * 20)])
+def test_the_flute_waits_for_balls_and_room_at_snorlax(monkeypatch, changes):
+    c, s, source = snorlax_world(x=10, y=63)
+    policy, used = StrategicPolicy(1), []
+    policy.nav.update_story(s)
+    monkeypatch.setattr(policy, '_use_item', lambda s, item, *args, **kw: used.append(item))
+    project = dict(source, species=sid(143), key='snorlax')
+    goal = c.goal(s, project)
+    policy.collection.project = GoalRun.start(dict(project), kinds.rules('static'))
+    s = replace(s, **changes)
+    assert not can_wake(s)
+    policy._arrived(s, bytearray(65536), goal, project, (s.map, s.x, s.y))
+    assert used == [] and policy.collection.project is None
+
+
+def test_a_woken_snorlax_gets_every_ball_though_a_better_one_is_held(monkeypatch):
+    """The PC keeps no worse second copy, so the bot knocked out the only one the game has."""
+    _, s, source = snorlax_world(map=MAPS['ROUTE_16'], owned=frozenset(range(1, 152)), in_battle=1,
+                                 enemy_species=sid(143), enemy_level=30)
+    policy = StrategicPolicy(1)
+    refused = SimpleNamespace(keep=False, reason='worse', rarity=None)
+    monkeypatch.setattr('pokesim.policies.collection.catch_worth', lambda *args, **kw: refused)
+    project = dict(source, map=MAPS['ROUTE_16'], species=sid(143), repeat=True, key='snorlax')
+    policy.collection.project = GoalRun.start(project, kinds.rules('static'))
+    ask = lambda species, m: policy.collection.repeat_target(species, m, s, (1,) * 5)
+    assert ask(sid(143), MAPS['ROUTE_16']) == sid(143)
+    assert ask(sid(143), MAPS['CERULEAN_CAVE_1F']) is None
+    strong = dict(moves=(53,), pp=(15,), attack=250, defense=250, speed=250, special=250)
+    me, foe = Battler(sid(6), 300, 300, 90, **strong), Battler(sid(143), 140, 140, 30, moves=(33,), pp=(35,))
+    woken = lambda attempts: choose_battle(s, me, foe, 0, collect_missing=True, repeat_species=sid(143),
+                                           catch_attempts=attempts, prized=policy.collection.woke(foe.species, s.map))
+    assert woken(0).kind == woken(12).kind == 'item'
+
+
+@pytest.mark.parametrize('balls, woken', [((), False), ((('MASTER_BALL', 1),), False), ((('POKE_BALL', 14),), False),
+                                          ((('MASTER_BALL', 1), ('POKE_BALL', 15)), True)])
+def test_the_flute_wakes_snorlax_only_with_the_balls_the_battle_throws_at_it(monkeypatch, balls, woken):
     # The battle keeps the Master Ball for a legendary, and a Snorlax beaten is gone until a return.
     _, s, source = snorlax_world(x=10, y=63, money=100, items=tuple(
         (ITEMS[name], qty) for name, qty in (('POKE_FLUTE', 1), ('POTION', 3), ('OLD_ROD', 1), ('GOOD_ROD', 1),
@@ -802,6 +863,17 @@ def test_the_flute_wakes_snorlax_only_with_a_ball_the_battle_throws_at_it(monkey
     policy._overworld(s, bytearray(65536))
     assert (ITEMS['POKE_FLUTE'] in used) is woken
     assert (policy.goal.key == 'collect_static') is woken
+
+
+def test_the_flute_stays_in_the_bag_once_snorlax_left(monkeypatch):
+    # Each use runs a shortcut, and no project is judged while one runs.
+    c, s, source = snorlax_world(x=10, y=63, event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_BEAT_ROUTE12_SNORLAX'))
+    policy, used = StrategicPolicy(1), []
+    policy.nav.update_story(s)
+    monkeypatch.setattr(policy, '_use_item', lambda s, item, *args, **kw: used.append(item))
+    project = dict(source, species=sid(143))
+    policy._arrived(s, bytearray(65536), c.goal(s, project), project, (s.map, s.x, s.y))
+    assert used == []
 
 
 @pytest.mark.parametrize('dex, fragment, offered', [(143, 'SNORLAX', False), (150, 'MEWTWO', True)])

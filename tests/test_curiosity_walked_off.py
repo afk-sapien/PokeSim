@@ -1,5 +1,8 @@
 """A curiosity detour to a townsperson who walks about presses A only while they still stand on the tile it
 faces. In Yellow the walking partner can step onto that tile, and the A would open the partner's text."""
+from types import SimpleNamespace
+
+import pytest
 from pokecore.gen1 import W_FACING
 
 from pokesim.policies.navigation import FACING
@@ -33,6 +36,31 @@ def test_the_detour_talks_to_a_walker_still_on_the_tile():
     action, detour = press((3, 8))
     assert [a.button for a in action] == ['a']
     assert detour.pending_social is not None
+
+
+def test_a_text_the_bot_opened_out_of_curiosity_is_closed_with_b():
+    """A short sign's last text closes on the press that then reads it again, when that press is A."""
+    policy, s = StrategicPolicy(42), state(map=MAPS['ROUTE_16'], x=27, y=10, frame=1000)
+    policy.goal = Goal('collect_hunt', 'Hunt', 'Hunt')
+    screen = SimpleNamespace(text='Enjoy the slope!', shop=False, rows=())
+    close = lambda: policy._on_dialogue(s, screen, 'dialogue', None)[0].button
+    assert close() == 'a'
+    policy.detour.pending_social = ('sign', 990)
+    policy.detour.observe(policy, s, 'dialogue')
+    policy.detour.observe(policy, s, 'dialogue')
+    assert close() == 'b'
+    policy.detour.observe(policy, s, 'overworld')
+    assert close() == 'a'
+
+
+@pytest.mark.parametrize('key', ['collect_plan', 'collect_explore', 'collect_trainer'])
+def test_a_goal_with_nothing_to_accept_closes_a_text_with_b_and_still_lets_a_pokemon_evolve(key):
+    """Snorlax's one short text opened again on each A, for good, once a reload had forgotten who opened it."""
+    policy, s = StrategicPolicy(42), state(map=MAPS['ROUTE_16'], x=27, y=10, frame=1000)
+    policy.goal = Goal(key, 'Goal', 'Goal')
+    pressed = lambda text: policy._on_dialogue(s, SimpleNamespace(text=text, shop=False, rows=()), 'dialogue', None)[0].button
+    assert pressed('A sleeping POKéMON blocks the way!') == 'b'
+    assert pressed('What? PIDGEY is evolving!') == 'a'
 
 
 def test_the_detour_ends_without_a_press_when_the_walker_walked_off():

@@ -92,6 +92,8 @@ class Detour(Errand):
     development_index: int | None = None
     social_target: tuple | None = None
     pending_social: tuple | None = None
+    # Whether the text on the screen is the one it opened.
+    chatting: bool = False
     next_conversation: int = 0
     development_cooldown: int = 0
     ran: tuple | None = None
@@ -100,6 +102,7 @@ class Detour(Errand):
         """Forget the detour under way. Its waits run on the play clock, so they stay."""
         self.excursion = self.development = self.development_index = None
         self.social_target = self.pending_social = None
+        self.chatting = False
 
     @property
     def developing(self):
@@ -107,9 +110,12 @@ class Detour(Errand):
 
     def observe(self, policy, snapshot, kind):
         """Count a talk or read once its text shows, or forget it when none shows."""
+        if kind == 'overworld' or snapshot.in_battle:
+            self.chatting = False
         if self.pending_social:
             key, started = self.pending_social
             if kind == 'dialogue' or snapshot.in_battle:
+                self.chatting = not snapshot.in_battle
                 if key not in policy.interactions:
                     policy.interactions[key] = True
                     policy.interaction_count += 1

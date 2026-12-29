@@ -17,7 +17,8 @@ from ..strategy_data import ITEMS, MAPS, WORLD, event_set
 from . import collection as c
 from . import marathon, requests, training
 from .move_development import evolution_wait, move_name
-from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
+from .navigation import CYCLING_HILL
+from .progression import BAG_SLOTS, Goal, approaches_to, at, bag_room, object_goal
 
 # Run fields every kind may write. ``unkept`` ends a hunt for a linked adventure's copy once its battle runs
 # from the target. ``met`` is the wanted copy a request's hunt last met (Collection.meet).
@@ -423,16 +424,28 @@ class Rematch(Kind):
 class Trainer(Kind):
     kind = 'trainer'
     category = 'exploration'
-    about = 'battle a trainer not yet beaten'
+    about = 'battle the trainers of a map not yet beaten'
     params = (MAP,)
 
+    def key(self, p):
+        # One trip is for the whole map, whoever of it the project names for an older version (_draw_places).
+        return super().key({**p, 'fragment': ''})
+
+    @staticmethod
+    def beside(s, m):
+        """Where to stand to meet each trainer left on map ``m``. On Cycling Road only their body stops the
+        Bicycle, so they are met from above."""
+        return tuple(spot for _, person in c.unbeaten(s).get(m, ()) for spot in approaches_to(m, person, person[:2])
+                     if m != CYCLING_HILL or spot[3] == 'down')
+
     def target(self, view, p):
-        return object_goal('collect_trainer', 'Meet an unbeaten trainer', 'Explore and earn experience and supplies',
-                           WORLD[p['map']]['symbol'], p['fragment'])
+        beside = self.beside(view.s, p['map'])
+        return Goal('collect_trainer', 'Meet an unbeaten trainer', 'Explore and earn experience and supplies',
+                    tuple(spot[:3] for spot in beside), beside[0][3] if beside else None, True, approaches=beside)
 
     def finished(self, view, run):
         super().finished(view, run)
-        return event_set(view.s.event_flags, run['flag'])
+        return not self.beside(view.s, run['map'])
 
 
 class Explore(Kind):
@@ -553,7 +566,7 @@ class Evolve(Partner):
         mon = s.party[index]
         evo = p['evolution']
         if evo['method'] == 'item':
-            wait_for = None if p.get('request') else evolution_wait(asdict(mon), evo)
+            wait_for = None if p.get('request') or p.get('spare') else evolution_wait(asdict(mon), evo)
             if wait_for:
                 level, move = wait_for
                 return Goal('collect_train', f'Learn {move_name(move)} before evolving',
@@ -565,7 +578,9 @@ class Evolve(Partner):
                     # The policy's purchase plan (requests.moon_stone_plan) buys it at the Champion counter.
                     return Goal('collect_stone', 'Buy a Moon Stone', 'The Champion counter in Celadon sells it',
                                 (requests.counter('MOON_STONE'),))
-                return at('collect_stone', 'Buy an evolution stone', 'Complete another Pokédex entry', 'CELADON_MART_4F', 5, 5, 'down')
+                return at('collect_stone', 'Buy an evolution stone',
+                          'Evolve a Pokémon it can spare' if p.get('spare') else 'Complete another Pokédex entry',
+                          'CELADON_MART_4F', 5, 5, 'down')
             return Goal('collect_evolve', 'Evolve ' + c.name(p['parent']), 'Use ' + evo['requirement'].replace('_', ' ').title(),
                         ((s.map, s.x, s.y),))
         # A trainee already past the evolution's level evolves at its next level up.

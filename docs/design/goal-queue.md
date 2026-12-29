@@ -86,8 +86,8 @@ The bot's work comes in kinds: catch, shiny hunt, train, better copy, evolve, br
 - A marathon runs to its end, once each `INTERVAL` (`policies/marathon.py`), and nothing cuts into it.
 - Training can always run while any copy is below level 100.
 - Breeding takes a pair for a missing species first, and else a pair whose egg could be a better copy or a shiny. Its turn goes from bringing the pair to the hatched egg. An egg carried after that hatches along the way and holds up no other turn.
-- Evolving takes a missing species first. In Gold, Silver and Crystal it then takes a spare copy of a species already owned, by level, stone or friendship. The last copy, the last stone of its kind and anything shiny, locked or asked for stay as they are.
-- Exploring goes to the trainers never beaten. Red, Blue and Yellow also walk to a place never seen, and Gold, Silver and Crystal pick the berries that are ripe (`gen2/explore.py`). The page shows it as "Explore", with no name of a trainer or a berry.
+- Evolving takes a missing species first, then a spare copy of a species already owned, by level, stone or, in Gold, Silver and Crystal, friendship. The last copy and anything shiny, locked or asked for stay as they are. Gold, Silver and Crystal also keep the last stone of its kind. Red, Blue and Yellow evolve one spare a turn, finish the one they began before another, and buy a stone only with money above the reserve.
+- Exploring goes to the trainers never beaten. Red, Blue and Yellow take all those of one map in one trip, the maps in turn. They also walk to a place never seen, and Gold, Silver and Crystal pick the berries that are ripe (`gen2/explore.py`). The page shows it as "Explore", with no name of a trainer or a berry.
 - Nothing lifts a cooldown because the list is empty. With one kind left it changes the species and the place.
 
 ### Skip and move up
