@@ -760,9 +760,14 @@ class Navigator:
         return iter(sorted((way for way in ways if way[0] != 'up' or pos[0] != CYCLING_HILL),
                            key=lambda way: way[0] == 'down'))
 
+    def _walked(self, pos):
+        """The steps seen from ``pos``. The guard of the Safari Zone walks the player in, out and back, so a step
+        seen at its gate shows no way."""
+        return self.edges.get(pos, {}) if pos[0] != MAPS['SAFARI_ZONE_GATE'] else {}
+
     def _ways(self, pos, frame, indices):
         m, x, y = pos
-        observed = self.edges.get(pos, {})
+        observed = self._walked(pos)
         for dr, q in sorted(observed.items()):
             dx, dy = DIRS[dr]
             current_world = WORLD.get(m) if self.use_world else None

@@ -798,6 +798,8 @@ class Collection:
         self.report_key = None
         self.eevee_choice = 134
         self.dojo_choice = 106
+        # The spare last begun, by identity. It stays in the party between its turns.
+        self.begun_spare = None
         self.trade_preferences = lambda: {}
         # By identity. A copy with one never goes to the Day Care.
         self.release_requests = lambda: {}
@@ -1262,7 +1264,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1360,6 +1362,7 @@ class Collection:
     def load(self, data):
         self.met = self.weighed_requests = self.levels_noted = None
         self.paused = data.get('paused')
+        self.begun_spare = data.get('begun_spare')
         self.paused_weighed = None
         self.next_marathon = data.get('next_marathon', 0)
         self.marathon_records = data.get('marathon_records', {})
@@ -1716,7 +1719,7 @@ class Collection:
             self.requests().finish(project['request'])
         # A stone takes a minute, and one turn could use up every spare.
         if finished and project.get('spare'):
-            self.rotation.stopped = True
+            self.rotation.stopped, self.begun_spare = True, None
 
     def gift_species(self):
         return gift_species(self.version)
@@ -1946,6 +1949,8 @@ class Collection:
                                              p=project['hunt_chance'], F=project['hunt_F']))
         if takes_turn(project):
             self.rotation.begin(turn(project))
+        if project.get('spare'):
+            self.begun_spare = project['trainee_key']
         if appearances is not None:
             self.league_appearances = appearances
         if project['method'] == 'marathon':
@@ -2190,18 +2195,21 @@ class Collection:
 
     def _draw_spares(self, draw):
         """The evolution with nothing to gain but the sight of it, or none while an evolution brings an entry. A form
-        with fewer than two copies goes first, then the copy with the fewest levels to go, so one begun ends."""
+        with fewer than two copies goes first, then the copy with the fewest levels to go, but one begun is finished
+        before either."""
         if any(project['method'] == 'evolve' and not project['upgrade_evolution'] for project in draw.candidates):
             return
         drawn = len(draw.candidates)
-        for common, _, _, mon, evo in sorted(self._spare_evolutions(draw), key=lambda row: row[:3]):
+        for _, common, _, _, mon, evo in sorted(self._spare_evolutions(draw), key=lambda row: row[:4]):
             self._add_evolution(draw, mon, evo, spare='common' if common else 'rare')
             # One that stands down lets the next one go.
             if len(draw.candidates) > drawn:
                 return
 
     def _spare_evolutions(self, draw):
-        """(whether two copies of the form are held, levels to go, quality, the copy, evolution) of each it can pay."""
+        """(whether it is a new one, whether two copies of the form are held, levels to go, quality, the copy,
+        evolution) of each it can pay."""
+        from ..trade.preferences import identity
         from .ledger import funds_needed
         s = draw.s
         # What a stone costs must leave the purse that no League run has to fill.
@@ -2211,11 +2219,12 @@ class Collection:
                 stone = evo['method'] == 'item'
                 if dex(evo['species']) in s.owned and (rich or not stone or draw.bag.get(ITEMS[evo['requirement']])):
                     levels = 0 if stone else max(1, evo['requirement'] - mon['level'])
-                    yield held_count(s, evo['species']) >= 2, levels, quality(mon), mon, evo
+                    yield (identity(mon) != self.begun_spare, held_count(s, evo['species']) >= 2, levels, quality(mon),
+                           mon, evo)
 
     def _spares(self, draw):
-        """The boxed copies that may evolve with nothing to gain: the best and the rarest copy of the species stay,
-        and neither a person, a plan, a linked game nor one of the next turns counts on this one."""
+        """The boxed copies that may evolve with nothing to gain, and the one begun: the best and the rarest copy of
+        the species stay, and neither a person, a plan, a linked game nor one of the next turns counts on this one."""
         from ..trade.preferences import identity
         if not partner_exchange_possible(draw.s):
             return []
@@ -2226,14 +2235,16 @@ class Collection:
                          or shiny(row.entry))}
         coming = [self.project, (self.paused or {}).get('project'), *(self.ranking or ())[:NEXT_TURNS]]
         raised = {project.get('trainee_key') for project in coming if project and project['method'] in ('train', 'rematch')}
+        begun = lambda mon: (mon['box'] is None and identity(mon) == self.begun_spare is not None
+                             and not demand.get(dex(mon['species'])))
         return [mon for mon in draw.individuals
-                if (mon['box'], mon.get('position')) in free and EVOS.get(mon['species'])
+                if ((mon['box'], mon.get('position')) in free or begun(mon)) and EVOS.get(mon['species'])
                 and dex(mon['species']) not in REFUSES_EVOLUTION and held_count(draw.s, mon['species']) > 1
                 and self._unclaimed(mon, identity(mon), raised)]
 
     def _unclaimed(self, mon, key, raised):
         return bool(key) and not (key in raised or self.league_appearances.get(key) or is_perfect(mon) or self.asked_for(mon)
-                                  or self.trade_preferences().get(key, {}).get('state') == 'offered')
+                                  or self.trade_preferences().get(key, {}).get('state') in ('locked', 'offered', 'friend'))
 
     def _can_evolve(self, draw, mon, evo):
         """Whether ``mon`` can make the evolution ``evo`` now, and the run gains an entry or a better copy."""

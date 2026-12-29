@@ -102,6 +102,30 @@ def test_a_form_with_fewer_than_two_copies_goes_first():
     assert turn(rare).first and not turn(common).first
 
 
+def test_a_spare_begun_is_finished_before_another_starts():
+    far = boxed(PIDGEY, 0, level=5), boxed(PIDGEY, 1, level=40, dvs=(13,) * 5)
+    near = boxed(VULPIX, 2), boxed(VULPIX, 3, level=40, dvs=(13,) * 5)
+    assert [project['parent'] for project in spares(*far, *near)] == [VULPIX]
+    assert [project['parent'] for project in spares(*far, *near, collection={'begun_spare': key_of(far[0])})] == [PIDGEY]
+
+
+def test_the_spare_begun_goes_on_from_the_party_and_after_a_reload():
+    c, s, nav = done()
+    raised = replace(s.party[0], species=PIDGEY, level=15, experience=15 ** 3, dvs=(5,) * 5)
+    stays = boxed(PIDGEY, 0, level=40, dvs=(13,) * 5)
+    s = replace(s, party=(*s.party[1:], raised), stored_details=(stays,), box_counts=(1,) + (0,) * 11,
+                stored_pokemon=((0, PIDGEY, 40, ''),))
+    found = lambda c: [project for project in c.offers(s, nav, random.Random(0))[1].values() if project.get('spare')]
+    assert found(c) == []
+    c.begun_spare = key_of(raised)
+    again = gen1.Collection()
+    again.load(c.state_dict())
+    again.completed_champion = True
+    for one in (c, again):
+        project, = found(one)
+        assert project['trainee_key'] == key_of(raised) and project['box'] is None
+
+
 def test_a_turn_evolves_one_spare():
     c, _, _ = done()
     c.project = GoalRun.start({**spares(*two())[0], 'initial_owned': []}, kinds.rules('evolve'))
