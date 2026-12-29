@@ -258,7 +258,7 @@ def test_no_clerk_is_chosen_for_a_trip_with_the_money_the_breeding_funds_hold(da
     from tests.test_gen2_return_balls import postgame
     policy, snapshot = postgame(data, 249, 'missing', [], ledger.BREEDING_FUNDS)
     trip = Goal('legend_lugia', 'Seek', 'WHIRL_ISLAND_LUGIA_CHAMBER', 9, 9, kind=HUNT, species=249)
-    snapshot.daycare = (None, None)
+    policy.completed, snapshot.daycare = {'red': True}, (None, None)
     monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [('pair',)])
     assert quests.ball_buy(policy, snapshot, trip) is None
     snapshot.money += ledger.price(data, 'POKE_BALL')

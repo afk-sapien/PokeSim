@@ -942,6 +942,7 @@ def test_a_ball_buy_the_breeding_funds_cut_short_ends_the_ball_trips(real_data, 
     from pokesim.gen2 import breeding, ledger, standdown
     from pokesim.gen2.policy import Policy, Goal
     policy = Policy(real_data)
+    policy.completed['red'] = True
     ids, items = real_data.map_ids, real_data.items
     olivine, ecruteak = ids['OLIVINE_MART'], ids['ECRUTEAK_MART']
     poke, great = items['POKE_BALL'], items['GREAT_BALL']
@@ -978,10 +979,10 @@ def test_a_ball_buy_the_breeding_funds_cut_short_ends_the_ball_trips(real_data, 
     assert goal is not None and goal.map_name == 'OLIVINE_MART'
 
 
-def test_a_ball_buy_the_breeding_funds_cut_short_in_the_story_does_not_end_ball_buys_until_red(real_data, monkeypatch):
-    """No breeding project starts before Red is beaten (kanto.journey), so a pairing found in the story waits all
-    story, and a story catch such as a field move partner still needs balls."""
-    from pokesim.gen2 import breeding, ledger, standdown
+def test_the_breeding_funds_cut_no_ball_buy_short_in_the_story(real_data, monkeypatch):
+    """No breeding project starts before Red is beaten (kanto.journey), and a story catch such as a field move partner
+    needs balls."""
+    from pokesim.gen2 import breeding, standdown
     from pokesim.gen2.policy import Policy, Goal
     policy = Policy(real_data)
     ids, items = real_data.map_ids, real_data.items
@@ -1001,15 +1002,10 @@ def test_a_ball_buy_the_breeding_funds_cut_short_in_the_story_does_not_end_ball_
         hall_of_fame_count=0, event=lambda name: True)
     _, commit = policy.shop.offer(policy, snapshot)
     commit()
-    assert policy.shop.purchase == (great, 2) and policy.shop.held
-    snapshot.money, snapshot.pockets = 3420, {'balls': ((poke, 1), (great, 2)), 'items': ()}
+    assert policy.shop.purchase == (great, 7) and not policy.shop.held
+    # One buy fills the hunt floor, so its goal ends (#957).
+    snapshot.money, snapshot.pockets = 420, {'balls': ((poke, 1), (great, 7)), 'items': ()}
     assert policy.shop.offer(policy, snapshot) == (None, None)
-    # The story earns 20,000 and throws every ball.
-    snapshot.money, snapshot.pockets = 23420, {'balls': (), 'items': ()}
-    assert 'red' not in policy.completed and ledger.pairing_waits(policy, snapshot)
-    assert ledger.buy_reserve(policy, snapshot, 'balls') == ledger.BREEDING_FUNDS
-    goal, _ = policy.shop.offer(policy, snapshot)
-    assert goal is not None and goal.key == 'buy_balls'
 
 
 def test_ultra_ball_top_up_waits_for_the_legendary_floor_outside_legendary_work(real_data):
