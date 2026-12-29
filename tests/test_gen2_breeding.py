@@ -97,13 +97,14 @@ def test_the_species_bred_last_waits_for_the_others(real_data):
     from pokecore.identity import family
     from pokesim.gen2.breeding import next_pair
     from pokesim.planning.jobs import BREED
-    from pokesim.planning.rotation import Work
+    from pokesim.planning.rotation import TURN, Work
     view = snapshot((mon(106, dvs=(10, 9, 8, 7, 6)), mon(196, dvs=(1, 2, 3, 4, 5)),
                      mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))))
     policy, bred = planner(real_data, {}), []
     for _ in range(4):
         bred.append(next_pair(policy, view)[0])
         policy.turns.rotation.begin(Work(BREED, family(bred[-1])))
+        policy.turns.rotation.charge(TURN)
     assert set(bred[:2]) == {133, 236} and bred[2:] == bred[:2]
 
 
