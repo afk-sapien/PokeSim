@@ -211,6 +211,23 @@ def reserve_views():
     return policy, view((10,) * 12), view((20,) * 11 + (19,))
 
 
+def test_the_turns_of_a_battle_rate_the_pc_once_for_each_copy(monkeypatch):
+    from pokesim.policies.collection import improves
+    policy, roomy, _ = reserve_views()
+    asked, real = [], policy.pc_rated
+    monkeypatch.setattr(policy, 'pc_rated', lambda s, **changes: asked.append(1) or real(s, **changes))
+    hurt = replace(roomy, party=(replace(roomy.party[0], hp=1), *roomy.party[1:]))
+    found = [improves(s, sid(69), (8,) * 5, policy.catch_rating(s)) for s in (roomy, hurt, roomy)]
+    assert len(asked) == 1 and len(set(found)) == 1
+    improves(roomy, sid(69), (9,) * 5, policy.catch_rating(roomy))
+    grown = replace(roomy, party=(replace(roomy.party[0], level=41), *roomy.party[1:]))
+    improves(grown, sid(69), (9,) * 5, policy.catch_rating(grown))
+    assert len(asked) == 3
+    policy._forget_battle()
+    improves(grown, sid(69), (9,) * 5, policy.catch_rating(grown))
+    assert len(asked) == 4
+
+
 def peer_hunts(monkeypatch, c, s):
     """Whether each hunt the next draw offers for Bellsprout on ``s`` is one for a linked adventure's copy."""
     monkeypatch.setattr(c, 'sources', lambda: {sid(69): [{'method': 'grass', 'map': MAPS['ROUTE_1'], 'level': 3}]})

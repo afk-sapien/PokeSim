@@ -337,6 +337,8 @@ class StrategicPolicy(Teller, Policy):
         self.flee_tries, self.fleeing = 0, False
         # Every run chosen so far, and whether the reserve refused this battle's catch.
         self.runs, self.reserve_refused = 0, False
+        # What the last catch ratings read, and their answers (catch_rating). Never saved.
+        self.caught_rated = None
         self.heal = Heal()
         self.shop = ShoppingController()
         self.detour.reset()
@@ -852,6 +854,7 @@ class StrategicPolicy(Teller, Policy):
         self.catch_attempts = 0
         self.flee_tries, self.fleeing = 0, False
         self.reserve_refused = False
+        self.caught_rated = None
 
     def _on_yes_no(self, s, scr, kind, mem):
         text = ScreenText(scr.text.upper())
@@ -1767,7 +1770,20 @@ class StrategicPolicy(Teller, Policy):
                              frozenset(rewards) | marks, requested, favor, extra, self.pc.team)
 
     def catch_rating(self, snapshot):
-        return lambda extra: self.pc_rated(snapshot, extra=extra)
+        """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""
+        party = tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in snapshot.party)
+        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key)
+
+        def rated(extra):
+            if self.caught_rated is None or self.caught_rated[0] != held:
+                self.caught_rated = held, []
+            kept = self.caught_rated[1]
+            found = next((rows for asked, rows in kept if asked == extra), None)
+            if found is None:
+                found = self.pc_rated(snapshot, extra=extra)
+                kept[:] = [*kept[-2:], (extra, found)]
+            return found
+        return rated
 
     def _keeps(self, snapshot, species, mem):
         """Rating the PC is slow, so a catch rule calls this only when it needs the answer."""
