@@ -230,11 +230,15 @@ def scrub_registry(path, running):
 
 
 def end_trades(path):
-    """Call off the trade a copied game was in. The copied registry has none, so the game would wait for it forever."""
+    """End the trade a copied game was in. The copied registry has none, so the game would wait for it forever.
+
+    A committed trade cannot be called off, so it counts as over, and the game goes on from the save it had."""
     with sqlite3.connect(path) as db:
         db.execute("DELETE FROM kv WHERE k IN ('trade_hold', 'interaction_preparation')")
         db.execute("UPDATE kv SET v=json_set(v, '$.decision', 'ABORT') WHERE k LIKE 'managed_interaction:%' "
                    "AND json_extract(v, '$.decision') IS NULL AND json_extract(v, '$.phase') NOT IN ('aborted', 'released')")
+        db.execute("UPDATE kv SET v=json_set(v, '$.phase', 'released') WHERE k LIKE 'managed_interaction:%' "
+                   "AND json_extract(v, '$.decision') = 'COMMIT'")
     db.close()
 
 
