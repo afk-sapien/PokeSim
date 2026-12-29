@@ -5,12 +5,13 @@ from dataclasses import replace
 from itertools import count
 import os
 
-from pokecore.gen1 import sprite_tile
+from pokecore.gen1 import H_JOY_HELD, JOY_BITS, sprite_tile
 
 from ..ground_items import ground_item
 from ..mapfacts.gen1 import SHUT, SWAPS
 from ..mapfacts.gen1_hand import HAND
 from ..planning.conditions import AnyOf, Badge, Event, Item
+from ..runtime.policy import Hold
 from ..strategy_data import DATA, EVENTS, ITEMS, MAPS, WORLD, event_set
 from . import gates
 
@@ -263,6 +264,8 @@ class Navigator:
         self.blocked = {}
         self.failures = {}
         self.attempt = None
+        # Whether the game read the attempt's press all the time it was held.
+        self.heard = True
         self.last_pos = None
         self.path = deque()
         self.target = None
@@ -427,16 +430,30 @@ class Navigator:
             self.failures.pop((source, direction), None)
             self.attempt = None
         elif frame - started >= 20:
-            key = (source, direction)
-            self.failures[key] = self.failures.get(key, 0) + 1
-            if self.failures[key] >= 2:
-                del self.failures[key]
-                self.blocked[key] = frame + 600
-                self.path.clear()
+            if self.heard:
+                self._missed((source, direction), frame)
             self.attempt = None
+
+    def _missed(self, step, frame):
+        self.failures[step] = self.failures.get(step, 0) + 1
+        if self.failures[step] >= 2:
+            del self.failures[step]
+            self.blocked[step] = frame + 600
+            self.path.clear()
 
     def issued(self, pos, direction, frame):
         self.attempt = (pos, direction, frame)
+        self.heard = True
+
+    def press(self, pos, direction, frame, memory, hold=8, gap=12):
+        """One step ``direction`` from ``pos``, watched while it is held. The game does not read the pad while a
+        map's script redraws doors, after a warp or a battle, and a step it never read met no wall."""
+        self.issued(pos, direction, frame)
+
+        def watch(_held):
+            self.heard = self.heard and bool(memory[H_JOY_HELD] & JOY_BITS[direction])
+            return False
+        return [Hold(direction, hold, gap, stop=watch)]
 
     def restore(self):
         self._story_key = None

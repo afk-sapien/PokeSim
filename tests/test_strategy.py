@@ -204,6 +204,26 @@ def test_an_interrupted_step_that_did_not_go_its_way_keeps_the_count(after):
     assert nav.blocked[step] == 9620
 
 
+@pytest.mark.parametrize('held,counts', [
+    pytest.param((0, 0), False, id='never read'),
+    pytest.param((0, 0x80), False, id='read only as it came up'),
+    pytest.param((0x40, 0x40), False, id='another direction'),
+    pytest.param((0x80, 0x80), True, id='read throughout'),
+])
+def test_a_press_the_game_never_read_is_no_wall(held, counts):
+    """The game reads no buttons while it redraws a map's doors, after a warp or a battle, for up to 104 frames."""
+    nav = Navigator()
+    pad = (MAPS['SILPH_CO_5F'], 9, 15)
+    memory = bytearray(65536)
+    for frame in (100, 120):
+        [action] = nav.press(pad, 'down', frame, memory)
+        for frames, byte in zip((4, 8), held):
+            memory[0xFFB4] = byte
+            assert not action.stop(frames)
+        nav.observe(pad, frame + 20)
+    assert ((pad, 'down') in nav.blocked) is counts
+
+
 def test_a_miss_after_a_block_ran_out_starts_a_new_count():
     """The way down from the Silph Co. 5F pad closed again after one missed press, for 600 frames each time."""
     nav = Navigator()

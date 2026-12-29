@@ -173,8 +173,7 @@ class Detour(Errand):
                     self.next_conversation = LOOK_AROUND.until(policy.clock)
                     return None
             policy.mode = 'training a partner' if key == 'development' else 'following a curiosity'
-            policy.nav.issued(pos, direction, s.frame)
-            return tap(direction, 8, 12)
+            return policy.nav.press(pos, direction, s.frame, mem)
         if policy.clock < self.next_conversation or policy.rng.random() > EXPLORATION_CHANCE * 0.15:
             return None
         w = WORLD.get(s.map, {})

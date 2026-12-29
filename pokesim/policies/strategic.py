@@ -1347,8 +1347,7 @@ class StrategicPolicy(Policy):
         if not options:
             return wait()
         direction = min(options, key=lambda option: self.nav.visits.get(option[1], 0))[0]
-        self.nav.issued(pos, direction, s.frame)
-        return tap(direction, 8, 12)
+        return self.nav.press(pos, direction, s.frame, self.mem)
 
     def _after_champion(self, s, goal):
         if goal.key == 'collect_ceremony' and s.map == MAPS['CHAMPIONS_ROOM']:
@@ -1661,10 +1660,9 @@ class StrategicPolicy(Policy):
             actions = self._use_item(s, ITEMS['BICYCLE'], purpose='Ride the Bicycle for the walk ahead')
             if actions:
                 return actions
-        self.nav.issued(pos, direction, s.frame)
         self.watch.begin('move', f'Move {direction} or cross into the next area', s, pos)
         # The Bicycle covers a tile in 8 frames, half a walking step, so a shorter press keeps pace with it.
-        return tap(direction, 4, 8) if state == 1 else tap(direction, 8, 12)
+        return self.nav.press(pos, direction, s.frame, mem, *((4, 8) if state == 1 else ()))
 
     def _push(self, s, mem, direction):
         """Press one step of a boulder plan, on foot, since on the Bicycle this press covers two squares."""
@@ -2342,8 +2340,7 @@ class StrategicPolicy(Policy):
         if self.rng.random() < 0.2 and not self._facing_no_way(snapshot):
             return tap("a")
         direction = self.nav.explore(pos, snapshot.frame, self.rng)
-        self.nav.issued(pos, direction, snapshot.frame)
-        return tap(direction, 8, 12)
+        return self.nav.press(pos, direction, snapshot.frame, self.mem)
 
     def _facing_no_way(self, snapshot):
         """Whether the player faces a sign or a ball that holds no supply."""
