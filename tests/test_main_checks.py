@@ -1,4 +1,4 @@
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from tools import main_checks
 
@@ -111,6 +111,35 @@ def test_main_exits_one_with_findings_and_reads_without_a_token(monkeypatch, cap
     monkeypatch.setattr(main_checks, 'api', green())
     assert main_checks.main(['--repo', REPO]) == 0
     assert capsys.readouterr().out == ''
+
+
+def refusing(times, headers):
+    """GitHub that answers its first ``times`` requests with 403 and ``headers``."""
+    github, asked = green(), []
+
+    def api(path, token):
+        asked.append(path)
+        if len(asked) <= times:
+            raise HTTPError(path, 403, 'rate limit exceeded', headers, None)
+        return github(path, token)
+    return api
+
+
+def test_a_used_up_rate_limit_is_waited_out_once_when_asked(monkeypatch):
+    slept = []
+    monkeypatch.setattr(main_checks.time, 'time', lambda: 1000)
+    monkeypatch.setattr(main_checks.time, 'sleep', slept.append)
+    used_up = {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1600'}
+
+    def code(times, headers, *arguments):
+        monkeypatch.setattr(main_checks, 'api', refusing(times, headers))
+        return main_checks.main(['--repo', REPO, *arguments])
+
+    assert (code(1, used_up), slept) == (2, [])
+    assert (code(1, used_up, '--wait'), slept) == (0, [605])
+    assert (code(2, used_up, '--wait'), slept) == (2, [605, 605])
+    # Another refusal is no matter of waiting.
+    assert (code(1, {}, '--wait'), slept) == (2, [605, 605])
 
 
 def test_main_exits_two_when_github_cannot_be_read_or_a_check_is_unknown(monkeypatch, capsys):
