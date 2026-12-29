@@ -1,16 +1,20 @@
 """The kinds of the bot's own work take turns, and so do the species and places inside a kind."""
 import json
+from collections import Counter
+
+import pytest
 
 from pokesim.planning.jobs import BETTER, CATCH, MARATHON, SHINY, TRAIN
-from pokesim.planning.rotation import TURN, Rotation, Work
+from pokesim.planning.rotation import HUNT_TURN, TURN, Rotation, Work
 
 
 def play(rotation, works, turns):
-    """The work of each of the next ``turns``."""
+    """The work of each of the next ``turns``, played to its end."""
     done = []
     for _ in range(turns):
         work = rotation.order(works)[0]
         rotation.begin(work)
+        rotation.charge(TURN)
         done.append(work)
     return done
 
@@ -59,13 +63,42 @@ def test_the_order_is_the_turns_that_follow():
     assert [work.kind for work in coming] == [work.kind for work in play(rotation, works, 4)]
 
 
-def test_a_turn_ends_after_half_a_game_hour_and_a_marathon_does_not():
+@pytest.mark.parametrize('work, length', [(TRAINING[0], TURN), (HUNTS[0], HUNT_TURN), (BETTERS[0], HUNT_TURN)])
+def test_a_turn_ends_after_its_time(work, length):
     rotation = Rotation()
-    rotation.begin(HUNTS[0])
-    rotation.charge(TURN - 1)
+    rotation.begin(work)
+    rotation.charge(length - 1)
     assert not rotation.over
     rotation.charge(1)
     assert rotation.over
+
+
+def test_a_turn_with_time_left_goes_on_with_another_species():
+    rotation, works = Rotation(), HUNTS + TRAINING
+    rotation.begin(HUNTS[0])
+    rotation.charge(HUNT_TURN // 3)
+    # It caught what it came for.
+    [work, then] = rotation.order(works)[:2]
+    assert (work.kind, then.kind) == (SHINY, TRAIN) and work.subject != HUNTS[0].subject
+    rotation.begin(work)
+    assert (rotation.turns, rotation.spent) == (1, HUNT_TURN // 3)
+    rotation.charge(HUNT_TURN)
+    assert rotation.order(works)[0].kind == TRAIN
+
+
+def test_two_kinds_of_hunts_and_training_share_the_time_60_to_40():
+    rotation, hours = Rotation(), Counter()
+    for _ in range(30):
+        work = rotation.order(HUNTS + BETTERS + TRAINING)[0]
+        rotation.begin(work)
+        while not rotation.over:
+            rotation.charge(3600)
+            hours[work.kind] += 1
+    assert hours[SHINY] == hours[BETTER] and hours[TRAIN] / hours.total() == 0.4
+
+
+def test_a_marathon_has_no_length():
+    rotation = Rotation()
     rotation.begin(Work(MARATHON))
     rotation.charge(5 * TURN)
     assert not rotation.over

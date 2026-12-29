@@ -1,7 +1,7 @@
 """Whose turn it is among the bot's own work after the story (docs/design/goal-queue.md section 7).
 
 The kinds of work take turns, and inside a kind the species and the places do. The one that waited longest goes
-first. A turn lasts about half a game hour, so an adventure never does one thing for long. Both generations use it.
+first. A turn lasts about half a game hour, with another species when it is done with one. Both generations use it.
 """
 from __future__ import annotations
 
@@ -13,8 +13,10 @@ from .jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
 EXPLORE = 'explore'
 # In the order they start in.
 KINDS = (CATCH, SHINY, TRAIN, BETTER, EVOLVE, BREED, MARATHON, EXPLORE)
-# Game frames of a turn. A marathon has its own end.
-TURN = 30 * 3600
+# Game frames of a turn. A marathon has its own end. A hunt's turn is shorter, so that with one other kind on offer
+# the hunts together stay under 60% of the time and that kind under 40%.
+TURN, HUNT_TURN = 36 * 3600, 27 * 3600
+HUNTS = frozenset((CATCH, SHINY, BETTER))
 
 
 @dataclass(frozen=True)
@@ -46,8 +48,11 @@ class Rotation:
         return self.last.get(name, 0)
 
     def kinds(self, found):
-        """The kinds in ``found``, the one that waited longest first."""
-        return sorted(found, key=lambda kind: (self._had(kind), KINDS.index(kind)))
+        """The kinds in ``found``, the one that waited longest first. A turn with time left goes on before them."""
+        return sorted(found, key=lambda kind: (not self._goes_on(kind), self._had(kind), KINDS.index(kind)))
+
+    def _goes_on(self, kind):
+        return kind == self.kind and kind != MARATHON and not self.over
 
     def wait(self, kind, subject, first=False):
         """Orders the species of one kind, the next one lowest."""
@@ -72,8 +77,10 @@ class Rotation:
         return [queue[turn] for turn in range(max(map(len, queues), default=0)) for queue in queues if turn < len(queue)]
 
     def begin(self, work):
-        self.turns += 1
-        self.kind, self.spent = work.kind, 0
+        """Start a turn with ``work``, or go on with the one under way when it caught or trained what it came for."""
+        if not self._goes_on(work.kind):
+            self.turns += 1
+            self.kind, self.spent = work.kind, 0
         self.last.update({name: self.turns for name in (work.kind, f'{work.kind}:{work.subject}', f'place:{work.place}')})
 
     def charge(self, frames):
@@ -81,4 +88,5 @@ class Rotation:
 
     @property
     def over(self):
-        return self.kind is not None and self.kind != MARATHON and self.spent >= TURN
+        length = HUNT_TURN if self.kind in HUNTS else TURN
+        return self.kind is not None and self.kind != MARATHON and self.spent >= length

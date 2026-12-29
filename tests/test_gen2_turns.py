@@ -10,7 +10,7 @@ from pokesim.gen2.collection import journey
 from pokesim.gen2.policy import Goal, Policy
 from pokesim.gen2.turns import Turns
 from pokesim.planning.jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
-from pokesim.planning.rotation import TURN
+from pokesim.planning.rotation import HUNT_TURN, TURN
 from test_gen2_less_waiting import clock, expedition, lead, mon, snapshot, stub_activities
 from test_gen2_requests import hunt, queue
 
@@ -118,7 +118,7 @@ def test_no_kind_runs_twice_in_a_row_while_another_can(run):
 def test_only_the_turn_under_way_is_asked_until_it_is_over(run):
     run.open = dict(ALL)
     assert run.decide() == CATCH
-    for _ in range(TURN // STEP - 1):
+    for _ in range(HUNT_TURN // STEP - 1):
         assert run.decide() == CATCH and run.asked == [CATCH]
     run.state.in_battle = 1
     assert run.decide() == CATCH and run.asked == [CATCH]
@@ -134,14 +134,14 @@ def test_a_turn_with_nothing_left_to_do_gives_way_at_once(run):
     assert run.decide() == BETTER
 
 
-def test_a_turn_ends_when_its_species_changes(run):
+def test_a_turn_goes_on_with_the_next_species_for_the_time_it_has_left(run):
     run.open = {CATCH: 16, TRAIN: 21}
-    assert run.decide() == CATCH
-    # A Pidgeotto continues the turn of its family.
-    run.open[CATCH] = 17
-    assert run.decide() == CATCH
+    assert run.decide() == CATCH and run.decide() == CATCH
     run.open[CATCH] = 19
-    assert run.decide() == TRAIN
+    assert run.decide() == CATCH
+    turns = run.policy.turns
+    assert (turns.rotation.turns, turns.rotation.spent, turns.job.species) == (1, 2 * STEP, 19)
+    assert run.decide(HUNT_TURN) == TRAIN
 
 
 @pytest.mark.parametrize('rung', ['gifts', 'npc_trades', 'returned'])
@@ -283,6 +283,7 @@ def test_training_takes_the_species_in_turns_the_ones_with_no_level_100_copy_fir
     for _ in range(4):
         trained.append(postgame.trainee(policy, state)['species'])
         policy.turns.rotation.begin(Work(TRAIN, family(trained[-1])))
+        policy.turns.rotation.charge(TURN)
     assert set(trained[:2]) == {19, 21} and trained[2:] == trained[:2]
 
 
