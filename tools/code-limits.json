@@ -294,7 +294,7 @@
   "support_trip": [16],
   "swaps": [17],
   "take": [25],
-  "target": [31, 21],
+  "target": [31],
   "targets": [26],
   "test": [17],
   "to_dict": [21],

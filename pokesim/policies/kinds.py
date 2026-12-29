@@ -23,6 +23,10 @@ from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
 # from the target. ``met`` is the wanted copy a request's hunt last met (Collection.meet).
 BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'budget_frames', 'supplies_prepared',
                       'closest_distance', 'hunt_number', 'capped', 'unkept', 'receipts', 'met'})
+# What a hunt's copy is for, by the first field its project holds.
+PURPOSES = (('request', 'a request in the queue'), ('partner', 'a partner an in-game trade needs'),
+            ('shiny', 'a shiny one'), ('dv_hunt', 'more chances to find high DV partners'),
+            ('repeat', 'another partner for the collection'))
 # The params the goal catalogue lists, each (name, type, about). A species param is a Pokédex number.
 SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')
@@ -175,12 +179,10 @@ class Hunt(Kind):
     def target(self, view, p):
         sid = p.get('species')
         points = c.tiles(p)
-        purpose = ('a request in the queue' if p.get('request')
-                   else 'a partner another adventure needs' if view.collection.demand().get(c.dex(sid), 0)
-                   else 'a partner an in-game trade needs' if p.get('partner')
-                   else 'a shiny one' if p.get('shiny')
-                   else 'more chances to find high DV partners' if p.get('dv_hunt')
-                   else 'another partner for the collection' if p.get('repeat') else 'a missing Pokédex entry')
+        if not p.get('request') and view.collection.demand().get(c.dex(sid), 0):
+            purpose = 'a partner another adventure needs'
+        else:
+            purpose = next((text for field, text in PURPOSES if p.get(field)), 'a missing Pokédex entry')
         return Goal('collect_hunt', 'Find ' + c.name(sid), f'Search {c.place(p["map"])} for {purpose}',
                     tuple(t[:3] for t in points), approaches=tuple(t for t in points if t[3]), kind=HUNT)
 
