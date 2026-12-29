@@ -94,6 +94,19 @@ def test_an_admin_fills_the_library_shelf_and_a_member_plays_from_it(page, libra
         expect(dialog.locator('a[href^="/settings"]:visible')).to_have_count(0)
 
 
+def test_the_application_pages_hold_only_a_title_and_no_rom_hash(page, library):
+    from playwright.sync_api import expect
+    url = library[0]
+    page.goto(f'{url}/settings#cartridges')
+    upload(page, 'red', rom_file('red'))
+    expect(page.locator('#cartridge-red .cartridge-facts dt')).to_have_text(['Size', 'Added'])
+    expect(page.locator('#item-artwork-state')).not_to_have_text('Loading artwork settings…')
+    expect(page.locator('#item-artwork-feedback')).to_have_text('')
+    for path, title in (('/settings', 'Settings'), ('/notifications', 'Notifications'), ('/', 'Your adventure library')):
+        page.goto(url + path)
+        expect(page.locator('.page-title:visible')).to_have_text(title)
+
+
 def rom_file(version, name=None):
     return {'name': name or f'{version}.gb', 'mimeType': 'application/octet-stream', 'buffer': synthetic(version)}
 
@@ -123,7 +136,6 @@ def test_shelf_places_uploads_by_hash_and_rejects_unknown_files(page, library, w
     red = page.locator('#cartridge-red')
     expect(red).to_have_attribute('data-state', 'installed')
     expect(red).to_contain_text('Pokémon Red added')
-    expect(red).to_contain_text(hashlib.sha1(synthetic('red')).hexdigest()[:8])
     expect(red).to_contain_text('KiB')
 
     upload(page, 'gold', rom_file('silver', 'mystery.gbc'))
