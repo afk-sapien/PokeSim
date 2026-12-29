@@ -72,7 +72,7 @@ class Jobs:
         if op == 'skip' and running is not None and running.id == wanted:
             if not self._skips(running):
                 raise ValueError(record.FIXED)
-            return {'op': record.SKIP, 'turn': running.turn}
+            return {'op': record.SKIP, 'turn': running.turn, 'running': True}
         place = next((place for place, job in enumerate(following) if job.id == wanted), None)
         if place is None:
             raise ValueError(record.GONE)
@@ -94,5 +94,5 @@ class Jobs:
             return
         turn = change['turn']
         self.ranked = tuple(sorted(self.ranked, key=lambda job: job.turn == turn))
-        if self.now.job is not None and self.now.job.turn == turn:
+        if change.get('running'):
             self.leaving = turn

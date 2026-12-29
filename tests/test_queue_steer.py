@@ -148,6 +148,11 @@ def test_a_shiny_hunt_at_its_limit_goes_to_the_back_and_keeps_its_count():
     assert [(row.id, row.seen) for row in asked] == [('b', 0), ('a', 1)] and asked.queue.ended == ()
 
 
+def stop(rotation):
+    """Skip the turn under way."""
+    rotation.steer({'op': record.SKIP, 'turn': f'{rotation.kind}:x', 'running': True})
+
+
 # ---- Red, Blue and Yellow ----
 
 def shown(c, s, nav):
@@ -162,7 +167,7 @@ def test_gen1_a_skipped_turn_gives_way_to_another_kind():
         c.observe(replace(s, frame=frame))
         project = shown(c, s, nav)
         kinds.append(turn_kind(project))
-        c.rotation.steer({'op': record.SKIP, 'turn': c.rotation.name})
+        stop(c.rotation)
     assert all(now != then for now, then in zip(kinds, kinds[1:])) and set(kinds) >= {SHINY, TRAIN, BETTER}
 
 
@@ -172,9 +177,9 @@ def test_gen1_what_was_moved_up_is_the_next_turn():
     from pokesim.policies.collection import turn
     later = [turn(project) for project in c.ranking if turn_kind(project) != first][-1]
     c.rotation.steer({'op': record.LEAD, 'turns': [later.name]})
-    c.rotation.steer({'op': record.SKIP, 'turn': c.rotation.name})
+    stop(c.rotation)
     shown(c, s, nav)
-    assert c.rotation.name == later.name
+    assert turn(c.project).name == later.name
 
 
 def test_gen1_a_skipped_marathon_is_called_off():
@@ -183,7 +188,7 @@ def test_gen1_a_skipped_marathon_is_called_off():
     race = {**marathon.candidate(), 'key': 'marathon'}
     c._start(s, nav, race, None, None)
     assert c.rotation.kind == MARATHON
-    c.rotation.steer({'op': record.SKIP, 'turn': c.rotation.name})
+    stop(c.rotation)
     shown(c, s, nav)
     assert c.rotation.kind != MARATHON and c.marathon_records['last']['finished'] is False
 
@@ -245,14 +250,14 @@ def test_gen2_a_skipped_turn_gives_way_to_another_kind(run):
     kinds = []
     for _ in range(7):
         kinds.append(run.decide())
-        run.policy.turns.rotation.steer({'op': record.SKIP, 'turn': run.policy.turns.rotation.name})
+        stop(run.policy.turns.rotation)
     assert set(kinds[:3]) == {SHINY, TRAIN, BETTER} and all(now != then for now, then in zip(kinds, kinds[1:]))
 
 
 def test_gen2_a_turn_is_skipped_only_after_the_battle(run):
     run.open = {SHINY: 16, TRAIN: 19}
     first = run.decide()
-    run.policy.turns.rotation.steer({'op': record.SKIP, 'turn': run.policy.turns.rotation.name})
+    stop(run.policy.turns.rotation)
     run.state.in_battle = 1
     assert run.decide() == first
     run.state.in_battle = 0
@@ -265,7 +270,7 @@ def test_gen2_what_was_moved_up_is_the_next_turn(run):
     last = run.policy.turns.coming[-1]
     assert last.turn == f'{last.kind}:{family(last.species)}'
     run.policy.turns.rotation.steer({'op': record.LEAD, 'turns': [last.turn]})
-    run.policy.turns.rotation.steer({'op': record.SKIP, 'turn': run.policy.turns.rotation.name})
+    stop(run.policy.turns.rotation)
     assert run.decide() == last.kind
 
 
@@ -275,7 +280,7 @@ def test_gen2_a_skipped_marathon_is_called_off(run):
     race = gen2_postgame.state(run.policy)['activity']
     race.update(johto.candidate(SimpleNamespace(frame=0)))
     run.open = {TRAIN: 19}
-    run.policy.turns.rotation.steer({'op': record.SKIP, 'turn': run.policy.turns.rotation.name})
+    stop(run.policy.turns.rotation)
     assert run.decide() == TRAIN
     assert johto.records(run.policy)['records']['last']['finished'] is False
 

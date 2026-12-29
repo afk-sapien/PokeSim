@@ -44,14 +44,14 @@ class Rotation:
         self.turns, self.last = data.get('turns', 0), dict(data.get('last', {}))
         # The kind of the turn under way, or None, and the frames it used.
         self.kind, self.spent = data.get('kind'), data.get('spent', 0)
-        # The name of its latest work, and whether a person ended the turn.
-        self.name, self.stopped = data.get('name'), data.get('stopped', False)
+        # Whether a person ended the turn.
+        self.stopped = data.get('stopped', False)
         # The names of the works a person moved up, the next one first.
         self.wanted = list(data.get('wanted', ()))
 
     def to_dict(self):
         return {'turns': self.turns, 'last': dict(self.last), 'kind': self.kind, 'spent': self.spent,
-                'name': self.name, 'stopped': self.stopped, 'wanted': list(self.wanted)}
+                'stopped': self.stopped, 'wanted': list(self.wanted)}
 
     def _had(self, name):
         return self.last.get(name, 0)
@@ -100,13 +100,12 @@ class Rotation:
         if not self._goes_on(work.kind):
             self.turns += 1
             self.kind, self.spent, self.stopped = work.kind, 0, False
-        self.name = work.name
         self.wanted = [name for name in self.wanted if name != work.name]
         self.last.update({name: self.turns for name in (work.kind, work.name, f'place:{work.place}')})
 
     def steer(self, change):
-        """A person's edit: ``skip`` names a work that counts as having had its turn, and ``lead`` the ones to do next, in
-        order."""
+        """A person's edit: ``skip`` names a work that counts as having had its turn, ``running`` when it is the one
+        under way, and ``lead`` names the ones to do next, in order."""
         if change['op'] == LEAD:
             self.wanted = list(change['turns'])
             return
@@ -114,7 +113,7 @@ class Rotation:
         self.turns += 1
         self.last.update({name: self.turns, name.partition(':')[0]: self.turns})
         self.wanted = [other for other in self.wanted if other != name]
-        self.stopped = self.stopped or name == self.name and not self.over
+        self.stopped = self.stopped or change.get('running', False)
 
     def charge(self, frames):
         self.spent += frames

@@ -104,8 +104,8 @@ def test_a_marathon_has_no_length():
     assert not rotation.over
 
 
-def skip(rotation, work):
-    rotation.steer({'op': SKIP, 'turn': work.name})
+def skip(rotation, work, running=True):
+    rotation.steer({'op': SKIP, 'turn': work.name, 'running': running})
 
 
 def lead(rotation, *works):
@@ -122,6 +122,13 @@ def test_skipping_the_turn_under_way_ends_it_and_another_kind_follows():
         assert rotation.over and rotation.order(works)[0].kind != work.kind
     rotation.begin(rotation.order(works)[0])
     assert not rotation.over
+
+
+def test_a_turn_ends_also_when_its_pokemon_has_another_name_by_now():
+    # It evolved during its training.
+    rotation = Rotation({'turns': 4, 'last': {TRAIN: 4, 'train:133': 4}, 'kind': TRAIN, 'spent': 60})
+    skip(rotation, Work(TRAIN, 134))
+    assert rotation.over
 
 
 def test_skipping_the_only_kind_changes_the_species():
@@ -142,7 +149,7 @@ def test_skipping_a_later_turn_leaves_the_one_under_way():
     rotation, works = Rotation(), HUNTS + BETTERS + TRAINING
     rotation.begin(rotation.order(works)[0])
     skipped = rotation.order(works)[1]
-    skip(rotation, skipped)
+    skip(rotation, skipped, running=False)
     assert not rotation.over
     rotation.charge(TURN)
     assert rotation.order(works)[0].kind not in (rotation.kind, skipped.kind)
