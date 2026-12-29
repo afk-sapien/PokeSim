@@ -1,9 +1,10 @@
 """A game keeps its newest arrivals from linked adventures: no release and no trade takes them."""
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 
-from pokesim.pcvalue import FROM_FRIEND, Entry, deadlocked, gives, queue, rate
+from pokesim.pcvalue import FROM_FRIEND, Entry, deadlocked, gives, queue, rate, releases
 from pokesim.runtime import participant
 from pokesim.runtime.participant import recover_storage
 from pokesim.store import Store
@@ -78,6 +79,48 @@ def test_a_marked_copy_goes_after_every_other_and_is_not_given(store):
     # An owner's release request still goes first.
     asked = pidgey(2, friend=True, requested='release')
     assert [row.entry for row in queue(rate([best, spare, asked]))] == [asked, spare]
+
+
+def test_a_visit_takes_every_spare_and_needed_copy_of_any_box_before_a_friends():
+    away = replace(pidgey(1, (0, 3, 3, 3, 3)), slot=(1, 1))
+    needed = replace(pidgey(1, (0, 2, 2, 2, 2), role=True), slot=(2, 1))
+    friend, asked = pidgey(3, friend=True), replace(pidgey(9, (0, 4, 4, 4, 4), requested='release'), slot=(3, 9))
+    rows = rate([pidgey(0, (15, 14, 14, 14, 14)), friend, needed, away, asked])
+    kept = [row.entry for row in rows if row.status == 'kept' and row.entry is not friend]
+    assert [row.entry for row in releases(rows, 4, active_box=0)] == [asked, away, *kept, friend]
+
+
+def test_a_mark_names_the_twin_that_arrived():
+    first, second = (stored(place, dvs=(0, 6, 6, 6, 6), nick=nick) for place, nick in ((1, 'ANNA'), (2, 'BERT')))
+    rows = snapshot(best_and(first, second)).storage_entries()
+    twins = {mon['nick']: mon for mon in rows if mon['nick'] in ('ANNA', 'BERT')}
+    listed = lambda settings, mons=rows: {  # noqa: E731
+        mon['nick']: mon['trade_preference'] for mon in apply({'party': [], 'storage': {'pokemon': mons}}, settings)['storage']['pokemon']}
+    mark = friends.name(twins['BERT'])
+    settings = friends.marked({}, (mark,))
+    assert (listed(settings)['ANNA'], listed(settings)['BERT']) == ('auto', FRIEND)
+    # The mark stays with it once its twin is gone, and the release policy, which cannot tell twins apart, keeps both.
+    assert listed(settings, [twins['BERT']])['BERT'] == FRIEND
+    root = identity(twins['BERT'])
+    assert merged(settings)[root]['state'] == FRIEND and mark != friends.name(twins['ANNA'])
+    # The owner's setting on it is stored under the family key while it has no twin.
+    own = {root: {'state': KEEP, 'nick': 'BERT', 'name': 'Pidgey', 'dex': 16}}
+    assert friends.marked(own, (mark,)) == own
+    other = {root: {'state': 'offered', 'nick': 'ANNA', 'name': 'Pidgey', 'dex': 16}}
+    assert friends.marked(other, (mark,))[mark] == {'state': FRIEND}
+
+
+def test_an_egg_does_not_stand_in_for_the_only_hatched_copy(monkeypatch):
+    from types import SimpleNamespace
+    from pokesim.gen2 import trading
+    from test_gen2_trade_listings import boxed
+    for name, value in (('available_trade_item', 0), ('compatible', True), ('evolved_species', None), ('_stock', set())):
+        monkeypatch.setattr(trading, name, lambda *args, value=value, **kwargs: value)
+    snap = SimpleNamespace(items=(), stored=tuple(SimpleNamespace(box=0, position=place, held_item=0) for place in range(3)))
+    emu = SimpleNamespace(snapshot=snap, data=None, policy=SimpleNamespace(collection={}, in_league=lambda snapshot: False))
+    row, = trading.offers(emu, {'party': [], 'storage': {'pokemon': [
+        boxed(1, 1, trade_preference='offered'), boxed(1, 2, egg=True)]}})
+    assert row['last_copy']
 
 
 def test_full_boxes_with_ten_marked_copies_still_make_room():

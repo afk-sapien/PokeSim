@@ -406,6 +406,12 @@ def _saved_tag(value):
     return tag(value) if isinstance(value, dict) and value.get('nick') else None
 
 
+def setting_covers(preferences, key):
+    """Whether a saved setting is about the twin ``key`` names, under its own key or the family key."""
+    root, _, mark = key.partition(TWIN)
+    return key in preferences or root in preferences and _saved_tag(preferences[root]) in (None, mark)
+
+
 def _twin_rows(preferences):
     """The twins' own rows: {family key: {tag: row}}."""
     rows = defaultdict(dict)
@@ -470,13 +476,14 @@ def apply(payload, preferences):
             'storage': {**storage, 'pokemon': boxed} if storage else None}
 
 
-RANK = {AUTO: 0, FRIEND: 0, FIRST: 1, KEEP: 2}
+RANK = {AUTO: 0, FIRST: 1, FRIEND: 2, KEEP: 3}
 
 
 def merged(preferences):
     """Settings for code that looks a Pokémon up by its family key alone, as policies do.
 
-    A twin's own setting counts for every copy, the strongest first: Never trade, then Prefer to trade.
+    A twin's own setting counts for every copy, the strongest first: Never trade, then a friend's, then Prefer
+    to trade.
     """
     out = dict(preferences)
     for root, rows in _twin_rows(preferences).items():
@@ -534,4 +541,5 @@ def update(store, payload, key, state):
     if state == FIRST and is_perfect(mon):
         raise ValueError('Perfect DV Pokémon are never traded automatically, so they cannot be set to Prefer to trade.')
     value = {'state': state, 'name': mon['name'], 'nick': mon['nick'], 'dex': mon['dex']}
-    store.set_trade_preferences(changes(store.trade_preferences(), rows, key, value))
+    settings = {key: value for key, value in store.trade_preferences().items() if _state(value) != FRIEND}
+    store.set_trade_preferences(changes(settings, rows, key, value))

@@ -720,10 +720,10 @@ def releases(rated, needed, active_box=None, kept=None):
         free = [row for row in chosen if row.entry.requested or row.status != 'kept']
         held = [row for row in chosen if not row.entry.requested and row.status == 'kept']
         chosen = free + held[:max(kept - len(free), 0)]
-    per_box = Counter(row.entry.slot[0] for row in chosen)
-    # Owner requests first, so none waits past a visit behind spares from another box.
-    return sorted(chosen, key=lambda row: (not row.entry.requested, row.entry.slot[0] != active_box,
-                                           -per_box[row.entry.slot[0]], row.entry.slot))
+    per_box = Counter((turn(row), row.entry.slot[0]) for row in chosen)
+    # A visit can end early, so what may go first does, whatever box it is in.
+    return sorted(chosen, key=lambda row: (turn(row), row.entry.slot[0] != active_box,
+                                           -per_box[turn(row), row.entry.slot[0]], row.entry.slot))
 
 
 SHOWN = 5

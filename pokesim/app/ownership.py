@@ -132,6 +132,8 @@ def hand_on(manager, aid, old, to_uid, actor):
         old = adventure['owner_id']
         if old == to_uid:
             raise Conflict('They already own this adventure')
+        if manager.coordinator.reserved(aid):
+            raise Conflict('This adventure is in a trade. Hand it over once the trade is finished')
         end_trades(manager, aid, actor)
         result = give(manager, aid, old, to_uid, actor)
     manager.leases.forget(aid, old)
@@ -181,9 +183,9 @@ def _delete_owner(manager, uid, user, plan, actor):
     if not isinstance(plan, dict) or set(plan) != set(owned):
         raise Conflict('Choose a new owner or Archive for each of their adventures')
     for aid, target in plan.items():
+        if manager.coordinator.reserved(aid):
+            raise Conflict('Let their running trades finish before you archive their adventures or hand them over')
         if target == 'archive':
-            if manager.coordinator.reserved(aid):
-                raise Conflict('Let their running trades finish before archiving their adventures')
             continue
         if not isinstance(target, str) or target == uid:
             raise Conflict('Choose a new owner or Archive for each of their adventures')

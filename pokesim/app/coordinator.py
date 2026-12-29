@@ -5,6 +5,7 @@ from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, nullcontext
 from dataclasses import asdict
+from functools import partial
 import hashlib
 import json
 import logging
@@ -801,11 +802,12 @@ class Coordinator:
         return bool(modern.get('time_capsule_ready') and offer.get('time_capsule_compatible')
                     and classic.get('time_capsule_compatible') is not False)
 
-    def propose(self, data, actor=None, owners=None, across=None):
+    def propose(self, data, actor=None, owners=None, across=None, still=None):
         """Record an exchange. With `actor`, only while they still own both adventures.
 
         `owners` maps each adventure to its owner when the trade was chosen, and `across` is whether both
-        had automatic trading with other people on then. A change since refuses the exchange.
+        had automatic trading with other people on then. A change since refuses the exchange. `still` tells
+        whether an automatic pick is worth making by the inventories read here (_worth_making).
         """
         from .ownership import owned_by
         if not isinstance(data, dict) or not SELECTION <= set(data) or set(data) - SELECTION - {'request_id', 'manual'}:
@@ -846,13 +848,7 @@ class Coordinator:
             selected_offers.append(selected_offer)
             display_offers[aid] = self._mon_display(selected_offer)
         left, right = selected_inventories
-        give, take = (self._offer_for(selected_offers[0], right), self._offer_for(selected_offers[1], left))
-        if not self._compatible_pair(left, right, give, take):
-            if manual:
-                raise Conflict(self._capsule_reason(left, right, give, take))
-            raise NoLongerUseful('The Time Capsule needs an unlocked Gen II adventure and compatible Kanto Pokémon')
-        if not manual and not self._last_copies_useful(give, take, gain(left, take).points, gain(right, give).points):
-            raise NoLongerUseful('A last copy needs a new Pokédex entry for its recipient or its evolution for its owner')
+        self._check_pair(left, right, selected_offers, manual, still)
         # A transfer ends queued trades under `offers.guard`, so the owner is checked again under it.
         with self.manager.maintenance, self._offers_guard(), owned_by(self.manager, actor, participants), self.guard:
             existing = self._admit(tid, selection)
@@ -860,6 +856,8 @@ class Coordinator:
                 return existing
             if owners is not None:
                 self._still_chosen(owners, across, manual)
+            if not manual:
+                self._still_free(selection)
             campaigns = {aid: self.registry.adventure(aid)['campaign_id'] for aid in participants}
             plan = {**selection, 'participants': participants, 'campaign_ids': campaigns,
                     'attempt_id': identifier(), 'kind': 'cable_trade', 'display_offers': display_offers}
@@ -884,6 +882,27 @@ class Coordinator:
     def _offers_guard(self):
         offers = getattr(self.manager, 'offers', None)
         return offers.guard if offers is not None else nullcontext()
+
+    def _check_pair(self, left, right, offers, manual, still):
+        """Refuse an exchange the cable cannot make, and an automatic one that lost its reason."""
+        give, take = self._offer_for(offers[0], right), self._offer_for(offers[1], left)
+        if not self._compatible_pair(left, right, give, take):
+            if manual:
+                raise Conflict(self._capsule_reason(left, right, give, take))
+            raise NoLongerUseful('The Time Capsule needs an unlocked Gen II adventure and compatible Kanto Pokémon')
+        if manual:
+            return
+        mine, theirs = gain(left, take).points, gain(right, give).points
+        if not self._last_copies_useful(give, take, mine, theirs):
+            raise NoLongerUseful('A last copy needs a new Pokédex entry for its recipient or its evolution for its owner')
+        if still is not None and not still(give, take, theirs, mine):
+            raise NoLongerUseful('What the exchange was chosen for is gone')
+
+    def _still_free(self, selection):
+        """Refuse an automatic exchange of a Pokémon that joined a hand-picked trade or an open offer meanwhile."""
+        if any(aid == selection[side + '_id'] and alike(key, selection[side + '_key'])
+               for aid, key in self.hand_picked_keys() for side in ('left', 'right')):
+            raise Waiting('One of these Pokémon joined a trade somebody chose')
 
     def _still_chosen(self, owners, across, manual):
         for aid, owner in owners.items():
@@ -1398,17 +1417,26 @@ class Coordinator:
                     (this.rank(left_id, right_id, give, take, theirs, mine), left_id, right_id,
                      give['trade_key'], take['trade_key'], (give, theirs), (take, mine))
                     for give, theirs in zip(gives, theirs_by_give) for take, mine in zip(takes, mine_by_take)
-                    if self._compatible_pair(left, right, give, take)
-                    and mine + theirs and (max(mine, theirs) >= NEW_ENTRY or this.idle(left_id, right_id, USEFUL_SECONDS))
-                    and self._last_copies_useful(give, take, mine, theirs)
-                    and not this.repeats(left_id, right_id, give, take, theirs, mine)]
+                    if mine + theirs and self._compatible_pair(left, right, give, take)
+                    and self._worth_making(this, left_id, right_id, give, take, theirs, mine)]
         return candidates
+
+    def _worth_making(self, this, left_id, right_id, give, take, theirs, mine):
+        """Whether the exchange helps a game or, once both were quiet for longer, is a friendly swap."""
+        if this.repeats(left_id, right_id, give, take, theirs, mine):
+            return False
+        if mine + theirs:
+            return (max(mine, theirs) >= NEW_ENTRY or this.idle(left_id, right_id, USEFUL_SECONDS)) \
+                and self._last_copies_useful(give, take, mine, theirs)
+        return (this.idle(left_id, right_id, FRIENDLY_SECONDS) and not (give.get('last_copy') or take.get('last_copy'))
+                and give.get('dex') != take.get('dex') and arrived(give) != arrived(take))
 
     def _friendly_swaps(self, this, inventories):
         """Swaps of two spares that help neither game's collection, with their rank first. Each receiver keeps
         what it gets as a friend's (trade/friends.py). Only the spares seen least in recent trades are paired,
         since a full PC offers hundreds."""
         def spares(aid, inventory, recipient):
+            # A last copy would only take the place of a spare that may go.
             rows = [self._offer_for(offer, recipient) for offer in inventory.get('offers', []) if not offer.get('last_copy')]
             return sorted(rows, key=lambda mon: (this.recent_species[aid, mon.get('dex')], mon['trade_key']))[:FRIENDLY_SPARES]
         return [(this.rank(left_id, right_id, give, take, 0, 0), left_id, right_id,
@@ -1416,8 +1444,8 @@ class Coordinator:
                 for index, (left_id, left) in enumerate(inventories) for right_id, right in inventories[index + 1:]
                 if this.paired(left_id, right_id) and this.idle(left_id, right_id, FRIENDLY_SECONDS)
                 for give in spares(left_id, left, right) for take in spares(right_id, right, left)
-                if arrived(give) != arrived(take) and self._compatible_pair(left, right, give, take)
-                and not this.repeats(left_id, right_id, give, take, 0, 0)]
+                if self._compatible_pair(left, right, give, take)
+                and self._worth_making(this, left_id, right_id, give, take, 0, 0)]
 
     def _start_automatic(self, this, candidate):
         """Propose and run the exchange ``candidate`` (_score_exchanges). None when it no longer stands."""
@@ -1427,7 +1455,8 @@ class Coordinator:
             row = self.propose({'left_id': left_id, 'right_id': right_id,
                                 'left_key': left_key, 'right_key': right_key, 'request_id': identifier()},
                                owners={aid: this.owners[aid] for aid in pair},
-                               across=all(this.settings[aid]['across_owners'] for aid in pair))
+                               across=all(this.settings[aid]['across_owners'] for aid in pair),
+                               still=partial(self._worth_making, this, left_id, right_id))
         except Ineligible as error:
             # Expected now and then: offers change while inventories are read.
             self.ineligible[(error.aid, error.key)] = time.monotonic() + INELIGIBLE_SECONDS

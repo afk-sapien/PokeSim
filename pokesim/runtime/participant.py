@@ -604,7 +604,8 @@ class Participant:
 
     def incoming_record(self, record, data):
         from ..league_partners import validate
-        from ..trade.preferences import identity as family_identity, signature as identity
+        from ..trade import friends
+        from ..trade.preferences import signature as identity
         from ..ram import individual_data
         if record.get('time_capsule'):
             from ..gen2.timecapsule_conversion import convert
@@ -622,7 +623,7 @@ class Participant:
         incoming_mon['nick'] = decode_text(bytes.fromhex(data['incoming']['nickname']))
         incoming_key = identity(incoming_mon)
         record['incoming_league_record'] = validate(data.get('incoming_league_record'), incoming_key, incoming_mon)
-        record['incoming_key'] = family_identity(incoming_mon)
+        record['incoming_key'] = friends.name(incoming_mon)
         from ..trade.partners import received
         record['incoming_trainers'] = [received(data['incoming']['struct'])]
 
