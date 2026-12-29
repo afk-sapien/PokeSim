@@ -305,11 +305,11 @@ def people():
 
 
 def unbeaten(s):
-    """{map: its trainers never beaten, as objects}, without those who left, such as the Rockets of Silph Co."""
+    """{map: (flag, object) of its trainers never beaten}, without those who left, such as the Rockets of Silph Co."""
     left = {}
     for m, flag, number, person in people():
         if not event_set(s.event_flags, flag) and not object_hidden(s, m, number):
-            left.setdefault(m, []).append(person)
+            left.setdefault(m, []).append((flag, person))
     return left
 
 
@@ -2239,7 +2239,8 @@ class Collection:
                              and not demand.get(dex(mon['species'])))
         return [mon for mon in draw.individuals
                 if ((mon['box'], mon.get('position')) in free or begun(mon)) and EVOS.get(mon['species'])
-                and dex(mon['species']) not in REFUSES_EVOLUTION and held_count(draw.s, mon['species']) > 1
+                and mon['level'] < 100 and dex(mon['species']) not in REFUSES_EVOLUTION
+                and held_count(draw.s, mon['species']) > 1
                 and self._unclaimed(mon, identity(mon), raised)]
 
     def _unclaimed(self, mon, key, raised):
@@ -2356,8 +2357,10 @@ class Collection:
     def _draw_places(self, draw, rng):
         """Each map in reach with trainers left, and one map the run has never seen."""
         s = draw.s
-        for m in unbeaten(s):
-            trip = {'method': 'trainer', 'map': m}
+        for m, left in unbeaten(s).items():
+            # Version 0.7.20 and older read one trainer from a trip, so a save can go back to them.
+            flag, person = left[0]
+            trip = {'method': 'trainer', 'map': m, 'fragment': person[4], 'flag': flag}
             if draw.distance_to(self.goal(s, trip).targets) is not None:
                 self._add(draw, trip)
         seen = {m for m, x, y in draw.nav.visits} | LEAGUE | {s.map}

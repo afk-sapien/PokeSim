@@ -427,11 +427,15 @@ class Trainer(Kind):
     about = 'battle the trainers of a map not yet beaten'
     params = (MAP,)
 
+    def key(self, p):
+        # One trip is for the whole map, whoever of it the project names for an older version (_draw_places).
+        return super().key({**p, 'fragment': ''})
+
     @staticmethod
     def beside(s, m):
         """Where to stand to meet each trainer left on map ``m``. On Cycling Road only their body stops the
         Bicycle, so they are met from above."""
-        return tuple(spot for person in c.unbeaten(s).get(m, ()) for spot in approaches_to(m, person, person[:2])
+        return tuple(spot for _, person in c.unbeaten(s).get(m, ()) for spot in approaches_to(m, person, person[:2])
                      if m != CYCLING_HILL or spot[3] == 'down')
 
     def target(self, view, p):

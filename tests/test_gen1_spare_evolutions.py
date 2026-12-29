@@ -84,6 +84,12 @@ def test_a_league_winner_and_the_pokemon_of_a_next_turn_do_not_evolve():
     assert spares(*two(), collection={'ranking': [training]}) == []
 
 
+def test_a_level_100_copy_stays_as_it_is():
+    best = boxed(VULPIX, 1, level=100, dvs=(13,) * 5)
+    assert len(spares(boxed(VULPIX, 0, level=99), best)) == 1
+    assert spares(boxed(VULPIX, 0, level=100), best) == []
+
+
 def test_a_species_a_linked_game_lacks_does_not_evolve():
     assert spares(*two(), collection={'peer_demand': {16: 1}}) == []
 

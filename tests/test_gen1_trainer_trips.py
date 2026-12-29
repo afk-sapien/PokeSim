@@ -67,6 +67,21 @@ def test_one_trip_goes_on_until_no_trainer_of_the_map_is_left():
     assert kinds.rules('trainer').finished(kinds.View(*run([row['flag'] for row in rows(NEAR)])), trip)
 
 
+def test_a_trip_names_one_trainer_for_an_older_version_and_keeps_its_key():
+    """Up to 949bfc09 a trip was one trainer's, and a save goes back to it on a rollback."""
+    first, second, *_ = rows(NEAR)
+    drawn = []
+    for beaten in ([], [first['flag'], second['flag']]):
+        collection, snapshot = run(beaten)
+        draw = Draw(snapshot, Nav({NEAR: 40}), None, Mock(return_value=True))
+        collection._draw_places(draw, random.Random(0))
+        drawn += [project for project in draw.candidates if project['method'] == 'trainer']
+    before, after = drawn
+    assert before['flag'] != after['flag'] and before['fragment'] != after['fragment']
+    assert all({'flag': trip['flag'], 'fragment': trip['fragment'], 'map': NEAR} in rows(NEAR) for trip in drawn)
+    assert before['key'] == after['key'] == f'0:trainer:{NEAR}:'
+
+
 def test_a_rider_on_cycling_road_is_met_from_above_where_their_body_stops_the_bicycle():
     hill = MAPS['ROUTE_17']
     *others, last = rows(hill)
