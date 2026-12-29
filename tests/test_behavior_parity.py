@@ -179,20 +179,20 @@ def gen1_checkpoint():
     return c.project['checkpoint'] - 1, c.take_activity_events()
 
 
-def gen2_checkpoint(data, monkeypatch):
+def gen2_checkpoint(data):
     from pokesim.gen2 import marathon, postgame
     from test_gen2_marathon import at, run_course, runner_policy, start
     points = marathon.course(data).points
     policy = runner_policy(data)
-    start(policy, at(points[0], 1000), monkeypatch)
+    start(policy, at(points[0], 1000))
     frame = run_course(policy, points[:1], 1000)
     assert [event['title'] for event in marathon.take_events(policy)] == ['The Johto Marathon is on!']
     run_course(policy, points[1:2], frame)
     return postgame.state(policy)['activity']['gains']['checkpoints'], marathon.take_events(policy)
 
 
-def test_both_marathons_count_the_first_checkpoint(gen2_data, monkeypatch):
-    assert gen1_checkpoint()[0] == gen2_checkpoint(gen2_data, monkeypatch)[0] == 1
+def test_both_marathons_count_the_first_checkpoint(gen2_data):
+    assert gen1_checkpoint()[0] == gen2_checkpoint(gen2_data)[0] == 1
 
 
 def gen1_catches(tmp_path, version):

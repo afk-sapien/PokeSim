@@ -78,7 +78,7 @@ class Request:
                 or self.encounters is not None and self.seen - seen >= self.encounters)
 
     def to_dict(self):
-        return {**asdict(self), 'target': dict(self.target)}
+        return {**asdict(self), 'target': dict(self.target), 'began': list(self.began)}
 
     @classmethod
     def from_dict(cls, data):

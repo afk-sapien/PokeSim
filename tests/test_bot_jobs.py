@@ -192,67 +192,42 @@ def gen2_policy(data, **fields):
 
 def test_gen2_reads_the_job_of_the_rung_that_runs(data):
     policy, state = gen2_policy(data), snapshot([lead()], [mon(16, level=33)])
-    policy.goal = policy.collection_goal = SimpleNamespace(key='collection_hunt', label='Search', species=16, trip=None)
-    policy.ladder_record = 'hunt'
-    found = gen2_jobs.now(policy, state, 'day')
-    assert (found.job.kind, found.job.species, found.note) == ('better', 16, None)
+    goal = SimpleNamespace(key='collection_hunt', label='Search', species=16, trip=None)
+    found = gen2_jobs.of(policy, state, 'hunt', goal)
+    assert (found.kind, found.species) == ('better', 16)
     state.owned.discard(16)
-    assert gen2_jobs.now(policy, state, 'day').job.kind == 'catch'
+    assert gen2_jobs.of(policy, state, 'hunt', goal).kind == 'catch'
     state.owned.add(16)
     policy.demand = {16: 1}
-    assert gen2_jobs.now(policy, state, 'day').job.title.endswith(' for a trade')
+    assert gen2_jobs.of(policy, state, 'hunt', goal).title.endswith(' for a trade')
     policy.demand, policy.collection['prerequisites'] = {}, [16]
-    assert gen2_jobs.now(policy, state, 'day').job.title.endswith(' to evolve or breed')
-    policy.ladder_record, policy.collection['breeding'] = 'breed', {'target': 16}
-    assert gen2_jobs.now(policy, state, 'day').job.title.startswith('Breed a ')
-    policy.ladder_record = 'postgame'
+    assert gen2_jobs.of(policy, state, 'hunt', goal).title.endswith(' to evolve or breed')
+    policy.collection['breeding'] = {'target': 16}
+    assert gen2_jobs.of(policy, state, 'breed', goal).title.startswith('Breed a ')
     policy.collection['postgame'] = {'activity': {'kind': 'train', 'species': 16, 'identity': [4321, [0, 8, 8, 8, 8]],
-                                                  'level_goal': 40}}
-    training = gen2_jobs.now(policy, state, 'day').job
-    assert (training.kind, training.level) == ('train', 40) and not gen2_jobs.met(state, training)
-    assert gen2_jobs.met(snapshot([lead()], [mon(16, level=40)]), training)
-    policy.ladder_record = 'super_rod'
-    assert gen2_jobs.now(policy, state, 'day') == record.Now()
+                                                  'level_goal': 100}}
+    training = gen2_jobs.of(policy, state, 'postgame', goal)
+    assert (training.kind, training.level) == ('train', 100) and not gen2_jobs.met(state, training)
+    assert gen2_jobs.met(snapshot([lead()], [mon(16, level=100)]), training)
 
 
 def test_gen2_the_league_and_the_tower_are_no_job(data):
     policy, state = gen2_policy(data), snapshot([lead()])
+    policy.turns.job = TRAIN
     policy.collection['funding'] = 4
-    assert gen2_jobs.now(policy, state, 'day') == record.Now(note=record.EARNING)
+    assert gen2_jobs.now(policy, state) == record.Now(note=record.EARNING)
     policy.collection.clear()
+    assert gen2_jobs.now(policy, state) == record.Now(TRAIN)
     policy.collection['tower'] = {'phase': 1}
-    assert gen2_jobs.now(policy, state, 'day') == record.Now()
-    policy.in_league = lambda snapshot: True
-    assert gen2_jobs.ranked(policy, state, 'day') is None
-
-
-def test_gen2_lists_what_the_last_decision_weighed_and_then_the_postgame(data, monkeypatch):
-    policy, state = gen2_policy(data), snapshot([lead()], [mon(16, level=33)])
-    policy.collection_asked, policy.collection_offers = None, []
-    assert gen2_jobs.ranked(policy, state, 'day') is None
-    better = {'kind': 'quality', 'species': 16, 'row': {'map': 5}}
-    train = {'kind': 'train', 'species': 16, 'identity': [4321, [0, 8, 8, 8, 8]], 'level_goal': 40}
-    monkeypatch.setattr(gen2_postgame, 'offers', lambda *args: {'train': train, 'quality': better})
-    monkeypatch.setattr(gen2_postgame, 'candidate', lambda policy, snapshot, row: Candidate(
-        row['kind'], Tier.FILLER, 2 if row is better else 1, 1))
-    monkeypatch.setattr(gen2_postgame, 'quality_chance', lambda *args: (1, 1))
-    assert gen2_postgame.choose(policy, state, clock(), 'day') is better
-    assert policy.postgame_ranking == [better, train]
-    state.owned.discard(19)
-    goal = SimpleNamespace(key='collection_hunt', label='Search', species=19, trip=None)
-    policy.collection_offers = [SimpleNamespace(source='hunt', goal=goal, candidate=Candidate('hunt', Tier.PROGRESS, 1, 1))]
-    monkeypatch.setattr(gen2_postgame, 'offers', None)
-    assert [job.kind for job in gen2_jobs.ranked(policy, state, 'day')] == ['catch', 'better', 'train']
-    policy.collection_asked = 'request:a'
-    assert gen2_jobs.ranked(policy, state, 'day') is None
+    assert gen2_jobs.now(policy, state) == record.Now()
 
 
 def test_gen2_red_is_a_job_between_the_champion_and_him(data):
     policy, state = gen2_policy(data), snapshot([lead()])
     policy.completed, state.badges = {'champion': 1}, 0x3FF
     assert gen2_jobs.story(policy, state) is None
-    found = gen2_jobs.now(policy, state, 'day')
+    found = gen2_jobs.now(policy, state)
     assert (found.job.title, found.note) == ('Beat Red', '2 of 8 Kanto badges')
     policy.completed = {}
-    assert gen2_jobs.now(policy, state, 'day') == record.Now()
+    assert gen2_jobs.now(policy, state) == record.Now()
     assert gen2_jobs.story(policy, state) == {'title': 'Become Champion', 'note': '8 of 8 badges'}

@@ -204,13 +204,14 @@ def journey(policy, snapshot, Goal):
 
 
 def challenge(policy, snapshot, Goal):
+    from .collection import weekday
     if policy.data.game != 'crystal':
         return None
     state = policy.collection.get('tower')
     mem = Memory(policy.memory, policy.data)
     if state is None:
         # Played for fun, once a game day.
-        if standing_down(policy, ROOM_KEY) or policy.collection.get('tower_day') == mem.byte('wCurDay'):
+        if standing_down(policy, ROOM_KEY) or policy.collection.get('tower_day') == weekday(mem):
             return None
         goal = prize_room(policy, snapshot)
         if goal is not None:
@@ -269,7 +270,7 @@ def challenge(policy, snapshot, Goal):
         if not state.get('abandoned'):
             policy.collection['tower_result'] = {'wins': state.get('wins', 0), 'level': state['cap']}
             policy.completed['tower'] = snapshot.frame
-            policy.collection['tower_day'] = mem.byte('wCurDay')
+            policy.collection['tower_day'] = weekday(mem)
             record_result(policy, state['cap'], state.get('wins', 0))
             # A challenge played to its end, won or lost, is a sign of life for the stall watch.
             ended(policy)

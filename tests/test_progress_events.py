@@ -22,8 +22,8 @@ def rows(store, *kinds):
                             f'WHERE kind IN ({marks}) ORDER BY id', kinds).fetchall()
 
 
-def test_both_marathons_write_a_net_row_for_a_checkpoint(tmp_path, gen2_data, monkeypatch):  # noqa: F811
-    for name, (_, queue) in (('gen1', gen1_checkpoint()), ('gen2', gen2_checkpoint(gen2_data, monkeypatch))):
+def test_both_marathons_write_a_net_row_for_a_checkpoint(tmp_path, gen2_data):  # noqa: F811
+    for name, (_, queue) in (('gen1', gen1_checkpoint()), ('gen2', gen2_checkpoint(gen2_data))):
         store = Store(tmp_path / name)
         store.clock = lambda: 600
         try:
