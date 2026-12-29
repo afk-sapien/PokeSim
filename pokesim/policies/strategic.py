@@ -22,8 +22,8 @@ from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
-                          boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
-                          rest_first, story_goal)
+                          boss_training, flash_learner, fly_goal, fly_learner, followed, healing_goal, journey, milestones,
+                          object_goal, power, rest_first, story_goal)
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import jobs
@@ -1351,6 +1351,7 @@ class StrategicPolicy(Policy):
             if actions:
                 return actions
             goal = self._victory_detour(s, goal, pos)
+        goal = followed(goal, self.nav)
         if pos in goal.targets:
             return self._arrived(s, mem, goal, project, pos)
         return self._walk(s, mem, goal, pos)
