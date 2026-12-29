@@ -1,0 +1,113 @@
+"""The kinds of the bot's own work take turns, and so do the species and places inside a kind."""
+import json
+from collections import Counter
+
+import pytest
+
+from pokesim.planning.jobs import BETTER, CATCH, MARATHON, SHINY, TRAIN
+from pokesim.planning.rotation import HUNT_TURN, TURN, Rotation, Work
+
+
+def play(rotation, works, turns):
+    """The work of each of the next ``turns``, played to its end."""
+    done = []
+    for _ in range(turns):
+        work = rotation.order(works)[0]
+        rotation.begin(work)
+        rotation.charge(TURN)
+        done.append(work)
+    return done
+
+
+HUNTS = [Work(SHINY, species, species % 3) for species in range(1, 6)]
+BETTERS = [Work(BETTER, species, species % 3) for species in range(1, 4)]
+TRAINING = [Work(TRAIN, species) for species in (7, 8)]
+
+
+def test_each_kind_gets_a_turn_before_one_repeats():
+    kinds = [work.kind for work in play(Rotation(), HUNTS + BETTERS + TRAINING, 12)]
+    assert all(set(kinds[start:start + 3]) == {SHINY, BETTER, TRAIN} for start in range(0, 12, 3))
+    assert all(now != then for now, then in zip(kinds, kinds[1:]))
+
+
+def test_species_take_turns_inside_a_kind():
+    done = play(Rotation(), HUNTS + TRAINING, 10)
+    assert {work.subject for work in done if work.kind == SHINY} == {1, 2, 3, 4, 5}
+
+
+def test_a_kind_alone_changes_its_species_and_place():
+    done = play(Rotation(), HUNTS, 20)
+    assert all(now.subject != then.subject for now, then in zip(done, done[1:]))
+    places = play(Rotation(), [Work(SHINY, 1, 'cave'), Work(SHINY, 1, 'forest'), Work(SHINY, 1, 'sea')], 6)
+    assert len({work.place for work in places[:3]}) == 3
+
+
+def test_a_missing_entry_goes_first_inside_its_kind_but_not_twice_in_a_row():
+    missing = Work(CATCH, 9, 'cave', first=True)
+    done = play(Rotation(), [Work(CATCH, 3), Work(CATCH, 4), missing, *TRAINING], 8)
+    assert [work.subject for work in done if work.kind == CATCH] == [9, 3, 9, 4] or \
+        [work.subject for work in done if work.kind == CATCH] == [9, 9, 9, 9]
+    alone = play(Rotation(), [Work(CATCH, 3), missing], 4)
+    assert [work.subject for work in alone] == [9, 3, 9, 3]
+
+
+def test_the_cheaper_place_wins_between_places_that_waited_equally():
+    assert Rotation().order([Work(SHINY, 1, 'far', cost=9), Work(SHINY, 1, 'near', cost=2)])[0].place == 'near'
+
+
+def test_the_order_is_the_turns_that_follow():
+    rotation = Rotation()
+    play(rotation, HUNTS + BETTERS + TRAINING, 5)
+    works = HUNTS + BETTERS + TRAINING
+    coming = rotation.order(works)[:4]
+    assert [work.kind for work in coming] == [work.kind for work in play(rotation, works, 4)]
+
+
+@pytest.mark.parametrize('work, length', [(TRAINING[0], TURN), (HUNTS[0], HUNT_TURN), (BETTERS[0], HUNT_TURN)])
+def test_a_turn_ends_after_its_time(work, length):
+    rotation = Rotation()
+    rotation.begin(work)
+    rotation.charge(length - 1)
+    assert not rotation.over
+    rotation.charge(1)
+    assert rotation.over
+
+
+def test_a_turn_with_time_left_goes_on_with_another_species():
+    rotation, works = Rotation(), HUNTS + TRAINING
+    rotation.begin(HUNTS[0])
+    rotation.charge(HUNT_TURN // 3)
+    # It caught what it came for.
+    [work, then] = rotation.order(works)[:2]
+    assert (work.kind, then.kind) == (SHINY, TRAIN) and work.subject != HUNTS[0].subject
+    rotation.begin(work)
+    assert (rotation.turns, rotation.spent) == (1, HUNT_TURN // 3)
+    rotation.charge(HUNT_TURN)
+    assert rotation.order(works)[0].kind == TRAIN
+
+
+def test_two_kinds_of_hunts_and_training_share_the_time_60_to_40():
+    rotation, hours = Rotation(), Counter()
+    for _ in range(30):
+        work = rotation.order(HUNTS + BETTERS + TRAINING)[0]
+        rotation.begin(work)
+        while not rotation.over:
+            rotation.charge(3600)
+            hours[work.kind] += 1
+    assert hours[SHINY] == hours[BETTER] and hours[TRAIN] / hours.total() == 0.4
+
+
+def test_a_marathon_has_no_length():
+    rotation = Rotation()
+    rotation.begin(Work(MARATHON))
+    rotation.charge(5 * TURN)
+    assert not rotation.over
+
+
+def test_a_save_keeps_whose_turn_it_is():
+    rotation = Rotation()
+    play(rotation, HUNTS + TRAINING, 3)
+    rotation.charge(70)
+    again = Rotation(json.loads(json.dumps(rotation.to_dict())))
+    assert again.to_dict() == rotation.to_dict() and again.order(HUNTS + TRAINING) == rotation.order(HUNTS + TRAINING)
+    assert Rotation(None).order([]) == []

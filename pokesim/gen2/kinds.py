@@ -46,7 +46,7 @@ class Hunt(Kind):
     kind = 'hunt'
     # ``expected`` is filled in later for a target from an older save or a replay. invariants.allowance writes
     # the number and the cap.
-    run = frozenset({'expected', 'hunt_number', 'capped', 'hunt_chance', 'hunt_F'})
+    run = frozenset({'expected', 'hunt_number', 'capped'})
 
     def goal_key(self, record):
         return hunt_key(record['species']), ''
@@ -96,15 +96,8 @@ class Activity(Kind):
     def observe(self, policy, snapshot, activity):
         """Called on every step, even while other work holds the plan."""
 
-    def picked(self, policy, activity):
-        """Called when the arbiter picked the activity."""
-
-    def outranked(self, policy, snapshot, activity, current_time):
-        """Whether another offer takes the turn from the activity in progress."""
-        return False
-
     def done(self, policy, snapshot, activity, current_time):
-        if policy.no_room(snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity.get('species')):
+        if policy.no_room(snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity['row'].get('species')):
             return True
         from .collection import matching_time
         if not matching_time(activity['row']['time'], current_time):
@@ -119,7 +112,7 @@ class Activity(Kind):
         data['finished'] += 1
 
     def label(self, policy, activity):
-        return 'Search for a shiny'
+        raise NotImplementedError
 
     def goal(self, policy, snapshot, mem, Goal, data, activity):
         from .collection import hunt
@@ -139,7 +132,7 @@ class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
     aim = 'better'
-    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail', 'hunt_chance', 'hunt_F'}
+    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail'}
 
     def search_row(self, activity):
         return activity['row']
@@ -162,31 +155,24 @@ class Quality(Activity):
                 activity['caught'] += 1
                 # Better as the PC counts it (pcvalue.worth).
                 better = better or pg.tail(policy.data, mon) * RARITY_STEP <= start
-        # A better copy makes the next one rarer, so the hunt ends and the arbiter weighs it afresh. A hunt
-        # running dry ends by its worth, which leaves the stand-down budget for stuck hunts.
         activity['better'] = activity.get('better') or better
-        return (activity['better'] or standing_down(policy, hunt_key(species))
-                or not pg.worth_hunting(pg.best_tail(policy.data, snapshot, species), [activity['row']],
-                                        pg.effort(policy, species, activity)))
+        return activity['better'] or standing_down(policy, hunt_key(species))
 
     def finish(self, policy, data, activity):
         super().finish(policy, data, activity)
         if activity.get('better'):
             ended(policy)
-        species = str(activity['species'])
-        data['searches'] = {**data['searches'], species: data['searches'].get(species, 0) + 1}
-        data['effort'] = {**data.get('effort', {}), species: list(pg.effort(policy, activity['species'], activity))}
-        forget_hunt(policy, activity['species'])
+            forget_hunt(policy, activity['species'])
 
     def label(self, policy, activity):
         return f'Search for a stronger {policy.data.species[activity["species"]]["name"]}'
 
 
 class Shiny(Activity):
-    """A shiny session on one grass map, which runs until it meets a shiny or stalls."""
+    """A turn of the shiny hunt for one species at one place. It ends at a shiny of any species or when it stalls."""
     kind = 'postgame.shiny'
     aim = 'shiny'
-    run = Activity.run | {'encounters', 'in_battle', 'asked', 'counted'}
+    run = Activity.run | {'encounters', 'in_battle', 'counted'}
 
     def search_row(self, activity):
         return activity['row']
@@ -204,23 +190,8 @@ class Shiny(Activity):
             activity['encounters'] = activity.get('encounters', 0) + 1
         activity['in_battle'] = wild
 
-    def picked(self, policy, activity):
-        data = pg.state(policy)
-        data['shiny_maps'] = (data['shiny_maps'] + [activity['row']['map']])[-3:]
-
-    def outranked(self, policy, snapshot, activity, current_time):
-        # A shiny search has no other end short of a shiny. This is asked once after each of its battles.
-        if activity.get('in_battle') or snapshot.in_battle:
-            return False
-        met = activity.get('encounters', 0)
-        if met <= activity.get('asked', 0):
-            return False
-        activity['asked'] = met
-        found = pg.offers(policy, snapshot, current_time, shiny_search=False)
-        options = ([pg.candidate(policy, snapshot, other) for other in found.values()]
-                   + [pg.candidate(policy, snapshot, activity)])
-        pick = pg.arbiter.choose(options, snapshot)
-        return pick is not None and pick.key != 'shiny'
+    def label(self, policy, activity):
+        return f'Search for a shiny {policy.data.species[activity["species"]]["name"]}'
 
     def finish(self, policy, data, activity):
         super().finish(policy, data, activity)
@@ -228,7 +199,7 @@ class Shiny(Activity):
 
 
 class Train(Activity):
-    """Postgame training of the best copy of a species to its next multiple of ten levels."""
+    """A turn of training the best copy of a species toward level 100."""
     kind = 'postgame.train'
 
     def done(self, policy, snapshot, activity, current_time):
@@ -273,22 +244,6 @@ class Marathon(Activity):
         return marathon.goal(policy, activity, Goal)
 
 
-class League(Activity):
-    """A League run, the fallback once the arbiter has nothing else."""
-    kind = 'postgame.league'
-
-    def done(self, policy, snapshot, activity, current_time):
-        return True
-
-    def step(self, policy, snapshot, mem, Goal, data, activity):
-        # The League loop in collection.journey carries the run on until its Hall of Fame entry.
-        data['activity'] = None
-        data['finished'] += 1
-        policy.collection['league_loop'] = snapshot.hall_of_fame_count + 1
-        from .collection import league_funding
-        return league_funding(policy, snapshot, Goal, again=True)
-
-
 class RequestHunt(Activity):
     """A hunt a person asked for (requests.py), kept as ``collection['request']``. The queue holds its limit, so
     nothing here ends it."""
@@ -322,7 +277,7 @@ TERMINAL = TerminalTraining()
 OTHER = Activity()
 REQUEST_HUNT = RequestHunt()
 REQUEST_TRAINING = RequestTraining()
-ACTIVITIES = {rules.kind.removeprefix('postgame.'): rules for rules in (Quality(), Shiny(), Train(), Marathon(), League())}
+ACTIVITIES = {rules.kind.removeprefix('postgame.'): rules for rules in (Quality(), Shiny(), Train(), Marathon())}
 RULES = {rules.kind: rules for rules in (HUNT, TRAINING, TERMINAL, OTHER, REQUEST_HUNT, REQUEST_TRAINING,
                                          *ACTIVITIES.values())}
 

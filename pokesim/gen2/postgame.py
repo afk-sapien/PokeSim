@@ -1,41 +1,40 @@
-"""What a finished Gen II run does once the Pokédex work runs out: better-DV hunts, training, marathons, a
-shiny search, and a League run when the arbiter has nothing else."""
+"""What a finished Gen II run does once the Pokédex work runs out: better-DV hunts, training, marathons and
+a shiny search."""
 from copy import copy
 
 from pokecore.gen2.ram import calculated_stats, experience_at
+from pokecore.identity import family
 
-from ..investment import GOOD_TAIL, MIN_UPGRADE, SEARCH_BUDGET
-from ..planning import arbiter, values
-from ..planning.arbiter import Candidate, Tier
-from ..planning.values import quality_catch
-from ..policies.collection import HUNT_TIER
-from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, search_expected, stand_down, standing_down,
-                        train_key)
-from .standdown import bound as standdown_bound
+from ..investment import MIN_UPGRADE
+from ..planning.jobs import BETTER, MARATHON, SHINY, TRAIN
+from .standdown import (forget, hunt_key, kind_key, search_expected, stand_down, standing_down, train_key)
 from . import kinds
-from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
+from .ledger import HUNT_BALLS, hunt_balls
 from .requests import unasked
 
 SHINY_ODDS = 8192
-# A copy below this level with an ordinary DV draw waits for its better-DV hunts before training.
-HUNT_FIRST_BELOW = 80
+# The share of DV draws at least as good as a perfect one (tail).
+PERFECT = 1 / 65536
+# The activity of each kind of turn this module runs.
+ACTIVITY = {BETTER: 'quality', SHINY: 'shiny', TRAIN: 'train', MARATHON: 'marathon'}
 
 
 def state(policy):
     data = policy.collection.get('postgame')
-    if data is None or 'finished' not in data:
-        data = policy.collection['postgame'] = migrate(data or {'activity': None, 'searches': {}, 'shiny_maps': []})
+    if data is None or data.keys() != {'activity', 'finished'}:
+        data = policy.collection['postgame'] = migrate(data or {'activity': None})
     return data
 
 
 def migrate(data):
     """A new record in today's shape, which leaves ``data`` as it was."""
     # Older saves kept only the recent activities, so ``finished`` starts from those.
-    data = {**data, 'finished': len(data.get('recent', ()))}
-    data.pop('recent', None)
-    data.pop('shiny_break', None)
-    data.setdefault('searches', {})
-    data.setdefault('shiny_maps', [])
+    data = {'finished': len(data.get('recent', ())), **data}
+    for old in ('recent', 'shiny_break', 'shiny_maps', 'shiny_turns', 'effort', 'searches'):
+        data.pop(old, None)
+    # A shiny session of an older save hunts no species, so the next one starts anew.
+    if (data['activity'] or {}).get('kind') == 'shiny' and 'species' not in data['activity']:
+        data['activity'] = None
     return data
 
 
@@ -62,46 +61,8 @@ def tail(data, mon):
     return 1.0 if odds is None else odds
 
 
-def catch_value(odds):
-    return quality_catch(odds)
-
-
-# The value per decision a better-DV catch has to earn. A species met in every wild battle is worth
-# hunting until its best copy reaches GOOD_TAIL, and a rarer one stops sooner.
-WORTH = catch_value(GOOD_TAIL) / DECISIONS_PER_BATTLE
-
-
-def catch_rate(odds, row, effort=(0, 0)):
-    """Value per decision of the next catch from ``row``, after ``effort`` (decisions, catches) on site.
-
-    The encounter table's rate counts as one catch already seen, so a hunt that catches less than the table
-    says stops paying.
-    """
-    decisions, catches = effort
-    return catch_value(odds) * (1 + catches) / (search_expected(row.get('chance', 10)) + decisions)
-
-
-def worth_hunting(odds, rows, effort=(0, 0)):
-    return any(catch_rate(odds, row, effort) >= WORTH for row in rows)
-
-
-def effort(policy, species, activity=None):
-    """(decisions on site, copies caught) in better-DV hunts for ``species``, ``activity`` included."""
-    decisions, catches = state(policy).get('effort', {}).get(str(species), (0, 0))
-    if activity is not None:
-        on_site = search_expected(activity['row'].get('chance', 10))
-        travel = (activity.get('expected') or on_site) - on_site
-        decisions += max(0, policy.decisions - activity.get('started', policy.decisions) - travel)
-        catches += activity['caught']
-    return decisions, catches
-
-
 def best_tail(data, snapshot, species):
     return min((tail(data, mon) for mon in held(snapshot) if mon.species == species), default=1.0)
-
-
-def perfect(mon):
-    return tuple(mon.dvs) == (15,) * 5
 
 
 def ident(mon):
@@ -190,25 +151,18 @@ def finish(policy):
     data['activity'] = None
 
 
-def journey(policy, snapshot, mem, Goal, current_time):
+def journey(policy, snapshot, mem, Goal, current_time, kind, start=True):
+    """The next step of the activity ``kind``, or None once it is over. With ``start`` a new one may begin."""
     own(policy)
-    # A finished activity hands over to the next one in the same step.
-    for _ in range(3):
-        goal = step(policy, snapshot, mem, Goal, current_time)
-        if goal is not False:
-            return goal
-    return None
-
-
-def step(policy, snapshot, mem, Goal, current_time):
-    """The goal of the current activity, None when nothing is left, or False when an activity just ended."""
     data = state(policy)
     activity = data['activity']
-    if activity and (done(policy, snapshot, activity, current_time) or outranked(policy, snapshot, activity, current_time)):
+    if activity and activity['kind'] == kind and done(policy, snapshot, activity, current_time):
         finish(policy)
         activity = None
+    elif activity and activity['kind'] != kind:
+        activity = None
     if activity is None:
-        activity = choose(policy, snapshot, mem, current_time)
+        activity = offer(policy, snapshot, current_time, kind) if start else None
         if activity is None:
             return None
         activity = data['activity'] = kinds.start(kinds.activity(activity), activity)
@@ -217,7 +171,7 @@ def step(policy, snapshot, mem, Goal, current_time):
     # kinds.running never names an activity other work holds.
     if data['activity'] is activity:
         activity['suspended'] = not goal
-    return goal
+    return goal or None
 
 
 def done(policy, snapshot, activity, current_time):
@@ -229,98 +183,18 @@ def hunting(policy, snapshot):
     return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
-def hunt_coming(policy, snapshot):
-    """Whether a hunt starts now or once a box change or a ball errand has run."""
-    data = policy.data
-    return not policy.no_room(snapshot) and (hunt_balls(policy, snapshot) >= HUNT_BALLS or ball_affordable(data, snapshot))
-
-
-def offers(policy, snapshot, current_time, shiny_search=True):
-    """What each postgame activity would start now, by kind. Asking changes no saved state."""
-    found = {}
-    if hunting(policy, snapshot):
-        found['quality'] = quality(policy, snapshot, current_time)
-    found['train'] = trainee(policy, snapshot, current_time)
-    from . import marathon
-    if marathon.eligible(policy, snapshot, state(policy)['finished']):
-        found['marathon'] = marathon.candidate(snapshot)
-    if shiny_search and hunting(policy, snapshot):
-        found['shiny'] = shiny(policy, snapshot, current_time)
-    return {kind: activity for kind, activity in found.items()
-            if activity and not standing_down(policy, kind_key(kind))}
-
-
-def choose(policy, snapshot, mem, current_time):
-    found = offers(policy, snapshot, current_time)
-    ranked = arbiter.rank([candidate(policy, snapshot, activity) for activity in found.values()])
-    policy.postgame_ranking = [found[option.key] for option in ranked]
-    if ranked:
-        pick = ranked[0]
-        activity = found[pick.key]
-        if pick.key == 'quality':
-            chance, full = quality_chance(policy, snapshot, activity)
-            activity.update(hunt_chance=chance, hunt_F=full)
-        kinds.activity(activity).picked(policy, activity)
-        return activity
-    from .collection import postgame_league
-    if not any(mon.egg for mon in snapshot.party) and postgame_league(policy, snapshot, mem, current_time):
-        return {'kind': 'league'}
-    return None
-
-
-def outranked(policy, snapshot, activity, current_time):
-    return kinds.activity(activity).outranked(policy, snapshot, activity, current_time)
-
-
-# Decisions for ten levels of training.
-TRAIN_DECISIONS = 3400
-
-
-def quality_tries(activity, per_catch):
-    """The catches a better-DV hunt makes before it stands down, at ``per_catch`` decisions each."""
-    return standdown_bound(activity.get('expected') or search_expected(activity['row'].get('chance', 10))) / per_catch
-
-
-def quality_chance(policy, snapshot, activity):
-    """(chance a met copy is kept, chance F that one turns up before the hunt stands down)."""
-    from .collection import hunt_share
-    species = activity['species']
-    chance = hunt_share(policy, snapshot, species)
-    decisions, catches = effort(policy, species)
-    per_catch = (search_expected(activity['row'].get('chance', 10)) + decisions) / (1 + catches)
-    return chance, values.full_chance(chance, quality_tries(activity, per_catch))
-
-
-def candidate(policy, snapshot, activity, walk=True):
-    """The arbiter's candidate for a postgame activity, in decisions and not frames.
-
-    ``walk`` is False when the caller adds the walk to the map itself (collection.Rungs.travel).
-    """
-    kind = activity['kind']
-    if kind == 'quality':
-        species = activity['species']
-        chance, _ = quality_chance(policy, snapshot, activity)
-        decisions, catches = effort(policy, species)
-        per_catch = (search_expected(activity['row'].get('chance', 10)) + decisions) / (1 + catches)
-        on_site = search_expected(activity['row'].get('chance', 10))
-        travel = max(0, (activity.get('expected') or on_site) - on_site) if walk else 0
-        value = values.hunt_catch(best_tail(policy.data, snapshot, species), chance, quality_tries(activity, per_catch))
-        return Candidate('quality', HUNT_TIER, value, travel + per_catch / max(chance, 1e-6), goal='postgame quality')
+def offer(policy, snapshot, current_time, kind):
+    """The activity ``kind`` would start now, or None. Asking changes no saved state."""
+    if standing_down(policy, kind_key(kind)):
+        return None
     if kind == 'train':
-        from .training import find
-        trainee = find(held(snapshot), activity['identity'], activity.get('species'))
-        level = 0 if trainee is None else trainee.level
-        steps = max(1, activity['level_goal'] - level)
-        return Candidate('train', Tier.UPGRADE, values.level_step(level, activity['level_goal']),
-                         TRAIN_DECISIONS * steps / 10, goal='postgame train')
+        return trainee(policy, snapshot)
     if kind == 'marathon':
-        from ..planning.cost import FRAMES_PER_BATTLE
-        from ..policies.marathon import BUDGET
-        return Candidate('marathon', Tier.RACE, values.SMALL, BUDGET // (FRAMES_PER_BATTLE // DECISIONS_PER_BATTLE),
-                         goal='postgame marathon')
-    on_site = search_expected(100, odds=1 / SHINY_ODDS)
-    return Candidate('shiny', Tier.FILLER, values.SMALL, (activity.get('expected') if walk else None) or on_site,
-                     goal='postgame shiny')
+        from . import marathon
+        return marathon.candidate(snapshot) if marathon.eligible(policy, snapshot, state(policy)['finished']) else None
+    if not hunting(policy, snapshot):
+        return None
+    return (quality if kind == 'quality' else shiny)(policy, snapshot, current_time)
 
 
 def huntable(policy, snapshot, current_time=None):
@@ -337,8 +211,10 @@ def huntable(policy, snapshot, current_time=None):
 
 
 def reachable(policy, snapshot, rows):
-    """The row with a route that is expected to take the fewest decisions, travel included, or None."""
+    """The row with a route whose map waited longest for a turn, then the one expected to take the fewest decisions,
+    travel included, or None."""
     from .collection import encounter_points
+    place = policy.turns.rotation.place
     groups = {}
     for row in rows:
         key = (row['map'], row['method'], row['time'] == 'rare trees')
@@ -347,7 +223,7 @@ def reachable(policy, snapshot, rows):
     for key, row in groups.items():
         route = policy.nav.walk(snapshot, key[0])
         if route is not None:
-            ranked.append((search_expected(row['chance'], len(route)), key, row))
+            ranked.append(((place(policy.data.maps[key[0]]['constant']), search_expected(row['chance'], len(route))), key, row))
     for _, (mid, method, rare), row in sorted(ranked, key=lambda entry: entry[0])[:4]:
         points = encounter_points(policy, snapshot, mid, method, rare=rare)
         # An empty route is a patch in the region the player stands in.
@@ -356,35 +232,31 @@ def reachable(policy, snapshot, rows):
     return None
 
 
-def actionable(policy, snapshot, current_time):
-    """The better-DV hunts that can start at ``current_time``, as (species, row), best first."""
-    if standing_down(policy, kind_key('quality')):
-        return
-    from .collection import wanted
-    from .release import keeps_another
-    searches = state(policy)['searches']
-    rows = huntable(policy, snapshot, current_time)
-    best = {}
-    for mon in held(snapshot):
-        if mon.species in rows:
-            best[mon.species] = min(best.get(mon.species, 1.0), tail(policy.data, mon))
-    candidates = []
-    for species, odds in best.items():
-        spent = effort(policy, species)
-        if (not worth_hunting(odds, rows[species], spent) or searches.get(str(species), 0) >= SEARCH_BUDGET
-                or standing_down(policy, hunt_key(species)) or wanted(policy, snapshot, species)
-                or not keeps_another(policy, snapshot, species, dvs=(15,) * 5)):
-            continue
-        rate = max(catch_rate(odds, row, spent) for row in rows[species])
-        candidates.append((-rate, species, odds, spent))
-    for _, species, odds, spent in sorted(candidates)[:6]:
-        row = reachable(policy, snapshot, rows[species])
-        if row and worth_hunting(odds, [row], spent):
-            yield species, row
+def nearest(policy, snapshot, kind, found):
+    """(species, row) of the hunt in ``found``, {species: rows}, whose species waited longest for a turn of ``kind``,
+    then the one met most often, or None."""
+    wait = policy.turns.rotation.wait
+    ranked = sorted(found, key=lambda species: (wait(kind, family(species)),
+                                                -max(row['chance'] for row in found[species]), species))
+    for species in ranked[:6]:
+        row = reachable(policy, snapshot, found[species])
+        if row:
+            return species, row
+    return None
 
 
 def quality(policy, snapshot, current_time):
-    for species, row in actionable(policy, snapshot, current_time):
+    """A hunt for a better copy of a species held, or None."""
+    from .collection import wanted
+    from .release import keeps_another
+    rows = huntable(policy, snapshot, current_time)
+    found = {species: rows[species] for species in {mon.species for mon in held(snapshot)} & rows.keys()
+             if best_tail(policy.data, snapshot, species) > PERFECT
+             and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
+             and keeps_another(policy, snapshot, species, dvs=(15,) * 5)}
+    pick = nearest(policy, snapshot, BETTER, found)
+    if pick is not None:
+        species, row = pick
         seen = [ident(mon) for mon in held(snapshot) if mon.species == species]
         nav = getattr(policy, 'nav', None)
         route = nav.walk(snapshot, row['map']) if nav is not None else None
@@ -396,51 +268,39 @@ def quality(policy, snapshot, current_time):
 
 
 def shiny(policy, snapshot, current_time):
-    """A shiny session on a grass map with many species, away from the maps searched lately."""
-    from .collection import encounter_points
-    data = state(policy)
-    maps = {}
-    for rows in huntable(policy, snapshot, current_time).values():
-        for row in rows:
-            if row['method'] == 'grass':
-                maps.setdefault(row['map'], set()).add(row['species'])
-    ranked = []
-    for mid, species in maps.items():
-        if standing_down(policy, f'shiny:{mid}'):
-            continue
-        route = policy.nav.walk(snapshot, mid)
-        if route is not None:
-            ranked.append((mid in data['shiny_maps'], -len(species), len(route), mid))
-    for _, _, maps, mid in sorted(ranked)[:4]:
-        points = encounter_points(policy, snapshot, mid, 'grass')
-        if points and policy.nav.regions.route(snapshot, mid, [point[:2] for point in points], cut=True, surf=True) is not None:
-            row = {'map': mid, 'method': 'grass', 'time': 'any', 'species': None,
-                   'chance': 100, 'started': policy.decisions}
-            return {'kind': 'shiny', 'row': row, 'started': policy.decisions, 'maps': maps,
-                    'expected': search_expected(100, maps, odds=1 / SHINY_ODDS),
-                    'encounters': 0, 'in_battle': False,
-                    'shinies': sum(mon.shiny for mon in held(snapshot))}
-    return None
+    """A hunt for a shiny of a species held without one, or None."""
+    from .places import blocked
+    kept, found = held(snapshot), {}
+    plain = {mon.species for mon in kept} - {mon.species for mon in kept if mon.shiny}
+    for species, open_rows in huntable(policy, snapshot, current_time).items():
+        rows = [row for row in open_rows if not standing_down(policy, f'shiny:{row["map"]}')]
+        if species in plain and rows and 'shiny' not in blocked(policy, species):
+            found[species] = rows
+    pick = nearest(policy, snapshot, SHINY, found)
+    if pick is None:
+        return None
+    species, row = pick
+    maps = len(policy.nav.walk(snapshot, row['map']))
+    # The row names no species, since a shiny of any other one is caught as well.
+    return {'kind': 'shiny', 'species': species, 'row': {**row, 'species': None, 'started': policy.decisions},
+            'started': policy.decisions, 'maps': maps, 'expected': search_expected(row['chance'], maps, odds=1 / SHINY_ODDS),
+            'encounters': 0, 'in_battle': False, 'shinies': sum(mon.shiny for mon in kept)}
 
 
 def pick_trainee(copies, power, sealed, stood_down):
-    """The copy of one held species to train next, or None when none of them should train.
-
-    ``sealed`` means a full party with nowhere to put a catch. tools/quality_hunt_watch.py uses this too.
-    """
+    """The copy of one held species to train next, or None when none of them can. ``sealed`` means a full party with
+    nowhere to put a catch."""
+    copies = [mon for mon in copies if mon.level < 100 and not stood_down(mon) and not (mon.box is not None and sealed)]
+    if not copies:
+        return None
     best = max(copies, key=lambda mon: (power(mon), mon.level))
-    party = [mon for mon in copies if mon.box is None and mon.level < 100]
+    party = [mon for mon in copies if mon.box is None]
     if best.box is not None and party:
         # A party copy within MIN_UPGRADE of the best keeps training, so a boxed copy only a little better
         # costs no PC trip.
         near = max(party, key=lambda mon: (power(mon), mon.level))
         if power(near) * (1 + MIN_UPGRADE) >= power(best):
-            best = near
-    if best.level >= 100 or stood_down(best) or best.box is not None and sealed:
-        return None
-    top = max((power(mon) for mon in copies if mon.level >= 100), default=None)
-    if top is not None and not perfect(best) and power(best) <= top * (1 + MIN_UPGRADE):
-        return None
+            return near
     return best
 
 
@@ -449,14 +309,10 @@ def resting(policy, mon):
     return standing_down(policy, train_key(ident(mon))) or not unasked(policy, [mon])
 
 
-def trainee(policy, snapshot, current_time):
-    """Train the best copy of a species to its next multiple of ten levels.
-
-    A copy below HUNT_FIRST_BELOW waits while a better-DV hunt for its species can start, so the training
-    goes to the copy worth keeping.
-    """
-    data = policy.data
-    coming, hunts = hunt_coming(policy, snapshot), None
+def trainee(policy, snapshot):
+    """Train the best copy of a species toward level 100, for as long as its turn lasts. A species with no copy at
+    level 100 goes first, then the one that waited longest for a turn."""
+    data, wait = policy.data, policy.turns.rotation.wait
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
     groups = {}
     for mon in held(snapshot):
@@ -467,18 +323,13 @@ def trainee(policy, snapshot, current_time):
                             lambda mon: resting(policy, mon))
         if best is None:
             continue
-        if best.level < HUNT_FIRST_BELOW and coming:
-            if hunts is None:
-                hunts = {hunted for hunted, _ in actionable(policy, snapshot, current_time)}
-            if species in hunts:
-                continue
-        goal = min(100, (best.level // 10 + 1) * 10)
-        cost = experience_at(goal, data.species[species]['growth']) - best.experience
-        choices.append((best.box is not None, cost, species, ident(best), goal))
+        cost = experience_at(100, data.species[species]['growth']) - best.experience
+        first = all(mon.level < 100 for mon in copies)
+        choices.append((wait(TRAIN, family(species), first), best.box is not None, cost, species, ident(best)))
     if not choices:
         return None
-    _, _, species, identity, goal = min(choices)
-    return {'kind': 'train', 'identity': identity, 'species': species, 'level_goal': goal}
+    *_, species, identity = min(choices)
+    return {'kind': 'train', 'identity': identity, 'species': species, 'level_goal': 100}
 
 
 def train(policy, snapshot, mem, Goal, activity):

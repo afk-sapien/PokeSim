@@ -8,7 +8,9 @@ from pokesim.policies.collection import Collection
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
 from pokesim.strategy_data import ITEMS, MAPS, WORLD
+from pokesim.planning import jobs
 from test_collection import sid, state
+from test_level100_priority import offered, waited
 from test_strategy import mon
 
 
@@ -119,16 +121,12 @@ def test_ready_nearby_partners_train_before_distant_boxed_partners():
               owned=frozenset(range(1, 152)), party=(mon(species=sid(113), level=65),),
               stored_pokemon=((2, sid(115), 65, 'RESERVE'),),
               items=tuple((ITEMS[item], 10) for item in ('POKE_BALL', 'OLD_ROD', 'GOOD_ROD', 'SUPER_ROD')))
-    captured = []
-    def select(options, projects):
-        captured.extend((option, projects[option.key]) for option in options)
-        return next(p for p in projects.values() if p['method'] == 'train')
-    c.director.select = select
     c.observe(s)
+    # A boxed partner's PC trip counts, so of two that waited equally long the one in the party goes first.
+    assert [p['parent'] for _, p in offered(c, s, nav) if p['method'] == 'train'] == [sid(113), sid(115)]
+    waited(c, jobs.TRAIN)
     c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
-    # A boxed partner in the party trainee's tier is not offered, so no PC trip swaps them.
-    scores = {p['parent']: option.score for option, p in captured if p['method'] == 'train'}
-    assert sid(113) in scores and sid(115) not in scores
+    assert c.project['parent'] == sid(113)
     assert c.remaining == training.TRAINING_BUDGET
 
 
@@ -136,15 +134,8 @@ def train_parents(c, s):
     nav = Navigator()
     nav.visits = {(m, 0, 0): 1 for m in WORLD}
     nav.distance_lookup = Mock(return_value=lambda targets: 20 if targets else None)
-    captured = []
-
-    def select(options, projects):
-        captured.extend(projects[option.key] for option in options)
-        return None
-    c.director.select = select
     c.observe(s)
-    c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
-    return {p['parent'] for p in captured if p['method'] == 'train'}
+    return {p['parent'] for _, p in offered(c, s, nav) if p['method'] == 'train'}
 
 
 def test_a_pokemon_that_refuses_to_evolve_trains_as_if_fully_evolved(monkeypatch):

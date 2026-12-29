@@ -84,24 +84,25 @@ def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_
     assert host.play_clock.exempt == 60
 
 
-@pytest.mark.parametrize('kind', ['shiny', 'marathon', 'train', 'league'])
+@pytest.mark.parametrize('kind', ['shiny', 'marathon', 'train'])
 def test_every_activity_resumes_only_through_its_own_step(monkeypatch, kind):
     """policy.story suspends every activity at the start of a decision."""
     from pokesim.gen2 import kinds
     owner = policy()
     record = kinds.start(kinds.activity({'kind': kind}), {**search(kind), 'suspended': True})
-    owner.collection['postgame'] = {'activity': record, 'searches': {}, 'shiny_maps': [], 'finished': 0}
+    owner.collection['postgame'] = {'activity': record, 'finished': 0}
     monkeypatch.setattr(postgame, 'done', lambda *_: False)
-    monkeypatch.setattr(postgame, 'outranked', lambda *_: False)
     goal = SimpleNamespace(key='collection_marathon', label='')
     monkeypatch.setattr(type(kinds.activity(record)), 'step', lambda self, *_: goal)
-    assert postgame.step(owner, None, None, None, 'day') is goal
+    assert postgame.journey(owner, None, None, None, 'day', kind) is goal
+    # The build writes its own copy of the record.
+    record = owner.collection['postgame']['activity']
     assert record['suspended'] is False and kinds.running(owner.collection)[1] is record
     record['suspended'] = True
     assert kinds.running(owner.collection)[1] is owner.collection['target']
     monkeypatch.setattr(type(kinds.activity(record)), 'step', lambda self, *_: None)
-    assert postgame.step(owner, None, None, None, 'day') is None
-    assert record['suspended'] is True
+    assert postgame.journey(owner, None, None, None, 'day', kind) is None
+    assert owner.collection['postgame']['activity']['suspended'] is True
 
 
 def test_a_search_that_holds_the_plan_is_the_watchs_key_on_its_own_map():

@@ -6,6 +6,7 @@ import pytest
 from pokesim.gen2 import collection, ledger, npc_trades
 from pokesim.gen2.collection import Rungs, journey
 from pokesim.gen2.policy import Goal
+from pokesim.gen2.turns import Turns
 from tests.game_data import gen2_game
 
 OFFER = Rungs.offer
@@ -30,7 +31,7 @@ def ladder(monkeypatch, pick=None, writes=True, real=frozenset()):
     of the rungs asked, in order."""
     asked = []
 
-    def offer(self, name, tier, value, work, build, price=None, blocked=None):
+    def offer(self, name, tier, value, work, build, blocked=None, key=None, turn=None):
         def stub():
             asked.append(name)
             if name in real:
@@ -40,15 +41,16 @@ def ladder(monkeypatch, pick=None, writes=True, real=frozenset()):
             if writes:
                 self.policy.collection['phase'] = f'{name} offered nothing'
             return None
-        OFFER(self, name, tier, value, work, stub)
+        # The turn of a stub goal has no record to read its job from.
+        OFFER(self, name, tier, value, work, stub, key=key, turn=turn if name in real else None)
     monkeypatch.setattr(Rungs, 'offer', offer)
     return asked
 
 
 def expedition(data):
-    # A walking return of Suicune, so the returned rung is asked too.
+    # A walking return of Lugia, so the returned rung is asked too.
     return SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000,
-                           completed={'tower': 1}, returned={245}, goal=None, memory=None,
+                           completed={'tower': 1}, returned={249}, goal=None, memory=None, turns=Turns(),
                            in_league=lambda snapshot: False, no_room=lambda snapshot: False,
                            person=lambda snapshot, key, label, *where: Goal(key, label, where[0], 0, 0))
 

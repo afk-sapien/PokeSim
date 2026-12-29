@@ -287,6 +287,7 @@ def gen2_tower(run, rested=False, first=False):
     if first:
         policy.completed.pop('tower', None)
         policy.collection.pop('tower_result', None)
+        policy.collection.pop('tower_day', None)
 
 
 def gen2_events(run, names):

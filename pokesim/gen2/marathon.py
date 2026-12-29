@@ -67,8 +67,7 @@ def sudowoodo_cleared(snapshot):
 
 
 def eligible(policy, snapshot, finished):
-    """Whether a race may start now. A reload keeps no-route waits, so one from an earlier race would end this
-    one."""
+    """Whether a race may start now. A reload keeps no-route waits, so one from an earlier race would end this one."""
     if not ('champion' in policy.completed and finished >= PROJECTS and can_cut(snapshot)
             and sudowoodo_cleared(snapshot) and cooled_down(policy, snapshot)):
         return False

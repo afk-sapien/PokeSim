@@ -12,10 +12,8 @@ from pokecore.shortcuts import DayCare
 from pokesim import progress_events, statistics, tm_shop, yellow
 from pokesim.events import HIGH, MINIMAL, NORMAL, RunMemory, diff
 from pokesim.invariants import REPEAT_LIMIT, Invariants, Quiet, Repeats, count
-from pokesim.planning import values
-from pokesim.planning.arbiter import Tier
 from pokesim.planning.goals import Abandon
-from pokesim.policies.collection import Collection, candidate, enters_day_care
+from pokesim.policies.collection import Collection, enters_day_care, visits
 from pokesim.policies.director import RETRY
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
@@ -240,7 +238,6 @@ def boxed(s, *mons, active=0, bench=True):
 def planner(snapshot, machines=({}, {}), **attrs):
     c = Collection()
     c.tm_moves, c.tm_compatible = machines
-    c.quality_searches = {str(mon.species): 3 for mon in snapshot.party}
     for name, value in attrs.items():
         setattr(c, name, value)
     c.observe(snapshot)
@@ -277,14 +274,6 @@ def test_a_family_with_a_copy_inside_gets_no_train_project_and_no_teach():
     c = planner(postgame(party=(blocked,)), machines)
     assert c.teach_plan(postgame(party=(blocked,)), asdict(blocked)) is not None
     assert c.teach_plan(postgame(party=(blocked,), daycare=inside(60)), asdict(blocked)) is None
-
-
-def test_a_league_run_pays_nothing_for_a_family_whose_credit_is_walking():
-    c = Collection()
-    c.wild = SimpleNamespace(league_experience=400000)
-    s = postgame(party=(STRONG, individual(60, 3)))
-    assert c.league_gain(s) > values.SMALL
-    assert c.league_gain(replace(s, daycare=inside(70))) == values.SMALL
 
 
 def row(mon, **changes):
@@ -490,11 +479,11 @@ def test_a_return_leg_that_stands_down_waits_out_its_own_stand_down():
     assert c.project['method'] == 'day_care' and moved(seat_out, c.project) == ('withdraw', (SEAT.species, 0, 0))
 
 
-def test_with_its_seat_home_a_waiting_errand_holds_back_no_rematch_or_other_family_training():
+def test_with_its_seat_home_a_waiting_errand_holds_back_no_other_family_training():
     start = postgame(party=FULL, daycare=left(COPY, 100), daycare_fee=4100)
     c, nav, p = stood_down(start)
     methods = {q['method'] for q in drawn_projects(c, start)}
-    assert {'rematch', 'train'} <= methods and 'day_care' not in methods
+    assert 'train' in methods and 'day_care' not in methods
     # With the seat out, the party is a member short.
     seat_out = boxed(replace(start, party=(STRONG, *OTHERS)), SEAT)
     assert not {'rematch', 'train'} & {q['method'] for q in drawn_projects(c, seat_out)}
@@ -571,8 +560,6 @@ def test_the_day_care_gentleman_gets_the_core_shortcut_for_the_errand():
     assert isinstance(machine, DayCare) and (machine.parent, machine.slot) == (0, 5)
 
 
-def test_the_errand_is_drawn_as_a_level_100_step_only_for_a_family_short_of_its_credit():
-    short = candidate({'method': 'day_care', 'mastery_needed': True}, 10, {}, False, frozenset())
-    held = candidate({'method': 'day_care', 'mastery_needed': False}, 10, {}, False, frozenset())
-    assert (short.tier, short.value) == (Tier.UPGRADE, values.LEVEL_100)
-    assert (held.tier, held.value) == (Tier.FILLER, values.SMALL)
+def test_the_errand_is_a_visit_whether_or_not_its_family_has_its_credit():
+    for needed in (True, False):
+        assert visits({'method': 'day_care', 'mastery_needed': needed})

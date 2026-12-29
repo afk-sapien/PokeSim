@@ -61,6 +61,8 @@ class Saved:
     progress_clock: int | None = None
     # The rung the last decision picked, so the first decision after a load knows which rung is running.
     ladder_record: str | None = None
+    # Whose turn it is after the story (turns.Turns).
+    turns: dict = field(default_factory=dict)
 
     def to_dict(self):
         return {'version': SAVE_VERSION, **{entry.name: getattr(self, entry.name) for entry in fields(self)}}

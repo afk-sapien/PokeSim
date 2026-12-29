@@ -63,8 +63,7 @@ def journey(policy, snapshot, Goal, *, force=False):
     running = bool(mem.byte('wStatusFlags2') & 4)
     if state is None:
         prize = needs_sun_stone(policy, snapshot)
-        needed = prize or bool(targets(policy, snapshot))
-        if (not force and not needed or mem.byte('wCurDay') % 7 not in CONTEST_DAYS
+        if (mem.byte('wCurDay') % 7 not in CONTEST_DAYS
                 or mem.byte('wDailyFlags1') & 2 or policy.collection.get('tower')
                 or not force and standing_down(policy, CONTEST_KEY)):
             return None

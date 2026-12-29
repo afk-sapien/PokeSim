@@ -191,19 +191,17 @@ def test_no_training_of_the_bot_picks_a_queued_pokemon(data, monkeypatch):
     policy, snapshot, mem = adventure(data, mon(data, 157, 100), asked, other)
     monkeypatch.setattr(training, 'site', lambda *args: 'ROUTE_29')
     monkeypatch.setattr(training, 'walk_points', lambda *args: [(5, 5, 0)])
-    monkeypatch.setattr(postgame, 'hunt_coming', lambda *args: False)
     beasts = [{'species': 244, 'level': 40, 'map': 0}]
 
     def picks():
         policy.collection['training'] = None
         training.journey(policy, snapshot, mem, Goal, terminal=True, hatch=False)
-        activity = postgame.trainee(policy, snapshot, 'day')
+        activity = postgame.trainee(policy, snapshot)
         return [policy.collection['training']['identity'], quests.roam_lead(policy, snapshot, beasts)[0].trainer_id,
                 activity and activity['identity']]
     assert picks() == [identity(asked), asked.trainer_id, identity(asked)]
     policy.requests = queue(train(key_of(snapshot, asked)))
-    # Its species has no better copy to train, so the postgame leaves that species alone.
-    assert picks() == [identity(other), other.trainer_id, None]
+    assert picks() == [identity(other), other.trainer_id, identity(other)]
 
 
 def twins(data, first, second):

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Nightly watch: runs Core's real-cartridge tests, runs PokeSim's suite with the
-# private saves CI lacks at the commit the local dev instance runs, checks that the hosted
-# app is up, and checks that the dev instance's Gen 2 adventures go back to quality hunts
-# once training runs out. The hosted app gets the health check alone.
+# private saves CI lacks at the commit the local dev instance runs, and checks that the
+# hosted app is up.
 # Each test that fails tonight and did not fail the night before goes to POKESIM_WATCH_ALERT_COMMAND once.
 # Writes one log per night and keeps the newest 14.
 # Settings come from POKESIM_WATCH_* environment variables. HOST has no default.
@@ -27,7 +26,7 @@ SHORTCUTS=${POKESIM_CORE_SHORTCUT_STATES:-$HOME/roms/pokemon/shortcut-states}
 HOST=${POKESIM_WATCH_HOST:?set POKESIM_WATCH_HOST to the SSH host running the app}
 CONTAINER=${POKESIM_WATCH_CONTAINER:-pokesim-app-pokesim-1}
 # The systemd user unit of the dev instance, an app on this machine. Its process names the commit,
-# the Python and the data folder, so the tests and the quality hunts follow it after each rebuild.
+# so the tests follow it after each rebuild.
 DEV_UNIT=${POKESIM_WATCH_DEV_UNIT:-pokesim-local-sims}
 LOGS=${POKESIM_WATCH_LOGS:-$HOME/.local/state/pokesim-overnight}
 # Reads one alert on stdin. Without it a new failing test fails the night as a missed hand-off.
@@ -77,26 +76,15 @@ if ! { online git -C "$POKESIM" fetch -q origin && git -C "$POKESIM" reset -q --
     failed+=(pokesim)
   fi
 fi
-# The dev instance runs `<python> <env>/bin/pokesim app --data-dir <folder> ...` from its code folder,
-# with POKESIM_REVISION and GEN2_DATA_DIR in its environment.
-dev_python='' dev_data='' dev_code='' dev_revision='' dev_gen2=''
+# The dev instance runs with POKESIM_REVISION in its environment.
+dev_revision=''
 dev_pid=$(systemctl --user show -p MainPID --value "$DEV_UNIT" 2>/dev/null)
 # A transient unit is gone from systemd once it stops.
 dev_loaded=$(systemctl --user show -p LoadState --value "$DEV_UNIT" 2>/dev/null)
 if [ "$dev_loaded" != loaded ]; then
   echo "-- there is no dev instance: $DEV_UNIT is not a unit on this machine"
 elif [ "${dev_pid:-0}" -gt 0 ] 2>/dev/null && [ -r "/proc/$dev_pid/environ" ]; then
-  mapfile -d '' -t dev_args <"/proc/$dev_pid/cmdline"
-  dev_python=${dev_args[0]}
-  for i in "${!dev_args[@]}"; do
-    case ${dev_args[$i]} in
-      --data-dir) dev_data=${dev_args[$((i + 1))]:-} ;;
-      --data-dir=*) dev_data=${dev_args[$i]#--data-dir=} ;;
-    esac
-  done
-  dev_code=$(readlink "/proc/$dev_pid/cwd")
   dev_revision=$(tr '\0' '\n' <"/proc/$dev_pid/environ" | sed -n 's/^POKESIM_REVISION=//p')
-  dev_gen2=$(tr '\0' '\n' <"/proc/$dev_pid/environ" | sed -n 's/^GEN2_DATA_DIR=//p')
 else
   echo "-- the dev instance $DEV_UNIT is not running"
 fi
@@ -208,20 +196,6 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "
   docker exec $CONTAINER pokesim smoke --data-dir /data
 "; then
   failed+=(app)
-fi
-
-echo "-- Gen 2 quality hunts on the dev instance"
-# tools/quality_hunt_watch.py says what it checks. It runs with the dev instance's own Python and never reads
-# the site.
-if [ "$dev_loaded" != loaded ]; then
-  echo "-- no dev instance, so no quality hunt was read"
-elif [ -z "$dev_data" ] || [ -z "$dev_code" ]; then
-  echo "-- the dev instance $DEV_UNIT names no data folder, so no quality hunt was read"
-  failed+=(quality)
-elif ! (cd "$dev_code" && env DATA_DIR="$dev_data" ${dev_gen2:+GEN2_DATA_DIR="$dev_gen2"} \
-      nice -n 10 "$dev_python" - collect) <"$HERE/quality_hunt_watch.py" \
-    | python3 "$HERE/quality_hunt_watch.py" judge "$LOGS/quality-hunts-dev.json"; then
-  failed+=(quality)
 fi
 
 ls -1t "$LOGS"/*.log | tail -n +$((KEEP + 1)) | xargs -r rm --

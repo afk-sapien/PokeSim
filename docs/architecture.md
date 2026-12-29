@@ -74,7 +74,7 @@ The Gen II policy returns exactly one action (`gen2/policy/__init__.py:257`), so
 
 `HeadlessRun` builds its adapter (`runtime/headless.py:40`) and a `GameLoop` with no guards and no autosave (`:51`). Its tick only advances PyBoy and the frame, so nothing observes (`:115-118`). `step` calls `loop.step` (`:120-124`).
 
-Callers: `scenarios.py:757`, `replay/rung.py:107`, `replay/find_stalls.py:60`, `tools/stage_ladder.py:178`, `tools/benchmark_decisions.py:290`, `tools/quality_hunt_watch.py:92` and ten test files.
+Callers: `scenarios.py:757`, `replay/rung.py:107`, `replay/find_stalls.py:60`, `tools/stage_ladder.py:178`, `tools/benchmark_decisions.py:290` and ten test files.
 
 ## Cadences
 
@@ -196,7 +196,7 @@ These are one run each on one machine. Rerun them before comparing.
 - `_run` and `_unstick` stay written once per generation, and the emulator merge stops here.
 - Only 29 lines of `_run` (87 in Gen I, 67 in Gen II) and 25 of `_unstick` (68 and 87) are the same. A shared version of each would need about five hooks to save 10 to 20 lines.
 - The application boots and loads without the adapter, for the reasons under [Hosts](#hosts). Moving that work into the adapter would grow it by more than it takes out of the emulators. The Gen II emulator imports `SCREEN_FRAMES`, `cartridge_game_data`, `new_history` and `write_options` from its adapter module (`gen2/emulator.py:32`). The Gen I emulator imports `SNAPSHOT_EVERY` and does not use it (`emulator.py:37`).
-- Two tools keep a fallback import of a module this tree no longer has, and both still need it. `tools/benchmark_decisions.py:283` (`pokesim.headless`) runs the headless loop of the source root it is given, and releases up to v0.6.2 ship that module. `tools/quality_hunt_watch.py:78` (`pokesim.gen2.headless`) reads an installed application, which can be such a release.
+- `tools/benchmark_decisions.py:283` keeps a fallback import of `pokesim.headless`, a module this tree no longer has. It runs the headless loop of the source root it is given, and releases up to v0.6.2 ship that module.
 
 ## Ownership
 

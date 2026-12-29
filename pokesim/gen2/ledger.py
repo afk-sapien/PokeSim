@@ -620,10 +620,6 @@ def empty_hunt(policy, snapshot, goal):
     return no_ball(policy, snapshot, species)
 
 
-def ball_affordable(data, snapshot):
-    return price(data, 'POKE_BALL') <= snapshot.money - held_money(data, snapshot, 'balls')
-
-
 def money_needs(data, snapshot):
     from pokecore.gen2.breeding import retrieval_cost
     fees = retrieval_cost(data, snapshot)

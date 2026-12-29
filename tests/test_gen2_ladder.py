@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2 import collection, errands, tower
-from pokesim.gen2.collection import ERRAND_FRAMES, INTERRUPT_FRAMES, MAP_FRAMES, Rungs
+from pokesim.gen2.collection import ERRAND_FRAMES, MAP_FRAMES, Rungs
 from pokesim.planning import decide, values
 from pokesim.planning.arbiter import Candidate, Tier
 from tests.game_data import gen2_game
@@ -97,17 +97,6 @@ def test_a_higher_tier_wins_and_a_lower_rung_is_not_asked():
     assert picked(rungs) == 'rod' and not asked
 
 
-def test_a_hunt_rung_below_the_pick_is_not_asked():
-    hunt = (Tier.FILLER, values.NEW_ENTRY, 1)
-    for first, tier in (('train', Tier.UPGRADE), ('story', Tier.STORY)):
-        owner = policy()
-        rungs = ladder(owner)
-        rungs.offer(first, tier, values.SMALL, 10 ** 6, lambda: goal(first, 'FAR'))
-        rungs.offer('postgame', Tier.FILLER, values.SMALL, 1, lambda: pytest.fail('asked'),
-                    price=lambda found: hunt)
-        assert picked(rungs) == first
-
-
 def test_a_rung_that_offers_nothing_keeps_its_stand_down():
     owner = policy()
     rungs = ladder(owner)
@@ -164,17 +153,6 @@ def test_two_rungs_that_offer_one_goal_are_one_offer():
     assert [offered.source for offered in rungs.offers] == ['stones'] and picked(rungs) == 'stones'
 
 
-def test_cutting_into_the_running_rung_pays_the_interrupt():
-    owner = policy(ladder_record='hunt')
-    rungs = ladder(owner)
-    rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, 3 * ERRAND_FRAMES, lambda: goal('collection_hunt'))
-    # Cheaper by less than the walk back to the hunt, so the hunt goes on.
-    rungs.offer('gift', Tier.PROGRESS, values.NEW_ENTRY, 3 * ERRAND_FRAMES - INTERRUPT_FRAMES // 2, lambda: goal('gift'))
-    assert picked(rungs) == 'hunt'
-    gift = next(candidate for candidate in rungs.candidates if candidate.goal == 'gift')
-    assert gift.interrupt_frames == INTERRUPT_FRAMES
-
-
 def test_the_clock_wait_is_a_passive_candidate_worth_its_catch():
     owner = policy()
     owner.data = SimpleNamespace(encounters=[], species={})
@@ -209,7 +187,6 @@ def test_the_old_timers_are_gone():
     shop = inspect.getsource(__import__('pokesim.gen2.errands', fromlist=['Shop']).Shop.offer)
     for name in ('MAHOGANY_MART_1F', 'BLACKTHORN_MART', 'ICE_PATH_', 'len(route) > 5', 'BLACKTHORN_GYM_1F'):
         assert name not in shop
-    assert 'clock_wait(policy' not in inspect.getsource(collection.postgame_league)
 
 
 def test_a_hunt_with_no_tile_stands_down_instead_of_timing_a_retry(monkeypatch):
@@ -230,7 +207,7 @@ def real_data(request):
     return gen2_game(request.param)
 
 
-def test_a_checkpoint_keeps_the_running_rung_so_cutting_in_still_pays(real_data):
+def test_a_checkpoint_keeps_the_running_rung(real_data):
     """Only the record of the rung last picked is saved, not the pick. A save without the record reads as none."""
     import json
     from pokesim.gen2.policy import Policy
@@ -239,9 +216,6 @@ def test_a_checkpoint_keeps_the_running_rung_so_cutting_in_still_pays(real_data)
     owner = Policy(real_data, starter='cyndaquil')
     owner.load_state_dict(json.loads(json.dumps(saved.state_dict())))
     assert getattr(owner, 'ladder_record', None) == 'hunt' and getattr(owner, 'ladder_rung', None) is None
-    rungs = Rungs(owner, SimpleNamespace(map=0))
-    rungs.offer('gift', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: goal('gift'))
-    assert rungs.candidates[0].interrupt_frames == INTERRUPT_FRAMES
     older = {key: value for key, value in saved.state_dict().items() if key != 'ladder_record'}
     owner.load_state_dict(json.loads(json.dumps(older)))
     assert owner.ladder_record is None

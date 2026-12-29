@@ -11,7 +11,9 @@ KEY = 'bot-jobs-v1'
 # The most jobs listed after the one that runs, and the most kept, since some are met before their turn.
 SHOWN, KEPT = 3, 12
 
-CATCH, BETTER, SHINY, TRAIN, EVOLVE, MARATHON, STORY = 'catch', 'better', 'shiny', 'train', 'evolve', 'marathon', 'story'
+CATCH, BETTER, SHINY, TRAIN, EVOLVE, BREED, MARATHON, STORY = (
+    'catch', 'better', 'shiny', 'train', 'evolve', 'breed', 'marathon', 'story')
+CATCHES = frozenset({CATCH, BETTER, SHINY})
 CHAMPION = 'Become Champion'
 
 
@@ -46,9 +48,13 @@ class Job:
 
 @dataclass(frozen=True)
 class Now:
-    """What the bot does: its ``job`` or None, with how far a story entry is as a ``note``."""
+    """What the bot does: its ``job`` or None, with a ``note`` on how far a story entry is or that the League pays for
+    the job. A run whose job is not known has the note alone."""
     job: Job | None = None
     note: str | None = None
+
+
+EARNING = 'Earning money for it'
 
 
 # What a catch of a species already owned is for.
@@ -63,7 +69,7 @@ def catch(name, species, owned, purpose=None):
 
 
 def breed(name, species, owned):
-    return Job(CATCH, f'Breed {article(name)}', species, entry=not owned)
+    return Job(BREED, f'Breed {article(name)}', species, entry=not owned)
 
 
 def article(name):
@@ -72,6 +78,10 @@ def article(name):
 
 def better(name, species):
     return Job(BETTER, f'Get a better {name}', species)
+
+
+def shiny(name, species):
+    return Job(SHINY, f'Hunt a shiny {name}', species)
 
 
 def train(name, species, level, key):
@@ -84,6 +94,20 @@ def evolve(name, into, species, owned):
 
 def marathon():
     return Job(MARATHON, 'Run the marathon')
+
+
+class Teller:
+    """What a policy tells the queue about its own work. ``job_rules`` is the jobs module of its generation."""
+    job_rules = None
+
+    def bot_story(self, snapshot):
+        return self.job_rules.story(self, snapshot)
+
+    def bot_job(self, snapshot):
+        return self.job_rules.now(self, snapshot)
+
+    def bot_job_met(self, snapshot, job):
+        return self.job_rules.met(snapshot, job)
 
 
 def distinct(jobs):

@@ -33,6 +33,8 @@ A request that gets stuck waits with the reason and is tried again after the usu
 
 By its goal, by a limit or by a person. The host charges it the play clock's frames while it runs, its detours included, and nothing while it waits. A limit reached in a battle ends it after the battle. A gap of over a minute between two decisions was a person's or a trade's and is not charged.
 
+A limit does not end a shiny hunt, it ends its turn. The hunt goes behind the other requests with everything it counted, and its limits count anew from there. It rests until another request ran. When none can, the bot does one job of its own first, for 2 game hours at most. A person who moves it ends the rest.
+
 The last ten that ended stay under Recently ended. Those that stopped early have Add again. A finished or limited request writes a journal entry.
 
 ## 4. What it protects
@@ -61,15 +63,50 @@ An edit is a trace input with source `queue`, on disk before the policy reads it
 
 ## 7. The bot's own jobs
 
-The Queue page is one list. The story comes first and alone until the Champion is beaten, then the requests, then the bot's own jobs. A job is a long goal: catch a species, get a better copy, hunt a shiny, train to a level, evolve, or run the marathon. Buying, healing, prize money, League runs, the Battle Tower, trainers, rods, stones and exploring are no jobs, and the page says nothing about them. Between the Champion and Red, Gold, Silver and Crystal have one job, "Beat Red".
+Aim: the games feel alive. People watch them like an aquarium, so after the Champion an adventure does many kinds of Pokémon work in turn. Progress per hour does not decide what comes next.
+
+### Order
+
+1. What the game forces and what keeps a run safe, such as healing.
+2. Trades between games.
+3. The person's requests, in their order.
+4. In Gold, Silver and Crystal a missing species that is there only at this hour or on this weekday.
+5. The bot's own turns.
+
+Until the Champion is beaten the story comes first and alone. Between the Champion and Red, Gold, Silver and Crystal have one job, "Beat Red".
+
+### Turns
+
+The bot's work comes in kinds: catch, shiny hunt, train, better copy, evolve, breed (Gen II) and marathon. The kind that waited longest has the next turn, so none repeats while another can run (`planning/rotation.py`, one rule for both generations).
+
+- Inside a kind a missing Pokédex entry, a missing level 100 credit or another game's wish goes first. Then the species and the places take turns too. The species of the last turn waits even when it is still missing.
+- A turn lasts 36 game minutes, one of a hunt 27, and never ends inside a battle. A finished adventure often has just two kinds of hunts and training left, and so the hunts stay under 60% of its time. The time a visit takes does not count. A hunt keeps its count and goes on at its next turn. After a catch or a level 100 the turn goes on with another species for the time it has left.
+- A marathon runs to its end, once each `INTERVAL` (`policies/marathon.py`), and nothing cuts into it.
+- Training can always run while any copy is below level 100. Breeding takes a pair for a missing species first, and else a pair whose egg could be a better copy or a shiny.
+- Nothing lifts a cooldown because the list is empty. With one kind left it changes the species and the place.
+
+Red, Blue and Yellow also explore and fight trainers left behind when their turn comes. The page does not list that.
+
+### Visits
+
+A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg or a pair at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request. They look for a visit or an errand once a minute during a turn. The chase of a returned roaming beast is long work and takes turns with the catches.
+
+### League, Battle Tower and Bug-Catching Contest
+
+A League run earns money for a named job and is never training or filler. None starts for a Game Corner prize while a missing legendary waits in its room. The Battle Tower and the Bug-Catching Contest are played for fun between two turns, at most once per game day each.
+
+### The Queue page
+
+The page is one list: the story, the requests, then the turn under way and the next three. Buying, healing, prize money, League runs, visits, the Battle Tower, trainers and exploring are no jobs, and the page says nothing about them.
 
 | Part | Where |
 | --- | --- |
 | What a job is, pure | `planning/jobs.py` |
-| The running job and the last ranking of a live game | `runtime/jobs.py` |
-| Which work is a job, and the ranking | `policies/jobs.py`, `gen2/jobs.py` |
+| The running job and the last list of a live game | `runtime/jobs.py` |
+| The turns of each generation | `policies/collection.py`, `gen2/turns.py` |
+| Which job a turn is | `policies/jobs.py`, `gen2/jobs.py` |
 
-The next jobs come from the ranking the bot made its last pick from, so there may be fewer than three and none before the first pick. No plan is made for the page. A Gen II pick does not ask the rungs that could not win, so the list leaves those out. The ranking stands until the next pick, also inside the League or the Battle Tower and after a restart. Each save of the game writes it to the store under `bot-jobs-v1`. A job whose goal is met is left out.
+The next jobs are the turns the bot found when it started the running one, so there may be fewer than three and none before the first. No plan is made for the page. The list stands until the next turn, also during a visit, a League run or the Battle Tower and after a restart. Each save of the game writes it to the store under `bot-jobs-v1`. A job whose goal is met is left out. A League run for money shows the job it pays for, with the note "Earning money for it". Gen II keeps no goal with such a run, so there it is the next catch in the list.
 
 ## 8. Who may do what
 

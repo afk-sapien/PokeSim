@@ -14,10 +14,8 @@ from .strategy_data import MOVES, SPECIES
 
 log = logging.getLogger(__name__)
 
-GOOD_TAIL = 0.05
 RARE_TAIL = 0.005
 MIN_UPGRADE = 0.02
-SEARCH_BUDGET = 3
 
 
 def families():
@@ -200,17 +198,11 @@ def automatic_trade_protected(mon, copies):
     return False
 
 
-def training_investment(mon, copies, *, hunt_available=False, searches=0):
-    """Whether a copy is worth optional level-100 training."""
+def upgrades(mon, copies):
+    """Whether ``mon`` at level 100 would beat every level 100 copy of its species by MIN_UPGRADE, or is perfect."""
     odds = dv_probabilities(mon.get('dvs'))
-    tail = odds['at_least_probability'] if odds else None
-    perfect = tail == 1 / 65536
-    peers = [other for other in copies if other['species'] == mon['species'] and other is not mon]
-    completed = [other for other in peers if other['level'] >= 100]
     ceiling = potential_power(mon)
-    previous = max((potential_power(other) or 0 for other in completed), default=0)
-    gain = (ceiling / previous - 1) if ceiling and previous else None
-    if completed and gain is not None and gain < MIN_UPGRADE and not perfect:
-        return False
-    return not (tail is not None and tail > GOOD_TAIL and hunt_available
-                and searches < SEARCH_BUDGET and mon['level'] < 80)
+    previous = max((potential_power(other) or 0 for other in copies
+                    if other['species'] == mon['species'] and other is not mon and other['level'] >= 100), default=0)
+    return (not ceiling or not previous or ceiling / previous - 1 >= MIN_UPGRADE
+            or odds is not None and odds['at_least_probability'] == 1 / 65536)

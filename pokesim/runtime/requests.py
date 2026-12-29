@@ -46,6 +46,8 @@ class Requests:
         self.events = []
         self._clock = None
         self._unsaved = False
+        # The bot's own (job, pick) that a resting hunt waits for.
+        self._own = None
 
     def __iter__(self):
         return iter(self.queue.requests)
@@ -87,6 +89,9 @@ class Requests:
         """``wanted`` is the id of the request the policy works on, or None. Those behind it were not asked this
         time, so their old reasons go and they wait their turn."""
         self.running = wanted
+        if wanted is not None and self.resting:
+            # Another request took the turn a resting hunt leaves.
+            self._take(record.rested(self.queue))
         ids = [row.id for row in self]
         if wanted in ids:
             for ident in ids[ids.index(wanted):]:
@@ -128,8 +133,27 @@ class Requests:
         if before is not None and before < clock <= before + GAP:
             self.queue = record.charge(self.queue, row.id, frames=clock - before)
             self._unsaved = True
-        if not busy and self.active.out:
+        if busy or not self.active.out:
+            return
+        if row.turns:
+            self._own = None
+            self._take(record.turned(self.queue, row.id, clock))
+            self.running = None
+        else:
             self._end(row.id, record.SPENT)
+
+    @property
+    def resting(self):
+        return any(row.rests is not None for row in self)
+
+    def own(self, job, pick, clock):
+        """While a hunt rests, what the bot does by itself after each decision: its ``job`` or None, and what the
+        policy's ``bot_pick`` gives. The rest is over once a second job begins, and after REST in any case."""
+        first, new = self._own, job is not None and (job, pick)
+        ended = first and new and (job != first[0] or pick is not first[1])
+        if ended or not all(row.rests is None or 0 <= row.rests - clock <= record.REST for row in self):
+            self._take(record.rested(self.queue))
+        self._own = None if ended else first or new or None
 
     def loaded(self, saved):
         """After a load of a save made at play clock ``saved``, or None when it names none. The first load of a

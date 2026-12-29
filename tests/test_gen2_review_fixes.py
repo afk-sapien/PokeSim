@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from pokesim.gen2.policy import Goal
+from pokesim.gen2.turns import Turns
 from pokesim.runtime.policy import PolicyContext
 from pokesim.runtime.supervision import REFUSED_SHORTCUT
 from pokesim.stalls import StallWatch
@@ -427,7 +428,7 @@ def test_a_stone_gone_before_the_evolution_drops_the_project(real_data):
     stone = (real_data.items['SUN_STONE'], 1)
     snapshot = SimpleNamespace(party=(gloom,), stored=(), owned=set(range(1, 252)) - {182}, items=(stone,),
                                map=real_data.map_ids['GOLDENROD_CITY'], x=1, y=1)
-    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, menu=None)
+    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, menu=None, turns=Turns())
     policy.goal = journey(policy, snapshot, SimpleNamespace(byte=lambda name: 1), Goal)
     assert policy.goal.key == 'collection_evolve_item' and policy.collection['training']['identity'] == identity(gloom)
     assert arrive(policy, snapshot) == 'wait' and isinstance(policy.menu, Remedy)

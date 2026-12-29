@@ -32,15 +32,18 @@
     return [hours ? `${hours} h` : '', minutes % 60 || !hours ? `${minutes % 60} m` : ''].filter(Boolean).join(' ')
   }
   // Only a hunt has a limit a person chose, and it may have none.
-  const timed = row => row.kind === 'hunt' && row.hours !== null
+  const timed = row => row.kind === 'hunt' && row.hours !== null && !back(row)
+  // A limit only ends the turn of a shiny hunt. Back from one it shows all it counted and no limit.
+  const turns = row => row.kind === 'hunt' && row.target?.success === 'shiny'
+  const back = row => Boolean(row.began?.some(Boolean))
   const timeUsed = row => timed(row) ? `${spent(row.spent)} of ${row.hours} h` : row.kind === 'hunt' || row.spent ? `${spent(row.spent)} used` : ''
-  const seenSoFar = row => row.kind !== 'hunt' ? '' : `${row.seen.toLocaleString('en-US')}${row.encounters ? ` of ${row.encounters.toLocaleString('en-US')}` : ''} seen`
+  const seenSoFar = row => row.kind !== 'hunt' ? '' : `${row.seen.toLocaleString('en-US')}${row.encounters && !back(row) ? ` of ${row.encounters.toLocaleString('en-US')}` : ''} seen`
   const together = parts => parts.filter(Boolean).join(', ')
   const begun = row => row.state === 'running' || row.spent > 0 || row.seen > 0
   // What a hunt may take before it starts, or nothing when a person set no limit.
   function most(row) {
     const limits = row.kind !== 'hunt' ? [] : [row.hours && `${row.hours} h`, row.encounters && plural(row.encounters, 'encounter')].filter(Boolean)
-    return limits.length ? `Up to ${limits.join(' or ')}` : ''
+    return limits.length ? `Up to ${limits.join(' or ')}${turns(row) ? ' at a time' : ''}` : ''
   }
   const used = row => begun(row) ? together([timeUsed(row), seenSoFar(row)]) : most(row)
   // How far a request in the queue is. The level is known once the bot looked at the Pokémon.
@@ -67,6 +70,7 @@
     if (!frames) return unknown(hunting, closed)
     const time = game => lasting(game / 60 / (speed || 1))
     const about = speed ? `About ${time(frames)} at the current speed on average.` : `About ${time(frames)} of game time on average.`
+    if (turns({...asks, kind}) && (hours || encounters)) return `${about} At its limit it goes behind your other requests and keeps its count.`
     const limit = tooShort(asks, time)
     if (limit) return `${about} The limit of ${limit} is well under that, so it will probably end ${hunting ? 'without one' : 'before it is done'}.`
     return hunting ? `${about} It can take much longer.` : about
@@ -389,6 +393,7 @@
         }
         // A shiny takes far longer than any number a person would guess.
         if (!open.ownHours) form.elements.hours.value = wanted === 'shiny' ? '' : 2
+        form.elements.hours.closest('.field').querySelector('.micro').textContent = wanted === 'shiny' ? 'Give way after' : 'Stop after'
       }
       const asks = read(kind, form, options)
       form.querySelector('.queue-expect').textContent = expectation({...asks, speed: options.speed})

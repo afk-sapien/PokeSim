@@ -185,7 +185,7 @@ def gen1_draw(c, snapshot, skipped=None):
 def test_a_gen1_hunt_that_ends_at_its_bound_or_cap_is_left_out_of_the_next_draws(end):
     from pokesim.policies.collection import Collection
     from test_collection import sid
-    from test_comeback_hunts import postgame
+    from test_rotation_gen1 import postgame
     from test_strategy import mon
     snapshot = postgame((mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100),))
     c = Collection()
@@ -196,10 +196,10 @@ def test_a_gen1_hunt_that_ends_at_its_bound_or_cap_is_left_out_of_the_next_draws
     c.remaining = 36000 if end == 'cap' else 120
     for frame in (120, 240):
         c.observe(replace(snapshot, frame=frame, in_battle=1))
+    assert c.project is not None
     if end == 'cap':
-        assert c.project is not None
         c.project['capped'] = True
-        c.observe(replace(snapshot, frame=360, in_battle=1))
+    c.observe(replace(snapshot, frame=360))
     assert c.project is None
     assert c.director.outcomes[-1]['reason'] == 'Expedition time budget reached'
     for frame in (480, 600):

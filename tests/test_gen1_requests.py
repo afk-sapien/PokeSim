@@ -300,7 +300,30 @@ def test_a_wanted_copy_that_got_away_on_the_last_encounter_is_at_the_limit():
     c.repeat_target(SPECIES_ID[RATTATA], s.map, battle, SHINY)
     play.decide(battle, False)
     play.decide(s, True)
-    assert asked.queue.ended[0].how == q.SPENT
+    assert asked.resting and asked.queue.ended == () and next(iter(asked)).seen == 1
+
+
+def test_after_its_turn_a_lone_shiny_hunt_lets_the_bot_do_one_job_and_goes_on():
+    c, s, nav = postgame()
+    c.fair_dvs = lambda: True
+    asked = ask(c, hunt(success=q.SHINY, hours=1))
+    draw(c, s, nav)
+    assert c.project['request'] == 'h'
+    asked.queue = q.charge(asked.queue, 'h', frames=q.HOUR)
+    asked.tick(1000)
+    for _ in range(3):
+        step(c, s)
+        draw(c, s, nav)
+        assert not c.project.get('request') and asked.running is None
+    assert asked.waits == {'h': q.RESTS}
+    own = c.project
+    asked.own('a job', 1, 1060)
+    asked.own('another', 1, 1120)
+    # A new project of the bot has the queue weighed again at once.
+    c.weighed_requests = None
+    step(c, s)
+    draw(c, s, nav)
+    assert c.project['request'] == 'h' and asked.running == 'h' and c.paused['project'] is own
 
 
 def test_a_lost_match_and_a_kept_plain_copy_leave_the_hunt_running():

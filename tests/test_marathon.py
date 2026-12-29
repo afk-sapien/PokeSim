@@ -2,14 +2,16 @@ import json
 import random
 from dataclasses import replace
 
+from pokesim.planning import jobs
 from pokesim.policies import marathon
-from pokesim.policies.collection import Collection, candidate
-from pokesim.policies.director import AdventureDirector, category, new_entry
+from pokesim.policies.collection import Collection
+from pokesim.policies.director import category, new_entry
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
 from pokesim.strategy_data import MAPS
 from test_collection import state
 from test_journal_shots import game, scene
+from test_level100_priority import offered, waited
 from test_strategy import mon
 
 
@@ -167,32 +169,13 @@ def test_absolute_budget_stops_a_moving_race():
     assert c.next_marathon > c.clock
 
 
-def test_marathon_never_displaces_missing_entries_or_urgent_supplies():
+def test_a_marathon_is_recreation_and_no_new_entry():
     recreation = dict(marathon.candidate(), key='race')
-    missing = {'method': 'grass', 'species': 1, 'key': 'missing'}
-    supplies = {'method': 'rematch', 'key': 'supplies'}
     assert category(recreation) == 'recreation'
     assert not new_entry(recreation)
 
-    def pick(*projects, short=False):
-        options = [candidate(project, 0, {}, short, set()) for project in projects]
-        return AdventureDirector.select(options, {project['key']: project for project in projects})
-    assert pick(recreation, missing) == missing
-    assert pick(recreation, supplies, short=True) == supplies
-    assert pick(recreation) == recreation
-
 
 def test_candidate_requires_postgame_prior_work_cut_open_gates_and_cooldown():
-    class Selector(AdventureDirector):
-        def __init__(self):
-            super().__init__()
-            self.candidates = []
-            self.completed = {'training': 4}
-
-        def select(self, candidates, projects):
-            self.candidates = list(projects.values())
-            return next((p for p in self.candidates if p['method'] == 'marathon'), self.candidates[0])
-
     for eligible, champion, cut, gates, completed, deadline in (
             (True, True, True, True, 4, 0),
             (False, True, False, True, 4, 0),
@@ -201,15 +184,15 @@ def test_candidate_requires_postgame_prior_work_cut_open_gates_and_cooldown():
             (False, True, True, True, 4, 60000)):
         c = Collection()
         c.completed_champion = champion
-        c.director = Selector()
         c.director.completed['training'] = completed
         c.next_marathon = deadline
+        waited(c, jobs.MARATHON)
         s = checkpoint(0, badges=255, saffron_open=gates, money=50000,
                        owned=frozenset(range(1, 152)), party=(mon(level=100, moves=(15,) if cut else (33,)),))
         nav = Navigator()
         nav.update_story(s)
+        assert (champion and any(p['method'] == 'marathon' for _, p in offered(c, s, nav))) is eligible
         c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Next', 'Next'))
-        assert any(p['method'] == 'marathon' for p in c.director.candidates) is eligible
         if eligible:
             assert c.project['method'] == 'marathon'
             assert c.remaining == marathon.BUDGET

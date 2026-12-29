@@ -1,33 +1,19 @@
-"""A walking return that waits delivered in the cartridge is priced as a new entry with no copy held, otherwise as one
-better-DV catch that gains SMALL a week while it waits."""
+"""A walking return that waits delivered in the cartridge: it goes before the turns, and its claim keeps its date."""
 from contextlib import closing
 from dataclasses import replace
 import json
 import random
-from types import SimpleNamespace
 
 import pytest
 
-from pokesim.planning import values
-from pokesim.planning.arbiter import Tier, rank
+from pokesim.policies.collection import visits
 from pokesim.state import claims as ledger, schema
 from pokesim.store import Store
-from tests.game_data import gen2_game
 
 DAY = 86400
 NOW = 1_800_000_000.0
 # The age of the migrated row: delivered 17 days and an hour before NOW.
 DELIVERED = NOW - 17 * DAY - 3600
-
-
-@pytest.fixture
-def gold():
-    return gen2_game('gold')
-
-
-@pytest.fixture
-def clock(monkeypatch):
-    monkeypatch.setattr(values, 'clock', lambda: NOW, raising=False)
 
 
 def migrated(tmp_path, monkeypatch, *rows, kv=None):
@@ -48,102 +34,23 @@ def migrated(tmp_path, monkeypatch, *rows, kv=None):
     return Store(tmp_path)
 
 
-def test_a_migrated_17_day_old_lugia_return_outranks_a_level_90_training_step(gold, tmp_path, monkeypatch, clock):
-    from pokesim.gen2 import postgame, quests
-    from pokesim.gen2.collection import journey
-    from pokesim.gen2.policy import Goal
-    from pokesim.gen2.training import identity
-    from tests.test_gen2_less_waiting import clock as rtc, expedition, lead, mon, snapshot, stub_activities
-    store = migrated(tmp_path, monkeypatch, ('legendary', '249', ledger.DELIVERED, DELIVERED, 249))
-    with store.reading() as db:
-        row = ledger.get(db, 'legendary', '249')
-    lugia = Goal('legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 9, 9)
-    train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
-    trainee = mon(157, box=None, level=90, trainer_id=1, dvs=(2,) * 5)
-    # The PC holds a perfect Lugia, so a better roll alone is worth next to nothing.
-    state = snapshot([lead(), trainee], [mon(249, box=2, dvs=(15,) * 5, level=60)])
-
-    def plan():
-        policy = expedition(gold)
-        policy.returned, policy.returned_at = {249}, {249: row.get('delivered_at')}
-        policy.collection['postgame'] = postgame.migrate({'activity': {
-            'kind': 'train', 'identity': identity(trainee), 'species': 157, 'level_goal': 100}})
-        return policy
-
-    stub_activities(monkeypatch, **{'postgame.journey': train})
-    monkeypatch.setattr(quests, 'legends', lambda policy, snapshot, Goal, returned=frozenset():
-                        lugia if 249 in returned else None)
-    assert journey(plan(), state, rtc(), Goal).key == 'legend_lugia'
-    # Delivered today, the same return waits behind the training step.
-    monkeypatch.setattr(values, 'clock', lambda: DELIVERED + 3600)
-    assert journey(plan(), state, rtc(), Goal).key == 'collection_train'
-
-
-def test_a_migrated_17_day_old_snorlax_return_outranks_a_level_90_training_step(tmp_path, monkeypatch, clock):
+def test_a_return_is_fetched_before_any_turn_however_good_the_held_copy_is(tmp_path, monkeypatch):
     from pokesim import step_events
-    from pokesim.policies.collection import candidate
     from pokesim.policies.navigation import Navigator
     from test_collection import sid, snorlax_world
     from test_strategy import mon
     store = migrated(tmp_path, monkeypatch, ('event', 'snorlax', ledger.DELIVERED, DELIVERED, 143),
                      kv={step_events.KEY: {'clocks': {'snorlax': step_events.new_clock(0, 50)}}})
     c, s, _ = snorlax_world()
-    # A perfect Snorlax in the party, so a better roll alone is worth next to nothing.
     held = mon(species=sid(143), level=50, hp=200, max_hp=200, dvs=(15,) * 5)
     s = replace(s, owned=frozenset(range(1, 152)), party=s.party + (held,))
     c.returned_events = step_events.available(store)
-    c.clock = 10000
-    training = candidate({'key': 'train', 'method': 'train', 'mastery_needed': True, 'initial_level': 90,
-                          'target_level': 100, 'parent': sid(143)}, 0, {}, 0, s.owned)
-    assert training.tier == Tier.UPGRADE
-
-    def snorlax():
-        nav = Navigator()
-        nav.update_story(s)
-        options, projects, _, _ = c.offers(s, nav, random.Random(1))
-        return next(option for option in options if projects[option.key].get('event_return') == 'snorlax')
-    assert rank([training, snorlax()])[0].key != 'train'
-    # Delivered today, the same return waits behind the training step.
-    monkeypatch.setattr(values, 'clock', lambda: DELIVERED + 3600)
-    assert rank([training, snorlax()])[0] is training
-
-
-def test_both_generations_price_a_waiting_return_with_the_one_rule(gold, monkeypatch, clock):
-    from pokesim.gen2.collection import return_price
-    from pokesim.policies.collection import candidate
-    from tests.test_gen2_less_waiting import lead, mon, snapshot
-    from test_collection import sid
-    asked = []
-    rule = values.delivered_return
-    monkeypatch.setattr(values, 'delivered_return', lambda *args: asked.append(args) or rule(*args))
-    policy = SimpleNamespace(data=gold, demand={}, returned_at={249: NOW - 14 * DAY})
-    held = snapshot([lead()], [mon(249, box=2, dvs=(15,) * 5, level=60)])
-    tier, value = return_price(policy, held, 249)
-    # Two weeks of waiting add SMALL twice.
-    assert tier == Tier.UPGRADE and value == pytest.approx(values.quality_catch(asked[-1][1]) + 2 * values.SMALL)
-    assert asked[-1][0] and asked[-1][2] == 14
-    option = candidate({'key': 'snorlax', 'method': 'static', 'species': sid(143), 'event_return': 'snorlax',
-                        'repeat': True, 'held': True, 'return_days': 2, 'map': 1}, 0, {sid(143): 25.0}, 0,
-                       frozenset(range(1, 152)))
-    assert asked[-1] == (True, 0.25, 2)
-    assert (option.tier, option.value) == (Tier.UPGRADE, values.quality_catch(0.25) + 2 * values.SMALL / 7)
-    assert return_price(policy, snapshot([lead()]), 249) == (Tier.PROGRESS, values.NEW_ENTRY)
-    option = candidate({'key': 'snorlax', 'method': 'static', 'species': sid(143), 'event_return': 'snorlax',
-                        'repeat': True, 'held': False, 'return_days': 2, 'map': 1}, 0, {}, 0, frozenset(range(1, 152)))
-    assert (option.tier, option.value) == (Tier.PROGRESS, values.NEW_ENTRY)
-    policy.demand = {249: 1}
-    assert return_price(policy, held, 249) == (Tier.PROGRESS, values.NEW_ENTRY)
-
-
-def test_a_returns_age_counts_whole_days_from_the_clock(clock):
-    assert values.days_since(None) == 0
-    assert values.days_since(NOW - DAY + 1) == 0
-    assert values.days_since(NOW - 7 * DAY) == 7
-    # A clock set back never makes a return younger than new.
-    assert values.days_since(NOW + DAY) == 0
-    assert values.delivered_return(False, 0.5, 30) == (Tier.PROGRESS, values.NEW_ENTRY)
-    assert values.delivered_return(True, 0.5, 0) == (Tier.UPGRADE, values.quality_catch(0.5))
-    assert values.delivered_return(True, 0.5, 14)[1] == pytest.approx(values.quality_catch(0.5) + 2 * values.SMALL)
+    nav = Navigator()
+    nav.update_story(s)
+    options, projects, _, _ = c.offers(s, nav, random.Random(1))
+    waiting = [visits(projects[option.key]) for option in options]
+    assert any(projects[option.key].get('event_return') == 'snorlax' for option in options)
+    assert waiting == sorted(waiting, reverse=True) and not all(waiting)
 
 
 def test_the_migration_dates_each_delivered_claim_from_its_last_write(tmp_path, monkeypatch):
@@ -218,11 +125,8 @@ def test_a_headless_checkpoint_carries_no_delivery_date_and_its_load_dates_the_d
             '249': NOW + 30 * DAY, '250': None}
 
 
-def test_the_observed_returns_carry_their_delivery_dates(tmp_path, monkeypatch, clock):
-    from pokesim import return_claims, step_events
-    store = migrated(tmp_path, monkeypatch, ('legendary', '150', ledger.DELIVERED, DELIVERED, 150),
-                     ('legendary', '144', ledger.CONSUMED, DELIVERED, 144),
-                     ('event', 'snorlax', ledger.DELIVERED, DELIVERED, 143),
+def test_an_observed_return_carries_its_delivery_date(tmp_path, monkeypatch):
+    from pokesim import step_events
+    store = migrated(tmp_path, monkeypatch, ('event', 'snorlax', ledger.DELIVERED, DELIVERED, 143),
                      kv={step_events.KEY: {'clocks': {'snorlax': step_events.new_clock(0, 50)}}})
-    assert return_claims.delivered_at(store) == {150: DELIVERED}
     assert step_events.available(store)['snorlax']['delivered_at'] == DELIVERED

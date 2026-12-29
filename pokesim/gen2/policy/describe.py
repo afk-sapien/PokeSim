@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 from ...planning import catalogue as listing
+from ...planning.jobs import Teller
 from pokecore.gen2.ram import Memory
 from .. import jobs
-from ..collection import time_of_day
 from .state import STUCK_WAITS, Goal
 
 
-class DescribePart:
+class DescribePart(Teller):
+    job_rules = jobs
+
     def describe(self):
         return f'strategic ({self.mode})'
 
@@ -27,25 +29,11 @@ class DescribePart:
             rows, reason = catalogue(self, snapshot, Memory(self.memory, self.data), Goal)
         return listing.body(2, kinds, rows, reason, query, limit)
 
-    # The activities of the postgame's last draw, best first (postgame.choose), or None before the first. Never saved.
-    postgame_ranking = None
-
-    def bot_story(self, snapshot):
-        return jobs.story(self, snapshot)
-
-    def bot_job(self, snapshot):
-        if self.memory is None:
-            return jobs.record.Now()
-        return jobs.now(self, snapshot, time_of_day(Memory(self.memory, self.data)))
-
     def bot_jobs(self, snapshot):
-        return None if self.memory is None else jobs.ranked(self, snapshot, time_of_day(Memory(self.memory, self.data)))
+        return self.turns.coming
 
     def bot_pick(self):
-        return self.postgame_ranking
-
-    def bot_job_met(self, snapshot, job):
-        return jobs.met(snapshot, job)
+        return self.turns.coming
 
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4)."""

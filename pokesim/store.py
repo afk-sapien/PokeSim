@@ -30,7 +30,6 @@ MILESTONE_KIND = ("type, CASE WHEN type='champion' THEN '' "
                   "ELSE title END")
 # The most entries one prune clears. It runs on the game thread, so a backlog clears over several autosaves.
 ATTACHMENT_ROUND = 500
-FLOOR_REFUSALS = 'floor-refusals-v1'
 
 
 def kept(read):
@@ -406,14 +405,6 @@ class Store:
         value = self.read('pc_favor')
         return value if value in ('shiny', 'dvs') else None
 
-    def note_floor_refusal(self, floor):
-        """Count a hunt ``floor`` refused that the price ranked above the decision's pick. The floors, Gen I's
-        PASS_FLOOR and Gen II's REFUSED_BELOW, are backstops, and this says how often one still decides."""
-        with self.transaction():
-            counts = self.get(FLOOR_REFUSALS) or {}
-            counts[floor] = counts.get(floor, 0) + 1
-            self.set(FLOOR_REFUSALS, counts)
-
     def attach(self, policy, generation=1):
         from .planning.losses import Losses
         from .runtime.supervision import Tables
@@ -427,7 +418,6 @@ class Store:
         policy.release_requests = self.release_requests
         policy.prune_release_requests = self.prune_release_requests
         policy.pc_favor = self.pc_favor
-        policy.floor_refused = self.note_floor_refusal
         # One for the store's life, so a new game's policy goes on with the same queue.
         if getattr(self, 'requests', None) is None:
             from .runtime.requests import Requests

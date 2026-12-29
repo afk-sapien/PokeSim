@@ -68,7 +68,7 @@ def observe(host, snap, now, *, returns=True):
         store, policy, memory = host.store, host.policy, host.pb.memory
         collection = getattr(policy, 'collection', None)
         from . import champion_shop, step_events
-        from .return_claims import claims, delivered_at
+        from .return_claims import claims
         tracker = getattr(host, 'step_tracker', None)
         if tracker is not None:
             tracker.flush()
@@ -85,7 +85,6 @@ def observe(host, snap, now, *, returns=True):
         ready, closed = claims(store)
         if collection is not None:
             collection.returned_legendaries, collection.closed_legendaries = ready, closed
-            collection.returned_at = delivered_at(store)
         recovery_events, recovered = host.legendary_recovery.observe(snap, memory, now, repeat=ready,
                                                                      blocked=closed)
         restored |= recovered

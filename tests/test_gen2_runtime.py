@@ -15,6 +15,7 @@ from pokesim.gen2.data import GameData, constants, number
 from pokesim.gen2.navigation import Navigator
 from pokecore.gen2.ram import calculated_stats, experience_at, experience_progress
 from pokesim.gen2.sprites import portrait
+from pokesim.gen2.turns import Turns
 from pokesim.gen2.web import Reference
 from pokesim.play_clock import PlayClock
 from pokesim.runtime.game_loop import GEN2_WAIT
@@ -64,7 +65,7 @@ def test_game_corner_prize_stops_after_native_receipt():
 def test_game_corner_waits_for_earned_money(real_data):
     from pokesim.gen2.gamecorner import journey
     snapshot = SimpleNamespace(owned=set(), coins=0, money=0, hall_of_fame_count=2,
-                               items=((real_data.items['COIN_CASE'], 1),))
+                               items=((real_data.items['COIN_CASE'], 1),), event=lambda name: True)
     policy = SimpleNamespace(data=real_data, collection={})
     assert journey(policy, snapshot, None) is None
     assert policy.collection['funding'] == 3
@@ -1679,7 +1680,7 @@ def test_tower_win_count_excludes_the_opponent_that_defeated_the_player(real_dat
     policy = Policy(real_data)
     policy.memory = None
     policy.collection['tower'] = {'entered': True, 'returning': False, 'cap': 30, 'original': []}
-    values = {'sNrOfBeatenBattleTowerTrainers': entered, 'wBattleResult': result}
+    values = {'sNrOfBeatenBattleTowerTrainers': entered, 'wBattleResult': result, 'wCurDay': 3}
     monkeypatch.setattr(tower, 'Memory', lambda *args: SimpleNamespace(byte=lambda name: values[name]))
     snapshot = SimpleNamespace(map=real_data.map_ids['BATTLE_TOWER_1F'], party=(), frame=100)
     assert tower.journey(policy, snapshot, Goal) is None
@@ -1738,12 +1739,12 @@ def test_slowking_branch_breeds_another_slowpoke(real_data):
     from pokesim.gen2.breeding import journey
     from pokesim.gen2.policy import Goal
     slowbro = SimpleNamespace(species=80, moves=(33,), egg=False, box=None, gender='Female', trainer_id=1,
-                              dvs=(0, 2, 4, 6, 8), level=40)
+                              dvs=(0, 2, 4, 6, 8), level=40, shiny=False)
     ditto = SimpleNamespace(species=132, moves=(144,), egg=False, box=None, gender='Genderless', trainer_id=1,
-                            dvs=(0, 1, 3, 5, 7), level=30)
+                            dvs=(0, 1, 3, 5, 7), level=30, shiny=False)
     snapshot = SimpleNamespace(party=(slowbro, slowbro, ditto), stored=(), daycare=(None, None),
                                owned={79, 80, 132}, money=10000, egg_ready=False)
-    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, demand={},
+    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, demand={}, turns=Turns(),
                              person=lambda *args: 'deposit')
     assert journey(policy, snapshot, Goal) == 'deposit'
     assert policy.collection['breeding']['target'] == 79
@@ -1754,12 +1755,12 @@ def test_level_100_chansey_breeds_a_partner_that_can_evolve(real_data):
     from pokesim.gen2.breeding import journey
     from pokesim.gen2.policy import Goal
     chansey = SimpleNamespace(species=113, moves=(1,), egg=False, box=None, gender='Female',
-        trainer_id=1, dvs=(0, 2, 4, 6, 8), level=100)
+        trainer_id=1, dvs=(0, 2, 4, 6, 8), level=100, shiny=False)
     ditto = SimpleNamespace(species=132, moves=(144,), egg=False, box=None, gender='Genderless',
-        trainer_id=1, dvs=(0, 1, 3, 5, 7), level=20)
+        trainer_id=1, dvs=(0, 1, 3, 5, 7), level=20, shiny=False)
     snapshot = SimpleNamespace(party=(chansey, chansey, ditto), stored=(), daycare=(None, None),
         owned={113, 132}, money=10000, egg_ready=False)
-    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, demand={},
+    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, demand={}, turns=Turns(),
                              person=lambda *args: 'deposit')
     assert journey(policy, snapshot, Goal) == 'deposit'
     assert policy.collection['breeding']['target'] == 113
@@ -1808,7 +1809,7 @@ def test_level_100_partners_can_still_use_evolution_stones(real_data):
     snapshot = SimpleNamespace(party=(mon,), stored=(), owned=set(range(1, 252)) - {182},
         items=((real_data.items['SUN_STONE'], 1), (real_data.items['EXP_SHARE'], 1)),
         map=real_data.map_ids['GOLDENROD_CITY'], x=1, y=1)
-    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0)
+    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, turns=Turns())
     assert {row[4] for row in projects(policy, snapshot, 'day')} == {182}
     assert journey(policy, snapshot, SimpleNamespace(byte=lambda name: 1), Goal).key == 'collection_evolve_item'
 
@@ -1839,7 +1840,7 @@ def test_breeding_pair_search_is_reused_until_the_collection_changes(real_data, 
     from pokesim.gen2 import breeding
     def mon(species, gender, dvs, box=None):
         return SimpleNamespace(species=species, moves=(33,), egg=False, box=box, gender=gender,
-            trainer_id=1, dvs=dvs, level=20, experience=8000, stat_exp=(0,) * 5, position=0)
+            trainer_id=1, dvs=dvs, level=20, experience=8000, stat_exp=(0,) * 5, position=0, shiny=False)
     lead = mon(155, 'Male', (0, 2, 4, 6, 8))
     ditto, pikachu = mon(132, 'Genderless', (0, 1, 3, 5, 7)), mon(25, 'Male', (0, 2, 4, 6, 8), box=0)
     snapshot = SimpleNamespace(party=(lead, ditto), stored=(pikachu,), daycare=(None, None), owned={25, 132, 155})
@@ -1944,10 +1945,10 @@ def test_the_pair_search_gives_the_same_answer_on_objects_that_hold_only_its_vie
     owned = set(rng.sample(range(1, 252), 150)) | set(kinds[:6])
 
     def only_view(mon):
-        # Gender is the species' ratio against two DVs, so the view holds it as the search reads it.
+        # The DVs decide the gender and the shiny flag, so the view holds both as the search reads them.
         fields = dict(species=mon.species, egg=mon.egg, box=None if mon.box is None else 0,
                       moves=tuple(sorted(FIELD_MOVES.intersection(mon.moves))), dvs=mon.dvs,
-                      trainer_id=mon.trainer_id, level=99 if mon.level < 100 else 100, gender=mon.gender)
+                      trainer_id=mon.trainer_id, level=99 if mon.level < 100 else 100, gender=mon.gender, shiny=mon.shiny)
         if mon.species == TYROGUE:
             fields.update(level=mon.level, stat_exp=mon.stat_exp)
         return SimpleNamespace(**fields)
@@ -2034,7 +2035,7 @@ def test_pokedex_hunt_asks_each_species_once_and_skips_a_table_nobody_is_hunted_
     from pokesim.gen2 import collection
     rows = [{'species': species, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 10} for species in (16, 16, 19, 16, 19)]
     asked = []
-    monkeypatch.setattr(collection, 'hunt_wanted', lambda policy, snapshot: lambda species: asked.append(species))
+    monkeypatch.setattr(collection, 'hunt_wanted', lambda *args: lambda species: asked.append(species))
     monkeypatch.setattr(collection, 'usable', lambda *args: pytest.fail('a row was walked'))
     policy = SimpleNamespace(data=SimpleNamespace(encounters=rows), collection={}, no_room=lambda snapshot: False,
                              monitor_tables={})
@@ -2469,13 +2470,13 @@ def test_boxed_tower_partner_with_an_hm_can_breed_its_missing_baby(real_data):
     from pokesim.gen2.breeding import journey
     from pokesim.gen2.policy import Goal
     magmar = SimpleNamespace(species=126, moves=(70, 94, 53, 7), egg=False, box=0, gender='Male',
-        trainer_id=1, dvs=(0, 2, 4, 6, 8), level=30)
+        trainer_id=1, dvs=(0, 2, 4, 6, 8), level=30, shiny=False)
     ditto = SimpleNamespace(species=132, moves=(144,), egg=False, box=1, gender='Genderless',
-        trainer_id=1, dvs=(0, 1, 3, 5, 7), level=30)
+        trainer_id=1, dvs=(0, 1, 3, 5, 7), level=30, shiny=False)
     lead = SimpleNamespace(species=157, moves=(33,), egg=False, box=None, trainer_id=2, dvs=(1,) * 5, level=40)
     snapshot = SimpleNamespace(party=(lead,), stored=(magmar, ditto), daycare=(None, None),
         owned={126, 132, 157}, money=10000, egg_ready=False)
-    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, demand={},
+    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, demand={}, turns=Turns(),
         storage_goal=lambda snapshot: Goal('pc', 'Use the PC', 'OLIVINE_POKECENTER_1F', 9, 2, 'up'))
     assert journey(policy, snapshot, Goal).key == 'collection_breed_pc'
     assert policy.collection['breeding']['target'] == 240
@@ -2554,7 +2555,7 @@ def test_tower_berry_respects_native_daily_flags_and_bag_capacity(real_data, mon
         return
     from pokesim.gen2 import tower
     from pokesim.gen2.policy import Goal
-    values = {'wDailyFlags1': 16, 'wFruitTreeFlags': 0}
+    values = {'wDailyFlags1': 16, 'wFruitTreeFlags': 0, 'wCurDay': 3}
     monkeypatch.setattr(tower, 'Memory', lambda *args: SimpleNamespace(byte=lambda name, *args: values[name]))
     # Save memory reads as zeros, so no won prize is owed.
     policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, decisions=0, clock=0,

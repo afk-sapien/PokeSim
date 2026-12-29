@@ -138,7 +138,6 @@ DOMAINS = (
 
     Domain('activity-ledger-v1', 'pokesim.activity_ledger', SURVIVES),
     Domain('adventure-counters-v1', 'pokesim.adventure_counters', SURVIVES),
-    Domain('floor-refusals-v1', 'pokesim.store', SURVIVES),
     Domain('adventure-statistics-v1', 'pokesim.statistics', SURVIVES),
     Domain('trade-statistics-v1', 'pokesim.trade_statistics', SURVIVES),
     Domain('capture-gift-backfill-v1', 'pokesim.catches', SURVIVES, GEN1),

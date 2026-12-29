@@ -11,7 +11,7 @@ from pokecore.gen1_battle_power import dv_rating
 from pokecore.identity import family_key
 
 from ..planning import decide
-from ..planning.queue import AFTER_CHAMPION, ANY, EVOLVE, HUNT, SHINY, STUCK, TRAIN
+from ..planning.queue import AFTER_CHAMPION, ANY, EVOLVE, HUNT, RESTS, SHINY, STUCK, TRAIN
 from ..runtime.policy import Action
 from ..stalls import ended
 from ..trade.preferences import answers, assign, base, tagged
@@ -179,7 +179,9 @@ def offer(rungs, mem, Goal):
         return
     for row in tuple(asked):
         key, (name, build) = key_of(row), BUILDS[row.kind]
-        if standing_down(policy, rung_key(key)):
+        if row.rests is not None:
+            why = RESTS
+        elif standing_down(policy, rung_key(key)):
             why = STUCK
         else:
             why = rungs.ask(key, name, lambda row=row, build=build: build(policy, snapshot, mem, Goal, row))

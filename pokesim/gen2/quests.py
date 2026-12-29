@@ -116,7 +116,8 @@ def flash_gift(policy, snapshot, picked=None):
             or getattr(getattr(policy, 'goal', None), 'key', None) == 'gift_hm05'
             or picked is not None and dark(data, data.map_ids.get(picked.map_name))):
         return None
-    return policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript')
+    # The dark trip after it picks its own lead.
+    return own(policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript'), 'keep')
 
 
 def gifts(policy, snapshot, Goal):
@@ -353,16 +354,13 @@ def trip_waits(policy, rung, dex):
 
 
 def trip_due(policy, snapshot):
-    """Whether a Lugia or Ho-Oh trip worth a new entry is due and its rung can offer it. None is due before Red
+    """Whether a Lugia or Ho-Oh trip is due and its rung can offer it. None is due before Red
     is beaten, since the ladder does not run."""
-    from ..planning.arbiter import Tier
-    from .collection import return_price
     from .kanto import red_beaten
     if not red_beaten(policy, snapshot):
         return False
     owned = set(snapshot.owned)
-    rungs = [('legends', set())] + [('returned', {dex}) for dex in policy.returned
-                                    if return_price(policy, snapshot, dex)[0] == Tier.PROGRESS]
+    rungs = [('legends', set())] + [('returned', {dex}) for dex in policy.returned]
     return any(not trip_waits(policy, rung, dex)
                for rung, returned in rungs for dex in static_due(policy, snapshot, owned - returned))
 

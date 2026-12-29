@@ -53,26 +53,44 @@ def at(key, title, reason, map_name, x, y, facing=None):
     return Goal(key, title, reason, ((MAPS[map_name], x, y),), facing, facing is not None)
 
 
+def approaches_to(m, obj, tile):
+    """Where to stand on map ``m``, and facing which way, to face the object ``obj`` on ``tile``."""
+    world, (x, y) = WORLD[m], tile
+    # A tile under another standing object cannot be reached. The Fighting Dojo's two balls sit side by
+    # side, and an A press below the wrong one takes the wrong gift for good.
+    occupied = {(o[0], o[1]) for o in world["objects"] if o is not obj and o[3] == "STAY"}
+    approaches, blocked = [], []
+    for dx, dy, facing in ((0, 1, "up"), (1, 0, "left"), (0, -1, "down"), (-1, 0, "right")):
+        tx, ty = x + dx, y + dy
+        if 0 <= ty < world["height"] and 0 <= tx < world["width"] and world["tiles"][ty][tx] in world["passable"]:
+            (blocked if (tx, ty) in occupied else approaches).append((m, tx, ty, facing))
+    # A standing object can be hidden, so its tile is a last resort rather than never used.
+    return tuple(approaches or blocked)
+
+
+def followed(goal, nav):
+    """``goal``, or the same goal beside the person it is about once they walked off their own tile."""
+    if not goal.interact or not goal.approaches or {m for m, *_ in goal.approaches} != {nav.live_map}:
+        return goal
+    for obj, tile in zip(WORLD[nav.live_map]["objects"], nav.live_positions):
+        if obj[3] == "WALK" and tile != tuple(obj[:2]) and approaches_to(nav.live_map, obj, obj[:2]) == goal.approaches:
+            approaches = approaches_to(nav.live_map, obj, tile)
+            if approaches:
+                return replace(goal, targets=tuple(p[:3] for p in approaches), facing=approaches[0][3],
+                               approaches=approaches)
+    return goal
+
+
 def object_goal(key, title, reason, map_name, text_fragment):
     m = MAPS[map_name]
     world = WORLD.get(m)
     if world:
         obj = next((o for o in world["objects"] if text_fragment in o[4]), None)
         if obj:
-            x, y = obj[:2]
-            # A tile under another standing object cannot be reached. The Fighting Dojo's two balls sit side by
-            # side, and an A press below the wrong one takes the wrong gift for good.
-            occupied = {(o[0], o[1]) for o in world["objects"] if o is not obj and o[3] == "STAY"}
-            approaches, blocked = [], []
-            for dx, dy, facing in ((0, 1, "up"), (1, 0, "left"), (0, -1, "down"), (-1, 0, "right")):
-                tx, ty = x + dx, y + dy
-                if 0 <= ty < world["height"] and 0 <= tx < world["width"] and world["tiles"][ty][tx] in world["passable"]:
-                    (blocked if (tx, ty) in occupied else approaches).append((m, tx, ty, facing))
-            # A standing object can be hidden, so its tile is a last resort rather than never used.
-            approaches = approaches or blocked
+            approaches = approaches_to(m, obj, obj[:2])
             if approaches:
                 return Goal(key, title, reason, tuple(p[:3] for p in approaches), approaches[0][3], True,
-                            approaches=tuple(approaches))
+                            approaches=approaches)
         targets = tuple((m, x, y) for x, y, *_ in world["warps"])
         return Goal(key, title, reason, targets)
     return Goal(key, title, reason)

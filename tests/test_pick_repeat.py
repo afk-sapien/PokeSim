@@ -7,6 +7,7 @@ import pytest
 
 from pokesim import progress_events
 from pokesim.invariants import (PURSE, PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, count, progressed)
+from pokesim.state.journal import progress_rows
 from pokesim.store import Store
 
 REMATCH, MARATHON, TRAIN = '3:rematch:LORELEIS_ROOM', '6:marathon:route', '2:train:CHANSEY'
@@ -286,30 +287,26 @@ def test_gen2_counts_pick_repeat_with_no_limit(tmp_path):
     assert worker.invariants.tripped == {} and worker.invariants.reported() == {}
 
 
-def test_a_pick_with_no_progress_is_dry_until_its_key_progresses():
+def test_a_purse_rise_starts_the_count_again():
     repeats = Repeats()
-    repeats.now = 500
-    feed(repeats, goal(REMATCH), ('league', REMATCH, 1, None, None), goal(MARATHON))
-    # A lap is no progress, so the rematch is dry from the clock of its pick.
-    assert repeats.dry == {REMATCH: 500, MARATHON: 500} and repeats.since == [1, 'rematch']
-    # A progress row during a pick, read before its goal row, makes that pick not dry.
-    repeats.now = 900
-    feed(repeats, ('dex', REMATCH, 1, None, None), goal(REMATCH))
-    assert repeats.dry == {MARATHON: 500} and repeats.since == [1, 'rematch']
-    # A purse rise is read after the pick's goal row, so it takes back that pick's dry mark.
     repeats.paid(10000)
     feed(repeats, goal(MARATHON))
+    assert repeats.since == [1, 'marathon']
     repeats.paid(40000)
-    assert repeats.dry == {} and repeats.since == [0, None]
+    assert repeats.since == [0, None]
 
 
-def test_picks_since_a_pokemons_best_count_every_key():
+def test_with_no_store_or_one_that_fails_the_count_reads_nothing(caplog):
     repeats = Repeats()
-    feed(repeats, goal(REMATCH), goal(TRAIN), ('level', TRAIN, 0, 'a', 50), goal(MARATHON), goal(REMATCH))
-    # A pick's rows come before its goal row, so the level came in the marathon's pick, one of the two since.
-    assert repeats.since_best((113, 'a')) == 2
-    # A Pokémon with no new best counts from when the count began.
-    assert repeats.since_best((113, 'b')) == 4
+    assert repeats.reading(progress_rows) is None
+
+    class Broken:
+        def reading(self):
+            raise OSError('gone')
+
+    repeats.store = Broken()
+    assert repeats.reading(progress_rows) is None and repeats.reading(progress_rows) is None
+    assert repeats.failed and caplog.text.count('cannot read the progress rows') == 1
 
 
 def test_a_worker_without_a_goal_watch_counts_no_picks():

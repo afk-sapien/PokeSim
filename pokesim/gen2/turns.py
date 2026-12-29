@@ -1,0 +1,107 @@
+"""Which rung of the collection works next in Gold, Silver and Crystal (docs/design/goal-queue.md section 7).
+
+A long turn goes to one rung at a time (planning/rotation.py). A short visit goes before it, the one that waited
+longest first, and the turn goes on with the time it had left.
+"""
+from __future__ import annotations
+
+from pokecore.identity import family
+
+from ..planning.jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
+from ..planning.rotation import KINDS, Rotation, Work
+from . import jobs
+
+# The rungs that can fill a turn of each kind. A postgame activity is named by its own kind (postgame.ACTIVITY).
+RUNGS = {CATCH: ('hunt', 'legends'), SHINY: ('postgame',), TRAIN: ('postgame',), BETTER: ('postgame',),
+         EVOLVE: ('training',), BREED: ('breed',), MARATHON: ('postgame',)}
+
+# Frames between two looks for short work during a turn.
+LOOK = 3600
+
+
+class Turns:
+    def __init__(self, data=None):
+        data = data or {}
+        self.rotation = Rotation(data.get('rotation'))
+        # The rung and the subject of the turn under way, and the clock its last decision was made at.
+        self.rung, self.subject, self.clock = data.get('rung'), data.get('subject'), data.get('clock')
+        # The clock each visit on offer was first seen at, by rung.
+        self.since = dict(data.get('since', {}))
+        # The clock short work was last asked for with nothing on offer, or None. Never saved.
+        self.looked = None
+        # The turn under way and the ones after it as jobs of the queue, or None before the first. Never saved.
+        self.job = self.coming = None
+
+    def to_dict(self):
+        return {'rotation': self.rotation.to_dict(), 'rung': self.rung, 'subject': self.subject, 'clock': self.clock,
+                'since': dict(self.since)}
+
+    def tick(self, policy):
+        """Charge the turn under way for the time since the last decision, when that one worked on it."""
+        if self.rung is not None and self.clock is not None and getattr(policy, 'ladder_record', None) == self.rung:
+            self.rotation.charge(max(0, policy.clock - self.clock))
+        self.clock = policy.clock
+
+    def looks(self, clock):
+        """Whether to ask for short work. A turn under way asks once a minute, since a hunt decides after each battle."""
+        return self.rung is None or self.rotation.over or self.looked is None or not 0 <= clock - self.looked < LOOK
+
+    def waited(self, name, clock):
+        return self.since.setdefault(name, clock)
+
+    def seen(self, asked, offered):
+        """Forget the wait of each rung that was ``asked`` and has nothing on offer any more."""
+        self.since = {name: since for name, since in self.since.items() if name not in asked or name in offered}
+
+    def work(self, policy, snapshot, kind, rung, goal):
+        """What a turn of ``rung`` with ``goal`` is, read while the rung's own writes stand."""
+        job = jobs.of(policy, snapshot, rung, goal)
+        # The quests of the legendaries share their steps, so they are one subject.
+        subject = rung if rung == 'legends' or job is None or job.species is None else family(job.species)
+        return Work(kind, subject, (getattr(goal, 'trip', None) or goal).map_name, first=rung in ('hunt', 'legends'), item=job)
+
+    def goes_on(self, work):
+        return work.kind == self.rotation.kind and work.subject == self.subject
+
+    def begin(self, rung, work, coming):
+        """Start the turn ``work``, whose ``item`` is its job and its offer."""
+        self.rotation.begin(work)
+        self.rung, self.subject, self.job, self.coming = rung, work.subject, work.item[0], coming
+
+    def end(self, policy):
+        """Close the turn under way. What its hunt or training counted stays in the monitor's tables."""
+        from .postgame import finish
+        state = policy.collection
+        finish(policy)
+        state['target'] = None
+        if state.get('training') and state['training'].get('request') is None:
+            state['training'] = None
+        self.rung = self.subject = self.job = None
+
+
+def take(rungs, ask, fun):
+    """Offer the turn under way, or once it is over what each kind could do next, in the order they come.
+
+    ``ask(kind, rung, start)`` offers one rung, which starts nothing new without ``start``. ``fun`` offers what runs
+    between two turns, at most once a day.
+    """
+    policy, turns = rungs.policy, rungs.policy.turns
+    if not rungs.survey:
+        # A battle that starts belongs to the turn it began in.
+        if turns.rung is not None and (not turns.rotation.over or rungs.snapshot.in_battle):
+            ask(turns.rotation.kind, turns.rung, False)
+            if rungs.active():
+                return
+        turns.end(policy)
+    fun()
+    if rungs.active() and not rungs.survey:
+        return
+    found = set()
+    for kind in turns.rotation.kinds([kind for kind in KINDS if kind in RUNGS]):
+        for rung in RUNGS[kind]:
+            ask(kind, rung, True)
+        found = {work.kind for work in rungs.works.values()}
+        # The one that runs and the three the queue shows after it.
+        if len(found) > jobs.record.SHOWN and not rungs.survey:
+            break
+    rungs.settle(turns.rotation.order([*rungs.works.values()]))

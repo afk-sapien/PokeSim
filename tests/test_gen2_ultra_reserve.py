@@ -21,7 +21,7 @@ def test_a_hunt_left_with_only_the_trips_ultra_balls_stands_down_and_the_shop_re
     assert reserved_ultras(policy, snapshot) == ULTRA_STOCK
     assert ledger.hunt_balls(policy, snapshot) == 0
     assert not pg.hunting(policy, snapshot)
-    assert kinds.activity({'kind': 'search'}).done(policy, snapshot, {}, None)
+    assert kinds.activity({'kind': 'shiny'}).done(policy, snapshot, {'row': {'species': None}}, None)
     assert 'balls' in rows(policy, snapshot)
     battle(snapshot, 98)
     assert 'ULTRA BALL' not in policy.ball_labels(snapshot)
@@ -115,8 +115,7 @@ def test_a_stood_down_rung_keeps_the_stock_for_the_other_rungs_due_trip(data):
 
 
 @pytest.mark.parametrize('dex', [249, 250])
-def test_only_a_return_worth_a_new_entry_reserves_as_a_missing_legendary_does(data, dex):
-    """A return with a copy already held is worth only one better roll (collection.return_price)."""
+def test_a_return_reserves_as_a_missing_legendary_does_also_with_a_copy_held(data, dex):
     from pokesim.gen2 import ledger
     from pokesim.gen2.quests import ULTRA_STOCK, reserved_ultras, trip_due
     ultra = data.items['ULTRA_BALL']
@@ -124,8 +123,8 @@ def test_only_a_return_worth_a_new_entry_reserves_as_a_missing_legendary_does(da
     assert dex in snapshot.owned and policy.returned == {dex}
     assert reserved_ultras(policy, snapshot) == ULTRA_STOCK and ledger.hunt_balls(policy, snapshot) == 0
     snapshot.stored = (SimpleNamespace(species=dex, egg=False, dvs=(15, 15, 15, 15, 15), trainer_id=1),)
-    assert not trip_due(policy, snapshot)
-    assert reserved_ultras(policy, snapshot) == 0 and ledger.hunt_balls(policy, snapshot) == ULTRA_STOCK
+    assert trip_due(policy, snapshot)
+    assert reserved_ultras(policy, snapshot) == ULTRA_STOCK and ledger.hunt_balls(policy, snapshot) == 0
 
 
 @pytest.mark.parametrize('case', ['beast', 'red'])

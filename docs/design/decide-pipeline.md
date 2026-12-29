@@ -48,7 +48,7 @@ Two shadow points watch it today. `overworld` (L1104-1106) compares the arbiter 
 | policy.py:371-626 | `story`: Cable Club exit, Time Capsule restore, tower, contest, the Johto story, then `kanto.journey` (`kanto.py:4`) | 81 early returns in source order |
 | kanto.py:71 | the collection, once the story is done | return |
 | policy.py:368-369 | boss training (`boss_training`, L1103) | replaces the story goal, as Gen I L587 |
-| collection.py:811 | `holds`: a contest, Tower challenge, League funding run or postgame League run under way, or no ball pocket that can catch | return before any rung |
+| collection.py:811 | `holds`: a contest, Tower challenge or League funding run under way, or no ball pocket that can catch | return before any rung |
 | collection.py:798-892 | `journey` builds a `Ladder` (L607) with 27 offer rungs (L850-888) | offers weighed two at a time (L735). Asking a rung can change saved state, so the ladder saves the state before each rung and undoes the losers (L634-683) |
 | collection.py:884 | postgame rung, `postgame.choose` (`postgame.py:340`) | an offer that ranks its own options on the full arbiter |
 | policy.py:1486 | release | replace |

@@ -3,7 +3,8 @@ import random
 from dataclasses import replace
 from unittest.mock import Mock
 
-from pokesim.policies.collection import Collection, candidate, training_targets
+from pokesim.planning import jobs
+from pokesim.policies.collection import Collection, training_targets
 from pokesim.policies.director import AdventureDirector
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
@@ -11,6 +12,7 @@ from pokesim.planning.monitor import STAND_DOWNS
 from pokesim.runtime.supervision import MONITOR_KEY, Tables
 from pokesim.strategy_data import ITEMS, MAPS, WORLD
 from test_collection import reloaded, sid, state
+from test_level100_priority import offered, waited
 from test_strategy import flags, mon
 
 
@@ -22,11 +24,6 @@ class Kv(dict):
 def stand_downs(director):
     """Stand-downs in a row per project key."""
     return director.monitor.rows(STAND_DOWNS)
-
-
-def pick(director, *projects):
-    """The director's pick among ``projects``, each a (Candidate, project) pair."""
-    return director.select([option for option, _ in projects], {option.key: project for option, project in projects})
 
 
 def test_restarts_preserve_repeated_failure_backoff_and_ignore_the_old_recent_picks():
@@ -47,21 +44,6 @@ def test_restarts_preserve_repeated_failure_backoff_and_ignore_the_old_recent_pi
     restored.finish(catch, second_retry, True, 'Caught Pidgey')
     assert 'pidgey' not in stand_downs(restored)
     assert restored.completed == {'collection': 1}
-
-
-def test_a_rematch_waits_behind_every_other_project_unless_money_is_short():
-    rematch = {'method': 'rematch', 'hof_count': 3, 'key': 'rematch'}
-    explore = {'method': 'explore', 'map': 1, 'target': (1, 2, 3), 'key': 'explore'}
-    train = {'method': 'train', 'parent': sid(113), 'key': 'chansey', 'initial_level': 50, 'target_level': 60,
-             'mastery_needed': True}
-    rows = [(candidate(project, 0, {}, False, set()), project) for project in (rematch, explore, train)]
-    assert pick(AdventureDirector(), *rows) == train
-    # A rematch takes the longest.
-    assert pick(AdventureDirector(), *rows[:2]) == explore
-    assert pick(AdventureDirector(), rows[0]) == rematch
-    short = [(candidate(project, 0, {}, True, set()), project) for project in (rematch, train)]
-    assert pick(AdventureDirector(), *short) == rematch
-    assert AdventureDirector().select([], {}) is None
 
 
 def test_productive_training_hard_limit_is_advanced_and_does_not_escalate_failure():
@@ -147,8 +129,7 @@ def test_full_dex_still_selects_training_and_level_100_has_no_training_candidate
               owned=frozenset(range(1, 152)), party=(mon(species=sid(113), level=99),),
               items=tuple((ITEMS[item], 10) for item in ('POKE_BALL', 'OLD_ROD', 'GOOD_ROD', 'SUPER_ROD')))
     c.observe(s)
-    c.director.select = Mock(side_effect=lambda candidates, projects:
-                             next(project for project in projects.values() if project['method'] == 'train'))
+    waited(c, jobs.TRAIN)
     goal = c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
     assert goal.key == 'collect_train'
     assert c.project['target_level'] == 100
@@ -156,10 +137,8 @@ def test_full_dex_still_selects_training_and_level_100_has_no_training_candidate
     c = Collection()
     s = replace(s, party=(replace(s.party[0], level=100),))
     c.observe(s)
-    c.director.select = Mock(wraps=c.director.select)
-    assert c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan')).key in ('collect_rematch', 'collect_hunt')
-    assert all(project['method'] != 'train' for project in c.director.select.call_args.args[1].values())
-    assert c.project['method'] != 'train'
+    assert all(project['method'] != 'train' for _, project in offered(c, s, nav))
+    assert c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan')).key == 'collect_hunt'
 
 
 def test_high_level_training_has_encounters_and_boxed_partner_uses_existing_pc_flow():
@@ -217,6 +196,8 @@ def test_a_project_budget_survives_a_restart_and_a_catch_makes_it_whole_again():
     assert restored.remaining == 36000
     restored.remaining = 120
     restored.observe(replace(caught, frame=600))
+    assert restored.project is not None, 'a hunt never ends inside a battle'
+    restored.observe(replace(caught, frame=720, in_battle=0))
     assert restored.project is None
     assert restored.director.outcomes[-1]['reason'] == 'Expedition time budget reached'
     assert 'budget:pidgey' not in restored.director.progress.get('progress_frames', {})
@@ -235,6 +216,8 @@ def test_a_project_that_spared_its_cap_ends_as_at_its_budget():
     assert c.charged[:2] == (120, 'pidgey') and c.charged[3] is project
     project['capped'] = True
     c.observe(replace(start, frame=240, in_battle=1))
+    assert c.project is project
+    c.observe(replace(start, frame=360))
     assert c.project is None
     assert c.director.outcomes[-1]['reason'] == 'Expedition time budget reached'
 

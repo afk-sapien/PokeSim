@@ -17,6 +17,7 @@ import statistics
 import sys
 
 from pokecore.gen1 import H_RANDOM_ADD, H_RANDOM_SUB
+from pokesim.planning import rotation as turns
 from pokesim.stalls import GATE_QUIET as GATE_QUIET
 
 # hRandomAdd and hRandomSub in pret/pokered, which Yellow keeps. Gold, Silver and Crystal read theirs from the symbols.
@@ -66,7 +67,7 @@ def describe(goal):
 
 def _hunt(description):
     """(kind, target, title without the place), or None for a description it cannot read."""
-    if re.fullmatch(r'Search for a shiny in .+', description):
+    if re.fullmatch(r'Search for a shiny .+', description):
         return 'shiny', None, 'Search for a shiny'
     if match := re.fullmatch(r'Search for a stronger (.+?) in .+', description):
         return 'quality', match[1], f'Search for a stronger {match[1]}'
@@ -318,6 +319,36 @@ def randomize(code, rom):
     return code
 
 
+class HuntTurns:
+    """The hunt spans of the bot's turn under way (planning/rotation.py). A hunt that had its turn is work done, also when
+    it met nothing, so its spans are credited as the turn ends. One given up early stays dry."""
+
+    def __init__(self):
+        self.spans, self.turn, self.spent = [], None, 0
+
+    def look(self, policy, goal, span):
+        """``span`` is run_one's open span. Returns the dry spans of a turn that ended since the last look."""
+        rotation = getattr(getattr(policy, 'turns', None), 'rotation', None) or getattr(
+            getattr(policy, 'collection', None), 'rotation', None)
+        if rotation is None:
+            return []
+        ended = []
+        if rotation.turns != self.turn:
+            ended = [each for each in self.spans if not each[2]] if self.spent >= turns.HUNT_TURN / 2 else []
+            self.spans = []
+        self.turn, self.spent = rotation.turns, rotation.spent
+        if rotation.kind in turns.HUNTS and goal is not None and goal.key in HUNTS and all(each is not span for each in self.spans):
+            self.spans.append(span)
+        return ended
+
+    def credit(self, policy, goal, span, wasted):
+        """Look, and take the spans of an ended turn out of ``wasted``."""
+        for each in self.look(policy, goal, span):
+            each[2] = each[3]['progressed'] = True
+            if each[3]['closed'] is not None:
+                wasted[each[0]] -= each[1]
+
+
 def run_one(args, watch=None):
     """Play one checkpoint and write its run file. ``watch(run, snapshot)`` ends the run early when true."""
     randomizer = randomize(args.randomizer, args.rom)
@@ -347,6 +378,7 @@ def run_one(args, watch=None):
         if not done[2]:
             wasted[done[0]] += done[1]
         trace.close(done[3], how)
+    hunts = HuntTurns()
     seeded = None  # The goal key the last reseed was for. Seeds follow goal keys, not rows.
     # The story milestones held when the policy first read them. Gen I starts on a boot goal and reads them
     # on its first decision after it.
@@ -410,6 +442,7 @@ def run_one(args, watch=None):
         trace.step(span[3], run.frame, spent, found, current, cards_now)
         # A span also counts when its own story objective, not done when it opened, shows done inside it.
         span[2] = span[2] or bool(found) or span[3]['done'] is not None
+        hunts.credit(run.policy, goal, span, wasted)
         now = Counter(getattr(run.policy, 'flees', None) or {})
         if now != counted:
             flees[line].update(now - counted)

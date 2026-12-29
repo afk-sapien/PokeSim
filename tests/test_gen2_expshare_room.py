@@ -10,15 +10,19 @@ from pathlib import Path
 
 import pytest
 
+from pokecore.identity import family
 from pokesim.cartridges import rom_candidates
+from pokesim.planning.jobs import TRAIN
+from pokesim.planning.rotation import Work
 from pokesim.scenarios import Scenario, find_rom, gen2_data_root, open_run
 from pokesim.scenarios import cartridge as checkpoint_cartridge
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO_ROOT = Path(os.environ.get('POKESIM_SCENARIOS') or Path(os.environ.get('DATA_DIR', ROOT / 'data')) / 'scenarios')
 FOLDER = SCENARIO_ROOT / 'gold-expshare-full-bag-20261027'
-# The checkpoint has 3 free box slots, below the release reserve, so a release visit comes first.
-FRAMES = 72000
+# The checkpoint has 3 free box slots, below the release reserve, so a release visit comes first, then an egg and a new
+# pair for the Day Care.
+FRAMES = 108000
 SHELLDER = 90
 
 
@@ -34,6 +38,10 @@ def test_a_full_bag_takes_the_share_swap_in_one_give_from_a_real_checkpoint():
     if find_rom(checkpoint_cartridge(scenario.checkpoint)[1], rom_candidates()) is None:
         pytest.skip('No Gold cartridge for the scenario')
     run, _ = open_run(scenario)
+    # The save is older than the turns, so the training it was in is made the turn under way.
+    turns, subject = run.policy.turns, family(SHELLDER)
+    turns.rotation.begin(Work(TRAIN, subject))
+    turns.rung, turns.subject = 'postgame', subject
     start, frames, labels = run.frame, Counter(), set()
     while run.frame - start < FRAMES:
         before = run.frame

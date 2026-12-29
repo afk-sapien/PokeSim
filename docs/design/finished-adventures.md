@@ -55,36 +55,15 @@ What the table shows:
 
 ### a. A filler job is worth what it yields
 
-Agreed. Today a rematch at the money cap sits in `Tier.FILLER` with `values.SMALL`, 0.05, over `EXPECTED_FRAMES['rematch']`, 100,000 frames (`pokesim/policies/collection.py:186-188`, `pokesim/planning/values.py:16-31`). That value is a constant. It ignores who gains anything.
-
-Proposed value: the experience the League pays to party members below 100 that enter battle, valued as `values.level_step` values a training step for those copies. With no such member the value is 0 and the rematch is not offered. Below the cap the rematch keeps `Tier.UPKEEP` and its one unit, since it funds something.
-
-The data agrees that the rematch does pay some members. It earns 0.76 to 2.18 new best levels per hour in every Gen I store. Training the same copies earns 7 to 12. So once the value counts real experience, training outranks the rematch on its own numbers.
+A League rematch is no filler. It runs only for prize money that a hunt, a Game Corner prize or a trainee's TM waits for, and its project keeps that goal in `serves` (`Collection._league_run`). At the money cap it is never offered. It is no training either: it earns 0.76 to 2.18 new best levels per hour in every Gen I store, and training the same copies earns 7 to 12.
 
 ### b. Equal filler must not starve
 
-The fix: the yield value from a, plus a cooldown after a no-yield run.
-
-Rule: when a filler pick of one project key ends and no progress row was written during it, that key sits out for one marathon `INTERVAL`, 1,296,000 frames or 6 game hours (`pokesim/policies/marathon.py:15`). Progress is defined as in f.
-
-Why this rule:
-
-1. A yield value alone is still an estimate. The measured class is an estimate (`SMALL`) that delivered 0.01 strict rows per hour on d8571b. Only a rule keyed to what actually happened catches an estimate that is wrong.
-2. The marathon already uses this cooldown, so the arbiter gains no new kind of machinery.
-3. A share would spend a fixed fraction on every kind, including kinds that yield nothing. Its fractions would be hand-kept numbers.
-4. The top rate winning every draw is correct while it keeps yielding. The cooldown touches only a winner that has stopped yielding.
-
-When every filler is cooling down, the adventure has nothing left to do. That is case e, ruled as option 4: the adventure gets new goals and never pauses. Until those goals exist, the planner picks as it does today (section 2.e, "Until the new goals").
-
-The draw cools the key itself. A project's goal row is written as the next decision notes the new project, so the count reads it only after the next draw. Left at that, a dry key could win the draw that follows it, and fully dry draws then tripped the limit within 60 game hours. So when a draw starts a project it notes the newest progress row and the purse (`Repeats.began`). The next draw asks the f function whether any row since then, or the purse, is progress, and cools the key that just ended when nothing is (`Repeats.ended`). The goal row and the count stay where they were.
+Replaced. The kinds of work take turns ([Request queue](goal-queue.md) section 7), so nothing can win every draw.
 
 ### c. party_first blocks must expire
 
-`party_first` (`pokesim/policies/collection.py:222-236`) drops every boxed trainee whose tier is the same as or lower than a party trainee's. It does this whether or not the party trainee ever wins a draw. A party trainee that keeps losing to the rematch therefore keeps every boxed trainee out.
-
-Proposed rule: a party trainee blocks only while it is making progress. Once 14 or more picks of any project have passed since its last new best level (the f limit), it stops counting as a blocker and the boxed trainees come back. Points b, c and f then share one definition of progress and one count.
-
-This comes from reading the code. The stores do not record which options `party_first` removed, so the block is not measured.
+Replaced with b. No trainee keeps another out any more.
 
 ### d. Short families with no train project
 
@@ -148,8 +127,8 @@ The cost is that the worker process and its memory stay held, so option 2 frees 
 
 **Until the new goals.** The behaviour stays defined, and the worker never stops:
 
-1. **The finished test**, which lands in step 2 (section 6): 151 owned, every level 100 credit held, no hunt or train option worth more than `SMALL`, and nothing a peer asks for (`Collection.demand()` empty).
-2. When every filler is cooling down (b), the planner picks as it does today. When the draw offers nothing at all, as with nobody left to train and so no League lap, the hunts for better copies are judged on their own with a normal hunt's budget. When none of those is above `PASS_FLOOR`, the one with the best chance runs (`Collection.last_resort`). When no hunt is left at all, the Kanto Marathon comes before its turn. A hunt or an early marathon whose last run was dry sits out the cooldown, and an empty draw is asked again when the first cooldown ends.
+1. **The finished test**, which lands in step 2 (section 6): 151 owned, every level 100 credit held, no visit waiting, and nothing a peer asks for (`Collection.demand()` empty).
+2. The adventure plays on in turns: shiny hunts, better copies, training and marathons ([Request queue](goal-queue.md) section 7).
 3. When the finished test holds, the f check reports "finished" for that adventure, and the picks its draws start never count towards a trip, also after the state ends.
 4. Nothing stops the worker yet.
 
@@ -214,7 +193,7 @@ Today's teach paths are party only:
 4. **Why TM before HM.** A Gen I HM can never be forgotten (`engine/pokemon/learn_move.asm`, `HMCantDeleteText`), and the Day Care refuses a copy that knows one (`scripts/Daycare.asm`, `CantAcceptMonWithHMText`). The collection keeps these copies, so an HM locks a slot and shuts out the Day Care forever. The TM costs 20,000 frames more (0.09 game hours), against 17 to 28 game hours of training.
 5. **When the purse cannot cover a counter TM that qualifies, and an HM qualifies too.** The copy waits for the purse. It does not take the HM.
    - The HM cannot be undone and bars the Day Care for that copy forever. Waiting costs only time.
-   - Below the cap the rematch keeps `Tier.UPKEEP` (a), so the purse refills by itself.
+   - A waiting TM is a goal a League run earns money for (a), so the purse refills by itself.
    - A League win pays ₽29,799 (`LEAGUE_PRIZE`, `pokesim/tm_shop.py:22`, measured on 30 wins). The dearest counter TM with the shop's reserve is ₽50,000 plus ₽20,000 (`RESERVE`, `tm_shop.py:16`), so even an empty purse reaches it in 3 wins. At the median lap pick of 0.33 to 0.66 game hours (f), that is about 1 to 2 game hours.
    - The TM shop already waits for a better TM the purse will reach within one win (`SAVE_WINS`, `tm_shop.py:23-25`), so waiting is not a new kind of rule.
 6. **What the blocked copies get:**
@@ -308,7 +287,7 @@ Gen II comes back in only if a Gen II store shows the same shape.
 The check comes first, then the planner, then the trainees. One PR each:
 
 1. **The f check, report-only.** It runs in the nightly soak and in the invariants report, and fails nothing yet. Its test fails today on the red 081d1d fixture (1,313 picks) and passes on the Yellow and Silver fixtures (7 each). It writes the definition of progress from f as one function. About 3 agent hours.
-2. **a, b and c together**, since they share that definition and the count. The cooldown and the `party_first` expiry call the step 1 function. This step adds the finished test (2.e), and the f check turns enforcing at 14 in the same PR. About 6 agent hours, plus up to 2 hours of gate runs if a rung moves. Its failing test replays the first draws of d8571b and 97d34c, since main no longer loops from the 081d1d checkpoint (`tests/test_filler_yield.py`).
+2. **a, b and c together**, since they share that definition and the count. The cooldown and the `party_first` expiry call the step 1 function. This step adds the finished test (2.e), and the f check turns enforcing at 14 in the same PR. About 6 agent hours, plus up to 2 hours of gate runs if a rung moves. Its failing test replays the first draws of d8571b and 97d34c, since main no longer loops from the 081d1d checkpoint. The turns replaced all three.
 3. **Teaching** for party and boxed copies (3.1), plus the `reachable_best` fix from d. About 5 agent hours.
 4. **The Gen I Day Care slot** (3.2), with the Gen I reader and shortcut in pokecore. About 6 agent hours.
 5. **The finished state** (e): new goals for a finished adventure, which never pauses (option 4, ruled). Its size waits on which goals come first.

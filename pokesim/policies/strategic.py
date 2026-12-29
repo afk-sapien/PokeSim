@@ -22,8 +22,9 @@ from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
-                          boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
-                          rest_first, story_goal)
+                          boss_training, flash_learner, fly_goal, fly_learner, followed, healing_goal, journey, milestones,
+                          object_goal, power, rest_first, story_goal)
+from ..planning.jobs import Teller
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import jobs
@@ -193,8 +194,9 @@ def ball_at_hand(s, goal, nav):
     return steps is not None and steps <= BALL_STEPS
 
 
-class StrategicPolicy(Policy):
+class StrategicPolicy(Teller, Policy):
     name = "strategic"
+    job_rules = jobs
     # The emulator's progress_events.GoalWatch.
     goal_watch = None
 
@@ -223,7 +225,6 @@ class StrategicPolicy(Policy):
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: releases(self)
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
-        self.collection.floor_refused = lambda floor: self.floor_refused(floor) if hasattr(self, 'floor_refused') else None
         # A string seed, so a run with no seed still replays the same choices.
         choices = random.Random(f'{seed}:adventure-choices')
         self.fossil = choices.choice(('HELIX_FOSSIL', 'DOME_FOSSIL'))
@@ -336,6 +337,8 @@ class StrategicPolicy(Policy):
         self.flee_tries, self.fleeing = 0, False
         # Every run chosen so far, and whether the reserve refused this battle's catch.
         self.runs, self.reserve_refused = 0, False
+        # What the last catch ratings read, and their answers (catch_rating). Never saved.
+        self.caught_rated = None
         self.heal = Heal()
         self.shop = ShoppingController()
         self.detour.reset()
@@ -431,20 +434,11 @@ class StrategicPolicy(Policy):
             rows, reason = self.collection.catalogue(snapshot, self.nav, self.rng)
         return catalogue.body(1, kinds_list, rows, reason, query, limit)
 
-    def bot_story(self, snapshot):
-        return jobs.story(self, snapshot)
-
-    def bot_job(self, snapshot):
-        return jobs.now(self, snapshot)
-
     def bot_jobs(self, snapshot):
         return jobs.ranked(self, snapshot)
 
     def bot_pick(self):
         return self.collection.ranking
-
-    def bot_job_met(self, snapshot, job):
-        return jobs.met(snapshot, job)
 
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4).
@@ -860,6 +854,7 @@ class StrategicPolicy(Policy):
         self.catch_attempts = 0
         self.flee_tries, self.fleeing = 0, False
         self.reserve_refused = False
+        self.caught_rated = None
 
     def _on_yes_no(self, s, scr, kind, mem):
         text = ScreenText(scr.text.upper())
@@ -1353,6 +1348,7 @@ class StrategicPolicy(Policy):
             if actions:
                 return actions
             goal = self._victory_detour(s, goal, pos)
+        goal = followed(goal, self.nav)
         if pos in goal.targets:
             return self._arrived(s, mem, goal, project, pos)
         return self._walk(s, mem, goal, pos)
@@ -1774,7 +1770,20 @@ class StrategicPolicy(Policy):
                              frozenset(rewards) | marks, requested, favor, extra, self.pc.team)
 
     def catch_rating(self, snapshot):
-        return lambda extra: self.pc_rated(snapshot, extra=extra)
+        """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""
+        party = tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in snapshot.party)
+        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key)
+
+        def rated(extra):
+            if self.caught_rated is None or self.caught_rated[0] != held:
+                self.caught_rated = held, []
+            kept = self.caught_rated[1]
+            found = next((rows for asked, rows in kept if asked == extra), None)
+            if found is None:
+                found = self.pc_rated(snapshot, extra=extra)
+                kept[:] = [*kept[-2:], (extra, found)]
+            return found
+        return rated
 
     def _keeps(self, snapshot, species, mem):
         """Rating the PC is slow, so a catch rule calls this only when it needs the answer."""

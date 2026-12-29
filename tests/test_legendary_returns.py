@@ -18,6 +18,8 @@ from pokesim.store import Store
 from pokesim.strategy_data import ITEMS, MAPS
 from test_collection import sid, state
 from test_legendary_recovery import failed
+from test_level100_priority import offered
+from test_npc_collection import ERRANDS_DONE
 from test_strategy import mon
 
 
@@ -197,12 +199,10 @@ def test_owned_legendary_return_is_planned_and_finished_by_receipt(monkeypatch):
     c.clock = 2000
     monkeypatch.setattr(c, 'sources', lambda: {sid(150): [{'map': MAPS['CERULEAN_CAVE_B1F'],
                     'method': 'static', 'fragment': 'MEWTWO', 'flag': 'EVENT_BEAT_MEWTWO'}]})
-    monkeypatch.setattr(c.director, 'select', lambda options, projects: next(
-        p for p in projects.values() if p.get('legendary_return')))
     nav = Mock()
     nav.distance_lookup.return_value = lambda _: 20
     nav.visits, nav.blocked = [], {}
-    s = state(owned=frozenset({150}))
+    s = state(owned=frozenset({150}), items=ERRANDS_DONE)
     c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
     assert c.project['legendary_return'] and c.project['repeat']
     assert c.repeat_target(sid(150)) == sid(150)
@@ -225,13 +225,10 @@ def test_refused_legendary_return_closes_until_the_next_milestone(tracking, monk
     c.returned_legendaries, c.closed_legendaries = claims(store)
     monkeypatch.setattr(c, 'sources', lambda: {sid(150): [{'map': MAPS['CERULEAN_CAVE_B1F'],
                     'method': 'static', 'fragment': 'MEWTWO', 'flag': 'EVENT_BEAT_MEWTWO'}]})
-    offered = []
-    monkeypatch.setattr(c.director, 'select', lambda options, projects: offered.append(projects) or next(
-        (p for p in projects.values() if p.get('legendary_return')), None))
     nav = Mock()
     nav.distance_lookup.return_value = lambda _: 20
     nav.visits, nav.blocked = [], {}
-    plan = state(owned=frozenset({150}))
+    plan = state(owned=frozenset({150}), items=ERRANDS_DONE)
     c.choose(plan, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
     assert c.project['legendary_return']
     # The PC already holds a better Mewtwo, so the battle refuses the catch.
@@ -245,10 +242,7 @@ def test_refused_legendary_return_closes_until_the_next_milestone(tracking, monk
     c.returned_legendaries, c.closed_legendaries = claims(store)
     c.observe(replace(plan, frame=120))
     assert c.project is None
-    offered.clear()
-    c.choose(replace(plan, frame=240), nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
-    assert not any(p.get('legendary_return') for projects in offered for p in projects.values())
-    assert not (c.project or {}).get('legendary_return')
+    assert not any(p.get('legendary_return') for _, p in offered(c, replace(plan, frame=240), nav))
     # The declined encounter is hidden again, and the retry timers leave it hidden.
     assert observe(store, s, memory) == ([], True)
     hidden = bytes(memory)

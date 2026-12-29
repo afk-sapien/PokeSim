@@ -1,14 +1,18 @@
 """Plans Day Care and hatching trips. Core holds the breeding rules (``pokecore.gen2.breeding``)."""
 from copy import deepcopy
 from dataclasses import replace
+from functools import cache, partial
 from itertools import combinations
+from operator import itemgetter
 
 from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, egg_lines, free_slots, offspring
+from pokecore.identity import family
 
 from .menus import ChangeBox, DayCare, Storage, block_key
 from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch
 from .field_keep import fetched, field_keep
 from .requests import queued, reads, unasked
+from ..planning.jobs import BREED
 from ..planning.ledger import FIELD_MOVES
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
@@ -23,6 +27,10 @@ HATCH_KEY = 'hatch'
 BREED_KEY = 'breed'
 # Hatching trips that may end with every pull refused before hatching stands down.
 HATCH_REFUSALS = 3
+# Babies that evolve into more than one species, themselves (Eevee, Tyrogue, Slowpoke) or as the stage they
+# evolve into (Oddish, Poliwag).
+BRANCHING = {133, 236, 79}
+MIDDLE_STAGES = {43: 44, 60: 61}
 
 
 def member(mon, project, index):
@@ -131,8 +139,9 @@ def in_care(snapshot):
     return tuple(view(mon) if mon else None for mon in getattr(snapshot, 'daycare', ()))
 
 
-def pairings(policy, snapshot):
-    """Every Day Care pair worth breeding, as (target, first boxed, second boxed, identities, species).
+def pairings(policy, snapshot, spare=False):
+    """Every Day Care pair worth breeding, as (target, first boxed, second boxed, identities, species). With ``spare``
+    the best pair for each species that needs none, whose egg may still hatch into a better copy or a shiny.
 
     The search is slow for a large collection, so the last answer is kept until its key changes. A hatch
     for demand asks the PC rating (release.keeps_hatch), which reads every field, so under demand the key
@@ -148,50 +157,60 @@ def pairings(policy, snapshot):
     key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), room, reads(policy))
     cached = getattr(policy, '_breeding_pairings', None)
     if cached is not None and cached[0] == key:
-        return cached[1]
+        return cached[2 if spare else 1]
     mons = [mon for mon in unasked(policy, snapshot.party[1:] + snapshot.stored + tuple(mon for mon in parents if mon))
             if not mon.egg and (mon.box is not None or not FIELD_MOVES.intersection(mon.moves))]
-    choices = []
-    wanted = {}
+    needs = cache(partial(egg_needed, policy, snapshot))
+    choices, spares = [], {}
     for first, second in combinations(mons, 2):
-        babies = offspring(data, first, second)
-        missing = babies - snapshot.owned
-        for baby in babies:
-            if descendants_wanted(data, snapshot, policy.demand, baby):
-                missing.add(baby)
-            if policy.demand.get(baby, 0):
-                if baby not in wanted:
-                    wanted[baby] = keeps_hatch(policy, snapshot, baby)
-                if wanted[baby]:
-                    missing.add(baby)
-            level_evolution = any(evo['method'] in {'level', 'happiness', 'stat'}
-                                  and evo['species'] not in snapshot.owned
-                                  for evo in data.species[baby]['evolutions'])
-            if (baby in snapshot.owned and level_evolution
-                    and not any(mon.species == baby and mon.level < 100
-                                for mon in snapshot.party + snapshot.stored)):
-                missing.add(baby)
-        for baby in babies & {133, 236, 43, 60, 79}:
-            branches = {evo['species'] for evo in data.species[baby]['evolutions']}
-            if baby in (43, 60):
-                middle = 44 if baby == 43 else 61
-                branches = {evo['species'] for evo in data.species[middle]['evolutions']}
-                available = sum(mon.species in {baby, middle} for mon in snapshot.party + snapshot.stored)
-                ready = available >= len(branches - snapshot.owned)
-            else:
-                ready = branch_parents(data, snapshot, baby, branches - snapshot.owned)
-            if not ready:
-                missing.add(baby)
-        for target in missing:
-            if target in unhatched:
-                continue
+        for target in offspring(data, first, second) - unhatched:
             if target in snapshot.owned and not room:
                 # A spare copy needs box slots for the egg and parent shuffles, or the PC errand loops.
                 continue
-            choices.append((target, first.box is not None, second.box is not None, identity(first), identity(second),
-                            first.species, second.species))
-    policy._breeding_pairings = (key, choices)
-    return choices
+            pair = (target, first.box is not None, second.box is not None, identity(first), identity(second),
+                    first.species, second.species)
+            if needs(target):
+                choices.append(pair)
+                continue
+            # A shiny parent hands down most of its DVs, and then the best ones do.
+            hope = (first.shiny + second.shiny, sum(first.dvs) + sum(second.dvs))
+            spares[target] = max(spares.get(target, (hope, pair)), (hope, pair), key=itemgetter(0))
+    spares = [pair for _, pair in spares.values()]
+    policy._breeding_pairings = (key, choices, spares)
+    return spares if spare else choices
+
+
+def egg_needed(policy, snapshot, baby):
+    """Whether a missing entry, a linked game or an evolution waits for one more ``baby``."""
+    data, held = policy.data, snapshot.party + snapshot.stored
+    if baby not in snapshot.owned or descendants_wanted(data, snapshot, policy.demand, baby):
+        return True
+    if policy.demand.get(baby, 0) and keeps_hatch(policy, snapshot, baby):
+        return True
+    evolutions = data.species[baby]['evolutions']
+    if (any(evo['method'] in {'level', 'happiness', 'stat'} and evo['species'] not in snapshot.owned for evo in evolutions)
+            and not any(mon.species == baby and mon.level < 100 for mon in held)):
+        return True
+    if baby in MIDDLE_STAGES:
+        middle = MIDDLE_STAGES[baby]
+        branches = {evo['species'] for evo in data.species[middle]['evolutions']} - snapshot.owned
+        return sum(mon.species in {baby, middle} for mon in held) < len(branches)
+    return baby in BRANCHING and not branch_parents(data, snapshot, baby,
+                                                    {evo['species'] for evo in evolutions} - snapshot.owned)
+
+
+def next_pair(policy, snapshot):
+    """The pair to breed next, of the species that waited longest for a turn, or None. A pair no plan needs comes only
+    when there is no other, and only when the PC would keep its best egg."""
+    wait = policy.turns.rotation.wait
+
+    def order(row):
+        return wait(BREED, family(row[0])), row
+    needed = pairings(policy, snapshot)
+    if needed:
+        return min(needed, key=order)
+    keeps = hatch_worth(policy, snapshot)
+    return next((row for row in sorted(pairings(policy, snapshot, spare=True), key=order) if keeps(row[0], (15,) * 5)), None)
 
 
 def journey(policy, snapshot, Goal):
@@ -206,11 +225,11 @@ def journey(policy, snapshot, Goal):
     if project is None and walk:
         return nursery(policy, snapshot, Goal)
     if project is None:
-        from .standdown import standing_down
-        choices = [] if standing_down(policy, BREED_KEY) else pairings(policy, snapshot)
         from .ledger import BREEDING_FUNDS
-        if choices and snapshot.money >= BREEDING_FUNDS:
-            target, _, _, first, second, *species = deepcopy(min(choices))
+        from .standdown import standing_down
+        payable = snapshot.money >= BREEDING_FUNDS and not standing_down(policy, BREED_KEY)
+        if payable and (pair := next_pair(policy, snapshot)) is not None:
+            target, _, _, first, second, *species = deepcopy(pair)
             project = state['breeding'] = {'target': target, 'parents': [first, second], 'species': species,
                 'duplicate': target in snapshot.owned}
     if project is None:

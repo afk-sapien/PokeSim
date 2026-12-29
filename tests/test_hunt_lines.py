@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim import progress_events
-from pokesim.gen2 import collection as gen2_collection
 from pokesim.policies.collection import hunt_method
 from test_gen2_running_goal import decide, worker
 from test_hunt_gap import RARE, hunter
@@ -18,26 +17,6 @@ def rows(monkeypatch):
 
 def messages(caplog, start):
     return [record.getMessage() for record in caplog.records if record.getMessage().startswith(start)]
-
-
-def test_a_gen2_hunt_pick_names_its_method(caplog):
-    policy = SimpleNamespace(collection={'target': {'species': 129, 'method': 'good rod', 'hunt_chance': 0.5,
-                                                    'hunt_F': 0.25}},
-                             data=SimpleNamespace(species={129: {'name': 'MAGIKARP'}}))
-    with caplog.at_level(logging.INFO, logger='pokesim.gen2.collection'):
-        gen2_collection.hunt_noted(policy, SimpleNamespace(source='hunt'))
-    assert messages(caplog, 'A hunt was picked: ') == ['A hunt was picked: hunt, MAGIKARP, good rod, chance 0.5, F 0.25']
-
-
-def test_a_gen2_quality_pick_names_its_rows_method(caplog):
-    activity = {'kind': 'quality', 'species': 129, 'row': {'method': 'super rod', 'map': 5}, 'hunt_chance': 0.2,
-                'hunt_F': 0.1}
-    policy = SimpleNamespace(collection={'postgame': {'activity': activity, 'searches': {}, 'shiny_maps': [],
-                                                      'finished': []}},
-                             data=SimpleNamespace(species={129: {'name': 'MAGIKARP'}}))
-    with caplog.at_level(logging.INFO, logger='pokesim.gen2.collection'):
-        gen2_collection.hunt_noted(policy, SimpleNamespace(source='postgame'))
-    assert messages(caplog, 'A hunt was picked: ') == ['A hunt was picked: quality, MAGIKARP, super rod, chance 0.2, F 0.1']
 
 
 @pytest.mark.parametrize('project, method', [({'method': 'grass'}, 'grass'), ({'method': 'surf'}, 'surf'),

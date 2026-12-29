@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2.policy import Goal
+from pokesim.gen2.turns import Turns
 
 
 @pytest.fixture(autouse=True)
@@ -17,7 +18,8 @@ def site(monkeypatch):
 
 def mon(species, gender='Male', *, box=0, dvs=(10, 10, 10, 10, 10), level=30, **extra):
     fields = dict(species=species, name=str(species), gender=gender, egg=False, box=box, position=0, trainer_id=4321, dvs=dvs,
-                  moves=(33, 0, 0, 0), level=level, friendship=70, held_item=0, experience=30000, stat_exp=(0,) * 5)
+                  moves=(33, 0, 0, 0), level=level, friendship=70, held_item=0, experience=30000, stat_exp=(0,) * 5,
+                  shiny=False)
     fields.update(extra)
     return SimpleNamespace(**fields)
 
@@ -34,7 +36,7 @@ def snapshot(stored, *, owned=None, boxes=(5,) * 14):
 
 def planner(data, demand):
     storage = Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1, 'up')
-    return SimpleNamespace(data=data, collection={}, monitor_tables={}, clock=0, demand=demand,
+    return SimpleNamespace(data=data, collection={}, monitor_tables={}, clock=0, demand=demand, turns=Turns(),
                            storage_goal=lambda snapshot: storage, blocked={}, task_key=lambda menu: menu.key())
 
 
@@ -49,7 +51,7 @@ def test_gift_and_static_families_have_no_wild_source(real_data):
 
 
 def test_cable_demand_for_espeon_breeds_another_eevee(real_data):
-    from pokesim.gen2.breeding import journey
+    from pokesim.gen2.breeding import journey, pairings
     from pokesim.gen2.policy import Goal
     espeon, ditto = mon(196, dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))
     policy = planner(real_data, {196: 1})
@@ -59,12 +61,11 @@ def test_cable_demand_for_espeon_breeds_another_eevee(real_data):
     assert goal.key == 'collection_breed_pc'
     # A boxed Eevee can become the requested Espeon.
     policy = planner(real_data, {196: 1})
-    assert journey(policy, snapshot((espeon, ditto, mon(133, dvs=(1, 2, 3, 4, 5)))), Goal) is None
-    assert policy.collection.get('breeding') is None
+    assert pairings(policy, snapshot((espeon, ditto, mon(133, dvs=(1, 2, 3, 4, 5))))) == []
 
 
 def test_cable_demand_for_a_hitmon_breeds_tyrogue_and_waits_for_box_space(real_data):
-    from pokesim.gen2.breeding import journey
+    from pokesim.gen2.breeding import journey, pairings
     from pokesim.gen2.policy import Goal
     hitmonlee, ditto = mon(106, dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))
     policy = planner(real_data, {237: 1})
@@ -73,7 +74,38 @@ def test_cable_demand_for_a_hitmon_breeds_tyrogue_and_waits_for_box_space(real_d
     policy = planner(real_data, {237: 1})
     assert journey(policy, snapshot((hitmonlee, ditto), boxes=(20,) * 13 + (18,)), Goal) is None
     policy = planner(real_data, {})
-    assert journey(policy, snapshot((hitmonlee, ditto)), Goal) is None
+    assert pairings(policy, snapshot((hitmonlee, ditto))) == []
+
+
+def test_a_pair_no_plan_needs_is_bred_only_with_no_needed_pair_and_never_earns_money(real_data):
+    from pokesim.gen2.breeding import journey, next_pair, pairings
+    from pokesim.gen2.ledger import pairing_waits
+    hitmonlee, espeon = mon(106, dvs=(10, 9, 8, 7, 6)), mon(196, dvs=(1, 2, 3, 4, 5))
+    view = snapshot((hitmonlee, espeon, mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))))
+    policy = planner(real_data, {})
+    assert {row[0] for row in pairings(policy, view, spare=True)} == {133, 236}
+    # The shop and the League count only the pairs a plan needs.
+    assert not pairing_waits(policy, view)
+    target = next_pair(policy, view)[0]
+    journey(policy, view, Goal)
+    assert policy.collection['breeding']['target'] == target and policy.collection['breeding']['duplicate']
+    policy = planner(real_data, {237: 1})
+    assert next_pair(policy, view)[0] == 236 and pairing_waits(policy, view)
+
+
+def test_the_species_bred_last_waits_for_the_others(real_data):
+    from pokecore.identity import family
+    from pokesim.gen2.breeding import next_pair
+    from pokesim.planning.jobs import BREED
+    from pokesim.planning.rotation import TURN, Work
+    view = snapshot((mon(106, dvs=(10, 9, 8, 7, 6)), mon(196, dvs=(1, 2, 3, 4, 5)),
+                     mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))))
+    policy, bred = planner(real_data, {}), []
+    for _ in range(4):
+        bred.append(next_pair(policy, view)[0])
+        policy.turns.rotation.begin(Work(BREED, family(bred[-1])))
+        policy.turns.rotation.charge(TURN)
+    assert set(bred[:2]) == {133, 236} and bred[2:] == bred[:2]
 
 
 def test_the_last_parent_of_a_single_source_family_stays_home(real_data):
@@ -469,8 +501,8 @@ def eevee_project(data, *, party=(), stored=(), care=(True, True), **extra):
     return policy, state
 
 
-def test_a_boxed_hatch_ends_its_project_and_no_second_one_is_bred(real_data):
-    from pokesim.gen2.breeding import journey
+def test_a_boxed_hatch_ends_its_project_and_no_second_one_is_needed(real_data):
+    from pokesim.gen2.breeding import journey, pairings
     policy, state = eevee_project(real_data, party=[egg(133, box=None, dvs=(2,) * 5)])
     espeon, ditto = state.daycare
     assert journey(policy, state, Goal).key == 'collection_breed_take_0'
@@ -480,7 +512,7 @@ def test_a_boxed_hatch_ends_its_project_and_no_second_one_is_bred(real_data):
     assert journey(policy, state, Goal).key == 'collection_breed_take_1'
     state.party, state.daycare = (lead(), espeon, ditto), (None, None)
     assert journey(policy, state, Goal) is None and policy.collection['breeding'] is None
-    assert journey(policy, state, Goal) is None and policy.collection['breeding'] is None
+    assert pairings(policy, state) == []
 
 
 @pytest.mark.parametrize('later', ['evolved', 'gone'])
@@ -534,28 +566,28 @@ def test_an_egg_seen_while_other_work_is_picked_is_remembered(real_data, monkeyp
     offer, offered = collection.Rungs.offer, []
 
     def two_rungs(rungs, name, tier, value, frames, build, **options):
-        """Only the breeding rung and one asked after it, which is far cheaper."""
-        if name == 'stones':
+        """Only the breeding rung and an enabler, which is far cheaper."""
+        if name == 'super_rod':
             offer(rungs, name, tier, value, 1, lambda: other, **options)
         elif name == 'breed':
             offer(rungs, name, tier, value, frames, lambda: offered.append(build()) or offered[-1], **options)
     monkeypatch.setattr(collection.Rungs, 'offer', two_rungs)
     assert collection.journey(policy, state, SimpleNamespace(), Goal) is other
-    assert [goal.key for goal in offered] == ['collection_breed_take_0'] and policy.ladder_rung == 'stones'
+    assert [goal.key for goal in offered] == ['collection_breed_take_0'] and policy.ladder_rung == 'super_rod'
     state.party, state.stored = (lead(),), (mon(133, box=2, dvs=(2,) * 5, level=5),)
     assert breeding.journey(policy, state, Goal).key == 'collection_breed_take_0'
 
 
 def test_an_older_save_that_forgot_its_hatch_breeds_one_more_egg_and_ends(real_data):
-    from pokesim.gen2.breeding import journey
+    from pokesim.gen2.breeding import journey, pairings
     policy, state = eevee_project(real_data, stored=[mon(133, box=2, dvs=(2,) * 5, level=5)])
     espeon, ditto = state.daycare
     assert journey(policy, state, Goal).key == 'collection_hatch'
     state.party = (lead(), egg(133, box=None, dvs=(3,) * 5))
     assert journey(policy, state, Goal).key == 'collection_breed_take_0'
     state.party, state.daycare = (lead(), mon(133, box=None, dvs=(3,) * 5, level=5), espeon, ditto), (None, None)
-    for _ in range(2):
-        assert journey(policy, state, Goal) is None and policy.collection['breeding'] is None
+    assert journey(policy, state, Goal) is None and policy.collection['breeding'] is None
+    assert pairings(policy, state) == []
 
 
 def test_a_finished_project_waits_for_room_to_fetch_its_parents(real_data):

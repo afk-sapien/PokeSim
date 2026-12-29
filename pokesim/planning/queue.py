@@ -14,6 +14,8 @@ HOUR = 60 * 3600
 # What a person may set for a hunt, and what a training or an evolution gets.
 HOURS = 1, 999
 DEFAULT_HOURS, HELD_HOURS = 2, 72
+# The most play clock frames a shiny hunt back from its turn waits for the bot to do one job of its own.
+REST = 2 * HOUR
 
 HUNT, TRAIN, EVOLVE = 'hunt', 'train', 'evolve'
 ANY, SHINY, DVS = 'any', 'shiny', 'dvs'
@@ -22,6 +24,7 @@ WILD = 'wild'
 DONE, SPENT, CANCELLED = 'done', 'limit', 'cancel'
 AFTER_CHAMPION = 'After the Champion'
 STUCK = 'It got stuck and is tried again later'
+RESTS = 'The bot does a job of its own first'
 
 FULL = f'The queue holds {LIMIT} requests. Remove one first.'
 TWICE = 'Already in the queue'
@@ -52,6 +55,15 @@ class Request:
     seen: int = 0
     # The level the Pokémon of a training or an evolution had when the bot last looked.
     level: int | None = None
+    # What a shiny hunt had spent and seen when its turn began, and the play clock at which its rest is over at
+    # the latest, or None while it does not rest.
+    began: tuple = (0, 0)
+    rests: int | None = None
+
+    @property
+    def turns(self):
+        """Whether a limit only ends its turn."""
+        return self.kind == HUNT and self.target['success'] == SHINY
 
     @property
     def subject(self):
@@ -61,16 +73,18 @@ class Request:
     @property
     def out(self):
         """Whether a limit is reached."""
-        return (self.hours is not None and self.spent >= self.hours * HOUR
-                or self.encounters is not None and self.seen >= self.encounters)
+        spent, seen = self.began
+        return (self.hours is not None and self.spent - spent >= self.hours * HOUR
+                or self.encounters is not None and self.seen - seen >= self.encounters)
 
     def to_dict(self):
-        return {**asdict(self), 'target': dict(self.target)}
+        return {**asdict(self), 'target': dict(self.target), 'began': list(self.began)}
 
     @classmethod
     def from_dict(cls, data):
         return cls(data['id'], data['kind'], dict(data['target']), data.get('label', ''), data['hours'],
-                   data.get('encounters'), data.get('spent', 0), data.get('seen', 0), data.get('level'))
+                   data.get('encounters'), data.get('spent', 0), data.get('seen', 0), data.get('level'),
+                   tuple(data.get('began', (0, 0))), data.get('rests'))
 
 
 @dataclass(frozen=True)
@@ -136,7 +150,8 @@ def add(queue, request, version=None):
 def move(queue, wanted, place, version=None):
     old, row = queue.find(wanted)
     rest = [other for other in queue.requests if other is not row]
-    rest.insert(max(0, min(place, len(rest))), row)
+    # A person who moves a hunt that rests wants it at its new place.
+    rest.insert(max(0, min(place, len(rest))), replace(row, rests=None))
     return _edit(queue, version, rest)
 
 
@@ -157,6 +172,18 @@ def end(queue, wanted, how, at):
                    ended=_ended(queue, row, how, at, place))
 
 
+def turned(queue, wanted, at):
+    """A shiny hunt at its limit goes behind the other requests with all it counted, and rests."""
+    row = queue.find(wanted)[1]
+    behind = replace(row, began=(row.spent, row.seen), rests=at + REST)
+    return replace(queue, requests=(*(other for other in queue.requests if other is not row), behind))
+
+
+def rested(queue):
+    """Every request may run again."""
+    return replace(queue, requests=tuple(replace(row, rests=None) for row in queue.requests))
+
+
 def charge(queue, wanted, frames=0, seen=0):
     place, row = queue.find(wanted)
     row = replace(row, spent=row.spent + frames, seen=row.seen + seen)
@@ -171,7 +198,7 @@ def reached(queue, wanted, level):
 def settled(queue):
     """The queue at the start of a new game or a replay, whose clock is another. No load brings back what ended
     before it."""
-    return replace(queue, ended=tuple(replace(row, at=0) for row in queue.ended))
+    return replace(rested(queue), ended=tuple(replace(row, at=0) for row in queue.ended))
 
 
 def rewound(queue, saved):

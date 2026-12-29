@@ -316,11 +316,14 @@ def test_a_hunt_is_added_with_what_the_form_says_and_then_shows_its_state(page, 
     dex(page, url)
     key(page, 'Hunt').click()
     expect(page.locator('#copy-back, [data-act="back"]').locator('visible=true')).to_be_focused()
-    hours, line = page.get_by_label('Stop after'), page.locator('#queue-expect')
+    hours, line = page.locator('#queue-form [name="hours"]'), page.locator('#queue-expect')
     expect(hours).to_have_value('2')
+    expect(hours).to_have_accessible_name('Stop after')
     expect(line).to_have_text('About 30 minutes at the current speed on average. It can take much longer.')
     page.get_by_role('button', name='Shiny', exact=True).click()
     expect(hours).to_have_value('')
+    # A limit only ends the turn of a shiny hunt.
+    expect(hours).to_have_accessible_name('Give way after')
     assert hours.get_attribute('placeholder') == page.get_by_label('Or after').get_attribute('placeholder') == 'No limit'
     expect(line).to_have_text('About 40 hours at the current speed on average. It can take much longer.')
     page.get_by_role('button', name='DV rating', exact=True).click()
