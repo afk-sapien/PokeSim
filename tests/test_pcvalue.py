@@ -37,6 +37,24 @@ def test_the_best_copy_stays_and_the_last_copy_needs_its_name():
     assert len(queue(named)) == 1
 
 
+RAISED = (30000,) * 5
+
+
+@pytest.mark.parametrize('changes, stays, goes', [
+    ({}, {}, True),
+    ({'level': 100}, {}, False),
+    ({}, {'level': 40}, False),
+    ({'dvs': (9, 8, 8, 8, 8)}, {}, False),
+    ({'locked': True}, {}, False), ({'role': True}, {}, False), ({'friend': True}, {}, False),
+    ({'requested': 'release'}, {}, False), ({'origin': 'legendary'}, {}, False)])
+def test_a_trained_double_goes_only_while_a_higher_copy_no_worse_stays(changes, stays, goes):
+    from pokesim.trade.worth import trained_doubles
+    copies = [replace(mon(16, (0, 0), dvs=(12,) * 5), level=60, stat_exp=(60000,) * 5),
+              replace(mon(16, (0, 1)), level=50, stat_exp=RAISED)]
+    copies = [replace(copies[0], **{'dvs': (8,) * 5, **stays}), replace(copies[1], **changes)]
+    assert ((1, 2) in trained_doubles(rate(copies))) is goes
+
+
 def test_a_full_pc_deadlocks_only_when_every_slot_is_locked_or_a_kept_best():
     rng = random.Random(7)
     for _ in range(300):
