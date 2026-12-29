@@ -964,13 +964,8 @@ class Rungs:
         (goal, took, failure), writes = draft(self.policy, built)
         # A stand-down must land even when the goal is not picked, or the next decision stands it down again.
         write(self.policy, stand_downs(writes))
-        waiting = getattr(self.policy, 'no_route_waiting', None)
-        if goal is not None and failure is None and waiting is not None and waiting(goal):
-            failure = decide.NO_ROUTE
         trip = getattr(goal, 'trip', None)
-        if trip is not None and failure is None and standing_down(self.policy, setup_key(f'{name}:{trip.key}')):
-            # The trip's setups started SETUP_LIMIT times with no trip (count_setup).
-            failure = decide.STOOD_DOWN
+        failure = failure or self._stuck(name, goal, trip)
         if failure is not None:
             if self.survey:
                 self.skipped.append((f'{name}:{(trip or goal).key}', goal.label, failure))
@@ -998,11 +993,24 @@ class Rungs:
             # Turns share goal keys, and settle leaves one of them.
             self.works[candidate.key] = replace(took, item=(took.item, offered))
             self.offers.append(offered)
-            return
-        # Of two rungs that offer one goal only the better offer stays.
+        else:
+            self._put(offered)
+
+    def _stuck(self, name, goal, trip):
+        """The Failure of a goal whose walk or whose trip's setup failed too often, or None."""
+        waiting = getattr(self.policy, 'no_route_waiting', None)
+        if goal is not None and waiting is not None and waiting(goal):
+            return decide.NO_ROUTE
+        if trip is not None and standing_down(self.policy, setup_key(f'{name}:{trip.key}')):
+            # The trip's setups started SETUP_LIMIT times with no trip (count_setup).
+            return decide.STOOD_DOWN
+        return None
+
+    def _put(self, offered):
+        """Of two rungs that offer one goal only the better offer stays."""
         earlier = next((other for other in self.offers if other.key == offered.key), None)
         if earlier is not None:
-            if arbiter.rank([earlier.candidate, candidate], self.request)[0] is earlier.candidate:
+            if arbiter.rank([earlier.candidate, offered.candidate], self.request)[0] is earlier.candidate:
                 return
             self.offers.remove(earlier)
         self.offers.append(offered)
@@ -1154,12 +1162,93 @@ def _alone(policy, goal, source, tier, value, frames):
     return goal
 
 
+def short_work(rungs, mem, Goal, eggs):
+    """Offer what goes before a turn: the enablers, the visits and the errands of a later catch."""
+    from .breeding import hatching, journey as breed
+    from .celebi import journey as celebi
+    from .champion_shop import journey as champion_shop
+    from .gamecorner import journey as prizes
+    from .item_sources import phones, pickups
+    from .npc_trades import journey as npc_trades
+    from .quests import gifts, legends, stones, trade_items
+    from .ruins import journey as ruins
+    from .store_stock import journey as store
+    policy, snapshot, UPKEEP = rungs.policy, rungs.snapshot, Tier.UPKEEP
+
+    def offer(name, work, build, tier=Tier.PROGRESS):
+        rungs.offer(name, UPKEEP if name in VISITS else tier, values.NEW_ENTRY, work, build)
+
+    def lesson(name, flag, map_name, script, label, key=None):
+        offer(name, ERRAND_FRAMES, lambda: None if snapshot.event(flag) else policy.person(
+            snapshot, key or flag.lower(), label, map_name, script), UPKEEP)
+    lesson('super_rod', 'EVENT_GOT_SUPER_ROD', 'ROUTE_12_SUPER_ROD_HOUSE', 'Route12SuperRodHouseFishingGuruScript',
+           'Get the Super Rod for the Pokédex expedition', 'super_rod')
+    lesson('headbutt_tutor', 'EVENT_GOT_TM02_HEADBUTT', 'ILEX_FOREST', 'IlexForestHeadbuttGuyScript',
+           'Learn about Headbutt encounters')
+    lesson('rock_smash_tutor', 'EVENT_GOT_TM08_ROCK_SMASH', 'ROUTE_36', 'Route36RockSmashGuyScript',
+           'Learn about Rock Smash encounters')
+    offer('funding', LEAGUE_FRAMES, lambda: start_funding(policy, snapshot, Goal), UPKEEP)
+    offer('pickups', ERRAND_FRAMES, lambda: pickups(policy, snapshot, mem, Goal))
+    offer('lapras', LEGEND_FRAMES, lambda: lapras(policy, snapshot, mem, Goal))
+    offer('gifts', ERRAND_FRAMES, lambda: gifts(policy, snapshot, Goal))
+    offer('npc_trades', 2 * ERRAND_FRAMES, lambda: npc_trades(policy, snapshot, mem, Goal))
+    offer('ruins', ACTIVITY_FRAMES, lambda: ruins(policy, snapshot, Goal))
+    offer('trade_items', ERRAND_FRAMES, lambda: trade_items(policy, snapshot, Goal))
+    offer('celebi', ACTIVITY_FRAMES, lambda: celebi(policy, snapshot, Goal))
+    # A pair at the Day Care is visited until its egg is out. A new pair is a turn.
+    offer('breed', ACTIVITY_FRAMES,
+          lambda: breed(policy, snapshot, Goal) if policy.collection.get('breeding') or eggs else None)
+    for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS):
+        offer('returned', LEGEND_FRAMES, lambda dex=dex: legends(policy, snapshot, Goal, returned={dex}))
+    offer('prizes', ACTIVITY_FRAMES, lambda: prizes(policy, snapshot, Goal))
+    offer('stones', ERRAND_FRAMES, lambda: stones(policy, snapshot, Goal))
+    offer('phones', ERRAND_FRAMES, lambda: phones(policy, snapshot, mem, Goal))
+    offer('store', ERRAND_FRAMES, lambda: store(policy, snapshot, Goal))
+    offer('champion_shop', ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
+    offer('hatching', ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
+    offer('peer_store', ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
+
+
+def fun(rungs, Goal):
+    """Offer what is played for fun between two turns, at most once a game day each."""
+    from .contest import journey as contest
+    from .tower import journey as tower
+    policy, snapshot = rungs.policy, rungs.snapshot
+    rungs.offer('contest', Tier.PROGRESS, values.NEW_ENTRY, CONTEST_FRAMES, lambda: contest(policy, snapshot, Goal))
+    rungs.offer('tower', Tier.PROGRESS, values.SMALL, TOWER_FRAMES, lambda: tower(policy, snapshot, Goal))
+
+
+def turn_builds(policy, snapshot, mem, Goal, current_time, eggs):
+    """What builds the goal of each rung that takes turns, but for the postgame's."""
+    from .breeding import journey as breed
+    from .quests import legends
+    from .training import journey as training
+    # Training asks for no hatching trip, since that is a visit of its own.
+    return {'hunt': lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
+            'legends': lambda: legends(policy, snapshot, Goal),
+            'training': lambda: training(policy, snapshot, mem, Goal, hatch=False),
+            'breed': lambda: None if policy.collection.get('breeding') or eggs else breed(policy, snapshot, Goal)}
+
+
+def ask_turn(rungs, mem, Goal, current_time, builds, kind, rung, start):
+    """Offer a turn of ``kind``. Without ``start`` only the turn under way may go on."""
+    from . import postgame
+    policy, snapshot, activity = rungs.policy, rungs.snapshot, postgame.ACTIVITY.get(kind)
+
+    def work(goal):
+        work = policy.turns.work(policy, snapshot, kind, rung, goal)
+        return work if start or policy.turns.goes_on(work) else None
+    build = builds.get(rung) or (lambda: postgame.journey(policy, snapshot, mem, Goal, current_time, activity, start))
+    rungs.offer(rung, Tier.UPGRADE, values.NEW_ENTRY, TURN, build, key=activity, turn=work,
+                blocked=(lambda goal: hunt_blocked(policy, snapshot)) if rung == 'hunt' else None)
+
+
 def journey(policy, snapshot, mem, Goal):
     """The collection's next goal: an activity under way, or else the decide pipeline's pick of the rungs.
 
     Enablers and visits are upkeep, what a later catch needs is progress, and the turns (turns.py) come after both.
     Nothing cuts into a marathon. ``phase`` names what this decision runs: the picked rung, 'held',
-    'funding', 'hatching' or 'waiting'. Only the exits here may write it, since a rung that offers nothing still
+    'funding', 'hatching' or 'waiting'. Only the exits here and ``idle`` may write it, since a rung that offers nothing still
     lands what it wrote.
     """
     state = policy.collection
@@ -1185,96 +1274,19 @@ def journey(policy, snapshot, mem, Goal):
     if not rungs.survey:
         policy.turns.tick(policy)
     new = values.NEW_ENTRY
-    UPKEEP, PROGRESS = Tier.UPKEEP, Tier.PROGRESS
-
-    def offer(name, tier, value, work, build, **rules):
-        rungs.offer(name, UPKEEP if name in VISITS else tier, value, work, build, **rules)
-
-    def super_rod():
-        if snapshot.event('EVENT_GOT_SUPER_ROD'):
-            return None
-        return policy.person(snapshot, 'super_rod', 'Get the Super Rod for the Pokédex expedition',
-                             'ROUTE_12_SUPER_ROD_HOUSE', 'Route12SuperRodHouseFishingGuruScript')
-
-    def tutor(flag, map_name, script, label):
-        return lambda: None if snapshot.event(flag) else policy.person(snapshot, flag.lower(), label, map_name, script)
-
-    from .item_sources import phones, pickups
-    from .quests import flash_gift, gifts, legends, stones, trade_items
-    from .ruins import journey as ruins
-    from .npc_trades import journey as npc_trades
-    from .tower import journey as tower
-    from .celebi import journey as celebi
-    from .contest import journey as contest
-    from .breeding import hatching, journey as breed
-    from .gamecorner import journey as prizes
-    from .store_stock import journey as store
-    from .champion_shop import journey as champion_shop
-    from .training import journey as training
-    from . import postgame
-    from . import turns
     from .marathon import race
+    from .quests import flash_gift
+    from .turns import take
     eggs = any(getattr(mon, 'egg', False) for mon in snapshot.party)
-    racing = race(policy) is not None
-    if not racing:
-        requests.offer(rungs, mem, Goal)
-
-    def short_work():
-        """What goes before a turn: the enablers, the visits and the errands of a later catch."""
-        offer('super_rod', UPKEEP, new, ERRAND_FRAMES, super_rod)
-        offer('headbutt_tutor', UPKEEP, new, ERRAND_FRAMES, tutor('EVENT_GOT_TM02_HEADBUTT', 'ILEX_FOREST',
-              'IlexForestHeadbuttGuyScript', 'Learn about Headbutt encounters'))
-        offer('rock_smash_tutor', UPKEEP, new, ERRAND_FRAMES, tutor('EVENT_GOT_TM08_ROCK_SMASH', 'ROUTE_36',
-              'Route36RockSmashGuyScript', 'Learn about Rock Smash encounters'))
-        offer('funding', UPKEEP, new, LEAGUE_FRAMES, lambda: start_funding(policy, snapshot, Goal))
-        offer('pickups', PROGRESS, new, ERRAND_FRAMES, lambda: pickups(policy, snapshot, mem, Goal))
-        offer('lapras', PROGRESS, new, LEGEND_FRAMES, lambda: lapras(policy, snapshot, mem, Goal))
-        offer('gifts', PROGRESS, new, ERRAND_FRAMES, lambda: gifts(policy, snapshot, Goal))
-        offer('npc_trades', PROGRESS, new, 2 * ERRAND_FRAMES, lambda: npc_trades(policy, snapshot, mem, Goal))
-        offer('ruins', PROGRESS, new, ACTIVITY_FRAMES, lambda: ruins(policy, snapshot, Goal))
-        offer('trade_items', PROGRESS, new, ERRAND_FRAMES, lambda: trade_items(policy, snapshot, Goal))
-        offer('celebi', PROGRESS, new, ACTIVITY_FRAMES, lambda: celebi(policy, snapshot, Goal))
-        # A pair at the Day Care is visited until its egg is out. A new pair is a turn.
-        offer('breed', PROGRESS, new, ACTIVITY_FRAMES,
-              lambda: breed(policy, snapshot, Goal) if state.get('breeding') or eggs else None)
-        for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS):
-            offer('returned', PROGRESS, new, LEGEND_FRAMES,
-                  lambda dex=dex: legends(policy, snapshot, Goal, returned={dex}))
-        offer('prizes', PROGRESS, new, ACTIVITY_FRAMES, lambda: prizes(policy, snapshot, Goal))
-        offer('stones', PROGRESS, new, ERRAND_FRAMES, lambda: stones(policy, snapshot, Goal))
-        offer('phones', PROGRESS, new, ERRAND_FRAMES, lambda: phones(policy, snapshot, mem, Goal))
-        offer('store', PROGRESS, new, ERRAND_FRAMES, lambda: store(policy, snapshot, Goal))
-        offer('champion_shop', PROGRESS, new, ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
-        offer('hatching', PROGRESS, new, ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
-        offer('peer_store', PROGRESS, new, ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
-
-    def fun():
-        offer('contest', PROGRESS, new, CONTEST_FRAMES, lambda: contest(policy, snapshot, Goal))
-        offer('tower', PROGRESS, values.SMALL, TOWER_FRAMES, lambda: tower(policy, snapshot, Goal))
-
-    # Training asks for no hatching trip, since that is a visit of its own.
-    builds = {'hunt': lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
-              'legends': lambda: legends(policy, snapshot, Goal),
-              'training': lambda: training(policy, snapshot, mem, Goal, hatch=False),
-              'breed': lambda: None if state.get('breeding') or eggs else breed(policy, snapshot, Goal)}
-
-    def ask(kind, rung, start):
-        """Offer a turn of ``kind``. Without ``start`` only the turn under way may go on."""
-        activity = postgame.ACTIVITY.get(kind)
-
-        def work(goal):
-            work = policy.turns.work(policy, snapshot, kind, rung, goal)
-            return work if start or policy.turns.goes_on(work) else None
-        build = builds.get(rung) or (lambda: postgame.journey(policy, snapshot, mem, Goal, current_time, activity, start))
-        rungs.offer(rung, Tier.UPGRADE, new, TURN, build, key=activity, turn=work,
-                    blocked=(lambda goal: hunt_blocked(policy, snapshot)) if rung == 'hunt' else None)
-
-    if racing:
+    ask = partial(ask_turn, rungs, mem, Goal, current_time, turn_builds(policy, snapshot, mem, Goal, current_time, eggs))
+    if race(policy) is not None:
         ask(MARATHON, 'postgame', True)
+    else:
+        requests.offer(rungs, mem, Goal)
     if rungs.survey or not rungs.works:
-        short_work()
+        short_work(rungs, mem, Goal, eggs)
     if rungs.request is None and (rungs.survey or not rungs.active()):
-        turns.take(rungs, ask, fun)
+        take(rungs, ask, partial(fun, rungs, Goal))
     if not rungs.survey:
         policy.turns.seen(rungs.asked, {candidate.goal for candidate in rungs.candidates})
     wait = waiting(policy, snapshot, mem, current_time) if hasattr(mem, 'byte') else None
@@ -1298,21 +1310,23 @@ def journey(policy, snapshot, mem, Goal):
     pick = rungs.decision().pick
     if pick is not None and 'gifts:gift_hm05' not in rungs.labels:
         # A pick that ends in a dark cave goes for Flash first.
-        offer('gifts', PROGRESS, new, ERRAND_FRAMES, lambda: flash_gift(policy, snapshot, pick.goal))
+        rungs.offer('gifts', Tier.UPKEEP, new, ERRAND_FRAMES, lambda: flash_gift(policy, snapshot, pick.goal))
         policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
         pick = rungs.decision().pick
-    if pick is None:
-        policy.ladder_rung = policy.ladder_pick = policy.ladder_record = None
-        if rungs.passive:
-            name, passive = rungs.passive[0]
-            state['phase'] = name
-            goal = labelled(passive, named)
-            return _alone(policy, goal, name, Tier.FILLER, 0.0, ERRAND_FRAMES)
-        # Carried eggs hatch on this walk, so only a walk without them is idle.
-        state['phase'] = 'hatching' if eggs else 'waiting'
-        goal = patrol(policy, snapshot, Goal, waiting_label(snapshot, named))
-        return _alone(policy, goal, 'collection', Tier.FILLER, 0.0, ERRAND_FRAMES)
-    return rungs.take(pick, named)
+    return idle(policy, snapshot, Goal, rungs, named, eggs) if pick is None else rungs.take(pick, named)
+
+
+def idle(policy, snapshot, Goal, rungs, named, eggs):
+    """The goal while nothing can start: a passive one, or a walk."""
+    policy.ladder_rung = policy.ladder_pick = policy.ladder_record = None
+    if rungs.passive:
+        name, passive = rungs.passive[0]
+        policy.collection['phase'] = name
+        return _alone(policy, labelled(passive, named), name, Tier.FILLER, 0.0, ERRAND_FRAMES)
+    # Carried eggs hatch on this walk, so only a walk without them is idle.
+    policy.collection['phase'] = 'hatching' if eggs else 'waiting'
+    goal = patrol(policy, snapshot, Goal, waiting_label(snapshot, named))
+    return _alone(policy, goal, 'collection', Tier.FILLER, 0.0, ERRAND_FRAMES)
 
 
 def plan_events(policy):

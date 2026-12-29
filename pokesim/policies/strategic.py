@@ -24,6 +24,7 @@ from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
                           boss_training, flash_learner, fly_goal, fly_learner, followed, healing_goal, journey, milestones,
                           object_goal, power, rest_first, story_goal)
+from ..planning.jobs import Teller
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import jobs
@@ -193,8 +194,9 @@ def ball_at_hand(s, goal, nav):
     return steps is not None and steps <= BALL_STEPS
 
 
-class StrategicPolicy(Policy):
+class StrategicPolicy(Teller, Policy):
     name = "strategic"
+    job_rules = jobs
     # The emulator's progress_events.GoalWatch.
     goal_watch = None
 
@@ -430,20 +432,11 @@ class StrategicPolicy(Policy):
             rows, reason = self.collection.catalogue(snapshot, self.nav, self.rng)
         return catalogue.body(1, kinds_list, rows, reason, query, limit)
 
-    def bot_story(self, snapshot):
-        return jobs.story(self, snapshot)
-
-    def bot_job(self, snapshot):
-        return jobs.now(self, snapshot)
-
     def bot_jobs(self, snapshot):
         return jobs.ranked(self, snapshot)
 
     def bot_pick(self):
         return self.collection.ranking
-
-    def bot_job_met(self, snapshot, job):
-        return jobs.met(snapshot, job)
 
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4).

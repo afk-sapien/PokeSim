@@ -7,15 +7,13 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2 import jobs as gen2_jobs
-from pokesim.gen2 import postgame as gen2_postgame
 from pokesim.planning import jobs as record
-from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.policies import jobs as gen1_jobs
 from pokesim.policies.collection import MAPS
 from pokesim.runtime.jobs import Jobs
 from pokesim.state.domains import restarted
 from red_postgame import full_postgame, postgame
-from test_gen2_postgame import clock, expedition, lead, mon, snapshot
+from test_gen2_postgame import expedition, lead, mon, snapshot
 from tests.fake_requests import FakePolicy
 
 SNAPSHOT = SimpleNamespace(in_battle=False, valid=True)

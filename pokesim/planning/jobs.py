@@ -96,6 +96,20 @@ def marathon():
     return Job(MARATHON, 'Run the marathon')
 
 
+class Teller:
+    """What a policy tells the queue about its own work. ``job_rules`` is the jobs module of its generation."""
+    job_rules = None
+
+    def bot_story(self, snapshot):
+        return self.job_rules.story(self, snapshot)
+
+    def bot_job(self, snapshot):
+        return self.job_rules.now(self, snapshot)
+
+    def bot_job_met(self, snapshot, job):
+        return self.job_rules.met(snapshot, job)
+
+
 def distinct(jobs):
     """``jobs`` in order, with one for each subject. A species found in many places is one job."""
     found = {}

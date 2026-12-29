@@ -203,6 +203,48 @@ def journey(policy, snapshot, Goal):
     return own(goal, 'tower') if holds_lead(policy) else goal
 
 
+def enlist(policy, snapshot, mem, Goal):
+    """The goal that readies a challenge. With nothing left to do it returns None and picks the team, which starts the
+    challenge, unless no team can play."""
+    from .collection import weekday
+    # Played for fun, once a game day.
+    if standing_down(policy, ROOM_KEY) or policy.collection.get('tower_day') == weekday(mem):
+        return None
+    goal = prize_room(policy, snapshot)
+    if goal is not None:
+        return goal or None
+    for flag, area, script in [('EVENT_GOT_TM29_PSYCHIC', 'MR_PSYCHICS_HOUSE', 'MrPsychic'),
+                                ('EVENT_VICTORY_ROAD_TM_EARTHQUAKE', 'VICTORY_ROAD', 'VictoryRoadTMEarthquake'),
+                                ('EVENT_GOT_TM36_SLUDGE_BOMB', 'ROUTE_43_GATE', 'OfficerScript_GuardWithSludgeBomb')]:
+        if not snapshot.event(flag):
+            return policy.person(snapshot, 'tower_machine', 'Collect a move for the Battle Tower team', area, script)
+    if not snapshot.event('EVENT_FOUND_LEFTOVERS_IN_CELADON_CAFE'):
+        # The cafe's bin keeps the Leftovers while the Items pocket is full.
+        goal = make_room(policy, snapshot, policy.data.items['LEFTOVERS'], ROOM_KEY)
+        if goal is not None:
+            return goal or None
+        return Goal('tower_leftovers', 'Collect Leftovers for the Tower team', 'CELADON_CAFE', 7, 2, 'up')
+    berry = policy.data.items['PRZCUREBERRY']
+    # Violet City's tree is number nine. The daily flag gates its native reset.
+    fruit_ready = not mem.byte('wDailyFlags1') & 16 or not mem.byte('wFruitTreeFlags', 1) & 1
+    if (fruit_ready and len(snapshot.pockets['items']) < 20 and not dict(snapshot.items).get(berry)
+            and not any(mon.held_item == berry for mon in snapshot.party + snapshot.stored)):
+        return policy.person(snapshot, 'tower_berry', 'Collect a paralysis-curing berry for the Tower',
+                             'VIOLET_CITY', 'VioletCityFruitTree')
+    selected = select_team(snapshot, resting_caps(policy), partial(queued, policy))
+    if not selected:
+        return None
+    cap, team = selected
+    if no_room(policy, snapshot, [key(mon) for mon in team]):
+        # The team cannot be put together until a box slot frees up.
+        stand_down(policy, ROOM_KEY)
+        return None
+    policy.collection['tower'] = {'team': [key(mon) for mon in team],
+        'original': [key(mon) for mon in snapshot.party], 'cap': cap, 'entered': False, 'returning': False,
+        'previous_training': policy.collection.get('training')}
+    return None
+
+
 def challenge(policy, snapshot, Goal):
     from .collection import weekday
     if policy.data.game != 'crystal':
@@ -210,41 +252,11 @@ def challenge(policy, snapshot, Goal):
     state = policy.collection.get('tower')
     mem = Memory(policy.memory, policy.data)
     if state is None:
-        # Played for fun, once a game day.
-        if standing_down(policy, ROOM_KEY) or policy.collection.get('tower_day') == weekday(mem):
-            return None
-        goal = prize_room(policy, snapshot)
-        if goal is not None:
-            return goal or None
-        for flag, area, script in [('EVENT_GOT_TM29_PSYCHIC', 'MR_PSYCHICS_HOUSE', 'MrPsychic'),
-                                    ('EVENT_VICTORY_ROAD_TM_EARTHQUAKE', 'VICTORY_ROAD', 'VictoryRoadTMEarthquake'),
-                                    ('EVENT_GOT_TM36_SLUDGE_BOMB', 'ROUTE_43_GATE', 'OfficerScript_GuardWithSludgeBomb')]:
-            if not snapshot.event(flag):
-                return policy.person(snapshot, 'tower_machine', 'Collect a move for the Battle Tower team', area, script)
-        if not snapshot.event('EVENT_FOUND_LEFTOVERS_IN_CELADON_CAFE'):
-            # The cafe's bin keeps the Leftovers while the Items pocket is full.
-            goal = make_room(policy, snapshot, policy.data.items['LEFTOVERS'], ROOM_KEY)
-            if goal is not None:
-                return goal or None
-            return Goal('tower_leftovers', 'Collect Leftovers for the Tower team', 'CELADON_CAFE', 7, 2, 'up')
-        berry = policy.data.items['PRZCUREBERRY']
-        # Violet City's tree is number nine. The daily flag gates its native reset.
-        fruit_ready = not mem.byte('wDailyFlags1') & 16 or not mem.byte('wFruitTreeFlags', 1) & 1
-        if (fruit_ready and len(snapshot.pockets['items']) < 20 and not dict(snapshot.items).get(berry)
-                and not any(mon.held_item == berry for mon in snapshot.party + snapshot.stored)):
-            return policy.person(snapshot, 'tower_berry', 'Collect a paralysis-curing berry for the Tower',
-                                 'VIOLET_CITY', 'VioletCityFruitTree')
-        selected = select_team(snapshot, resting_caps(policy), partial(queued, policy))
-        if not selected:
-            return None
-        cap, team = selected
-        if no_room(policy, snapshot, [key(mon) for mon in team]):
-            # The team cannot be put together until a box slot frees up.
-            stand_down(policy, ROOM_KEY)
-            return None
-        state = policy.collection['tower'] = {'team': [key(mon) for mon in team],
-            'original': [key(mon) for mon in snapshot.party], 'cap': cap, 'entered': False, 'returning': False,
-            'previous_training': policy.collection.get('training')}
+        # A team picked now starts the challenge in this decision.
+        goal = enlist(policy, snapshot, mem, Goal)
+        state = policy.collection.get('tower')
+        if state is None:
+            return goal
     else:
         # A build never edits a value the state held before it, so the challenge writes its own copy.
         state = policy.collection['tower'] = dict(state)

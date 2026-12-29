@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 from ...planning import catalogue as listing
+from ...planning.jobs import Teller
 from pokecore.gen2.ram import Memory
 from .. import jobs
 from .state import STUCK_WAITS, Goal
 
 
-class DescribePart:
+class DescribePart(Teller):
+    job_rules = jobs
+
     def describe(self):
         return f'strategic ({self.mode})'
 
@@ -26,20 +29,11 @@ class DescribePart:
             rows, reason = catalogue(self, snapshot, Memory(self.memory, self.data), Goal)
         return listing.body(2, kinds, rows, reason, query, limit)
 
-    def bot_story(self, snapshot):
-        return jobs.story(self, snapshot)
-
-    def bot_job(self, snapshot):
-        return jobs.now(self, snapshot)
-
     def bot_jobs(self, snapshot):
         return self.turns.coming
 
     def bot_pick(self):
         return self.turns.coming
-
-    def bot_job_met(self, snapshot, job):
-        return jobs.met(snapshot, job)
 
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4)."""
