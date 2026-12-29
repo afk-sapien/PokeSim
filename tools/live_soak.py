@@ -229,6 +229,15 @@ def scrub_registry(path, running):
     db.close()
 
 
+def end_trades(path):
+    """Call off the trade a copied game was in. The copied registry has none, so the game would wait for it forever."""
+    with sqlite3.connect(path) as db:
+        db.execute("DELETE FROM kv WHERE k IN ('trade_hold', 'interaction_preparation')")
+        db.execute("UPDATE kv SET v=json_set(v, '$.decision', 'ABORT') WHERE k LIKE 'managed_interaction:%' "
+                   "AND json_extract(v, '$.decision') IS NULL AND json_extract(v, '$.phase') NOT IN ('aborted', 'released')")
+    db.close()
+
+
 def registry_running(backup, scratch):
     """Returns (ids of the running adventures, schema version). The -wal is read too, since a row can be only
     there."""
@@ -258,6 +267,7 @@ def prepare(args):
         archive.extractall(out, members=(member for member in archive if _keep(member, set(running))), filter='data')
     for aid in running:
         _trim_autosaves(out / 'app' / 'adventures' / aid / 'states')
+        end_trades(out / 'app' / 'adventures' / aid / 'pokesim.sqlite')
     scrub_registry(out / 'app' / 'app.sqlite', running)
     # The backup's own game data seeds the Gen II rung, so prepare needs no other copy of it.
     reference = max((out / 'app' / 'assets' / 'reference').iterdir(), key=lambda path: path.stat().st_mtime)
