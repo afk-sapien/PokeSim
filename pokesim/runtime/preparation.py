@@ -284,8 +284,7 @@ class Preparation:
                 return [Action(None, 0, 12)]
             raise ValueError(f'No supported walking route to the Cable Club is available yet at {pos}')
         self.walk_wait_since = None
-        self.nav.issued(pos, direction, snap.frame)
-        return [Action(direction, 8, 12)]
+        return self.nav.press(pos, direction, snap.frame, ctx.mem)
 
     def step(self, ctx):
         try:

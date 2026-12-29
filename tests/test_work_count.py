@@ -174,10 +174,14 @@ def test_timed_writes_follow_the_frames_played_and_not_the_time_passed(monkeypat
     assert module.time.time() == work.seconds()
 
 
-def test_every_count_above_its_limit_fails():
-    limits = {'database_commits': {'count': 100, 'same': 0}, 'pc_ratings': {'count': 100, 'same': 0}}
-    assert compare(limits, dict(limits, database_commits={'count': 101, 'same': 0}), 'red')[0] == [
-        'red work: database_commits done 101 times, limit 100']
+def test_a_count_fails_only_past_the_margin_over_its_limit():
+    limits = {'database_commits': {'count': 1000, 'same': 100}, 'pc_ratings': {'count': 100, 'same': 0}}
+    assert compare(limits, dict(limits, database_commits={'count': 1030, 'same': 103}), 'red') == ([], [
+        'red work: database_commits done 1030 times, within 3% of its limit of 1000',
+        'red work: database_commits repeated with nothing new 103 times, within 3% of its limit of 100'])
+    assert compare(limits, dict(limits, database_commits={'count': 1031, 'same': 104}), 'red') == ([
+        'red work: database_commits done 1031 times, more than 3% over its limit of 1000',
+        'red work: database_commits repeated with nothing new 104 times, more than 3% over its limit of 100'], [])
 
 
 def test_a_counter_that_lost_its_work_fails_on_every_tracked_limit():

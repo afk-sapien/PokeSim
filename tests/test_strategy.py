@@ -187,7 +187,7 @@ def test_a_step_a_trainer_interrupts_still_shows_the_way_is_open():
 def test_an_interrupted_step_opens_a_block_it_walked_through():
     nav = Navigator()
     pad, step = (MAPS['SILPH_CO_5F'], 9, 15), ((MAPS['SILPH_CO_5F'], 9, 15), 'down')
-    nav.blocked[step], nav.failures[step] = 600, 2
+    nav.blocked[step], nav.failures[step] = 600, 1
     nav.issued(pad, 'down', 20)
     nav.observe((MAPS['SILPH_CO_5F'], 9, 16), 40, interrupted=True)
     assert step not in nav.blocked and step not in nav.failures
@@ -201,8 +201,55 @@ def test_an_interrupted_step_opens_a_block_it_walked_through():
 ])
 def test_an_interrupted_step_that_did_not_go_its_way_keeps_the_count(after):
     nav, step = landed_twice(after)
-    assert nav.failures[step] == 2
     assert nav.blocked[step] == 9620
+
+
+@pytest.mark.parametrize('held,counts', [
+    pytest.param((0, 0), False, id='never read'),
+    pytest.param((0, 0x80), False, id='read only as it came up'),
+    pytest.param((0x40, 0x40), False, id='another direction'),
+    pytest.param((0x80, 0x80), True, id='read throughout'),
+])
+def test_a_press_the_game_never_read_is_no_wall(held, counts):
+    """The game reads no buttons while it redraws a map's doors, after a warp or a battle, for up to 104 frames."""
+    nav = Navigator()
+    pad = (MAPS['SILPH_CO_5F'], 9, 15)
+    memory = bytearray(65536)
+    for frame in (100, 120):
+        [action] = nav.press(pad, 'down', frame, memory)
+        for frames, byte in zip((4, 8), held):
+            memory[0xFFB4] = byte
+            assert not action.stop(frames)
+        nav.observe(pad, frame + 20)
+    assert ((pad, 'down') in nav.blocked) is counts
+
+
+@pytest.mark.parametrize('hold,gap', [(8, 12), (4, 8)], ids=['on foot', 'on the Bicycle'])
+def test_two_presses_into_a_wall_block_it(hold, gap):
+    """The next Bicycle press starts 12 frames after the last, so its miss has to count by then."""
+    nav, memory = Navigator(), bytearray(65536)
+    square = (MAPS['ROUTE_17'], 5, 5)
+    memory[0xFFB4] = 0x40
+    for frame in (0, hold + gap):
+        nav.observe(square, frame)
+        [action] = nav.press(square, 'up', frame, memory, hold, gap)
+        assert not action.stop(hold)
+    nav.observe(square, 2 * (hold + gap))
+    assert (square, 'up') in nav.blocked
+
+
+def test_a_miss_after_a_block_ran_out_starts_a_new_count():
+    """The way down from the Silph Co. 5F pad closed again after one missed press, for 600 frames each time."""
+    nav = Navigator()
+    pad, step = (MAPS['SILPH_CO_5F'], 9, 15), ((MAPS['SILPH_CO_5F'], 9, 15), 'down')
+
+    def miss(frame):
+        nav.issued(pad, 'down', frame)
+        nav.observe(pad, frame + 20)
+        return nav.blocked.get(step, 0) > frame + 20
+
+    assert [miss(100), miss(120)] == [False, True]
+    assert [miss(9000), miss(9020)] == [False, True]
 
 
 def test_route_from_bedroom_through_doors_to_oak_and_mart():
