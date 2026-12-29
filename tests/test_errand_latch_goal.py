@@ -1,4 +1,6 @@
 """An errand under way stays the goal on the walking, warp, menu and battle steps between overworld decisions."""
+import pytest
+
 from pokesim.planning import values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.runtime.policy import PolicyContext
@@ -6,7 +8,7 @@ from pokesim.policies.pickups import Pickups
 from pokesim.policies.pipeline import ERRAND_FRAMES, offer
 from pokesim.policies.progression import Goal
 from pokesim.policies.shopping import ShoppingController
-from pokesim.policies.strategic import W_WALK_COUNTER, StrategicPolicy
+from pokesim.policies.strategic import W_WALK_COUNTER, StrategicPolicy, wait
 from pokesim.strategy_data import ITEMS, MAPS
 from test_events import snap
 from test_strategy import mon
@@ -34,6 +36,15 @@ def walk(policy, **changes):
 
 def test_a_walking_step_keeps_the_errand_under_way():
     assert walk(restocking()) is RESTOCK
+
+
+@pytest.mark.parametrize('place, steers', [('ROUTE_8', False), ('ROUTE_17', True)])
+def test_only_the_hill_of_cycling_road_is_steered_in_the_middle_of_a_step(monkeypatch, place, steers):
+    # The hill keeps the player moving, so a wait for a finished step would last all the way down.
+    policy, asked = restocking(), []
+    monkeypatch.setattr(policy, '_overworld', lambda s, mem: asked.append(s.map) or wait())
+    walk(policy, map=MAPS[place])
+    assert bool(asked) is steers
 
 
 def test_a_battle_on_the_way_is_decided_under_the_pick_and_keeps_the_errand():

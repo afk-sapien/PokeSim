@@ -655,7 +655,7 @@ class StrategicPolicy(Teller, Policy):
     def _change_map(self, s, kind):
         if s.map != self.observed_map:
             self.observed_map = s.map
-            self.settle_until = s.frame + 60
+            self.settle_until = s.frame + (8 if s.map == CYCLING_HILL else 60)
         world = WORLD.get(s.map)
         outside_map = (self.nav.use_world and world and not s.in_battle
                        and not (0 <= s.x < world["width"] and 0 <= s.y < world["height"]))
@@ -798,7 +798,8 @@ class StrategicPolicy(Teller, Policy):
         # tried then did not meet a wall. In Yellow, Pikachu's scene in Bill's house takes about 500 frames.
         held = movement_ignored(mem) is not None
         self.nav.observe(pos, frame, walking, interrupted=kind != "overworld" or bool(s.in_battle) or held)
-        if walking and kind == "overworld":
+        # The hill of Cycling Road keeps the player moving, so the bot steers on the way down.
+        if walking and kind == "overworld" and s.map != CYCLING_HILL:
             return wait()
         walking_state = mem[W_WALK_BIKE_SURF_STATE] | ((mem[W_STATUS_FLAGS1] >> BIT_STRENGTH_ACTIVE & 1) << 2)
         failure = self.watch.observe(s, kind, scr.cursor, walking_state,
@@ -1610,7 +1611,8 @@ class StrategicPolicy(Teller, Policy):
                 self.mode = "using the statue switch"
                 return None, tap("up", 4, 12) if mem[W_FACING] != FACING["up"] else tap("a")
             return direction, None
-        curiosity = 0 if goal.key in ("heal", "restock", "buy_tm", "fetch_tm", "collect_pickup", "collect_hunt") or self._hurried() else EXPLORATION_CHANCE
+        curiosity = 0 if goal.key in ("heal", "restock", "buy_tm", "fetch_tm", "collect_pickup", "collect_hunt",
+                                      "collect_trainer") or self._hurried() else EXPLORATION_CHANCE
         # The route search assumes Victory Road's switches get solved on the way, while the run inside follows
         # only open gates, so from Route 23 a target past an unsolved switch would send it in and out forever.
         direction = (self.nav.open_route(s, goal.targets)
