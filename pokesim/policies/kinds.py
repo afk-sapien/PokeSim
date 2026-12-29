@@ -517,6 +517,13 @@ class Partner(Kind):
                 if len(matches) != 1:
                     return None
                 p['box'] = matches[0]['box']
+            else:
+                # A visit in between may have put it into another box.
+                boxes = {mon['box'] for mon in s.storage_entries() if mon['species'] == p['parent']}
+                if not boxes:
+                    return None
+                if p.get('box') not in boxes:
+                    p['box'] = min(boxes)
             if not c.partner_exchange_possible(s):
                 return None
             return Goal('party_collection', 'Withdraw a training partner',

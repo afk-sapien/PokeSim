@@ -15,6 +15,9 @@ from . import jobs
 RUNGS = {CATCH: ('hunt', 'legends'), SHINY: ('postgame',), TRAIN: ('postgame',), BETTER: ('postgame',),
          EVOLVE: ('training',), BREED: ('breed',), MARATHON: ('postgame',)}
 
+# Frames between two looks for short work during a turn.
+LOOK = 3600
+
 
 class Turns:
     def __init__(self, data=None):
@@ -24,6 +27,8 @@ class Turns:
         self.rung, self.subject, self.clock = data.get('rung'), data.get('subject'), data.get('clock')
         # The clock each visit on offer was first seen at, by rung.
         self.since = dict(data.get('since', {}))
+        # The clock short work was last asked for with nothing on offer, or None. Never saved.
+        self.looked = None
         # The turn under way and the ones after it as jobs of the queue, or None before the first. Never saved.
         self.job = self.coming = None
 
@@ -36,6 +41,10 @@ class Turns:
         if self.rung is not None and self.clock is not None and getattr(policy, 'ladder_record', None) == self.rung:
             self.rotation.charge(max(0, policy.clock - self.clock))
         self.clock = policy.clock
+
+    def looks(self, clock):
+        """Whether to ask for short work. A turn under way asks once a minute, since a hunt decides after each battle."""
+        return self.rung is None or self.rotation.over or self.looked is None or not 0 <= clock - self.looked < LOOK
 
     def waited(self, name, clock):
         return self.since.setdefault(name, clock)

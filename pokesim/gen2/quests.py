@@ -116,7 +116,8 @@ def flash_gift(policy, snapshot, picked=None):
             or getattr(getattr(policy, 'goal', None), 'key', None) == 'gift_hm05'
             or picked is not None and dark(data, data.map_ids.get(picked.map_name))):
         return None
-    return policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript')
+    # The dark trip after it picks its own lead.
+    return own(policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript'), 'keep')
 
 
 def gifts(policy, snapshot, Goal):

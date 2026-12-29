@@ -487,10 +487,10 @@ def copies_short(policy, snapshot):
     return facts(policy).answer('copies short', inputs, lambda: rated().short)
 
 
-def hunt_wanted(policy, snapshot):
-    """``wanted`` for the Pokédex hunt, as a function of the species. A copy only linked adventures ask for is hunted
-    only while the battle would keep even the worst one (release.hunt_keeps), or with full boxes each catch releases
-    another kept copy, whose own hunt opens next."""
+def hunt_wanted(policy, snapshot, only=None):
+    """``wanted`` for the Pokédex hunt, as a function of the species, for the species in ``only`` when given. A copy only
+    linked adventures ask for is hunted only while the battle would keep even the worst one (release.hunt_keeps), or with
+    full boxes each catch releases another kept copy, whose own hunt opens next."""
     from .release import hunt_keeps
     keeps = hunt_keeps(policy, snapshot)
 
@@ -500,6 +500,8 @@ def hunt_wanted(policy, snapshot):
 
     @cache
     def hunted(species):
+        if only is not None and species not in only:
+            return False
         return (own_wanted(policy, snapshot, species) and not hunt_refused(policy, snapshot, species, keeps)
                 or peer_wanted(policy, snapshot, species, short) and keeps(species))
     return hunted
@@ -1171,6 +1173,7 @@ def short_work(rungs, mem, Goal, eggs):
     from .item_sources import phones, pickups
     from .npc_trades import journey as npc_trades
     from .quests import gifts, legends, stones, trade_items
+    from .returns import ROAMERS
     from .ruins import journey as ruins
     from .store_stock import journey as store
     policy, snapshot, UPKEEP = rungs.policy, rungs.snapshot, Tier.UPKEEP
@@ -1189,7 +1192,6 @@ def short_work(rungs, mem, Goal, eggs):
            'Learn about Rock Smash encounters')
     offer('funding', LEAGUE_FRAMES, lambda: start_funding(policy, snapshot, Goal), UPKEEP)
     offer('pickups', ERRAND_FRAMES, lambda: pickups(policy, snapshot, mem, Goal))
-    offer('lapras', LEGEND_FRAMES, lambda: lapras(policy, snapshot, mem, Goal))
     offer('gifts', ERRAND_FRAMES, lambda: gifts(policy, snapshot, Goal))
     offer('npc_trades', 2 * ERRAND_FRAMES, lambda: npc_trades(policy, snapshot, mem, Goal))
     offer('ruins', ACTIVITY_FRAMES, lambda: ruins(policy, snapshot, Goal))
@@ -1198,7 +1200,7 @@ def short_work(rungs, mem, Goal, eggs):
     # A pair at the Day Care is visited until its egg is out. A new pair is a turn.
     offer('breed', ACTIVITY_FRAMES,
           lambda: breed(policy, snapshot, Goal) if policy.collection.get('breeding') or eggs else None)
-    for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS):
+    for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS - ROAMERS.keys()):
         offer('returned', LEGEND_FRAMES, lambda dex=dex: legends(policy, snapshot, Goal, returned={dex}))
     offer('prizes', ACTIVITY_FRAMES, lambda: prizes(policy, snapshot, Goal))
     offer('stones', ERRAND_FRAMES, lambda: stones(policy, snapshot, Goal))
@@ -1207,6 +1209,35 @@ def short_work(rungs, mem, Goal, eggs):
     offer('champion_shop', ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
     offer('hatching', ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
     offer('peer_store', ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
+
+
+def passing(rungs, mem, Goal, current_time):
+    """Offer the missing species that are there only at this hour or on this weekday. They go before all other work."""
+    from .contest import journey as contest, targets
+    policy, snapshot = rungs.policy, rungs.snapshot
+    rungs.offer('lapras', Tier.UPKEEP, values.NEW_ENTRY, LEGEND_FRAMES, lambda: lapras(policy, snapshot, mem, Goal))
+    if rungs.survey:
+        return
+    now = fleeting(policy, snapshot, current_time)
+    if now:
+        rungs.offer('hunt', Tier.UPKEEP, values.NEW_ENTRY, 0,
+                    lambda: pokedex_hunt(policy, snapshot, Goal, current_time, only=now),
+                    blocked=lambda goal: hunt_blocked(policy, snapshot),
+                    turn=lambda goal: policy.turns.work(policy, snapshot, CATCH, 'hunt', goal))
+    if targets(policy, snapshot):
+        rungs.offer('contest', Tier.UPKEEP, values.NEW_ENTRY, CONTEST_FRAMES, lambda: contest(policy, snapshot, Goal))
+
+
+def before_turns(rungs, mem, Goal, current_time, eggs):
+    """Offer what goes before a turn. With a request on offer only the visits do."""
+    turns, asked = rungs.policy.turns, rungs.request is not None
+    if not (rungs.survey or asked or not rungs.active() and turns.looks(rungs.policy.clock)):
+        return
+    if not asked:
+        passing(rungs, mem, Goal, current_time)
+    if rungs.survey or asked or not rungs.active():
+        short_work(rungs, mem, Goal, eggs)
+    turns.looked = None if rungs.active() else rungs.policy.clock
 
 
 def fun(rungs, Goal):
@@ -1222,10 +1253,13 @@ def turn_builds(policy, snapshot, mem, Goal, current_time, eggs):
     """What builds the goal of each rung that takes turns, but for the postgame's."""
     from .breeding import journey as breed
     from .quests import legends
+    from .returns import ROAMERS
     from .training import journey as training
+    # The chase of a returned beast is long work, so it takes turns with the catches.
+    beasts = frozenset(policy.returned & set(snapshot.owned) & ROAMERS.keys())
     # Training asks for no hatching trip, since that is a visit of its own.
     return {'hunt': lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
-            'legends': lambda: legends(policy, snapshot, Goal),
+            'legends': lambda: legends(policy, snapshot, Goal, returned=beasts),
             'training': lambda: training(policy, snapshot, mem, Goal, hatch=False),
             'breed': lambda: None if policy.collection.get('breeding') or eggs else breed(policy, snapshot, Goal)}
 
@@ -1283,8 +1317,7 @@ def journey(policy, snapshot, mem, Goal):
         ask(MARATHON, 'postgame', True)
     else:
         requests.offer(rungs, mem, Goal)
-    if rungs.survey or not rungs.works:
-        short_work(rungs, mem, Goal, eggs)
+    before_turns(rungs, mem, Goal, current_time, eggs)
     if rungs.request is None and (rungs.survey or not rungs.active()):
         take(rungs, ask, partial(fun, rungs, Goal))
     if not rungs.survey:
@@ -1481,12 +1514,26 @@ def encounter_species(policy):
                                 lambda: frozenset(row['species'] for row in data.encounters))
 
 
-def pokedex_hunt(policy, snapshot, Goal, current_time):
-    """Walk the Pokédex hunt target, choosing one first when there is none, or None with nothing to hunt."""
+def fleeting(policy, snapshot, current_time):
+    """The missing species that the wild has only at some hours, and has now."""
+    data = policy.data
+
+    def hours():
+        times = {}
+        for row in data.encounters:
+            times.setdefault(row['species'], set()).update(row['time'].split('/'))
+        return {species: found for species, found in times.items() if not found & {'any', 'rare trees'} and len(found) < 3}
+    timed = facts(policy).answer('encounter hours', (data.encounters,), hours)
+    return frozenset(species for species, found in timed.items() if current_time in found and species not in snapshot.owned)
+
+
+def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
+    """Walk the Pokédex hunt target, choosing one first when there is none, or None with nothing to hunt. ``only``
+    names the species to choose from."""
     data, state = policy.data, policy.collection
     target = state.get('target')
     room = not policy.no_room(snapshot)
-    hunted = hunt_wanted(policy, snapshot)
+    hunted = hunt_wanted(policy, snapshot, only)
     lift_refusals(policy, snapshot)
     leaves = {}
 

@@ -51,7 +51,9 @@ class Run:
         # The catch of a legendary shares the walk with a return of one.
         return self.goal(rung) if rung in self.due and (rung != 'returned' or kwargs.get('returned')) else None
 
-    def catch(self, policy, snapshot, Goal, current_time):
+    def catch(self, policy, snapshot, Goal, current_time, only=None):
+        if only is not None:
+            return self.goal('collection_hunt', min(only))
         self.asked.append(CATCH)
         species = self.open.get(CATCH)
         policy.collection['target'] = species and {'species': species, 'map': 5}
@@ -157,6 +159,65 @@ def test_a_visit_goes_before_the_turn_which_goes_on_with_the_time_it_had_left(ru
     run.due.clear()
     assert run.decide() == CATCH and run.policy.turns.rotation.spent == spent
     assert run.decide() == CATCH and run.policy.turns.rotation.spent == spent + STEP
+
+
+def test_a_missing_species_of_this_hour_goes_before_all_but_a_request(run, monkeypatch):
+    run.open, run.due = dict(ALL), {'gifts', 'stones'}
+    monkeypatch.setattr(collection, 'fleeting', lambda *args: {191})
+    assert run.decide() == 'hunt' and run.policy.goal.species == 191
+    run.policy.requests = queue(hunt('a'))
+    run.due.clear()
+    assert run.decide() == 'request'
+    run.policy.requests = queue()
+    monkeypatch.setattr(collection, 'fleeting', lambda *args: frozenset())
+    assert run.decide() == CATCH and run.policy.turns.rotation.spent == 0
+
+
+def test_the_chase_of_a_returned_beast_is_a_turn_and_no_visit(run, monkeypatch):
+    run.open = {TRAIN: 21}
+    run.policy.returned = {243}
+    beasts = lambda *args, returned=(), **kwargs: run.goal('collection_roam_hunt', 243) if set(returned) == {243} else None  # noqa: E731
+    monkeypatch.setattr(quests, 'legends', beasts)
+    assert run.decide() == CATCH and run.policy.ladder_rung == 'legends'
+    assert run.decide(HUNT_TURN) == TRAIN
+
+
+def test_only_a_missing_species_with_hours_of_its_own_is_fleeting(data):
+    policy, state = expedition(data), snapshot([lead()])
+    state.owned = frozenset()
+    timed = {time: collection.fleeting(policy, state, time) for time in ('morning', 'day', 'night')}
+    rows = [row for row in data.encounters if row['species'] in timed['night']]
+    assert rows and all(row['time'] not in {'any', 'rare trees'} for row in rows)
+    for species in timed['night'] - timed['day']:
+        assert not any('day' in row['time'].split('/') for row in rows if row['species'] == species)
+    caught = snapshot([lead()])
+    caught.owned = frozenset(range(1, 252))
+    assert not collection.fleeting(policy, caught, 'night')
+
+
+def test_a_turn_asks_for_short_work_once_a_minute(run, monkeypatch):
+    asked, real = [], collection.short_work
+    monkeypatch.setattr(collection, 'short_work', lambda *args: asked.append(1) or real(*args))
+    run.open = dict(ALL)
+    assert [run.decide(600) for _ in range(7)] == [CATCH] * 7
+    # Once as the turn starts and once a minute later.
+    assert len(asked) == 2
+    run.due = {'gifts'}
+    assert run.decide(3600) == 'gifts' and run.decide(1) == 'gifts'
+    assert len(asked) == 4
+
+
+def test_a_legendary_in_its_room_goes_before_a_league_run_for_coins(data, monkeypatch):
+    from pokesim.gen2 import gamecorner
+    policy = expedition(data)
+    state = snapshot([lead()])
+    state.items, state.coins, state.money, state.owned = ((data.items['COIN_CASE'], 1),), 0, 100, frozenset()
+    monkeypatch.setattr(collection, 'funding_closed', lambda *args: False)
+    waits = [True]
+    monkeypatch.setattr(quests, 'static_wanted', lambda *args: waits[0])
+    assert gamecorner.journey(policy, state, Goal) is None and 'funding' not in policy.collection
+    waits[0] = False
+    assert gamecorner.journey(policy, state, Goal) is None and policy.collection['funding']
 
 
 def test_a_visit_goes_before_a_persons_request_and_an_errand_or_a_turn_does_not(run):

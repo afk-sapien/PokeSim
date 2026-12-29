@@ -200,6 +200,20 @@ def test_a_visit_interrupts_a_turn_which_goes_on_with_the_time_it_had_left():
     assert (c.rotation.turns, c.rotation.spent, c.remaining) == (turns, spent, left)
 
 
+def test_a_trainee_known_by_its_species_is_found_in_the_box_a_visit_left_it_in():
+    from test_duplicates import stored
+    c, snapshot, _ = done()
+    c.project = {'method': 'train', 'parent': sid(128), 'family': [sid(128)], 'box': 10, 'target_level': 40, 'key': 'train:128:40'}
+    kept = replace(stored(0, species=sid(128)), box=3)
+
+    def view(*copies):
+        return replace(snapshot, party=snapshot.party[:1], stored_details=copies, box_counts=(10,) * 12,
+                       stored_pokemon=tuple((copy.box, copy.species, copy.level, copy.nick) for copy in copies))
+    assert snapshot.party[0].species != sid(128)
+    assert c.goal(view(kept)).key == 'party_collection' and c.project['box'] == 3
+    assert c.goal(view()) is None
+
+
 def test_a_turn_looks_for_a_visit_only_now_and_then():
     c, snapshot, nav = done()
     turn = begin(c, snapshot, nav)

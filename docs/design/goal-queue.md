@@ -70,7 +70,8 @@ Aim: the games feel alive. People watch them like an aquarium, so after the Cham
 1. What the game forces and what keeps a run safe, such as healing.
 2. Trades between games.
 3. The person's requests, in their order.
-4. The bot's own turns.
+4. In Gold, Silver and Crystal a missing species that is there only at this hour or on this weekday.
+5. The bot's own turns.
 
 Until the Champion is beaten the story comes first and alone. Between the Champion and Red, Gold, Silver and Crystal have one job, "Beat Red".
 
@@ -88,11 +89,11 @@ Red, Blue and Yellow also explore and fight trainers left behind when their turn
 
 ### Visits
 
-A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg or a pair at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request.
+A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg or a pair at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request. They look for a visit or an errand once a minute during a turn. The chase of a returned roaming beast is long work and takes turns with the catches.
 
 ### League, Battle Tower and Bug-Catching Contest
 
-A League run earns money for a named job and is never training or filler. The Battle Tower and the Bug-Catching Contest are played for fun between two turns, at most once per game day each.
+A League run earns money for a named job and is never training or filler. None starts for a Game Corner prize while a missing legendary waits in its room. The Battle Tower and the Bug-Catching Contest are played for fun between two turns, at most once per game day each.
 
 ### The Queue page
 
