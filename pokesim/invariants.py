@@ -233,7 +233,8 @@ def stand_downs(generation, policy, seen):
         return found
     outcomes = getattr(getattr(getattr(policy, 'collection', None), 'director', None), 'outcomes', None)
     last = outcomes[-1] if outcomes else None
-    if last is None or seen.get('last') is last:
+    # By value, since a reload builds the outcomes again.
+    if last is None or seen.get('last') == last:
         return []
     seen['last'] = last
     return [last['key']] if last['status'] == 'deferred' else []

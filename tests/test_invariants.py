@@ -361,11 +361,13 @@ def test_a_goal_that_keeps_standing_down_trips_goal_flap():
     gen1 = Invariants(1, limits={'goal_flap': 1})
     policy = SimpleNamespace(collection=SimpleNamespace(director=director))
     assert gen1.observe(policy, read(LEAD), 0) == []
-    director.outcomes.append({'key': 'restock', 'status': 'deferred'})
+    director.outcomes.append({'key': 'restock', 'status': 'deferred', 'clock': 1})
     assert gen1.observe(policy, read(LEAD), 1) == [] and gen1.stood == ['restock']
+    # Each sale at the Champion counter loads the plan again, with the same outcomes in new objects.
+    director.outcomes = [dict(row) for row in director.outcomes]
     assert gen1.observe(policy, read(LEAD), 2) == [] and gen1.stood == []
-    director.outcomes.append({'key': 'restock', 'status': 'done'})
-    director.outcomes.append({'key': 'restock', 'status': 'deferred'})
+    director.outcomes.append({'key': 'restock', 'status': 'done', 'clock': 2})
+    director.outcomes.append({'key': 'restock', 'status': 'deferred', 'clock': 3})
     assert gen1.observe(policy, read(LEAD), 3) == ['goal_flap']
 
 
