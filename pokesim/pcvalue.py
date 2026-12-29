@@ -69,6 +69,8 @@ FULL_LOCKED = 'PC full'
 HUNT_BEST, FAMILY = 'Hunt best', 'Family'
 # Kept for a linked adventure that lacks the species. It is the copy a trade gives.
 SUPPLY = 'For trade'
+# Goes only when the boxes need room and nothing else may go, so ten of these never stop a game from catching.
+FROM_FRIEND = 'From a friend'
 STORY_FIRST = 'Story first'
 PUSHES_OUT, SPARE, UPGRADE_ONLY = 'Pushes out a rarer copy', 'Spare', 'Upgrade slot only'
 # The most wild battles a trainee's next level may take at a map's top encounter level. A small gain in
@@ -94,6 +96,7 @@ class Entry:
     requested: str = ''     # 'release' when the owner asked, LAST_COPY when the confirm named the last copy
     record: object = field(default=None, compare=False, hash=False)
     trade: bool = False     # the stock is a trade's give or an offered partner, so it holds a role but no floor
+    friend: bool = False    # a recent arrival from a linked adventure (trade/friends.py)
 
     @property
     def dex(self):
@@ -357,6 +360,17 @@ def shiny(entry):
     return len(entry.dvs) == 5 and is_shiny({'dvs': list(entry.dvs)})
 
 
+def stays(entry, inputs):
+    """Why no value counts and the copy is a floor, or ''."""
+    if entry.locked:
+        return 'Keep'
+    if entry.slot is None:
+        return 'In the party'
+    # Deposited from the party at this visit.
+    team = entry.slot != INCOMING and len(entry.dvs) == 5 and (entry.dex, entry.dvs) in inputs.team
+    return 'Team member' if team else ''
+
+
 def _rate(entries, inputs, needed):
     groups = defaultdict(list)
     for entry in entries:
@@ -407,14 +421,11 @@ def _rate(entries, inputs, needed):
                 # While copies are short, a new one need not be rarer to be kept (verdict), so a hunt for a
                 # short species keeps what it meets.
                 row.reason = 'Needed'
-            if row.entry.locked:
-                row.status, row.reason = 'floor', 'Keep'
-            elif row.entry.slot is None:
-                row.status, row.reason = 'floor', 'In the party'
-            elif (row.entry.slot != INCOMING and len(row.entry.dvs) == 5
-                  and (row.entry.dex, row.entry.dvs) in inputs.team):
-                # Deposited from the party at this visit.
-                row.status, row.reason = 'floor', 'Team member'
+            reason = stays(row.entry, inputs)
+            if reason:
+                row.status, row.reason = 'floor', reason
+            elif row.entry.friend and row.status != 'floor':
+                row.status, row.reason = 'kept', FROM_FRIEND
             rows[row.entry] = row
     for entry in entries:
         if entry.egg:
@@ -659,6 +670,11 @@ REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
 ORDER = {'spare': 1, 'kept': 2}
 
 
+def turn(row):
+    """Where a release takes ``row``: an owner's request, a spare, a needed copy, then a friend's."""
+    return not row.entry.requested, 3 if row.reason == FROM_FRIEND else ORDER.get(row.status, 0)
+
+
 def may_go(row):
     """Whether a release may take it. An owner's request may take a best copy, and the last copy of a
     species only when the confirm named it, but never a Keep, party or egg Pokémon."""
@@ -670,8 +686,7 @@ def may_go(row):
 
 def queue(rated):
     """Pokémon that may go, in release order."""
-    return sorted(filter(may_go, rated), key=lambda row: (not row.entry.requested, ORDER.get(row.status, 0),
-                                                          _rank(row), row.entry.slot or ()))
+    return sorted(filter(may_go, rated), key=lambda row: (turn(row), _rank(row), row.entry.slot or ()))
 
 
 def requested(rated):
@@ -690,8 +705,7 @@ def lowest(rated, needed, active_box=None):
     box change only costs frames, so the box only breaks a tie in score."""
     if needed <= 0:
         return []
-    candidates = [((not row.entry.requested, ORDER.get(row.status, 0), row.score), row.entry.slot[0], row)
-                  for row in rated if may_go(row)]
+    candidates = [((turn(row), row.score), row.entry.slot[0], row) for row in rated if may_go(row)]
     per_tier = Counter((tier, box) for tier, box, _ in candidates)
     candidates.sort(key=lambda found: (found[0], found[1] != active_box, -per_tier[found[:2]],
                                        _rank(found[2]), found[2].entry.slot))

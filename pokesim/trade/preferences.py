@@ -18,8 +18,10 @@ MIRROR = 'mirror'
 AUTO = 'auto'
 FIRST = 'offered'
 KEEP = 'locked'
+# A recent arrival from a linked adventure (trade/friends.py). It is never a saved setting.
+FRIEND = 'friend'
 SETTINGS = {'auto': AUTO, 'first': FIRST, 'keep': KEEP}
-NAMES = {AUTO: 'auto', FIRST: 'first', KEEP: 'keep'}
+NAMES = {AUTO: 'auto', FIRST: 'first', KEEP: 'keep', FRIEND: 'auto'}
 # Older names a client may still send.
 LEGACY = {'offered': FIRST, 'locked': KEEP, 'withdrawn': KEEP, 'unlocked': AUTO}
 
@@ -358,6 +360,8 @@ def protected(state, dvs, shiny=False):
         return 'Set to Never trade by you'
     if state == 'withdrawn':
         return 'Withdrawn by you'
+    if state == FRIEND:
+        return 'Newly arrived from a linked adventure'
     row = {'dvs': tuple(dvs)}
     if is_perfect(row):
         return 'Perfect DV partner preserved for the collection'
@@ -466,7 +470,7 @@ def apply(payload, preferences):
             'storage': {**storage, 'pokemon': boxed} if storage else None}
 
 
-RANK = {AUTO: 0, FIRST: 1, KEEP: 2}
+RANK = {AUTO: 0, FRIEND: 0, FIRST: 1, KEEP: 2}
 
 
 def merged(preferences):
