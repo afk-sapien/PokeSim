@@ -10,10 +10,8 @@ from dataclasses import dataclass, field
 from functools import cache
 from random import Random
 
-from .jobs import BETTER, BREED, CATCH, EVOLVE, LEAD, MARATHON, SHINY, TRAIN
+from .jobs import BETTER, BREED, CATCH, EVOLVE, EXPLORE, LEAD, MARATHON, SHINY, TRAIN
 
-# Walking to a place never seen or to a trainer never beaten. The queue does not list it.
-EXPLORE = 'explore'
 # In the order they start in.
 KINDS = (CATCH, SHINY, TRAIN, BETTER, EVOLVE, BREED, MARATHON, EXPLORE)
 # Game frames of a turn. A marathon has its own end. A hunt's turn is shorter, so that with one other kind on offer

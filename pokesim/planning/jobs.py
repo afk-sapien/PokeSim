@@ -1,7 +1,8 @@
 """The bot's own jobs, as the queue lists them (docs/design/goal-queue.md section 7).
 
-A job is a long goal with a Pokémon in it, or a marathon. What the bot does on the way, such as buying, healing or
-a League run for money, is no job. ``policies/jobs.py`` and ``gen2/jobs.py`` read them from each game's own plan.
+A job is a long goal with a Pokémon in it, a marathon or a turn at exploring. What the bot does on the way, such as
+buying, healing or a League run for money, is no job. ``policies/jobs.py`` and ``gen2/jobs.py`` read them from each
+game's own plan.
 """
 from __future__ import annotations
 
@@ -11,8 +12,8 @@ KEY = 'bot-jobs-v1'
 # The most jobs listed after the one that runs, and the most kept, since some are met before their turn.
 SHOWN, KEPT = 3, 12
 
-CATCH, BETTER, SHINY, TRAIN, EVOLVE, BREED, MARATHON, STORY = (
-    'catch', 'better', 'shiny', 'train', 'evolve', 'breed', 'marathon', 'story')
+CATCH, BETTER, SHINY, TRAIN, EVOLVE, BREED, MARATHON, EXPLORE, STORY = (
+    'catch', 'better', 'shiny', 'train', 'evolve', 'breed', 'marathon', 'explore', 'story')
 CATCHES = frozenset({CATCH, BETTER, SHINY})
 CHAMPION = 'Become Champion'
 # What a person can do to the bot's own turns (rotation.Rotation.steer).
@@ -102,6 +103,11 @@ def evolve(name, into, species, owned):
 
 def marathon():
     return Job(MARATHON, 'Run the marathon')
+
+
+def explore():
+    """A turn at places never seen, trainers never beaten and ripe berries."""
+    return Job(EXPLORE, 'Explore')
 
 
 class Teller:

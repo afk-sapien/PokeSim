@@ -170,7 +170,7 @@ def own_jobs(emu):
     policy = emu.policy
     policy.requests.run(None)
     first, *later = (replace(job, turn=job.id) for job in (
-        jobs.train('Eevee', 133, 50, 'key'), jobs.catch('Abra', 63, False), jobs.better('Kangaskhan', 115), jobs.marathon()))
+        jobs.train('Eevee', 133, 50, 'key'), jobs.catch('Abra', 63, False), jobs.explore(), jobs.marathon()))
     policy.now, policy.ranked = jobs.Now(first), tuple(later)
     policy.jobs.tick(policy, emu.snapshot)
     return policy
@@ -185,15 +185,15 @@ def test_the_bots_own_jobs_are_skipped_and_moved_up(page, live):
     up.focus()
     page.keyboard.press('Enter')
     expect(page.locator('#queue-said')).to_have_text('Run the marathon moved up')
-    expect(names).to_have_text(['Train Eevee to level 50', 'Catch Abra', 'Run the marathon', 'Get a better Kangaskhan'])
+    expect(names).to_have_text(['Train Eevee to level 50', 'Catch Abra', 'Run the marathon', 'Explore'])
     page.keyboard.press('Enter')
-    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Catch Abra', 'Get a better Kangaskhan'])
+    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Catch Abra', 'Explore'])
     # The next job stands right after the one that runs, so it can go no further.
     expect(up).to_be_focused()
     expect(up).to_have_attribute('aria-disabled', 'true')
     page.get_by_role('button', name='Skip Catch Abra').click()
     expect(page.locator('#queue-said')).to_have_text('Catch Abra skipped')
-    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Get a better Kangaskhan', 'Catch Abra'])
+    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Explore', 'Catch Abra'])
     page.get_by_role('button', name='Skip Train Eevee to level 50').click()
     expect(page.locator('#job-list .queue-status').first).to_have_text('Stopping')
     assert not boxes(page, '#job-list > li:first-child button')
@@ -253,7 +253,7 @@ def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
     theme(page, look)
     rows = page.locator('#job-list > li')
     expect(rows.locator('.queue-label')).to_have_text(
-        ['Train Eevee to level 50', 'Catch Abra', 'Get a better Kangaskhan', 'Run the marathon'])
+        ['Train Eevee to level 50', 'Catch Abra', 'Explore', 'Run the marathon'])
     expect(rows.locator('.queue-place')).to_have_text(['5', '6', '7', '8'])
     expect(rows.locator('.queue-by')).to_have_text(['Bot'] * 4)
     expect(rows.locator('.queue-status')).to_have_text(['Running', '', '', ''])

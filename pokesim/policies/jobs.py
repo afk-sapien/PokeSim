@@ -20,6 +20,8 @@ def _job(project, owned):
     method = project['method']
     if method == 'marathon':
         return record.marathon()
+    if method in ('explore', 'trainer'):
+        return record.explore()
     if method in ('train', 'day_care'):
         parent = project['parent']
         return record.train(c.name(parent), c.dex(parent), project.get('target_level', 100), project.get('trainee_key'))

@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pytest
 
 from pokecore.identity import family
-from pokesim.gen2 import breeding, collection, npc_trades, postgame, quests, requests, training
+from pokesim.gen2 import breeding, collection, explore, npc_trades, postgame, quests, requests, training
 from pokesim.gen2.collection import journey
 from pokesim.gen2.policy import Goal, Policy
 from pokesim.gen2.turns import Turns
-from pokesim.planning.jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
+from pokesim.planning.jobs import BETTER, BREED, CATCH, EVOLVE, EXPLORE, MARATHON, SHINY, TRAIN
 from pokesim.planning.rotation import HUNT_TURN, TURN
 from test_gen2_less_waiting import clock, expedition, lead, mon, snapshot, stub_activities
 from test_gen2_requests import hunt, queue
@@ -40,6 +40,7 @@ class Run:
         monkeypatch.setattr(training, 'journey', self.evolve)
         monkeypatch.setattr(postgame, 'journey', self.activity)
         monkeypatch.setattr(breeding, 'journey', self.breed)
+        monkeypatch.setattr(explore, 'journey', lambda *args: self.goal('explore') if self.open.get(EXPLORE) else None)
         for module, name, rung in ((quests, 'gifts', 'gifts'), (npc_trades, 'journey', 'npc_trades'),
                                    (quests, 'stones', 'stones'), (quests, 'legends', 'returned')):
             monkeypatch.setattr(module, name, lambda *args, rung=rung, **kwargs: self.visit(rung, kwargs))
@@ -307,6 +308,10 @@ def test_a_league_run_that_pays_for_a_pair_is_named_for_it(run, monkeypatch):
     monkeypatch.setattr(breeding, 'next_pair', lambda *args: (16, 0, 1, [], []))
     state.daycare, state.money = (None, None), 2999
     policy.collection.pop('breeding', None)
+    # No pair starts before Red is beaten, so none pays for a run.
+    red = policy.completed.pop('red', None)
+    assert collection.start_funding(policy, state, Goal) is None
+    policy.completed['red'] = red
     assert collection.start_funding(policy, state, Goal) == 'run'
     now = jobs.now(policy, state)
     assert (now.job.kind, now.job.species) == (BREED, 16) and now.note
@@ -328,6 +333,16 @@ def test_the_queue_shows_the_turn_and_the_next_ones_and_keeps_them_during_a_visi
     run.due = {'gifts'}
     assert run.decide() == 'gifts'
     assert [job.kind for job in run.policy.turns.coming] == shown and jobs.now(run.policy, run.state).job == now
+
+
+def test_a_turn_at_exploring_is_on_the_page_and_can_be_skipped(run):
+    from pokesim.gen2 import jobs
+    run.open = {EXPLORE: 1, TRAIN: 2}
+    assert run.decide() == TRAIN
+    coming = run.policy.turns.coming[1]
+    assert (coming.kind, coming.title) == (EXPLORE, 'Explore') and coming.turn
+    assert run.decide(TURN) == EXPLORE
+    assert jobs.now(run.policy, run.state).job == coming
 
 
 def test_the_turns_survive_a_save(run):

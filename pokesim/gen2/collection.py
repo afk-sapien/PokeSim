@@ -1130,9 +1130,10 @@ def start_funding(policy, snapshot, Goal):
     if not (funding_short(policy, snapshot) or starter_gifts
             or snapshot.can_catch and ultra_shortfall(policy, snapshot) and static_wanted(policy, snapshot)
             or store_shortfall(policy, snapshot)):
-        # A Day Care pair waits for its money.
-        if (snapshot.money >= BREEDING_FUNDS or state.get('breeding') or getattr(snapshot, 'daycare', None) is None
-                or standing_down(policy, BREED_KEY) or (pair := next_pair(policy, snapshot)) is None):
+        # A Day Care pair waits for its money. None starts before Red is beaten.
+        if ('red' not in policy.completed or snapshot.money >= BREEDING_FUNDS or state.get('breeding')
+                or getattr(snapshot, 'daycare', None) is None or standing_down(policy, BREED_KEY)
+                or (pair := next_pair(policy, snapshot)) is None):
             return None
     if funding_closed(policy, snapshot):
         return None

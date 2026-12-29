@@ -114,7 +114,9 @@ ABRA, KADABRA, EEVEE = 148, 38, 102
     ({'method': 'day_care', 'parent': ABRA, 'trainee_key': 'k'}, 'Train Abra to level 100'),
     ({'method': 'evolve', 'parent': ABRA, 'species': KADABRA}, 'Evolve Abra into Kadabra'),
     ({'method': 'marathon'}, 'Run the marathon'),
-    *(({'method': method}, None) for method in ('rematch', 'trainer', 'explore', 'rod', 'amber', 'return_fossil')),
+    ({'method': 'explore'}, 'Explore'),
+    ({'method': 'trainer'}, 'Explore'),
+    *(({'method': method}, None) for method in ('rematch', 'rod', 'amber', 'return_fossil')),
 ])
 def test_gen1_only_long_goals_are_jobs(project, title):
     found = gen1_jobs.job(project, {133})

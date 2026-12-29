@@ -229,6 +229,7 @@
   .queue-form .segmented button { padding-inline: var(--s1); letter-spacing: 0.04em; }
   .queue-ended { grid-template-columns: minmax(0, 1fr); }
   .queue-foot .key { letter-spacing: 0.02em; }
+  .queue-more { font-size: 13px; }
   .queue-readouts .pc-readout dd { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {

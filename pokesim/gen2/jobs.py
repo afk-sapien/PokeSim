@@ -55,6 +55,8 @@ def breed(policy, snapshot, species):
 def of(policy, snapshot, rung, goal):
     """The job a turn of ``rung`` with ``goal`` is, or None. It reads the record the rung just wrote."""
     state = policy.collection
+    if rung == 'explore':
+        return record.explore()
     if rung == 'postgame':
         return activity(policy, state['postgame']['activity'])
     if rung == 'training':
