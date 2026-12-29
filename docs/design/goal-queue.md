@@ -61,7 +61,7 @@ An edit is a trace input with source `queue`, on disk before the policy reads it
 
 ## 7. The bot's own jobs
 
-The Queue page is one list. The story comes first and alone until the Champion is beaten, then the requests, then the bot's own jobs. A job is a long goal: catch a species, get a better copy, hunt a shiny, train to a level, evolve, or run the marathon. Buying, healing, prize money, League runs, the Battle Tower, trainers, rods, stones and exploring are no jobs. While one of them serves the running job it is a note on it, and while no job runs a line above the list says what comes first. Between the Champion and Red, Gold, Silver and Crystal have one job, "Beat Red".
+The Queue page is one list. The story comes first and alone until the Champion is beaten, then the requests, then the bot's own jobs. A job is a long goal: catch a species, get a better copy, hunt a shiny, train to a level, evolve, or run the marathon. Buying, healing, prize money, League runs, the Battle Tower, trainers, rods, stones and exploring are no jobs, and the page says nothing about them. Between the Champion and Red, Gold, Silver and Crystal have one job, "Beat Red".
 
 | Part | Where |
 | --- | --- |

@@ -13,7 +13,7 @@
   // What the list shows, which is ahead of the server while an edit is on its way.
   let queue = null
   // The story and the bot's own jobs, which only play changes.
-  let plan = {story: null, jobs: [], why: null}
+  let plan = {story: null, jobs: []}
   let drag = null
   // Edits on their way. The list shows what a person did until they are answered.
   let waiting = 0
@@ -99,13 +99,11 @@
     mark(node, 'data-state', row.state)
   }
   function drawPlan() {
-    const {story, jobs, why} = plan
+    const {story, jobs} = plan
     keep($('#story-list'), story ? [{id: 'story', state: 'running', ...story}] : [], row => row.id, makeJob, (node, row) => drawJob(node, row, -1))
     hide($('#story-list'), !story)
     keep($('#job-list'), jobs, row => row.id, makeJob, (node, row, rows) => drawJob(node, row, queue.requests.length + rows.indexOf(row)))
     hide($('#job-list'), !jobs.length)
-    put($('#queue-pause'), esc(why || ''))
-    hide($('#queue-pause'), !why)
   }
   async function readPlan() {
     try {
@@ -151,7 +149,6 @@
     hide($('#queue-more'), !editable || !listed)
     keep(done, ended, row => row.request.id, makeDone, drawDone)
     hide($('#queue-ended'), !ended.length)
-    put($('#queue-ended-count'), String(ended.length))
   }
 
   const say = text => { $('#queue-said').textContent = text }

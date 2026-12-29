@@ -42,7 +42,6 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <section aria-labelledby="up-next-heading">
 <div class="column-head"><h2 class="legend legend--ink" id="up-next-heading" tabindex="-1">Up next</h2><p class="queue-more" id="queue-more" hidden><a href="${game_base}/pokedex">Hunt from the Pokédex</a><a href="${game_base}/pc">Train or evolve from the PC</a></p><span class="micro" id="queue-count">0 of 20 requests</span></div>
 <div class="panel queue-panel">
-<p class="queue-pause" id="queue-pause" hidden></p>
 <ol class="queue-list" id="story-list" aria-label="The story" hidden></ol>
 <ol class="queue-list" id="queue-list" aria-label="Your requests in order" hidden></ol>
 <ol class="queue-list" id="job-list" aria-label="The bot's own jobs in order" hidden></ol>
@@ -51,7 +50,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </div>
 </section>
 <section id="queue-ended" aria-labelledby="queue-ended-heading" hidden>
-<div class="column-head"><h2 class="legend legend--ink" id="queue-ended-heading">Recently ended</h2><span class="micro">Last <span id="queue-ended-count"></span></span></div>
+<div class="column-head"><h2 class="legend legend--ink" id="queue-ended-heading">Recently ended</h2></div>
 <ul class="panel queue-done" id="queue-done"></ul>
 </section>
 <p class="vh" id="queue-said" role="status"></p>
@@ -60,7 +59,6 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 
 <footer class="plate-foot">
 <div class="shell">
-<p>A small window into a very big adventure.</p>
 <div class="theme" role="group" aria-label="Colour theme"><button data-theme-choice="light" aria-pressed="false">Light</button><button data-theme-choice="auto" aria-pressed="false">Auto</button><button data-theme-choice="dark" aria-pressed="false">Dark</button></div>
 <div class="links"><a href="${game_base}/feed.xml">Atom feed</a><a href="https://github.com/afk-sapien/PokeSim" target="_blank" rel="noreferrer">GitHub</a></div>
 </div>

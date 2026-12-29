@@ -30,17 +30,16 @@ class Kept(dict):
 
 
 def shown(jobs, policy):
-    view = jobs.view(policy, SNAPSHOT)
-    return [(row['title'], row['state']) for row in view['jobs']], view['why']
+    return [(row['title'], row['state']) for row in jobs.view(policy, SNAPSHOT)['jobs']]
 
 
 def test_the_running_job_leads_and_three_follow():
     policy, jobs = FakePolicy(), Jobs(Kept())
-    policy.now, policy.ranked = record.Now(TRAIN, 'Heal the party'), (CATCH, TRAIN, BETTER, RACE, record.better('Mew', 151))
+    policy.now, policy.ranked = record.Now(TRAIN, '2 of 8'), (CATCH, TRAIN, BETTER, RACE, record.better('Mew', 151))
     jobs.tick(policy, SNAPSHOT, 0)
-    assert shown(jobs, policy) == ([('Train Eevee to level 50', 'running'), ('Catch Abra', 'next'),
-                                    ('Get a better Ditto', 'next'), ('Run the marathon', 'next')], None)
-    assert jobs.view(policy, SNAPSHOT)['jobs'][0]['note'] == 'Heal the party'
+    assert shown(jobs, policy) == [('Train Eevee to level 50', 'running'), ('Catch Abra', 'next'),
+                                   ('Get a better Ditto', 'next'), ('Run the marathon', 'next')]
+    assert jobs.view(policy, SNAPSHOT)['jobs'][0]['note'] == '2 of 8'
     # The page never gets the key, which tells a Pokémon's DVs.
     assert 'key' not in json.dumps(jobs.view(policy, SNAPSHOT)['jobs'])
 
@@ -54,11 +53,11 @@ def test_the_last_ranking_stands_in_the_league_and_after_a_restart():
     again = Jobs(store)
     for run in (jobs, again):
         run.tick(policy, SNAPSHOT, APART)
-        assert shown(run, policy) == ([('Catch Abra', 'next'), ('Get a better Ditto', 'next')], None)
+        assert shown(run, policy) == [('Catch Abra', 'next'), ('Get a better Ditto', 'next')]
     policy.done = {CATCH.subject}
-    assert shown(again, policy)[0] == [('Get a better Ditto', 'next')]
+    assert shown(again, policy) == [('Get a better Ditto', 'next')]
     policy.done = {CATCH.subject, BETTER.subject}
-    assert shown(again, policy) == ([], None)
+    assert shown(again, policy) == []
 
 
 def test_a_new_job_asks_for_a_new_ranking_and_two_are_never_close():
@@ -84,10 +83,10 @@ def test_the_story_hides_the_jobs_and_a_new_game_drops_them():
     policy.ranked = (CATCH,)
     jobs.tick(policy, SNAPSHOT, 0)
     policy.story = {'title': record.CHAMPION, 'note': '3 of 8 badges'}
-    assert jobs.view(policy, SNAPSHOT) == {'story': policy.story, 'jobs': [], 'why': None}
+    assert jobs.view(policy, SNAPSHOT) == {'story': policy.story, 'jobs': []}
     policy.story = None
     jobs.new_game()
-    assert shown(jobs, policy) == ([], None)
+    assert shown(jobs, policy) == []
     assert record.KEY in {domain.key for domain in restarted(1)}
 
 
@@ -100,7 +99,8 @@ ABRA, KADABRA, EEVEE = 148, 38, 102
 
 @pytest.mark.parametrize('project,title', [
     ({'method': 'grass', 'species': ABRA}, 'Catch Abra'),
-    ({'method': 'gift', 'species': EEVEE}, 'Catch another Eevee'),
+    ({'method': 'gift', 'species': EEVEE}, 'Get another Eevee'),
+    ({'method': 'grass', 'species': EEVEE, 'needed_capture': True}, 'Catch an Eevee for a trade'),
     ({'method': 'surf', 'species': EEVEE, 'dv_hunt': True}, 'Get a better Eevee'),
     ({'method': 'train', 'parent': ABRA, 'target_level': 40, 'trainee_key': 'k'}, 'Train Abra to level 40'),
     ({'method': 'day_care', 'parent': ABRA, 'trainee_key': 'k'}, 'Train Abra to level 100'),
@@ -141,14 +141,10 @@ def test_gen1_a_league_run_is_no_job():
     assert gen1_jobs.ranked(policy, replace(state, map=MAPS['LANCES_ROOM'])) is None
 
 
-def test_gen1_an_errand_is_a_note_on_the_job_it_serves():
+def test_gen1_the_running_project_is_the_job_unless_a_request_runs():
     policy, state = gen1_policy()
     policy.collection.project = {'method': 'grass', 'species': ABRA}
-    policy.goal = SimpleNamespace(title='Heal the party')
-    policy.goal_offer = SimpleNamespace(goal=policy.goal, kind='heal')
-    assert gen1_jobs.now(policy, state).note == 'Heal the party'
-    policy.goal_offer.kind = 'collection'
-    assert gen1_jobs.now(policy, state).note is None
+    assert gen1_jobs.now(policy, state) == record.Now(gen1_jobs.job(policy.collection.project, state.owned))
     policy.requests = SimpleNamespace(active=object())
     assert gen1_jobs.now(policy, state) == record.Now()
 
@@ -169,22 +165,27 @@ def gen2_policy(data, **fields):
 
 def test_gen2_reads_the_job_of_the_rung_that_runs(data):
     policy, state = gen2_policy(data), snapshot([lead()], [mon(16, level=33)])
-    goal = policy.goal = policy.collection_goal = SimpleNamespace(key='collection_hunt', label='Search', species=16, trip=None)
+    policy.goal = policy.collection_goal = SimpleNamespace(key='collection_hunt', label='Search', species=16, trip=None)
     policy.ladder_record = 'hunt'
     found = gen2_jobs.now(policy, state, 'day')
     assert (found.job.kind, found.job.species, found.note) == ('better', 16, None)
     state.owned.discard(16)
     assert gen2_jobs.now(policy, state, 'day').job.kind == 'catch'
-    policy.goal = SimpleNamespace(key='heal', label='Restore the team', trip=None)
-    assert gen2_jobs.now(policy, state, 'day').note == 'Restore the team'
-    policy.goal, policy.ladder_record = goal, 'postgame'
+    state.owned.add(16)
+    policy.demand = {16: 1}
+    assert gen2_jobs.now(policy, state, 'day').job.title.endswith(' for a trade')
+    policy.demand, policy.collection['prerequisites'] = {}, [16]
+    assert gen2_jobs.now(policy, state, 'day').job.title.endswith(' to evolve or breed')
+    policy.ladder_record, policy.collection['breeding'] = 'breed', {'target': 16}
+    assert gen2_jobs.now(policy, state, 'day').job.title.startswith('Breed a ')
+    policy.ladder_record = 'postgame'
     policy.collection['postgame'] = {'activity': {'kind': 'train', 'species': 16, 'identity': [4321, [0, 8, 8, 8, 8]],
                                                   'level_goal': 40}}
     training = gen2_jobs.now(policy, state, 'day').job
     assert (training.kind, training.level) == ('train', 40) and not gen2_jobs.met(state, training)
     assert gen2_jobs.met(snapshot([lead()], [mon(16, level=40)]), training)
     policy.ladder_record = 'super_rod'
-    assert gen2_jobs.now(policy, state, 'day') == record.Now(why='Starts after this: Search')
+    assert gen2_jobs.now(policy, state, 'day') == record.Now()
 
 
 def test_gen2_the_league_and_the_tower_are_no_job(data):
@@ -193,7 +194,7 @@ def test_gen2_the_league_and_the_tower_are_no_job(data):
     assert gen2_jobs.now(policy, state, 'day') == record.Now()
     policy.collection.clear()
     policy.collection['tower'] = {'phase': 1}
-    assert gen2_jobs.now(policy, state, 'day').why == gen2_jobs.AFTER_TOWER
+    assert gen2_jobs.now(policy, state, 'day') == record.Now()
     policy.in_league = lambda snapshot: True
     assert gen2_jobs.ranked(policy, state, clock(), None, 'day') is None
 

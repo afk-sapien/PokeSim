@@ -46,14 +46,28 @@ class Job:
 
 @dataclass(frozen=True)
 class Now:
-    """What the bot does: its ``job`` or None, the work that serves it as a ``note``, and ``why`` no job runs."""
+    """What the bot does: its ``job`` or None, with how far a story entry is as a ``note``."""
     job: Job | None = None
     note: str | None = None
-    why: str | None = None
 
 
-def catch(name, species, owned):
-    return Job(CATCH, f'Catch another {name}' if owned else f'Catch {name}', species, entry=not owned)
+# What a catch of a species already owned is for.
+TRADE, PARTNER, ITEM = 'for a trade', 'to evolve or breed', 'for the item it holds'
+
+
+def catch(name, species, owned, purpose=None):
+    """``purpose`` says what another copy is for. Without it the copy is one handed over again, such as a gift."""
+    if not owned:
+        return Job(CATCH, f'Catch {name}', species, entry=True)
+    return Job(CATCH, f'Catch {article(name)} {purpose}' if purpose else f'Get another {name}', species)
+
+
+def breed(name, species, owned):
+    return Job(CATCH, f'Breed {article(name)}', species, entry=not owned)
+
+
+def article(name):
+    return f'{"an" if name[0] in "AEIOU" else "a"} {name}'
 
 
 def better(name, species):
@@ -70,10 +84,6 @@ def evolve(name, into, species, owned):
 
 def marathon():
     return Job(MARATHON, 'Run the marathon')
-
-
-def after(goal):
-    return f'Starts after this: {goal}'
 
 
 def distinct(jobs):

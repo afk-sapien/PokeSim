@@ -23,23 +23,16 @@ def job(project, owned):
         return record.evolve(c.name(project['parent']), who, species, species in owned)
     if project.get('dv_hunt'):
         return record.better(who, species)
-    return record.catch(who, species, species in owned)
+    trade = project.get('partner') or project.get('needed_capture')
+    return record.catch(who, species, species in owned, record.TRADE if trade else None)
 
 
 def now(policy, snapshot):
     """What the bot does now (planning/jobs.py Now)."""
-    project, goal = policy.collection.project, policy.goal
-    if policy.requests is not None and policy.requests.active is not None:
+    project = policy.collection.project
+    if policy.requests is not None and policy.requests.active is not None or not project or snapshot.map in c.LEAGUE:
         return record.Now()
-    if snapshot.map in c.LEAGUE or project and project['method'] == 'rematch':
-        return record.Now()
-    title = None if goal is None else goal.title
-    found = job(project, snapshot.owned) if project else None
-    if found is None:
-        return record.Now(why=record.after(title) if title else None)
-    offer = policy.goal_offer
-    serves = offer is not None and offer.goal is goal and offer.kind != 'collection'
-    return record.Now(found, title if serves else None)
+    return record.Now(job(project, snapshot.owned))
 
 
 def ranked(policy, snapshot):

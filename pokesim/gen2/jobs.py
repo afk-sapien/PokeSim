@@ -10,7 +10,6 @@ from ..planning import jobs as record
 GIFTS = {'gift_eevee': 133, 'gift_dratini': 147, 'gift_tyrogue': 236}
 CATCHES = frozenset({'gifts', 'legends', 'returned', 'lapras', 'celebi', 'prizes', 'npc_trades', 'breed'})
 KANTO = 'Beat Red'
-AFTER_TOWER = 'Starts after this Battle Tower challenge'
 
 
 def name(policy, species):
@@ -88,14 +87,18 @@ def job(policy, snapshot, rung, goal, current_time):
         from .collection import hunt_repeats
         if hunt_repeats(policy, snapshot, species):
             return record.better(name(policy, species), species)
-        return record.catch(name(policy, species), species, species in snapshot.owned)
+        purpose = (record.TRADE if policy.demand.get(species) else
+                   record.PARTNER if species in policy.collection.get('prerequisites', ()) else record.ITEM)
+        return record.catch(name(policy, species), species, species in snapshot.owned, purpose)
     if rung == 'training':
         project = next_training(policy, snapshot, current_time)
         return None if project is None else training(policy, snapshot, project)
     if rung not in CATCHES:
         return None
     species = caught(policy, snapshot, rung, goal)
-    return None if species is None else record.catch(name(policy, species), species, species in snapshot.owned)
+    if species is None:
+        return None
+    return (record.breed if rung == 'breed' else record.catch)(name(policy, species), species, species in snapshot.owned)
 
 
 def picked(policy, snapshot, working, current_time):
@@ -109,17 +112,9 @@ def picked(policy, snapshot, working, current_time):
 
 def collecting(policy, snapshot, current_time):
     """What the bot does once Red is beaten."""
-    if policy.in_league(snapshot) or policy.collection.get('funding') is not None:
+    if policy.in_league(snapshot) or policy.collection.get('funding') is not None or policy.collection.get('tower'):
         return record.Now()
-    if policy.collection.get('tower'):
-        return record.Now(why=AFTER_TOWER)
-    goal, working = policy.goal, getattr(policy, 'collection_goal', None)
-    label = None if goal is None else goal.label
-    found = picked(policy, snapshot, working, current_time)
-    if found is None:
-        return record.Now(why=record.after(label) if label else None)
-    serves = goal is not working or getattr(goal, 'trip', None) is not None
-    return record.Now(found, label if serves else None)
+    return record.Now(picked(policy, snapshot, getattr(policy, 'collection_goal', None), current_time))
 
 
 def now(policy, snapshot, current_time):

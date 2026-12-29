@@ -163,7 +163,7 @@ def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
     url, emu = live
     policy = emu.policy
     policy.requests.run(None)
-    policy.now = jobs.Now(jobs.train('Eevee', 133, 50, 'key'), 'Heal the party')
+    policy.now = jobs.Now(jobs.train('Eevee', 133, 50, 'key'))
     policy.ranked = (jobs.catch('Abra', 63, False), jobs.better('Kangaskhan', 115), jobs.marathon())
     policy.jobs.tick(policy, emu.snapshot, 0)
     open_queue(page, url, width, height)
@@ -173,18 +173,17 @@ def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
         ['Train Eevee to level 50', 'Catch Abra', 'Get a better Kangaskhan', 'Run the marathon'])
     expect(rows.locator('.queue-place')).to_have_text(['5', '6', '7', '8'])
     expect(rows.locator('.queue-by')).to_have_text(['Bot'] * 4)
-    expect(rows.locator('.queue-status')).to_have_text(['Running: Heal the party', '', '', ''])
-    assert not boxes(page, '#job-list button') and not boxes(page, '#queue-pause') and not boxes(page, '#story-list')
+    expect(rows.locator('.queue-status')).to_have_text(['Running', '', '', ''])
+    assert not boxes(page, '#job-list button') and not boxes(page, '#story-list')
     same([box['x'] for box in boxes(page, '.queue-row .queue-place')])
     same([box['x'] for box in boxes(page, '.queue-row .queue-what')])
     assert page.evaluate(CUT, '#up-next') == []
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     picture(page, 'up-next-jobs')
-    policy.now = jobs.Now(why=jobs.after('Collect the Old Amber'))
+    policy.now = jobs.Now()
     policy.jobs.tick(policy, emu.snapshot, 1)
-    expect(page.locator('#queue-pause')).to_have_text('Starts after this: Collect the Old Amber', timeout=9000)
-    expect(rows).to_have_count(3)
-    picture(page, 'up-next-pause')
+    expect(rows).to_have_count(3, timeout=9000)
+    expect(rows.locator('.queue-status')).to_have_text(['', '', ''])
 
 
 @pytest.mark.parametrize('width,height', SIZES)

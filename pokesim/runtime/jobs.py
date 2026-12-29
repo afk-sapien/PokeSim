@@ -44,10 +44,10 @@ class Jobs:
             self.store.set(record.KEY, [job.to_dict() for job in ranked])
 
     def view(self, policy, snapshot):
-        """The story, the jobs in order and why none of them runs, as the page shows them."""
+        """The story and the jobs in order, as the page shows them."""
         story = policy.bot_story(snapshot)
         if story is not None:
-            return {'story': story, 'jobs': [], 'why': None}
+            return {'story': story, 'jobs': []}
         now = self.now
         running = now.job
         rows = [] if running is None else [{'id': running.id, 'kind': running.kind, 'title': running.title,
@@ -56,4 +56,4 @@ class Jobs:
                      and not policy.bot_job_met(snapshot, job)]
         rows += [{'id': job.id, 'kind': job.kind, 'title': job.title, 'note': None, 'state': 'next'}
                  for job in following[:record.SHOWN]]
-        return {'story': None, 'jobs': rows, 'why': now.why if following and running is None else None}
+        return {'story': None, 'jobs': rows}
