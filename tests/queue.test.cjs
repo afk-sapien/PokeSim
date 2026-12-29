@@ -57,6 +57,8 @@ test('without a limit only the average is said', () => {
   assert.equal(expectation(hunt), 'About 167 days at the current speed on average. It can take much longer.')
   assert.match(expectation({...hunt, hours: 999}), /The limit of 999 game hours, 42 days at this speed, is well under that/)
   assert.match(expectation({...hunt, encounters: 100}), /The limit of 100 encounters is well under that/)
+  assert.match(expectation({...hunt, encounters: 100, target: {success: 'shiny'}}), /average\. At its limit it goes behind your other requests and keeps its count\.$/)
+  assert.match(expectation({...hunt, target: {success: 'shiny'}}), /much longer\.$/)
 })
 
 test('a limit that is not allowed is named in the words of the server', () => {
@@ -77,7 +79,12 @@ test('times are read in the unit that fits', () => {
 })
 
 test('the meter fills in twenty cells and turns before the limit', () => {
-  const {meter} = load().queue
+  const {meter, used} = load().queue
+  const shiny = {kind: 'hunt', state: 'ready', target: {success: 'shiny'}, spent: 0, seen: 0, hours: 2, encounters: 500}
+  assert.equal(used(shiny), 'Up to 2 h or 500 encounters at a time')
+  assert.equal(used({...shiny, spent: HOUR, seen: 12}), '1 h of 2 h, 12 of 500 seen')
+  const back = {...shiny, spent: 5 * HOUR, seen: 1284, began: [4 * HOUR, 1000]}
+  assert.deepEqual([meter(back), used(back)], ['', '5 h used, 1,284 seen'])
   const hunt = share => meter({kind: 'hunt', state: 'running', spent: share * 10 * HOUR, hours: 10})
   const cells = share => (hunt(share).match(/class="on"/g) || []).length
   assert.deepEqual([0, 0.001, 0.5, 0.99, 1, 3].map(cells), [0, 1, 10, 19, 20, 20])

@@ -33,6 +33,8 @@ A request that gets stuck waits with the reason and is tried again after the usu
 
 By its goal, by a limit or by a person. The host charges it the play clock's frames while it runs, its detours included, and nothing while it waits. A limit reached in a battle ends it after the battle. A gap of over a minute between two decisions was a person's or a trade's and is not charged.
 
+A limit does not end a shiny hunt, it ends its turn. The hunt goes behind the other requests with everything it counted, and its limits count anew from there. It rests until another request ran. When none can, the bot does one job of its own first, for 2 game hours at most. A person who moves it ends the rest.
+
 The last ten that ended stay under Recently ended. Those that stopped early have Add again. A finished or limited request writes a journal entry.
 
 ## 4. What it protects
