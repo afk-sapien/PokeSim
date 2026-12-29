@@ -1,4 +1,6 @@
 """A policy that answers ``request_options`` as the bot's contract says, for tests of the pages and their API."""
+from pokesim.planning import jobs
+from pokesim.runtime.jobs import Jobs
 from pokesim.runtime.requests import Requests
 from pokesim.strategy_data import SPECIES
 from pokesim.trade import preferences
@@ -43,6 +45,23 @@ class FakePolicy:
         self.answers = {'hunt': lambda target: hunt_options(name=NAMES.get(target['species'], 'Pikachu')),
 'train': train_options(), 'evolve': evolve_options()}
         self.asked = []
+        self.story, self.now, self.ranked, self.done = None, jobs.Now(), (), set()
+        self.jobs = Jobs(store) if store else None
+
+    def bot_story(self, snapshot):
+        return self.story
+
+    def bot_job(self, snapshot):
+        return self.now
+
+    def bot_jobs(self, snapshot):
+        return self.ranked
+
+    def bot_pick(self):
+        return self.ranked
+
+    def bot_job_met(self, snapshot, job):
+        return job.subject in self.done
 
     def request_options(self, snapshot, kind, target):
         self.asked.append((kind, target))

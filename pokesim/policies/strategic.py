@@ -26,6 +26,7 @@ from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Go
                           rest_first, story_goal)
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
+from . import jobs
 from . import still
 from . import training
 from .requests import keeps_form, moon_stone_plan
@@ -427,6 +428,21 @@ class StrategicPolicy(Policy):
         else:
             rows, reason = self.collection.catalogue(snapshot, self.nav, self.rng)
         return catalogue.body(1, kinds_list, rows, reason, query, limit)
+
+    def bot_story(self, snapshot):
+        return jobs.story(self, snapshot)
+
+    def bot_job(self, snapshot):
+        return jobs.now(self, snapshot)
+
+    def bot_jobs(self, snapshot):
+        return jobs.ranked(self, snapshot)
+
+    def bot_pick(self):
+        return self.collection.ranking
+
+    def bot_job_met(self, snapshot, job):
+        return jobs.met(snapshot, job)
 
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4).

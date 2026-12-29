@@ -129,6 +129,8 @@
   const mineCard = () => pick.mon && (pick.cards.find(card => card.key === pick.mon.key) || entry(pick.mon, ownRecords))
   const theirCard = () => pick.their && (pick.theirCards.find(card => card.key === pick.their.key) || entry(pick.their, pick.theirRecords))
 
+  const micro = text => text ? `<span class="micro">${text}</span>` : ''
+
   function slot(side) {
     const el = $(side === 'mine' ? '#slot-send' : '#slot-get')
     if (!el) return
@@ -137,9 +139,9 @@
     if (!card) {
       const off = !owner || pick.refused || (side === 'mine' ? pick.viewerOnly : !pick.game)
       const hint = !owner ? 'Trades are picked from the owner’s page.'
-        : side === 'mine' ? (pick.viewerOnly ? 'This adventure is view-only.' : 'From this adventure')
+        : side === 'mine' ? (pick.viewerOnly ? 'This adventure is view-only.' : '')
           : pick.game ? `From ${esc(gameName(pick.game))}` : 'Choose a game to trade with first'
-      el.innerHTML = `<button type="button" class="slot-empty" data-slot="${side}"${off ? ' disabled' : ''}><span class="slot-plus" aria-hidden="true">+</span><b>Choose a Pokémon</b><span class="micro">${hint}</span></button>`
+      el.innerHTML = `<button type="button" class="slot-empty" data-slot="${side}"${off ? ' disabled' : ''}><span class="slot-plus" aria-hidden="true">+</span><b>Choose a Pokémon</b>${micro(hint)}</button>`
       return
     }
     const setting = side === 'mine' ? ownSetting(card) : theirSetting(card)

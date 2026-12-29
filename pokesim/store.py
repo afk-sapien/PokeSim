@@ -430,6 +430,10 @@ class Store:
             from .runtime.requests import Requests
             self.requests = Requests(self)
         policy.requests = self.requests
+        if getattr(self, 'jobs', None) is None:
+            from .runtime.jobs import Jobs
+            self.jobs = Jobs(self)
+        policy.jobs = self.jobs
 
     def upgrade_trade_preferences(self, collection):
         """Move trade settings saved under older trainer and DV keys, once per process.

@@ -841,6 +841,8 @@ class Collection:
         self.marathon_previous = None
         # (key, candidate, candidates it was weighed with by key) of the last project started. Never saved.
         self.weighed = None
+        # The projects of the last draw that started one, best first, or None before the first. Never saved.
+        self.ranking = None
         # The store attaches its kv counter. Never saved.
         self.floor_refused = lambda floor: None
         # (key, value, frames) of refusals already logged, so a repeated draw counts once. Never saved.
@@ -2016,9 +2018,10 @@ class Collection:
                        if project['method'] == 'rematch' else None)
         project['initial_owned'] = list(s.owned)
         goal = self.goal(s, project, appearances)
-        inner = arbiter.choose(options)
+        ranked = arbiter.rank(options)
+        inner = ranked[0]
         start = partial(self._start, s, nav, project, appearances,
-                        (project['key'], inner, {c.key: c for c in options}))
+                        (project['key'], inner, {c.key: c for c in options}), [projects[c.key] for c in ranked])
         if goal is None:
             # The goal is read again after the start, as a prize the purse cannot pay for ends its budget.
             start()
@@ -2045,7 +2048,8 @@ class Collection:
                                               v=option.value, f=option.expected_frames))
             self.floor_refused('PASS_FLOOR')
 
-    def _start(self, s, nav, project, appearances, weighed):
+    def _start(self, s, nav, project, appearances, weighed, ranking=None):
+        self.ranking = ranking or self.ranking
         self.project = GoalRun.start(project, kinds.rules(project['method']))
         if project.get('dv_hunt') and 'hunt_chance' in project:
             log.info(values.PICK_LINE.format(kind='comeback' if project.get('comeback') else 'dv_hunt',

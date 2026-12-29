@@ -33,7 +33,7 @@ A request that gets stuck waits with the reason and is tried again after the usu
 
 By its goal, by a limit or by a person. The host charges it the play clock's frames while it runs, its detours included, and nothing while it waits. A limit reached in a battle ends it after the battle. A gap of over a minute between two decisions was a person's or a trade's and is not charged.
 
-The last ten that ended stay under Recently done, each with Add again. A finished or limited request writes a journal entry.
+The last ten that ended stay under Recently ended. Those that stopped early have Add again. A finished or limited request writes a journal entry.
 
 ## 4. What it protects
 
@@ -59,6 +59,18 @@ A reload to before a request was done, also after a crash before the next autosa
 
 An edit is a trace input with source `queue`, on disk before the policy reads it. What play does to the queue is a `queue_outcome` after the step that changed it. A segment's header carries the queue unless it is empty, and `trace.queue_script` turns both into the script a headless run plays back.
 
-## 7. Who may do what
+## 7. The bot's own jobs
+
+The Queue page is one list. The story comes first and alone until the Champion is beaten, then the requests, then the bot's own jobs. A job is a long goal: catch a species, get a better copy, hunt a shiny, train to a level, evolve, or run the marathon. Buying, healing, prize money, League runs, the Battle Tower, trainers, rods, stones and exploring are no jobs, and the page says nothing about them. Between the Champion and Red, Gold, Silver and Crystal have one job, "Beat Red".
+
+| Part | Where |
+| --- | --- |
+| What a job is, pure | `planning/jobs.py` |
+| The running job and the last ranking of a live game | `runtime/jobs.py` |
+| Which work is a job, and the ranking | `policies/jobs.py`, `gen2/jobs.py` |
+
+The next jobs come from the ranking the bot made its last pick from, so there may be fewer than three and none before the first pick. No plan is made for the page. A Gen II pick does not ask the rungs that could not win, so the list leaves those out. The ranking stands until the next pick, also inside the League or the Battle Tower and after a restart. Each save of the game writes it to the store under `bot-jobs-v1`. A job whose goal is met is left out.
+
+## 8. Who may do what
 
 The owner and anyone with Can manage add, move and cancel. Everyone who can see the adventure sees the queue. An edit names the version of the queue the person saw, and an older one is refused with the current queue, so two people never overwrite each other unseen.

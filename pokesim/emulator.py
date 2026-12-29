@@ -40,7 +40,8 @@ from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, NEVER_ENDED, PARK, Supervisor
 from .runtime.unstick import Unstick
 from .screen import W_OPTIONS
-from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, held, run_ended, worker_watch  # noqa: F401
+from .stalls import (ACHIEVEMENTS, BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch,  # noqa: F401
+                     held, last_achievement, run_ended, worker_watch)
 from .strategy_data import ITEMS, MAPS
 
 LEAGUE = {MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')}
@@ -185,8 +186,7 @@ class Emulator(EmulatorBase):
         self.prev_snapshot: Snapshot | None = None
         self.mem = RunMemory()
         self.legendary_recovery = LegendaryRecovery()
-        achievements = store.events(limit=1, types=('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'trainer', 'level', 'map', 'trade'))
-        self.last_achievement = achievements[0] if achievements else None
+        self.last_achievement = last_achievement(store)
         self.stall = worker_watch(store, store.get(STALL_KEY))
         self.goal_watch.restore(store.get(progress_events.WATCH_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
@@ -651,7 +651,7 @@ class Emulator(EmulatorBase):
         self._handle_events([event], snapshot)
 
     def _note_achievement(self, event, eid):
-        if event.type in ('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'trainer', 'level', 'map', 'trade'):
+        if event.type in ACHIEVEMENTS:
             self.last_achievement = {'id': eid, 'title': event.title, 'ts': time.time()}
 
     def _retake_shots(self):
@@ -691,6 +691,8 @@ class Emulator(EmulatorBase):
             if (watch := getattr(self, 'goal_watch', None)) is not None:
                 self.store.set(progress_events.WATCH_KEY, watch.state_dict())
             self.store.set(same_battle.KEY, same_battle.kept(self))
+            if (jobs := getattr(self.policy, 'jobs', None)) is not None:
+                jobs.flush()
         if (tables := getattr(self.policy, 'monitor_tables', None)) is not None:
             tables.flush()
         if (requests := getattr(self.policy, 'requests', None)) is not None:

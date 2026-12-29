@@ -27,7 +27,8 @@ from ..planning import decide
 from ..runtime import ledger as progress_ledger
 from ..runtime.supervision import CANNOT_END, NEVER_ENDED, NO_PROGRESS, REPEAT_LOADS, Supervisor
 from ..runtime.unstick import Unstick
-from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, run_ended, worker_watch
+from ..stalls import (ACHIEVEMENTS, KEY as STALL_KEY, LoopGuard, StallWatch, collected, last_achievement, run_ended,
+                      worker_watch)
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
 from .adapter import SCREEN_FRAMES, cartridge_game_data, new_history, write_options
@@ -291,7 +292,7 @@ class Emulator(EmulatorBase):
         from ..planning.losses import LastBattle
         # For the journal's blackout row, apart from the policy's own.
         self.last_battle = LastBattle()
-        self.last_achievement = next(iter(store.events(limit=1)), None)
+        self.last_achievement = last_achievement(store)
         from .tracking import Tracker
         self.tracker = Tracker(store, self.data, fresh=not bool(store.autosaves()))
         from .activity import Ledger
@@ -486,6 +487,8 @@ class Emulator(EmulatorBase):
             if (stall := getattr(self, 'stall', None)) is not None:
                 self.store.set(STALL_KEY, stall.state_dict())
             self.store.set(same_battle.KEY, same_battle.kept(self))
+            if (jobs := getattr(self.policy, 'jobs', None)) is not None:
+                jobs.flush()
         self.policy.monitor_tables.flush()
         if (requests := getattr(self.policy, 'requests', None)) is not None:
             requests.flush()
@@ -572,7 +575,7 @@ class Emulator(EmulatorBase):
         self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None)
 
     def _note_achievement(self, event, eid):
-        if event.type not in journal.NOT_PROGRESS:
+        if event.type in ACHIEVEMENTS:
             self.last_achievement = self.store.event(eid)
 
     def _shiny_reason(self, snapshot):

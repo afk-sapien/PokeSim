@@ -1,4 +1,4 @@
-// The Queue page: the requests in their order, and what ended last.
+// The Queue page: the story, the requests and the bot's own jobs in their order, and what ended last.
 (() => {
   const {edit, take, listen, current, begun, used, progressOf, meter, status, ENDINGS} = globalThis.RequestQueue
   const $ = selector => document.querySelector(selector)
@@ -12,6 +12,8 @@
   const done = $('#queue-done')
   // What the list shows, which is ahead of the server while an edit is on its way.
   let queue = null
+  // The story and the bot's own jobs, which only play changes.
+  let plan = {story: null, jobs: []}
   let drag = null
   // Edits on their way. The list shows what a person did until they are answered.
   let waiting = 0
@@ -59,7 +61,8 @@
 
   // A narrow row breaks between two readings and never inside one.
   const unbroken = readings => esc(readings).replace(/(?<!,) /g, '&nbsp;')
-  const number = (node, index) => put(node.querySelector('.queue-place'), String(index + 1))
+  // The story takes the first number while it goes first.
+  const number = (node, index) => put(node.querySelector('.queue-place'), String(index + 1 + (plan.story ? 1 : 0)))
   // The running request stays where it is, and one that waits for something cannot pass it.
   const running = rows => rows.findIndex(row => row.state === 'running')
   const top = (row, rows) => row.state === 'waiting' ? running(rows) + 1 : 0
@@ -81,6 +84,42 @@
     mark(down, 'aria-disabled', String(fixed || index === rows.length - 1))
   }
 
+  function makeJob() {
+    const node = document.createElement('li')
+    node.className = 'queue-row job-row'
+    node.innerHTML = '<span class="queue-place" aria-hidden="true"></span><div class="queue-what"><p class="queue-label"></p><p class="queue-status"></p></div><span class="queue-by">Bot</span>'
+    return node
+  }
+  function drawJob(node, row, place) {
+    number(node, place)
+    put(node.querySelector('.queue-label'), esc(row.title))
+    hide(node.querySelector('.queue-by'), row.id === 'story')
+    const running = row.state === 'running'
+    put(node.querySelector('.queue-status'), running ? status({state: 'running', why: row.note}) : esc(row.note || ''))
+    mark(node, 'data-state', row.state)
+  }
+  function drawPlan() {
+    const {story, jobs} = plan
+    keep($('#story-list'), story ? [{id: 'story', state: 'running', ...story}] : [], row => row.id, makeJob, (node, row) => drawJob(node, row, -1))
+    hide($('#story-list'), !story)
+    keep($('#job-list'), jobs, row => row.id, makeJob, (node, row, rows) => drawJob(node, row, queue.requests.length + rows.indexOf(row)))
+    hide($('#job-list'), !jobs.length)
+  }
+  async function readPlan() {
+    try {
+      const response = await PokeSim.fetch('/api/queue/jobs', {cache: 'no-store'})
+      if (!response.ok) return
+      plan = await response.json()
+      draw()
+    } catch (_) {}
+  }
+
+  // What came of a request. A training names its level, and what was reached needs no count of time.
+  function result({request, how}) {
+    if (how === 'done' && request.kind === 'train') return `Reached level ${request.target.level}`
+    if (how === 'done' && request.kind === 'evolve') return 'Evolved'
+    return [ENDINGS[how], begun(request) && unbroken(used(request))].filter(Boolean).join(', ')
+  }
   function makeDone() {
     const node = document.createElement('li')
     node.className = 'queue-ended'
@@ -89,8 +128,10 @@
   }
   function drawDone(node, {request, how}) {
     put(node.querySelector('.queue-label'), esc(request.label))
-    put(node.querySelector('.queue-status'), `<i class="lamp"${how === 'done' ? ' data-on="ok"' : how === 'limit' ? ' data-on="warn"' : ''} aria-hidden="true"></i><span>${[ENDINGS[how], begun(request) && unbroken(used(request))].filter(Boolean).join(', ')}</span>`)
-    mark(node.querySelector('button'), 'aria-label', `Add again: ${request.label}`)
+    put(node.querySelector('.queue-status'), `<i class="lamp"${how === 'done' ? ' data-on="ok"' : how === 'limit' ? ' data-on="warn"' : ''} aria-hidden="true"></i><span>${result({request, how})}</span>`)
+    const again = node.querySelector('button')
+    mark(again, 'aria-label', `Add again: ${request.label}`)
+    hide(again, how === 'done')
   }
 
   function draw() {
@@ -101,13 +142,13 @@
     put($('#queue-count'), `${requests.length} of ${LIMIT} requests`)
     keep(list, requests, row => row.id, makeRow, drawRow)
     hide(list, !requests.length)
-    const empty = $('#queue-empty')
-    hide(empty, requests.length > 0)
+    drawPlan()
+    const listed = Boolean(requests.length || plan.jobs.length || plan.story)
+    hide($('#queue-empty'), listed)
     hide($('#queue-add'), !editable)
-    hide($('#queue-more'), !editable || !requests.length)
+    hide($('#queue-more'), !editable || !listed)
     keep(done, ended, row => row.request.id, makeDone, drawDone)
     hide($('#queue-ended'), !ended.length)
-    put($('#queue-ended-count'), String(ended.length))
   }
 
   const say = text => { $('#queue-said').textContent = text }
@@ -240,8 +281,9 @@
     hide(panel, !view)
     const opening = $('#queue-opening')
     hide(opening, Boolean(view))
-    hide($('#queue-start'), Boolean(state.league_rewards?.wins ?? state.game?.hall_of_fame_count))
     if (view) take(view, asked)
     else put(opening, 'This adventure takes no requests right now.')
   })
+  readPlan()
+  setInterval(() => { if (!document.hidden) readPlan() }, 5000)
 })()

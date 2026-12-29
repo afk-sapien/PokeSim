@@ -549,7 +549,6 @@ dialog::backdrop { background: rgba(10, 12, 10, 0.55); }
   min-height: 56px;
   padding-block: var(--s3);
 }
-.plate-foot p { color: var(--ink-2); }
 .plate-foot .links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin-left: auto; }
 .plate-foot a,
 .plate-foot .restart-link {

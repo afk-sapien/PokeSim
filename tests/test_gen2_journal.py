@@ -2,10 +2,13 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from pokesim.app.notifications import CATEGORIES
 from pokesim.gen2 import journal
 from pokesim.gen2.emulator import Event
 from pokesim.planning.losses import LastBattle
+from pokesim.store import Store
 
 DATA = SimpleNamespace(
     species={16: {'name': 'Pidgey'}, 19: {'name': 'Rattata'}, 245: {'name': 'Suicune'}, 152: {'name': 'Chikorita'}},
@@ -173,6 +176,26 @@ def test_timeline_entries_keep_no_save_and_are_not_pushed_or_progress():
     assert store.rows == [('badge', b'state'), ('faint', None)]
     assert store.checkpoints == [{'frame': 1}] and store.pushed == ['Earned the Zephyr Badge']
     assert emu.last_achievement == {'id': 1}
+
+
+@pytest.mark.parametrize('kind', ('release', 'faint', 'stall', 'pc_full', 'room', 'sold', 'shiny_missed'))
+def test_the_last_achievement_is_never_a_release_or_a_setback_and_survives_a_start(tmp_path, kind):
+    from pokesim.gen2.emulator import Emulator
+    from pokesim.stalls import last_achievement
+    store = Store(tmp_path)
+    emu = SimpleNamespace(store=store, last_achievement=None)
+    for event in (Event('evolve', 'Pidgey evolved into Pidgeotto'), Event(kind, 'Said goodbye to a spare Pidgey')):
+        Emulator._note_achievement(emu, event, store.add_event(event, snap(), None, None))
+    assert emu.last_achievement['title'] == 'Pidgey evolved into Pidgeotto'
+    assert last_achievement(store) == emu.last_achievement
+
+
+def test_gen1_never_counts_a_release_as_an_achievement():
+    from pokesim.emulator import Emulator
+    emu = SimpleNamespace(last_achievement=None)
+    Emulator._note_achievement(emu, Event('evolve', 'Pidgey evolved into Pidgeotto'), 1)
+    Emulator._note_achievement(emu, Event('release', 'Said goodbye to a spare Pidgey'), 2)
+    assert emu.last_achievement['id'] == 1
 
 
 def replace_owned(s, owned):

@@ -5,6 +5,7 @@ import pytest
 
 from conftest import refused, settle
 from pokesim import config
+from pokesim.planning import jobs
 from pokesim.planning import queue as record
 from tests.fake_requests import HOUR, fill, hunt
 from test_flows import expect
@@ -86,7 +87,8 @@ def test_the_page_has_even_rows(page, live, width, height, look):
     assert more[0]['x'] > heading['right'] if width > 640 else min(link['height'] for link in more) >= 44
     assert not boxes(page, '#queue-add')
     again = boxes(page, '[data-again]')
-    assert len(again) == 3
+    # The request that reached its goal has none.
+    assert len(again) == 2
     same([box['width'] for box in again])
     assert width > 640 or min(box['height'] for box in again) >= 44
     picture(page, 'up-next')
@@ -141,13 +143,63 @@ def test_the_rows_say_what_each_request_does(page, live):
     expect(page.locator('#queue-ended-heading')).to_have_text('Recently ended')
 
 
-@pytest.mark.parametrize('wins', [0, 803])
-def test_the_page_says_when_it_starts_only_before_the_champion(page, live, wins):
-    url, emu = live
-    emu.snapshot = replace(emu.snapshot, hall_of_fame_count=wins)
+def test_a_training_and_an_evolution_that_ended_say_what_came_of_them(page, game):
+    url, _, emu, _ = game
+    requests = emu.policy.requests
+    fill(requests, {'id': 't', 'kind': 'train', 'label': 'Train Eevee to level 50', 'hours': 72, 'spent': HOUR,
+                    'target': {'key': 'k', 'level': 50, 'evolve': True}},
+         {'id': 'e', 'kind': 'evolve', 'label': 'Evolve Eevee into Jolteon', 'hours': 72, 'spent': HOUR,
+          'target': {'key': 'n', 'into': 135, 'item': 33}})
+    requests.finish('t')
+    requests.finish('e')
     open_queue(page, url)
-    assert page.locator('.identity-lede').inner_text() == ('What the bot hunts, trains and evolves for you, in this order.'
-                                                           + (' It starts once it has beaten the Champion.' if not wins else ''))
+    expect(page.locator('#queue-done .queue-status')).to_have_text(['Evolved', 'Reached level 50'])
+    assert not boxes(page, '[data-again]')
+
+
+@pytest.mark.parametrize('look', THEMES)
+@pytest.mark.parametrize('width,height', SIZES)
+def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
+    url, emu = live
+    policy = emu.policy
+    policy.requests.run(None)
+    policy.now = jobs.Now(jobs.train('Eevee', 133, 50, 'key'))
+    policy.ranked = (jobs.catch('Abra', 63, False), jobs.better('Kangaskhan', 115), jobs.marathon())
+    policy.jobs.tick(policy, emu.snapshot)
+    open_queue(page, url, width, height)
+    theme(page, look)
+    rows = page.locator('#job-list > li')
+    expect(rows.locator('.queue-label')).to_have_text(
+        ['Train Eevee to level 50', 'Catch Abra', 'Get a better Kangaskhan', 'Run the marathon'])
+    expect(rows.locator('.queue-place')).to_have_text(['5', '6', '7', '8'])
+    expect(rows.locator('.queue-by')).to_have_text(['Bot'] * 4)
+    expect(rows.locator('.queue-status')).to_have_text(['Running', '', '', ''])
+    assert not boxes(page, '#job-list button') and not boxes(page, '#story-list')
+    same([box['x'] for box in boxes(page, '.queue-row .queue-place')])
+    same([box['x'] for box in boxes(page, '.queue-row .queue-what')])
+    assert page.evaluate(CUT, '#up-next') == []
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    picture(page, 'up-next-jobs')
+    policy.now = jobs.Now()
+    policy.jobs.tick(policy, emu.snapshot)
+    expect(rows).to_have_count(3, timeout=9000)
+    expect(rows.locator('.queue-status')).to_have_text(['', '', ''])
+
+
+@pytest.mark.parametrize('width,height', SIZES)
+def test_the_story_goes_first_and_alone(page, live, width, height):
+    url, emu = live
+    emu.policy.requests.run(None)
+    emu.policy.story = {'title': jobs.CHAMPION, 'note': '3 of 8 badges'}
+    open_queue(page, url, width, height)
+    story = page.locator('#story-list > li')
+    expect(story.locator('.queue-label')).to_have_text('Become Champion')
+    expect(story.locator('.queue-status')).to_have_text('Running: 3 of 8 badges')
+    assert not boxes(page, '#story-list .queue-by')
+    expect(page.locator('#queue-list .queue-place')).to_have_text(['2', '3', '4', '5'])
+    assert not boxes(page, '#job-list')
+    assert page.evaluate(CUT, '#up-next') == []
+    picture(page, 'up-next-story')
 
 
 @pytest.mark.parametrize('look', THEMES)
@@ -377,7 +429,7 @@ def test_an_empty_queue_leads_to_the_pages_that_add_to_it(page, game, width, hei
     url = game[0]
     open_queue(page, url, width, height)
     theme(page, look)
-    expect(page.locator('#queue-empty p')).to_have_text('Nothing is queued, so the bot follows its own plan.')
+    expect(page.locator('#queue-empty p')).to_have_text('Nothing is queued.')
     assert not boxes(page, '#queue-list') and not boxes(page, '#queue-ended') and not boxes(page, '#queue-more')
     links = page.locator('#queue-add a')
     expect(links).to_have_text(['Hunt from the Pokédex', 'Train or evolve from the PC'])
@@ -392,5 +444,5 @@ def test_an_empty_queue_leads_to_the_pages_that_add_to_it(page, game, width, hei
 def test_an_empty_queue_offers_nothing_to_people_who_cannot_edit(page, game, monkeypatch):
     monkeypatch.setattr(config, 'VIEWER_ONLY', True)
     open_queue(page, game[0])
-    expect(page.locator('#queue-empty')).to_have_text('Nothing is queued, so the bot follows its own plan.', use_inner_text=True)
+    expect(page.locator('#queue-empty')).to_have_text('Nothing is queued.', use_inner_text=True)
     assert not boxes(page, '#queue-add')

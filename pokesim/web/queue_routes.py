@@ -280,6 +280,14 @@ def install(app, game):
         """The requests in order, each with its state and why it waits, and the ones that ended last."""
         return view()
 
+    @app.get('/api/queue/jobs')
+    def bot_jobs():
+        """The story while it goes first, and else the bot's own jobs in order."""
+        jobs = getattr(emu.policy, 'jobs', None)
+        if jobs is None or emu.snapshot is None or not emu.snapshot.valid:
+            raise HTTPException(409, 'Not available now')
+        return jobs.view(emu.policy, emu.snapshot)
+
     @app.get('/api/queue/options')
     def queue_options(kind: Literal['hunt', 'train', 'evolve'], species: int | None = None,
                       key: str | None = Query(None, max_length=256), box: int | None = None,

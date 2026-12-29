@@ -148,6 +148,16 @@
 /* The running request keeps its place, so its grip and its two arrows only hold the columns. */
 .queue-row[data-state="running"] .queue-grip { visibility: hidden; }
 
+/* The story and the bot's own jobs, whose names and numbers line up with the requests'. */
+.queue-list .job-row { --place: 24px; grid-template-columns: var(--grip) var(--place) minmax(0, 1fr) auto; min-height: 64px; }
+.job-row .queue-place { grid-column: 2; grid-row: 1; }
+.job-row .queue-what { grid-column: 3; }
+.is-fixed .queue-list .job-row { grid-template-columns: 24px minmax(0, 1fr) auto; }
+.is-fixed .job-row .queue-place { grid-column: 1; }
+.is-fixed .job-row .queue-what { grid-column: 2; }
+.job-row .queue-status:empty { display: none; }
+.queue-by { padding: 3px var(--s2); border: var(--hair) solid var(--rule); font: var(--f-micro) / 1.2 var(--font-mono); letter-spacing: var(--track-micro); text-transform: uppercase; color: var(--ink-2); }
+
 .queue-done { margin: 0; padding: 0; list-style: none; }
 .queue-ended { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); }
 .queue-ended + .queue-ended { border-top: var(--hair) solid var(--rule-faint); }
@@ -191,6 +201,7 @@
 
   .queue-panel > * { padding: var(--s3); }
   .queue-row { --grip: 44px; grid-template-columns: var(--grip) 20px minmax(0, 1fr); padding: var(--s3) var(--s3) var(--s3) 0; column-gap: var(--s2); }
+  .queue-list .job-row { --place: 20px; }
   .queue-grip { height: 44px; }
   .queue-grip, .queue-place { grid-row: 1; }
   .queue-moves { grid-column: 3; grid-row: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }

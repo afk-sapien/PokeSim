@@ -101,7 +101,7 @@ def test_live_view_trims_the_plan_to_what_the_live_page_draws(tmp_path, monkeypa
     assert live.json()['game'] == full.json()['game']
     assert size(live) < size(full) - 20_000
     assert api.get('/api/state', params={'view': 'other'}).status_code == 422
-    assert web.live_view({'strategy': {'action': 'walk'}}) == {'strategy': {'action': 'walk'}}
+    assert web.live_view({'strategy': {'action': 'walk', 'reason': 'Badge'}}) == {'strategy': {'reason': 'Badge'}}
     assert web.live_view({'game': {}}) == {'game': {}}
 
 

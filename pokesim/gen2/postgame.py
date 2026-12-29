@@ -252,9 +252,10 @@ def offers(policy, snapshot, current_time, shiny_search=True):
 
 def choose(policy, snapshot, mem, current_time):
     found = offers(policy, snapshot, current_time)
-    options = [candidate(policy, snapshot, activity) for activity in found.values()]
-    pick = arbiter.choose(options, snapshot)
-    if pick is not None:
+    ranked = arbiter.rank([candidate(policy, snapshot, activity) for activity in found.values()])
+    policy.postgame_ranking = [found[option.key] for option in ranked]
+    if ranked:
+        pick = ranked[0]
         activity = found[pick.key]
         if pick.key == 'quality':
             chance, full = quality_chance(policy, snapshot, activity)

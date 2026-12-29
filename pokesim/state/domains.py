@@ -118,6 +118,8 @@ DOMAINS = (
     Domain('request-queue-v1', 'pokesim.runtime.requests', SURVIVES, policy_reads=True),
     Domain('pc_deadlock_logged', 'pokesim.pcvalue', SURVIVES),
     Domain('story_bag_wait', 'pokesim.emulator', SURVIVES, GEN1),
+    # The last ranking of the bot's jobs, which still names what to do after a reload.
+    Domain('bot-jobs-v1', 'pokesim.runtime.jobs', RESETS_ON_RESTART),
     # The levels that lost to each boss, which say nothing about a new game's team.
     Domain('boss_losses', 'pokesim.planning.losses', RESETS_ON_RESTART, policy_reads=True),
     Domain('boss_aces', 'pokesim.planning.losses', RESETS_ON_RESTART, policy_reads=True),

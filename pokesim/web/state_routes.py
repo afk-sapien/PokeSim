@@ -46,7 +46,7 @@ def without_stored_pokemon(status):
 
 
 # The plan fields the Live and Stats pages draw.
-LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'queue', 'trainee', 'trainee_goal')
+LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'queue', 'trainee', 'trainee_goal')
 
 
 def live_view(status):
