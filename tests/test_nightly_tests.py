@@ -29,6 +29,7 @@ case "$*" in
       sleep 30 & wait
     fi
     printf '%s' "${FAKE_SOAK:-}"; exit "${FAKE_SOAK_EXIT:-0}" ;;
+  *main_checks.py' --wait'*) printf '%s' "${FAKE_LATER_CHECKS:-}"; exit "${FAKE_LATER_CHECKS_EXIT:-0}" ;;
   *main_checks.py*) printf '%s' "${FAKE_MAIN_CHECKS:-}"; exit "${FAKE_MAIN_CHECKS_EXIT:-0}" ;;
   *pytest*)
     printf 'TMPDIR=%s\\n' "$TMPDIR" >>"$FAKE_UV_CALLS"
@@ -121,20 +122,32 @@ def test_a_replay_in_the_preflight_baseline_is_a_known_failure(tmp_path, listed)
     assert code == 0
 
 
-@pytest.mark.parametrize('found, exit_code, red', [
-    ('tests (3.12) passed only on a rerun, attempt 2 of ci.yml run 4 on main at ccccccc.\n'
-     'ci gate is red on main at bbbbbbb: failure in schedule run 3.\n', 1,
-     'tests (3.12) passed only on a rerun, attempt 2 of ci.yml run 4 on main at ccccccc. '
-     'ci gate is red on main at bbbbbbb: failure in schedule run 3.'),
-    ('', 2, 'could not read the required checks on main, see the log.'),
-])
-def test_a_red_main_joins_the_verdict_line_and_fails_the_night(tmp_path, found, exit_code, red):
+RED = 'ci gate is red on main at bbbbbbb: failure in schedule run 3.'
+
+
+def test_a_red_main_joins_the_verdict_line_and_fails_the_night(tmp_path):
     # A job that passes only on the rerun keeps the gate green, so the night is the one place it shows.
     # The verdict's first line is what the notify command sends.
     known_gold_b(tmp_path)
-    verdict, _, code = suite(tmp_path, FAKE_MAIN_CHECKS=found, FAKE_MAIN_CHECKS_EXIT=str(exit_code))
-    assert verdict[0].endswith(f': 9 passed, only the known 1 failed | RED MAIN {red}')
-    assert code == 1
+    rerun = 'tests (3.12) passed only on a rerun, attempt 2 of ci.yml run 4 on main at ccccccc.'
+    verdict, calls, code = suite(tmp_path, FAKE_MAIN_CHECKS=f'{rerun}\n{RED}\n', FAKE_MAIN_CHECKS_EXIT='1')
+    assert verdict[0].endswith(f': 9 passed, only the known 1 failed | RED MAIN {rerun} {RED}')
+    assert code == 1 and not any('--wait' in call for call in calls)
+
+
+@pytest.mark.parametrize('later, later_exit, added, failed', [
+    ('', 0, '', 0),
+    (RED + '\n', 1, f' | RED MAIN {RED}', 1),
+    ('', 2, ' | checks on main not read', 0),
+])
+def test_checks_github_refused_are_read_again_after_the_tests(tmp_path, later, later_exit, added, failed):
+    known_gold_b(tmp_path)
+    verdict, calls, code = suite(tmp_path, FAKE_MAIN_CHECKS_EXIT='2', FAKE_LATER_CHECKS=later,
+                                 FAKE_LATER_CHECKS_EXIT=str(later_exit))
+    assert verdict[0].endswith(f': 9 passed, only the known 1 failed{added}')
+    assert code == failed
+    assert next(i for i, call in enumerate(calls) if 'main_checks.py --wait' in call) > next(
+        i for i, call in enumerate(calls) if ' pytest ' in call)
 
 
 def test_a_red_main_rides_along_when_the_run_breaks(tmp_path):
