@@ -184,7 +184,7 @@ def test_the_last_achievement_is_never_a_release_or_a_setback_and_survives_a_sta
     store = Store(tmp_path)
     emu = SimpleNamespace(store=store, last_achievement=None)
     for event in (Event('evolve', 'Pidgey evolved into Pidgeotto'), Event(kind, 'Said goodbye to a spare Pidgey')):
-        Emulator._note_achievement(emu, event, store.add_event(event, None, None, None))
+        Emulator._note_achievement(emu, event, store.add_event(event, snap(), None, None))
     assert emu.last_achievement['title'] == 'Pidgey evolved into Pidgeotto'
     assert journal.last_achievement(store) == emu.last_achievement
 

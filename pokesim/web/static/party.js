@@ -14,7 +14,7 @@
   }
   const openBay = (index, title, note) =>
     `<li class="mon mon--empty"><div class="mon-plate"><div class="plate plate--bay"><span class="plate-num">${slotNo(index)}</span></div></div><div class="mon-body">${title ? `<p class="micro">${title}</p>` : ''}<p>${note}</p></div></li>`
-  const firstPartner = '<li class="mon mon--empty"><div class="mon-plate"><div class="plate plate--bay"><span class="plate-num">01</span></div></div><div class="mon-body"><p class="micro">Every team starts somewhere</p><p>The first partner will appear here.</p></div></li>'
+  const firstPartner = openBay(0, '', 'The first partner will appear here.')
   // A sliver of HP still lights one cell.
   const meter = (percent, level, label) => {
     const lit = percent > 0 ? Math.max(1, Math.round(percent / 100 * 16)) : 0

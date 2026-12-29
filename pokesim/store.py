@@ -170,7 +170,7 @@ class Store:
             with self.transaction():
                 self.db.execute("UPDATE events SET shot=? WHERE id=?", (path.name, eid))
 
-    def events(self, limit=50, notable_only=False, types=None, before=None, min_priority=None) -> list[dict]:
+    def events(self, limit=50, notable_only=False, types=None, before=None, min_priority=None, without=()) -> list[dict]:
         q, args = "SELECT * FROM events", []
         conds = []
         if notable_only:
@@ -181,6 +181,9 @@ class Store:
         if types:
             conds.append("type IN (%s)" % ",".join("?" * len(types)))
             args += list(types)
+        if without:
+            conds.append("type NOT IN (%s)" % ",".join("?" * len(without)))
+            args += list(without)
         if before:
             conds.append("id < ?")
             args.append(before)

@@ -291,7 +291,7 @@ class Emulator(EmulatorBase):
         from ..planning.losses import LastBattle
         # For the journal's blackout row, apart from the policy's own.
         self.last_battle = LastBattle()
-        self.last_achievement = next(iter(store.events(limit=1)), None)
+        self.last_achievement = journal.last_achievement(store)
         from .tracking import Tracker
         self.tracker = Tracker(store, self.data, fresh=not bool(store.autosaves()))
         from .activity import Ledger

@@ -143,7 +143,6 @@
 .dex-detail .pc-trade-action { position: sticky; bottom: 0; z-index: 1; }
 .dex-detail #prev-mon, .dex-detail #next-mon { min-width: 44px; }
 #copy-links { display: contents; }
-.detail-hint { color: var(--ink-3); }
 .dex-tracking { margin: var(--s2) var(--pad) 0; }
 .dex-column { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .dex-card-body { padding: var(--s3); }
@@ -296,7 +295,7 @@
   .dex-body { padding: var(--s2); }
   .card-counts { padding: var(--s2); }
 
-  .detail-hint, .dex-links .micro { display: none; }
+  .dex-links .micro { display: none; }
   .places-more .key { width: 100%; min-height: 44px; }
   /* The "Outside this cartridge" stamp needs the width, so the kind goes above the name. */
   .source-list { grid-template-columns: minmax(0, 1fr); }

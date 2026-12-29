@@ -68,7 +68,7 @@ function render() {
   $('#pc-total').textContent = `${counts.reduce((sum, count) => sum + count, 0)} / ${counts.length * 20}`
   $('#pc-active').textContent = `Box ${storage?.active_box || 1}`
   $('#pc-heading').textContent = all ? 'Party and all boxes' : selectedBox === 0 ? 'Party' : selectedBox === DAY_CARE ? 'Day Care' : `Box ${selectedBox}`
-  $('#pc-note').textContent = all ? 'All partners' : selectedBox === 0 ? 'Traveling team' : selectedBox === DAY_CARE ? (daycare.length ? 'Growing as the party walks' : 'Nothing left here')
+  $('#pc-note').textContent = all ? 'All partners' : selectedBox === 0 ? 'Traveling team' : selectedBox === DAY_CARE ? (daycare.length ? '' : 'Nothing left here')
     : selectedBox === storage?.active_box ? 'Taking new arrivals' : 'Stored partners'
   $('#pc-count').textContent = `${rows.length} Pokémon`
   $('#pc-sidebar').hidden = all
@@ -157,7 +157,7 @@ function releasePanel(mon) {
 function dayCarePanel(mon) {
   if (!mon.day_care) return ''
   const fee = Number.isFinite(mon.fee) ? ` Taking it back now costs ₽${mon.fee.toLocaleString('en-US')}.` : ''
-  return `<section class="pc-value" aria-label="Day Care"><h3 class="legend">Day Care</h3><p class="pc-value-text">Growing as the party walks. It is taken back at level 100, and is never traded or released while it is here.</p><p class="micro">Left at the Day Care.${fee}</p></section>`
+  return `<section class="pc-value" aria-label="Day Care"><h3 class="legend">Day Care</h3><p class="pc-value-text">It is taken back at level 100, and is never traded or released while it is here.</p><p class="micro">Left at the Day Care.${fee}</p></section>`
 }
 
 // Ask for one boxed Pokémon to go first at the next PC visit, or cancel that request.

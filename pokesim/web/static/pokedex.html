@@ -16,9 +16,9 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=plain-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=plain-2">
 <link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=switches-1">
-<link rel="stylesheet" href="${game_base}/static/panel-pokedex.css?v=dex-popup-1">
+<link rel="stylesheet" href="${game_base}/static/panel-pokedex.css?v=plain-2">
 <link rel="stylesheet" href="${game_base}/static/queue.css?v=2">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 <link rel="stylesheet" href="${game_base}/static/types.css?v=glow-2">
@@ -84,7 +84,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 
 <dialog id="detail" class="pc-detail dex-detail" aria-labelledby="detail-name">
 <div class="dex-close"><button type="button" id="close-detail" class="key close-detail" aria-label="Close">Close</button></div>
-<div id="dex-entry"><div id="detail-body"></div><div class="pc-trade-action"><button type="button" class="key" id="prev-mon" title="Previous Pokémon" aria-label="Previous Pokémon">◀</button><button type="button" class="key" id="next-mon" title="Next Pokémon" aria-label="Next Pokémon">▶</button><span class="micro detail-hint">← → to step, Esc to close</span><a class="key pc-show-link" id="dex-in-pc" aria-label="View in PC"><span class="key-long">View in PC</span><span class="key-short">In PC</span></a></div></div>
+<div id="dex-entry"><div id="detail-body"></div><div class="pc-trade-action"><button type="button" class="key" id="prev-mon" title="Previous Pokémon" aria-label="Previous Pokémon">◀</button><button type="button" class="key" id="next-mon" title="Next Pokémon" aria-label="Next Pokémon">▶</button><a class="key pc-show-link" id="dex-in-pc" aria-label="View in PC"><span class="key-long">View in PC</span><span class="key-short">In PC</span></a></div></div>
 <div id="dex-copy" hidden><div id="copy-body"></div><div class="pc-trade-action" id="copy-action"><button type="button" class="key" id="copy-back" aria-label="Back to the Pokédex entry">◀ Back</button><span id="copy-links"></span></div></div>
 <div id="dex-request" hidden></div>
 </dialog>
