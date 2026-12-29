@@ -328,6 +328,8 @@ class StrategicPolicy(Teller, Policy):
         self.boulders = BoulderPlanner()
         self.intent = None
         self.intent_since = 0
+        # Until then an open text is closed whatever the goal is, since the run stood still in it (recover_stall).
+        self.closing_until = 0
         self.catch_watch.reset()
         self.shortcut.cancel()
         self.mem = None
@@ -1058,7 +1060,7 @@ class StrategicPolicy(Teller, Policy):
         text = ScreenText(scr.text.upper())
         if self.intent and self.intent.kind == "fight" and ("DISABLED" in text or "NO PP" in text):
             self.intent = None
-        if self.detour.chatting:
+        if self.detour.chatting or s.frame < self.closing_until and not s.in_battle:
             self.reason = 'Finish the chat'
             # The A that closes a short text can open it again.
             return tap('b', 6, 24)
@@ -2369,7 +2371,7 @@ class StrategicPolicy(Teller, Policy):
         self._remember_failure(snapshot, 'Stationary objective abandoned without reloading')
         self.on_restore()
         self.recoveries += 1
-        self.recovery_until = snapshot.frame + 180
+        self.recovery_until = self.closing_until = snapshot.frame + 180
         self.mode = 'finding another approach'
 
     def _bag_full_wait(self, base):

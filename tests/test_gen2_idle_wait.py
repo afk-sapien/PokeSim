@@ -107,7 +107,9 @@ def test_the_patrol_counts_as_waiting_but_only_the_wait_tile_as_idle(data):
     walking = SimpleNamespace(map=route, x=19, y=9, in_battle=0)
     assert policy.waiting(walking) and not policy.idle(walking)
     assert policy.waiting(SimpleNamespace(map=route, x=19, y=9, in_battle=1))
-    assert policy.idle(SimpleNamespace(map=route, x=20, y=9, in_battle=0))
+    assert policy.idle(SimpleNamespace(map=route, x=20, y=9, in_battle=0, script_running=False))
+    # A text that opens again on each press would otherwise look like the wait for good.
+    assert not policy.idle(SimpleNamespace(map=route, x=20, y=9, in_battle=0, script_running=True))
     assert not policy.waiting(SimpleNamespace(map=data.map_ids['NEW_BARK_TOWN'], x=1, y=1, in_battle=0))
     policy.goal = Goal('collection_hunt', 'Hunting', 'ROUTE_29', 20, 9)
     assert not policy.waiting(walking)
