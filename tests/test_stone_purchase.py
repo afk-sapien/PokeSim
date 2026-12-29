@@ -36,15 +36,16 @@ def test_a_purse_that_reaches_the_counters_price_draws_the_plan_again():
     nav = Navigator()
     nav.visits = {(m, 0, 0): 1 for m in WORLD}
     nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
-    c.director.select = Mock(return_value=None)
+    c.sources = dict
+    c.offers = Mock(return_value=([], {}, {}, {}))
     short = stone_run(money=STONE_PURSE - 1)
     c.observe(short)
     main = Goal('collect_plan', 'Plan', 'Plan')
     assert c.choose(short, nav, random.Random(4), main) is None
+    assert c.choose(short, nav, random.Random(4), main) is None
+    assert c.offers.call_count == 1
     c.choose(replace(short, money=STONE_PURSE), nav, random.Random(4), main)
-    assert c.director.select.call_count == 2
-    options, projects = c.director.select.call_args.args
-    assert sid(VILEPLUME) in {projects[o.key]['species'] for o in options if projects[o.key]['method'] == 'evolve'}
+    assert c.offers.call_count == 2
 
 
 def test_a_stone_evolution_waits_for_the_cash_the_counter_asks():

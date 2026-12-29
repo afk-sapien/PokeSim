@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from pokesim.gen2 import kinds, marathon, postgame
+from pokesim.gen2.turns import Turns
 from pokesim.policies import marathon as engine
 
 
@@ -26,7 +27,7 @@ def at(point, frame, *, flags=None, **extra):
 def runner_policy(data, finished=4):
     policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, menu=None, decisions=1000, clock=1000,
                              completed={'champion': 1, 'cut': 1, 'sudowoodo': 1},
-                             no_room=lambda snapshot: False, memory=None, goal=None,
+                             no_room=lambda snapshot: False, memory=None, goal=None, turns=Turns(),
                              no_route_waiting=lambda goal: False)
     postgame.state(policy)['finished'] = finished
     return policy
@@ -36,13 +37,14 @@ def clock():
     return SimpleNamespace(byte=lambda name: {'wTimeOfDay': 1}.get(name, 0), memory=None)
 
 
-def start(policy, snapshot, monkeypatch):
-    """Draw the rotation with nothing else on offer, so the marathon is picked."""
-    for name in ('quality', 'trainee', 'shiny'):
-        monkeypatch.setattr(postgame, name, lambda *args: None)
-    activity = postgame.choose(policy, snapshot, clock(), 'day')
-    postgame.state(policy)['activity'] = activity
-    return activity
+def step(policy, snapshot):
+    """The next step of the race, which starts one when it may."""
+    from pokesim.gen2.policy import Goal
+    return postgame.journey(policy, snapshot, clock(), Goal, 'day', 'marathon')
+
+
+def start(policy, snapshot):
+    postgame.state(policy)['activity'] = postgame.offer(policy, snapshot, 'day', 'marathon')
 
 
 def run_course(policy, points, frame, gap=600):
@@ -93,10 +95,10 @@ def test_entry_needs_champion_four_activities_cut_sudowoodo_and_the_cooldown(dat
     assert not marathon.eligible(policy, at(point, 1000), 4)
 
 
-def test_a_reload_neither_restarts_nor_ends_the_cooldown(data, monkeypatch):
+def test_a_reload_neither_restarts_nor_ends_the_cooldown(data):
     points = marathon.course(data).points
     policy = runner_policy(data)
-    start(policy, at(points[0], 1000), monkeypatch)
+    start(policy, at(points[0], 1000))
     policy.clock = 50_000
     run_course(policy, points, 1000)
     due = marathon.records(policy)['next']
@@ -122,26 +124,24 @@ def test_older_saves_count_their_recent_activities_as_finished(data):
     assert postgame.state(policy)['finished'] == 7
 
 
-def test_a_full_race_is_timed_journaled_and_recorded(data, monkeypatch):
-    from pokesim.gen2.policy import Goal
+def test_a_full_race_is_timed_journaled_and_recorded(data):
     points = marathon.course(data).points
     policy = runner_policy(data)
     away = at(points[3], 1000)
-    activity = start(policy, away, monkeypatch)
-    assert activity['kind'] == 'marathon'
-    goal = postgame.step(policy, away, clock(), Goal, 'day')
+    goal = step(policy, away)
+    assert postgame.state(policy)['activity']['kind'] == 'marathon'
     assert goal.key == 'collection_marathon' and goal.map_name == 'NEW_BARK_TOWN' and (goal.x, goal.y) == (6, 4)
     assert 'Head to New Bark Town' in goal.label
     frame = run_course(policy, points[:1], 1000)
     assert [event['title'] for event in marathon.take_events(policy)] == ['The Johto Marathon is on!']
-    goal = postgame.step(policy, at(points[0], frame), clock(), Goal, 'day')
+    goal = step(policy, at(points[0], frame))
     assert goal.map_name == 'CHERRYGROVE_CITY' and 'Checkpoint 1 of 10' in goal.label
     shown = marathon.details(policy)
     assert shown['name'] == 'Johto Marathon' and shown['current']['started'] and shown['total_checkpoints'] == 10
     for index, point in enumerate(points[1:-1], start=1):
         frame = run_course(policy, [point], frame)
         assert postgame.state(policy)['activity']['gains']['checkpoints'] == index
-        goal = postgame.step(policy, at(point, frame), clock(), Goal, 'day')
+        goal = step(policy, at(point, frame))
         assert goal.map_name == data.maps[points[index + 1][0]]['constant']
         assert f'Checkpoint {index + 1} of 10' in goal.label
     frame = run_course(policy, points[-1:], frame)
@@ -159,17 +159,17 @@ def test_a_full_race_is_timed_journaled_and_recorded(data, monkeypatch):
     assert not marathon.eligible(policy, at(points[0], frame + engine.INTERVAL), 4)
     policy.clock += 1
     policy.marathon_previous = None
-    activity = start(policy, at(points[0], frame + engine.INTERVAL), monkeypatch)
+    start(policy, at(points[0], frame + engine.INTERVAL))
     run_course(policy, points, frame + engine.INTERVAL, gap=300)
     [_, faster] = journal(marathon.take_events(policy))
     assert 'New personal best, 0:50 faster!' in faster['body']
     assert marathon.records(policy)['records']['completed'] == 2
 
 
-def test_a_race_ends_at_its_budget_or_two_idle_minutes_without_a_finish(data, monkeypatch):
+def test_a_race_ends_at_its_budget_or_two_idle_minutes_without_a_finish(data):
     points = marathon.course(data).points
     policy = runner_policy(data)
-    start(policy, at(points[0], 1000), monkeypatch)
+    start(policy, at(points[0], 1000))
     run_course(policy, points[:2], 1000)
     marathon.take_events(policy)
     for frame in range(2300, 2300 + 2 * engine.IDLE_LIMIT, 600):
@@ -189,7 +189,7 @@ def test_a_race_ends_at_its_budget_or_two_idle_minutes_without_a_finish(data, mo
     assert marathon.records(policy)['records'].get('completed') is None
     policy = runner_policy(data)
     policy.marathon_previous = None
-    start(policy, at(points[0], 0), monkeypatch)
+    start(policy, at(points[0], 0))
     frame = 0
     while postgame.state(policy)['activity'] is not None:
         frame += 600
@@ -198,10 +198,10 @@ def test_a_race_ends_at_its_budget_or_two_idle_minutes_without_a_finish(data, mo
     assert marathon.take_events(policy)[-1]['title'] == 'Johto Marathon called off'
 
 
-def test_a_race_whose_next_leg_has_no_route_ends_while_the_runner_walks(data, monkeypatch):
+def test_a_race_whose_next_leg_has_no_route_ends_while_the_runner_walks(data):
     points = marathon.course(data).points
     policy = runner_policy(data)
-    start(policy, at(points[0], 1000), monkeypatch)
+    start(policy, at(points[0], 1000))
     waiting = []
     policy.no_route_waiting = lambda goal: (goal.map_name, goal.x, goal.y) in waiting
     frame = run_course(policy, points[:2], 1000)
@@ -219,11 +219,11 @@ def test_a_race_whose_next_leg_has_no_route_ends_while_the_runner_walks(data, mo
     assert not marathon.eligible(policy, at(points[1], frame + 180), 4)
 
 
-def test_a_survey_leaves_a_race_whose_next_leg_waits_alone(data, monkeypatch):
+def test_a_survey_leaves_a_race_whose_next_leg_waits_alone(data):
     """The goal catalogue asks whether the race is done and undoes what it wrote, so an end there would be journaled twice."""
     points = marathon.course(data).points
     policy = runner_policy(data)
-    start(policy, at(points[0], 1000), monkeypatch)
+    start(policy, at(points[0], 1000))
     frame = run_course(policy, points[:2], 1000)
     marathon.take_events(policy)
     policy.no_route_waiting = lambda goal: True
@@ -247,10 +247,10 @@ def test_a_race_waits_for_a_route_wait_older_than_itself(data):
         assert marathon.eligible(policy, at(points[0], 1000), 4)
 
 
-def test_healing_stops_and_battles_count_during_the_race(data, monkeypatch):
+def test_healing_stops_and_battles_count_during_the_race(data):
     points = marathon.course(data).points
     policy = runner_policy(data)
-    start(policy, at(points[0], 0), monkeypatch)
+    start(policy, at(points[0], 0))
     postgame.observe(policy, at(points[0], 60))
     center = (data.map_ids['CHERRYGROVE_POKECENTER_1F'], 5, 3)
     hurt = at(center, 120, party=(runner(hp=10),))
@@ -266,7 +266,7 @@ def test_healing_stops_and_battles_count_during_the_race(data, monkeypatch):
     assert postgame.state(policy)['activity']['gains']['battles'] == 2
 
 
-def test_the_runner_never_flies_or_surfs_past_the_starting_line(data, monkeypatch):
+def test_the_runner_never_flies_or_surfs_past_the_starting_line(data):
     from pokesim.gen2 import flight
     from pokesim.gen2.collection import arrive
     points = marathon.course(data).points
@@ -274,7 +274,7 @@ def test_the_runner_never_flies_or_surfs_past_the_starting_line(data, monkeypatc
     policy.goal = SimpleNamespace(key='collection_marathon')
     assert arrive(policy, SimpleNamespace()) == 'wait'
     # The untimed way to New Bark Town may fly or surf, since a player in Kanto has no other way.
-    start(policy, at(points[3], 0), monkeypatch)
+    start(policy, at(points[3], 0))
     assert not marathon.racing(policy)
     postgame.observe(policy, at(points[0], 60))
     assert marathon.racing(policy)
@@ -283,7 +283,7 @@ def test_the_runner_never_flies_or_surfs_past_the_starting_line(data, monkeypatc
     assert 'flight = None if running else shortcut(' in source and 'surf=not running and' in source
 
 
-def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, monkeypatch, tmp_path):
+def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, tmp_path):
     """The race keeps its number in the save. See docs/design/trained-out-adventure.md, item 3."""
     import copy
 
@@ -291,7 +291,7 @@ def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, monk
     from pokesim.store import Store
     points = marathon.course(data).points
     policy = runner_policy(data)
-    start(policy, at(points[0], 1000), monkeypatch)
+    start(policy, at(points[0], 1000))
     store = Store(tmp_path / 'store')
     store.clock = lambda: policy.clock
     titles = []
@@ -322,7 +322,7 @@ def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, monk
 
 
 def test_a_race_checkpoint_restarts_the_quiet_stretch_and_a_race_stuck_between_two_still_alerts(
-        data, monkeypatch, tmp_path):
+        data, tmp_path):
     import copy
 
     from pokesim.gen2.emulator import Emulator
@@ -330,7 +330,7 @@ def test_a_race_checkpoint_restarts_the_quiet_stretch_and_a_race_stuck_between_t
     from pokesim.store import Store
     points = marathon.course(data).points
     policy = runner_policy(data)
-    start(policy, at(points[0], 1000), monkeypatch)
+    start(policy, at(points[0], 1000))
     store = Store(tmp_path / 'store')
     store.clock = lambda: policy.clock
 

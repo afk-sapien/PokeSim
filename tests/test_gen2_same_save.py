@@ -2,7 +2,7 @@
 
 The second load stands the running search's kind down. The third gives up on the postgame rung.
 """
-from pokesim.gen2 import marathon, postgame, standdown
+from pokesim.gen2 import postgame, standdown
 from pokesim.gen2.emulator import Emulator
 from pokesim.gen2.policy import Goal
 from pokesim.runtime import supervision
@@ -103,15 +103,16 @@ def test_a_stood_down_kind_is_not_offered_until_its_stand_down_runs_out(monkeypa
     policy = emu.policy
     monkeypatch.setattr(postgame, 'hunting', lambda policy, snapshot: True)
     monkeypatch.setattr(postgame, 'quality', lambda *args: {'kind': 'quality'})
-    monkeypatch.setattr(postgame, 'trainee', lambda *args: None)
     monkeypatch.setattr(postgame, 'shiny', lambda *args: shiny('Route 33'))
-    monkeypatch.setattr(marathon, 'eligible', lambda *args: False)
-    assert set(postgame.offers(policy, emu.snapshot, 0)) == {'quality', 'shiny'}
+
+    def offered():
+        return {kind for kind in ('quality', 'shiny') if postgame.offer(policy, emu.snapshot, 0, kind)}
+    assert offered() == {'quality', 'shiny'}
     until = standdown.stand_down(policy, standdown.kind_key('shiny'))
     policy.clock = until - 1
-    assert set(postgame.offers(policy, emu.snapshot, 0)) == {'quality'}
+    assert offered() == {'quality'}
     policy.clock = until
-    assert set(postgame.offers(policy, emu.snapshot, 0)) == {'quality', 'shiny'}
+    assert offered() == {'quality', 'shiny'}
 
 
 def test_a_third_load_of_one_save_gives_up_on_the_postgame_rung_and_asks_for_help_until_it_comes_back():

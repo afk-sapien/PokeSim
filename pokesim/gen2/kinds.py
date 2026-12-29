@@ -46,7 +46,7 @@ class Hunt(Kind):
     kind = 'hunt'
     # ``expected`` is filled in later for a target from an older save or a replay. invariants.allowance writes
     # the number and the cap.
-    run = frozenset({'expected', 'hunt_number', 'capped', 'hunt_chance', 'hunt_F'})
+    run = frozenset({'expected', 'hunt_number', 'capped'})
 
     def goal_key(self, record):
         return hunt_key(record['species']), ''
@@ -96,13 +96,6 @@ class Activity(Kind):
     def observe(self, policy, snapshot, activity):
         """Called on every step, even while other work holds the plan."""
 
-    def picked(self, policy, activity):
-        """Called when the arbiter picked the activity."""
-
-    def outranked(self, policy, snapshot, activity, current_time):
-        """Whether another offer takes the turn from the activity in progress."""
-        return False
-
     def done(self, policy, snapshot, activity, current_time):
         if policy.no_room(snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity['row'].get('species')):
             return True
@@ -139,7 +132,7 @@ class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
     aim = 'better'
-    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail', 'hunt_chance', 'hunt_F'}
+    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail'}
 
     def search_row(self, activity):
         return activity['row']
@@ -162,32 +155,24 @@ class Quality(Activity):
                 activity['caught'] += 1
                 # Better as the PC counts it (pcvalue.worth).
                 better = better or pg.tail(policy.data, mon) * RARITY_STEP <= start
-        # A better copy makes the next one rarer, so the hunt ends and the arbiter weighs it afresh. A hunt
-        # running dry ends by its worth, which leaves the stand-down budget for stuck hunts.
         activity['better'] = activity.get('better') or better
-        return (activity['better'] or standing_down(policy, hunt_key(species))
-                or not pg.worth_hunting(pg.best_tail(policy.data, snapshot, species), [activity['row']],
-                                        pg.effort(policy, species, activity)))
+        return activity['better'] or standing_down(policy, hunt_key(species))
 
     def finish(self, policy, data, activity):
         super().finish(policy, data, activity)
         if activity.get('better'):
             ended(policy)
-        species = str(activity['species'])
-        data['searches'] = {**data['searches'], species: data['searches'].get(species, 0) + 1}
-        data['effort'] = {**data.get('effort', {}), species: list(pg.effort(policy, activity['species'], activity))}
-        forget_hunt(policy, activity['species'])
+            forget_hunt(policy, activity['species'])
 
     def label(self, policy, activity):
         return f'Search for a stronger {policy.data.species[activity["species"]]["name"]}'
 
 
 class Shiny(Activity):
-    """One species' turn of the shiny hunt, at one place. It ends at a shiny of any species, after pg.SHINY_TURN or
-    when it stalls."""
+    """A turn of the shiny hunt for one species at one place. It ends at a shiny of any species or when it stalls."""
     kind = 'postgame.shiny'
     aim = 'shiny'
-    run = Activity.run | {'encounters', 'in_battle', 'asked', 'counted'}
+    run = Activity.run | {'encounters', 'in_battle', 'counted'}
 
     def search_row(self, activity):
         return activity['row']
@@ -205,29 +190,8 @@ class Shiny(Activity):
             activity['encounters'] = activity.get('encounters', 0) + 1
         activity['in_battle'] = wild
 
-    def picked(self, policy, activity):
-        data, species = pg.state(policy), str(activity['species'])
-        data['shiny_turns'] = {**data['shiny_turns'], species: data['shiny_turns'].get(species, 0) + 1}
-
-    def searched(self, policy, snapshot, activity):
-        return super().searched(policy, snapshot, activity) or policy.clock - activity['since'] >= pg.SHINY_TURN
-
     def label(self, policy, activity):
         return f'Search for a shiny {policy.data.species[activity["species"]]["name"]}'
-
-    def outranked(self, policy, snapshot, activity, current_time):
-        # Any other work goes before it. This is asked once after each of its battles.
-        if activity.get('in_battle') or snapshot.in_battle:
-            return False
-        met = activity.get('encounters', 0)
-        if met <= activity.get('asked', 0):
-            return False
-        activity['asked'] = met
-        found = pg.offers(policy, snapshot, current_time, shiny_search=False)
-        options = ([pg.candidate(policy, snapshot, other) for other in found.values()]
-                   + [pg.candidate(policy, snapshot, activity)])
-        pick = pg.arbiter.choose(options, snapshot)
-        return pick is not None and pick.key != 'shiny'
 
     def finish(self, policy, data, activity):
         super().finish(policy, data, activity)
@@ -235,7 +199,7 @@ class Shiny(Activity):
 
 
 class Train(Activity):
-    """Postgame training of the best copy of a species to its next multiple of ten levels."""
+    """A turn of training the best copy of a species toward level 100."""
     kind = 'postgame.train'
 
     def done(self, policy, snapshot, activity, current_time):

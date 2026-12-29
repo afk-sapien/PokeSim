@@ -20,7 +20,7 @@ TERMINAL = {'identity': IDENTITY, 'target': 16, 'item': None, 'species': 16, 'te
 QUALITY = {'kind': 'quality', 'species': 16, 'row': ROW, 'started': 40, 'seen': [[1, [1, 2, 3, 4, 5]]], 'caught': 0,
            'expected': 900, 'tail': 0.5}
 SHINY_ROW = {'map': 'ROUTE_30', 'method': 'grass', 'time': 'any', 'species': None, 'chance': 100, 'started': 40}
-SHINY = {'kind': 'shiny', 'row': SHINY_ROW, 'started': 40, 'maps': 3, 'expected': 9000, 'encounters': 0,
+SHINY = {'kind': 'shiny', 'species': 16, 'row': SHINY_ROW, 'started': 40, 'maps': 3, 'expected': 9000, 'encounters': 0,
          'in_battle': False, 'shinies': 0}
 TRAIN = {'kind': 'train', 'identity': IDENTITY, 'species': 16, 'level_goal': 40}
 MARATHON = {'kind': 'marathon', **race.candidate(), 'started_frame': 100, 'progress_frame': 100}
@@ -32,7 +32,7 @@ RECORDS = [
     (kinds.TRAINING, TRAINING, 'gained', 'species'),
     (kinds.TERMINAL, TERMINAL, 'species', 'identity'),
     (kinds.activity(QUALITY), QUALITY, 'better', 'species'),
-    (kinds.activity(SHINY), SHINY, 'asked', 'shinies'),
+    (kinds.activity(SHINY), SHINY, 'encounters', 'shinies'),
     (kinds.activity(TRAIN), TRAIN, 'suspended', 'level_goal'),
     (kinds.activity(MARATHON), MARATHON, 'healed_here', 'started_frame'),
 ]

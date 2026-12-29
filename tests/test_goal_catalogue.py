@@ -89,14 +89,15 @@ def test_gen1_serving_the_catalogue_draws_no_numbers_and_writes_nothing(make):
 def test_gen1_the_catalogue_prices_the_draws_goals_and_says_why_the_rest_wait():
     c, s, nav = postgame()
     drawn, *place = postgame()
-    ranked = arbiter.rank(drawn.offers(*place, random.Random(3))[0])
-    stuck = ranked[0].key
-    c.director.monitor.stand_down(stuck, c.clock, failure=decide.STUCK.kind)
+    stuck = drawn.offers(*place, random.Random(3))[0][0].key
+    for run in (c, drawn):
+        run.director.monitor.stand_down(stuck, run.clock, failure=decide.STUCK.kind)
+    ranked = drawn.offers(*place, random.Random(3))[0]
     rows, reason = c.catalogue(s, nav, random.Random(3))
     open_now = [row for row in rows if row['feasible']]
     assert reason is None and rows[:len(open_now)] == open_now
-    assert [row['key'] for row in open_now] == [option.key for option in ranked[1:]]
-    for row, option in zip(open_now, ranked[1:]):
+    assert [row['key'] for row in open_now] == [option.key for option in ranked]
+    for row, option in zip(open_now, ranked):
         assert row['tier'] == catalogue.tier_name(option.tier)
         assert (row['cost'], row['worth']) == (round(option.expected_frames, 3), round(option.value, 3))
     waiting = {row['key']: row for row in rows[len(open_now):]}

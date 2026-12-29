@@ -173,13 +173,6 @@ def stand_down(policy, key, backoff=BACKOFF, failure=None):
     return monitor(policy, backoff).stand_down(key, policy.clock, failure=failure)
 
 
-def longest_down(policy, kinds):
-    """The keys of ``kinds``, each a key's part before its colon, that stand down, the one that stood longest first."""
-    watch = monitor(policy)
-    return [key for key, _ in sorted(watch.stood_down().items(), key=lambda pair: pair[1])
-            if key.partition(':')[0] in kinds and watch.standing_down(key, policy.clock)]
-
-
 def standing_down(policy, key, backoff=BACKOFF):
     until = monitor(policy, backoff).until(key)
     return until is not None and policy.clock < until

@@ -6,11 +6,10 @@ from unittest.mock import Mock
 
 from pokesim.policies.battle import choose_battle
 from pokesim.planning import values
+from pokesim.planning.rotation import KINDS, Rotation
 from pokesim.planning.stance import TRAIN
-from pokesim.policies.collection import EVOS, Collection, candidate
-from pokesim.policies.director import AdventureDirector
+from pokesim.policies.collection import EVOS, Collection, candidate, turn
 from pokesim.policies.navigation import Navigator
-from pokesim.policies.progression import Goal
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.policies.team import reserve_to_deposit
 from pokesim.ram import StoredMon
@@ -24,23 +23,31 @@ def individual(level, trainer, species=113):
     return mon(species=sid(species), level=level, trainer_id=trainer, dvs=(15, 1, 3, 5, 7))
 
 
-def candidates(snapshot, searches=0):
+def candidates(snapshot):
     c = Collection()
-    c.quality_searches = {str(mon.species): searches for mon in snapshot.party}
     nav = Navigator()
     nav.visits = {(m, 0, 0): 1 for m in WORLD}
     nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
     c.observe(snapshot)
-    c.director.select = Mock(wraps=c.director.select)
-    c.choose(snapshot, nav, random.Random(4), Goal('collect_plan', 'Plan', 'Plan'))
-    options, projects = c.director.select.call_args.args
+    return offered(c, snapshot, nav)
+
+
+def offered(c, snapshot, nav):
+    """What the draw offers, as (candidate, project). The first is the pick."""
+    options, projects, _, _ = c.offers(snapshot, nav, random.Random(4))
     return [(option, projects[option.key]) for option in options]
 
 
-def pick(*projects, tails=None, owned=frozenset(range(1, 152))):
-    """The director's pick among ``projects`` as the collection prices them, each ten tiles away."""
-    options = [candidate(project, 10, tails or {}, owned) for project in projects]
-    return AdventureDirector.select(options, {project['key']: project for project in projects})['key']
+def waited(c, kind):
+    """Give every other kind of work a turn before, so ``kind`` is next, with no visit to make first."""
+    c._visits_ready = lambda draw: []
+    c.rotation.turns, c.rotation.last = 1, dict.fromkeys(set(KINDS) - {kind}, 1)
+
+
+def turns(*projects, tails=None, owned=frozenset(range(1, 152))):
+    """The keys of ``projects`` in the order a new rotation gives them, each ten tiles away."""
+    works = [turn(project, candidate(project, 10, tails or {}, owned)) for project in projects]
+    return [work.item[1]['key'] for work in Rotation().order(works)]
 
 
 def postgame(**changes):
@@ -54,16 +61,12 @@ PIDGEY, PIDGEOTTO, PIDGEOT = 16, 17, 18
 PERFECT = (15,) * 5
 
 
-def trained_species(*party, demand=(), given=(), offered=(), missing=()):
-    """The Pokédex numbers of the training steps drawn. A trade would hand over the ``given`` copies, the owner
-    set the ``offered`` ones to Prefer to trade, and the ``missing`` numbers are not registered."""
+def trained_species(*party, demand=(), offered=()):
+    """The Pokédex numbers of the training drawn. The owner set the ``offered`` copies to Prefer to trade."""
     snapshot = postgame(party=(individual(100, 1), *party))
-    snapshot = replace(snapshot, owned=snapshot.owned - set(missing))
     c = Collection()
     c.trade_preferences = lambda: {identity(asdict(mon)): {'state': 'offered'} for mon in offered}
-    c.quality_searches = {str(mon.species): 3 for mon in snapshot.party}
     c.peer_demand = dict(demand)
-    c.trade_gives = lambda snapshot: frozenset(identity(asdict(mon)) for mon in given)
     nav = Navigator()
     nav.visits = {(m, 0, 0): 1 for m in WORLD}
     nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
@@ -72,24 +75,17 @@ def trained_species(*party, demand=(), given=(), offered=(), missing=()):
     return [SPECIES[p['parent']]['dex'] for p in projects if p['method'] == 'train']
 
 
-def test_the_only_copy_of_an_early_stage_is_not_trained_into_a_spare():
+def test_an_early_stage_trains_whatever_the_later_stages_are():
     pidgey = individual(15, 2, PIDGEY)
-    better = {sid: replace(individual(100, 3, sid), dvs=PERFECT) for sid in (PIDGEOTTO, PIDGEOT)}
+    for later in (PIDGEOTTO, PIDGEOT):
+        assert trained_species(pidgey, replace(individual(100, 3, later), dvs=PERFECT)) == [PIDGEY]
+
+
+def test_a_copy_offered_or_needed_by_a_linked_game_is_not_trained():
+    pidgey = individual(15, 2, PIDGEY)
     assert trained_species(pidgey) == [PIDGEY]
-    assert trained_species(pidgey, better[PIDGEOT]) == []
-    # The project ends every ten levels, so a stage on the way counts too.
-    assert trained_species(pidgey, better[PIDGEOTTO]) == []
-    # A linked adventure that lacks the last stage keeps one more copy of it, so the levels are for the trade.
-    assert trained_species(pidgey, better[PIDGEOT], demand={PIDGEOT: 1}) == [PIDGEY]
-    assert trained_species(pidgey, better[PIDGEOT], given=[pidgey]) == [PIDGEY]
-
-
-def test_a_copy_that_leads_to_a_missing_species_trains_past_a_better_copy_on_the_way():
-    # The stronger Wartortle is offered for trade, so it never evolves and Squirtle is the way to Blastoise.
-    squirtle = individual(14, 2, 7)
-    wartortle = replace(individual(30, 3, 8), dvs=PERFECT)
-    assert trained_species(squirtle, wartortle, offered=[wartortle]) == []
-    assert trained_species(squirtle, wartortle, offered=[wartortle], missing=[9]) == [7]
+    assert trained_species(pidgey, offered=[pidgey]) == []
+    assert trained_species(pidgey, demand={PIDGEY: 1}) == []
 
 
 def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
@@ -120,9 +116,12 @@ def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
     assert collection.tiles(route) == ()
 
 
-def test_completed_equal_potential_partner_prevents_redundant_training():
-    rows = candidates(postgame(party=(individual(100, 1), individual(95, 2), individual(60, 3))))
-    assert not any(p['method'] == 'train' for _, p in rows)
+def test_one_copy_of_a_species_trains_at_a_time_and_a_copy_at_100_never_stops_it():
+    equal = individual(100, 1), individual(95, 2), individual(60, 3)
+    for best in equal[1:]:
+        party = [replace(mon, dvs=PERFECT) if mon is best else mon for mon in equal]
+        rows = candidates(postgame(party=tuple(party)))
+        assert [p['initial_level'] for _, p in rows if p['method'] == 'train'] == [best.level]
 
 
 def test_training_identity_survives_evolution_and_does_not_match_another_copy():
@@ -164,23 +163,15 @@ def test_ambiguous_individuals_are_not_selected_for_training():
 
 def train(key, level, mastery=True):
     return {'method': 'train', 'key': key, 'initial_level': level,
-            'target_level': min(100, level - level % 10 + 10), 'mastery_needed': mastery}
+            'target_level': 100, 'mastery_needed': mastery}
 
 
-REPEAT = {'method': 'grass', 'key': 'repeat', 'species': sid(16), 'map': 12, 'repeat': True}
-MONEY = {'method': 'rematch', 'key': 'money'}
-
-
-def test_director_prioritizes_training_but_keeps_other_activities():
-    rows = [train('near100', 95), train('low', 10), REPEAT]
-    # A low partner's step needs the least experience, so it buys the most of the climb per frame.
-    assert pick(*rows) == 'low'
-    # A hunt for another copy waits for training toward a level 100 credit, however long the climb.
-    assert pick(rows[0], REPEAT) == 'near100' and pick(*rows[1:]) == 'low'
-    # Once the family has its credit, training is filler and the hunt goes first.
-    assert pick(train('done', 50, mastery=False), REPEAT) == 'repeat'
-    # A League run is only offered when a goal waits for its money, so it goes first.
-    assert pick(*rows, MONEY) == 'money'
+def test_a_missing_level_100_credit_trains_before_a_spare_copy():
+    near = {**train('near100', 95), 'parent': sid(17)}
+    low = {**train('low', 10), 'parent': sid(20)}
+    spare = {**train('spare', 5, mastery=False), 'parent': sid(22)}
+    # A partner near 100 needs the least experience, so it goes first among those that waited equally long.
+    assert turns(spare, near, low) == ['near100', 'low', 'spare']
 
 
 def test_completed_reserve_yields_party_space_while_field_move_carrier_stays():
@@ -203,71 +194,40 @@ def test_safe_trainee_keeps_experience_instead_of_an_unneeded_level100_switch():
                          kind=TRAIN).kind == 'switch'
 
 
-def test_a_new_pokedex_entry_comes_before_the_level_100_grind():
-    victreebel = {'method': 'evolve', 'key': 'victreebel'}
-    tauros = {'method': 'safari', 'key': 'tauros', 'species': sid(128), 'map': 220}
-    assert pick(train('grind', 59), victreebel, tauros) == 'tauros'
-    assert pick(train('grind', 59), victreebel) == 'victreebel'
-    # An evolution that only improves a registered species is no new entry.
-    better = {'method': 'evolve', 'key': 'better', 'upgrade_evolution': True}
+def test_an_evolution_for_a_new_entry_goes_before_one_that_only_makes_a_better_copy():
+    victreebel = {'method': 'evolve', 'key': 'victreebel', 'species': sid(71)}
+    better = {'method': 'evolve', 'key': 'better', 'species': sid(12), 'upgrade_evolution': True}
     assert candidate(better, 0, {}, set()).value == values.SMALL
-    assert pick(train('grind', 99), better, REPEAT) == 'grind'
+    assert turns(better, victreebel) == ['victreebel', 'better']
 
 
 def test_a_partner_with_too_few_attacks_between_heals_is_not_trained():
     from pokesim.policies.collection import can_train
     # Double Slap, 10 uses, is this Chansey's only attack, so it would walk to a Center every few battles.
     chansey = replace(individual(53, 1), moves=(39, 135, 3, 107), pp=(30, 10, 10, 20))
-    rows = candidates(postgame(party=(chansey,)), searches=3)
+    rows = candidates(postgame(party=(chansey,)))
     assert not [p for _, p in rows if p['method'] == 'train']
     fighter = replace(chansey, moves=(34, 3), pp=(15, 10))
-    rows = candidates(postgame(party=(fighter,)), searches=3)
+    rows = candidates(postgame(party=(fighter,)))
     assert [p['initial_level'] for _, p in rows if p['method'] == 'train'] == [53]
     assert can_train({'species': 1})
 
 
-def test_a_step_is_priced_by_the_experience_it_needs():
+def test_a_climb_is_priced_by_the_experience_it_needs():
     from pokesim.policies.collection import FRAMES_PER_EXPERIENCE, training_frames
     # Dragonair needs 5/4 of the cube of its level in experience.
     dragonair = {**train('dragonair', 50), 'parent': sid(148)}
-    pidgeotto = {**train('pidgeotto', 25), 'parent': sid(17)}
-    assert training_frames(dragonair) == (5 * 60 ** 3 // 4 - 5 * 50 ** 3 // 4) * FRAMES_PER_EXPERIENCE
-    assert training_frames(dragonair) > 4 * training_frames(pidgeotto)
-    assert pick(dragonair, pidgeotto) == 'pidgeotto'
+    pidgeotto = {**train('pidgeotto', 50), 'parent': sid(17)}
+    assert training_frames(dragonair) == (5 * 100 ** 3 // 4 - 5 * 50 ** 3 // 4) * FRAMES_PER_EXPERIENCE
+    assert turns(dragonair, pidgeotto) == ['pidgeotto', 'dragonair']
 
 
-def test_the_party_trainee_trains_before_a_boxed_one_comes_out():
-    from pokesim.policies.collection import party_first
-    # A boxed partner's low step looks cheap, but the swap takes a PC trip its price does not show.
-    party = {**train('party', 60), 'parent': sid(17)}
-    boxed = {**train('boxed', 5), 'parent': sid(17), 'box': 3}
-    rows = (party, boxed, REPEAT)
-    projects = {row['key']: row for row in rows}
-
-    def chosen(*rows):
-        options = party_first([candidate(row, 10, {}, frozenset(range(1, 152))) for row in rows], projects)
-        return AdventureDirector.select(options, projects)['key']
-    assert pick(party, boxed) == 'boxed'
-    assert chosen(party, boxed, REPEAT) == 'party'
-    assert chosen(boxed, REPEAT) == 'boxed'
-    # A boxed trainee short of a level 100 credit still beats a party trainee whose family has its credit.
-    done = {**train('done', 60, mastery=False), 'parent': sid(17)}
-    projects['done'] = done
-    assert chosen(done, boxed) == 'boxed'
-
-
-def test_training_climbs_in_steps_of_ten_and_resumes_from_where_it_stopped():
-    for level, expected in ((37, 40), (40, 50), (60, 70), (95, 100), (99, 100)):
-        rows = candidates(postgame(party=(individual(level, 1),)), searches=3)
+def test_training_aims_at_level_100_from_any_level_and_a_better_copy_at_100_does_not_stop_it():
+    champion = replace(individual(100, 2), dvs=(15,) * 5)
+    for level in (5, 37, 60, 99):
+        rows = candidates(postgame(party=(individual(level, 1), champion)))
         projects = [p for _, p in rows if p['method'] == 'train']
-        assert [p['target_level'] for p in projects] == [expected], (level, projects)
-
-
-def test_a_missing_species_wins_over_hunts_and_the_grind_but_not_over_the_money_it_needs():
-    rows = [{'method': 'evolve', 'key': 'dragonite'}, train('grind', 90),
-            {'method': 'safari', 'key': 'hunt', 'species': sid(128), 'map': 220, 'repeat': True, 'dv_hunt': True}]
-    assert pick(*rows, tails={sid(128): 100}) == 'dragonite'
-    assert pick(*rows, MONEY) == 'money'
+        assert [(p['initial_level'], p['target_level']) for p in projects] == [(level, 100)]
 
 
 def test_a_level_evolution_turn_that_gains_experience_is_progress_not_a_failure():

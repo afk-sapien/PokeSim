@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2.release import BOX_CAPACITY, headroom, plan_partners, spares
+from pokesim.gen2.turns import Turns
 from tests.game_data import gen2_game
 
 
@@ -463,7 +464,7 @@ def prerequisite_hunt(case):
     policy = SimpleNamespace(data=SimpleNamespace(species={dex: {'name': name} for dex, name in names.items()},
                                                   game='crystal', encounters=rows),
                              demand={}, collection={'prerequisites': [16]}, trade_preferences=lambda: {},
-                             monitor_tables={}, clock=500_000, decisions=0, no_room=lambda snapshot: False)
+                             monitor_tables={}, clock=500_000, decisions=0, turns=Turns(), no_room=lambda snapshot: False)
     hunted, held = PREREQUISITE_CASES[case]
     view = SimpleNamespace(**vars(held()), owned=frozenset(names), hall_of_fame_count=1, items=(),
                            pockets={'balls': ((5, 10),)})
@@ -475,7 +476,7 @@ def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in
     # The hunt asks the battle's own rule for the commonest of the rarest 1% of copies.
     from pokesim.gen2 import collection
     from pokesim.gen2.release import keeps_another
-    from pokesim.planning import decide, values
+    from pokesim.planning import decide
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     monkeypatch.setattr('pokesim.gen2.ledger.no_ball', lambda policy, snapshot, species: False)
     monkeypatch.setattr('pokesim.gen2.ledger.spare_throw', lambda data, snapshot, species: True)
@@ -484,31 +485,9 @@ def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in
     assert collection.hunt_refused(policy, view, 16) is not hunted
     assert collection.hunt_wanted(policy, view)(16) is hunted
     policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}
-    # Neither refusing PC keeps one copy in 200, the smallest share on the ladder (hunt_share).
-    assert collection.hunt_price(policy, view)[1] == (values.NEW_ENTRY if hunted else 0.0)
     blocked = collection.hunt_blocked(policy, view)
     assert blocked is None if hunted else blocked.kind == decide.NOT_NOW
     assert not collection.hunt_refused(policy, SimpleNamespace(**{**vars(view), 'owned': frozenset({19})}), 16)
-
-
-@pytest.mark.parametrize('kept_up_to', [0.1, 0.02, 0.005, 0])
-def test_a_repeat_hunt_is_priced_at_the_largest_share_of_copies_its_battle_keeps(monkeypatch, kept_up_to):
-    # A Pidgey turns up once in 250 decisions and the hunt stands down after three times that, so it meets
-    # three. None is held, so the best tail is 1.
-    from pokesim.gen2 import collection
-    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
-    monkeypatch.setattr('pokesim.gen2.ledger.no_ball', lambda policy, snapshot, species: False)
-    monkeypatch.setattr('pokesim.gen2.ledger.spare_throw', lambda data, snapshot, species: True)
-    monkeypatch.setattr('pokesim.gen2.release.keeps_share',
-                        lambda policy, snapshot, dex, share=0.01: share <= kept_up_to)
-    policy, view, _ = prerequisite_hunt('roomy')
-    policy.collection['prerequisites'] = []
-    policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}
-    chance = kept_up_to
-    assert collection.hunt_price(policy, view)[1] == pytest.approx(0.5 * (1 - chance / 2) * (1 - (1 - chance) ** 3))
-    assert policy.collection['target']['hunt_chance'] == chance
-    # 0.01 is release.REFUSED_BELOW.
-    assert (collection.hunt_blocked(policy, view) is None) is (chance >= 0.01)
 
 
 @pytest.mark.parametrize('case', list(PREREQUISITE_CASES))

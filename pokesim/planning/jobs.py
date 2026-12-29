@@ -11,7 +11,8 @@ KEY = 'bot-jobs-v1'
 # The most jobs listed after the one that runs, and the most kept, since some are met before their turn.
 SHOWN, KEPT = 3, 12
 
-CATCH, BETTER, SHINY, TRAIN, EVOLVE, MARATHON, STORY = 'catch', 'better', 'shiny', 'train', 'evolve', 'marathon', 'story'
+CATCH, BETTER, SHINY, TRAIN, EVOLVE, BREED, MARATHON, STORY = (
+    'catch', 'better', 'shiny', 'train', 'evolve', 'breed', 'marathon', 'story')
 CATCHES = frozenset({CATCH, BETTER, SHINY})
 CHAMPION = 'Become Champion'
 
@@ -68,7 +69,7 @@ def catch(name, species, owned, purpose=None):
 
 
 def breed(name, species, owned):
-    return Job(CATCH, f'Breed {article(name)}', species, entry=not owned)
+    return Job(BREED, f'Breed {article(name)}', species, entry=not owned)
 
 
 def article(name):

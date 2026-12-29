@@ -90,18 +90,19 @@ def test_every_activity_resumes_only_through_its_own_step(monkeypatch, kind):
     from pokesim.gen2 import kinds
     owner = policy()
     record = kinds.start(kinds.activity({'kind': kind}), {**search(kind), 'suspended': True})
-    owner.collection['postgame'] = {'activity': record, 'searches': {}, 'shiny_maps': [], 'finished': 0}
+    owner.collection['postgame'] = {'activity': record, 'finished': 0}
     monkeypatch.setattr(postgame, 'done', lambda *_: False)
-    monkeypatch.setattr(postgame, 'outranked', lambda *_: False)
     goal = SimpleNamespace(key='collection_marathon', label='')
     monkeypatch.setattr(type(kinds.activity(record)), 'step', lambda self, *_: goal)
-    assert postgame.step(owner, None, None, None, 'day') is goal
+    assert postgame.journey(owner, None, None, None, 'day', kind) is goal
+    # The build writes its own copy of the record.
+    record = owner.collection['postgame']['activity']
     assert record['suspended'] is False and kinds.running(owner.collection)[1] is record
     record['suspended'] = True
     assert kinds.running(owner.collection)[1] is owner.collection['target']
     monkeypatch.setattr(type(kinds.activity(record)), 'step', lambda self, *_: None)
-    assert postgame.step(owner, None, None, None, 'day') is None
-    assert record['suspended'] is True
+    assert postgame.journey(owner, None, None, None, 'day', kind) is None
+    assert owner.collection['postgame']['activity']['suspended'] is True
 
 
 def test_a_search_that_holds_the_plan_is_the_watchs_key_on_its_own_map():

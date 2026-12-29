@@ -5,7 +5,6 @@ tables (runtime.supervision.Tables), so a reload keeps them, and their times are
 """
 from copy import deepcopy
 
-from ..planning import arbiter
 from ..planning.monitor import STAND_DOWNS, STOOD_DOWN, Backoff, Monitor
 from ..runtime.supervision import Tables
 
@@ -87,15 +86,6 @@ class AdventureDirector:
     def forget_expired(self, clock):
         """Drop retry times that have passed. The counts stay, so the next stand-down still doubles."""
         self.monitor.expire(clock)
-
-    @staticmethod
-    def select(candidates, projects, pinned=None):
-        """The project the utility arbiter picks from ``candidates``, or None.
-
-        ``projects`` maps each candidate's key to its project. ``pinned`` is the key of a person's request.
-        """
-        pick = arbiter.choose(candidates, pinned=pinned)
-        return None if pick is None else projects[pick.key]
 
     def finish(self, project, clock, success, reason, progressed=False, failure=None):
         """Record how ``project`` ended. One that did not succeed stands down (RETRY)."""

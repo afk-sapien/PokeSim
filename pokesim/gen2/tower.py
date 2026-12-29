@@ -207,8 +207,10 @@ def challenge(policy, snapshot, Goal):
     if policy.data.game != 'crystal':
         return None
     state = policy.collection.get('tower')
+    mem = Memory(policy.memory, policy.data)
     if state is None:
-        if standing_down(policy, ROOM_KEY):
+        # Played for fun, once a game day.
+        if standing_down(policy, ROOM_KEY) or policy.collection.get('tower_day') == mem.byte('wCurDay'):
             return None
         goal = prize_room(policy, snapshot)
         if goal is not None:
@@ -225,7 +227,6 @@ def challenge(policy, snapshot, Goal):
                 return goal or None
             return Goal('tower_leftovers', 'Collect Leftovers for the Tower team', 'CELADON_CAFE', 7, 2, 'up')
         berry = policy.data.items['PRZCUREBERRY']
-        mem = Memory(policy.memory, policy.data)
         # Violet City's tree is number nine. The daily flag gates its native reset.
         fruit_ready = not mem.byte('wDailyFlags1') & 16 or not mem.byte('wFruitTreeFlags', 1) & 1
         if (fruit_ready and len(snapshot.pockets['items']) < 20 and not dict(snapshot.items).get(berry)
@@ -246,7 +247,6 @@ def challenge(policy, snapshot, Goal):
     else:
         # A build never edits a value the state held before it, so the challenge writes its own copy.
         state = policy.collection['tower'] = dict(state)
-    mem = Memory(policy.memory, policy.data)
     name = policy.data.maps[snapshot.map]['constant']
     if name in {'BATTLE_TOWER_BATTLE_ROOM', 'BATTLE_TOWER_HALLWAY', 'BATTLE_TOWER_ELEVATOR'}:
         state['entered'] = True
@@ -269,6 +269,7 @@ def challenge(policy, snapshot, Goal):
         if not state.get('abandoned'):
             policy.collection['tower_result'] = {'wins': state.get('wins', 0), 'level': state['cap']}
             policy.completed['tower'] = snapshot.frame
+            policy.collection['tower_day'] = mem.byte('wCurDay')
             record_result(policy, state['cap'], state.get('wins', 0))
             # A challenge played to its end, won or lost, is a sign of life for the stall watch.
             ended(policy)

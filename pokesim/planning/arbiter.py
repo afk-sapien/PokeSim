@@ -34,6 +34,8 @@ class Candidate:
     # Frames lost by cutting into the running goal: the walk back to it and any puzzle that resets.
     interrupt_frames: float = 0.0
     goal: object = field(default=None, compare=False)
+    # Its place in its tier when an order other than the score decides, the lowest first.
+    place: int = 0
 
     @property
     def score(self):
@@ -54,7 +56,7 @@ def _lane(candidate, pinned):
 
 
 def _order(candidate, pinned=None):
-    return _lane(candidate, pinned), int(candidate.tier), -candidate.score, candidate.key
+    return _lane(candidate, pinned), int(candidate.tier), candidate.place, -candidate.score, candidate.key
 
 
 def rank(candidates, pinned=None):

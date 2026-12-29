@@ -4,11 +4,13 @@ from dataclasses import replace
 from itertools import combinations
 
 from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, egg_lines, free_slots, offspring
+from pokecore.identity import family
 
 from .menus import ChangeBox, DayCare, Storage, block_key
 from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch
 from .field_keep import fetched, field_keep
 from .requests import queued, reads, unasked
+from ..planning.jobs import BREED
 from ..planning.ledger import FIELD_MOVES
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
@@ -131,8 +133,9 @@ def in_care(snapshot):
     return tuple(view(mon) if mon else None for mon in getattr(snapshot, 'daycare', ()))
 
 
-def pairings(policy, snapshot):
-    """Every Day Care pair worth breeding, as (target, first boxed, second boxed, identities, species).
+def pairings(policy, snapshot, spare=False):
+    """Every Day Care pair worth breeding, as (target, first boxed, second boxed, identities, species). With ``spare``
+    the best pair for each species that needs none, whose egg may still hatch into a better copy or a shiny.
 
     The search is slow for a large collection, so the last answer is kept until its key changes. A hatch
     for demand asks the PC rating (release.keeps_hatch), which reads every field, so under demand the key
@@ -148,7 +151,8 @@ def pairings(policy, snapshot):
     key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), room, reads(policy))
     cached = getattr(policy, '_breeding_pairings', None)
     if cached is not None and cached[0] == key:
-        return cached[1]
+        return cached[2 if spare else 1]
+    spares = {}
     mons = [mon for mon in unasked(policy, snapshot.party[1:] + snapshot.stored + tuple(mon for mon in parents if mon))
             if not mon.egg and (mon.box is not None or not FIELD_MOVES.intersection(mon.moves))]
     choices = []
@@ -190,8 +194,29 @@ def pairings(policy, snapshot):
                 continue
             choices.append((target, first.box is not None, second.box is not None, identity(first), identity(second),
                             first.species, second.species))
-    policy._breeding_pairings = (key, choices)
-    return choices
+        for target in (babies & snapshot.owned) - missing - unhatched if room else ():
+            # A shiny parent hands down most of its DVs, and then the best ones do.
+            hope = (first.shiny + second.shiny, sum(first.dvs) + sum(second.dvs))
+            if target not in spares or hope > spares[target][0]:
+                spares[target] = hope, (target, first.box is not None, second.box is not None, identity(first),
+                                        identity(second), first.species, second.species)
+    spares = [pair for _, pair in spares.values()]
+    policy._breeding_pairings = (key, choices, spares)
+    return spares if spare else choices
+
+
+def next_pair(policy, snapshot):
+    """The pair to breed next, of the species that waited longest for a turn, or None. A pair no plan needs comes only
+    when there is no other, and only when the PC would keep its best egg."""
+    wait = policy.turns.rotation.wait
+
+    def order(row):
+        return wait(BREED, family(row[0])), row
+    needed = pairings(policy, snapshot)
+    if needed:
+        return min(needed, key=order)
+    keeps = hatch_worth(policy, snapshot)
+    return next((row for row in sorted(pairings(policy, snapshot, spare=True), key=order) if keeps(row[0], (15,) * 5)), None)
 
 
 def journey(policy, snapshot, Goal):
@@ -206,11 +231,11 @@ def journey(policy, snapshot, Goal):
     if project is None and walk:
         return nursery(policy, snapshot, Goal)
     if project is None:
-        from .standdown import standing_down
-        choices = [] if standing_down(policy, BREED_KEY) else pairings(policy, snapshot)
         from .ledger import BREEDING_FUNDS
-        if choices and snapshot.money >= BREEDING_FUNDS:
-            target, _, _, first, second, *species = deepcopy(min(choices))
+        from .standdown import standing_down
+        payable = snapshot.money >= BREEDING_FUNDS and not standing_down(policy, BREED_KEY)
+        if payable and (pair := next_pair(policy, snapshot)) is not None:
+            target, _, _, first, second, *species = deepcopy(pair)
             project = state['breeding'] = {'target': target, 'parents': [first, second], 'species': species,
                 'duplicate': target in snapshot.owned}
     if project is None:

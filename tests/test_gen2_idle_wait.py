@@ -199,7 +199,7 @@ def test_a_finished_tower_challenge_records_its_shortfall(data, monkeypatch):
     policy = Policy(data, seed=1, starter='cyndaquil')
     policy.memory = None
     policy.collection['tower'] = {'entered': True, 'returning': False, 'cap': 100, 'original': []}
-    values = {'sNrOfBeatenBattleTowerTrainers': 1, 'wBattleResult': 1}
+    values = {'sNrOfBeatenBattleTowerTrainers': 1, 'wBattleResult': 1, 'wCurDay': 3}
     monkeypatch.setattr(tower, 'Memory', lambda *args: SimpleNamespace(byte=lambda name: values[name]))
     monkeypatch.setattr(tower, 'assemble', lambda *args: None)
     snapshot = SimpleNamespace(map=data.map_ids['BATTLE_TOWER_1F'], party=(), frame=100)

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2.policy import Goal
+from pokesim.gen2.turns import Turns
 from pokesim.runtime.supervision import REFUSED_SHORTCUT
 
 
@@ -17,7 +18,7 @@ def site(monkeypatch):
 def mon(species, *, box=0, position=0, level=30, dvs=(10, 10, 10, 10, 10), **extra):
     fields = dict(species=species, name=str(species), gender='Male', egg=False, box=box, position=position, trainer_id=4321,
                   dvs=dvs, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0), level=level, friendship=70, held_item=0,
-                  experience=30000, stat_exp=(0,) * 5)
+                  experience=30000, stat_exp=(0,) * 5, shiny=False)
     fields.update(extra)
     return SimpleNamespace(**fields)
 
@@ -55,10 +56,12 @@ def stub_activities(monkeypatch, **goals):
         goal = goals.get(f'{module.__name__.rsplit(".", 1)[1]}.{name}')
         monkeypatch.setattr(module, name, lambda *args, goal=goal, **kwargs: goal)
     if 'postgame.journey' in goals:
-        # The stub starts no activity, so there is one to price only when the test set it.
-        price = collection.postgame_price
-        monkeypatch.setattr(collection, 'postgame_price', lambda policy, snapshot: (
-            price(policy, snapshot) if policy.collection.get('postgame', {}).get('activity') else None))
+        def search(policy, snapshot, mem, Goal, current_time, kind, start=True):
+            """A better-DV hunt, whose record names the turn (gen2/jobs.py)."""
+            if kind == 'quality':
+                policy.collection['postgame'] = {'activity': {'kind': 'quality', 'species': 16}, 'finished': 0}
+                return goals['postgame.journey']
+        monkeypatch.setattr(postgame, 'journey', search)
     monkeypatch.setattr(npc_trades, 'requests', lambda *args: set())
     monkeypatch.setattr(quests, 'ultra_shortfall', lambda *args: False)
     patrols = []
@@ -68,7 +71,7 @@ def stub_activities(monkeypatch, **goals):
 
 
 def expedition(data):
-    return SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000,
+    return SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000, turns=Turns(),
                            completed={'tower': 1}, returned=set(),
                            in_league=lambda snapshot: False, no_room=lambda snapshot: False, memory=None)
 
@@ -126,7 +129,9 @@ def test_the_day_care_errands_still_go_ahead_of_other_work(data, monkeypatch):
     egg = Goal('collection_breed_egg', 'Receive the Day Care egg', 'ROUTE_34', 15, 15)
     train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
     stub_activities(monkeypatch, **{'breeding.journey': egg, 'training.journey': train})
-    assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_breed_egg'
+    policy = expedition(data)
+    policy.collection['breeding'] = {'target': 16}
+    assert journey(policy, snapshot([lead()]), clock(), Goal).key == 'collection_breed_egg'
 
 
 def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):
@@ -244,7 +249,7 @@ def test_without_exp_share_a_levelling_plan_trains_the_partner_in_the_lead(data,
     eggs = [mon(175, box=2, position=i, egg=True, level=5, dvs=(i,) * 5) for i in range(3)]
     state = snapshot([lead()], [trainee, *eggs])
     storage = Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1, 'up')
-    policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000,
+    policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000, turns=Turns(),
                              storage_goal=lambda snapshot: storage,
                              release_target=lambda snapshot: None, no_room=lambda snapshot: False)
     # A roamer lead plan set this levelling project after the cartridge's only Exp. Share was traded away.
@@ -264,7 +269,7 @@ def test_without_exp_share_the_terminal_walk_still_trains_someone(data, monkeypa
     from pokesim.gen2.training import journey
     walk_anywhere(monkeypatch)
     state = snapshot([lead(), mon(94, box=None, position=1, level=99, experience=1050000)])
-    policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000,
+    policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000, turns=Turns(),
                              no_room=lambda snapshot: False)
     goal = journey(policy, state, clock(), Goal, terminal=True)
     assert goal.key == 'collection_train' and goal.label == 'Train 94 toward level 100 in the lead'
@@ -447,7 +452,7 @@ def test_without_exp_share_a_stone_evolution_still_runs(data):
     state = snapshot([lead(), eevee], owned=set(range(1, 252)) - {134})
     state.items = ((data.items['WATER_STONE'], 1),)
     state.map = data.map_ids['GOLDENROD_CITY']
-    policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000,
+    policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000, turns=Turns(),
                              no_room=lambda snapshot: False)
     goal = journey(policy, state, clock(), Goal)
     assert goal.key == 'collection_evolve_item' and policy.collection['training']['target'] == 134

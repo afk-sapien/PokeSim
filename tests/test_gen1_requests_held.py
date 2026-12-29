@@ -43,6 +43,8 @@ def world(*party, **fields):
                 map=MAPS['CELADON_CITY'], x=20, y=20, hall_of_fame_count=1, money=90000, **fields)
     nav.update_story(s)
     c.tm_moves = {210: 38}
+    # A visit would go first, and these tests are about the requests and the bot's own turns.
+    c._visits_ready = lambda draw: []
     return c, s, nav
 
 
@@ -318,7 +320,7 @@ def test_a_save_made_before_the_request_does_not_bring_the_project_back():
     eevee, c, s, nav = eevee_world()
     own_project(c, s, nav, eevee, 'evolve')
     running = json.loads(json.dumps(c.state_dict()))
-    c.pause()
+    c.pause('A request goes first')
     aside = json.loads(json.dumps(c.state_dict()))
     for saved in (running, aside):
         ask(c, evolve(eevee, 135))

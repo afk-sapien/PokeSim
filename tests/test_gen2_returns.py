@@ -755,14 +755,13 @@ def test_the_rainbow_wing_waits_for_beasts_the_player_holds(data):
     assert goal is None or goal.key != 'rainbow_wing'
 
 
-def test_a_walking_return_of_an_owned_legendary_waits_behind_open_work(data, monkeypatch):
+def test_a_walking_return_of_an_owned_legendary_goes_before_a_turn(data, monkeypatch):
     from pokesim.gen2 import quests
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
     from tests.test_gen2_less_waiting import clock, expedition, lead, mon, snapshot, stub_activities
     lugia = Goal('legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 9, 9)
     train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
-    # The PC holds a Lugia, so the return is only a better roll (values.delivered_return).
     state = snapshot([lead()], [mon(249, box=2, dvs=(12, 12, 12, 12, 12), level=60)])
     asked = []
 
@@ -777,30 +776,14 @@ def test_a_walking_return_of_an_owned_legendary_waits_behind_open_work(data, mon
 
     stub_activities(monkeypatch, **{'training.journey': train})
     monkeypatch.setattr(quests, 'legends', legends)
-    assert journey(plan(), state, clock(), Goal).key == 'collection_train'
-    # The training goal is priced ahead of the return's own rung, so that rung is not built.
-    assert asked == [set()]
+    assert journey(plan(), state, clock(), Goal).key == 'legend_lugia'
+    # A visit is due, so no turn is asked.
+    assert asked == [{249}]
     asked.clear()
     patrols = stub_activities(monkeypatch)
     monkeypatch.setattr(quests, 'legends', legends)
     assert journey(plan(), state, clock(), Goal).key == 'legend_lugia' and not patrols
     assert {249} in asked
-
-
-def test_a_walking_return_is_priced_as_a_better_roll_unless_a_plan_needs_the_copy(data):
-    from pokesim.gen2.collection import return_price
-    from pokesim.gen2.postgame import best_tail
-    from pokesim.planning import values
-    from pokesim.planning.arbiter import Tier
-    from tests.test_gen2_less_waiting import lead, mon, snapshot
-    policy = SimpleNamespace(data=data, demand={})
-    state = snapshot([lead()], [mon(249, box=2, dvs=(12, 12, 12, 12, 12), level=60)])
-    tier, value = return_price(policy, state, 249)
-    # A return with no delivery date counts as new, with no weeks of wait added.
-    assert (tier, value) == (Tier.UPGRADE, values.quality_catch(best_tail(data, state, 249)))
-    assert value < values.NEW_ENTRY
-    policy.demand = {249: 1}
-    assert return_price(policy, state, 249) == (Tier.PROGRESS, values.NEW_ENTRY)
 
 
 def test_returned_statics_make_room_and_need_a_ball_before_the_trip(data):

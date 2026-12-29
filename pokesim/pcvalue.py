@@ -457,8 +457,8 @@ def worth_levels(rated, entry, stages, role, experience):
 
     ``stages`` are the Pokédex numbers of the evolutions ahead in order, or its own with none left. At the
     last one the copy counts as level 100 with that ``experience``. An only copy of an early stage is a floor
-    but can be a spare once it evolves, and the levels are lost. A training project ends every ten levels, so
-    each stage counts. A copy kept only as 'Trained' still goes once the spares are gone. ``role`` says
+    but can be a spare once it evolves, and the levels are lost. A training turn can end at any stage, so
+    each one counts. A copy kept only as 'Trained' still goes once the spares are gone. ``role`` says
     whether another plan than the training relies on the copy."""
     if rated.unrated:
         return True

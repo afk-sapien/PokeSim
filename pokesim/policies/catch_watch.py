@@ -63,7 +63,7 @@ def hunt_label(project, species):
     """The hunt that met ``species``, or 'no hunt' when ``project`` hunts another."""
     if not project or project.get('species') != species:
         return 'no hunt'
-    return ' '.join(filter(None, (project.get('method'), 'long-term' if project.get('long_term') else None,
+    return ' '.join(filter(None, (project.get('method'),
                                   'DV' if project.get('dv_hunt') else None,
                                   'shiny' if project.get('shiny') else None, 'hunt')))
 

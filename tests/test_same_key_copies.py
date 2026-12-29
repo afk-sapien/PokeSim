@@ -167,7 +167,6 @@ def test_only_the_leading_copy_of_one_pokemon_trains():
     assert offered([], [(1, 1, 'SLOWA', 110000), (1, 0, 'SLOWB', 110000)]) == {(1, 'SLOWB')}
 
 
-def test_a_twin_of_a_level_100_copy_does_not_train():
-    """The level 100 credit of the key is already earned."""
+def test_a_twin_of_a_level_100_copy_trains_once_the_other_is_done():
     assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 970299)], level=99) == {(1, 'SLOWB')}
-    assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 1000000)], level=100) == set()
+    assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 1000000)], level=100) == {(None, 'SLOWA')}

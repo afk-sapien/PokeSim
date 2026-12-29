@@ -133,6 +133,7 @@ def gen1_policy(make=postgame, **extra):
 def test_gen1_lists_the_jobs_of_the_draw_it_picked_from_and_never_draws_again(make, monkeypatch):
     policy, state = gen1_policy(make)
     collection = policy.collection
+    collection._visits_ready = lambda draw: []
     rows, _ = collection.catalogue(state, policy.nav, policy.rng)
     assert gen1_jobs.ranked(policy, state) is None
     start = collection.pick(state, policy.nav, policy.rng, SimpleNamespace(key='collection'))[2]
@@ -142,7 +143,7 @@ def test_gen1_lists_the_jobs_of_the_draw_it_picked_from_and_never_draws_again(ma
     found = gen1_jobs.ranked(policy, state)
     assert found[0].subject == gen1_jobs.job(collection.project, state.owned).subject
     wanted = dict.fromkeys(row['params']['species'] for row in rows if row['feasible'] and row['kind'] in gen1_jobs.CAUGHT)
-    caught = [job.species for job in found if job.kind in ('catch', 'better')]
+    caught = [job.species for job in found if job.kind in ('catch', 'better', 'shiny')]
     assert caught and caught == list(wanted)[:len(caught)]
 
 

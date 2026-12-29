@@ -12,10 +12,8 @@ from pokecore.shortcuts import DayCare
 from pokesim import progress_events, statistics, tm_shop, yellow
 from pokesim.events import HIGH, MINIMAL, NORMAL, RunMemory, diff
 from pokesim.invariants import REPEAT_LIMIT, Invariants, Quiet, Repeats, count
-from pokesim.planning import values
-from pokesim.planning.arbiter import Tier
 from pokesim.planning.goals import Abandon
-from pokesim.policies.collection import Collection, candidate, enters_day_care
+from pokesim.policies.collection import Collection, enters_day_care, visits
 from pokesim.policies.director import RETRY
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
@@ -240,7 +238,6 @@ def boxed(s, *mons, active=0, bench=True):
 def planner(snapshot, machines=({}, {}), **attrs):
     c = Collection()
     c.tm_moves, c.tm_compatible = machines
-    c.quality_searches = {str(mon.species): 3 for mon in snapshot.party}
     for name, value in attrs.items():
         setattr(c, name, value)
     c.observe(snapshot)
@@ -563,8 +560,6 @@ def test_the_day_care_gentleman_gets_the_core_shortcut_for_the_errand():
     assert isinstance(machine, DayCare) and (machine.parent, machine.slot) == (0, 5)
 
 
-def test_the_errand_is_drawn_as_a_level_100_step_only_for_a_family_short_of_its_credit():
-    short = candidate({'method': 'day_care', 'mastery_needed': True}, 10, {}, frozenset())
-    held = candidate({'method': 'day_care', 'mastery_needed': False}, 10, {}, frozenset())
-    assert (short.tier, short.value) == (Tier.UPGRADE, values.LEVEL_100)
-    assert (held.tier, held.value) == (Tier.FILLER, values.SMALL)
+def test_the_errand_is_a_visit_whether_or_not_its_family_has_its_credit():
+    for needed in (True, False):
+        assert visits({'method': 'day_care', 'mastery_needed': needed})

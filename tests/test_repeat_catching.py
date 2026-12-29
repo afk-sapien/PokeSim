@@ -5,15 +5,22 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.planning import values
+from pokesim.planning import jobs, values
 from pokesim.policies.collection import Collection, held_count
-from pokesim.policies.director import AdventureDirector
 from pokesim.policies.battle import choose_battle
 from pokesim.policies.progression import Goal
 from pokesim.runtime.participant import Participant
 from test_collection import state, sid
+from test_level100_priority import offered, waited
 from test_strategy import mon
 from pokesim.strategy_data import ITEMS, MAPS
+
+
+def hunted(c, s, species=69):
+    """Whether each wild hunt the next draw offers for ``species`` is one for a linked adventure's copy."""
+    nav = SimpleNamespace(distance_lookup=lambda *args: lambda points: 10, can_surf=True, visits={}, path=[], blocked={})
+    return [project['needed_capture'] for _, project in offered(c, s, nav)
+            if project.get('species') == sid(species) and not project.get('shiny')]
 
 
 def test_repeat_project_counts_its_catch_receipts_and_survives_reload():
@@ -74,17 +81,12 @@ def test_known_species_are_proposed_as_repeat_expeditions(monkeypatch):
     c.completed_champion = True
     monkeypatch.setattr(c, 'sources', lambda: {target: [{'method': 'grass', 'map': MAPS['ROUTE_1'], 'level': 3}]})
     monkeypatch.setattr(c, 'available', lambda s, source: True)
-    captured = []
-    def select(options, projects):
-        captured.extend((option, projects[option.key]) for option in options)
-        return next(project for project in projects.values() if project.get('repeat'))
-    monkeypatch.setattr(c.director, 'select', select)
+    waited(c, jobs.BETTER)
     nav = SimpleNamespace(distance_lookup=lambda *args: lambda points: 10, can_surf=True, visits={}, path=[], blocked={})
     s = state(map=MAPS['ROUTE_1'], owned=frozenset(range(1, 152)), money=50000)
     c.choose(s, nav, random.Random(1), Goal('collect_plan', '', ''))
-    assert c.project['species'] == target and c.project['repeat']
+    assert c.project['species'] == target and c.project['repeat'] and c.project['dv_hunt']
     assert c.project['initial_count'] == 0
-    assert any(option.value > 0 and project.get('repeat') for option, project in captured)
 
 
 def test_compact_and_complete_box_views_do_not_double_count():
@@ -111,19 +113,14 @@ def test_peer_requests_take_priority_over_routine_repeat_hunts(monkeypatch):
                for dex in (16, 69)}
     monkeypatch.setattr(c, 'sources', lambda: sources)
     monkeypatch.setattr(c, 'available', lambda s, source: True)
-    captured = []
-    def select(options, projects):
-        # Only the two hunts, so the rods and the rest of the plan take no part.
-        hunts = [option for option in options if projects[option.key]['method'] == 'grass']
-        captured.extend(hunts)
-        return AdventureDirector.select(hunts, projects)
-    monkeypatch.setattr(c.director, 'select', select)
     nav = SimpleNamespace(distance_lookup=lambda *args: lambda points: 10, can_surf=True, visits={}, path=[], blocked={})
-    c.choose(state(map=MAPS['ROUTE_1'], owned=frozenset(range(1, 152)), money=50000),
-             nav, random.Random(1), Goal('collect_plan', '', ''))
+    rods = tuple((ITEMS[rod], 1) for rod in ('OLD_ROD', 'GOOD_ROD', 'SUPER_ROD'))
+    s = state(map=MAPS['ROUTE_1'], owned=frozenset(range(1, 152)), money=50000, items=((ITEMS['POKE_BALL'], 10), *rods))
+    c.choose(s, nav, random.Random(1), Goal('collect_plan', '', ''))
     assert c.project['species'] == sid(69) and c.project['needed_capture']
     # No Pidgey is held, so any copy passes the routine hunt and its chance is 1.
-    assert sorted(option.value for option in captured) == [values.hunt_catch(1.0, 1.0, 1), values.NEW_ENTRY]
+    assert [option.value for option, project in offered(c, s, nav) if project['method'] == 'grass' and not
+            project.get('shiny')] == [values.hunt_catch(1.0, 1.0, 1), values.NEW_ENTRY]
 
 
 def needed_hunt(target):
@@ -150,29 +147,15 @@ def test_a_copy_for_a_peer_is_hunted_only_while_its_battles_would_keep_the_worst
                      hall_of_fame_count=1, stored_details=tuple(copies),
                      stored_pokemon=tuple((p.box, p.species, p.level, p.nick) for p in copies))
 
-    def hunted(s):
-        captured = []
-
-        def select(options, projects):
-            captured.extend(projects[option.key] for option in options if projects[option.key]['method'] == 'grass')
-            return None
-        monkeypatch.setattr(c.director, 'select', select)
-        nav = SimpleNamespace(distance_lookup=lambda *args: lambda points: 10, can_surf=True, visits={}, path=[],
-                              blocked={})
-        # The empty draw before is not kept, so the plan is drawn again.
-        c.idle_token = None
-        c.choose(s, nav, random.Random(1), Goal('collect_plan', '', ''))
-        return [project['needed_capture'] for project in captured if project['species'] == sid(69)]
-
     # With one free slot, the visit a catch brings releases ten of the Pidgeys, each rarer than every wild
     # Bellsprout, so the battle runs from the worst one and from a perfect one too.
     full = view((20,) * 11 + (19,))
     assert not improves(full, sid(69), (0,) * 5, policy.catch_rating(full))
     assert not improves(full, sid(69), (15,) * 5, policy.catch_rating(full))
-    assert hunted(full) == []
+    assert hunted(c, full) == []
     roomy = view((10,) * 12)
     assert improves(roomy, sid(69), (0,) * 5, policy.catch_rating(roomy))
-    assert hunted(roomy) == [True]
+    assert hunted(c, roomy) == [True]
 
 
 def test_a_battle_keeps_every_copy_its_gen1_hunt_opened_for(monkeypatch):
@@ -196,28 +179,15 @@ def test_a_battle_keeps_every_copy_its_gen1_hunt_opened_for(monkeypatch):
                      hall_of_fame_count=1, stored_details=tuple(copies),
                      stored_pokemon=tuple((p.box, p.species, p.level, p.nick) for p in copies))
 
-    def hunted(s):
-        captured = []
-
-        def select(options, projects):
-            captured.extend(projects[option.key] for option in options if projects[option.key]['method'] == 'grass')
-            return None
-        monkeypatch.setattr(c.director, 'select', select)
-        nav = SimpleNamespace(distance_lookup=lambda *args: lambda points: 10, can_surf=True, visits={}, path=[],
-                              blocked={})
-        c.idle_token = None
-        c.choose(s, nav, random.Random(1), Goal('collect_plan', '', ''))
-        return [project['needed_capture'] for project in captured if project['species'] == target]
-
     def keeps(s, dvs):
         return improves(s, target, dvs, policy.catch_rating(s))
 
     one = view(held)
-    assert hunted(one) == [True]
+    assert hunted(c, one) == [True]
     assert keeps(one, better) and keeps(one, worse)
     # With the copy for trade held, the hunt closes, and a copy must be twice as rare as the best held.
     two = view(held, worse)
-    assert hunted(two) == [False]
+    assert hunted(c, two) == [False]
     assert not keeps(two, better)
 
 
@@ -245,16 +215,7 @@ def peer_hunts(monkeypatch, c, s):
     """Whether each hunt the next draw offers for Bellsprout on ``s`` is one for a linked adventure's copy."""
     monkeypatch.setattr(c, 'sources', lambda: {sid(69): [{'method': 'grass', 'map': MAPS['ROUTE_1'], 'level': 3}]})
     monkeypatch.setattr(c, 'available', lambda s, source: True)
-    captured = []
-
-    def select(options, projects):
-        captured.extend(projects[option.key] for option in options if projects[option.key]['method'] == 'grass')
-        return None
-    monkeypatch.setattr(c.director, 'select', select)
-    nav = SimpleNamespace(distance_lookup=lambda *args: lambda points: 10, can_surf=True, visits={}, path=[], blocked={})
-    c.idle_token = None
-    c.choose(s, nav, random.Random(1), Goal('collect_plan', '', ''))
-    return [project['needed_capture'] for project in captured if project['species'] == sid(69)]
+    return hunted(c, s)
 
 
 def test_a_peer_hunt_opens_only_while_its_battle_keeps_the_worst_copy_it_may_meet(monkeypatch):

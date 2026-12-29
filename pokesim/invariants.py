@@ -310,28 +310,20 @@ class Repeats:
 
     ``since`` and ``worst`` are the most one key has now and had ever, each as [picks, method]. A goal row is
     one pick, written as its project ends. Rows must be taken in id order, and ``after`` is the last one read.
-    ``seed`` gives a Pokémon's best level from the rows before a row id. ``dry`` maps each key whose last pick
-    made no progress to the clock then, for the planner's filler cooldown. ``strikes`` is the most one key has
-    of picks whose own draw held no excuse (excused), and that is what trips. ``excuses`` holds the excuse of
-    each key's newest pick. ``seen`` is the goal watch's key at the last decision and ``drawn`` the excuse then.
+    ``seed`` gives a Pokémon's best level from the rows before a row id. ``strikes`` is the most one key has of
+    picks whose own draw held no excuse (excused), and that is what trips. ``excuses`` holds the excuse of each
+    key's newest pick. ``seen`` is the goal watch's key at the last decision and ``drawn`` the excuse then.
     """
 
     def __init__(self, seed=None):
         self.picks, self.since, self.worst, self.levels, self.seed = Counter(), [0, None], [0, None], {}, seed
         self.unexcused, self.strikes = Counter(), [0, None]
         self.excuses, self.seen, self.drawn = {}, None, False
-        self.after = self.key = self.purse = self.last = None
+        self.after = self.key = self.purse = self.store = None
         self.failed = False
-        # The goal rows taken, the goal count at each Pokémon's last new best, and whether a progress row
-        # came since the last goal row.
-        self.goals, self.best_at, self.fresh = 0, {}, False
-        self.dry, self.now = {}, 0
-        # ``run`` is the project the last draw started, as (key, newest progress row id, purse) then.
-        self.run = self.store = None
 
     def take(self, row, kind, goal, net, species, identity, score):
         if kind == 'goal':
-            self.goals += 1
             self.picks[goal] += 1
             if self.picks[goal] > self.since[0]:
                 self.since = [self.picks[goal], method(goal)]
@@ -341,11 +333,6 @@ class Repeats:
                 self.unexcused[goal] += 1
                 if self.unexcused[goal] > self.strikes[0]:
                     self.strikes = [self.unexcused[goal], method(goal)]
-            if self.fresh:
-                self.dry.pop(goal, None)
-            else:
-                self.dry[goal] = self.now
-            self.fresh, self.last = False, goal
             return
         best = None
         if kind in ('level', 'improve') and identity and score is not None:
@@ -354,10 +341,9 @@ class Repeats:
                 self.levels[mon] = self.seed(species, identity, row) if self.seed else None
             best = self.levels[mon]
             if best is None or score > best:
-                self.levels[mon], self.best_at[mon] = score, self.goals
+                self.levels[mon] = score
         if progressed(kind, net, identity, score, best):
             self.clear()
-            self.fresh = True
 
     def clear(self):
         self.picks.clear()
@@ -365,18 +351,12 @@ class Repeats:
         self.since, self.strikes = [0, None], [0, None]
 
     def paid(self, money):
-        """``money`` is None when the read is not one to trust. A rise is read after the goal row of the pick
-        it came in, so that pick was not dry."""
+        """``money`` is None when the read is not one to trust."""
         if money is None:
             return
         if progressed(PURSE, score=money, best=self.purse):
             self.clear()
-            self.dry.pop(self.last, None)
         self.purse = money
-
-    def since_best(self, mon):
-        """The picks since ``mon``, (species, identity), last passed its best level."""
-        return self.goals - self.best_at.get(mon, 0)
 
     def read(self, db, after):
         """Returns the last id read. A rewound row counts nothing."""
@@ -386,21 +366,6 @@ class Repeats:
             if not rewound:
                 self.take(row, kind, goal, net, species, identity, score)
         return after
-
-    def began(self, key, money):
-        found = self.reading(last_progress_id)
-        self.run = None if found is None else (key, found, money)
-
-    def ended(self, money, clock):
-        """Before a draw, cool the project the last draw started when its run made no progress. Its goal row
-        comes too late for this draw, which would pick it once more. A purse rise read later takes the
-        cooldown back (paid)."""
-        run, self.run = self.run, None
-        if run is None:
-            return
-        key, after, purse = run
-        if self.reading(lambda db: progress_after(db, after)) is False and not progressed(PURSE, score=money, best=purse):
-            self.dry[key] = clock
 
     def reading(self, read):
         """``read(db)``, or None when there is no store or it cannot be read now. A failure must never cost the
@@ -417,17 +382,8 @@ class Repeats:
             return None
 
 
-def progress_after(db, after):
-    """Whether a row after id ``after`` is progress. A rewound row counts nothing."""
-    for row, _, kind, _, net, rewound, species, identity, score in progress_rows(db, after).fetchall():
-        best = best_level(db, species, identity, row) if kind in ('level', 'improve') and identity else None
-        if not rewound and progressed(kind, net, identity, score, best):
-            return True
-    return False
-
-
 def excused(policy):
-    """The last draw found the adventure finished or offered only filler, so its picks are not waste."""
+    """The last draw found nothing missing it could do, so its picks take turns and are not waste."""
     collection = getattr(policy, 'collection', None)
     return bool(getattr(collection, 'finished', False) or getattr(collection, 'only_filler', False))
 
@@ -452,7 +408,6 @@ def look_picks(host, snapshot, repeats):
     if repeats.after is not None and watch.key == repeats.key:
         return
     trusted = snapshot is not None and getattr(snapshot, 'valid', True) and getattr(snapshot, 'started', True)
-    repeats.now = host.play_clock.frames
     after = repeats.reading(lambda db: last_progress_id(db) if repeats.after is None else repeats.read(db, repeats.after))
     if after is None:
         return
@@ -473,14 +428,11 @@ def count(host, snapshot, trade=None, wins=None):
 
 
 def attach(host, policy):
-    """Wire a Gen I ``policy`` to ``host``'s store and counters. The host, its store and the policy must share
-    one goal watch, and the counters and the collection one pick_repeat count."""
+    """Wire a Gen I ``policy`` to ``host``'s store. The host, its store and the policy must share one goal watch."""
     from .policies.progression import gain_band
     host.goal_watch = host.store.goal_watch = policy.goal_watch = progress_events.GoalWatch()
     host.goal_watch.readiness = lambda snapshot, key, species: gain_band(
         snapshot, key, species, losses=getattr(policy, 'losses', None))
-    if hasattr(policy, 'collection'):
-        policy.collection.repeats = host.invariants.repeats
 
 
 def attach_gen2(host, policy):

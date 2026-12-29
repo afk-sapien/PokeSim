@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2 import collection, quests
-from pokesim.gen2.collection import LEGEND_FRAMES, Rungs, return_price
+from pokesim.gen2.collection import LEGEND_FRAMES, Rungs
+from pokesim.planning import values
+from pokesim.planning.arbiter import Tier
 from tests.game_data import gen2_game
 
 
@@ -76,7 +78,7 @@ class Returns:
         policy, snapshot = self.policy, self.snapshot
         rungs = Rungs(policy, snapshot)
         for dex in sorted(policy.returned):
-            rungs.offer('returned', *return_price(policy, snapshot, dex), LEGEND_FRAMES,
+            rungs.offer('returned', Tier.UPKEEP, values.NEW_ENTRY, LEGEND_FRAMES,
                         lambda dex=dex: quests.legends(policy, snapshot, self.Goal, returned={dex}))
         pick = rungs.decision().pick
         pick.commit()
@@ -220,7 +222,6 @@ def test_a_lead_taking_turns_with_a_release_visit_still_stands_down(real_data, m
     """Only the start of a trip that a counted setup prepared clears the counts. No setup prepares a release visit."""
     from pokesim.gen2.collection import ERRAND_FRAMES, SETUP_LIMIT
     from pokesim.gen2.standdown import setup_key, standing_down
-    from pokesim.planning.arbiter import Tier
     returns = Returns(real_data, monkeypatch, {249: 3})
     policy, snapshot, party = returns.policy, returns.snapshot, returns.snapshot.party
     key, leader = setup_key('returned:legend_lugia'), party[0]
@@ -249,7 +250,7 @@ def test_a_setup_is_priced_as_its_trip_and_offered_under_its_key(real_data, monk
     returns = Returns(real_data, monkeypatch, {249: 3, 250: 5})
     policy, snapshot = returns.policy, returns.snapshot
     rungs = Rungs(policy, snapshot)
-    rungs.offer('returned', *return_price(policy, snapshot, 249), LEGEND_FRAMES,
+    rungs.offer('returned', Tier.UPKEEP, values.NEW_ENTRY, LEGEND_FRAMES,
                 lambda: quests.legends(policy, snapshot, returns.Goal, returned={249}))
     setup, = rungs.candidates
     assert rungs.offers[0].goal.key == 'collection_static_lead'
@@ -272,7 +273,7 @@ def test_a_trip_short_of_balls_is_priced_from_its_buy_step(real_data, monkeypatc
     returns = Returns(real_data, monkeypatch, {249: 3})
     policy, snapshot = short_of_ultras(returns, monkeypatch, 2)
     rungs = Rungs(policy, snapshot)
-    rungs.offer('returned', *return_price(policy, snapshot, 249), LEGEND_FRAMES,
+    rungs.offer('returned', Tier.UPKEEP, values.NEW_ENTRY, LEGEND_FRAMES,
                 lambda: quests.legends(policy, snapshot, returns.Goal, returned={249}))
     buy, = rungs.candidates
     goal = rungs.offers[0].goal
@@ -466,7 +467,7 @@ def test_a_roaming_lead_is_priced_as_its_search(real_data, monkeypatch):
     returns = Returns(real_data, monkeypatch, {243: 3, 244: 5})
     policy, snapshot = returns.policy, returns.snapshot
     rungs = Rungs(policy, snapshot)
-    rungs.offer('returned', *return_price(policy, snapshot, 243), LEGEND_FRAMES,
+    rungs.offer('returned', Tier.UPKEEP, values.NEW_ENTRY, LEGEND_FRAMES,
                 lambda: quests.legends(policy, snapshot, returns.Goal, returned={243}))
     setup, = rungs.candidates
     assert rungs.offers[0].goal.key == 'collection_roam_lead'

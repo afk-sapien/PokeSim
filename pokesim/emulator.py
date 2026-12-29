@@ -436,8 +436,7 @@ class Emulator(EmulatorBase):
             ready, closed = claims(self.store)
             self.policy.collection.returned_legendaries = ready
             self.policy.collection.closed_legendaries = closed
-            from . import return_claims, step_events
-            self.policy.collection.returned_at = return_claims.delivered_at(self.store)
+            from . import step_events
             self.policy.collection.returned_events = step_events.available(self.store)
         if hasattr(self, 'statistics'):
             self.statistics.reset_baseline()
@@ -1025,8 +1024,6 @@ class Emulator(EmulatorBase):
         # The restart's transaction dropped the old seed, so the new game draws its own starter and choices.
         self.adventure_seed = self.policy.seed = seeds.adventure_seed(self.store)
         self.policy.reset()
-        if hasattr(self.policy, 'collection'):
-            self.policy.collection.repeats = self.invariants.repeats
         self.pb = self._boot(tracer=getattr(self, 'tracer', None))
         self._audio_enabled = False
         self.frame = 0

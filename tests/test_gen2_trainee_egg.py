@@ -1139,8 +1139,11 @@ def test_a_share_fetch_saved_before_the_egg_restores_as_it_was(data):
 @pytest.mark.parametrize('landed', [True, False])
 def test_a_finished_item_fetch_frees_the_holders_slot_in_the_same_decision(data, monkeypatch, landed):
     from test_gen2_less_waiting import stub_activities
+    from pokecore.identity import family
     from pokesim.gen2 import breeding, collection, training
     from pokesim.gen2.policy import Goal
+    from pokesim.planning.jobs import EVOLVE
+    from pokesim.planning.rotation import Work
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     trainee = mon(3, tall(data), held=lucky if landed else share, position=1)
     holder = mon(7, 40, held=0 if landed else lucky, position=5)
@@ -1150,6 +1153,8 @@ def test_a_finished_item_fetch_frees_the_holders_slot_in_the_same_decision(data,
     snapshot.owned = snapshot.owned - {boxed.species}
     policy.collection['share_holder'] = training.identity(holder)
     policy.collection['training'] = policy.collection['training'].replace(site=SITE)
+    # The training turn is under way.
+    policy.turns.begin('training', Work(EVOLVE, family(trainee.species), SITE, item=(None,)), ())
     hatching, journey = breeding.hatching, training.journey
     stub_activities(monkeypatch)
     monkeypatch.setattr(breeding, 'hatching', hatching)

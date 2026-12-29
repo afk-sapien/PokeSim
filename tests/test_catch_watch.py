@@ -180,7 +180,8 @@ def test_a_catch_a_wipe_or_a_battle_with_no_catch_rule_logs_nothing():
 
 def test_the_hunt_is_named_by_its_method_and_kind_only_when_it_hunts_the_foe():
     assert hunt_label(FISH, 0x99) == 'fish hunt'
-    assert hunt_label({**FISH, 'long_term': True, 'dv_hunt': True}, 0x99) == 'fish long-term DV hunt'
+    assert hunt_label({**FISH, 'dv_hunt': True}, 0x99) == 'fish DV hunt'
+    assert hunt_label({**FISH, 'shiny': True}, 0x99) == 'fish shiny hunt'
     assert hunt_label(FISH, 0x24) == hunt_label(None, 0x99) == 'no hunt'
 
 

@@ -101,8 +101,6 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.monitor_tables = Tables(clock=lambda: self.clock)
         # Owned one-time encounters that a walking return brought back for another capture.
         self.returned = set()
-        # When each returned legendary's claim was delivered, by dex (return_claims.delivered_at).
-        self.returned_at = {}
         from ...pcvalue import VisitTeam
         self.visit_team = VisitTeam()
         self.shop_offers = set()
@@ -119,6 +117,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.charged = self.search_clock = None
         # The PlayClock frame of the latest decision.
         self.clock = 0
+        from ..turns import Turns
+        self.turns = Turns()
         # The emulator replaces these two with the store's. Locked and offered partners are never released, and
         # the Pokémon of linked adventures' trainers may be.
         self.trade_preferences = dict
@@ -186,11 +186,12 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
                      for mid, objects in self.nav.objects.items()},
             progress={name: dict(table) for name, table in self.monitor_tables.items() if table},
             progress_clock=self.monitor_tables.now(self.clock),
-            ladder_record=getattr(self, 'ladder_record', None)).to_dict()
+            ladder_record=getattr(self, 'ladder_record', None), turns=self.turns.to_dict()).to_dict()
 
     def load_state_dict(self, state):
         from ..gamecorner import Coins, Prize, Slots
         from ..npc_trades import Trade
+        from ..turns import Turns
         self.catch_watch.reset()
         self.battle_began, self.throw_blocks = None, set()
         saved = Saved.read(state)
@@ -220,6 +221,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.demand = {int(key): value for key, value in saved.demand.items()}
         self.decisions = saved.decisions
         self.ladder_record = saved.ladder_record
+        self.turns = Turns(saved.turns)
         self.naming.load_state_dict(saved.naming)
         self.learning = saved.learning
         self.partner_move = saved.partner_move

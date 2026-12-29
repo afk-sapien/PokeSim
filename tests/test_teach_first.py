@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 from pokesim import tm_shop
 from pokesim.battle_power import moveset_score
+from pokesim.planning import jobs
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.policies.collection import Collection, can_train
 from pokesim.policies.navigation import Navigator
@@ -15,7 +16,7 @@ from pokesim.strategy_data import ITEMS, MAPS, MOVES, WORLD
 from pokesim.trade.preferences import identity
 from shortcut_fakes import PRESS, Recorder
 from test_battle_power import live, partner
-from test_level100_priority import individual, postgame
+from test_level100_priority import individual, postgame, waited
 from test_tm_shop import shopper
 
 CLEFABLE, DITTO = 142, 76
@@ -100,16 +101,14 @@ def test_ditto_learns_no_machine():
 
 def drawn(snapshot, machines, demand=()):
     c = Collection()
+    waited(c, jobs.TRAIN)
     c.peer_demand = dict(demand)
     c.tm_moves, c.tm_compatible = machines
-    c.quality_searches = {str(mon.species): 3 for mon in snapshot.party}
     nav = Navigator()
     nav.visits = {(m, 0, 0): 1 for m in WORLD}
     nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
     c.observe(snapshot)
-    c.director.select = Mock(wraps=c.director.select)
-    c.choose(snapshot, nav, random.Random(4), Goal('collect_plan', 'Plan', 'Plan'))
-    return c.director.select.call_args.args
+    return c.offers(snapshot, nav, random.Random(4))[:2]
 
 
 def offered(snapshot, machines=(MOVES_TABLE, ALL), demand=()):

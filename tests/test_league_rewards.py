@@ -241,28 +241,21 @@ def test_league_pool_has_only_three_starters_with_playable_level_five_data():
 
 
 def test_later_eevees_can_fill_remaining_evolutions(monkeypatch):
-    import random
     from unittest.mock import Mock
     from pokesim.policies.collection import Collection
-    from pokesim.policies.progression import Goal
     from test_collection import state, sid
+    from test_level100_priority import offered
     from test_strategy import mon
     collection = Collection()
     collection.completed_champion = True
     collection.clock = 2000
     collection.eevee_choice = 134
     monkeypatch.setattr(collection, 'sources', lambda: {})
-    candidates = []
-    def select(options, projects):
-        candidates.extend(projects.values())
-        return next(project for project in projects.values() if project["method"] == "evolve")
-    monkeypatch.setattr(collection.director, 'select', select)
     nav = Mock()
     nav.distance_lookup.return_value = lambda targets: 1
     nav.visits = []
     s = state(party=(mon(species=sid(133)),), owned=frozenset({133, 134}), money=90000)
-    collection.choose(s, nav, random.Random(1), Goal('champion', 'Continue', 'Collect'))
-    assert {SPECIES[p['species']]['dex'] for p in candidates if p['method'] == 'evolve'} == {135, 136}
+    assert {SPECIES[p['species']]['dex'] for _, p in offered(collection, s, nav) if p['method'] == 'evolve'} == {135, 136}
 
 
 def test_mew_is_never_in_any_repeatable_reward_pool():

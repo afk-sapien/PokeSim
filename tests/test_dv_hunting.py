@@ -7,10 +7,9 @@ import pytest
 
 from pokesim.duplicates import dv_quality
 from pokesim.policies.collection import Collection
-from pokesim.policies.director import AdventureDirector
 from pokesim.policies.team import release_target
 from pokesim.trade.preferences import identity
-from test_level100_priority import candidates, individual, pick, postgame, train
+from test_level100_priority import candidates, individual, postgame, turns
 from test_collection import sid
 from test_duplicates import snapshot, stored
 
@@ -62,34 +61,8 @@ def test_hunts_go_to_the_species_with_the_poorest_best_copy_whatever_its_number_
     hunt = {'method': 'grass', 'repeat': True, 'dv_hunt': True, 'catch_goal': 3}
     rows = [{**hunt, 'key': f'route-{i}', 'species': sid(16), 'map': 12} for i in range(50)]
     rows += [{**hunt, 'key': 'caterpie', 'species': sid(10), 'map': 51}]
-    assert pick(*rows, tails={sid(16): 10, sid(10): 80}) == 'caterpie'
-    assert pick(*rows, tails={sid(16): 60, sid(10): 20}) == 'route-0'
-
-
-def test_training_toward_a_credit_ranks_above_every_quality_hunt():
-    from pokesim.planning.arbiter import Tier
-    from pokesim.policies.collection import HUNT_TIER, candidate
-    hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(10), 'map': 51, 'repeat': True, 'dv_hunt': True,
-            'catch_goal': 3}
-    assert pick(train('train', 90, mastery=False), hunt, tails={sid(10): 100}) == 'hunt'
-    # Training toward a level 100 credit goes first.
-    assert pick(train('train', 90), hunt, tails={sid(10): 10}) == 'train'
-    assert pick(train('train', 10), hunt, tails={sid(10): 100}) == 'train'
-    assert HUNT_TIER > Tier.UPGRADE
-    assert candidate(hunt, 10, {sid(10): 100}, set()).tier == HUNT_TIER
-    assert candidate(train('train', 10), 10, {}, set()).tier == Tier.UPGRADE
-
-
-def test_a_quality_hunt_ranks_below_training():
-    from pokesim.planning import arbiter
-    from pokesim.planning.arbiter import Tier
-    from pokesim.policies.collection import candidate
-    hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(10), 'map': 51, 'repeat': True, 'dv_hunt': True,
-            'catch_goal': 3}
-    quality = candidate(hunt, 10, {sid(10): 100}, set())
-    trainer = candidate(train('train', 10), 10, {}, set())
-    assert trainer.tier == Tier.UPGRADE
-    assert arbiter.choose([quality, trainer]) is trainer
+    assert turns(*rows, tails={sid(16): 10, sid(10): 80})[0] == 'caterpie'
+    assert turns(*rows, tails={sid(16): 60, sid(10): 20}) == ['route-0', 'caterpie']
 
 
 def test_the_plan_placeholder_and_its_errands_rank_as_filler():
@@ -103,20 +76,6 @@ def test_the_plan_placeholder_and_its_errands_rank_as_filler():
     assert errand.tier == Tier.FILLER
     side = Candidate('buy_tm', Tier.FILLER, 1.0, 1000)
     assert choose([side, plan]) is side
-
-
-def test_a_due_marathon_outranks_training_and_quality_hunts_but_not_new_entries():
-    from pokesim.planning.arbiter import Tier
-    from pokesim.policies import marathon
-    from pokesim.policies.collection import HUNT_TIER, candidate
-    race = {**marathon.candidate(), 'key': 'marathon'}
-    assert candidate(race, 0, {}, set()).tier == Tier.RACE
-    assert Tier.PROGRESS < Tier.RACE < Tier.UPGRADE < HUNT_TIER
-    hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(10), 'map': 51, 'repeat': True, 'dv_hunt': True,
-            'catch_goal': 3}
-    assert pick(race, train('train', 90), hunt, tails={sid(10): 10}) == 'marathon'
-    entry = {'method': 'grass', 'key': 'entry', 'species': sid(10), 'map': 51}
-    assert pick(race, entry, owned=frozenset()) == 'entry'
 
 
 def test_repeat_batch_and_rotation_survive_checkpoint():

@@ -7,6 +7,7 @@ from .menus import ChangeBox, Give, PutAway, Remedy, Storage, StoreOne, Take, To
 from .navigation import can_cut, can_surf
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
+from ..planning.jobs import EVOLVE
 from ..planning.stance import TRAIN
 from ..progress_events import Choice
 from ..stalls import ended
@@ -574,7 +575,8 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
                    and not (row[1] and closed)]
         if not choices:
             return None
-        _, _, species, key, target, item = min(choices)
+        wait = policy.turns.rotation.wait
+        _, _, species, key, target, item = min(choices, key=lambda row: (wait(EVOLVE, family(row[2]), True), row))
         project = begin(policy, kinds.project(
             {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project}),
             snapshot)

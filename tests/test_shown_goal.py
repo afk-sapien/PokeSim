@@ -277,19 +277,17 @@ GEN2 = {
     'postgame.quality': (lambda emu: activity_goal(emu, {'kind': 'quality', 'species': 16, 'row': row_of(emu, 16),
                                                          'started': 40, 'seen': [], 'caught': 0}),
                          'collection_hunt', hunts(16, 'better', 'grass')),
-    'postgame.shiny': (lambda emu: activity_goal(emu, {'kind': 'shiny', 'row': row_of(emu, None), 'started': 40,
+    'postgame.shiny': (lambda emu: activity_goal(emu, {'kind': 'shiny', 'species': 16, 'row': row_of(emu, None), 'started': 40,
                                                        'shinies': 0, 'encounters': 0, 'in_battle': False}),
                        'collection_hunt', hunts(None, 'shiny', 'grass')),
     'postgame.train': (gen2_train, 'collection_train', trains(0, 40)),
     'postgame.marathon': (lambda emu: activity_goal(emu, MARATHON), ..., NOTHING),
-    # A record of a kind an older save had, which walks its row as a search (kinds.Activity).
-    'postgame': (lambda emu: activity_goal(emu, {'kind': 'older', 'row': row_of(emu, None), 'started': 40}),
-                 'collection_hunt', NOTHING),
 }
 
 
 def test_the_gen2_table_has_a_row_for_every_kind():
-    assert set(GEN2) == set(gen2_kinds.RULES)
+    # 'postgame' stands for a kind only an older save has, which the first turn ends.
+    assert set(GEN2) == set(gen2_kinds.RULES) - {'postgame'}
 
 
 @pytest.mark.parametrize('kind', GEN2)

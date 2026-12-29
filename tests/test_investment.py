@@ -3,9 +3,8 @@ import random
 from dataclasses import asdict, replace
 
 from pokesim.broker.inventory import normalise
-from pokesim.investment import assessment, training_investment
+from pokesim.investment import assessment, upgrades
 from pokesim.policies.collection import Collection
-from pokesim.policies.director import AdventureDirector
 from pokesim.pcvalue import queue
 from pokesim.policies.team import release_rated, release_target
 from pokesim.web.pokedex import live_status
@@ -67,57 +66,20 @@ def test_automatic_trade_protects_rare_candidate_and_trained_veteran():
     assert listings(locked)[0]['setting'] == 'keep'
 
 
-def test_hunting_budget_then_training_and_no_delay_for_unavailable_species():
-    poor = partner(dvs=POOR)
-    for count in range(3):
-        assert not training_investment(poor, [poor], hunt_available=True, searches=count)
-    assert training_investment(poor, [poor], hunt_available=True, searches=3)
-    assert training_investment(poor, [poor], hunt_available=False)
-    assert training_investment(partner(95, POOR), [], hunt_available=True)
-
-
-def test_equal_duplicate_does_not_restart_training_but_substantial_upgrade_does():
+def test_an_equal_copy_is_no_upgrade_of_a_level_100_one_and_a_clearly_better_or_perfect_one_is():
     veteran = partner(100, POOR)
-    assert not training_investment(partner(5, POOR), [veteran])
-    assert training_investment(partner(), [veteran])
+    assert not upgrades(partner(5, POOR), [veteran])
+    assert upgrades(partner(), [veteran])
     near_perfect = partner(100, (15, 15, 15, 15, 13))
-    assert not training_investment(partner(5, (15, 15, 15, 13, 15)), [near_perfect])
-    assert training_investment(partner(dvs=(15,) * 5), [near_perfect])
+    assert not upgrades(partner(5, (15, 15, 15, 13, 15)), [near_perfect])
+    assert upgrades(partner(dvs=(15,) * 5), [near_perfect])
 
 
-def test_collection_search_budget_survives_restart_and_counts_failures():
-    c = Collection()
-    for i in range(3):
-        c.project = {'method': 'grass', 'species': 0x99, 'dv_hunt': True, 'repeat': True, 'key': 'hunt'}
-        assert c.abandon('No reachable encounter')
-        restored = Collection()
-        restored.load(json.loads(json.dumps(c.state_dict())))
-        c = restored
-        assert c.quality_searches['153'] == i + 1
-    c.abandon('No project')
-    assert c.quality_searches['153'] == 3
-    old = Collection()
-    old.load({})
-    assert old.quality_searches == {}
-
-
-def test_collection_defers_poor_farmable_partner_then_allows_it_after_budget():
+def test_a_plain_copy_is_trained_and_a_better_one_hunted_at_one_place_a_turn():
     mon = replace(individual(5, 1, 10), dvs=POOR)
-    s = postgame(party=(mon,))
-    assert not any(p['method'] == 'train' for _, p in candidates(s))
-    rows = candidates(s, searches=3)
+    rows = candidates(postgame(party=(mon,)))
     assert any(p['method'] == 'train' for _, p in rows)
-
-
-def test_a_species_with_its_searches_spent_gets_no_dv_hunt_in_any_place():
-    mon = replace(individual(5, 1, 10), dvs=POOR)
-    s = postgame(party=(mon,))
-
-    def hunts(rows):
-        return {p['key'] for _, p in rows if p.get('dv_hunt') and p['species'] == mon.species}
-
-    assert len(hunts(candidates(s, searches=2))) > 1
-    assert not hunts(candidates(s, searches=3))
+    assert len([p for _, p in rows if p.get('dv_hunt') and p['species'] == mon.species]) == 1
 
 
 def test_api_uses_same_assessment_for_party_and_boxed_individuals():

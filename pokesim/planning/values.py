@@ -2,9 +2,6 @@
 
 Money is worth only what it funds.
 """
-import time
-
-from .arbiter import Tier
 from .cost import FRAMES_PER_CATCH
 
 NEW_ENTRY = 1.0
@@ -18,33 +15,6 @@ SHINY = 0.5
 SMALL = 0.05
 # Self-destructing and one-hit knockout moves, as each generation names their effects.
 NO_PP_UP = frozenset({'EXPLODE_EFFECT', 'OHKO_EFFECT', 'EFFECT_SELFDESTRUCT', 'EFFECT_OHKO'})
-# Wall clock. Tests set their own.
-clock = time.time
-DAY = 86400
-
-
-def days_since(at, now=None):
-    """Whole days since wall-clock time ``at``, 0 when it is None or the clock was set back past it."""
-    if at is None:
-        return 0
-    return max(0, int(((clock() if now is None else now) - at) // DAY))
-
-
-def delivered_return(held, odds, days):
-    """(tier, value) of a trip to a walking return that waits delivered in the cartridge. ``held`` says the
-    run has a copy. The value grows each week, so the return is not left behind training forever."""
-    if not held:
-        return Tier.PROGRESS, NEW_ENTRY
-    return Tier.UPGRADE, quality_catch(odds) + SMALL * days / 7
-
-
-def quality_catch(odds):
-    """What the next catch is worth to a species whose best copy has DV tail ``odds``.
-
-    A wild copy's own tail is uniform from 0 to 1, so it beats the best copy with chance ``odds`` and
-    then lowers the tail by ``odds / 2`` on average: an expected drop of ``odds ** 2 / 2``.
-    """
-    return QUALITY * odds * odds / 2
 
 
 def passing_catch(odds, chance):
@@ -56,8 +26,6 @@ def passing_catch(odds, chance):
 
 
 # Log lines. The goal rows keep no project, so only the log holds each pick's pass chance and F.
-FLOOR_LINE = ('A floor refused a hunt the price ranked first: {floor}, {species}, chance {p:.3g}, F {F:.3g}, '
-              'value {v:.3g}, frames {f:.0f}')
 PICK_LINE = 'A hunt was picked: {kind}, {species}, {method}, chance {p:.3g}, F {F:.3g}'
 
 

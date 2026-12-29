@@ -11,6 +11,7 @@ from pokesim.policies.director import AdventureDirector, category, new_entry
 from pokesim.policies.progression import Goal
 from pokesim.strategy_data import ITEMS, MAPS
 from test_collection import sid, state
+from test_npc_collection import ERRANDS_DONE
 from test_strategy import mon
 
 
@@ -33,12 +34,12 @@ def test_mewtwo_project_has_a_longer_budget_and_new_retry_key(monkeypatch):
     c.director.monitor.stand_down('131:static:227:MEWTWO', c.clock)
     monkeypatch.setattr(c, 'sources', lambda: {sid(150): [{'map': MAPS['CERULEAN_CAVE_B1F'],
                     'method': 'static', 'fragment': 'MEWTWO', 'flag': 'EVENT_BEAT_MEWTWO'}]})
-    monkeypatch.setattr(c.director, 'select', lambda options, projects: next(
-        p for p in projects.values() if p.get('legendary')))
     nav = Mock()
     nav.distance_lookup.return_value = lambda targets: 900
     nav.visits = []
-    c.choose(state(), nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
+    # Porygon is registered, so no visit to the prize counter is nearer.
+    s = state(items=ERRANDS_DONE, money=100000, owned=frozenset({1, 137}))
+    c.choose(s, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
     assert c.project['species'] == sid(150)
     assert c.project['key'] == 'legendary:131:227'
     assert c.remaining == 3 * (900 * FRAMES_PER_TILE + EXPECTED_FRAMES['special'])
