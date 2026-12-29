@@ -27,7 +27,7 @@
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 20, "same": 0},
    "store_parses": {"count": 350, "same": 250},
-   "database_commits": {"count": 576, "same": 2}
+   "database_commits": {"count": 575, "same": 2}
   },
   "crystal": {
    "memory_decodes": {"count": 13868, "same": 6720},
@@ -41,7 +41,7 @@
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 33, "same": 0},
    "store_parses": {"count": 296, "same": 229},
-   "database_commits": {"count": 680, "same": 2}
+   "database_commits": {"count": 679, "same": 2}
   }
  }
 }
