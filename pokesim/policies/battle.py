@@ -586,7 +586,8 @@ def shopping_item(items, stock, money, league=False, collecting=False, legendary
     elif ITEMS["ANTIDOTE"] not in stock:
         # Fuchsia, Saffron and Cinnabar sell no Antidote, so their cure is a Full Heal.
         desired[ITEMS["FULL_HEAL"]] = max(0, 2 - counts.get(ITEMS["ANTIDOTE"], 0))
-    kit = (*strong, ITEMS["REVIVE"], ITEMS["FULL_HEAL"]) if league else ()
+    # A first ball sells the cure for its entry (shopping.supply_sale), so it comes before the cure.
+    kit = (*strong, ITEMS["REVIVE"], *(BALLS if ball_room else ()), ITEMS["FULL_HEAL"]) if league else ()
     order = sorted(stock, key=lambda item: kit.index(item) if item in kit else len(kit)) if league else stock
     for item in order:
         target = desired.get(item, 0)

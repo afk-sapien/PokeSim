@@ -94,6 +94,18 @@ def test_a_hunt_with_no_ball_and_no_room_restocks_at_an_ordinary_mart_and_sells_
     assert shop.step(sold, GOAL.key, None).request == ('buy', ITEMS['POKE_BALL'], 15)
 
 
+def test_the_lobby_sells_a_first_ball_before_the_cure_that_gave_up_its_entry():
+    """A Yellow run threw its last ball at Snorlax, then sold and bought its Full Heals for 90 minutes."""
+    names = ('S_S_TICKET', 'HM01', 'HM05', 'LIFT_KEY', 'SILPH_SCOPE', 'POKE_FLUTE', 'CARD_KEY', 'HM03', 'HM04',
+             'SECRET_KEY', 'OLD_ROD', 'SUPER_ROD', 'GOOD_ROD', 'MOON_STONE', 'COIN_CASE', 'BICYCLE')
+    bag = tuple((ITEMS[name], 1) for name in names) + ((ITEMS['MAX_POTION'], 5), (ITEMS['REVIVE'], 9))
+    stock = DATA['marts']['IndigoPlateauLobby']
+    first = lambda items: ShoppingController.item_for(viridian(items, map=LOBBY, money=160000), stock, 'restock', None)
+    assert len(bag) == 18 and first(bag) in BALL_KINDS
+    # With a ball in the bag the cure comes first again.
+    assert first(bag + ((ITEMS['GREAT_BALL'], 1),)) == ITEMS['FULL_HEAL']
+
+
 def test_a_restock_for_medicine_alone_walks_to_no_mart_that_has_no_restore_for_the_bag():
     # 19 entries, none of which the ledger sells, so no ordinary mart has room for a restore. A restock buys Ultra
     # Balls up to 15, and one ball short of that is not worth the walk to Cinnabar Mart.
