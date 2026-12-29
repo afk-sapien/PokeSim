@@ -1,7 +1,8 @@
 """Whose turn it is among the bot's own work after the story (docs/design/goal-queue.md section 7).
 
 The kinds of work take turns, and inside a kind the species and the places do. Each kind has one turn in a round, in
-another order each round, and the species and place that waited longest go first. A turn lasts about half a game hour, with another species when it is done with one. Both generations use it.
+another order each round, and the species and place that waited longest go first. A turn lasts about half a game hour,
+with another species when it is done with one. Both generations use it.
 """
 from __future__ import annotations
 

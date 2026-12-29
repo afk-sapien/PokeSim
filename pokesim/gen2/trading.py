@@ -72,12 +72,22 @@ def sealed(snapshot, policy=None):
     return spare is None or spare(snapshot) is None
 
 
+def _given(emu, payload, snapshot):
+    """(the boxed slots the PC gives away or None without a rating, the trained ones among them)."""
+    from ..trade.worth import given
+    if not hasattr(emu.policy, 'pc_rated'):
+        return None, frozenset()
+    rated = emu.policy.pc_rated(snapshot)
+    trained = _trained(emu, payload, rated)
+    return given(rated) | trained, trained
+
+
 def _trained(emu, payload, rated):
     """The boxed slots of the trained copies a friend may get (worth.trained_doubles), less those that won a League
     run and those the bot raises next."""
     from ..trade.worth import trained_doubles
     from .league import apply as league_wins
-    slots = trained_doubles(rated) if rated is not None else frozenset()
+    slots = trained_doubles(rated)
     if not slots:
         return slots
     listed = getattr(emu.store, 'jobs', None)
@@ -125,10 +135,8 @@ def offers(emu, payload):
     held = Counter(mon['species'] for mon in party + stored if not mon.get('egg'))
     stock = _stock(emu, party + stored)
     # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
-    from ..trade.worth import given
     from .ledger import fits, kept_item
-    rated = emu.policy.pc_rated(snapshot) if hasattr(emu.policy, 'pc_rated') else None
-    gives, doubles = None if rated is None else given(rated), _trained(emu, payload, rated)
+    gives, doubles = _given(emu, payload, snapshot)
     result = []
     # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
@@ -137,7 +145,7 @@ def offers(emu, payload):
         trained = slot in doubles
         if _kept(mon, stock, queue_of(emu.policy), trained) or mon.get('trade_key') in party_keys:
             continue
-        if (gives is not None and slot not in gives and not trained and held[mon['species']] > 1
+        if (gives is not None and slot not in gives and held[mon['species']] > 1
                 and mon.get('trade_preference') != 'offered'):
             continue
         equip = available_trade_item(emu.data, mon['species'], mon.get('held_item', 0), dict(snapshot.items),

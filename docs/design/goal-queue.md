@@ -79,15 +79,16 @@ Until the Champion is beaten the story comes first and alone. Between the Champi
 
 ### Turns
 
-The bot's work comes in kinds: catch, shiny hunt, train, better copy, evolve, breed (Gen II) and marathon. The kind that waited longest has the next turn, so none repeats while another can run (`planning/rotation.py`, one rule for both generations).
+The bot's work comes in kinds: catch, shiny hunt, train, better copy, evolve, breed (Gen II), marathon and exploring. Each kind that can run has one turn in a round, and each round has another order, drawn from the number of the round so that a replay plays the same. None repeats while another can run (`planning/rotation.py`, one rule for both generations).
 
 - Inside a kind a missing Pokédex entry, a missing level 100 credit or another game's wish goes first. Then the species and the places take turns too. The species of the last turn waits even when it is still missing.
 - A turn lasts 36 game minutes, one of a hunt 27, and never ends inside a battle. A finished adventure often has just two kinds of hunts and training left, and so the hunts stay under 60% of its time. The time a visit takes does not count. A hunt keeps its count and goes on at its next turn. After a catch or a level 100 the turn goes on with another species for the time it has left.
 - A marathon runs to its end, once each `INTERVAL` (`policies/marathon.py`), and nothing cuts into it.
-- Training can always run while any copy is below level 100. Breeding takes a pair for a missing species first, and else a pair whose egg could be a better copy or a shiny.
+- Training can always run while any copy is below level 100.
+- Breeding takes a pair for a missing species first, and else a pair whose egg could be a better copy or a shiny. Its turn goes from bringing the pair to the hatched egg. An egg carried after that hatches along the way and holds up no other turn.
+- Evolving takes a missing species first. In Gold, Silver and Crystal it then takes a spare copy of a species already owned, by level, stone or friendship. The last copy, the last stone of its kind and anything shiny, locked or asked for stay as they are.
+- Exploring goes to the trainers never beaten. Red, Blue and Yellow also walk to a place never seen, and Gold, Silver and Crystal pick the berries that are ripe (`gen2/explore.py`). The page does not list it.
 - Nothing lifts a cooldown because the list is empty. With one kind left it changes the species and the place.
-
-Red, Blue and Yellow also explore and fight trainers left behind when their turn comes. The page does not list that.
 
 ### Skip and move up
 
@@ -95,11 +96,11 @@ A person can skip a turn or move it up. A skipped turn counts as had, so another
 
 ### Visits
 
-A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg or a pair at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request. They look for a visit or an errand once a minute during a turn. The chase of a returned roaming beast is long work and takes turns with the catches.
+A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request. They look for a visit or an errand once a minute during a turn. The chase of a returned roaming beast is long work and takes turns with the catches.
 
 ### League, Battle Tower and Bug-Catching Contest
 
-A League run earns money for a named job and is never training or filler. None starts for a Game Corner prize while a missing legendary waits in its room. The Battle Tower and the Bug-Catching Contest are played for fun between two turns, at most once per game day each.
+A League run earns money for a named job, such as the 3,000 a Day Care pair needs, and is never training or filler. None starts for a Game Corner prize while a missing legendary waits in its room. The Battle Tower and the Bug-Catching Contest are played for fun between two turns, at most once per game day each.
 
 ### The Queue page
 

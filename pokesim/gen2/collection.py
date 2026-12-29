@@ -919,6 +919,11 @@ class Rungs:
         self.request = key
         return None
 
+    def _waited(self, name, took, passive):
+        """The place of a short visit among the others. A turn and a passive goal have none."""
+        turns = getattr(self.policy, 'turns', None)
+        return turns.waited(name, self.policy.clock) if turns and not (took or passive) else 0
+
     def offer(self, name, tier, value, work, build, blocked=None, key=None, turn=None):
         """Ask rung ``name`` of tier ``tier``. ``build`` gives its goal or None, and ``blocked`` maps the goal to the
         Failure that keeps it from starting, or None. A rung whose tier cannot beat the best offer so far is not asked.
@@ -963,10 +968,8 @@ class Rungs:
             return
         # The walk that hatches eggs is what a breeding turn is for.
         passive = took is None and goal.key in PASSIVE
-        turns = getattr(self.policy, 'turns', None)
-        place = turns.waited(name, self.policy.clock) if turns and took is None and not passive else 0
         candidate = Candidate(f'{name}:{key or (trip or goal).key}', tier, value, work + self.travel(goal),
-                              passive=passive, goal=name, place=place)
+                              passive=passive, goal=name, place=self._waited(name, took, passive))
         self.candidates.append(candidate)
         self.labels[candidate.key] = goal.label
         if candidate.passive:

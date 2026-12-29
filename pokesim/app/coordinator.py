@@ -97,20 +97,16 @@ SESSION_REASONS = {
 def held_pairs(this, inventories, ready):
     """(version, version, why no trade began) of each two linked adventures after a pass. ``inventories`` are those
     it scored and ``ready`` the pairs it found an exchange for."""
-    def reason(left, right):
-        if left not in this.settings or right not in this.settings:
-            return 'no answer'
-        if not this.paired(left, right):
-            return 'off'
-        if left not in inventories or right not in inventories:
-            return 'pause after a try'
-        if frozenset((left, right)) in ready:
-            return 'ready'
-        if not inventories[left].get('offers') or not inventories[right].get('offers'):
-            return 'no offers'
-        if not this.idle(left, right, USEFUL_SECONDS):
-            return 'first wait'
-        return 'nothing to swap' if this.idle(left, right, FRIENDLY_SECONDS) else 'second wait'
+    def reason(*pair):
+        checks = (
+            ('no answer', lambda: not all(aid in this.settings for aid in pair)),
+            ('off', lambda: not this.paired(*pair)),
+            ('pause after a try', lambda: not all(aid in inventories for aid in pair)),
+            ('ready', lambda: frozenset(pair) in ready),
+            ('no offers', lambda: not all(inventories[aid].get('offers') for aid in pair)),
+            ('first wait', lambda: not this.idle(*pair, USEFUL_SECONDS)),
+            ('second wait', lambda: not this.idle(*pair, FRIENDLY_SECONDS)))
+        return next((name for name, holds in checks if holds()), 'nothing to swap')
     versions = {game['id']: game['version'] for game in this.games}
     return [(versions[left], versions[right], reason(left, right)) for left, right in combinations(this.linked(), 2)]
 

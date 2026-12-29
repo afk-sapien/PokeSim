@@ -482,48 +482,55 @@ def projects(policy, snapshot, current_time, demand=None, spare=False):
     demand = demand or {}
     # A stone a person's request needs stays for it.
     inventory = Counter(dict(snapshot.items)) - stones(policy)
-    rows, free = [], spares(policy, snapshot) if spare else {}
+    free = spares(policy, snapshot) if spare else {}
+
+    def wanted(mon, evo):
+        if spare:
+            row = free.get((mon.box, mon.position))
+            return row is not None and not outgrows(policy.pc_rated(snapshot), row, evo['species'])
+        return (evo['species'] not in snapshot.owned or evo['species'] in needed
+                or requested(policy, snapshot, demand, evo['species'], source=mon if evo['method'] == 'item' else None))
+    rows = []
     for mon in unasked(policy, snapshot.party + snapshot.stored):
-        if mon.egg or spare and (mon.box, mon.position) not in free:
-            continue
-        for evo in data.species[mon.species]['evolutions']:
-            if spare and evo['method'] != 'trade' and outgrows(policy.pc_rated(snapshot), free[mon.box, mon.position], evo['species']):
+        for evo in () if mon.egg else data.species[mon.species]['evolutions']:
+            if evo['method'] == 'trade' or not wanted(mon, evo):
                 continue
-            if (not spare and evo['species'] in snapshot.owned and evo['species'] not in needed
-                    and not requested(policy, snapshot, demand, evo['species'],
-                                      source=mon if evo['method'] == 'item' else None)
-                    or evo['method'] == 'trade'):
-                continue
-            if mon.level == 100 and evo['method'] != 'item':
-                continue
-            requirements = evo['requirements']
-            if evo['method'] == 'item':
-                item = data.items[requirements[0]]
-                # The last stone of its kind is no spare.
-                if inventory.get(item, 0) <= spare:
-                    continue
-                # A stone spent on a peer's request must not be the one this cartridge's own entry needs.
-                if (evo['species'] in snapshot.owned and inventory[item] < 2
-                        and stone_needed(data, snapshot, item, mon)):
-                    continue
-                cost, level = 0, mon.level
-            else:
-                item = None
-                level = max(mon.level + 1, int(requirements[0])) if evo['method'] in {'level', 'stat'} else mon.level + 1
-                if evo['method'] == 'stat':
-                    stats = calculated_stats(data.species[mon.species]['stats'], level, mon.dvs, mon.stat_exp)
-                    condition = 'ATK_LT_DEF' if stats[1] < stats[2] else 'ATK_GT_DEF' if stats[1] > stats[2] else 'ATK_EQ_DEF'
-                    if requirements[1] != condition:
-                        continue
-                if evo['method'] == 'happiness':
-                    if wrong_time(evo, current_time):
-                        continue
-                    level = mon.level + max(1, happiness_levels(mon.friendship))
-                if level > 100:
-                    continue
-                cost = experience_at(level, data.species[mon.species]['growth']) - mon.experience
-            rows.append((cost, mon.box is not None, mon.species, identity(mon), evo['species'], item))
+            # The last stone of its kind is no spare.
+            item = usable_stone(data, snapshot, mon, evo, inventory, 1 + spare) if evo['method'] == 'item' else None
+            cost = level_cost(data, mon, evo, current_time) if evo['method'] != 'item' else 0 if item else None
+            if cost is not None:
+                rows.append((cost, mon.box is not None, mon.species, identity(mon), evo['species'], item))
     return rows
+
+
+def usable_stone(data, snapshot, mon, evo, inventory, least):
+    """The item that evolves ``mon`` when the bag holds ``least`` of it to spend, or None."""
+    item = data.items[evo['requirements'][0]]
+    if inventory.get(item, 0) < least:
+        return None
+    # A stone spent on a peer's request must not be the one this cartridge's own entry needs.
+    if evo['species'] in snapshot.owned and inventory[item] < 2 and stone_needed(data, snapshot, item, mon):
+        return None
+    return item
+
+
+def level_cost(data, mon, evo, current_time):
+    """The experience ``mon`` still needs to evolve by level, stats or friendship, or None when it cannot now."""
+    method, requirements = evo['method'], evo['requirements']
+    level = mon.level + 1
+    if method == 'happiness':
+        if wrong_time(evo, current_time):
+            return None
+        level = mon.level + max(1, happiness_levels(mon.friendship))
+    elif method in {'level', 'stat'}:
+        level = max(level, int(requirements[0]))
+    if level > 100:
+        return None
+    if method == 'stat':
+        stats = calculated_stats(data.species[mon.species]['stats'], level, mon.dvs, mon.stat_exp)
+        if requirements[1] != ('ATK_LT_DEF' if stats[1] < stats[2] else 'ATK_GT_DEF' if stats[1] > stats[2] else 'ATK_EQ_DEF'):
+            return None
+    return experience_at(level, data.species[mon.species]['growth']) - mon.experience
 
 
 def kept_projects(policy, snapshot, current_time):
@@ -542,6 +549,26 @@ def kept_spares(policy, snapshot, current_time):
     """The ``projects`` of the spares, kept until the held Pokémon, the bag or the rating's inputs change."""
     inputs = policy.rating_key(snapshot), snapshot.items, current_time, reads(policy)
     return facts(policy).answer('spare projects', inputs, lambda: projects(policy, snapshot, current_time, spare=True))
+
+
+def next_project(policy, snapshot, current_time, terminal, spare, closed):
+    """The record of the next project, or None. ``closed`` says that the PC hands nothing over."""
+    def ready(rows):
+        return [row for row in rows if not standing_down(policy, train_key(row[3])) and not (row[1] and closed)]
+    rows, extra = kept_projects(policy, snapshot, current_time), {'terminal': False}
+    if not rows and terminal:
+        species, extra = policy.data.species, {'terminal': True}
+        rows = [(experience_at(100, species[mon.species]['growth']) - mon.experience,
+                 mon.box is not None, mon.species, identity(mon), mon.species, None)
+                for mon in unasked(policy, snapshot.party + snapshot.stored) if not mon.egg and mon.level < 100]
+    rows = ready(rows)
+    if not rows and spare:
+        rows, extra = ready(kept_spares(policy, snapshot, current_time)), {'terminal': False, 'spare': True}
+    if not rows:
+        return None
+    wait = policy.turns.rotation.wait
+    _, _, species, key, target, item = min(rows, key=lambda row: (wait(EVOLVE, family(row[2]), True), row))
+    return {'identity': key, 'target': target, 'item': item, 'species': species, **extra}
 
 
 def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True, spare=False):
@@ -591,26 +618,10 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True, spare=Fa
         state['training'] = project = None
     closed = sealed(policy, snapshot)
     if project is None:
-        choices = kept_projects(policy, snapshot, current_time)
-        terminal_project = False
-        if not choices and terminal:
-            terminal_project = True
-            choices = [(experience_at(100, data.species[mon.species]['growth']) - mon.experience,
-                        mon.box is not None, mon.species, identity(mon), mon.species, None)
-                       for mon in unasked(policy, snapshot.party + snapshot.stored) if not mon.egg and mon.level < 100]
-        choices = [row for row in choices if not standing_down(policy, train_key(row[3]))
-                   and not (row[1] and closed)]
-        fresh = {}
-        if not choices and spare and not closed:
-            choices = [row for row in kept_spares(policy, snapshot, current_time) if not standing_down(policy, train_key(row[3]))]
-            fresh = {'spare': True}
-        if not choices:
+        fresh = next_project(policy, snapshot, current_time, terminal, spare, closed)
+        if fresh is None:
             return None
-        wait = policy.turns.rotation.wait
-        _, _, species, key, target, item = min(choices, key=lambda row: (wait(EVOLVE, family(row[2]), True), row))
-        project = begin(policy, kinds.project(
-            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project, **fresh}),
-            snapshot)
+        project = begin(policy, kinds.project(fresh), snapshot)
     mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
     reached = mon is not None and not project.get('item') and mon.level >= project.get('level_goal', 100)
     if mon is None or mon.species != project['species'] and not project.get('terminal') or reached:
