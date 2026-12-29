@@ -2,14 +2,14 @@ import time
 
 import pytest
 
-from pokesim.app.coordinator import Coordinator
+from pokesim.app.coordinator import Coordinator, held_pairs
 from pokesim.app.registry import identifier
 from test_managed_coordinator import Peer, setup
 
 
-def offer(key, dex, level=20):
+def offer(key, dex, level=20, **changes):
     # Rarer than the held copy, so a peer gains it as a quality upgrade (trade/worth.py).
-    return {'trade_key': key, 'dex': dex, 'arrived_dex': dex, 'level': level, 'dvs': [0, 12, 12, 12, 12]}
+    return {'trade_key': key, 'dex': dex, 'arrived_dex': dex, 'level': level, 'dvs': [0, 12, 12, 12, 12], **changes}
 
 
 def inventory(*offers):
@@ -152,11 +152,20 @@ def test_a_trade_without_a_new_entry_waits_half_an_hour(setup, monkeypatch, ago,
     assert selection(setup, monkeypatch, inventories) is not None
 
 
-@pytest.mark.parametrize('ago, happens', [(7100, False), (7300, True)])
-def test_two_games_swap_spares_as_friends_after_two_quiet_hours(setup, monkeypatch, ago, happens):
+@pytest.mark.parametrize('ago, happens', [(3500, False), (3700, True)])
+def test_two_games_swap_spares_as_friends_after_a_quiet_hour(setup, monkeypatch, ago, happens):
     completed(setup, at=time.time() - ago)
     left, right = setup.data['left_id'], setup.data['right_id']
     inventories = {left: settled(plain('mine', 16)), right: settled(plain('yours', 19))}
+    assert (selection(setup, monkeypatch, inventories) is not None) is happens
+
+
+@pytest.mark.parametrize('mine', [plain('mine', 16), offer('better', 16)])
+@pytest.mark.parametrize('ago, happens', [(200, False), (400, True)])
+def test_a_try_that_failed_only_pauses_the_next_one_for_five_minutes(setup, monkeypatch, mine, ago, happens):
+    completed(setup, phase='aborted', at=time.time() - ago)
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(mine), right: settled(plain('yours', 19))}
     assert (selection(setup, monkeypatch, inventories) is not None) is happens
 
 
@@ -166,6 +175,40 @@ def test_a_friendly_swap_gives_no_last_copy_and_two_different_species(setup, mon
     assert selection(setup, monkeypatch, inventories) is None
     inventories[left]['offers'].append(plain('spare', 25))
     assert 'spare' in selection(setup, monkeypatch, inventories).values()
+
+
+def test_a_trained_copy_only_goes_to_a_friend_and_after_every_other_spare(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    raised = offer('raised', 25, trained=True)
+    inventories = {left: settled(raised), right: settled(plain('yours', 19))}
+    assert 'raised' in selection(setup, monkeypatch, inventories).values()
+    completed(setup, at=time.time() - 1900)
+    # Better than what the other game holds, and still no reason to go before the longer wait is over.
+    assert selection(setup, monkeypatch, inventories) is None
+
+
+def test_a_spare_goes_before_a_trained_copy(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('a-raised', 25, trained=True), plain('z-spare', 16)), right: settled(plain('yours', 19))}
+    assert 'z-spare' in selection(setup, monkeypatch, inventories).values()
+
+
+def test_no_game_waits_for_a_missing_species_only_a_trained_copy_offers(setup, monkeypatch):
+    c, (left, right) = setup.coordinator, (setup.data['left_id'], setup.data['right_id'])
+    asked = {}
+    monkeypatch.setattr(c, '_request', lambda aid, operation, data: asked.update({aid: data['supply']}))
+    c._refresh_collection_demand([(left, inventory(offer('raised', 1, trained=True), offer('spare', 2))), (right, inventory(offer('own', 19)))])
+    assert asked[right] == [2]
+
+
+@pytest.mark.parametrize('ago, offers, reason', [
+    (100, True, 'pause after a try'), (1000, True, 'first wait'), (2000, True, 'second wait'), (4000, True, 'ready'),
+    (4000, False, 'no offers')])
+def test_the_pass_says_why_each_pair_did_not_trade(setup, monkeypatch, ago, offers, reason):
+    completed(setup, at=time.time() - ago)
+    left, right = setup.data['left_id'], setup.data['right_id']
+    selection(setup, monkeypatch, {left: settled(*[plain('mine', 16)] * offers), right: settled(plain('yours', 19))})
+    assert held_pairs(*setup.coordinator.last_pass) == [('red', 'red', reason)]
 
 
 def test_a_useful_trade_goes_before_a_friendly_swap(setup, monkeypatch):

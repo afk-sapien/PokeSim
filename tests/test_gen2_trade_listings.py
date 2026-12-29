@@ -43,6 +43,24 @@ def test_every_party_and_boxed_pokemon_has_a_trade_state(emu):
     assert [row['trade_key'] for row in trading.offers(emu, payload())] == ['k1', 'k8']
 
 
+@pytest.mark.parametrize('wins, raised, goes', [(0, None, True), (1, None, False), (None, None, False), (0, 'k6', False)])
+def test_a_trained_double_is_offered_unless_it_won_the_league_or_is_raised_next(emu, monkeypatch, wins, raised, goes):
+    from pokesim.gen2 import league
+    from pokesim.trade import worth
+    rows = payload()
+    monkeypatch.setattr(worth, 'given', lambda rated: frozenset({(1, 1)}))
+    monkeypatch.setattr(worth, 'trained_doubles', lambda rated: frozenset({(1, 6)}))
+    monkeypatch.setattr(trading, 'answers', lambda mon, key: mon['trade_key'] == key)
+    monkeypatch.setattr(league, 'apply', lambda seen, store, data: {
+        'storage': {'pokemon': [{**mon, 'elite_four_wins': wins} for mon in seen['storage']['pokemon']]}})
+    emu.policy.pc_rated = lambda snapshot: []
+    emu.store = SimpleNamespace(jobs=SimpleNamespace(now=SimpleNamespace(job=None), ranked=[SimpleNamespace(key=raised)]))
+    rows['storage']['pokemon'].append(boxed(6, 9))
+    offered = {row['trade_key']: row['trained'] for row in trading.offers(emu, rows)}
+    assert offered.get('k6') is (True if goes else None)
+    assert not offered['k1']
+
+
 @pytest.mark.parametrize('pause', ['snapshot', 'league', 'contest'])
 def test_paused_trading_still_lists_everyone_with_their_setting(emu, pause):
     if pause == 'snapshot':

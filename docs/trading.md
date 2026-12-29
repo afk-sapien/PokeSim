@@ -81,7 +81,9 @@ Automatic trading also follows fixed rules that no setting changes:
 
 A trade that helps at least one of the two games comes first. One that brings no new
 Pokédex entry waits until both games have not traded for 30 minutes. When no trade
-helps and both have not traded for 2 hours, they swap two spare Pokémon as friends.
+helps and both have not traded for an hour, they swap two spare Pokémon as friends.
+A Gold, Silver or Crystal game with no other spare may give a trained one below level
+100, when a copy with a higher level and no worse DVs stays.
 
 Trades you pick by hand ignore locks and these rules. Only the limits in
 [Make a trade](#make-a-trade) apply to them.

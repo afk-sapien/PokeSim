@@ -92,6 +92,18 @@ def given(rated):
                      if row.entry.slot is not None and pcvalue.gives(row))
 
 
+def trained_doubles(rated):
+    """The boxed slots of the trained copies a friendly swap may give, as (box, position) counted from 1. A copy
+    that is no worse and has a higher level stays, one the PC does not release."""
+    def outdone(entry):
+        return any(row.entry.group == entry.group and not row.entry.egg and row.status != 'spare'
+                   and row.entry.level > entry.level and sum(row.entry.dvs) >= sum(entry.dvs) for row in rated)
+    return frozenset((row.entry.slot[0] + 1, row.entry.slot[1] + 1) for row in rated
+                     if row.reason == 'Trained' and row.entry.slot is not None and row.entry.level < 100
+                     and not (row.entry.locked or row.entry.role or row.entry.friend or row.entry.requested
+                              or pcvalue.held_for_good(row.entry)) and outdone(row.entry))
+
+
 # The Entry fields a shipped row carries.
 SHIPPED = tuple(field for field in fields(Entry) if field.name not in ('name', 'record'))
 SEQUENCES = ('slot', 'group', 'dvs', 'stat_exp')
