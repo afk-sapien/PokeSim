@@ -149,7 +149,7 @@ def test_gen1_lists_the_jobs_of_the_draw_it_picked_from_and_never_draws_again(ma
 def test_a_money_run_with_no_named_job_shows_the_next_catch():
     policy, jobs = FakePolicy(), Jobs(Kept())
     policy.now, policy.ranked = record.Now(note=record.EARNING), (TRAIN, BETTER, CATCH)
-    jobs.tick(policy, SNAPSHOT, 0)
+    jobs.tick(policy, SNAPSHOT)
     assert shown(jobs, policy) == [('Get a better Ditto', 'running'), ('Train Eevee to level 50', 'next'),
                                    ('Catch Abra', 'next')]
     assert jobs.view(policy, SNAPSHOT)['jobs'][0]['note'] == 'Earning money for it'
