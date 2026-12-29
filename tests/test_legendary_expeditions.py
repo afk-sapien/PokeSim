@@ -20,8 +20,8 @@ def test_mewtwo_is_a_new_entry_only_while_unowned_and_waits_after_a_stand_down()
     assert category(target) == 'legendary' and new_entry(target)
     returned = {**target, 'repeat': True, 'needed_capture': False}
     assert not new_entry(returned) and new_entry({**returned, 'needed_capture': True})
-    assert candidate(target, 0, {}, False, set()).value == values.NEW_ENTRY
-    assert candidate(target, 0, {}, False, {150}).value == values.SMALL
+    assert candidate(target, 0, {}, set()).value == values.NEW_ENTRY
+    assert candidate(target, 0, {}, {150}).value == values.SMALL
     director.finish(target, 0, False, 'No encounter')
     assert director.waiting('mewtwo', 1)
 

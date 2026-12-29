@@ -38,10 +38,8 @@ def clock():
 
 def start(policy, snapshot, monkeypatch):
     """Draw the rotation with nothing else on offer, so the marathon is picked."""
-    from pokesim.gen2 import collection
     for name in ('quality', 'trainee', 'shiny'):
         monkeypatch.setattr(postgame, name, lambda *args: None)
-    monkeypatch.setattr(collection, 'postgame_league', lambda *args: False)
     activity = postgame.choose(policy, snapshot, clock(), 'day')
     postgame.state(policy)['activity'] = activity
     return activity
@@ -116,10 +114,10 @@ def test_a_reload_neither_restarts_nor_ends_the_cooldown(data, monkeypatch):
 
 def test_older_saves_count_their_recent_activities_as_finished(data):
     policy = SimpleNamespace(data=data, monitor_tables={}, clock=0,
-                             collection={'postgame': {'activity': None, 'recent': ['league'] * 6,
+                             collection={'postgame': {'activity': None, 'recent': ['train'] * 6,
                                                       'searches': {}, 'shiny_break': 0, 'shiny_maps': []}})
     assert postgame.state(policy)['finished'] == 6
-    postgame.state(policy)['activity'] = {'kind': 'league'}
+    postgame.state(policy)['activity'] = {'kind': 'train'}
     postgame.finish(policy)
     assert postgame.state(policy)['finished'] == 7
 

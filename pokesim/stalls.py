@@ -11,8 +11,7 @@ from .state import journal
 log = logging.getLogger(__name__)
 
 FRAMES_PER_GAME_MINUTE = 3600
-# The replay gate's stall limit in game minutes. The collection's comeback hunt must end inside it
-# (collection.comeback_bound).
+# The replay gate's stall limit in game minutes.
 GATE_QUIET = 20
 # The first autosave after progress, so a capture can start from before the stall.
 BEFORE_STALL_CHECKPOINT = 'before-stall.state'

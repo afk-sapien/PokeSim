@@ -54,6 +54,11 @@ def stub_activities(monkeypatch, **goals):
                          (gamecorner, 'journey'), (training, 'journey'), (postgame, 'journey')]:
         goal = goals.get(f'{module.__name__.rsplit(".", 1)[1]}.{name}')
         monkeypatch.setattr(module, name, lambda *args, goal=goal, **kwargs: goal)
+    if 'postgame.journey' in goals:
+        # The stub starts no activity, so there is one to price only when the test set it.
+        price = collection.postgame_price
+        monkeypatch.setattr(collection, 'postgame_price', lambda policy, snapshot: (
+            price(policy, snapshot) if policy.collection.get('postgame', {}).get('activity') else None))
     monkeypatch.setattr(npc_trades, 'requests', lambda *args: set())
     monkeypatch.setattr(quests, 'ultra_shortfall', lambda *args: False)
     patrols = []
@@ -189,10 +194,10 @@ def test_patrol_labels_say_what_the_walk_does_and_waits_for(data):
     assert label(contest, entered).endswith("waits for Thursday, as today's was entered")
 
 
-def test_full_boxes_with_nothing_to_release_wait_for_no_catch_and_free_the_league(data):
+def test_full_boxes_with_nothing_to_release_wait_for_no_catch(data):
     """The wait is a passive candidate worth the catch it ends in, so with nowhere to keep that catch it is
     worth nothing and goes unnamed."""
-    from pokesim.gen2.collection import clock_wait, named_wait, postgame_league, waiting, waiting_label
+    from pokesim.gen2.collection import clock_wait, named_wait, waiting, waiting_label
     from pokesim.planning import values
     policy = expedition(data)
     policy.completed = {'champion': 1}
@@ -200,7 +205,6 @@ def test_full_boxes_with_nothing_to_release_wait_for_no_catch_and_free_the_leagu
     assert clock_wait(policy, full, clock(), 'day') == 'Lapras waits for Friday'
     wait = waiting(policy, full, clock(), 'day')
     assert wait.passive and wait.value == values.NEW_ENTRY
-    assert postgame_league(policy, full, clock(), 'day')
     # A full party and full boxes still leave room while the ledger has a spare to let go.
     full = snapshot([lead()] * 6, owned=set(range(1, 252)) - {131})
     full.box_counts, full.can_catch = (20,) * 14, False
@@ -210,7 +214,6 @@ def test_full_boxes_with_nothing_to_release_wait_for_no_catch_and_free_the_leagu
     assert clock_wait(policy, full, clock(), 'day') == 'Lapras waits for Friday'
     assert waiting(policy, full, clock(), 'day').value == 0 and named_wait(policy, full, clock(), 'day') is None
     assert waiting_label(full, None) == 'Walk the grass until a trade or a return brings new collection work'
-    assert postgame_league(policy, full, clock(), 'day')
 
 
 def test_a_time_of_day_encounter_names_the_species_and_the_time(data):
@@ -464,60 +467,7 @@ def test_the_exp_share_holder_is_a_spare_but_never_traded(data):
     assert kept_item(data, state, holder) == EXP_SHARE
 
 
-def test_a_finished_run_loops_the_league_instead_of_walking_the_grass(data, monkeypatch):
-    from pokesim.gen2.collection import journey
-    from pokesim.gen2.policy import Goal
-    # Here the League is the only postgame activity left: no balls for a hunt and nobody to train.
-    from pokesim.gen2 import postgame
-    journey_of_postgame = postgame.journey
-    patrols = stub_activities(monkeypatch)
-    monkeypatch.setattr(postgame, 'journey', journey_of_postgame)
-    monkeypatch.setattr(postgame, 'trainee', lambda policy, snapshot, current_time: None)
-    party = [mon(157 + i, box=None, position=i, level=100) for i in range(6)]
-    state = snapshot(party)
-    state.pockets = {'balls': []}
-    state.hall_of_fame_count = 180
-    state.event = lambda name: name != 'EVENT_WILLS_ROOM_ENTRANCE_CLOSED'
-    policy = expedition(data)
-    policy.completed = {'tower': 1, 'champion': 1, 'red': 1}
-    policy.person = lambda snapshot, key, label, *where: Goal(key, label, where[0], 0, 0)
-    goal = journey(policy, state, clock(), Goal)
-    assert not patrols and goal.key == 'funds_will' and policy.collection['phase'] == 'postgame'
-    assert goal.label == 'Challenge the Elite Four again for another Hall of Fame entry'
-    assert 'Walk the grass' not in goal.label
-    assert policy.collection['league_loop'] == 181
-    policy.in_league = lambda snapshot: True
-    state.event = lambda name: not name.startswith(('EVENT_BEAT_ELITE_4_', 'EVENT_BEAT_CHAMPION')) or name.endswith('WILL')
-    assert journey(policy, state, clock(), Goal).key == 'funds_koga'
-    state.hall_of_fame_count = 181
-    policy.in_league = lambda snapshot: False
-    state.event = lambda name: True
-    goal = journey(policy, state, clock(), Goal)
-    assert goal.key == 'funds_arrive' and policy.collection['league_loop'] == 182 and not patrols
-
-
-def test_a_league_loop_ends_when_the_team_has_too_few_attacks_for_it(data, monkeypatch):
-    from pokesim.gen2.collection import journey
-    from pokesim.gen2.policy import Goal
-    # Five Hydro Pumps cannot cover 26 opponents.
-    patrols = stub_activities(monkeypatch)
-    lead = mon(157, box=None, level=100, moves=(56, 0, 0, 0), pp=(5, 0, 0, 0))
-    state = snapshot([lead, mon(16, box=None, position=1, level=20)])
-    state.pockets = {'balls': []}
-    state.hall_of_fame_count = 180
-    policy = expedition(data)
-    policy.completed = {'tower': 1, 'champion': 1}
-    policy.collection['league_loop'] = 181
-    policy.person = lambda snapshot, key, label, *where: Goal(key, label, where[0], 0, 0)
-    goal = journey(policy, state, clock(), Goal)
-    assert 'league_loop' not in policy.collection and not goal.key.startswith('funds_') and patrols
-    # Inside the League there is no way back, so an attempt already under way carries on.
-    policy.collection['league_loop'] = 181
-    policy.in_league = lambda snapshot: True
-    assert journey(policy, state, clock(), Goal).key.startswith('funds_') and policy.collection['league_loop'] == 181
-
-
-def test_the_league_loop_waits_for_unfinished_work(data, monkeypatch):
+def test_a_finished_run_with_nothing_to_do_walks_the_grass_and_names_the_wait(data, monkeypatch):
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
     party = [mon(157, box=None, level=100)]
@@ -539,4 +489,3 @@ def test_the_league_loop_waits_for_unfinished_work(data, monkeypatch):
     patrols = stub_activities(monkeypatch)
     policy = expedition(data)
     assert journey(policy, snapshot(party), clock(), Goal).key == 'collection_idle'
-    assert 'league_loop' not in policy.collection

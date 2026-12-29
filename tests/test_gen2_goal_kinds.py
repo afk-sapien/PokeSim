@@ -24,8 +24,7 @@ SHINY = {'kind': 'shiny', 'row': SHINY_ROW, 'started': 40, 'maps': 3, 'expected'
          'in_battle': False, 'shinies': 0}
 TRAIN = {'kind': 'train', 'identity': IDENTITY, 'species': 16, 'level_goal': 40}
 MARATHON = {'kind': 'marathon', **race.candidate(), 'started_frame': 100, 'progress_frame': 100}
-LEAGUE = {'kind': 'league'}
-ACTIVITIES = [QUALITY, SHINY, TRAIN, MARATHON, LEAGUE]
+ACTIVITIES = [QUALITY, SHINY, TRAIN, MARATHON]
 
 # Each record with its rules, a field it writes once under way and a param it keeps.
 RECORDS = [
@@ -36,7 +35,6 @@ RECORDS = [
     (kinds.activity(SHINY), SHINY, 'asked', 'shinies'),
     (kinds.activity(TRAIN), TRAIN, 'suspended', 'level_goal'),
     (kinds.activity(MARATHON), MARATHON, 'healed_here', 'started_frame'),
-    (kinds.activity(LEAGUE), LEAGUE, 'suspended', 'kind'),
 ]
 
 
@@ -145,7 +143,7 @@ def test_goal_key_and_counters_follow_the_goal_in_progress():
     assert shiny[0] is None and shiny[2:] == ('postgame.shiny', 'shiny')
     species, _, kind, aim = standdown.hunt(policy(activity=QUALITY))
     assert species == 16 and (kind, aim) == ('postgame.quality', 'better')
-    for record in (TRAIN, MARATHON, LEAGUE):
+    for record in (TRAIN, MARATHON):
         assert standdown.hunt(policy(target=target, activity=record)) is None
 
 
@@ -157,7 +155,7 @@ def test_search_rows_and_stall_keys_come_from_the_searches_alone():
     assert postgame.searching(policy(SHINY)) == SHINY_ROW
     assert postgame.stall_key(policy(QUALITY)) == 'hunt:16'
     assert postgame.stall_key(policy(SHINY)) == 'shiny:ROUTE_30'
-    for record in (TRAIN, MARATHON, LEAGUE):
+    for record in (TRAIN, MARATHON):
         assert postgame.searching(policy(record)) is None
         assert postgame.stall_key(policy(record)) is None
     assert postgame.searching(SimpleNamespace(collection={})) is None

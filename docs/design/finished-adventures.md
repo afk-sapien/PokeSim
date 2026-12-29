@@ -55,11 +55,7 @@ What the table shows:
 
 ### a. A filler job is worth what it yields
 
-Agreed. Today a rematch at the money cap sits in `Tier.FILLER` with `values.SMALL`, 0.05, over `EXPECTED_FRAMES['rematch']`, 100,000 frames (`pokesim/policies/collection.py:186-188`, `pokesim/planning/values.py:16-31`). That value is a constant. It ignores who gains anything.
-
-Proposed value: the experience the League pays to party members below 100 that enter battle, valued as `values.level_step` values a training step for those copies. With no such member the value is 0 and the rematch is not offered. Below the cap the rematch keeps `Tier.UPKEEP` and its one unit, since it funds something.
-
-The data agrees that the rematch does pay some members. It earns 0.76 to 2.18 new best levels per hour in every Gen I store. Training the same copies earns 7 to 12. So once the value counts real experience, training outranks the rematch on its own numbers.
+A League rematch is no filler. It runs only for prize money that a hunt, a Game Corner prize or a trainee's TM waits for, and its project keeps that goal in `serves` (`Collection._league_run`). At the money cap it is never offered. It is no training either: it earns 0.76 to 2.18 new best levels per hour in every Gen I store, and training the same copies earns 7 to 12.
 
 ### b. Equal filler must not starve
 
@@ -74,7 +70,7 @@ Why this rule:
 3. A share would spend a fixed fraction on every kind, including kinds that yield nothing. Its fractions would be hand-kept numbers.
 4. The top rate winning every draw is correct while it keeps yielding. The cooldown touches only a winner that has stopped yielding.
 
-When every filler is cooling down, the adventure has nothing left to do. That is case e, ruled as option 4: the adventure gets new goals and never pauses. Until those goals exist, the planner picks as it does today (section 2.e, "Until the new goals").
+When every filler is cooling down, the long-term hunts take the turn (section 2.e).
 
 The draw cools the key itself. A project's goal row is written as the next decision notes the new project, so the count reads it only after the next draw. Left at that, a dry key could win the draw that follows it, and fully dry draws then tripped the limit within 60 game hours. So when a draw starts a project it notes the newest progress row and the purse (`Repeats.began`). The next draw asks the f function whether any row since then, or the purse, is progress, and cools the key that just ended when nothing is (`Repeats.ended`). The goal row and the count stay where they were.
 
@@ -149,7 +145,7 @@ The cost is that the worker process and its memory stay held, so option 2 frees 
 **Until the new goals.** The behaviour stays defined, and the worker never stops:
 
 1. **The finished test**, which lands in step 2 (section 6): 151 owned, every level 100 credit held, no hunt or train option worth more than `SMALL`, and nothing a peer asks for (`Collection.demand()` empty).
-2. When every filler is cooling down (b), the planner picks as it does today. When the draw offers nothing at all, as with nobody left to train and so no League lap, the hunts for better copies are judged on their own with a normal hunt's budget. When none of those is above `PASS_FLOOR`, the one with the best chance runs (`Collection.last_resort`). When no hunt is left at all, the Kanto Marathon comes before its turn. A hunt or an early marathon whose last run was dry sits out the cooldown, and an empty draw is asked again when the first cooldown ends.
+2. When nothing else is on offer or all of it is cooling down (b), the long-term hunts run (`Collection.long_term`): a shiny of each species that has none, where one can appear, and the better copies whose searches are spent or whose chance is under `PASS_FLOOR`. The ones with the fewest turns so far come first, so a hunt at its limit goes behind the others, and what a hunt gains for its time picks among them. `hunt_turns` keeps the counts in the save. When no hunt is left at all, the Kanto Marathon comes before its turn. An early marathon whose last run was dry sits out the cooldown, and an empty draw is asked again when the first cooldown ends.
 3. When the finished test holds, the f check reports "finished" for that adventure, and the picks its draws start never count towards a trip, also after the state ends.
 4. Nothing stops the worker yet.
 
@@ -214,7 +210,7 @@ Today's teach paths are party only:
 4. **Why TM before HM.** A Gen I HM can never be forgotten (`engine/pokemon/learn_move.asm`, `HMCantDeleteText`), and the Day Care refuses a copy that knows one (`scripts/Daycare.asm`, `CantAcceptMonWithHMText`). The collection keeps these copies, so an HM locks a slot and shuts out the Day Care forever. The TM costs 20,000 frames more (0.09 game hours), against 17 to 28 game hours of training.
 5. **When the purse cannot cover a counter TM that qualifies, and an HM qualifies too.** The copy waits for the purse. It does not take the HM.
    - The HM cannot be undone and bars the Day Care for that copy forever. Waiting costs only time.
-   - Below the cap the rematch keeps `Tier.UPKEEP` (a), so the purse refills by itself.
+   - A waiting TM is a goal a League run earns money for (a), so the purse refills by itself.
    - A League win pays ₽29,799 (`LEAGUE_PRIZE`, `pokesim/tm_shop.py:22`, measured on 30 wins). The dearest counter TM with the shop's reserve is ₽50,000 plus ₽20,000 (`RESERVE`, `tm_shop.py:16`), so even an empty purse reaches it in 3 wins. At the median lap pick of 0.33 to 0.66 game hours (f), that is about 1 to 2 game hours.
    - The TM shop already waits for a better TM the purse will reach within one win (`SAVE_WINS`, `tm_shop.py:23-25`), so waiting is not a new kind of rule.
 6. **What the blocked copies get:**

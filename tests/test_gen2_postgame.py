@@ -333,13 +333,12 @@ def test_shiny_outings_ignore_trainers_and_unrelated_wild_battles(data):
 
 
 def offer(monkeypatch, quality=None, train=None, shiny=None, race=False):
-    from pokesim.gen2 import collection, marathon, postgame
+    from pokesim.gen2 import marathon, postgame
     monkeypatch.setattr(postgame, 'quality', lambda *args: quality)
     monkeypatch.setattr(postgame, 'trainee', lambda *args: train)
     monkeypatch.setattr(postgame, 'shiny', lambda *args: shiny)
     monkeypatch.setattr(marathon, 'eligible', lambda *args: race)
     monkeypatch.setattr(marathon, 'candidate', lambda snapshot: {'kind': 'marathon'})
-    monkeypatch.setattr(collection, 'postgame_league', lambda *args: True)
 
 
 def test_the_arbiter_ranks_the_postgame_by_tier_then_value_per_decision(data, monkeypatch):
@@ -365,7 +364,7 @@ def test_the_arbiter_ranks_the_postgame_by_tier_then_value_per_decision(data, mo
     offer(monkeypatch, shiny=search)
     assert postgame.choose(policy, state, clock(), 'day') is search and postgame.state(policy)['shiny_maps'] == [7]
     offer(monkeypatch)
-    assert postgame.choose(policy, state, clock(), 'day') == {'kind': 'league'}
+    assert postgame.choose(policy, state, clock(), 'day') is None
 
 
 def test_the_postgame_rung_prices_the_walk_to_its_map_once(data):
@@ -466,39 +465,13 @@ def test_a_shiny_search_asks_the_arbiter_again_after_each_battle(data, monkeypat
     assert postgame.state(policy)['activity'] is None and postgame.state(policy)['finished'] == 1
 
 
-def test_a_league_run_is_the_fallback_once_nothing_else_is_left(data, monkeypatch):
-    from pokesim.gen2 import collection, postgame
+def test_the_postgame_offers_nothing_once_nothing_is_left(data, monkeypatch):
+    from pokesim.gen2 import postgame
     offered = []
     for kind in ('quality', 'trainee', 'shiny'):
         monkeypatch.setattr(postgame, kind, lambda *args, kind=kind: offered.append(kind))
-    monkeypatch.setattr(collection, 'postgame_league', lambda *args: True)
-    policy = expedition(data)
-    assert postgame.choose(policy, snapshot([lead()]), clock(), 'day') == {'kind': 'league'}
+    assert postgame.choose(expedition(data), snapshot([lead()]), clock(), 'day') is None
     assert sorted(offered) == ['quality', 'shiny', 'trainee']
-    monkeypatch.setattr(collection, 'postgame_league', lambda *args: False)
-    assert postgame.choose(policy, snapshot([lead()]), clock(), 'day') is None
-
-
-@pytest.mark.parametrize('lost', [None, 200, 600])
-@pytest.mark.parametrize('hunts', ['no balls', 'no room', 'standing down'])
-def test_a_finished_adventure_always_has_a_league_run_left(data, monkeypatch, hunts, lost):
-    # The real League check runs here. A team at level 100 passes it even after a lost run.
-    from pokesim.gen2 import collection, marathon, postgame
-    monkeypatch.setattr(marathon, 'eligible', lambda *args: False)
-    monkeypatch.setattr(postgame, 'huntable', lambda *args: {})
-    policy = expedition(data)
-    policy.no_room = lambda snapshot: hunts == 'no room'
-    if lost is not None:
-        policy.collection['league_lost'] = lost
-    team = [lead()] + [mon(species, box=None, position=place, level=100, moves=(57, 15, 53, 0))
-                       for place, species in enumerate((160, 154, 131, 149, 143), 1)]
-    state = snapshot(team, [mon(16, level=100)])
-    state.money = 0
-    if hunts == 'no balls':
-        state.pockets = {'balls': []}
-    assert not postgame.offers(policy, state, 'day')
-    assert collection.league_verdict(policy, state) is None
-    assert postgame.choose(policy, state, clock(), 'day') == {'kind': 'league'}
 
 
 def test_postgame_work_steps_aside_for_a_pokedex_hunt(data, monkeypatch):

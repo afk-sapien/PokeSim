@@ -717,7 +717,7 @@ def trainee_out(policy, snapshot):
 
 
 def league_closed(policy, snapshot):
-    """Whether a postgame League run may not start, or go on from outside the League."""
+    """Whether the team is not ready for a League run after the Champion."""
     return league_verdict(policy, snapshot) is not None or trainee_out(policy, snapshot)
 
 
@@ -740,20 +740,19 @@ def league_restarted(policy, snapshot):
 
 def lose_league(policy, snapshot):
     state = policy.collection
-    for key in ('league_loop', 'funding', 'league_entered'):
+    for key in ('funding', 'league_entered'):
         state.pop(key, None)
     state['league_lost'] = league_run(policy, snapshot)[1].depth
     league_restarted(policy, snapshot)
 
 
-def league_funding(policy, snapshot, Goal, *, again=False):
-    """The next step of a repeat Elite Four run: for prize money, or for its own sake with ``again``."""
+def league_funding(policy, snapshot, Goal):
+    """The next step of an Elite Four run for prize money."""
     if not policy.in_league(snapshot):
         if snapshot.event('EVENT_WILLS_ROOM_ENTRANCE_CLOSED'):
             return Goal('funds_arrive', 'Return to the League reception', 'INDIGO_PLATEAU_POKECENTER_1F', 17, 10)
-        label = ('Challenge the Elite Four again for another Hall of Fame entry' if again
-                 else 'Challenge the League to fund the next expedition')
-        return policy.person(snapshot, 'funds_will', label, 'WILLS_ROOM', 'WillScript_Battle')
+        return policy.person(snapshot, 'funds_will', 'Challenge the League to fund the next expedition', 'WILLS_ROOM',
+                             'WillScript_Battle')
     for trainer, room in [('WILL', 'WILLS'), ('KOGA', 'KOGAS'), ('BRUNO', 'BRUNOS'), ('KAREN', 'KARENS')]:
         if not snapshot.event(f'EVENT_BEAT_ELITE_4_{trainer}'):
             return policy.person(snapshot, 'funds_' + trainer.lower(), 'Continue the League expedition',
@@ -773,28 +772,7 @@ def call_off_league(policy):
 
 
 def league_run_under_way(policy):
-    state = policy.collection
-    return state.get('league_loop') is not None or state.get('funding') is not None
-
-
-def league_loop(policy, snapshot, Goal):
-    """The next step of a postgame League run under way, or None once it is over or called off."""
-    state = policy.collection
-    loop = state.get('league_loop')
-    if loop is not None and snapshot.hall_of_fame_count >= loop:
-        state.pop('league_loop', None)
-        state.pop('league_entered', None)
-        state.pop('league_lost', None)
-    elif loop is not None and not policy.in_league(snapshot) and state.get('league_entered'):
-        # Leaving the League without its Hall of Fame entry means the team blacked out.
-        lose_league(policy, snapshot)
-    elif loop is not None and not policy.in_league(snapshot) and league_closed(policy, snapshot):
-        state.pop('league_loop', None)
-    elif loop is not None:
-        if policy.in_league(snapshot):
-            state['league_entered'] = True
-        return league_funding(policy, snapshot, Goal, again=True)
-    return None
+    return policy.collection.get('funding') is not None
 
 
 # Frames of one map crossed, about thirty steps.
@@ -1147,11 +1125,7 @@ def holds(policy, snapshot, mem, Goal):
         if any(count < 20 for count in snapshot.box_counts):
             goal = policy.storage_goal(snapshot)
             return replace(goal, key='collection_box', label='Make room for new catches', lead='keep')
-    if state.get('funding') is not None:
-        goal = funding_run(policy, snapshot, Goal)
-        if state.get('funding') is not None:
-            return goal
-    return league_loop(policy, snapshot, Goal)
+    return funding_run(policy, snapshot, Goal)
 
 
 def funding_run(policy, snapshot, Goal):
@@ -1242,9 +1216,10 @@ def _alone(policy, goal, source, tier, value, frames):
 def journey(policy, snapshot, mem, Goal):
     """The collection's next goal: an activity under way, or else the decide pipeline's pick of the rungs.
 
-    Enablers and pickups that expire are upkeep, new entries and what opens them are progress, and a repeat Tower
-    challenge is filler. ``phase`` names what this decision runs: the picked rung, 'held', 'funding', 'hatching' or
-    'waiting'. Only the exits here may write it, since a rung that offers nothing still lands what it wrote.
+    Enablers and pickups that expire are upkeep, new entries and what opens them are progress. The Tower is
+    played once, since no goal needs its prize. ``phase`` names what this decision runs: the picked rung, 'held',
+    'funding', 'hatching' or 'waiting'. Only the exits here may write it, since a rung that offers nothing still
+    lands what it wrote.
     """
     state = policy.collection
     # Tells the story part that this decision's goal came from the collection (StoryPart.story_site).
@@ -1332,8 +1307,6 @@ def journey(policy, snapshot, mem, Goal):
     for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS):
         offer('returned', *return_price(policy, snapshot, dex), LEGEND_FRAMES,
               lambda dex=dex: legends(policy, snapshot, Goal, returned={dex}))
-    if 'tower' in policy.completed:
-        offer('tower', Tier.FILLER, values.SMALL, TOWER_FRAMES, lambda: tower(policy, snapshot, Goal))
     wait = waiting(policy, snapshot, mem, current_time) if hasattr(mem, 'byte') else None
     named = wait_name(wait)
     policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
@@ -1566,12 +1539,9 @@ def return_price(policy, snapshot, dex):
 
 
 def postgame_price(policy, snapshot):
-    """The postgame activity's tier, value and frames, or a filler League run's. Rungs.travel adds the walk."""
+    """The postgame activity's tier, value and frames. Rungs.travel adds the walk."""
     from . import postgame
-    activity = postgame.state(policy).get('activity')
-    if not activity:
-        return Tier.FILLER, values.SMALL, LEAGUE_FRAMES
-    candidate = postgame.candidate(policy, snapshot, activity, walk=False)
+    candidate = postgame.candidate(policy, snapshot, postgame.state(policy)['activity'], walk=False)
     return candidate.tier, candidate.value, candidate.expected_frames * DECISION_FRAMES
 
 
@@ -1656,12 +1626,6 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
         else:
             return None
     return hunt(policy, snapshot, Goal)
-
-
-def postgame_league(policy, snapshot, mem, current_time):
-    if 'champion' not in getattr(policy, 'completed', {}) or not snapshot.hall_of_fame_count:
-        return False
-    return not league_closed(policy, snapshot)
 
 
 HUNT_METHODS = {'grass', 'surf', 'old rod', 'good rod', 'super rod', 'headbutt', 'rock smash'}

@@ -76,8 +76,8 @@ def test_training_toward_a_credit_ranks_above_every_quality_hunt():
     assert pick(train('train', 90), hunt, tails={sid(10): 10}) == 'train'
     assert pick(train('train', 10), hunt, tails={sid(10): 100}) == 'train'
     assert HUNT_TIER > Tier.UPGRADE
-    assert candidate(hunt, 10, {sid(10): 100}, False, set()).tier == HUNT_TIER
-    assert candidate(train('train', 10), 10, {}, False, set()).tier == Tier.UPGRADE
+    assert candidate(hunt, 10, {sid(10): 100}, set()).tier == HUNT_TIER
+    assert candidate(train('train', 10), 10, {}, set()).tier == Tier.UPGRADE
 
 
 def test_a_quality_hunt_ranks_below_training():
@@ -86,8 +86,8 @@ def test_a_quality_hunt_ranks_below_training():
     from pokesim.policies.collection import candidate
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(10), 'map': 51, 'repeat': True, 'dv_hunt': True,
             'catch_goal': 3}
-    quality = candidate(hunt, 10, {sid(10): 100}, False, set())
-    trainer = candidate(train('train', 10), 10, {}, False, set())
+    quality = candidate(hunt, 10, {sid(10): 100}, set())
+    trainer = candidate(train('train', 10), 10, {}, set())
     assert trainer.tier == Tier.UPGRADE
     assert arbiter.choose([quality, trainer]) is trainer
 
@@ -110,7 +110,7 @@ def test_a_due_marathon_outranks_training_and_quality_hunts_but_not_new_entries(
     from pokesim.policies import marathon
     from pokesim.policies.collection import HUNT_TIER, candidate
     race = {**marathon.candidate(), 'key': 'marathon'}
-    assert candidate(race, 0, {}, False, set()).tier == Tier.RACE
+    assert candidate(race, 0, {}, set()).tier == Tier.RACE
     assert Tier.PROGRESS < Tier.RACE < Tier.UPGRADE < HUNT_TIER
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(10), 'map': 51, 'repeat': True, 'dv_hunt': True,
             'catch_goal': 3}

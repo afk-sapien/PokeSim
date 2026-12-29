@@ -6,7 +6,7 @@ import pytest
 
 from pokesim.gen2 import collection
 from pokesim.gen2.collection import (call_off_league, funding_closed, funding_run, league_key, league_restarted,
-                                     league_verdict, postgame_league, trainee_out)
+                                     league_verdict, trainee_out)
 from pokesim.gen2.standdown import standing_down
 from pokesim.planning.readiness import DEPTH, Boss, Team, Train
 from pokesim.runtime.supervision import Supervisor
@@ -50,7 +50,7 @@ def test_a_league_run_restarted_from_its_entry_save_stands_the_trainee_down_and_
     assert funding_run(policy, snapshot, None) is None
     assert 'funding' not in policy.collection and policy.collection['league_lost'] == 100
     assert league_verdict(policy, snapshot) == Train(DEPTH, 110)
-    assert funding_closed(policy, snapshot) and not postgame_league(policy, snapshot, None, None)
+    assert funding_closed(policy, snapshot)
 
 
 def test_the_stand_down_outlasts_a_reload_that_takes_the_loss_back():
@@ -60,7 +60,6 @@ def test_the_stand_down_outlasts_a_reload_that_takes_the_loss_back():
     assert league_verdict(policy, snapshot) is None
     assert funding_closed(policy, snapshot)
     assert funding_run(policy, snapshot, None) is None and 'funding' not in policy.collection
-    assert not postgame_league(policy, snapshot, None, None)
 
 
 def test_a_boxed_trainee_stands_down_too():

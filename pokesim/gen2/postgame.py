@@ -1,5 +1,5 @@
-"""What a finished Gen II run does once the Pokédex work runs out: better-DV hunts, training, marathons, a
-shiny search, and a League run when the arbiter has nothing else."""
+"""What a finished Gen II run does once the Pokédex work runs out: better-DV hunts, training, marathons and
+a shiny search."""
 from copy import copy
 
 from pokecore.gen2.ram import calculated_stats, experience_at
@@ -262,9 +262,6 @@ def choose(policy, snapshot, mem, current_time):
             activity.update(hunt_chance=chance, hunt_F=full)
         kinds.activity(activity).picked(policy, activity)
         return activity
-    from .collection import postgame_league
-    if not any(mon.egg for mon in snapshot.party) and postgame_league(policy, snapshot, mem, current_time):
-        return {'kind': 'league'}
     return None
 
 

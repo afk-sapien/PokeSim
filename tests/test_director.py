@@ -49,18 +49,14 @@ def test_restarts_preserve_repeated_failure_backoff_and_ignore_the_old_recent_pi
     assert restored.completed == {'collection': 1}
 
 
-def test_a_rematch_waits_behind_every_other_project_unless_money_is_short():
+def test_a_league_run_for_money_comes_before_the_work_that_waits_for_it():
     rematch = {'method': 'rematch', 'hof_count': 3, 'key': 'rematch'}
     explore = {'method': 'explore', 'map': 1, 'target': (1, 2, 3), 'key': 'explore'}
     train = {'method': 'train', 'parent': sid(113), 'key': 'chansey', 'initial_level': 50, 'target_level': 60,
              'mastery_needed': True}
-    rows = [(candidate(project, 0, {}, False, set()), project) for project in (rematch, explore, train)]
-    assert pick(AdventureDirector(), *rows) == train
-    # A rematch takes the longest.
-    assert pick(AdventureDirector(), *rows[:2]) == explore
-    assert pick(AdventureDirector(), rows[0]) == rematch
-    short = [(candidate(project, 0, {}, True, set()), project) for project in (rematch, train)]
-    assert pick(AdventureDirector(), *short) == rematch
+    rows = [(candidate(project, 0, {}, set()), project) for project in (rematch, explore, train)]
+    assert pick(AdventureDirector(), *rows) == rematch
+    assert pick(AdventureDirector(), *rows[1:]) == train
     assert AdventureDirector().select([], {}) is None
 
 

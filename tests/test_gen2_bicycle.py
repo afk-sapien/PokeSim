@@ -189,7 +189,6 @@ def loaded(real_data, monkeypatch):
     monkeypatch.setattr(contest, 'journey', hold('contest'))
     monkeypatch.setattr(tower, 'journey', hold('tower'))
     monkeypatch.setattr(collection, 'funding_run', hold('funding'))
-    monkeypatch.setattr(collection, 'league_loop', hold('league_loop'))
     monkeypatch.setattr(collection, 'box_switch', lambda policy, snapshot: None)
     pick = {}
 
@@ -237,7 +236,7 @@ def loaded(real_data, monkeypatch):
 
 
 @pytest.mark.parametrize('name, record', [('contest', {'phase': 'entered'}), ('tower', {'phase': 'challenge'}),
-                                          ('funding', 2), ('league_loop', 2)])
+                                          ('funding', 2)])
 def test_a_hold_restored_from_a_checkpoint_keeps_the_bicycle_waiting(loaded, name, record):
     """A load keeps no goal under way, only the hold's own record."""
     assert loaded({name: record}, rung='phones') == f'collection_{name}'
