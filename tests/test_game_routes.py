@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from pokesim.app.games import public_game_path
 from pokesim.store import Store
 from pokesim.web.app import create_app
 from pokesim.web.security import role_allows
@@ -75,3 +76,10 @@ def served(app):
 def test_the_routes_keep_their_order_and_the_role_each_needs(tmp_path, generation, options):
     emu = gen2_emulator() if generation == 2 else SimpleNamespace(generation=1, status=lambda: {})
     assert list(served(create_app(emu, Store(tmp_path), **options))) == ROUTES
+
+
+def test_the_library_passes_on_every_route_but_its_own_two():
+    routes = [route.split()[:2] for route in ROUTES if not route.startswith('mount') and '{' not in route]
+    refused = [path for method, path in routes if not public_game_path(method, path.lstrip('/'))]
+    # The supervisor asks for the summary itself, and a trade in a Library goes through both games.
+    assert refused == ['/api/summary', '/api/trade']
