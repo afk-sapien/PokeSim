@@ -10,12 +10,12 @@ from dataclasses import replace
 from pokecore.identity import family
 
 from ..planning.jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
-from ..planning.rotation import Rotation, Work
+from ..planning.rotation import EXPLORE, Rotation, Work
 from . import jobs
 
 # The rungs that can fill a turn of each kind. A postgame activity is named by its own kind (postgame.ACTIVITY).
 RUNGS = {CATCH: ('hunt', 'legends'), SHINY: ('postgame',), TRAIN: ('postgame',), BETTER: ('postgame',),
-         EVOLVE: ('training',), BREED: ('breed',), MARATHON: ('postgame',)}
+         EVOLVE: ('training',), BREED: ('breed',), MARATHON: ('postgame',), EXPLORE: ('explore',)}
 
 # Frames between two looks for short work during a turn.
 LOOK = 3600

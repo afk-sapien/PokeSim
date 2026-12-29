@@ -1236,6 +1236,7 @@ def fun(rungs, Goal):
 def turn_builds(policy, snapshot, mem, Goal, current_time):
     """What builds the goal of each rung that takes turns, but for the postgame's."""
     from .breeding import journey as breed
+    from .explore import journey as explore
     from .quests import legends
     from .returns import ROAMERS
     from .training import journey as training
@@ -1245,7 +1246,8 @@ def turn_builds(policy, snapshot, mem, Goal, current_time):
     return {'hunt': lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
             'legends': lambda: legends(policy, snapshot, Goal, returned=beasts),
             'training': lambda: training(policy, snapshot, mem, Goal, hatch=False, spare=True),
-            'breed': lambda: breed(policy, snapshot, Goal)}
+            'breed': lambda: breed(policy, snapshot, Goal),
+            'explore': lambda: explore(policy, snapshot, mem, Goal)}
 
 
 def ask_turn(rungs, mem, Goal, current_time, builds, kind, rung, start):
@@ -1418,6 +1420,7 @@ RUNGS = {
     'celebi': 'meet Celebi at the Ilex Forest shrine',
     'contest': 'earn a Sun Stone in the Bug-Catching Contest',
     'breed': 'breed a missing Pokémon at the Day Care',
+    'explore': 'battle trainers never beaten and pick berries',
     'prizes': 'exchange Game Corner coins for a Pokémon',
     'stones': 'get an evolution stone',
     'phones': 'collect a stone a phone contact holds',

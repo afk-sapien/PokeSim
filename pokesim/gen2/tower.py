@@ -75,6 +75,14 @@ CAP_BACKOFF = Backoff(100000 * DECISION_FRAMES, doublings=4)
 ROOM_KEY = 'tower:room'
 
 
+def picked_trees(mem):
+    """The berry trees picked today as a bit mask, tree one lowest. The first tree picked on a day clears the flags of
+    the day before, so they count only while the daily flag is set."""
+    if not mem.byte('wDailyFlags1') & 16:
+        return 0
+    return sum(mem.byte('wFruitTreeFlags', place) << 8 * place for place in range(4))
+
+
 def prize_fits(snapshot, prize):
     """The receptionist's own check before she hands over a won prize (BattleTower_GiveReward): a free entry
     in the Items pocket, or an entry of the prize with room for every copy."""
@@ -225,9 +233,8 @@ def enlist(policy, snapshot, mem, Goal):
             return goal or None
         return Goal('tower_leftovers', 'Collect Leftovers for the Tower team', 'CELADON_CAFE', 7, 2, 'up')
     berry = policy.data.items['PRZCUREBERRY']
-    # Violet City's tree is number nine. The daily flag gates its native reset.
-    fruit_ready = not mem.byte('wDailyFlags1') & 16 or not mem.byte('wFruitTreeFlags', 1) & 1
-    if (fruit_ready and len(snapshot.pockets['items']) < 20 and not dict(snapshot.items).get(berry)
+    # Violet City's tree is number nine, counted from one.
+    if (not picked_trees(mem) >> 8 & 1 and len(snapshot.pockets['items']) < 20 and not dict(snapshot.items).get(berry)
             and not any(mon.held_item == berry for mon in snapshot.party + snapshot.stored)):
         return policy.person(snapshot, 'tower_berry', 'Collect a paralysis-curing berry for the Tower',
                              'VIOLET_CITY', 'VioletCityFruitTree')
