@@ -78,18 +78,20 @@ def next_training(policy, snapshot, current_time):
     return {'species': species, 'target': target, 'identity': identity}
 
 
+def hunt(policy, snapshot, species):
+    from .collection import hunt_repeats
+    if hunt_repeats(policy, snapshot, species):
+        return record.better(name(policy, species), species)
+    purpose = (record.TRADE if policy.demand.get(species) else
+               record.PARTNER if species in policy.collection.get('prerequisites', ()) else record.ITEM)
+    return record.catch(name(policy, species), species, species in snapshot.owned, purpose)
+
+
 def job(policy, snapshot, rung, goal, current_time):
     """The job rung ``rung`` works on with ``goal``, or None for work that only serves others."""
     if rung == 'hunt':
         species = (goal.trip or goal).species
-        if species is None:
-            return None
-        from .collection import hunt_repeats
-        if hunt_repeats(policy, snapshot, species):
-            return record.better(name(policy, species), species)
-        purpose = (record.TRADE if policy.demand.get(species) else
-                   record.PARTNER if species in policy.collection.get('prerequisites', ()) else record.ITEM)
-        return record.catch(name(policy, species), species, species in snapshot.owned, purpose)
+        return None if species is None else hunt(policy, snapshot, species)
     if rung == 'training':
         project = next_training(policy, snapshot, current_time)
         return None if project is None else training(policy, snapshot, project)
