@@ -16,6 +16,28 @@ def _back(row, start, frames, done, objective=0):
     return _span(row, start, frames, objective, done, events=[(done, 'flag')])
 
 
+def test_a_hunt_that_had_its_turn_is_no_waste_and_one_given_up_early_is():
+    from pokesim.planning.jobs import SHINY, TRAIN
+    from pokesim.planning.rotation import HUNT_TURN, Rotation, Work
+    from pokesim.replay.rung import HuntTurns
+    rotation, hunts = Rotation(), HuntTurns()
+    policy = SimpleNamespace(turns=SimpleNamespace(rotation=rotation))
+    hunt, train = SimpleNamespace(key='collection_hunt'), SimpleNamespace(key='collection_train')
+    early, first, last, other = (['row', 100, False, {}] for _ in range(4))
+    rotation.begin(Work(SHINY, 1))
+    assert hunts.look(policy, hunt, early) == []
+    rotation.kind = None
+    rotation.begin(Work(SHINY, 2))
+    assert hunts.look(policy, hunt, first) == []
+    rotation.charge(HUNT_TURN)
+    # A visit cut the turn's hunt in two.
+    assert hunts.look(policy, train, other) == [] and hunts.look(policy, hunt, last) == []
+    rotation.begin(Work(TRAIN, 3))
+    ended = hunts.look(policy, train, other)
+    assert len(ended) == 2 and ended[0] is first and ended[1] is last
+    assert hunts.look(SimpleNamespace(), None, other) == []
+
+
 def test_a_single_dry_try_is_found_when_its_row_returns_and_shows_the_objective_done():
     # A hideout elevator span that closed with no event, then the same row came back and the guard was gone.
     spans = [_span('elevator', 0, 500), _back('elevator', 600, 300, 850)]
