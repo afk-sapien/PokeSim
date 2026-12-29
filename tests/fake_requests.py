@@ -57,6 +57,9 @@ class FakePolicy:
     def bot_jobs(self, snapshot):
         return self.ranked
 
+    def bot_pick(self):
+        return self.ranked
+
     def bot_job_met(self, snapshot, job):
         return job.subject in self.done
 

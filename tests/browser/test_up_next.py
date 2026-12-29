@@ -165,7 +165,7 @@ def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
     policy.requests.run(None)
     policy.now = jobs.Now(jobs.train('Eevee', 133, 50, 'key'))
     policy.ranked = (jobs.catch('Abra', 63, False), jobs.better('Kangaskhan', 115), jobs.marathon())
-    policy.jobs.tick(policy, emu.snapshot, 0)
+    policy.jobs.tick(policy, emu.snapshot)
     open_queue(page, url, width, height)
     theme(page, look)
     rows = page.locator('#job-list > li')
@@ -181,7 +181,7 @@ def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     picture(page, 'up-next-jobs')
     policy.now = jobs.Now()
-    policy.jobs.tick(policy, emu.snapshot, 1)
+    policy.jobs.tick(policy, emu.snapshot)
     expect(rows).to_have_count(3, timeout=9000)
     expect(rows.locator('.queue-status')).to_have_text(['', '', ''])
 

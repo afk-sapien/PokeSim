@@ -487,6 +487,8 @@ class Emulator(EmulatorBase):
             if (stall := getattr(self, 'stall', None)) is not None:
                 self.store.set(STALL_KEY, stall.state_dict())
             self.store.set(same_battle.KEY, same_battle.kept(self))
+            if (jobs := getattr(self.policy, 'jobs', None)) is not None:
+                jobs.flush()
         self.policy.monitor_tables.flush()
         if (requests := getattr(self.policy, 'requests', None)) is not None:
             requests.flush()

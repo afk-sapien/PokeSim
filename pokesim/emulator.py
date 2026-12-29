@@ -691,6 +691,8 @@ class Emulator(EmulatorBase):
             if (watch := getattr(self, 'goal_watch', None)) is not None:
                 self.store.set(progress_events.WATCH_KEY, watch.state_dict())
             self.store.set(same_battle.KEY, same_battle.kept(self))
+            if (jobs := getattr(self.policy, 'jobs', None)) is not None:
+                jobs.flush()
         if (tables := getattr(self.policy, 'monitor_tables', None)) is not None:
             tables.flush()
         if (requests := getattr(self.policy, 'requests', None)) is not None:

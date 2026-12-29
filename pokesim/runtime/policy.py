@@ -121,8 +121,11 @@ class Policy(Protocol):
         raise NotImplementedError
 
     def bot_jobs(self, snapshot):
-        """The bot's own next jobs, best first, or None while they cannot be ranked. It draws no random number and
-        changes nothing in the run."""
+        """The bot's own next jobs as its last pick ranked them, best first, or None when it ranked none."""
+        raise NotImplementedError
+
+    def bot_pick(self):
+        """An object that is another one after each new ranking, or None before the first."""
         raise NotImplementedError
 
     def bot_job_met(self, snapshot, job) -> bool:

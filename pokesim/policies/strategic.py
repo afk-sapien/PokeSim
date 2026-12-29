@@ -438,6 +438,9 @@ class StrategicPolicy(Policy):
     def bot_jobs(self, snapshot):
         return jobs.ranked(self, snapshot)
 
+    def bot_pick(self):
+        return self.collection.ranking
+
     def bot_job_met(self, snapshot, job):
         return jobs.met(snapshot, job)
 

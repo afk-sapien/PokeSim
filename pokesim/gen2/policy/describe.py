@@ -27,6 +27,9 @@ class DescribePart:
             rows, reason = catalogue(self, snapshot, Memory(self.memory, self.data), Goal)
         return listing.body(2, kinds, rows, reason, query, limit)
 
+    # The activities of the postgame's last draw, best first (postgame.choose), or None before the first. Never saved.
+    postgame_ranking = None
+
     def bot_story(self, snapshot):
         return jobs.story(self, snapshot)
 
@@ -36,10 +39,10 @@ class DescribePart:
         return jobs.now(self, snapshot, time_of_day(Memory(self.memory, self.data)))
 
     def bot_jobs(self, snapshot):
-        if self.memory is None:
-            return None
-        mem = Memory(self.memory, self.data)
-        return jobs.ranked(self, snapshot, mem, Goal, time_of_day(mem))
+        return None if self.memory is None else jobs.ranked(self, snapshot, time_of_day(Memory(self.memory, self.data)))
+
+    def bot_pick(self):
+        return self.postgame_ranking
 
     def bot_job_met(self, snapshot, job):
         return jobs.met(snapshot, job)

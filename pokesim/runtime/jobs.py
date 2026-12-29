@@ -3,45 +3,35 @@ from __future__ import annotations
 
 from ..planning import jobs as record
 
-# A ranking asks the whole plan, so two are at least ten game minutes apart.
-APART = 10 * 3600
-
 
 class Jobs:
-    """Keeps the last ranking of the bot's jobs with the game. The plan cannot be ranked inside the League, the
-    Battle Tower or a battle, so the last one stands until it can."""
+    """Keeps the ranking the bot made its last pick from. It stands until the next pick, and each save of the game
+    writes it."""
 
     def __init__(self, store):
         self.store = store
-        saved = store.get(record.KEY)
-        self.ranked = tuple(map(record.Job.from_dict, saved or ()))
-        self.now = record.Now()
-        # Whether a ranking is due, and the clock of the last try.
-        self.due, self.tried = True, None
+        self.ranked = self.saved = tuple(map(record.Job.from_dict, store.get(record.KEY) or ()))
+        self.now, self.pick = record.Now(), None
 
-    def tick(self, policy, snapshot, clock):
+    def tick(self, policy, snapshot):
         """Called after every decision."""
         if snapshot.in_battle or not snapshot.valid:
             return
-        now = policy.bot_job(snapshot)
-        if now.job is not None and (self.now.job is None or now.job.subject != self.now.job.subject):
-            self.due = True
-        self.now = now
-        if self.due and (self.tried is None or not 0 <= clock - self.tried < APART):
-            self.tried = clock
-            ranked = policy.bot_jobs(snapshot)
-            if ranked is not None:
-                self.due = False
-                self._take(ranked)
+        now, pick = policy.bot_job(snapshot), policy.bot_pick()
+        picked = pick is not self.pick or now.job not in (None, self.now.job)
+        self.now, self.pick = now, pick
+        ranked = policy.bot_jobs(snapshot) if picked else None
+        if ranked is not None:
+            self.ranked = ranked
 
     def new_game(self):
         """The restart emptied the store's copy."""
-        self.ranked, self.now, self.due, self.tried = (), record.Now(), True, None
+        self.ranked, self.saved, self.now, self.pick = (), (), record.Now(), None
 
-    def _take(self, ranked):
-        if ranked != self.ranked:
-            self.ranked = ranked
-            self.store.set(record.KEY, [job.to_dict() for job in ranked])
+    def flush(self):
+        if self.ranked != self.saved:
+            self.store.set(record.KEY, [job.to_dict() for job in self.ranked])
+            self.saved = self.ranked
 
     def view(self, policy, snapshot):
         """The story and the jobs in order, as the page shows them."""

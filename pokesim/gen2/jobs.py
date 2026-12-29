@@ -128,30 +128,17 @@ def now(policy, snapshot, current_time):
     return record.Now(record.Job(record.STORY, KANTO), f'{(snapshot.badges >> 8).bit_count()} of 8 Kanto badges')
 
 
-def ranked(policy, snapshot, mem, Goal, current_time):
-    """The jobs the plan would start, best first, or None while it cannot rank them."""
-    from . import postgame
-    from .collection import journey, undone
-    if 'red' not in policy.completed or policy.in_league(snapshot):
+def ranked(policy, snapshot, current_time):
+    """The jobs the last decision weighed, best first, or None when it weighed none. It does not ask the rungs that
+    could not have won. The postgame rung offers one activity, so those behind it come from the last draw of its own."""
+    offers = {offer.candidate.key: offer for offer in getattr(policy, 'collection_offers', ())}
+    if policy.in_league(snapshot) or not offers or policy.collection_asked or policy.collection.get('funding') is not None:
         return None
-    with undone(policy):
-        policy.ladder_survey, policy.ladder_skipped = True, []
-        journey(policy, snapshot, mem, Goal)
-        if policy.ladder_hold is not None or policy.collection_asked:
-            return None
-        goals = {offer.candidate.key: offer for offer in policy.collection_offers}
-        found = []
-        for candidate in arbiter.rank(policy.ladder_offers):
-            offer = goals.get(candidate.key)
-            if offer is not None and offer.source != 'postgame':
-                found.append(job(policy, snapshot, offer.source, offer.goal, current_time))
-        # The postgame rung offers one activity, so the ones behind it come from its own ranking.
-        row = postgame.state(policy)['activity']
-        found.append(activity(policy, row) if row else None)
-        offers = postgame.offers(policy, snapshot, current_time)
-        for candidate in arbiter.rank([postgame.candidate(policy, snapshot, each) for each in offers.values()]):
-            found.append(activity(policy, offers[candidate.key]))
-    return record.distinct(found)
+    best = arbiter.rank([offer.candidate for offer in offers.values()])
+    found = [job(policy, snapshot, offers[row.key].source, offers[row.key].goal, current_time) for row in best]
+    running = (policy.collection.get('postgame') or {}).get('activity')
+    behind = ([running] if running else []) + (policy.postgame_ranking or [])
+    return record.distinct(found + [activity(policy, row) for row in behind])
 
 
 def met(snapshot, wanted):

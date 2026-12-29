@@ -36,14 +36,12 @@ def now(policy, snapshot):
 
 
 def ranked(policy, snapshot):
-    """The jobs the collection would start, best first, or None while it cannot rank them."""
+    """The jobs of the draw the last pick was made from, best first, or None before the first pick."""
     collection = policy.collection
-    rows = collection._named(snapshot, policy.nav, policy.rng)
-    if isinstance(rows, str):
+    if collection.ranking is None:
         return None
     paused = (collection.paused or {}).get('project')
-    projects = ([paused] if paused else []) + [project for _, project, _, failure, _, _ in rows if failure is None]
-    return record.distinct(job(project, snapshot.owned) for project in projects)
+    return record.distinct(job(project, snapshot.owned) for project in ([paused] if paused else []) + collection.ranking)
 
 
 def met(snapshot, wanted):

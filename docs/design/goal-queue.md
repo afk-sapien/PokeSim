@@ -69,7 +69,7 @@ The Queue page is one list. The story comes first and alone until the Champion i
 | The running job and the last ranking of a live game | `runtime/jobs.py` |
 | Which work is a job, and the ranking | `policies/jobs.py`, `gen2/jobs.py` |
 
-The next jobs come from the ranking the bot itself uses, so there may be fewer than three. It is read again when another job starts, at least ten game minutes after the last time, and changes nothing in the run. Inside the League or the Battle Tower the plan cannot be ranked, so the last ranking stands. The store keeps it under `bot-jobs-v1`. A job whose goal is met is left out.
+The next jobs come from the ranking the bot made its last pick from, so there may be fewer than three and none before the first pick. No plan is made for the page. A Gen II pick does not ask the rungs that could not win, so the list leaves those out. The ranking stands until the next pick, also inside the League or the Battle Tower and after a restart. Each save of the game writes it to the store under `bot-jobs-v1`. A job whose goal is met is left out.
 
 ## 8. Who may do what
 
