@@ -648,8 +648,10 @@ def buy_reserve(policy, snapshot, key):
 
 
 def pairing_waits(policy, snapshot):
+    """Whether a Day Care pairing could start with the money. None starts before Red is beaten."""
     from . import breeding, standdown
-    return (not policy.collection.get('breeding') and getattr(snapshot, 'daycare', None) is not None
+    return ('red' in policy.completed and not policy.collection.get('breeding')
+            and getattr(snapshot, 'daycare', None) is not None
             and not standdown.standing_down(policy, breeding.BREED_KEY) and bool(breeding.pairings(policy, snapshot)))
 
 
