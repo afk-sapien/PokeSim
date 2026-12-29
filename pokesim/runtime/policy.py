@@ -67,6 +67,8 @@ class Policy(Protocol):
     name = 'base'
     # What a person asked for (runtime/requests.py), or None in a policy that takes no requests.
     requests = None
+    # The bot's own jobs for the Queue page (runtime/jobs.py), or None where no page shows them.
+    jobs = None
     # Whether a request's catch is still being judged after its battle, so its limit does not end it yet.
     judging_catch = False
 
@@ -109,3 +111,20 @@ class Policy(Protocol):
         """What a person can ask of ``target``, a species for a hunt or a held Pokémon otherwise, and why not
         (docs/design/goal-queue.md section 5)."""
         raise ValueError('This policy takes no requests')
+
+    def bot_story(self, snapshot) -> dict | None:
+        """The ``title`` and ``note`` of the story while it goes before every job, or None."""
+        return None
+
+    def bot_job(self, snapshot):
+        """What the bot does of its own accord now (planning/jobs.py Now)."""
+        raise NotImplementedError
+
+    def bot_jobs(self, snapshot):
+        """The bot's own next jobs, best first, or None while they cannot be ranked. It draws no random number and
+        changes nothing in the run."""
+        raise NotImplementedError
+
+    def bot_job_met(self, snapshot, job) -> bool:
+        """Whether the goal of a ranked ``job`` is reached already."""
+        raise NotImplementedError

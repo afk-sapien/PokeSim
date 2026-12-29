@@ -1493,6 +1493,12 @@ def hunt_share(policy, snapshot, species):
     return next((share for share in HUNT_SHARES if keeps_share(policy, snapshot, species, share)), 0)
 
 
+def hunt_repeats(policy, snapshot, species):
+    """Whether a hunt for ``species`` only looks for a better copy of one held."""
+    return (species in snapshot.owned and not policy.demand.get(species)
+            and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot))
+
+
 def hunt_price(policy, snapshot):
     """The Pokédex hunt's tier, value and frames. A repeat is worth the catch a kept copy makes times the chance one
     turns up before the hunt stands down (values.hunt_catch)."""
@@ -1500,9 +1506,7 @@ def hunt_price(policy, snapshot):
     if not target:
         return Tier.PROGRESS, values.SMALL, ERRAND_FRAMES
     species = target['species']
-    repeat = (species in snapshot.owned and not policy.demand.get(species)
-              and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot)
-              or hunt_refused(policy, snapshot, species))
+    repeat = hunt_repeats(policy, snapshot, species) or hunt_refused(policy, snapshot, species)
     per = target_expected(policy, snapshot, target)
     if repeat:
         from .postgame import best_tail

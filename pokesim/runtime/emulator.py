@@ -341,8 +341,8 @@ class EmulatorBase(trace.QueueHost):
                 before()
             self._flush_before_restart()
             restart(self, self.generation, self._new_game(), self._start_new_game)
-            if (requests := getattr(self.policy, 'requests', None)) is not None:
-                requests.new_game()
+            for kept in (getattr(self.policy, 'requests', None), getattr(self.policy, 'jobs', None)):
+                getattr(kept, 'new_game', lambda: None)()
             self.replacements += 1
             return None
         path = self.store.state_path(arg)
