@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
 <link rel="stylesheet" href="${game_base}/static/panel.css?v=plain-2">
 <link rel="stylesheet" href="${game_base}/static/panel-journal.css?v=plain-1">
-<link rel="stylesheet" href="${game_base}/static/queue.css?v=4">
+<link rel="stylesheet" href="${game_base}/static/queue.css?v=5">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 </head>
 <body data-page="queue">
@@ -40,12 +40,12 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <p class="journal-empty" id="queue-opening" role="status">Opening the queue…</p>
 <div class="up-next" id="up-next" hidden>
 <section aria-labelledby="up-next-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="up-next-heading" tabindex="-1">Up next</h2><p class="queue-more" id="queue-more" hidden><a href="${game_base}/pokedex">Hunt from the Pokédex</a><a href="${game_base}/pc">Train or evolve from the PC</a><button type="button" data-marathon>Run a marathon</button></p><span class="micro" id="queue-count">0 of 20 requests</span></div>
+<div class="column-head"><h2 class="legend legend--ink" id="up-next-heading" tabindex="-1">Up next</h2><p class="queue-more" id="queue-more" hidden><a href="${game_base}/pokedex">Hunt from the Pokédex</a><button type="button" data-marathon>Run a marathon</button><a href="${game_base}/pc">Train or evolve from the PC</a></p><span class="micro" id="queue-count">0 of 20 requests</span></div>
 <div class="panel queue-panel">
 <ol class="queue-list" id="story-list" aria-label="The story" hidden></ol>
 <ol class="queue-list" id="queue-list" aria-label="Your requests in order" hidden></ol>
 <ol class="queue-list" id="job-list" aria-label="The bot's own jobs in order" hidden></ol>
-<div class="queue-empty" id="queue-empty"><p>Nothing is queued.</p><div class="queue-add" id="queue-add"><a class="key" href="${game_base}/pokedex">Hunt from the Pokédex</a><a class="key" href="${game_base}/pc">Train or evolve from the PC</a><button type="button" class="key" data-marathon>Run a marathon</button></div></div>
+<div class="queue-empty" id="queue-empty"><p>Nothing is queued.</p><div class="queue-add" id="queue-add"><a class="key" href="${game_base}/pokedex">Hunt from the Pokédex</a><button type="button" class="key" data-marathon>Run a marathon</button><a class="key" href="${game_base}/pc">Train or evolve from the PC</a></div></div>
 <p class="queue-error" id="queue-problem" role="alert" hidden></p>
 </div>
 </section>

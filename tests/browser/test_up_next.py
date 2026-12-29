@@ -88,7 +88,10 @@ def test_the_page_has_even_rows(page, live, width, height, look):
     assert width <= 860 or lede['x'] > title['right'] and lede['bottom'] <= title['bottom'] + 8
     # How to add more stays by the heading, while the large keys belong to an empty queue.
     heading, *more = [*boxes(page, '#up-next-heading'), *boxes(page, '#queue-more > *')]
-    assert [link['text'] for link in more] == ['Hunt from the Pokédex', 'Train or evolve from the PC', 'Run a marathon']
+    assert [link['text'] for link in more] == ['Hunt from the Pokédex', 'Run a marathon', 'Train or evolve from the PC']
+    # They follow each other like words, so no column leaves a gap.
+    assert all(after['x'] - before['right'] <= 16.5 for before, after in zip(more, more[1:]) if after['y'] == before['y'])
+    assert len({link['y'] for link in more}) <= 2
     assert more[0]['x'] > heading['right'] if width > 640 else min(link['height'] for link in more) >= 44
     assert not boxes(page, '#queue-add')
     again = boxes(page, '[data-again]')
@@ -233,7 +236,7 @@ def test_a_marathon_is_added_once(page, live):
 def test_an_empty_queue_offers_the_marathon_too(page, game, width, height):
     open_queue(page, game[0], width, height)
     keys = boxes(page, '#queue-add .key')
-    assert [key['text'] for key in keys][-1] == 'Run a marathon' and len(keys) == 3
+    assert [key['text'] for key in keys][1] == 'Run a marathon' and len(keys) == 3
     same([key['height'] for key in keys])
     assert page.evaluate(CUT, '#up-next') == []
     picture(page, 'up-next-empty')
