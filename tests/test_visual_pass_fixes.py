@@ -51,7 +51,8 @@ def test_pages_print_the_cartridge_dex_size_region_and_marathon(tmp_path):
     gold = TestClient(create_app(gen2_emulator(), Store(tmp_path / 'gold')))
     red = TestClient(create_app(SimpleNamespace(status=lambda: {}), Store(tmp_path / 'red')))
     assert '/251</span>' in gold.get('/').text and 'Somewhere in Johto and Kanto' in gold.get('/').text
-    assert 'Johto and Kanto, 251 entries' in gold.get('/pokedex').text
+    dex = gold.get('/pokedex').text
+    assert '<title>The Johto and Kanto Pokédex.' in dex and '>251 Pokémon</span>' in dex and '<h1>Pokédex</h1>' in dex
     stats = gold.get('/stats').text
     assert '<meta name="pokesim-dex-total" content="251">' in stats
     assert '<details id="marathon-records">' in stats and '>Johto Marathon</h3>' in stats

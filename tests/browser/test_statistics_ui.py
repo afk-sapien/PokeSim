@@ -298,8 +298,9 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     encounter(store, 123)
     page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
-    hunt = page.locator('#stats-hunt')
-    expect(page.locator('#stats-hunt-title')).to_have_text('Hunting for Scyther')
+    hunt = page.locator('#stats-hunt-count-row')
+    expect(hunt).to_be_visible()
+    expect(page.locator('#stats-now dt', has_text='Hunting')).to_have_count(0)
     expect(page.locator('#stats-hunt-where')).to_have_text('Safari Zone Center · Safari')
     expect(page.locator('#stats-hunt-count')).to_have_text(
         '1,201 wild encounters on this goal, 4 of them Scyther · 2h 14m of game time')
@@ -311,6 +312,12 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     page.reload()
     expect(page.locator('#stats-hunt-count')).to_have_text('Wild encounters not known · 2h 14m of game time')
     original = emu.status
+    named = {**original(), 'strategy': {'objective': {'title': 'Hunt in the Safari Zone Center'}, 'collection': {'version': 'red'}}}
+    monkeypatch.setattr(emu, 'status', lambda: named)
+    page.reload()
+    expect(page.locator('#stats-goal')).to_have_text('Hunt in the Safari Zone Center')
+    expect(hunt).to_be_visible()
+    expect(page.locator('#stats-hunt-where-row')).to_be_hidden()
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True})
     page.reload()
     expect(page.locator('#stats-playback')).to_have_text('Stopped')
@@ -388,7 +395,8 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     rows = page.locator('#stats-party > li')
-    expect(page.locator('#stats-party-count')).to_have_text('1 of 6, all able to battle')
+    expect(rows.first.locator('.ov-mon-top')).to_be_visible()
+    expect(page.locator('#stats-party-count')).to_have_text('')
     expect(rows).to_have_count(1)
     top = rows.first.locator('.ov-mon-top')
     expect(top.locator('.ov-px16').first).to_have_text(name)
@@ -405,13 +413,15 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     party.append(egg)
     page.reload()
     expect(rows).to_have_count(2)
-    expect(page.locator('#stats-party-count')).to_have_text('2 of 6, 1 Egg')
+    expect(page.locator('#stats-party-count')).to_have_text('')
     expect(rows.nth(1)).to_contain_text('7 egg cycles')
     expect(rows.nth(1)).to_contain_text('About 1,792 steps')
     expect(rows.nth(1).locator('img, .ov-num')).to_have_count(0)
+    party[0] = {**mon, 'hp': 0}
+    page.reload()
+    expect(page.locator('#stats-party-count')).to_have_text('2 of 6, 1 fainted, 1 Egg')
     party.clear()
     page.reload()
-    expect(page.locator('#stats-party-count')).to_have_text('No party yet')
     expect(rows).to_have_count(1)
     expect(rows.first).to_have_text('The first partner will appear here.')
     party.append(mon)
@@ -1015,7 +1025,7 @@ def test_phone_tabs_show_the_current_tab_whole_and_cut_no_label_at_the_start(pag
     url, _, _, _ = game
     page.set_viewport_size({'width': width, 'height': 800})
     page.goto(f'{url}/{tab}')
-    expect(page.get_by_role('heading', level=1)).to_have_text('Adventure stats' if tab == 'stats' else 'Notes from the road')
+    expect(page.get_by_role('heading', level=1)).to_have_text('Adventure stats' if tab == 'stats' else 'Journal')
     strip = page.locator('.rail nav[aria-label="Main navigation"]').evaluate('''nav => {
       const box = nav.getBoundingClientRect(), left = box.left + nav.clientLeft
       const label = tab => { const range = document.createRange(); range.selectNodeContents(tab); return range.getBoundingClientRect() }

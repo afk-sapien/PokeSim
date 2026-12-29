@@ -305,6 +305,8 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     page.set_viewport_size({'width': width, 'height': 844})
     library.open()
     confirm = page.locator('#pick-confirm')
+    expect(page.locator('.identity .who')).to_have_text('Trading')
+    expect(page.locator('.builder')).not_to_contain_text('From Crystal')
     expect(page.locator('#slot-send')).to_contain_text('Choose a Pokémon')
     expect(page.locator('#slot-get .slot-empty')).to_be_disabled()
     expect(confirm).to_be_disabled()

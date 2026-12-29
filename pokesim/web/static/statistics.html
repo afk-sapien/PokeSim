@@ -17,7 +17,7 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=queue-2">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=plain-1">
 <link rel="stylesheet" href="${game_base}/static/stats-pages.css?v=switches-1">
 <link rel="stylesheet" href="${game_base}/static/stats-overview.css?v=switches-1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
@@ -50,25 +50,24 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <p class="ov-goal-note" id="stats-goal-detail"></p>
 <dl>
 <div id="stats-place-row"><dt id="stats-place-label">Where</dt><dd id="stats-place">Not known yet</dd></div>
-<div id="stats-hunt" hidden><dt>Hunting</dt><dd id="stats-hunt-title"></dd></div>
 <div id="stats-hunt-where-row" hidden><dt>Where</dt><dd id="stats-hunt-where"></dd></div>
 <div id="stats-hunt-count-row" hidden><dt>Search</dt><dd id="stats-hunt-count"></dd></div>
 <div id="stats-achievement-row" hidden><dt>Last achievement</dt><dd id="stats-achievement"></dd></div>
 </dl>
 </div>
 <div class="ov-party-wrap" id="stats-party-section">
-<div class="ov-party-head"><h3 class="ov-px ov-px16">Party</h3><span class="ov-label" id="stats-party-count">—</span></div>
+<div class="ov-party-head"><h3 class="ov-px ov-px16">Party</h3><span class="ov-label" id="stats-party-count"></span></div>
 <ul class="ov-party" id="stats-party"><li class="ov-party-empty">The first partner will appear here.</li></ul>
 </div>
 </div>
 </section>
 
 <section class="ov-sec" id="stats-progress" aria-labelledby="stats-progress-heading">
-<div class="ov-sec-head"><h2 class="ov-px ov-px16" id="stats-progress-heading">The long run</h2><span class="ov-label">Goals still moving first, finished ones below</span></div>
+<div class="ov-sec-head"><h2 class="ov-px ov-px16" id="stats-progress-heading">The long run</h2></div>
 <div class="ov-panel ov-long" id="stats-long">
 <div id="stats-long-lead"><span class="ov-label">Gym badges</span><div class="ov-fig"><span class="ov-px ov-px40 ov-num">—</span><span class="ov-label">&nbsp;</span></div><div class="ov-meter" aria-hidden="true"><i></i></div><p>&nbsp;</p></div>
 <div id="stats-long-a"><span class="ov-label">League wins</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num" id="stats-league">—</span></div></div>
-<div id="stats-long-b"><span class="ov-label">Simulated playtime</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num" id="stats-playtime">—</span></div><p>Pauses excluded.</p></div>
+<div id="stats-long-b"><span class="ov-label">Simulated playtime</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num" id="stats-playtime">—</span></div></div>
 <p class="ov-done" id="stats-done"></p>
 </div>
 </section>
@@ -194,8 +193,8 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </footer>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="${game_base}/static/app.js?v=pass2-1"></script>
+<script src="${game_base}/static/app.js?v=plain-1"></script>
 <script src="${game_base}/static/progress.js?v=r0716b-1"></script>
-<script src="${game_base}/static/statistics.js?v=r0716b-1"></script>
+<script src="${game_base}/static/statistics.js?v=plain-1"></script>
 </body>
 </html>

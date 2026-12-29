@@ -45,7 +45,7 @@
   function renderItemArtwork(data) {
     renderPack('items', '#item-artwork', data, {on: 'Item icons active', off: 'Item icons hidden', use: 'Show item icons',
       rest: 'Download icons for all games', install: 'Install item icons',
-      feedback: data.busy ? 'Icons appear once the complete pack is ready.' : 'Stats → Items updates automatically. No simulation restart is needed.'})
+      feedback: data.busy ? 'Icons appear once the complete pack is ready.' : ''})
   }
   const refreshPortraits = async () => renderPortraits(await api('/api/v1/portraits'))
   const refreshItemArtwork = async () => renderItemArtwork(await api('/api/v1/item-artwork'))
