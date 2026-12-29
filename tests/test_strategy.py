@@ -224,6 +224,20 @@ def test_a_press_the_game_never_read_is_no_wall(held, counts):
     assert ((pad, 'down') in nav.blocked) is counts
 
 
+@pytest.mark.parametrize('hold,gap', [(8, 12), (4, 8)], ids=['on foot', 'on the Bicycle'])
+def test_two_presses_into_a_wall_block_it(hold, gap):
+    """The next Bicycle press starts 12 frames after the last, so its miss has to count by then."""
+    nav, memory = Navigator(), bytearray(65536)
+    square = (MAPS['ROUTE_17'], 5, 5)
+    memory[0xFFB4] = 0x40
+    for frame in (0, hold + gap):
+        nav.observe(square, frame)
+        [action] = nav.press(square, 'up', frame, memory, hold, gap)
+        assert not action.stop(hold)
+    nav.observe(square, 2 * (hold + gap))
+    assert (square, 'up') in nav.blocked
+
+
 def test_a_miss_after_a_block_ran_out_starts_a_new_count():
     """The way down from the Silph Co. 5F pad closed again after one missed press, for 600 frames each time."""
     nav = Navigator()

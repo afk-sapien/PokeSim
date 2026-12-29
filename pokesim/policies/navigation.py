@@ -21,6 +21,8 @@ FACING = {"down": 0, "up": 4, "left": 8, "right": 12}
 PAIR_COLLISIONS = {(ts, a, b) for ts, a, b in DATA["collision_pairs"]}
 WATER_TILESETS = {"OVERWORLD", "PLATEAU", "FOREST", "CAVERN", "SHIP_PORT"}
 WATER_TILES = (0x14, 0x32, 0x48)
+# The frames of a Bicycle press and its gap, the shortest step pressed. A step the game took shows by then.
+RIDING_PRESS = 12
 OPTIONAL_LIFTS = {MAPS[row.map] for row in HAND if row.kind == 'lift'}
 # Where a warp square whose own tile is not an arrival tile warps only while the player faces a carpet tile,
 # at the end of a step with the direction still held or on a press into the carpet (pokered
@@ -429,7 +431,7 @@ class Navigator:
             self.blocked.pop((source, direction), None)
             self.failures.pop((source, direction), None)
             self.attempt = None
-        elif frame - started >= 20:
+        elif frame - started >= RIDING_PRESS:
             if self.heard:
                 self._missed((source, direction), frame)
             self.attempt = None
