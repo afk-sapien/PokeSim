@@ -21,6 +21,8 @@ def job(project, owned):
     who, species = c.name(project['species']), c.dex(project['species'])
     if method == 'evolve':
         return record.evolve(c.name(project['parent']), who, species, species in owned)
+    if project.get('shiny'):
+        return record.shiny(who, species)
     if project.get('dv_hunt'):
         return record.better(who, species)
     trade = project.get('partner') or project.get('needed_capture')
@@ -30,7 +32,11 @@ def job(project, owned):
 def now(policy, snapshot):
     """What the bot does now (planning/jobs.py Now)."""
     project = policy.collection.project
-    if policy.requests is not None and policy.requests.active is not None or not project or snapshot.map in c.LEAGUE:
+    if policy.requests is not None and policy.requests.active is not None or not project:
+        return record.Now()
+    if project.get('serves'):
+        return record.Now(job(project['serves'], snapshot.owned), record.EARNING)
+    if snapshot.map in c.LEAGUE:
         return record.Now()
     return record.Now(job(project, snapshot.owned))
 

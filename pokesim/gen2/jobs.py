@@ -47,7 +47,7 @@ def training(policy, snapshot, project):
 
 
 def activity(policy, row):
-    """The job a postgame activity is. A League run is none."""
+    """The job a postgame activity is."""
     kind = row['kind']
     if kind == 'quality':
         return record.better(name(policy, row['species']), row['species'])
@@ -114,7 +114,9 @@ def picked(policy, snapshot, working, current_time):
 
 def collecting(policy, snapshot, current_time):
     """What the bot does once Red is beaten."""
-    if policy.in_league(snapshot) or policy.collection.get('funding') is not None or policy.collection.get('tower'):
+    if policy.collection.get('funding') is not None:
+        return record.Now(note=record.EARNING)
+    if policy.in_league(snapshot) or policy.collection.get('tower'):
         return record.Now()
     return record.Now(picked(policy, snapshot, getattr(policy, 'collection_goal', None), current_time))
 

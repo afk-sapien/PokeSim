@@ -38,12 +38,14 @@ class Jobs:
         story = policy.bot_story(snapshot)
         if story is not None:
             return {'story': story, 'jobs': []}
-        now = self.now
+        now, left = self.now, [job for job in self.ranked if not policy.bot_job_met(snapshot, job)]
         running = now.job
+        if running is None and now.note:
+            # The money goes to the next catch, whose balls or prize it pays for.
+            running = next((job for job in left if job.kind in record.CATCHES), None)
         rows = [] if running is None else [{'id': running.id, 'kind': running.kind, 'title': running.title,
                                             'note': now.note, 'state': 'running'}]
-        following = [job for job in self.ranked if (running is None or job.subject != running.subject)
-                     and not policy.bot_job_met(snapshot, job)]
+        following = [job for job in left if running is None or job.subject != running.subject]
         rows += [{'id': job.id, 'kind': job.kind, 'title': job.title, 'note': None, 'state': 'next'}
                  for job in following[:record.SHOWN]]
         return {'story': None, 'jobs': rows}
