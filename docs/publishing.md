@@ -83,7 +83,8 @@ platforms, and the acceleration job). The gate also requires a nightly or manual
 Python install workflow on the exact commit in which every job succeeded, the Apple Silicon
 ones included. When there is none it stops within a minute and prints the command that starts
 one from a temporary branch at the release commit. The gate looks at the commit of the run and
-not at its branch. When a newer full run of the same commit failed, it still passes and names that
+not at its branch. A full run of another commit with exactly the same files counts too, such as
+the head of the release pull request before its squash merge. When a newer full run of the same commit failed, it still passes and names that
 failure. The job list in `tools/release.py` is
 compared with the workflow files by `tests/test_release_gates.py`, so adding, renaming or
 removing a job in a workflow fails the tests until the gate agrees. The gate reads the list
