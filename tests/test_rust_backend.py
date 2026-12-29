@@ -16,7 +16,7 @@ def test_runtime_check_passes():
 def test_backend_is_pyboy_rs_with_a_format_15_body_and_its_own_section():
     provenance = runtime_provenance()
     assert provenance['backend'] == 'pyboy-rs'
-    assert provenance['state_format'] == 'pyboy-format-15+pyboy-rs-3'
+    assert provenance['state_format'] == 'pyboy-format-15+pyboy-rs-4'
     assert provenance['version'].startswith('0.2.')
 
 
