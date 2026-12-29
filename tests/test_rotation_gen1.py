@@ -211,7 +211,7 @@ def test_a_trainee_known_by_its_species_is_found_in_the_box_a_visit_left_it_in()
                        stored_pokemon=tuple((copy.box, copy.species, copy.level, copy.nick) for copy in copies))
     assert snapshot.party[0].species != sid(128)
     assert c.goal(view(kept)).key == 'party_collection' and c.project['box'] == 3
-    assert c.goal(view()) is None
+    assert c.goal(view(replace(kept, species=sid(16)))) is None
 
 
 def test_a_turn_looks_for_a_visit_only_now_and_then():

@@ -48,9 +48,9 @@ def ladder(monkeypatch, pick=None, writes=True, real=frozenset()):
 
 
 def expedition(data):
-    # A walking return of Suicune, so the returned rung is asked too.
+    # A walking return of Lugia, so the returned rung is asked too.
     return SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000,
-                           completed={'tower': 1}, returned={245}, goal=None, memory=None, turns=Turns(),
+                           completed={'tower': 1}, returned={249}, goal=None, memory=None, turns=Turns(),
                            in_league=lambda snapshot: False, no_room=lambda snapshot: False,
                            person=lambda snapshot, key, label, *where: Goal(key, label, where[0], 0, 0))
 

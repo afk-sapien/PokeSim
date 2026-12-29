@@ -520,9 +520,9 @@ class Partner(Kind):
             else:
                 # A visit in between may have put it into another box.
                 boxes = {mon['box'] for mon in s.storage_entries() if mon['species'] == p['parent']}
-                if not boxes:
+                if s.stored_pokemon and not boxes:
                     return None
-                if p.get('box') not in boxes:
+                if boxes and p.get('box') not in boxes:
                     p['box'] = min(boxes)
             if not c.partner_exchange_possible(s):
                 return None
