@@ -219,7 +219,7 @@
   .is-fixed .queue-row { padding-left: var(--s3); }
   .queue-ended { padding: var(--s3); }
   .column-head:has(> .queue-more) { flex-wrap: wrap; row-gap: 0; }
-  .queue-more { order: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; margin: 0; }
+  .queue-more { order: 1; column-gap: var(--s3); width: 100%; margin: 0; }
   .queue-more > :not([hidden]) { display: inline-flex; align-items: center; min-height: 44px; }
   .queue-add { display: grid; grid-template-columns: minmax(0, 1fr); }
   .queue-add .key { min-height: 44px; white-space: normal; }
