@@ -85,6 +85,16 @@ def test_a_request_that_waits_says_why_until_it_runs():
     assert (requests.view()['requests'][0]['state'], requests.view()['requests'][0]['why']) == ('running', None)
 
 
+def test_a_request_behind_the_running_one_waits_its_turn():
+    requests = add(Requests(), *(hunt(ident, species) for species, ident in enumerate('abcd', 1)))
+    for ident in 'abcd':
+        requests.wait(ident, 'The League run finishes first')
+    requests.wait('a', 'Needs a Super Rod')
+    requests.run('b')
+    assert [(row['state'], row['why']) for row in requests.view()['requests']] == [
+        ('waiting', 'Needs a Super Rod'), ('running', None), ('ready', None), ('ready', None)]
+
+
 def test_a_reload_stops_the_run_and_brings_back_what_it_undid():
     requests = add(Requests(), hunt(), hunt('b', 7))
     requests.run('a')

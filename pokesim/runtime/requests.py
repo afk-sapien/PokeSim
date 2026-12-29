@@ -84,9 +84,13 @@ class Requests:
         self._take(queue)
 
     def run(self, wanted):
-        """``wanted`` is the id of the request the policy works on, or None."""
+        """``wanted`` is the id of the request the policy works on, or None. Those behind it were not asked this
+        time, so their old reasons go and they wait their turn."""
         self.running = wanted
-        self.waits.pop(wanted, None)
+        ids = [row.id for row in self]
+        if wanted in ids:
+            for ident in ids[ids.index(wanted):]:
+                self.waits.pop(ident, None)
 
     def wait(self, wanted, why):
         self.waits[wanted] = why
