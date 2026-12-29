@@ -23,7 +23,8 @@ def test_a_hunt_that_had_its_turn_is_no_waste_and_one_given_up_early_is():
     rotation, hunts = Rotation(), HuntTurns()
     policy = SimpleNamespace(turns=SimpleNamespace(rotation=rotation))
     hunt, train = SimpleNamespace(key='collection_hunt'), SimpleNamespace(key='collection_train')
-    early, first, last, other = (['row', 100, False, {}] for _ in range(4))
+    early, first, last, other = (['row', 100, False, {'closed': how}] for how in ('switch', 'switch', None, None))
+    wasted = {'row': 200}
     rotation.begin(Work(SHINY, 1))
     assert hunts.look(policy, hunt, early) == []
     rotation.kind = None
@@ -33,8 +34,9 @@ def test_a_hunt_that_had_its_turn_is_no_waste_and_one_given_up_early_is():
     # A visit cut the turn's hunt in two.
     assert hunts.look(policy, train, other) == [] and hunts.look(policy, hunt, last) == []
     rotation.begin(Work(TRAIN, 3))
-    ended = hunts.look(policy, train, other)
-    assert len(ended) == 2 and ended[0] is first and ended[1] is last
+    hunts.credit(policy, train, other, wasted)
+    # The closed piece leaves the waste it was booked as, and the one still open never becomes any.
+    assert [each[2] for each in (early, first, last, other)] == [False, True, True, False] and wasted == {'row': 100}
     assert hunts.look(SimpleNamespace(), None, other) == []
 
 

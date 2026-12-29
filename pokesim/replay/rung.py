@@ -341,6 +341,13 @@ class HuntTurns:
             self.spans.append(span)
         return ended
 
+    def credit(self, policy, goal, span, wasted):
+        """Look, and take the spans of an ended turn out of ``wasted``."""
+        for each in self.look(policy, goal, span):
+            each[2] = each[3]['progressed'] = True
+            if each[3]['closed'] is not None:
+                wasted[each[0]] -= each[1]
+
 
 def run_one(args, watch=None):
     """Play one checkpoint and write its run file. ``watch(run, snapshot)`` ends the run early when true."""
@@ -435,10 +442,7 @@ def run_one(args, watch=None):
         trace.step(span[3], run.frame, spent, found, current, cards_now)
         # A span also counts when its own story objective, not done when it opened, shows done inside it.
         span[2] = span[2] or bool(found) or span[3]['done'] is not None
-        for each in hunts.look(run.policy, goal, span):
-            each[2] = each[3]['progressed'] = True
-            if each[3]['closed'] is not None:
-                wasted[each[0]] -= each[1]
+        hunts.credit(run.policy, goal, span, wasted)
         now = Counter(getattr(run.policy, 'flees', None) or {})
         if now != counted:
             flees[line].update(now - counted)
