@@ -1192,7 +1192,7 @@ class Collection:
         wanted = (self.project or {}).get('request')
         if wanted is None:
             return
-        request = next((row for row in asked or () if row.id == wanted), None)
+        request = next((row for row in asked or () if row.id == wanted and row.rests is None), None)
         if request is not None and asked.running != wanted:
             asked.run(wanted)
         if not s.in_battle:
@@ -1272,7 +1272,7 @@ class Collection:
             if request.id == running:
                 asked.run(running)
                 break
-            found = self._weigh_request(s, nav, request)
+            found = queue.RESTS if request.rests is not None else self._weigh_request(s, nav, request)
             if found is requests.DONE:
                 asked.finish(request.id)
             elif isinstance(found, str):

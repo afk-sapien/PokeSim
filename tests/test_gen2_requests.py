@@ -14,7 +14,7 @@ from pokesim.gen2.standdown import rung_key, stand_down, train_key
 from pokesim.gen2.training import identity
 from pokesim.planning import decide, values
 from pokesim.planning.arbiter import Tier
-from pokesim.planning.queue import AFTER_CHAMPION
+from pokesim.planning.queue import AFTER_CHAMPION, RESTS
 from pokesim.runtime.requests import Requests
 from pokesim.runtime.supervision import Tables
 from pokesim.trade.preferences import assign, tagged
@@ -123,6 +123,19 @@ def test_each_request_before_the_one_that_runs_waits_with_its_reason(ladder):
     rungs, pick = ladder.weigh()
     rungs.take(pick)
     assert ladder.requests.running == 'a' and ladder.requests.waits == {}
+
+
+def test_a_shiny_hunt_back_from_its_turn_lets_the_bot_go_first(ladder):
+    ladder.requests = queue({**hunt('a', success='shiny'), 'encounters': 1})
+    rungs, pick = ladder.weigh()
+    rungs.take(pick)
+    ladder.requests.saw()
+    ladder.requests.tick(100)
+    _, pick = ladder.weigh()
+    assert pick.source in {'story', 'gift'} and ladder.requests.waits == {'a': RESTS}
+    ladder.requests.own('a job', 1, 160)
+    ladder.requests.own('another', 1, 220)
+    assert ladder.weigh()[1].source == 'request'
 
 
 def test_the_bots_own_work_goes_on_when_every_request_waits(ladder):

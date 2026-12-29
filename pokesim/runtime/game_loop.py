@@ -105,6 +105,8 @@ class GameLoop:
         requests = getattr(policy, 'requests', None)
         if requests is not None:
             requests.tick(self.decider.clock(), self.battle or getattr(policy, 'judging_catch', False))
+            if requests.resting and not self.battle and snapshot.valid:
+                requests.own(policy.bot_job(snapshot).job, policy.bot_pick(), self.decider.clock())
         jobs = getattr(policy, 'jobs', None)
         if jobs is not None:
             jobs.tick(policy, snapshot)

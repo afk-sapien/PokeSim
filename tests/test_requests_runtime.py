@@ -54,8 +54,63 @@ def test_only_the_running_request_is_charged_and_no_gap_someone_else_used():
     assert requests.active.spent == 660
 
 
+def test_a_shiny_hunt_at_its_limit_goes_behind_the_others_and_keeps_its_count():
+    requests = add(Requests(), hunt(encounters=2), hunt('b', 7), hunt('c', 1))
+    requests.run('a')
+    run(requests, 0, 600)
+    for _ in range(2):
+        requests.saw()
+    requests.tick(660)
+    assert requests.running is None and [row.id for row in requests] == ['b', 'c', 'a']
+    behind = requests.queue.requests[-1]
+    assert (behind.spent, behind.seen, behind.out) == (660, 2, False) and behind.rests == 660 + record.REST
+    assert requests.queue.ended == () and requests.take_events() == [] and requests.queue.version == 3
+    # Another request takes the turn, so the hunt may run after it.
+    requests.run('b')
+    assert not requests.resting
+    requests.run('a')
+    requests.saw()
+    requests.tick(720)
+    assert requests.running == 'a' and requests.active.seen == 3
+
+
+def test_a_shiny_hunt_alone_waits_for_one_job_of_the_bot(store):
+    def turn():
+        requests.run('a')
+        requests.saw()
+        requests.tick(100)
+        assert requests.resting
+
+    requests, first, second = add(Requests(store), hunt(encounters=1)), object(), object()
+    turn()
+    for job, pick in ((None, None), ('train', first), (None, first), ('train', first)):
+        requests.own(job, pick, 200)
+        assert requests.resting
+    assert Requests(store).resting
+    requests.own('catch', first, 300)
+    assert not requests.resting
+    turn()
+    requests.own('train', first, 200)
+    # The same job again is a second one.
+    requests.own('train', second, 300)
+    assert not requests.resting
+    turn()
+    requests.own('train', first, 100 + record.REST)
+    assert requests.resting
+    requests.own('train', first, 101 + record.REST)
+    assert not requests.resting
+    turn()
+    requests.edit({'op': 'move', 'id': 'a', 'place': 0})
+    assert not requests.resting
+    turn()
+    requests.new_game()
+    assert not requests.resting and [row.id for row in requests] == ['a']
+
+
 def test_a_limit_ends_it_after_the_battle_and_is_journaled():
-    requests = add(Requests(), hunt(encounters=1), hunt('b', 7))
+    asked = hunt(encounters=1)
+    asked['target']['success'] = 'any'
+    requests = add(Requests(), asked, hunt('b', 7))
     requests.run('a')
     requests.tick(100)
     requests.saw()
