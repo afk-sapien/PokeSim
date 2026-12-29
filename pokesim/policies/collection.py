@@ -467,6 +467,20 @@ def snorlax_project(project):
     return bool(project and project.get('method') == 'static' and project.get('fragment') == 'SNORLAX')
 
 
+# The balls in the bag to wake Snorlax with: the shop's full stock, five more than the reserve of ten.
+WAKE_BALLS = 15
+
+
+def wake_balls_short(s):
+    """The balls to buy before Snorlax is woken. The battle keeps the Master Ball for a legendary."""
+    return max(0, WAKE_BALLS - sum(qty for item, qty in s.items if item in BALL_ITEMS and item != ITEMS['MASTER_BALL']))
+
+
+def can_wake(s):
+    """Whether Snorlax may be woken, since a game has no other: with room for the catch and balls to throw."""
+    return s.can_catch and not wake_balls_short(s)
+
+
 def legendary_project(project):
     return bool(project and project.get('method') == 'static'
                 and (SPECIES.get(project.get('species'), {}).get('dex') in (144, 145, 146, 150)
@@ -541,6 +555,7 @@ NO_STEP = decide.Failure(decide.NOT_NOW, 'it cannot start from here yet')
 NO_PARTNER = decide.Failure(decide.NOT_NOW, 'no Pokémon to trade for it yet')
 TOO_STRONG = decide.Failure(decide.NOT_NOW, 'the wild Pokémon there are too strong for the party')
 DEFERRED = decide.Failure(decide.NOT_NOW, 'it waits for a new move, party member or ball to catch it')
+NO_WAKE_BALLS = decide.Failure(decide.NOT_NOW, f'it needs {WAKE_BALLS} Poké Balls, or the money for them')
 NO_BETTER = decide.Failure(decide.NOT_NOW, 'not even a perfect wild copy would be kept over the copies held')
 KEEPS_NONE = decide.Failure(decide.NOT_NOW, 'the PC would keep no copy this hunt could meet')
 OTHER_PLACE = decide.Failure(decide.NOT_NOW, 'another place for it comes first')
@@ -1066,6 +1081,8 @@ class Collection:
             return species if met else None
         target = self._sought(project, species, map_id)
         self.refusal = self.refusal_roll = None
+        if self.woke(species, map_id):
+            return species
         partner = bool(project.get('partner')) and target == project.get('species')
         found = (target == species and snapshot is not None and dvs is not None
                  and catch_worth(snapshot, species, dvs, rated, watch, partner))
@@ -1084,6 +1101,12 @@ class Collection:
                 self.returned_legendaries = set(self.returned_legendaries) - {dex(species)}
             return None
         return target
+
+    def woke(self, species, map_id):
+        """Whether ``species`` is the Snorlax this project woke. A game has no other, so it is caught whatever the
+        PC thinks of a second copy."""
+        project = self.project or {}
+        return snorlax_project(project) and (species, map_id) == (project.get('species'), project['map'])
 
     def _sought(self, project, species, map_id):
         """The species a battle with ``species`` on ``map_id`` may catch again, or None."""
@@ -2101,6 +2124,7 @@ class Collection:
                     yield sid, source
 
     def _source_refusal(self, draw, sid, source, found):
+        from .ledger import cash_reserve
         s, mode = draw.s, source['method']
         if not found:
             if found.shortfall is not None or set(found.missing) == {HUNT_BALLS}:
@@ -2108,6 +2132,9 @@ class Collection:
             return needs(found)
         if mode == 'trade' and self.trade_candidate(s, source) is None:
             return NO_PARTNER
+        short = wake_balls_short(s) if snorlax_project(source) else 0
+        if short and s.money - cash_reserve(s) < short * PRICES[ITEMS['ULTRA_BALL']]:
+            return NO_WAKE_BALLS
         if mode == 'grass' and source.get('level', 100) > max(p.level for p in s.party) + 3:
             return TOO_STRONG
         # A catch the battle would only run from waits too.

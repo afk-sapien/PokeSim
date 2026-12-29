@@ -39,7 +39,7 @@ from .shopping import ShoppingController, no_ball_for_partner
 from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
-                         legendary_project, reserve_allows, snorlax_project)
+                         can_wake, legendary_project, reserve_allows, snorlax_project)
 from . import kinds
 from ..planning import values
 from ..planning import boss
@@ -960,7 +960,8 @@ class StrategicPolicy(Teller, Policy):
                          training_index=self.collection.trainee(s, project) if project and project['method'] == 'train' else None,
                          kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
                          keeps=self._keeps(s, enemy.species, mem), reserve=self._reserve(s, enemy.species, mem),
-                         pick=mem[W_PLAYER_SELECTED_MOVE], prized=bool(self.collection.met))
+                         pick=mem[W_PLAYER_SELECTED_MOVE],
+                         prized=bool(self.collection.met) or self.collection.woke(enemy.species, s.map))
         self.intent = decide(catch_attempts=self.catch_attempts)
         # The ball limit alone gave the catch up when the same battle with no ball thrown would still try.
         probe = decide(catch_attempts=0) if self.catch_attempts and not self.intent.catch else None
@@ -1566,6 +1567,10 @@ class StrategicPolicy(Teller, Policy):
     def _play_flute(self, s, project):
         """Wake Snorlax, or wait for the project's end once it left. No project is judged while the flute plays."""
         if project and event_set(s.event_flags, project['flag']):
+            return wait()
+        if project and not can_wake(s):
+            self.collection.abandon('Prepare balls and storage before Snorlax is woken')
+            self.goal = Goal('collect_plan', 'Prepare another expedition', 'Make room and restock before returning')
             return wait()
         return self._use_item(s, ITEMS["POKE_FLUTE"])
 

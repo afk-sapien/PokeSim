@@ -6,7 +6,7 @@ from typing import ClassVar
 from ..planning.errand import Errand
 from .battle import BALLS, CURES, HEALING, shopping_item
 from .progression import LEAGUE_TRAINERS, Goal
-from .collection import legendary_project
+from .collection import WAKE_BALLS, legendary_project, snorlax_project
 from . import kinds
 from .menus import MenuDecision, tap
 from ..planning.ledger import MONEY
@@ -46,6 +46,10 @@ OUTRANKS = {RESTORES: SPARE_CURES, BALL_KINDS: SPARE_CURES | {ITEMS['REVIVE']}}
 def hunting(project):
     """True for a repeat catch outside the Safari Zone, which brings its own balls."""
     return bool(project and project.get('repeat') and kinds.rules(project['method']).own_balls)
+
+
+def balls_to_carry(project):
+    return WAKE_BALLS if snorlax_project(project) else BALL_RESERVE
 
 
 def no_ball_for_partner(snapshot, goal):
@@ -202,7 +206,7 @@ class ShoppingController(Errand):
                 return SupplyPlan(Goal('restock', 'Raise the Safari Zone entry fee',
                                        'Sell spare valuables at a shop because the Safari Zone turns away anyone short of the fee',
                                        tuple(clerks), 'left', True))
-        ball_reserve = BALL_RESERVE
+        ball_reserve = balls_to_carry(project)
         balls = sum(qty for item, qty in snapshot.items if item in BALLS)
         medicine = sum(qty for item, qty in snapshot.items if item in HEALING)
         # Leaving the Safari Zone to sell costs the fee again, so a crowded bag there waits until the prizes have
