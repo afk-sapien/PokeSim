@@ -284,6 +284,31 @@ def leaves_for_visit(project):
     return not (visits(project) or project['method'] in ('marathon', 'rematch') or legendary_project(project))
 
 
+# What a Pokémon that stands on the map and battles like a trainer looks like.
+STANDING = frozenset({'SPRITE_BIRD', 'SPRITE_MONSTER', 'SPRITE_POKE_BALL'})
+
+
+@cache
+def people():
+    """(map, flag, number on the map, object) of each trainer outside the League."""
+    found = []
+    for trainer in DATA.get('trainers', []):
+        number, person = next((n, obj) for n, obj in enumerate(WORLD[trainer['map']]['objects'])
+                              if obj[4] == trainer['fragment'])
+        if trainer['map'] not in LEAGUE and person[2] not in STANDING:
+            found.append((trainer['map'], trainer['flag'], number, person))
+    return tuple(found)
+
+
+def unbeaten(s):
+    """{map: its trainers never beaten, as objects}, without those who left, such as the Rockets of Silph Co."""
+    left = {}
+    for m, flag, number, person in people():
+        if not event_set(s.event_flags, flag) and not object_hidden(s, m, number):
+            left.setdefault(m, []).append(person)
+    return left
+
+
 def takes_turn(project):
     """Whether ``project`` is a turn of the rotation, and not a visit, a request's or a League run for money."""
     return not (visits(project) or project['method'] == 'rematch' or project.get('request'))
@@ -425,6 +450,8 @@ SNORLAX = next(sid for sid, row in SPECIES.items() if row['dex'] == 143)
 # The Route 12 Snorlax, woken with the Poké Flute. Walking reopens it after the first battle.
 SNORLAX_SOURCE = {'map': MAPS['ROUTE_12'], 'method': 'static', 'fragment': 'SNORLAX',
                   'flag': 'EVENT_BEAT_ROUTE12_SNORLAX'}
+# The story walks around the other one, which sleeps at the top of Cycling Road.
+SECOND_SNORLAX = dict(SNORLAX_SOURCE, map=MAPS['ROUTE_16'], flag='EVENT_BEAT_ROUTE16_SNORLAX')
 
 
 def snorlax_project(project):
@@ -1684,7 +1711,7 @@ class Collection:
 
     def sources(self):
         rows = {int(k):v for k,v in DATA['versions'].get(self.version, {}).items()}
-        rows[SNORLAX] = [*rows.get(SNORLAX, ()), SNORLAX_SOURCE]
+        rows[SNORLAX] = [*rows.get(SNORLAX, ()), SNORLAX_SOURCE, SECOND_SNORLAX]
         return rows
 
     def returned_event(self, sid, source):
@@ -1709,12 +1736,8 @@ class Collection:
         if mode in ('gift','static'):
             objects = WORLD[source['map']]['objects']
             index = next((i for i,o in enumerate(objects) if source.get('fragment','') in o[4]),None)
-            if index is not None:
-                try:
-                    if object_hidden(s,source['map'],index):
-                        return False
-                except ValueError:
-                    pass
+            if index is not None and object_hidden(s, source['map'], index):
+                return False
         # Yellow gives Bulbasaur to a trainer whose Pikachu is happy, and Squirtle after the Thunder Badge.
         if YELLOW and source.get('fragment') == 'MELANIE' and getattr(s, 'pikachu_happiness', 0) < 147:
             return False
@@ -2051,7 +2074,8 @@ class Collection:
             number = dex(sid)
             for source in rows:
                 mode = source['method']
-                again = (mode in REPEATABLE or mode == 'fossil' or self.returned_event(sid, source)
+                again = (mode in REPEATABLE or mode == 'fossil' or source is SECOND_SNORLAX
+                         or self.returned_event(sid, source)
                          or legendary_project(source) and number in returned_legendaries
                          or mode == 'gift' and number in (106, 107) and number == self.dojo_choice)
                 if ((again or number not in s.owned) and self.available(s, source)
@@ -2079,7 +2103,7 @@ class Collection:
         event_key = self.returned_event(sid, source)
         if event_key:
             project.update(again, event_return=event_key, needed_capture=number not in s.owned)
-        elif mode == 'fossil' and number in s.owned:
+        elif (mode == 'fossil' or source is SECOND_SNORLAX) and number in s.owned:
             project.update(again)
         elif mode == 'trade':
             from ..trade.preferences import identity
@@ -2250,11 +2274,12 @@ class Collection:
                              'event_return': 'fossil'})
 
     def _draw_places(self, draw, rng):
-        """The trainers left on this map and one map the run has never seen."""
+        """Each map in reach with trainers left, and one map the run has never seen."""
         s = draw.s
-        for trainer in DATA.get('trainers', []):
-            if trainer['map'] == s.map and s.map not in LEAGUE and not event_set(s.event_flags, trainer['flag']):
-                self._add(draw, dict(trainer, method='trainer'))
+        for m in unbeaten(s):
+            trip = {'method': 'trainer', 'map': m}
+            if draw.distance_to(self.goal(s, trip).targets) is not None:
+                self._add(draw, trip)
         seen = {m for m, x, y in draw.nav.visits} | LEAGUE | {s.map}
         unseen = [(m, (m, w['warps'][0][0], max(0, w['warps'][0][1] - 1)))
                   for m, w in WORLD.items() if m not in seen and w['warps']]

@@ -99,11 +99,13 @@ class StoryWorld:
         return True
 
 
+CYCLING_HILL = MAPS['ROUTE_17']
+CYCLING_ROAD = (MAPS['ROUTE_16'], CYCLING_HILL)
+
+
 def _guard_gates():
     """(condition, tiles) for each guard or door that turns the player back until its condition holds."""
-    # Cycling Road stays closed with the Bicycle too. Route 17 pushes a player who presses nothing back
-    # down the hill, which undoes each short northbound press.
-    found = [(AnyOf(()), frozenset((MAPS[name], x, y) for x, y in coords)) for name, coords in gates.CYCLING_ROAD]
+    found = [(Item('BICYCLE'), frozenset((MAPS[name], x, y) for x, y in coords)) for name, coords in gates.CYCLING_ROAD]
     drink = AnyOf((Event(SAFFRON_OPEN),) + tuple(Item(name) for name in gates.DRINKS))
     found += [(drink, frozenset((MAPS[name], x, y) for x, y in coords)) for name, coords in gates.SAFFRON_GATES]
     route_23 = WORLD.get(MAPS['ROUTE_23'])
@@ -750,6 +752,15 @@ class Navigator:
         return self._neighbors(pos, frame, {})
 
     def _neighbors(self, pos, frame, indices):
+        ways = self._ways(pos, frame, indices)
+        if pos[0] not in CYCLING_ROAD:
+            return ways
+        # Route 17 pushes a player who presses nothing down the hill. That undoes each short northbound press
+        # and adds a tile or two to each step across, so those come first, best on the flat road above it.
+        return iter(sorted((way for way in ways if way[0] != 'up' or pos[0] != CYCLING_HILL),
+                           key=lambda way: way[0] == 'down'))
+
+    def _ways(self, pos, frame, indices):
         m, x, y = pos
         observed = self.edges.get(pos, {})
         for dr, q in sorted(observed.items()):

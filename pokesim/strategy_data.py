@@ -30,7 +30,11 @@ def event_set(flags: bytes, name: str) -> bool:
     return index // 8 < len(flags) and bool(flags[index // 8] & (1 << (index % 8)))
 
 
+TOGGLES = {(m, number): index for index, (m, number) in enumerate(DATA['toggle_objects'])}
+
+
 def object_hidden(snapshot, map_id, object_index):
-    index = DATA["toggle_objects"].index([map_id, object_index])
-    return (index // 8 < len(snapshot.hidden_objects)
+    """Whether the game has taken the object off its map. One it never takes off is not hidden."""
+    index = TOGGLES.get((map_id, object_index))
+    return (index is not None and index // 8 < len(snapshot.hidden_objects)
             and bool(snapshot.hidden_objects[index // 8] & (1 << (index % 8))))

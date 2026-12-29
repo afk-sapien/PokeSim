@@ -17,7 +17,8 @@ from ..strategy_data import ITEMS, MAPS, WORLD, event_set
 from . import collection as c
 from . import marathon, requests, training
 from .move_development import evolution_wait, move_name
-from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
+from .navigation import CYCLING_HILL
+from .progression import BAG_SLOTS, Goal, approaches_to, at, bag_room, object_goal
 
 # Run fields every kind may write. ``unkept`` ends a hunt for a linked adventure's copy once its battle runs
 # from the target. ``met`` is the wanted copy a request's hunt last met (Collection.meet).
@@ -423,16 +424,24 @@ class Rematch(Kind):
 class Trainer(Kind):
     kind = 'trainer'
     category = 'exploration'
-    about = 'battle a trainer not yet beaten'
+    about = 'battle the trainers of a map not yet beaten'
     params = (MAP,)
 
+    @staticmethod
+    def beside(s, m):
+        """Where to stand to meet each trainer left on map ``m``. On Cycling Road only their body stops the
+        Bicycle, so they are met from above."""
+        return tuple(spot for person in c.unbeaten(s).get(m, ()) for spot in approaches_to(m, person, person[:2])
+                     if m != CYCLING_HILL or spot[3] == 'down')
+
     def target(self, view, p):
-        return object_goal('collect_trainer', 'Meet an unbeaten trainer', 'Explore and earn experience and supplies',
-                           WORLD[p['map']]['symbol'], p['fragment'])
+        beside = self.beside(view.s, p['map'])
+        return Goal('collect_trainer', 'Meet an unbeaten trainer', 'Explore and earn experience and supplies',
+                    tuple(spot[:3] for spot in beside), beside[0][3] if beside else None, True, approaches=beside)
 
     def finished(self, view, run):
         super().finished(view, run)
-        return event_set(view.s.event_flags, run['flag'])
+        return not self.beside(view.s, run['map'])
 
 
 class Explore(Kind):

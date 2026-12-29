@@ -16,7 +16,7 @@ from pokecore.textmatch import ScreenText
 from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      enemy_dvs, field_cure, healing_item, hurts, needs_healing, ranked_moves, read_battler, replacement_slot,
                      story_ghost, useful_capture)
-from .navigation import DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
+from .navigation import CYCLING_HILL, DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
 from .naming import NamingController
 from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
@@ -1048,6 +1048,10 @@ class StrategicPolicy(Teller, Policy):
         text = ScreenText(scr.text.upper())
         if self.intent and self.intent.kind == "fight" and ("DISABLED" in text or "NO PP" in text):
             self.intent = None
+        if self.detour.chatting:
+            self.reason = 'Finish the chat'
+            # The A that closes a short text can open it again.
+            return tap('b', 6, 24)
         if self.goal.key.startswith('collect_') or self.collection.completed_champion and s.map in LEAGUE:
             self.reason = 'Advance the collection interaction'
             return tap('a', 6, 24)
@@ -1535,6 +1539,8 @@ class StrategicPolicy(Teller, Policy):
             self.goal = Goal('collect_plan', 'Prepare another expedition', 'Make room and restock before returning')
             return wait()
         if goal.key == "snorlax" or goal.key == 'collect_static' and snorlax_project(project):
+            if project and event_set(s.event_flags, project['flag']):
+                return wait()
             action = self._use_item(s, ITEMS["POKE_FLUTE"])
             if action:
                 return action
@@ -1678,8 +1684,10 @@ class StrategicPolicy(Teller, Policy):
             if actions:
                 return actions
         self.watch.begin('move', f'Move {direction} or cross into the next area', s, pos)
-        # The Bicycle covers a tile in 8 frames, half a walking step, so a shorter press keeps pace with it.
-        return self.nav.press(pos, direction, s.frame, mem, *((4, 8) if state == 1 else ()))
+        # The Bicycle covers a tile in 8 frames, half a walking step, so a shorter press keeps pace with it. On
+        # Cycling Road the hill takes over between two presses, so the button stays down.
+        press = () if state != 1 else (11, 1) if s.map == CYCLING_HILL else (4, 8)
+        return self.nav.press(pos, direction, s.frame, mem, *press)
 
     def _push(self, s, mem, direction):
         """Press one step of a boulder plan, on foot, since on the Bicycle this press covers two squares."""

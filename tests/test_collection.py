@@ -773,6 +773,18 @@ def test_missing_returning_snorlax_is_a_new_pokedex_entry():
                                  (MAPS['ROUTE_12'], 10, 61), (MAPS['ROUTE_12'], 9, 62)}
 
 
+@pytest.mark.parametrize('beaten, offered', [((), True), (('EVENT_BEAT_ROUTE16_SNORLAX',), False)])
+def test_the_snorlax_the_story_walked_around_is_woken_once_though_one_is_owned(beaten, offered):
+    c, s, _ = snorlax_world(map=MAPS['ROUTE_16'], x=30, y=10, owned=frozenset(range(1, 152)),
+                            event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_BEAT_ROUTE12_SNORLAX', *beaten))
+    c.returned_events = {}
+    nav = Navigator()
+    nav.update_story(s)
+    c.clock = 10000
+    found = [project for project in c.offers(s, nav, random.Random(1))[1].values() if project.get('fragment') == 'SNORLAX']
+    assert [(project['map'], project['repeat']) for project in found] == [(MAPS['ROUTE_16'], True)] * offered
+
+
 def test_snorlax_battle_without_a_catch_ends_the_project():
     c, s, _ = snorlax_world()
     nav = Navigator()
@@ -802,6 +814,17 @@ def test_the_flute_wakes_snorlax_only_with_a_ball_the_battle_throws_at_it(monkey
     policy._overworld(s, bytearray(65536))
     assert (ITEMS['POKE_FLUTE'] in used) is woken
     assert (policy.goal.key == 'collect_static') is woken
+
+
+def test_the_flute_stays_in_the_bag_once_snorlax_left(monkeypatch):
+    # Each use runs a shortcut, and no project is judged while one runs.
+    c, s, source = snorlax_world(x=10, y=63, event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_BEAT_ROUTE12_SNORLAX'))
+    policy, used = StrategicPolicy(1), []
+    policy.nav.update_story(s)
+    monkeypatch.setattr(policy, '_use_item', lambda s, item, *args, **kw: used.append(item))
+    project = dict(source, species=sid(143))
+    policy._arrived(s, bytearray(65536), c.goal(s, project), project, (s.map, s.x, s.y))
+    assert used == []
 
 
 @pytest.mark.parametrize('dex, fragment, offered', [(143, 'SNORLAX', False), (150, 'MEWTWO', True)])
