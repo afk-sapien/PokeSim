@@ -110,7 +110,7 @@ def picked(policy, snapshot, working, current_time):
 def collecting(policy, snapshot, current_time):
     """What the bot does once Red is beaten."""
     if policy.in_league(snapshot) or policy.collection.get('funding') is not None:
-        return record.Now(why=record.AFTER_LEAGUE)
+        return record.Now()
     if policy.collection.get('tower'):
         return record.Now(why=AFTER_TOWER)
     goal, working = policy.goal, getattr(policy, 'collection_goal', None)

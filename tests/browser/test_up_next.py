@@ -180,9 +180,9 @@ def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
     assert page.evaluate(CUT, '#up-next') == []
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     picture(page, 'up-next-jobs')
-    policy.now = jobs.Now(why=jobs.AFTER_LEAGUE)
+    policy.now = jobs.Now(why=jobs.after('Collect the Old Amber'))
     policy.jobs.tick(policy, emu.snapshot, 1)
-    expect(page.locator('#queue-pause')).to_have_text(jobs.AFTER_LEAGUE, timeout=9000)
+    expect(page.locator('#queue-pause')).to_have_text('Starts after this: Collect the Old Amber', timeout=9000)
     expect(rows).to_have_count(3)
     picture(page, 'up-next-pause')
 

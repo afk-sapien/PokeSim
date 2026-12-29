@@ -50,11 +50,11 @@ def test_the_last_ranking_stands_in_the_league_and_after_a_restart():
     jobs = Jobs(store)
     policy.ranked = (CATCH, BETTER)
     jobs.tick(policy, SNAPSHOT, 0)
-    policy.now, policy.ranked = record.Now(why=record.AFTER_LEAGUE), None
+    policy.now, policy.ranked = record.Now(), None
     again = Jobs(store)
     for run in (jobs, again):
         run.tick(policy, SNAPSHOT, APART)
-        assert shown(run, policy) == ([('Catch Abra', 'next'), ('Get a better Ditto', 'next')], record.AFTER_LEAGUE)
+        assert shown(run, policy) == ([('Catch Abra', 'next'), ('Get a better Ditto', 'next')], None)
     policy.done = {CATCH.subject}
     assert shown(again, policy)[0] == [('Get a better Ditto', 'next')]
     policy.done = {CATCH.subject, BETTER.subject}
@@ -132,12 +132,12 @@ def test_gen1_ranks_the_jobs_as_the_draw_does_and_changes_nothing(make):
     assert caught and caught == list(wanted)[:len(caught)]
 
 
-def test_gen1_a_league_run_is_no_job_and_says_so():
+def test_gen1_a_league_run_is_no_job():
     policy, state = gen1_policy()
     policy.collection.project = {'method': 'rematch'}
-    assert gen1_jobs.now(policy, state) == record.Now(why=record.AFTER_LEAGUE)
+    assert gen1_jobs.now(policy, state) == record.Now()
     policy.collection.project = None
-    assert gen1_jobs.now(policy, replace(state, map=MAPS['LANCES_ROOM'])).why == record.AFTER_LEAGUE
+    assert gen1_jobs.now(policy, replace(state, map=MAPS['LANCES_ROOM'])) == record.Now()
     assert gen1_jobs.ranked(policy, replace(state, map=MAPS['LANCES_ROOM'])) is None
 
 
@@ -187,10 +187,10 @@ def test_gen2_reads_the_job_of_the_rung_that_runs(data):
     assert gen2_jobs.now(policy, state, 'day') == record.Now(why='Starts after this: Search')
 
 
-def test_gen2_the_league_and_the_tower_say_what_the_jobs_wait_for(data):
+def test_gen2_the_league_and_the_tower_are_no_job(data):
     policy, state = gen2_policy(data), snapshot([lead()])
     policy.collection['funding'] = 4
-    assert gen2_jobs.now(policy, state, 'day').why == record.AFTER_LEAGUE
+    assert gen2_jobs.now(policy, state, 'day') == record.Now()
     policy.collection.clear()
     policy.collection['tower'] = {'phase': 1}
     assert gen2_jobs.now(policy, state, 'day').why == gen2_jobs.AFTER_TOWER

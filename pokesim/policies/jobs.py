@@ -32,7 +32,7 @@ def now(policy, snapshot):
     if policy.requests is not None and policy.requests.active is not None:
         return record.Now()
     if snapshot.map in c.LEAGUE or project and project['method'] == 'rematch':
-        return record.Now(why=record.AFTER_LEAGUE)
+        return record.Now()
     title = None if goal is None else goal.title
     found = job(project, snapshot.owned) if project else None
     if found is None:

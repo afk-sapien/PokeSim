@@ -13,7 +13,6 @@ SHOWN, KEPT = 3, 12
 
 CATCH, BETTER, SHINY, TRAIN, EVOLVE, MARATHON, STORY = 'catch', 'better', 'shiny', 'train', 'evolve', 'marathon', 'story'
 CHAMPION = 'Become Champion'
-AFTER_LEAGUE = 'Starts after this League run'
 
 
 @dataclass(frozen=True)
