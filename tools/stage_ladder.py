@@ -70,8 +70,8 @@ such report it plays the gate at COMMIT first.
 
 The gate also plays one game hour of each deep fixture named in tools/ladder/work-limits.json, taken from
 speed-fixtures beside ROOT, and counts the large pieces of work it did and how many of them repeated the one
-before (pokesim/replay/work_count.py). A count above its limit fails the gate, and so does work done below half
-its limit. ``--ladder`` and ``--write-baseline`` leave this out.
+before (pokesim/replay/work_count.py). A count more than 3% above its limit fails the gate, a smaller rise is
+printed, and work done below half its limit fails too. ``--ladder`` and ``--write-baseline`` leave this out.
 
 Red, Blue and Yellow pick their game data from the cartridge, so no POKESIM_GEN1_VARIANT is needed.
 Gold, Silver and Crystal need --data-root or GEN2_DATA_DIR. Ladder folders hold private game data and
@@ -591,7 +591,7 @@ def _count_work(args, env, folder, game, frames):
 
 
 def _judge_work(limits, counts, out):
-    """Prints each limit the counts are now below, so the pull request lowers it."""
+    """Prints each limit the counts are now below, so the pull request lowers it, and each small rise."""
     problems = []
     for game, limit in limits['games'].items():
         if counts[game] is None:

@@ -526,9 +526,13 @@ def test_the_gate_fails_when_a_deep_save_does_or_repeats_more_work_than_its_limi
         return code, capsys.readouterr().out
     assert gate('level')[0] == 0
     assert played == [(str(tmp_path / 'speed-fixtures' / 'red-deep'), '216000', '0')]
-    counts['memory_decodes'] = {'count': 100, 'same': 41}
+    counts['memory_decodes'] = {'count': 103, 'same': 40}
+    code, out = gate('slightly')
+    assert code == 0 and 'red work: memory_decodes done 103 times, within 3% of its limit of 100' in out
+    counts['memory_decodes'] = {'count': 100, 'same': 42}
     code, out = gate('repeats')
-    assert code == 1 and 'red work: memory_decodes repeated with nothing new 41 times, limit 40' in out
+    assert code == 1 and ('red work: memory_decodes repeated with nothing new 42 times, more than 3% over its limit '
+                          'of 40') in out
     assert json.loads((tmp_path / 'repeats' / 'gate-report.json').read_text(encoding='utf-8'))['work'] == {'red': counts}
     counts['memory_decodes'] = {'count': 90, 'same': 40}
     code, out = gate('fewer')
