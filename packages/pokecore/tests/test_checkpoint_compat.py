@@ -15,8 +15,8 @@ from test_rtc import ClockBackend, NoRtcBackend, machine, rtc_file
 
 
 # The state format pyboy-rs 0.2 writes and the formats it loads, so the metadata tests need no emulator.
-FORMATS = ("pyboy-format-15+pyboy-rs-3",
-           frozenset({"pyboy-format-15"} | {f"pyboy-format-15+pyboy-rs-{section}" for section in (1, 2, 3)}))
+FORMATS = ("pyboy-format-15+pyboy-rs-4",
+           frozenset({"pyboy-format-15"} | {f"pyboy-format-15+pyboy-rs-{section}" for section in (1, 2, 3, 4)}))
 
 
 def provenance(**changes):
