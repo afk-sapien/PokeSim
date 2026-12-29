@@ -65,9 +65,8 @@ Switching it off stops only automatic trades. Other adventures still collect for
 it, and trades you pick by hand still reach it. The switch shows Off for an
 adventure with automatic trading switched off.
 
-Automatic trades start by themselves when a useful exchange is ready, with no
-approval step. There is no wish list. One saved by an earlier 0.5.0 build is
-ignored and left in storage.
+Automatic trades start by themselves, with no approval step. There is no wish list.
+One saved by an earlier 0.5.0 build is ignored and left in storage.
 
 Automatic trading also follows fixed rules that no setting changes:
 
@@ -76,6 +75,13 @@ Automatic trading also follows fixed rules that no setting changes:
    a new Pokédex entry for the other adventure.
 3. Active party members and Pokémon in a project stay home.
 4. A Pokémon in a hand-picked trade is left for that trade.
+5. A game keeps the 10 Pokémon it received last. It does not trade them on, and
+   releases one only when its boxes are full and nothing else may go.
+6. A Pokémon never goes back to a game it left, unless it brings a new Pokédex entry.
+
+A trade that helps at least one of the two games comes first. One that brings no new
+Pokédex entry waits until both games have not traded for 30 minutes. When no trade
+helps and both have not traded for 2 hours, they swap two spare Pokémon as friends.
 
 Trades you pick by hand ignore locks and these rules. Only the limits in
 [Make a trade](#make-a-trade) apply to them.

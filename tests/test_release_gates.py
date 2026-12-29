@@ -342,7 +342,7 @@ def test_gate_main_stops_on_temporary_pins(tmp_path, monkeypatch, capsys):
     assert 'Release pins are not final' in str(stopped.value)
 
 
-SHA = 'a' * 40
+SHA, TREE = 'a' * 40, 'd' * 40
 NOW = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
 STAMP = '2026-12-18T11:50:00.1234567Z '
 
@@ -374,7 +374,7 @@ class GitHub:
 
     def __init__(self, monkeypatch, runs, jobs, compare='identical', logs=None):
         self.runs, self.jobs, self.compare, self.logs = runs, jobs, compare, logs or {}
-        self.published, self.reruns, self.paths, self.tools, self.earlier = None, [], [], {}, {}
+        self.published, self.reruns, self.paths, self.tools, self.earlier, self.parents = None, [], [], {}, {}, {}
         monkeypatch.setattr(release, 'request', self.request)
         monkeypatch.setattr(release, 'utcnow', lambda: NOW)
 
@@ -391,7 +391,7 @@ class GitHub:
             # filter=all adds the jobs of the attempts before the newest one.
             body = {'jobs': self.jobs[int(found[1])] + ('filter=all' in path) * self.earlier.get(int(found[1]), [])}
         elif found := re.fullmatch(r'repos/o/r/commits/(\w{40})', path):
-            body = {'parents': [{'sha': self.parents[found[1]]}]}
+            body = {'parents': [{'sha': self.parents.get(found[1])}], 'commit': {'tree': {'sha': TREE}}}
         elif found := re.fullmatch(r'repos/o/r/contents/tools/release\.py\?ref=(\w{40})', path):
             if (text := self.tools.get(found[1], CURRENT)) is None:
                 raise HTTPError(path, 404, 'Not Found', {}, None)
@@ -1002,6 +1002,16 @@ def test_a_nightly_or_manual_run_of_the_exact_commit_passes_a_public_release(mon
     {'path': '.github/workflows/other/python-install.yml'}, {'head_repository': {'full_name': 'fork/r'}}])
 def test_no_other_run_stands_in_for_the_apple_silicon_run(monkeypatch, capsys, change):
     on_main(monkeypatch, {**run_of(9, 'python-install.yml', 'workflow_dispatch'), **change})
+    assert ask_gate(monkeypatch, capsys, rounds=[lambda: None])[0] == f'Gate failed for {FULL} at {SHA}.'
+
+
+def test_a_full_run_of_another_commit_passes_only_with_the_same_files(monkeypatch, capsys):
+    other = {**run_of(9, 'python-install.yml', 'workflow_dispatch'), 'head_sha': 'c' * 40, 'head_commit': {'tree_id': TREE}}
+    waits = run_of(10, 'python-install.yml', 'workflow_dispatch', status='queued')
+    on_main(monkeypatch, other, waits)
+    code, out = ask_gate(monkeypatch, capsys)
+    assert code is None and f'{FULL}: ok: run 9 attempt 1 of cccccccccccc, which has the same files: ' in out
+    on_main(monkeypatch, {**other, 'head_commit': {'tree_id': 'e' * 40}})
     assert ask_gate(monkeypatch, capsys, rounds=[lambda: None])[0] == f'Gate failed for {FULL} at {SHA}.'
 
 

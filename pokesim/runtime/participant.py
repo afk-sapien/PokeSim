@@ -132,6 +132,8 @@ def _promote(store, record):
         add_partners(db, [value for value in record.get('incoming_trainers') or () if value is not None])
         # Store.trade_partners reads the row again after this commit.
         store._trade_partners = None
+        from ..trade.friends import add as add_friend
+        add_friend(db, record.get('incoming_key'))
         if record.get('cartridge_generation') == 2:
             # Only the receiving side counts a shiny, once per exchange however often this commit is retried.
             from ..shiny import record as record_shiny
@@ -461,29 +463,6 @@ class Participant:
             raise ValueError(row['blocked'])
         return row
 
-    def would_keep(self, data):
-        """Whether the PC would keep an incoming trade rather than release it at the next visit. Without this
-        check two games can trade the same species back and forth forever."""
-        from .. import pcvalue
-        dex, level, gift = data.get('dex'), data.get('level', 5), data.get('gift', False)
-        dvs, stat_exp = list(data.get('dvs') or ()), list(data.get('stat_exp') or ())
-        if (type(dex) is not int or not 1 <= dex <= 251 or type(level) is not int or not 1 <= level <= 100
-                or type(gift) is not bool or any(len(values) not in (0, 5) or any(type(value) is not int or value < 0 for value in values)
-                       for values in (dvs, stat_exp))):
-            raise ValueError('Invalid incoming Pokémon')
-        policy, snapshot = getattr(self.emu, 'policy', None), getattr(self.emu, 'snapshot', None)
-        if snapshot is None or not hasattr(policy, 'pc_rated'):
-            return {'keep': True}
-        incoming = pcvalue.incoming(dex, str(data.get('name') or '?')[:20], level, dvs=dvs, stat_exp=stat_exp,
-                                    gift=gift)
-        owned = getattr(snapshot, 'owned', None)
-        rows = policy.pc_rated(snapshot, extra=(incoming,))
-        # The PC visit the trade brings must not release it or a rarer copy (pcvalue.pushes_out).
-        counts = getattr(snapshot, 'box_counts', None)
-        return {'keep': pcvalue.worth(rows, missing=owned is not None and dex not in owned,
-                                      headroom=sum(20 - count for count in counts) if counts else None,
-                                      active_box=getattr(snapshot, 'active_box', None)).keep}
-
     def collection_demand(self, data):
         requests = data.get('requests', {})
         if not isinstance(requests, dict) or len(requests) > 151:
@@ -625,6 +604,7 @@ class Participant:
 
     def incoming_record(self, record, data):
         from ..league_partners import validate
+        from ..trade import friends
         from ..trade.preferences import signature as identity
         from ..ram import individual_data
         if record.get('time_capsule'):
@@ -643,6 +623,7 @@ class Participant:
         incoming_mon['nick'] = decode_text(bytes.fromhex(data['incoming']['nickname']))
         incoming_key = identity(incoming_mon)
         record['incoming_league_record'] = validate(data.get('incoming_league_record'), incoming_key, incoming_mon)
+        record['incoming_key'] = friends.name(incoming_mon)
         from ..trade.partners import received
         record['incoming_trainers'] = [received(data['incoming']['struct'])]
 
@@ -799,7 +780,7 @@ def install(app, runtime, participant_type=Participant):
 
     @app.post('/internal/participant/{operation}')
     async def command(operation: str, request: Request):
-        if operation not in {'prepare', 'stage', 'apply', 'release', 'abort', 'collection_demand', 'would_keep'}:
+        if operation not in {'prepare', 'stage', 'apply', 'release', 'abort', 'collection_demand'}:
             raise HTTPException(404)
         from ..request_body import json_body
         data = await json_body(request, limit=262144)

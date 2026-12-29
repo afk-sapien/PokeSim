@@ -994,6 +994,17 @@ class Gate:
             judged.append((run, state, f'{label}: {reason}', failed))
         return self.settle(*judged[0])
 
+    def full_runs(self, workflow):
+        """The newest nightly and manual runs of this commit and of any commit with the same files, newest first.
+        A squash merge gives the files a pull request tested to a new commit."""
+        tree = api(f'repos/{self.repo}/commits/{self.sha}', self.token)['commit']['tree']['sha']
+        found = [run for event in ('schedule', 'workflow_dispatch') for run in api(
+            f'repos/{self.repo}/actions/workflows/{workflow}/runs?event={event}&per_page=100', self.token)['workflow_runs']
+            if run['event'] == event and run['path'] == f'.github/workflows/{workflow}'
+            and run['head_repository']['full_name'] == self.repo
+            and (run['head_sha'] == self.sha or (run.get('head_commit') or {}).get('tree_id') == tree)]
+        return sorted(found, key=lambda run: run['id'], reverse=True)
+
     def full_run(self, workflow):
         """Return (state, reason, url) for the jobs a push run of this commit leaves out.
 
@@ -1005,9 +1016,7 @@ class Gate:
             return 'stop', f'tools/release.py at {self.sha[:12]} does not say which jobs its runs need', None
         if workflow not in own.full:
             return 'ok', 'the push run of this commit had every job', None
-        runs = sorted((run for run in self.every_run(workflow, self.sha)
-                       if run['event'] in ('schedule', 'workflow_dispatch') and run['path'] == f'.github/workflows/{workflow}'
-                       and run['head_repository']['full_name'] == self.repo), key=lambda run: run['id'], reverse=True)
+        runs = self.full_runs(workflow)
         if not runs:
             looked, self.looked = self.looked, True
             return 'stop' if looked else 'wait', (
@@ -1018,6 +1027,8 @@ class Gate:
         judged = []
         for run in runs:
             label = f"run {run['id']} attempt {run['run_attempt']}"
+            if run['head_sha'] != self.sha:
+                label += f" of {run['head_sha'][:12]}, which has the same files"
             if run['status'] != 'completed':
                 judged.append((run, 'wait', f"{label} {run['status']}", []))
                 continue

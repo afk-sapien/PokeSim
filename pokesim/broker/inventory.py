@@ -96,7 +96,7 @@ def normalise(instance: str, url: str, payload: dict, protected=(), demand=None,
                         if mon['species'] not in off_limits and automatic_trade_protected(mon, party + boxes)}
     # A trade of a key picks a party copy first, so never offer a boxed twin of a party member.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
-    available = [mon for mon in boxes if not is_perfect(mon) and not is_shiny(mon) and mon.get('trade_preference') not in ('withdrawn', 'locked')
+    available = [mon for mon in boxes if not is_perfect(mon) and not is_shiny(mon) and mon.get('trade_preference') not in ('withdrawn', 'locked', 'friend')
                  and not mon.get('trade_ambiguous') and mon.get('trade_key') not in party_keys
                  and (mon.get('trade_preference') == 'offered'
                       or (mon['box'], mon['position']) not in investment_slots)]

@@ -14,7 +14,7 @@ from ..shiny import shiny_bytes
 from ..runtime import trace
 from ..runtime.participant import Participant as BaseParticipant, BUSY, _save, _artifact, arrived, keeps, manual_rows, merge_partners
 from ..runtime.requests import queue_of
-from ..trade import SEALED
+from ..trade import SEALED, friends
 from ..trade.partners import received
 from ..trade.preferences import answers, apply, base, name as setting_name, protected, tagged
 from .cable_verification import available_trade_item, checkpoint_clock, continue_save, evolved_species, individual_key, party, verify_exchange
@@ -106,7 +106,7 @@ def offers(emu, payload):
         return []
     party = payload.get('party') or []
     stored = (payload.get('storage') or {}).get('pokemon') or []
-    held = Counter(mon['species'] for mon in party + stored)
+    held = Counter(mon['species'] for mon in party + stored if not mon.get('egg'))
     stock = _stock(emu, party + stored)
     # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
     from ..trade.worth import given
@@ -296,7 +296,9 @@ class Participant(BaseParticipant):
         if record.get('time_capsule'):
             from .timecapsule_records import to_gen2
             league = to_gen2(league, data['incoming'], self.emu.data)
-        record['incoming_league_record'] = validate(league, self.emu.data, mon_view(mon, egg_view=True))
+        view = mon_view(mon, egg_view=True)
+        record['incoming_key'] = friends.name(view)
+        record['incoming_league_record'] = validate(league, self.emu.data, view)
 
     def verify_result(self, record, result, state, save, incoming):
         data = self.emu.data

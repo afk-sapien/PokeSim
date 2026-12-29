@@ -1,3 +1,5 @@
+from pokesim.app.registry import identifier
+
 from test_accounts import library, people  # noqa: F401  (fixtures)
 from test_user_deletion import offer, quiet  # noqa: F401  (fixture)
 
@@ -21,6 +23,22 @@ def test_a_transfer_tells_both_sides_of_each_ended_offer(quiet, people):  # noqa
     assert bob['link'] == f'/games/{people.blue}/trading#offers'
     assert ended(manager, people.admin['id']) == []
     assert green and len(ended(manager, people.alice['id'])) == 1
+
+
+def test_an_adventure_changes_hands_only_after_its_running_trade(quiet, people):  # noqa: F811
+    registry = quiet.manager.registry
+    tid = identifier()
+    registry.create_transaction(tid, {'participants': [people.red, people.blue], 'left_id': people.red,
+                                      'right_id': people.blue, 'left_key': '0', 'right_key': '1'})
+    admin, target = quiet.login('admin'), {'user_id': people.admin['id']}
+    refused = admin.post(f'/api/v1/adventures/{people.blue}/transfer', json=target)
+    assert refused.status_code == 409 and 'trade' in refused.json()['detail']
+    deletion = {'json': {'adventures': {people.red: people.admin['id']}}}
+    assert admin.request('DELETE', f'/api/v1/users/{people.alice["id"]}', **deletion).status_code == 409
+    assert registry.adventure(people.blue)['owner_id'] == people.bob['id']
+    registry.update_transaction(tid, phase='completed', decision='ABORT')
+    assert admin.post(f'/api/v1/adventures/{people.blue}/transfer', json=target).status_code == 200
+    assert admin.request('DELETE', f'/api/v1/users/{people.alice["id"]}', **deletion).status_code == 200
 
 
 def test_a_new_owner_starts_with_the_trading_switches_at_their_defaults(quiet, people):  # noqa: F811

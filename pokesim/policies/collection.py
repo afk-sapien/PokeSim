@@ -2485,7 +2485,7 @@ class Collection:
                 continue
             if project.get('give_key') and not same(key, project['give_key']):
                 continue
-            if preferences.get(key, {}).get('state') in ('locked', 'offered'):
+            if preferences.get(key, {}).get('state') in ('locked', 'offered', 'friend'):
                 continue
             if key and identities[key] != 1:
                 continue

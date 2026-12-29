@@ -271,7 +271,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
     every plain spare.
     """
     from ..planning.ledger import box_wanted
-    from ..pcvalue import deadlocked, queue, releases, requested
+    from ..pcvalue import deadlocked, queue, releases, requested, turn
     from .release import release_rated
     from .standdown import standing_down
     data = policy.data
@@ -292,12 +292,14 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
         if not allowed(mon):
             continue
         key = ('mon', mon.box, mon.position)
+        later = turn(row)[1] - 1
         if row.entry.requested:
             worth = 0
         elif row.entry.slot in visit:
-            worth = visit[row.entry.slot]
+            # A box change must not put a needed copy or a friend's before a spare.
+            worth = visit[row.entry.slot] + later * (BOX_CHANGE + 1)
         else:
-            worth = len(visit) + row.score + (KEPT if row.status == 'kept' else 0)
+            worth = len(visit) + row.score + later * KEPT
         base = PLAIN + worth + moved(snapshot, mon)
         if row.status == 'spare' and not row.entry.requested:
             (shinies if any(label == 'Shiny' for label, _ in row.parts) else plain).add(key)

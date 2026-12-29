@@ -16,6 +16,7 @@ import weakref
 
 from ..checkpoints import CheckpointStore
 from ..state import schema
+from ..trade.preferences import base
 from . import lifecycle
 from .errors import Conflict, NotFound
 
@@ -514,14 +515,16 @@ class Registry:
         return rows
 
     def _visits(self, only=None):
-        """(adventure, campaign, key) for both sides of each finished trade, or of the trade `only`."""
+        """(adventure, campaign, family key) for both sides of each finished trade, or of the trade `only`. A key
+        carries a twin's tag in one game and not in the next."""
         where = '' if only is None else ' AND interactions.id = ?'
         query = ' UNION '.join(f'''SELECT participant.value,
                    json_extract(interactions.plan, '$.campaign_ids.' || participant.value),
                    json_extract(interactions.plan, '$.{side}_key')
                    FROM interactions, json_each(interactions.plan, '$.participants') AS participant
                    WHERE phase = 'completed' AND decision = 'COMMIT'{where}''' for side in ('left', 'right'))
-        return frozenset(tuple(row) for row in self.db.execute(query, () if only is None else (only, only)) if row[2])
+        rows = self.db.execute(query, () if only is None else (only, only))
+        return frozenset((aid, campaign, base(key)) for aid, campaign, key in rows if key)
 
     def completed_trade_visits(self):
         """The history is read once and each finished trade adds its own (update_transaction)."""

@@ -719,8 +719,6 @@ class TradeWorkers:
             return {'frame': frame, 'game': {'party': []}}
         if operation == 'inventory':
             return self.inventories[aid]
-        if operation == 'would_keep':
-            return {'keep': True}
         if operation == 'collection_demand':
             return {}
         raise RuntimeError(f'the smoke asked a worker to {operation}')

@@ -75,7 +75,8 @@ def entries(party, stored, line=None):
                           pcvalue.group(dex, tuple(mon.get('dvs') or ())), mon.get('name', ''), mon.get('level', 0),
                           experience(mon), tuple(mon.get('dvs') or ()), tuple(mon.get('stat_exp') or ()),
                           bool(mon.get('egg')), locked=preference in ('locked', 'withdrawn'),
-                          stock=preference == 'offered', trade=preference == 'offered', record=mon))
+                          stock=preference == 'offered', trade=preference == 'offered',
+                          friend=preference == 'friend', record=mon))
     return rows
 
 

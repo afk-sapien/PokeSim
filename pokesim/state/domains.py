@@ -110,6 +110,7 @@ DOMAINS = (
     # One marker per trade the journal already tells.
     _prefix('managed_journal:', 'pokesim.runtime.participant', SURVIVES),
     Domain('trade_partners', 'pokesim.trade.partners', SURVIVES, policy_reads=True),
+    Domain('trade_friends', 'pokesim.trade.friends', SURVIVES, policy_reads=True),
     Domain('alerts-waiting-v1', 'pokesim.outbox', SURVIVES),
     Domain('trade_settings_v1', 'pokesim.trade.preferences', SURVIVES),
 
