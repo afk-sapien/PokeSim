@@ -1,0 +1,121 @@
+"""A finished Red, Blue or Yellow run also evolves Pokémon it has to spare (policies/collection.py)."""
+import random
+from dataclasses import asdict, replace
+
+import pytest
+
+from pokesim.planning import jobs
+from pokesim.planning.goals import GoalRun
+from pokesim.policies import collection as gen1, kinds
+from pokesim.policies.collection import turn, turn_kind
+from pokesim.policies.ledger import funds_needed
+from pokesim.ram import StoredMon
+from pokesim.strategy_data import ITEMS, PRICES
+from pokesim.trade.preferences import identity
+from test_collection import sid
+from test_rotation_gen1 import done
+
+PIDGEY, PIDGEOTTO, VULPIX, CLEFAIRY = (sid(number) for number in (16, 17, 37, 35))
+FIRE, MOON = ITEMS['FIRE_STONE'], ITEMS['MOON_STONE']
+
+
+@pytest.fixture(autouse=True)
+def no_stock(monkeypatch):
+    monkeypatch.setattr(gen1, 'TRADE_STOCK', 0)
+
+
+def boxed(species, position, level=15, dvs=(5, 5, 5, 5, 5)):
+    return StoredMon(0, position, species, level, '', (33, 0, 0, 0), level ** 3, dvs, (0,) * 5, 7, pp=(35, 0, 0, 0))
+
+
+def key_of(mon):
+    return identity(asdict(mon))
+
+
+def two(species=PIDGEY, **first):
+    """A copy and the better one that stays."""
+    return boxed(species, 0, **first), boxed(species, 1, level=40, dvs=(13,) * 5)
+
+
+def spares(*mons, items=(), change=None, collection=None, **state):
+    """The spare evolutions a run with ``mons`` in the PC draws. ``change`` goes to the PC entry of the first one."""
+    c, s, nav = done(**state)
+    s = replace(s, items=(*s.items, *items), stored_details=mons,
+                stored_pokemon=tuple((mon.box, mon.species, mon.level, mon.nick) for mon in mons),
+                box_counts=(len(mons),) + (0,) * 11)
+    rate = c.pc_rated
+
+    def rated(snapshot, extra=()):
+        rows = rate(snapshot, extra)
+        if change:
+            row = next(row for row in rows if row.entry.slot == (0, 0))
+            row.entry = replace(row.entry, **change)
+        return rows
+    c.pc_rated = rated
+    for key, value in (collection or {}).items():
+        setattr(c, key, value)
+    found = c.offers(s, nav, random.Random(0))[1].values()
+    return [project for project in found if project['method'] == 'evolve' and project.get('spare')]
+
+
+def test_a_copy_past_the_first_evolves_though_every_entry_is_owned():
+    copy, best = two()
+    project, = spares(copy, best)
+    assert (project['parent'], project['species'], project['trainee_key']) == (PIDGEY, PIDGEOTTO, key_of(copy))
+    assert turn_kind(project) == jobs.EVOLVE
+    assert spares(boxed(PIDGEY, 0)) == []
+
+
+@pytest.mark.parametrize('change', [{'locked': True}, {'role': True}, {'friend': True}, {'requested': 'release'}])
+def test_a_pokemon_somebody_counts_on_does_not_evolve(change):
+    assert spares(*two(), change=change) == []
+
+
+@pytest.mark.parametrize('dvs', [(10,) * 5, (15,) * 5])
+def test_a_shiny_and_a_perfect_one_do_not_evolve(dvs):
+    kept = boxed(PIDGEY, 0, dvs=dvs)
+    assert key_of(kept) not in [project['trainee_key'] for project in spares(kept, boxed(PIDGEY, 1, level=40, dvs=(13,) * 5))]
+
+
+def test_a_league_winner_and_the_pokemon_of_a_next_turn_do_not_evolve():
+    key = key_of(two()[0])
+    assert spares(*two(), collection={'league_appearances': {key: 1}}) == []
+    training = {'method': 'train', 'trainee_key': key, 'parent': PIDGEY}
+    assert spares(*two(), collection={'ranking': [training]}) == []
+
+
+def test_a_species_a_linked_game_lacks_does_not_evolve():
+    assert spares(*two(), collection={'peer_demand': {16: 1}}) == []
+
+
+def test_the_last_plain_spares_stay_for_trades(monkeypatch):
+    monkeypatch.setattr(gen1, 'TRADE_STOCK', 1)
+    assert spares(*two()) == []
+    assert len(spares(*two(), boxed(PIDGEY, 2, dvs=(4,) * 5))) == 1
+
+
+def test_a_form_with_fewer_than_two_copies_goes_first():
+    rare, = spares(*two())
+    # Better than what the best copy would become, so that one gains nothing.
+    formed = boxed(PIDGEOTTO, 2, level=100, dvs=(15, 15, 15, 15, 14)), boxed(PIDGEOTTO, 3, level=100, dvs=(14,) * 5)
+    common, = (project for project in spares(*two(), *formed) if project['parent'] == PIDGEY)
+    assert turn(rare).first and not turn(common).first
+
+
+def test_a_turn_evolves_one_spare():
+    c, _, _ = done()
+    c.project = GoalRun.start({**spares(*two())[0], 'initial_owned': []}, kinds.rules('evolve'))
+    c.rotation.begin(turn(c.project))
+    assert not c.rotation.over
+    c._end_project(c.project, True)
+    assert c.rotation.over
+
+
+def test_a_stone_comes_from_the_bag_or_from_money_no_league_run_has_to_replace():
+    assert len(spares(*two(VULPIX))) == 1
+    need = funds_needed(done()[1]) + PRICES[FIRE]
+    assert len(spares(*two(VULPIX), money=need)) == 1
+    assert spares(*two(VULPIX), money=need - 1) == []
+    assert len(spares(*two(VULPIX), money=need - 1, items=((FIRE, 1),))) == 1
+    assert spares(*two(CLEFAIRY)) == []
+    assert len(spares(*two(CLEFAIRY), items=((MOON, 1),))) == 1

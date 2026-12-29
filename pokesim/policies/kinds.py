@@ -562,7 +562,7 @@ class Evolve(Partner):
         mon = s.party[index]
         evo = p['evolution']
         if evo['method'] == 'item':
-            wait_for = None if p.get('request') else evolution_wait(asdict(mon), evo)
+            wait_for = None if p.get('request') or p.get('spare') else evolution_wait(asdict(mon), evo)
             if wait_for:
                 level, move = wait_for
                 return Goal('collect_train', f'Learn {move_name(move)} before evolving',
@@ -574,7 +574,9 @@ class Evolve(Partner):
                     # The policy's purchase plan (requests.moon_stone_plan) buys it at the Champion counter.
                     return Goal('collect_stone', 'Buy a Moon Stone', 'The Champion counter in Celadon sells it',
                                 (requests.counter('MOON_STONE'),))
-                return at('collect_stone', 'Buy an evolution stone', 'Complete another Pokédex entry', 'CELADON_MART_4F', 5, 5, 'down')
+                return at('collect_stone', 'Buy an evolution stone',
+                          'Evolve a Pokémon it can spare' if p.get('spare') else 'Complete another Pokédex entry',
+                          'CELADON_MART_4F', 5, 5, 'down')
             return Goal('collect_evolve', 'Evolve ' + c.name(p['parent']), 'Use ' + evo['requirement'].replace('_', ' ').title(),
                         ((s.map, s.x, s.y),))
         # A trainee already past the evolution's level evolves at its next level up.
