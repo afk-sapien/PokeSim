@@ -14,7 +14,7 @@ from ..shiny import shiny_bytes
 from ..runtime import trace
 from ..runtime.participant import Participant as BaseParticipant, BUSY, _save, _artifact, arrived, keeps, manual_rows, merge_partners
 from ..runtime.requests import queue_of
-from ..trade import SEALED, friends
+from ..trade import LEAGUE_PAUSE, SEALED, friends
 from ..trade.partners import received
 from ..trade.preferences import answers, apply, base, name as setting_name, protected, tagged
 from .cable_verification import available_trade_item, checkpoint_clock, continue_save, evolved_species, individual_key, party, verify_exchange
@@ -41,7 +41,7 @@ def _paused(emu, snapshot):
     if snapshot is None:
         return 'Waiting for the game to start'
     if emu.policy.in_league(snapshot):
-        return 'Trading pauses during the Pokémon League'
+        return LEAGUE_PAUSE
     if collection.get('tower') or collection.get('contest'):
         return 'Trading pauses during the current event'
     if collection.get('time_capsule_restore'):
@@ -213,6 +213,7 @@ class Participant(BaseParticipant):
                 'offers': offers(self.emu, payload), 'pc': shipped(rated, families(self.emu.data).forms),
                 'revision': digest(payload),
                 'time_capsule_ready': unlocked(self.emu.snapshot, memory),
+                'trade_pause': _paused(self.emu, snapshot),
                 'trade_blocked': (SEALED if sealed(self.emu.snapshot, self.emu.policy) else
                                   CROWDED if crowded(self.emu.snapshot) else ''),
                 'holding': bool(self.store.get('trade_hold'))}
@@ -225,7 +226,7 @@ class Participant(BaseParticipant):
         hold = self.store.get('trade_hold')
         holding = bool(hold)
         paused = _paused(self.emu, snapshot)
-        if paused == 'Trading pauses during the Pokémon League':
+        if paused == LEAGUE_PAUSE:
             # Preparation finishes the League run first, so it only delays a manual trade.
             paused = ''
         reason = (BUSY if holding else

@@ -4,6 +4,7 @@ import pytest
 
 from pokesim.app.coordinator import Coordinator, held_pairs
 from pokesim.app.registry import identifier
+from pokesim.trade import LEAGUE_PAUSE
 from test_managed_coordinator import Peer, setup
 
 
@@ -208,6 +209,14 @@ def test_the_pass_says_why_each_pair_did_not_trade(setup, monkeypatch, ago, offe
     completed(setup, at=time.time() - ago)
     left, right = setup.data['left_id'], setup.data['right_id']
     selection(setup, monkeypatch, {left: settled(*[plain('mine', 16)] * offers), right: settled(plain('yours', 19))})
+    assert held_pairs(*setup.coordinator.last_pass) == [('red', 'red', reason)]
+
+
+@pytest.mark.parametrize('pause, reason', [(LEAGUE_PAUSE, 'League run'), ('Trading pauses during the current event',
+                                                                       'Trading pauses during the current event')])
+def test_a_game_that_pauses_trading_says_so_instead_of_no_offers(setup, monkeypatch, pause, reason):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    selection(setup, monkeypatch, {left: {**settled(), 'trade_pause': pause}, right: settled(plain('yours', 19))})
     assert held_pairs(*setup.coordinator.last_pass) == [('red', 'red', reason)]
 
 

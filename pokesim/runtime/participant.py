@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from ..checkpoints import CheckpointStore
 from pokecore.identity import legacy, same
 from ..app.registry import digest, validate_id
-from ..trade import SEALED
+from ..trade import LEAGUE_PAUSE, SEALED
 from ..trade.preferences import answers, base, find, tagged
 from ..planning.queue import QUEUED
 from ..state import journal, kv, ledgers
@@ -372,6 +372,12 @@ def recover_storage(store):
             store.set('trade_hold', {'id': record['id'], 'source': record.get('source_name'), 'phase': 'recovering'})
 
 
+def _pause(status):
+    """Why nothing can be offered right now, or '' when trading is open."""
+    from ..policies.collection import LEAGUE
+    return LEAGUE_PAUSE if (status.get('game') or {}).get('map') in LEAGUE else ''
+
+
 class Participant:
     def __init__(self, runtime, bootstrap):
         self.runtime = runtime
@@ -386,7 +392,6 @@ class Participant:
         from ..trade.preferences import apply
         from ..broker.inventory import normalise
         from ..broker.routine import offers
-        from ..policies.collection import LEAGUE
         status = self.emu.status()
         payload = apply(live_status(status.get('game'), (status.get('strategy') or {}).get('collection')),
                         self.store.trade_preferences())
@@ -410,7 +415,8 @@ class Participant:
         candidates = []
         blocked = SEALED if sealed(snapshot, with_queued_kept(self.store.trade_preferences(), snapshot, policy),
                                    self.store.trade_partners(), sp) else ''
-        available = (status.get('game') or {}).get('map') not in LEAGUE and not blocked
+        pause = _pause(status)
+        available = not pause and not blocked
         records = {(row.get('box'), row.get('position'), row.get('species')): row
                    for row in (payload.get('storage') or {}).get('pokemon') or ()}
         # Without the stack pointer a Gen I PC list can stop at a nickname holding a text command, so
@@ -435,7 +441,8 @@ class Participant:
         player = getattr(getattr(self.emu, 'snapshot', None), 'player_id', None)
         return {**payload, 'adventure_id': self.bootstrap.adventure_id, 'player_id': player,
                 'generation': self.bootstrap.generation, 'offers': candidates, 'pc': shipped(rated, dex_forms),
-                'revision': digest(payload), 'trade_blocked': blocked, 'holding': bool(self.store.get('trade_hold'))}
+                'revision': digest(payload), 'trade_pause': pause, 'trade_blocked': blocked,
+                'holding': bool(self.store.get('trade_hold'))}
 
     def manual_inventory(self):
         from ..web.pokedex import live_status

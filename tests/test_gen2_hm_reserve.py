@@ -88,7 +88,9 @@ def test_a_party_with_no_reserve_offers_no_boxed_pokemon(tmp_path, monkeypatch):
                                     SimpleNamespace(adventure_id='crystal', generation=2))
         inventory = owner.inventory()
         assert inventory['offers'] == []
-        assert inventory['trade_blocked'] == trading.CROWDED
+        assert inventory['trade_blocked'] == trading.CROWDED and inventory['trade_pause'] == ''
+        emu.policy.in_league = lambda snap: True
+        assert owner.inventory()['trade_pause'] == trading.LEAGUE_PAUSE
     finally:
         store.close()
 

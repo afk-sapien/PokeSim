@@ -31,7 +31,7 @@ from .errors import Conflict, NotFound, Refused
 from .loops import Loop
 from .registry import digest, identifier, validate_id
 from pokecore.identity import legacy
-from ..trade import PREPARE_SECONDS
+from ..trade import LEAGUE_PAUSE, PREPARE_SECONDS
 from ..trade.preferences import FIRST, alike, base, find
 from ..trade.worth import NEW_ENTRY, Receiver, gain
 
@@ -98,11 +98,13 @@ def held_pairs(this, inventories, ready):
     """(version, version, why no trade began) of each two linked adventures after a pass. ``inventories`` are those
     it scored and ``ready`` the pairs it found an exchange for."""
     def reason(*pair):
+        pause = next(filter(None, (inventories.get(aid, {}).get('trade_pause') for aid in pair)), '')
         checks = (
             ('no answer', lambda: not all(aid in this.settings for aid in pair)),
             ('off', lambda: not this.paired(*pair)),
             ('pause after a try', lambda: not all(aid in inventories for aid in pair)),
             ('ready', lambda: frozenset(pair) in ready),
+            ('League run' if pause == LEAGUE_PAUSE else pause, lambda: pause),
             ('no offers', lambda: not all(inventories[aid].get('offers') for aid in pair)),
             ('first wait', lambda: not this.idle(*pair, USEFUL_SECONDS)),
             ('second wait', lambda: not this.idle(*pair, FRIENDLY_SECONDS)))
