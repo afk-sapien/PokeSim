@@ -218,8 +218,8 @@ class Train(Activity):
 class Marathon(Activity):
     """A Johto Marathon race, whose clock runs on every step."""
     kind = 'postgame.marathon'
-    # 'race' is the race's number (policies.marathon.written).
-    run = Activity.run | {'checkpoint', 'race_frames', 'gains', 'healed_here', 'progress_frame', 'race'}
+    # 'race' is the race's number (policies.marathon.written) and 'request' the id of the request it is for.
+    run = Activity.run | {'request', 'checkpoint', 'race_frames', 'gains', 'healed_here', 'progress_frame', 'race'}
     tier = 'RACE'
 
     def observe(self, policy, snapshot, activity):

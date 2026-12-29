@@ -1308,16 +1308,12 @@ def journey(policy, snapshot, mem, Goal):
     if not rungs.survey:
         policy.turns.tick(policy)
     new = values.NEW_ENTRY
-    from .marathon import race
     from .quests import flash_gift
     from .turns import take
     eggs = any(getattr(mon, 'egg', False) for mon in snapshot.party)
     ask = partial(ask_turn, rungs, mem, Goal, current_time, turn_builds(policy, snapshot, mem, Goal, current_time, eggs))
-    if race(policy) is not None:
-        ask(MARATHON, 'postgame', True)
-    else:
-        requests.offer(rungs, mem, Goal)
-    before_turns(rungs, mem, Goal, current_time, eggs)
+    policy.turns.leave(policy, snapshot)
+    before_all(rungs, mem, Goal, ask, partial(before_turns, rungs, mem, Goal, current_time, eggs))
     if rungs.request is None and (rungs.survey or not rungs.active()):
         take(rungs, ask, partial(fun, rungs, Goal))
     if not rungs.survey:
@@ -1347,6 +1343,18 @@ def journey(policy, snapshot, mem, Goal):
         policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
         pick = rungs.decision().pick
     return idle(policy, snapshot, Goal, rungs, named, eggs) if pick is None else rungs.take(pick, named)
+
+
+def before_all(rungs, mem, Goal, ask, visits):
+    """The bot's own marathon under way, or else the requests, and the visits, which a marathon has none of."""
+    from .marathon import race
+    racing = race(rungs.policy)
+    if racing is not None and racing.get('request') is None:
+        ask(MARATHON, 'postgame', True)
+    else:
+        requests.offer(rungs, mem, Goal)
+    if racing is None or rungs.request is None:
+        visits()
 
 
 def idle(policy, snapshot, Goal, rungs, named, eggs):

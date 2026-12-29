@@ -1,6 +1,8 @@
 """The bot's own jobs in Red, Blue and Yellow, read from the collection's projects."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..planning import jobs as record
 from ..trade.preferences import answers
 from . import collection as c
@@ -9,7 +11,12 @@ CAUGHT = frozenset(c.CATCH_MODES + ('gift', 'trade', 'fossil', 'prize'))
 
 
 def job(project, owned):
-    """The job ``project`` is, or None for work that only serves others."""
+    """The job ``project`` is, with the name of its turn, or None for work that only serves others."""
+    found = _job(project, owned)
+    return found and replace(found, turn=c.turn(project).name if c.takes_turn(project) else None)
+
+
+def _job(project, owned):
     method = project['method']
     if method == 'marathon':
         return record.marathon()

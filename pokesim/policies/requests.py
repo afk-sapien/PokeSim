@@ -12,13 +12,13 @@ from ..planning import cost, values
 from ..planning.arbiter import Candidate, Tier
 from ..planning.conditions import Can, Item, Requirements, feasible
 from ..planning.ledger import MONEY, Need
-from ..planning.queue import ANY, DVS, EVOLVE, HOUR, HOURS, HUNT, SHINY, STUCK, TRAIN
+from ..planning.queue import ANY, DVS, EVOLVE, HOUR, HOURS, HUNT, MARATHON, SHINY, STUCK, TRAIN
 from ..pokemon import dv_rating
 from ..ram import DEX_NAMES
 from ..strategy_data import ITEMS, WORLD
 from ..trade.preferences import TWIN, answers, assign, base, tagged
 from . import collection as c
-from . import kinds
+from . import kinds, marathon
 from .progression import GRASS_TILES
 
 # In the key of a request's project, before the request's id.
@@ -320,7 +320,16 @@ def evolve(collection, s, nav, request):
     return NO_WAY if None in walks else (wanted, sum(walks))
 
 
-OFFERS = {HUNT: hunt, TRAIN: train, EVOLVE: evolve}
+def race(collection, s, nav, request):
+    why = marathon.closed(s, nav)
+    if why:
+        return why
+    found = project(request, **marathon.candidate())
+    travel = nav.distance_lookup((s.map, s.x, s.y), s.frame)((marathon.target(found),))
+    return stuck(collection, found['key']) or (NO_WAY if travel is None else (found, travel))
+
+
+OFFERS = {HUNT: hunt, TRAIN: train, EVOLVE: evolve, MARATHON: race}
 
 
 def keeps_form(asked, mon):

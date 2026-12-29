@@ -30,6 +30,7 @@ except ImportError:
 
 from .. import config, fair_dvs, rewards, seeds
 from ..build_info import build_info
+from ..planning.jobs import STEERS
 
 log = logging.getLogger(__name__)
 FOLDER = 'trace'
@@ -133,9 +134,13 @@ class QueueHost:
     _changes = ()
 
     def edit_requests(self, change):
-        """Apply a person's edit (runtime/requests.py). A ValueError says why it cannot be."""
+        """Apply a person's edit of the requests (runtime/requests.py) or of the bot's own turns (rotation.steer). A
+        ValueError says why it cannot be."""
         note(self, 'queue', change)
-        self.policy.requests.edit(change, self.play_clock.frames)
+        if change['op'] in STEERS:
+            self.policy.steer(change)
+        else:
+            self.policy.requests.edit(change, self.play_clock.frames)
         return self.policy.requests.view()
 
     def take_queue(self, script):

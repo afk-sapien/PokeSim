@@ -68,11 +68,19 @@ def sudowoodo_cleared(snapshot):
 
 def eligible(policy, snapshot, finished):
     """Whether a race may start now. A reload keeps no-route waits, so one from an earlier race would end this one."""
-    if not ('champion' in policy.completed and finished >= PROJECTS and can_cut(snapshot)
-            and sudowoodo_cleared(snapshot) and cooled_down(policy, snapshot)):
-        return False
+    return ('champion' in policy.completed and finished >= PROJECTS and cooled_down(policy, snapshot)
+            and closed(policy, snapshot) is None)
+
+
+def closed(policy, snapshot):
+    """Why the course cannot be run now, or None."""
+    if not can_cut(snapshot):
+        return 'Needs a Pokémon that knows Cut'
+    if not sudowoodo_cleared(snapshot):
+        return 'Sudowoodo blocks Route 36'
     legs = range(len(course(policy.data).points))
-    return not any(no_way(policy, {**engine.candidate(), 'checkpoint': leg}) for leg in legs)
+    blocked = any(no_way(policy, {**engine.candidate(), 'checkpoint': leg}) for leg in legs)
+    return 'No way along the whole course now' if blocked else None
 
 
 def candidate(snapshot):
@@ -133,6 +141,9 @@ def finish(policy, activity):
     events(policy).append(engine.finish(races, activity, finished, course(policy.data)))
     policy.collection['marathon'] = {**data, 'records': races, 'next': policy.clock + engine.INTERVAL, 'clock': CLOCK}
     policy.marathon_previous = None
+    if activity.get('request') is not None:
+        from .requests import raced
+        raced(policy, activity['request'], finished)
 
 
 def events(policy):

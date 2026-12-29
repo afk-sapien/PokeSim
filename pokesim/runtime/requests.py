@@ -73,7 +73,7 @@ class Requests:
 
     def edit(self, change, clock=0):
         """Apply a person's edit, as the trace logs it: ``op`` with ``request`` to add, ``id`` and ``place`` to
-        move or ``id`` to cancel. ``version`` is the queue the person saw. A ValueError says why not."""
+        move or ``id`` to cancel or skip. ``version`` is the queue the person saw. A ValueError says why not."""
         op, version = change['op'], change.get('version')
         if op == 'add':
             queue = record.add(self.queue, record.Request.from_dict(change['request']), version)
@@ -81,6 +81,11 @@ class Requests:
             queue = record.move(self.queue, change['id'], change['place'], version)
         elif op == 'cancel':
             queue = record.cancel(self.queue, change['id'], clock, version)
+        elif op == 'skip':
+            queue = record.skip(self.queue, change['id'], clock, version)
+            self._own = None
+            if self.running == change['id']:
+                self.running = None
         else:
             raise ValueError('Choose what to do with the queue')
         self._take(queue)

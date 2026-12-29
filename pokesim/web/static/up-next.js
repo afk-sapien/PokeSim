@@ -17,6 +17,8 @@
   let drag = null
   // Edits on their way. The list shows what a person did until they are answered.
   let waiting = 0
+  // How many edits of the bot's own jobs were answered.
+  let steered = 0
 
   // The page draws every 2 seconds, and writing unchanged markup would build its nodes again.
   const drawn = new WeakMap()
@@ -50,12 +52,14 @@
   }
 
   const icon = path => `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="${path}" fill="currentColor"/></svg>`
+  const UP = '<button type="button" class="key" data-move="-1">' + icon('M8 4L14 12H2z') + '</button>'
+  const SKIP = '<button type="button" class="key" data-skip title="Skip">' + icon('M2 3L10 8 2 13zM11 3H14V13H11z') + '</button>'
   function makeRow() {
     const node = document.createElement('li')
     node.className = 'queue-row'
     node.innerHTML = '<span class="queue-grip" aria-hidden="true" title="Drag to reorder"><i></i></span><span class="queue-place" aria-hidden="true"></span>'
       + '<div class="queue-what"><p class="queue-label"></p><p class="queue-status"></p></div><div class="queue-time"><div class="queue-meter"></div><p class="queue-note"></p></div>'
-      + '<div class="queue-moves"><button type="button" class="key" data-move="-1">' + icon('M8 4L14 12H2z') + '</button><button type="button" class="key" data-move="1">' + icon('M8 12L2 4H14z') + '</button><button type="button" class="key" data-remove>' + icon('M3.4 2L8 6.6 12.6 2 14 3.4 9.4 8 14 12.6 12.6 14 8 9.4 3.4 14 2 12.6 6.6 8 2 3.4z') + '</button></div>'
+      + '<div class="queue-moves">' + UP + '<button type="button" class="key" data-move="1">' + icon('M8 12L2 4H14z') + '</button>' + SKIP + '<button type="button" class="key" data-remove>' + icon('M3.4 2L8 6.6 12.6 2 14 3.4 9.4 8 14 12.6 12.6 14 8 9.4 3.4 14 2 12.6 6.6 8 2 3.4z') + '</button></div>'
     return node
   }
 
@@ -69,7 +73,7 @@
   function drawRow(node, row, rows) {
     const index = rows.indexOf(row)
     const fixed = row.state === 'running'
-    const [up, down, remove] = node.querySelectorAll('button')
+    const [up, down, skip, remove] = node.querySelectorAll('button')
     number(node, index)
     put(node.querySelector('.queue-label'), esc(row.label))
     put(node.querySelector('.queue-status'), status(row))
@@ -78,25 +82,36 @@
     mark(node, 'data-state', row.state)
     mark(up, 'aria-label', `Move ${row.label} up`)
     mark(down, 'aria-label', `Move ${row.label} down`)
+    mark(skip, 'aria-label', `Skip ${row.label}`)
     mark(remove, 'aria-label', `Remove ${row.label}`)
+    hide(up, fixed)
+    hide(down, fixed)
+    hide(skip, !fixed)
     // A key at the end of its way keeps the focus, so it is only marked.
-    mark(up, 'aria-disabled', String(fixed || index <= top(row, rows)))
-    mark(down, 'aria-disabled', String(fixed || index === rows.length - 1))
+    mark(up, 'aria-disabled', String(index <= top(row, rows)))
+    mark(down, 'aria-disabled', String(index === rows.length - 1))
   }
 
   function makeJob() {
     const node = document.createElement('li')
     node.className = 'queue-row job-row'
-    node.innerHTML = '<span class="queue-place" aria-hidden="true"></span><div class="queue-what"><p class="queue-label"></p><p class="queue-status"></p></div><span class="queue-by">Bot</span>'
+    node.innerHTML = '<span class="queue-place" aria-hidden="true"></span><div class="queue-what"><p class="queue-label"></p><p class="queue-status"></p></div><span class="queue-by">Bot</span><div class="queue-moves">' + UP + SKIP + '</div>'
     return node
   }
   function drawJob(node, row, place) {
     number(node, place)
     put(node.querySelector('.queue-label'), esc(row.title))
     hide(node.querySelector('.queue-by'), row.id === 'story')
-    const running = row.state === 'running'
-    put(node.querySelector('.queue-status'), running ? status({state: 'running', why: row.note}) : esc(row.note || ''))
+    const next = row.state === 'next'
+    put(node.querySelector('.queue-status'), next ? '' : status({state: row.state, why: row.note}))
     mark(node, 'data-state', row.state)
+    const [up, skip] = node.querySelectorAll('button')
+    mark(up, 'aria-label', `Move ${row.title} up`)
+    mark(skip, 'aria-label', `Skip ${row.title}`)
+    hide(up, !next)
+    mark(up, 'aria-disabled', String(!row.up))
+    hide(skip, !row.skip)
+    hide(node.querySelector('.queue-moves'), !next && !row.skip)
   }
   function drawPlan() {
     const {story, jobs} = plan
@@ -106,10 +121,14 @@
     hide($('#job-list'), !jobs.length)
   }
   async function readPlan() {
+    const before = steered
     try {
       const response = await PokeSim.fetch('/api/queue/jobs', {cache: 'no-store'})
       if (!response.ok) return
-      plan = await response.json()
+      const found = await response.json()
+      // A list asked for before an edit does not hold it.
+      if (before !== steered) return
+      plan = found
       draw()
     } catch (_) {}
   }
@@ -147,6 +166,7 @@
     hide($('#queue-empty'), listed)
     hide($('#queue-add'), !editable)
     hide($('#queue-more'), !editable || !listed)
+    for (const button of panel.querySelectorAll('[data-marathon]')) hide(button, requests.some(row => row.kind === 'marathon'))
     keep(done, ended, row => row.request.id, makeDone, drawDone)
     hide($('#queue-ended'), !ended.length)
   }
@@ -158,11 +178,19 @@
     line.hidden = !message
   }
 
-  async function send(change, said) {
+  const send = (change, said) => answered(() => edit(change), said)
+  // One of the bot's own jobs, which only the game orders, so the page waits for the new list.
+  const steer = (op, id, said) => answered(async () => {
+    const response = await PokeSim.fetch('/api/queue/jobs', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({op, id})})
+    if (!response.ok) throw await PokeSim.refusal(response, 'Could not change the list.')
+    steered++
+    plan = await response.json()
+  }, said)
+  async function answered(ask, said) {
     refuse('')
     waiting++
     try {
-      await edit(change)
+      await ask()
       say(said)
     } catch (error) {
       refuse(error.message)
@@ -185,9 +213,13 @@
   }
 
   function press(button) {
+    if ('marathon' in button.dataset) return send({op: 'add', kind: 'marathon', target: {}}, 'The marathon is in the queue')
     const id = button.closest('li').dataset.id
     if (button.getAttribute('aria-disabled') === 'true') return
     const {requests, ended} = queue
+    const job = button.closest('#job-list') && plan.jobs.find(row => row.id === id)
+    if (job) return 'skip' in button.dataset ? steer('skip', id, `${job.title} skipped`) : steer('up', id, `${job.title} moved up`)
+    if ('skip' in button.dataset) return send({op: 'skip', id}, `${requests.find(row => row.id === id).label} skipped`)
     if (button.dataset.move) return move(id, requests.findIndex(row => row.id === id) + Number(button.dataset.move))
     if ('remove' in button.dataset) return send({op: 'cancel', id}, `${requests.find(row => row.id === id).label} removed`)
     const {request} = ended.find(row => row.request.id === id)
@@ -260,7 +292,7 @@
   }
 
   panel.addEventListener('click', event => {
-    const button = event.target.closest('li button')
+    const button = event.target.closest('li button, [data-marathon]')
     if (button) press(button)
   })
   list.addEventListener('pointerdown', start)

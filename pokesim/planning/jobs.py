@@ -15,6 +15,12 @@ CATCH, BETTER, SHINY, TRAIN, EVOLVE, BREED, MARATHON, STORY = (
     'catch', 'better', 'shiny', 'train', 'evolve', 'breed', 'marathon', 'story')
 CATCHES = frozenset({CATCH, BETTER, SHINY})
 CHAMPION = 'Become Champion'
+# What a person can do to the bot's own turns (rotation.Rotation.steer).
+SKIP, LEAD = 'skip-turn', 'lead-turns'
+STEERS = frozenset({SKIP, LEAD})
+GONE = 'That job is no longer in the list'
+NEXT = 'It is next already'
+FIXED = 'This cannot be skipped'
 
 
 @dataclass(frozen=True)
@@ -28,6 +34,8 @@ class Job:
     key: str | None = None
     # Whether it is done once the species is owned.
     entry: bool = False
+    # The name of its turn (rotation.Work), or None for a job that takes none.
+    turn: str | None = None
 
     @property
     def subject(self):
@@ -108,6 +116,12 @@ class Teller:
 
     def bot_job_met(self, snapshot, job):
         return self.job_rules.met(snapshot, job)
+
+    def steer(self, change):
+        """Apply a person's edit of the bot's own turns."""
+        self.rotation_of().steer(change)
+        if self.jobs is not None:
+            self.jobs.steer(change)
 
 
 def distinct(jobs):

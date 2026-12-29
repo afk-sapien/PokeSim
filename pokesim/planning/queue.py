@@ -14,10 +14,10 @@ HOUR = 60 * 3600
 # What a person may set for a hunt, and what a training or an evolution gets.
 HOURS = 1, 999
 DEFAULT_HOURS, HELD_HOURS = 2, 72
-# The most play clock frames a shiny hunt back from its turn waits for the bot to do one job of its own.
+# The most play clock frames a request back from its turn waits for the bot to do one job of its own.
 REST = 2 * HOUR
 
-HUNT, TRAIN, EVOLVE = 'hunt', 'train', 'evolve'
+HUNT, TRAIN, EVOLVE, MARATHON = 'hunt', 'train', 'evolve', 'marathon'
 ANY, SHINY, DVS = 'any', 'shiny', 'dvs'
 WILD = 'wild'
 
@@ -40,8 +40,8 @@ class Stale(ValueError):
 @dataclass(frozen=True)
 class Request:
     """``target`` for a hunt: species (dex), success, rating, place and method. For a training: key, level and
-    evolve. For an evolution: key, into (dex) and item. ``key`` is a trade key without its stamp, which changes
-    as the Pokémon is played."""
+    evolve. For an evolution: key, into (dex) and item. A marathon has none. ``key`` is a trade key without its
+    stamp, which changes as the Pokémon is played."""
     id: str
     kind: str
     target: dict
@@ -66,9 +66,14 @@ class Request:
         return self.kind == HUNT and self.target['success'] == SHINY
 
     @property
+    def key(self):
+        """The trade key of the Pokémon it asks for, or None for a hunt and a marathon."""
+        return self.target.get('key')
+
+    @property
     def subject(self):
         """What one request at a time may ask for."""
-        return self.kind, self.target['species'] if self.kind == HUNT else self.target['key']
+        return self.kind, self.target['species'] if self.kind == HUNT else self.key
 
     @property
     def out(self):
@@ -130,7 +135,7 @@ class Queue:
     @property
     def keys(self):
         """The trade keys of the Pokémon the queue asks for."""
-        return tuple(row.target['key'] for row in self.requests if row.kind != HUNT)
+        return tuple(row.key for row in self.requests if row.key)
 
 
 def _edit(queue, version, requests, **changes):
@@ -175,8 +180,14 @@ def end(queue, wanted, how, at):
 def turned(queue, wanted, at):
     """A shiny hunt at its limit goes behind the other requests with all it counted, and rests."""
     row = queue.find(wanted)[1]
-    behind = replace(row, began=(row.spent, row.seen), rests=at + REST)
+    began = (row.spent, row.seen) if row.turns else row.began
+    behind = replace(row, began=began, rests=at + REST)
     return replace(queue, requests=(*(other for other in queue.requests if other is not row), behind))
+
+
+def skip(queue, wanted, at, version=None):
+    """A person sends a request behind the others. It keeps its count, and only a shiny hunt's limit counts anew."""
+    return _edit(queue, version, turned(queue, wanted, at).requests)
 
 
 def rested(queue):

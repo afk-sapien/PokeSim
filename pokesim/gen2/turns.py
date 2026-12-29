@@ -5,6 +5,8 @@ longest first, and the turn goes on with the time it had left.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from pokecore.identity import family
 
 from ..planning.jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
@@ -58,7 +60,8 @@ class Turns:
         job = jobs.of(policy, snapshot, rung, goal)
         # The quests of the legendaries share their steps, so they are one subject.
         subject = rung if rung == 'legends' or job is None or job.species is None else family(job.species)
-        return Work(kind, subject, (getattr(goal, 'trip', None) or goal).map_name, first=rung in ('hunt', 'legends'), item=job)
+        work = Work(kind, subject, (getattr(goal, 'trip', None) or goal).map_name, first=rung in ('hunt', 'legends'))
+        return replace(work, item=job and replace(job, turn=work.name))
 
     def goes_on(self, work):
         return work.kind == self.rotation.kind and work.subject == self.subject
@@ -67,6 +70,11 @@ class Turns:
         """Start the turn ``work``, whose ``item`` is its job and its offer."""
         self.rotation.begin(work)
         self.rung, self.subject, self.job, self.coming = rung, work.subject, work.item[0], coming
+
+    def leave(self, policy, snapshot):
+        """Close a turn a person skipped, a marathon's too, which no other work ends."""
+        if self.rung is not None and self.rotation.stopped and not snapshot.in_battle and not getattr(policy, 'ladder_survey', False):
+            self.end(policy)
 
     def end(self, policy):
         """Close the turn under way. What its hunt or training counted stays in the monitor's tables."""

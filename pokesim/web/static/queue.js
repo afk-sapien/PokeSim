@@ -9,11 +9,11 @@
   const HELD_HOURS = 72
   const PLACES_SHOWN = 20
   const METER_CELLS = 20
-  const LAMPS = {running: 'ok', waiting: 'warn', ready: ''}
-  const STATES = {running: 'Running', waiting: 'Waiting', ready: 'Waiting its turn'}
+  const LAMPS = {running: 'ok', waiting: 'warn', ready: '', leaving: 'warn'}
+  const STATES = {running: 'Running', waiting: 'Waiting', ready: 'Waiting its turn', leaving: 'Stopping'}
   const ENDINGS = {done: 'Done', limit: 'Stopped at its limit', cancel: 'Cancelled'}
   const KEYS = {hunt: 'Hunt', train: 'Train', evolve: 'Evolve'}
-  const DOING = {hunt: 'Hunting', train: 'Training', evolve: 'Evolving'}
+  const DOING = {hunt: 'Hunting', train: 'Training', evolve: 'Evolving', marathon: 'Running'}
 
   // ---- words ----
 

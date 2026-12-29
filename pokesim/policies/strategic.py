@@ -440,6 +440,9 @@ class StrategicPolicy(Teller, Policy):
     def bot_pick(self):
         return self.collection.ranking
 
+    def rotation_of(self):
+        return self.collection.rotation
+
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4).
         The offer's kind and tier count only while the goal is still the one its ballot chose."""

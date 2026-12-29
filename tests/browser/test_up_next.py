@@ -70,20 +70,25 @@ def test_the_page_has_even_rows(page, live, width, height, look):
         assert len(found) == wanted, selector
         same([box['x'] for box in found])
         same([box['width'] for box in found])
-    keys = boxes(page, '.queue-moves .key')
-    same([box['width'] for box in keys])
-    same([box['height'] for box in keys])
-    for row in range(count):
+    # The running request has a key to skip it and one to remove it, and the others an arrow each way before that.
+    skip, last, *keys = boxes(page, '.queue-moves .key')
+    same([skip['y'], last['y']])
+    same([box['x'] for box in (last, *keys[2::3])])
+    same([box['right'] for box in (skip, *keys[1::3])])
+    same([box['width'] for box in (last, *keys)])
+    same([box['height'] for box in (skip, last, *keys)])
+    for row in range(count - 1):
         three = keys[row * 3:row * 3 + 3]
         same([box['y'] for box in three])
         same([after['x'] - before['right'] for before, after in zip(three, three[1:])])
+    keys += skip, last
     assert min(box['height'] for box in keys) >= (44 if width <= 640 else 40)
     assert min(box['width'] for box in keys) >= 40
     title, lede = (boxes(page, selector)[0] for selector in ('h1', '.identity-lede'))
     assert width <= 860 or lede['x'] > title['right'] and lede['bottom'] <= title['bottom'] + 8
     # How to add more stays by the heading, while the large keys belong to an empty queue.
-    heading, *more = [*boxes(page, '#up-next-heading'), *boxes(page, '#queue-more a')]
-    assert [link['text'] for link in more] == ['Hunt from the Pokédex', 'Train or evolve from the PC']
+    heading, *more = [*boxes(page, '#up-next-heading'), *boxes(page, '#queue-more > *')]
+    assert [link['text'] for link in more] == ['Hunt from the Pokédex', 'Train or evolve from the PC', 'Run a marathon']
     assert more[0]['x'] > heading['right'] if width > 640 else min(link['height'] for link in more) >= 44
     assert not boxes(page, '#queue-add')
     again = boxes(page, '[data-again]')
@@ -157,15 +162,90 @@ def test_a_training_and_an_evolution_that_ended_say_what_came_of_them(page, game
     assert not boxes(page, '[data-again]')
 
 
+def own_jobs(emu):
+    """The bot trains, and three jobs follow."""
+    policy = emu.policy
+    policy.requests.run(None)
+    first, *later = (replace(job, turn=job.id) for job in (
+        jobs.train('Eevee', 133, 50, 'key'), jobs.catch('Abra', 63, False), jobs.better('Kangaskhan', 115), jobs.marathon()))
+    policy.now, policy.ranked = jobs.Now(first), tuple(later)
+    policy.jobs.tick(policy, emu.snapshot)
+    return policy
+
+
+def test_the_bots_own_jobs_are_skipped_and_moved_up(page, live):
+    url, emu = live
+    policy = own_jobs(emu)
+    open_queue(page, url)
+    names = page.locator('#job-list .queue-label')
+    up = page.get_by_role('button', name='Move Run the marathon up')
+    up.focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('#queue-said')).to_have_text('Run the marathon moved up')
+    expect(names).to_have_text(['Train Eevee to level 50', 'Catch Abra', 'Run the marathon', 'Get a better Kangaskhan'])
+    page.keyboard.press('Enter')
+    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Catch Abra', 'Get a better Kangaskhan'])
+    # The next job stands right after the one that runs, so it can go no further.
+    expect(up).to_be_focused()
+    expect(up).to_have_attribute('aria-disabled', 'true')
+    page.get_by_role('button', name='Skip Catch Abra').click()
+    expect(page.locator('#queue-said')).to_have_text('Catch Abra skipped')
+    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Get a better Kangaskhan', 'Catch Abra'])
+    page.get_by_role('button', name='Skip Train Eevee to level 50').click()
+    expect(page.locator('#job-list .queue-status').first).to_have_text('Stopping')
+    assert not boxes(page, '#job-list > li:first-child button')
+    assert [change['op'] for change in policy.steered] == [jobs.LEAD, jobs.LEAD, jobs.SKIP, jobs.SKIP]
+
+
+def test_skipping_a_job_that_is_gone_says_so(page, live, expected_errors):
+    url, emu = live
+    policy = own_jobs(emu)
+    open_queue(page, url)
+    policy.jobs.ranked = policy.jobs.ranked[1:]
+    expected_errors(*refused('/api/queue/jobs', 409))
+    page.get_by_role('button', name='Skip Catch Abra').click()
+    expect(page.locator('#queue-problem')).to_have_text(jobs.GONE)
+
+
+def test_a_running_request_is_skipped_and_goes_behind_the_others(page, live):
+    url, emu = live
+    open_queue(page, url)
+    page.get_by_role('button', name='Skip Hunt a shiny Pikachu').click()
+    expect(page.locator('#queue-said')).to_have_text('Hunt a shiny Pikachu skipped')
+    assert ids(emu) == order(page) == ['b', 'c', 'd', 'a'] and emu.policy.requests.queue.requests[-1].seen == 1284
+
+
+def test_a_marathon_is_added_once(page, live):
+    url, emu = live
+    open_queue(page, url)
+    page.get_by_role('button', name='Run a marathon').click()
+    expect(page.locator('#queue-said')).to_have_text('The marathon is in the queue')
+    last = list(emu.policy.requests)[-1]
+    assert (last.kind, last.label, last.hours) == ('marathon', 'Run the marathon', None)
+    expect(page.locator('.queue-row .queue-label').last).to_have_text('Run the marathon')
+    assert not boxes(page, '[data-marathon]')
+    emu.policy.requests.run(last.id)
+    page.goto(url)
+    expect(page.locator('#queue-line')).to_contain_text('Running the marathon, 4 more in the queue')
+
+
+@pytest.mark.parametrize('width,height', SIZES)
+def test_an_empty_queue_offers_the_marathon_too(page, game, width, height):
+    open_queue(page, game[0], width, height)
+    keys = boxes(page, '#queue-add .key')
+    assert [key['text'] for key in keys][-1] == 'Run a marathon' and len(keys) == 3
+    same([key['height'] for key in keys])
+    assert page.evaluate(CUT, '#up-next') == []
+    picture(page, 'up-next-empty')
+
+
 @pytest.mark.parametrize('look', THEMES)
 @pytest.mark.parametrize('width,height', SIZES)
 def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
     url, emu = live
     policy = emu.policy
     policy.requests.run(None)
-    policy.now = jobs.Now(jobs.train('Eevee', 133, 50, 'key'))
-    policy.ranked = (jobs.catch('Abra', 63, False), jobs.better('Kangaskhan', 115), jobs.marathon())
-    policy.jobs.tick(policy, emu.snapshot)
+    own_jobs(emu)
     open_queue(page, url, width, height)
     theme(page, look)
     rows = page.locator('#job-list > li')
@@ -174,7 +254,15 @@ def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
     expect(rows.locator('.queue-place')).to_have_text(['5', '6', '7', '8'])
     expect(rows.locator('.queue-by')).to_have_text(['Bot'] * 4)
     expect(rows.locator('.queue-status')).to_have_text(['Running', '', '', ''])
-    assert not boxes(page, '#job-list button') and not boxes(page, '#story-list')
+    assert not boxes(page, '#story-list')
+    first, *keys = boxes(page, '#job-list button')
+    assert len(keys) == 6
+    same([box['right'] for box in (first, *keys[1::2])])
+    same([box['width'] for box in keys])
+    same([box['height'] for box in (first, *keys)])
+    assert min(box['height'] for box in (first, *keys)) >= (44 if width <= 640 else 40)
+    # The last key of every row stands in one line down the page.
+    same([box['right'] for box in boxes(page, '[data-remove], #job-list [data-skip]')])
     same([box['x'] for box in boxes(page, '.queue-row .queue-place')])
     same([box['x'] for box in boxes(page, '.queue-row .queue-what')])
     assert page.evaluate(CUT, '#up-next') == []
@@ -281,8 +369,8 @@ def test_the_running_request_keeps_its_place_and_a_waiting_one_cannot_pass_it(pa
     emu.policy.requests.edit({'op': 'move', 'id': 'b', 'place': 0})
     open_queue(page, url)
     assert (ids(emu), order(page)) == (['b', 'a', 'c', 'd'], ['a', 'b', 'c', 'd'])
-    for name in ('Move Hunt a shiny Pikachu up', 'Move Hunt a shiny Pikachu down', f'Move {LONG} up'):
-        assert page.get_by_role('button', name=name).get_attribute('aria-disabled') == 'true', name
+    assert not boxes(page, '[data-id="a"] [data-move]') and len(boxes(page, '[data-skip]')) == 1
+    assert page.get_by_role('button', name=f'Move {LONG} up').get_attribute('aria-disabled') == 'true'
     assert len(boxes(page, '.queue-grip i')) == 4
     expect(page.locator('[data-id="a"] .queue-grip')).to_have_css('visibility', 'hidden')
     x, y = grip(page, 'b')

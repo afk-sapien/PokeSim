@@ -35,6 +35,9 @@ class DescribePart(Teller):
     def bot_pick(self):
         return self.turns.coming
 
+    def rotation_of(self):
+        return self.turns.rotation
+
     def goal_record(self):
         """The goal that runs now in the shape both generations share (docs/design/typed-goals.md section 4)."""
         goal = self.goal

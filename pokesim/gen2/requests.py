@@ -11,11 +11,12 @@ from pokecore.gen1_battle_power import dv_rating
 from pokecore.identity import family_key
 
 from ..planning import decide
-from ..planning.queue import AFTER_CHAMPION, ANY, EVOLVE, HUNT, RESTS, SHINY, STUCK, TRAIN
+from ..planning.queue import AFTER_CHAMPION, ANY, EVOLVE, HUNT, MARATHON, RESTS, SHINY, STUCK, TRAIN
 from ..runtime.policy import Action
 from ..stalls import ended
 from ..trade.preferences import answers, assign, base, tagged
 from .facts import facts
+from .marathon import race
 from .places import best, blocked, success_key
 from .standdown import egg_key, rung_key, stand_down, standing_down, train_key
 
@@ -138,6 +139,10 @@ def suspend(policy, snapshot):
         state['request'] = None
     if training(policy) is not None and training(policy) not in ids:
         take_back(policy)
+    racing = race(policy)
+    if racing and racing.get('request') not in {None, *(row.id for row in queue(policy) if row.rests is None)}:
+        from .postgame import finish
+        finish(policy)
     if ids and not snapshot.hall_of_fame_count:
         hold(policy, AFTER_CHAMPION)
 
@@ -177,7 +182,9 @@ def offer(rungs, mem, Goal):
     if not asked or rungs.survey:
         take_back(policy)
         return
-    for row in tuple(asked):
+    racing = (race(policy) or {}).get('request')
+    # Nothing cuts into a marathon, so its request goes before the others until it is over.
+    for row in sorted(asked, key=lambda row: row.id != racing):
         key, (name, build) = key_of(row), BUILDS[row.kind]
         if row.rests is not None:
             why = RESTS
@@ -314,8 +321,35 @@ def _evolve(policy, snapshot, mem, Goal, row):
     return goal, STUCK if goal is None else None
 
 
+def _marathon(policy, snapshot, mem, Goal, row):
+    from . import kinds, postgame
+    from .marathon import candidate, closed, goal
+    if training(policy) is not None:
+        take_back(policy)
+    data = postgame.own(policy)
+    if (data['activity'] or {}).get('request') != row.id:
+        why = closed(policy, snapshot)
+        if why:
+            return None, why
+        # The bot's own turn ends here.
+        postgame.finish(policy)
+        activity = {**candidate(snapshot), 'request': row.id}
+        data['activity'] = kinds.start(kinds.activity(activity), activity)
+    data['activity']['suspended'] = False
+    return goal(policy, data['activity'], Goal), None
+
+
+def raced(policy, ident, finished):
+    """The marathon of the request ``ident`` is over. One called off is run again later."""
+    row = next((row for row in queue(policy) if row.id == ident), None)
+    if row is not None and finished:
+        policy.requests.finish(ident)
+    elif row is not None and row.rests is None:
+        stand_down(policy, rung_key(key_of(row)))
+
+
 # Each kind's build with the rung its work is like, which names the phase and prices its supplies.
-BUILDS = {HUNT: ('hunt', _hunt), TRAIN: ('training', _train), EVOLVE: ('training', _evolve)}
+BUILDS = {HUNT: ('hunt', _hunt), TRAIN: ('training', _train), EVOLVE: ('training', _evolve), MARATHON: ('postgame', _marathon)}
 
 
 def stall_key(policy, source, snapshot):
@@ -406,7 +440,7 @@ def _finish(policy, snapshot):
             if len(caught) > before:
                 _done(policy, row, trade_key(snapshot, caught[-1]))
     for row in tuple(policy.requests):
-        if row.kind != HUNT:
+        if row.key:
             _look(policy, snapshot, row)
 
 

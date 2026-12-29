@@ -17,6 +17,8 @@ Status: built. A person asks the bot to hunt, train or evolve a chosen Pokémon,
 2. **Train** one Pokémon, from the PC popup, to a level in steps of 10. With "Don't evolve" the bot presses B at its evolution, in every battle as long as the request is in the queue.
 3. **Evolve** one Pokémon with a stone, from the PC popup. Evolutions that need a trade are named with a pointer to Trading.
 
+4. **Run the marathon**, from the Queue page, one at a time. It runs to its end, does not wait for the interval between the bot's own marathons, and nothing cuts into it. One that is called off waits with the reason and is tried again.
+
 Training and evolving run for 72 game hours at most and show no limit field.
 
 A species met only as a gift, a fixed encounter, a swarm, a roamer or in the Bug Contest has no wild place, so it cannot be hunted. Soft resets for legendary Pokémon are left out on purpose. A hunt's target names its `method`, always `wild` today, so that breeding can become another one.
@@ -33,7 +35,7 @@ A request that gets stuck waits with the reason and is tried again after the usu
 
 By its goal, by a limit or by a person. The host charges it the play clock's frames while it runs, its detours included, and nothing while it waits. A limit reached in a battle ends it after the battle. A gap of over a minute between two decisions was a person's or a trade's and is not charged.
 
-A limit does not end a shiny hunt, it ends its turn. The hunt goes behind the other requests with everything it counted, and its limits count anew from there. It rests until another request ran. When none can, the bot does one job of its own first, for 2 game hours at most. A person who moves it ends the rest.
+A limit does not end a shiny hunt, it ends its turn. The hunt goes behind the other requests with everything it counted, and its limits count anew from there. It rests until another request ran. When none can, the bot does one job of its own first, for 2 game hours at most. A person who moves it ends the rest. The Skip key of the running request does the same to any request: it goes behind the others, keeps what it counted and rests.
 
 The last ten that ended stay under Recently ended. Those that stopped early have Add again. A finished or limited request writes a journal entry.
 
@@ -87,6 +89,10 @@ The bot's work comes in kinds: catch, shiny hunt, train, better copy, evolve, br
 
 Red, Blue and Yellow also explore and fight trainers left behind when their turn comes. The page does not list that.
 
+### Skip and move up
+
+A person can skip a turn or move it up. A skipped turn counts as had, so another kind comes next. One under way ends after the battle, and a marathon is called off. A turn moved up goes before the turns ahead of it once, and then the usual order holds again. The next turn cannot go higher: to start it now, skip the one that runs. "Beat Red" and a League run for money cannot be skipped. The rotation keeps these edits with the save, and they are trace inputs like the edits of a request.
+
 ### Visits
 
 A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg or a pair at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request. They look for a visit or an errand once a minute during a turn. The chase of a returned roaming beast is long work and takes turns with the catches.
@@ -110,4 +116,4 @@ The next jobs are the turns the bot found when it started the running one, so th
 
 ## 8. Who may do what
 
-The owner and anyone with Can manage add, move and cancel. Everyone who can see the adventure sees the queue. An edit names the version of the queue the person saw, and an older one is refused with the current queue, so two people never overwrite each other unseen.
+The owner and anyone with Can manage add, move, skip and cancel requests, and skip the bot's own jobs or move them up. Such an edit names the job, and one that is no longer listed is refused. Everyone who can see the adventure sees the queue. An edit of a request names the version of the queue the person saw, and an older one is refused with the current queue, so two people never overwrite each other unseen.

@@ -1,11 +1,12 @@
 """The request queue's API: what it shows, what an add is checked against, and who may edit."""
+from dataclasses import replace
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 import pytest
 
 from pokesim import config
-from pokesim.planning import queue as record
+from pokesim.planning import jobs, queue as record
 from pokesim.runtime.trace import QueueHost
 from pokesim.state.ledgers import INTERACTIONS
 from pokesim.store import Store
@@ -287,6 +288,51 @@ def test_an_edit_of_an_older_queue_answers_409_with_the_queue_of_now(client):
     assert [row['target']['species'] for row in late.json()['queue']['requests']] == [25]
     missing = client.post('/api/queue', json={'op': 'cancel', 'id': 'x'})
     assert reason(missing, 400) == 'Send the version of the queue you saw'
+
+
+def test_a_marathon_is_asked_for_once_and_has_no_limit(client):
+    [row] = add(client, 'marathon', {}).json()['requests']
+    assert (row['kind'], row['label'], row['target'], row['hours']) == ('marathon', 'Run the marathon', {}, None)
+    assert add(client, 'marathon', {}).status_code == 409
+    assert len(client.get('/api/queue').json()['requests']) == 1
+
+
+def test_a_skipped_request_goes_behind_the_others(client):
+    first = add(client).json()['requests'][0]['id']
+    version = add(client, target={'species': 129, 'success': 'any'}).json()['version']
+    rows = client.post('/api/queue', json={'op': 'skip', 'version': version, 'id': first}).json()['requests']
+    assert [row['id'] for row in rows].index(first) == 1
+
+
+@pytest.fixture
+def own(host):
+    """The bot trains, and two jobs follow."""
+    host.snapshot = SimpleNamespace(valid=True, in_battle=False)
+    first, *later = (replace(job, turn=job.id) for job in (
+        jobs.train('Eevee', 133, 50, 'key'), jobs.catch('Abra', 63, False), jobs.better('Kangaskhan', 115)))
+    host.policy.now, host.policy.ranked = jobs.Now(first), tuple(later)
+    host.policy.jobs.tick(host.policy, host.snapshot)
+    return [first.id, *(job.id for job in later)]
+
+
+def steer(client, op, ident, **kwargs):
+    return client.post('/api/queue/jobs', json={'op': op, 'id': ident}, **kwargs)
+
+
+def test_the_bots_jobs_are_moved_up_and_skipped(client, own):
+    train, abra, better = own
+    assert [row['id'] for row in steer(client, 'up', better).json()['jobs']] == [train, better, abra]
+    assert reason(steer(client, 'up', better)) == jobs.NEXT
+    assert [row['id'] for row in steer(client, 'skip', better).json()['jobs']] == [train, abra, better]
+    assert steer(client, 'skip', train).json()['jobs'][0]['state'] == 'leaving'
+    assert reason(steer(client, 'skip', 'gone')) == jobs.GONE
+    assert steer(client, 'down', abra).status_code == 422
+
+
+@pytest.mark.parametrize('role,status', [('manager', 200), ('player', 403), ('viewer', 403)])
+def test_only_the_owner_and_managers_steer_the_bots_jobs(client, host, own, role, status):
+    assert steer(client, 'skip', own[1], headers={ROLE_HEADER: role}).status_code == status
+    assert len(host.policy.steered) == (status == 200)
 
 
 @pytest.mark.parametrize('role,edits', [('manager', True), ('player', False), ('viewer', False)])
