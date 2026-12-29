@@ -73,10 +73,11 @@ def stub_activities(monkeypatch, **goals):
 def expedition(data):
     return SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000, turns=Turns(),
                            completed={'tower': 1}, returned=set(),
-                           in_league=lambda snapshot: False, no_room=lambda snapshot: False, memory=None)
+                           in_league=lambda snapshot: False, no_room=lambda snapshot: False, memory=None,
+                           rating_key=lambda snapshot: (), pc_rated=lambda snapshot: [])
 
 
-def test_available_work_goes_ahead_of_a_clock_wait_and_names_it(data, monkeypatch):
+def test_available_work_goes_ahead_of_a_clock_wait_and_does_not_speak_of_it(data, monkeypatch):
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
     walk = Goal('collection_hatch', 'Walk with the eggs and the Day Care partners', 'GOLDENROD_CITY', 20, 10)
@@ -85,8 +86,6 @@ def test_available_work_goes_ahead_of_a_clock_wait_and_names_it(data, monkeypatc
     # Lapras surfaces only on Fridays.
     goal = journey(expedition(data), state, clock(day=1), Goal)
     assert goal.key == 'collection_hatch' and not patrols
-    assert goal.label == 'Walk with the eggs and the Day Care partners while Lapras waits for Friday'
-    goal = journey(expedition(data), snapshot([lead()]), clock(day=1), Goal)
     assert goal.label == 'Walk with the eggs and the Day Care partners'
 
 
@@ -141,7 +140,7 @@ def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):
     train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
     state = snapshot([lead()], owned=set(range(1, 252)) - {131})
     patrols = stub_activities(monkeypatch, **{'breeding.hatching': hatch, 'training.journey': train})
-    assert journey(expedition(data), state, clock(), Goal).label == 'Bring eggs from storage to hatch while Lapras waits for Friday'
+    assert journey(expedition(data), state, clock(), Goal).label == 'Bring eggs from storage to hatch'
     patrols = stub_activities(monkeypatch, **{'training.journey': train})
     assert journey(expedition(data), state, clock(), Goal).key == 'collection_train' and not patrols
     patrols = stub_activities(monkeypatch)
