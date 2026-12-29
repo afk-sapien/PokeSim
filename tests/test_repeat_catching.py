@@ -118,9 +118,9 @@ def test_peer_requests_take_priority_over_routine_repeat_hunts(monkeypatch):
     s = state(map=MAPS['ROUTE_1'], owned=frozenset(range(1, 152)), money=50000, items=((ITEMS['POKE_BALL'], 10), *rods))
     c.choose(s, nav, random.Random(1), Goal('collect_plan', '', ''))
     assert c.project['species'] == sid(69) and c.project['needed_capture']
-    # No Pidgey is held, so any copy passes the routine hunt and its chance is 1.
+    # The turn under way goes first. No Pidgey is held, so any copy passes the routine hunt and its chance is 1.
     assert [option.value for option, project in offered(c, s, nav) if project['method'] == 'grass' and not
-            project.get('shiny')] == [values.hunt_catch(1.0, 1.0, 1), values.NEW_ENTRY]
+            project.get('shiny')] == [values.NEW_ENTRY, values.hunt_catch(1.0, 1.0, 1)]
 
 
 def needed_hunt(target):
