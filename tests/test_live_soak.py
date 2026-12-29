@@ -828,6 +828,23 @@ def test_the_copied_registry_loses_notifications_trades_and_stopped_adventures(t
     db.close()
 
 
+def test_a_game_copied_in_the_middle_of_a_trade_plays_on(tmp_path):
+    """The copied registry has no trades, so nothing else would ever end the wait of the two games."""
+    from pokesim.runtime.participant import recover_storage
+    from pokesim.store import Store
+    store = Store(tmp_path)
+    records = {'open': {'id': 'open', 'phase': 'prepared'}, 'done': {'id': 'done', 'phase': 'released', 'decision': 'COMMIT'}}
+    for tid, record in records.items():
+        store.set(f'managed_interaction:{tid}', record)
+    store.set('trade_hold', {'id': 'open', 'phase': 'prepared'})
+    store.set('interaction_preparation', {'id': 'open', 'phase': 'travelling'})
+    live_soak.end_trades(tmp_path / 'pokesim.sqlite')
+    recover_storage(store)
+    assert store.get('trade_hold') is None and store.get('interaction_preparation') is None
+    assert store.get('managed_interaction:open')['phase'] == 'aborted'
+    assert store.get('managed_interaction:done') == records['done']
+
+
 def test_a_gate_report_counts_its_attempt(tmp_path):
     assert attempt(tmp_path, 'abc') == 1
     for index, commit in enumerate(('abc', 'def', 'abc')):
