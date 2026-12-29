@@ -22,13 +22,7 @@ TRAINER_NAMES = (
 RIVALS = frozenset({9, 42})
 ELITE_FOUR = frozenset({11, 13, 14, 15, 16})        # Will, Bruno, Karen, Koga and the Champion, Lance
 NOTABLE_TRAINERS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 17, 18, 19, 21, 26, 35, 46, 64, 51, 55, 63}) | RIVALS
-# These entries are never the last achievement.
-NOT_PROGRESS = frozenset({'seen', 'faint', 'blackout', 'money', 'playtime', 'name', 'release'})
 UNNAMED = frozenset({'', '???'})                     # the cartridge names the rival ??? until the player does
-
-
-def last_achievement(store):
-    return next(iter(store.events(limit=1, without=NOT_PROGRESS)), None)
 
 
 def _label(mon):

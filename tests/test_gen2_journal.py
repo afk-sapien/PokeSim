@@ -178,15 +178,16 @@ def test_timeline_entries_keep_no_save_and_are_not_pushed_or_progress():
     assert emu.last_achievement == {'id': 1}
 
 
-@pytest.mark.parametrize('kind', sorted(journal.NOT_PROGRESS | {'release'}))
+@pytest.mark.parametrize('kind', ('release', 'faint', 'stall', 'pc_full', 'room', 'sold', 'shiny_missed'))
 def test_the_last_achievement_is_never_a_release_or_a_setback_and_survives_a_start(tmp_path, kind):
     from pokesim.gen2.emulator import Emulator
+    from pokesim.stalls import last_achievement
     store = Store(tmp_path)
     emu = SimpleNamespace(store=store, last_achievement=None)
     for event in (Event('evolve', 'Pidgey evolved into Pidgeotto'), Event(kind, 'Said goodbye to a spare Pidgey')):
         Emulator._note_achievement(emu, event, store.add_event(event, snap(), None, None))
     assert emu.last_achievement['title'] == 'Pidgey evolved into Pidgeotto'
-    assert journal.last_achievement(store) == emu.last_achievement
+    assert last_achievement(store) == emu.last_achievement
 
 
 def test_gen1_never_counts_a_release_as_an_achievement():

@@ -18,6 +18,8 @@ GATE_QUIET = 20
 BEFORE_STALL_CHECKPOINT = 'before-stall.state'
 # Managed trades are left out, since the coordinator arranges them.
 PROGRESS_EVENTS = ('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'trainer', 'level', 'map')
+# The journal entries the pages can show as the last achievement.
+ACHIEVEMENTS = (*PROGRESS_EVENTS, 'trade', 'marathon')
 # Gen I also restarts the stall clock when the run holds more Pokémon, so a long hunt that catches
 # known species is not a stall. Gen II never counts it.
 GEN1_HELD_RISE = True
@@ -29,6 +31,10 @@ KEY = 'stall-watch-v1'
 IN_PLACE, BEFORE_STALL, HOLD = 1, 2, 3
 # A game week, since the longest gate the Gen II cartridge clock has is a weekday (StallWatch.waits).
 WAIT_FRAMES = 7 * 24 * 60 * FRAMES_PER_GAME_MINUTE
+
+
+def last_achievement(store):
+    return next(iter(store.events(limit=1, types=ACHIEVEMENTS)), None)
 
 
 class StallWatch:
