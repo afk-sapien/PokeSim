@@ -16,7 +16,7 @@ from test_accounts import library, people  # noqa: F401  (fixtures)
 from test_duplicates import snapshot
 from test_gen2_trade_listings import boxed, emu as gen2_emu  # noqa: F401  (fixture)
 from test_managed_coordinator import setup  # noqa: F401  (fixture)
-from test_preparation import participant  # noqa: F401  (fixture)
+from test_preparation import participant, storage_menu, storage_step  # noqa: F401  (fixture)
 from test_preparation_storage_cleanup import full_storage
 from test_trade_offers import offer_request, offers  # noqa: F401  (fixture)
 
@@ -71,6 +71,22 @@ def test_a_queued_pokemon_is_never_the_spare_a_trade_releases_for_room(participa
     everyone = queue_for(*map(asdict, full.stored_details))
     assert not preparation.sealed(full, preparation.with_queued_kept({}, full, queue_for()))
     assert preparation.sealed(full, preparation.with_queued_kept({}, full, everyone))
+
+
+def test_making_room_for_a_trade_never_weakens_what_keeps_a_pokemon(participant):  # noqa: F811
+    from pokecore.identity import dex_of
+    emu, snap, candidate = participant
+    full = full_storage(snap, candidate)
+    locked, picked = (identity(asdict(mon)) for mon in full.stored_details[1:3])
+    emu.store.set_trade_preference(locked, {'state': 'locked'})
+    # One is in an open offer and both are of a species the other game lacks.
+    preparation.begin(emu, identity(asdict(candidate)), 'transaction-1', protect=[locked, picked],
+                      wished=[dex_of(asdict(full.stored_details[1]))])
+    emu.snapshot = full
+    assert emu.preparation._storage_preferences()[locked]['state'] == 'locked'
+    # The third copy is the one a visit would release, and neither it nor the Pokémon this trade sends may go.
+    assert storage_step(emu.preparation, full, storage_menu(2)) is None
+    assert 'no unprotected spare duplicate' in emu.store.get(preparation.KEY)['error'] and picked != locked
 
 
 def test_two_keys_name_one_pokemon_through_a_twin_that_joins_it():

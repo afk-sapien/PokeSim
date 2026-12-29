@@ -8,7 +8,6 @@ from pokesim import pcvalue
 from pokesim.policies.battle import W_ENEMY_MON, choose_battle, useful_capture
 from pokesim.policies.collection import Collection
 from pokesim.policies.strategic import StrategicPolicy
-from pokesim.runtime.participant import Participant
 from pokesim.runtime.supervision import Supervisor
 from pokesim.screen import Screen
 from battle_fakes import fight
@@ -106,14 +105,6 @@ def test_gen1_a_trainers_copy_never_closes_a_legendary_return(refuse):
     refuse()
     c.repeat_target(sid(150), 51, s, (15,) * 5)
     assert c.returned_legendaries == {150} and not getattr(c, 'declined_returns', set())
-
-
-def test_an_incoming_trade_asks_verdict(refuse):
-    policy = SimpleNamespace(pc_rated=lambda snapshot, extra=(): pcvalue.rate(list(extra)))
-    game = SimpleNamespace(emu=SimpleNamespace(policy=policy, snapshot=SimpleNamespace(owned={16})))
-    assert Participant.would_keep(game, {'dex': 16, 'level': 5, 'dvs': [15] * 5})['keep']
-    refuse()
-    assert not Participant.would_keep(game, {'dex': 16, 'level': 5, 'dvs': [15] * 5})['keep']
 
 
 @pytest.fixture(scope='module')

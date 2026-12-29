@@ -17,9 +17,9 @@ from ..policies.team import reserve_to_deposit, stays_in_party
 from ..ram import read_snapshot
 from ..screen import Screen
 from ..shortcuts import ShortcutRunner, gen1_ui
-from pokecore.identity import dex_of, is_legacy, legacy, same
+from pokecore.identity import dex_of, legacy, same
 from ..trade import PREPARATION_FRAMES
-from ..trade.preferences import KEEP, answers, apply, base, identity, merged, only_match, stamped, tagged
+from ..trade.preferences import FRIEND, KEEP, answers, apply, base, identity, merged, only_match, stamped, tagged
 from ..web.pokedex import live_status
 
 KEY = 'interaction_preparation'
@@ -478,6 +478,7 @@ class Preparation:
             self.storage_cleanup = StrategicPolicy()
             self.storage_cleanup.trade_preferences = self._storage_preferences
             self.storage_cleanup.trade_partners = self.emu.store.trade_partners
+            self.storage_cleanup.spoken_for = self._spoken_for
         self.storage_cleanup.sp = ctx.sp
         if self.storage_cleanup._release_target(snap) is None:
             raise ValueError('Every PC box is full and no unprotected spare duplicate can make room for this trade')
@@ -499,21 +500,30 @@ class Preparation:
     def _storage_preferences(self):
         # The release policy knows Pokémon by family key, so a twin key keeps every twin of the partner.
         preferences = merged(self.emu.store.trade_preferences())
-        key = self.state['trade_key']
-        preferences[key] = {'state': 'offered'}
-        if (preferences.get(base(key)) or {}).get('state') != KEEP:
-            preferences[base(key)] = {'state': 'offered'}
-        protect = self.state.get('protect') or ()
         wished = set(self.state.get('wished') or ())
         snapshot = getattr(self.emu, 'snapshot', None)
-        if (is_legacy(key) or protect or wished) and snapshot is not None:
-            # A preparation begun by an older release names its Pokémon by trainer and DVs only.
+
+        def offer(key):
+            # A lock and a friend's mark keep it longer than a wish does.
+            if (preferences.get(key) or {}).get('state') not in (KEEP, FRIEND):
+                preferences[key] = {'state': 'offered'}
+        offer(base(self.state['trade_key']))
+        if snapshot is not None:
             for mon in [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries():
                 own = identity(mon)
-                if own and (same(own, base(key)) or any(same(own, base(other)) for other in protect)
-                            or dex_of(mon) in wished):
-                    preferences[own] = {'state': 'offered'}
+                if own and (self._in_a_trade(own) or dex_of(mon) in wished):
+                    offer(own)
         return with_queued_kept(preferences, snapshot, getattr(self.emu, 'policy', None))
+
+    def _in_a_trade(self, own):
+        """Whether the family key ``own`` names the Pokémon this trade sends or one in another chosen trade. A
+        preparation begun by an older release names its Pokémon by trainer and DVs only."""
+        return any(same(own, base(key)) for key in (self.state['trade_key'], *(self.state.get('protect') or ())))
+
+    def _spoken_for(self, snapshot):
+        """The boxed slots no cleanup empties. The copies in them still count as held (pcvalue.rate)."""
+        return frozenset((mon['box'], mon['position']) for mon in snapshot.storage_entries()
+                         if (own := identity(mon)) and self._in_a_trade(own))
 
     def _storage_operation_ready(self, snap, offered):
         if self.operation == 'deposit':

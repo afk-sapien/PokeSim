@@ -253,6 +253,16 @@ def test_a_visit_takes_a_spare_in_another_box_before_a_copy_kept_in_the_open_one
     assert ledger.release_step(policy, view) == 'a' and policy.menu == ChangeBox(1)
 
 
+def test_the_box_changes_for_a_spare_before_a_friends_pokemon_goes():
+    from pokesim.trade import friends
+    from pokesim.trade.preferences import identity
+    policy, friend, spare = Policy(), mon(1, dvs=(0, 2, 2, 2, 2), trainer_id=13132), mon(0, box=1)
+    key = identity({'trainer_id': 13132, 'dvs': friend.dvs, 'dex': 16})
+    policy.trade_preferences = lambda: friends.marked({}, (key,))
+    units = ledger.box_units(policy, snapshot([BEST, friend, spare], PARTY))
+    assert min(units, key=lambda unit: unit.value).detail is spare and any(unit.detail is friend for unit in units)
+
+
 def test_taking_an_item_closes_the_pc_text_left_by_the_withdrawal():
     take = Take(5, pokemon_key(mon(3)))
     assert take.approach('dialogue') == 'b'

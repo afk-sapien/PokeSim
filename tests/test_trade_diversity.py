@@ -1,3 +1,7 @@
+import time
+
+import pytest
+
 from pokesim.app.coordinator import Coordinator
 from pokesim.app.registry import identifier
 from test_managed_coordinator import Peer, setup
@@ -111,7 +115,6 @@ def test_new_campaign_does_not_inherit_previous_campaign_visits(setup, monkeypat
 
 
 def test_the_same_species_pair_waits_after_a_trade(setup, monkeypatch):
-    import time
     completed(setup, at=time.time() - 3600)
     left, right = setup.data['left_id'], setup.data['right_id']
     inventories = {left: inventory(offer('again', 25), offer('other', 16)), right: inventory(offer('new-right', 19))}
@@ -122,89 +125,121 @@ def test_the_same_species_pair_waits_after_a_trade(setup, monkeypatch):
     assert 'again' in selection(setup, monkeypatch, {left: inventory(offer('again', 25)), right: inventories[right]}).values()
 
 
-def test_a_trade_the_receiver_would_release_is_skipped_and_its_pair_waits(setup, monkeypatch):
+def plain(key, dex, **changes):
+    # No better than the held copy, so a settled game does not gain it.
+    return {**offer(key, dex), 'dvs': [0, 6, 6, 6, 6], **changes}
+
+
+def settled(*offers):
+    """A game with a full Pokédex, which needs no copy for a later stage."""
+    return {**inventory(*offers), 'owned': list(range(1, 152))}
+
+
+def test_a_trade_that_helps_only_one_game_happens(setup, monkeypatch):
     left, right = setup.data['left_id'], setup.data['right_id']
-    c = setup.coordinator
-    asked = []
-    def would_keep(aid, mon):
-        asked.append((aid, mon['dex']))
-        return mon['dex'] != 25
-    monkeypatch.setattr(c, '_would_keep', would_keep)
-    # Both are rarer copies, and the lower level 25 ranks first.
-    inventories = {left: inventory(offer('spare', 25), offer('kept', 16, 30)), right: inventory(offer('new-right', 19))}
-    selected = selection(setup, monkeypatch, inventories)
-    assert 'kept' in selected.values() and (right, 25) in asked
-    assert (right, 25) in c.refused_species
-    asked.clear()
-    selection(setup, monkeypatch, inventories)
-    assert (right, 25) not in asked
+    inventories = {left: settled(offer('better', 25)), right: settled(plain('spare', 19))}
+    assert {'better', 'spare'} <= set(selection(setup, monkeypatch, inventories).values())
 
 
-def test_a_refused_species_is_not_asked_again_when_the_partner_gains_an_entry(setup, monkeypatch):
-    # Each partner would register a new Pokédex entry in the trade.
+@pytest.mark.parametrize('ago, happens', [(1700, False), (1900, True)])
+def test_a_trade_without_a_new_entry_waits_half_an_hour(setup, monkeypatch, ago, happens):
+    completed(setup, at=time.time() - ago)
     left, right = setup.data['left_id'], setup.data['right_id']
-    c = setup.coordinator
-    asked = []
-    def would_keep(aid, mon):
-        asked.append((aid, mon['dex']))
-        return mon['dex'] != 25
-    monkeypatch.setattr(c, '_would_keep', would_keep)
-    inventories = {left: inventory(offer('spare', 25)), right: inventory(offer('new-right', 19))}
-    inventories[left]['owned'] = [16, 25]
-    assert selection(setup, monkeypatch, inventories) is None
-    assert asked == [(right, 25)]
-    asked.clear()
-    assert selection(setup, monkeypatch, inventories) is None
-    assert asked == []
-
-
-def test_a_refusal_answered_behind_a_kept_trade_waits_too(setup, monkeypatch):
-    # The keep checks are asked together, so a refusal can arrive for a candidate behind the one chosen.
-    left, right = setup.data['left_id'], setup.data['right_id']
-    c = setup.coordinator
-    asked = []
-    def would_keep(aid, mon):
-        asked.append((aid, mon['dex']))
-        return mon['dex'] != 16
-    monkeypatch.setattr(c, '_would_keep', would_keep)
-    # The lower level 25 ranks first and is kept. The 16 behind it is refused.
-    inventories = {left: inventory(offer('spare', 25), offer('kept', 16, 30)), right: inventory(offer('new-right', 19))}
-    assert 'spare' in selection(setup, monkeypatch, inventories).values()
-    assert (right, 16) in asked
-    asked.clear()
-    assert 'spare' in selection(setup, monkeypatch, inventories).values()
-    assert (right, 16) not in asked
-
-
-def test_the_keep_checks_ask_every_receiver_at_the_same_time(setup, monkeypatch):
-    import threading
-    left, right = setup.data['left_id'], setup.data['right_id']
-    c = setup.coordinator
-    # Two candidates with a small gain on both sides, so four receivers are asked.
-    together = threading.Barrier(4, timeout=5)
-    def ask(aid, operation, data=None, recovery=False):
-        if operation == 'would_keep':
-            together.wait()
-            return {'keep': data['dex'] != 25}
-        return original(aid, operation, data, recovery)
-    original = c._request
-    monkeypatch.setattr(c, '_request', ask)
-    inventories = {left: inventory(offer('spare', 25), offer('kept', 16, 30)), right: inventory(offer('new-right', 19))}
-    selected = selection(setup, monkeypatch, inventories)
-    assert not together.broken
-    # The answers are still read from the best candidate down.
-    assert 'kept' in selected.values()
-    assert (right, 25) in c.refused_species
-
-
-def test_a_worker_that_cannot_answer_does_not_block_its_trade(setup, monkeypatch):
-    left, right = setup.data['left_id'], setup.data['right_id']
-    c = setup.coordinator
-    def refuse(aid, operation, data=None, recovery=False):
-        if operation == 'would_keep':
-            raise RuntimeError('Adventure worker did not answer')
-        return original(aid, operation, data, recovery)
-    original = c._request
-    monkeypatch.setattr(c, '_request', refuse)
-    inventories = {left: inventory(offer('only', 25, 30)), right: inventory(offer('new-right', 19))}
+    inventories = {left: inventory(offer('better', 16)), right: inventory(offer('other', 19))}
+    assert (selection(setup, monkeypatch, inventories) is not None) is happens
+    # A new Pokédex entry keeps the short wait.
+    inventories[right]['owned'] = [19]
     assert selection(setup, monkeypatch, inventories) is not None
+
+
+@pytest.mark.parametrize('ago, happens', [(7100, False), (7300, True)])
+def test_two_games_swap_spares_as_friends_after_two_quiet_hours(setup, monkeypatch, ago, happens):
+    completed(setup, at=time.time() - ago)
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('mine', 16)), right: settled(plain('yours', 19))}
+    assert (selection(setup, monkeypatch, inventories) is not None) is happens
+
+
+def test_a_friendly_swap_gives_no_last_copy_and_two_different_species(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('last', 16, last_copy=True), plain('same', 19)), right: settled(plain('yours', 19))}
+    assert selection(setup, monkeypatch, inventories) is None
+    inventories[left]['offers'].append(plain('spare', 25))
+    assert 'spare' in selection(setup, monkeypatch, inventories).values()
+
+
+def test_a_useful_trade_goes_before_a_friendly_swap(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('spare', 16), offer('better', 25)), right: settled(plain('yours', 19))}
+    assert 'better' in selection(setup, monkeypatch, inventories).values()
+
+
+def test_friendly_swaps_take_species_in_turn(setup, monkeypatch):
+    completed(setup)    # 25 for 19
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('a-again', 25), plain('z-other', 16)), right: settled(plain('yours', 19), plain('new', 21))}
+    for aid in (left, right):
+        inventories[aid]['party'] += [{'dex': 21, 'level': 10, 'dvs': [0, 6, 6, 6, 6]}]
+    assert {'z-other', 'new'} <= set(selection(setup, monkeypatch, inventories).values())
+
+
+@pytest.mark.parametrize('sent, back', [('a-16', 'a-16'), ('a-16~d', 'a-16'), ('a-16', 'a-16~nabc')])
+def test_a_pokemon_never_returns_as_a_friend_to_a_game_it_left(setup, monkeypatch, sent, back):
+    # A key carries a twin's tag in the game that holds a twin, and none in the next.
+    completed(setup, left_key=sent)
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('mine', 25)), right: settled(plain(back, 16))}
+    assert selection(setup, monkeypatch, inventories) is None
+    inventories[right]['offers'] = [plain('b-16', 16)]
+    assert selection(setup, monkeypatch, inventories) is not None
+
+
+def test_a_friendly_swap_sends_two_different_species_too(setup, monkeypatch):
+    # One Onix holds a Metal Coat, so it arrives as Steelix.
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('coat', 95, arrived_dex=208)), right: settled(plain('bare', 95))}
+    for aid in (left, right):
+        inventories[aid]['owned'].append(208)
+        inventories[aid]['party'] += [{'dex': dex, 'level': 10, 'dvs': [0, 6, 6, 6, 6]} for dex in (95, 208)]
+    assert selection(setup, monkeypatch, inventories) is None
+    inventories[right]['offers'] = [plain('other', 19)]
+    assert selection(setup, monkeypatch, inventories) is not None
+
+
+def changed_before_the_exchange(setup, monkeypatch, inventories, change):
+    """The exchange the next pass records, when ``change`` happens after it chose one."""
+    c = setup.coordinator
+    monkeypatch.setattr(c, 'inventory', inventories.__getitem__)
+    propose = c.propose
+
+    def late(data, **chosen):
+        change()
+        return propose(data, **chosen)
+    with monkeypatch.context() as patch:
+        patch.setattr(c, 'propose', late)
+        patch.setattr(c, 'execute', c.registry.transaction)
+        return c.schedule_once()
+
+
+@pytest.mark.parametrize('caught', [False, True])
+def test_the_waits_hold_when_the_new_entry_is_gone_before_the_exchange(setup, monkeypatch, caught):
+    completed(setup, at=time.time() - 600)
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('news', 16)), right: settled(plain('spare', 19))}
+    inventories[right]['owned'].remove(16)
+    row = changed_before_the_exchange(setup, monkeypatch, inventories,
+                                      lambda: inventories[right]['owned'].append(16) if caught else None)
+    assert (row is None) is caught
+
+
+@pytest.mark.parametrize('offered', [False, True])
+def test_a_pokemon_put_into_an_open_offer_meanwhile_stays(setup, monkeypatch, offered):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    setup.manager.auth_mode = 'accounts'
+    inventories = {left: settled(offer('better', 25)), right: settled(plain('spare', 19))}
+
+    def make_offer():
+        if offered:
+            setup.registry.create_trade_offer({'id': identifier(), 'from_id': left, 'from_key': 'better', 'to_id': right,
+                                               'to_key': None, 'display': {'from': {}, 'to': {}}})
+    assert (changed_before_the_exchange(setup, monkeypatch, inventories, make_offer) is None) is offered

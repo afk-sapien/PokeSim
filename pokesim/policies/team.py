@@ -191,7 +191,7 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
             state in ('locked', 'withdrawn') or bool(preferences) and legacy_lock(preferences, mon),
             trainer is not None and identity(mon) in roles, state == 'offered' or kind is not None,
             requested[named[index]] if index in named else '', mon,
-            kind == 'trade' or state == 'offered' and kind != 'plan'))
+            kind == 'trade' or state == 'offered' and kind != 'plan', state == 'friend'))
     return rows
 
 

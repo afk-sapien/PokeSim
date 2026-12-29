@@ -129,13 +129,20 @@ function releaseMark(mon) {
 // A Release in flight, and the message to show under the button.
 let releasing = {key: '', note: ''}
 
+// By the value's reason, then its status.
+const PLACES = {
+  'From a friend': 'A linked adventure sent it. Goes only when nothing else can.',
+  floor: 'Never released automatically.',
+  kept: 'A copy linked adventures need. Goes only after every spare.',
+}
+
 function releasePanel(mon) {
   const value = mon.pc_value
   if (!value || mon.box === 0) return ''
   const esc = MonGrid.esc
   const place = mon.release_requested ? 'Goes first at the next PC visit.'
     : value.next ? `Number ${value.next} in line when a catch needs a box slot.`
-      : value.status === 'floor' ? 'Never released automatically.' : value.status === 'kept' ? 'A copy linked adventures need. Goes only after every spare.' : 'A spare.'
+      : PLACES[value.reason] || PLACES[value.status] || 'A spare.'
   const busy = releasing.key === mon.trade_key
   const note = releasing.key === `done:${mon.trade_key}` && releasing.note ? `<p class="lock-note" role="status">${esc(releasing.note)}</p>` : ''
   let control = ''

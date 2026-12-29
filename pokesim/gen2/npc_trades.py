@@ -14,7 +14,7 @@ from pokecore.gen2.state import npc_trade_qualifies as qualifies
 from pokecore.gen2.tables import NPC_TRADES as TRADES, NpcTrade, npc_trades as trades  # noqa: F401  (re-exported)
 from pokecore.timecapsule import is_mail
 from ..runtime.ledger import pokemon_key
-from ..trade.preferences import AUTO, KEEP, protected
+from ..trade.preferences import AUTO, FRIEND, KEEP, protected
 from .field_keep import fetched, field_keep
 
 
@@ -23,12 +23,12 @@ def flags(memory, data):
 
 
 def kept(policy):
-    """The identity keys no NPC trade hands over: the owner's Never trade ones and the ones a running plan
-    relies on, except the copy the trade itself withdrew."""
+    """The identity keys no NPC trade hands over: the owner's Never trade ones, recent arrivals from linked
+    adventures and the ones a running plan relies on, except the copy the trade itself withdrew."""
     from .release import plan_partners
     from .requests import families
     preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
-    keys = {key for key, value in preferences.items() if (value or {}).get('state') in (KEEP, 'withdrawn')}
+    keys = {key for key, value in preferences.items() if (value or {}).get('state') in (KEEP, 'withdrawn', FRIEND)}
     return frozenset(keys | plan_partners({**getattr(policy, 'collection', {}), CLAIM: None}, families(policy)))
 
 

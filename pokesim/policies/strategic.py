@@ -218,6 +218,8 @@ class StrategicPolicy(Policy):
         self.collection.requests = lambda: self.requests
         # The best fighter level that lost to each boss. Store.attach keeps it in the adventure's store.
         self.losses = Losses()
+        # The boxed slots a trade under way needs (runtime.preparation).
+        self.spoken_for = lambda snapshot: frozenset()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: releases(self)
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
@@ -1756,7 +1758,7 @@ class StrategicPolicy(Policy):
         # A release that just failed waits for its retry time. Without the stack pointer a nickname can stop the
         # PC list short of a slot, so that slot waits too.
         self.pc.avoid = frozenset(key[1:] for key, until in self.shortcut.failures.items()
-                                  if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp)
+                                  if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp) | self.spoken_for(snapshot)
         self.pc.partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         target = self.pc.release_target(snapshot, self.collection.project, self._preferences(), self.collection,
                                         self.pc.avoid, self.pc.partners, *self.release_inputs(), team=self.pc.team)

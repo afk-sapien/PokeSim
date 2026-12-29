@@ -352,10 +352,13 @@ class Store:
             return kept[1]
 
     def trade_preferences(self):
-        """New dicts on every call."""
+        """The owner's settings and the marks of recent arrivals, new dicts on every call."""
         from .state import kv
+        from .trade import friends
         from .trade.preferences import PREFIX, parse
-        return parse(self._kept('trade_preferences', lambda db: tuple(map(tuple, kv.starting(db, PREFIX)))))
+        rows, arrivals = self._kept('trade_preferences', lambda db: (
+            tuple(map(tuple, kv.starting(db, PREFIX))), friends.read(db)))
+        return friends.marked(parse(rows), arrivals)
 
     def trade_partners(self):
         """Trainer ids of linked adventures, whose Pokémon a release may let go like the player's own."""
