@@ -1,16 +1,17 @@
 """Whose turn it is among the bot's own work after the story (docs/design/goal-queue.md section 7).
 
-The kinds of work take turns, and inside a kind the species and the places do. The one that waited longest goes
-first. A turn lasts about half a game hour, with another species when it is done with one. Both generations use it.
+The kinds of work take turns, and inside a kind the species and the places do. Each kind has one turn in a round, in
+another order each round, and the species and place that waited longest go first. A turn lasts about half a game hour,
+with another species when it is done with one. Both generations use it.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cache
+from random import Random
 
-from .jobs import BETTER, BREED, CATCH, EVOLVE, LEAD, MARATHON, SHINY, TRAIN
+from .jobs import BETTER, BREED, CATCH, EVOLVE, EXPLORE, LEAD, MARATHON, SHINY, TRAIN
 
-# Walking to a place never seen or to a trainer never beaten. The queue does not list it.
-EXPLORE = 'explore'
 # In the order they start in.
 KINDS = (CATCH, SHINY, TRAIN, BETTER, EVOLVE, BREED, MARATHON, EXPLORE)
 # Game frames of a turn. A marathon has its own end. A hunt's turn is shorter, so that with one other kind on offer
@@ -37,11 +38,19 @@ class Work:
         return f'{self.kind}:{self.subject}'
 
 
+@cache
+def shuffled(number):
+    """The order of the kinds in the round ``number``, the same in every replay. The first round keeps theirs."""
+    return KINDS if number == 0 else tuple(Random(number).sample(KINDS, len(KINDS)))
+
+
 class Rotation:
     def __init__(self, data=None):
         data = data or {}
         # The number of the latest turn, and the turn each kind, species and place had last.
         self.turns, self.last = data.get('turns', 0), dict(data.get('last', {}))
+        # The number of the round, in which each kind has one turn, and the last turn before it.
+        self.round, self.before = data.get('round', 0), data.get('before', 0)
         # The kind of the turn under way, or None, and the frames it used.
         self.kind, self.spent = data.get('kind'), data.get('spent', 0)
         # Whether a person ended the turn.
@@ -50,7 +59,8 @@ class Rotation:
         self.wanted = list(data.get('wanted', ()))
 
     def to_dict(self):
-        return {'turns': self.turns, 'last': dict(self.last), 'kind': self.kind, 'spent': self.spent,
+        return {'turns': self.turns, 'last': dict(self.last), 'round': self.round, 'before': self.before,
+                'kind': self.kind, 'spent': self.spent,
                 'stopped': self.stopped, 'wanted': list(self.wanted)}
 
     def _had(self, name):
@@ -60,11 +70,12 @@ class Rotation:
         return self.wanted.index(name) if name in self.wanted else len(self.wanted)
 
     def kinds(self, found):
-        """The kinds in ``found``, the one that waited longest first. A turn with time left goes on before them, and
-        then come the kinds a person moved up."""
+        """The kinds in ``found``, those with no turn this round first and the kind of the last turn at the end. A turn
+        with time left goes on before them, and then come the kinds a person moved up."""
         def order(kind):
             wish = min((self._wish(name) for name in self.wanted if name.startswith(f'{kind}:')), default=len(self.wanted))
-            return not self._goes_on(kind), wish, self._had(kind), KINDS.index(kind)
+            had = self._had(kind) > self.before
+            return not self._goes_on(kind), wish, kind == self.kind, had, shuffled(self.round + had).index(kind)
         return sorted(found, key=order)
 
     def _goes_on(self, kind):
@@ -90,14 +101,23 @@ class Rotation:
         rows = {}
         for work in sorted(works, key=self._within):
             rows.setdefault(work.kind, {}).setdefault(work.subject, work)
-        queues = [list(rows[kind].values()) for kind in self.kinds(rows)]
-        coming = [queue[turn] for turn in range(max(map(len, queues), default=0)) for queue in queues if turn < len(queue)]
-        under_way = 1 if coming and self._goes_on(coming[0].kind) else 0
-        return coming[:under_way] + sorted(coming[under_way:], key=lambda work: self._wish(work.name))
+        queues = {kind: list(found.values()) for kind, found in rows.items()}
+        # Each turn changes which comes after it, so they are played ahead.
+        ahead, coming = Rotation(self.to_dict()), []
+        while queues:
+            kind = ahead.kinds(queues)[0]
+            coming.append(queues[kind].pop(0))
+            ahead.begin(coming[-1])
+            ahead.stopped = True
+            if not queues[kind]:
+                del queues[kind]
+        return coming
 
     def begin(self, work):
         """Start a turn with ``work``, or go on with the one under way when it caught or trained what it came for."""
         if not self._goes_on(work.kind):
+            if self._had(work.kind) > self.before:
+                self.round, self.before = self.round + 1, self.turns
             self.turns += 1
             self.kind, self.spent, self.stopped = work.kind, 0, False
         self.wanted = [name for name in self.wanted if name != work.name]

@@ -4,8 +4,8 @@ from collections import Counter
 
 import pytest
 
-from pokesim.planning.jobs import BETTER, CATCH, LEAD, MARATHON, SHINY, SKIP, TRAIN
-from pokesim.planning.rotation import HUNT_TURN, TURN, Rotation, Work
+from pokesim.planning.jobs import BETTER, BREED, CATCH, EVOLVE, LEAD, MARATHON, SHINY, SKIP, TRAIN
+from pokesim.planning.rotation import EXPLORE, HUNT_TURN, TURN, Rotation, Work
 
 
 def play(rotation, works, turns):
@@ -55,12 +55,34 @@ def test_the_cheaper_place_wins_between_places_that_waited_equally():
     assert Rotation().order([Work(SHINY, 1, 'far', cost=9), Work(SHINY, 1, 'near', cost=2)])[0].place == 'near'
 
 
-def test_the_order_is_the_turns_that_follow():
-    rotation = Rotation()
-    play(rotation, HUNTS + BETTERS + TRAINING, 5)
-    works = HUNTS + BETTERS + TRAINING
+OTHERS = [Work(EVOLVE, 1), Work(EVOLVE, 2), Work(BREED, 3), Work(BREED, 4), Work(EXPLORE, 5), Work(EXPLORE, 6)]
+
+
+@pytest.mark.parametrize('played', range(1, 40))
+def test_the_order_is_the_turns_that_follow(played):
+    rotation, works = Rotation(), HUNTS + BETTERS + TRAINING + OTHERS
+    play(rotation, works, played)
+    # The one that runs and the three the Queue page shows after it.
     coming = rotation.order(works)[:4]
     assert [work.kind for work in coming] == [work.kind for work in play(rotation, works, 4)]
+
+
+def test_the_order_changes_from_round_to_round_and_a_save_repeats_it():
+    works = HUNTS + BETTERS + TRAINING + OTHERS
+    rotation = Rotation()
+    play(rotation, works, 9)
+    copy = Rotation(json.loads(json.dumps(rotation.to_dict())))
+    kinds = [work.kind for work in play(rotation, works, 60)]
+    assert kinds == [work.kind for work in play(copy, works, 60)]
+    assert all(now != then for now, then in zip(kinds, kinds[1:]))
+    rounds = {tuple(kinds[start:start + 6]) for start in range(3, 57, 6)}
+    assert all(len(set(kinds_in)) == 6 for kinds_in in rounds) and len(rounds) >= 8
+
+
+def test_a_save_from_before_the_rounds_goes_on_with_the_kind_that_did_not_run_last():
+    rotation = Rotation({'turns': 7, 'last': {SHINY: 7, BETTER: 6, TRAIN: 5}, 'kind': SHINY, 'spent': HUNT_TURN})
+    kinds = [work.kind for work in play(rotation, HUNTS + BETTERS + TRAINING, 6)]
+    assert kinds[0] != SHINY and all(now != then for now, then in zip(kinds, kinds[1:]))
 
 
 @pytest.mark.parametrize('work, length', [(TRAINING[0], TURN), (HUNTS[0], HUNT_TURN), (BETTERS[0], HUNT_TURN)])

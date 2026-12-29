@@ -124,8 +124,7 @@ class Activity(Kind):
         if goal is None:
             pg.finish(policy)
             return False
-        from .collection import while_waiting
-        return while_waiting(policy, snapshot, mem, goal)
+        return goal
 
 
 class Quality(Activity):
@@ -239,7 +238,6 @@ class Marathon(Activity):
         marathon.finish(policy, activity)
 
     def step(self, policy, snapshot, mem, Goal, data, activity):
-        # Clock-gated filler (while_waiting) waits until the race is over.
         from . import marathon
         return marathon.goal(policy, activity, Goal)
 

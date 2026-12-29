@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, nullcontext
 from dataclasses import asdict
 from functools import partial
+from itertools import combinations
 import hashlib
 import json
 import logging
@@ -40,6 +41,8 @@ COOLDOWN_SECONDS = 300
 SUMMARY_SECONDS = 300
 SUMMARY = ('Automatic trading over %d minutes: %d passes, %d failed, %d rated Red, Blue or Yellow offers, '
            '%d rated Gold, Silver or Crystal offers')
+# The pairs of adventures the summary names for each reason.
+PAIRS_LOGGED = 15
 # Each attempt keeps about half a megabyte, and every backup copies all of it.
 KEEP_INTERACTIONS = 20
 RECOVERY_BACKOFF_SECONDS = 30
@@ -76,7 +79,7 @@ WHOLE_GAME = '*'
 PAIR_COOLDOWN_SECONDS = 6 * 3600
 # How long both games must have been without a trade before one that brings no new Pokédex entry, and before a
 # swap that helps neither. The newest arrivals would otherwise lose their place within the hour.
-USEFUL_SECONDS, FRIENDLY_SECONDS = 1800, 7200
+USEFUL_SECONDS, FRIENDLY_SECONDS = 1800, 3600
 # The spares of each game a friendly swap is picked from.
 FRIENDLY_SPARES = 20
 # Stored rows of the manual Cable Club sessions older builds had still recover, and fail with one of these.
@@ -89,6 +92,23 @@ SESSION_REASONS = {
         'No buttons were pressed for five minutes, so the session ended. Both adventures went back to their Pokémon Center saves.',
     'Cancelled by the owner': 'The session was cancelled. Both adventures went back to their Pokémon Center saves.',
 }
+
+
+def held_pairs(this, inventories, ready):
+    """(version, version, why no trade began) of each two linked adventures after a pass. ``inventories`` are those
+    it scored and ``ready`` the pairs it found an exchange for."""
+    def reason(*pair):
+        checks = (
+            ('no answer', lambda: not all(aid in this.settings for aid in pair)),
+            ('off', lambda: not this.paired(*pair)),
+            ('pause after a try', lambda: not all(aid in inventories for aid in pair)),
+            ('ready', lambda: frozenset(pair) in ready),
+            ('no offers', lambda: not all(inventories[aid].get('offers') for aid in pair)),
+            ('first wait', lambda: not this.idle(*pair, USEFUL_SECONDS)),
+            ('second wait', lambda: not this.idle(*pair, FRIENDLY_SECONDS)))
+        return next((name for name, holds in checks if holds()), 'nothing to swap')
+    versions = {game['id']: game['version'] for game in this.games}
+    return [(versions[left], versions[right], reason(left, right)) for left, right in combinations(this.linked(), 2)]
 
 
 class Waiting(Conflict):
@@ -328,11 +348,13 @@ class TradePass:
 
     def __init__(self, registry, history):
         self.history = history
-        # When each adventure last took part in a trade.
-        self.last = {}
+        # When each adventure last traded, and when it last tried to.
+        self.last, self.tried = {}, {}
         for row in history:
             for aid in row['plan']['participants']:
-                self.last[aid] = max(self.last.get(aid, 0), row['updated_at'])
+                self.tried[aid] = max(self.tried.get(aid, 0), row['updated_at'])
+                if _traded(row):
+                    self.last[aid] = max(self.last.get(aid, 0), row['updated_at'])
         self.games = sorted(registry.adventures(), key=lambda game: (self.last.get(game['id'], 0), game['id']))
         self.campaigns = {game['id']: game['campaign_id'] for game in self.games}
         self.owners = {game['id']: game.get('owner_id') for game in self.games}
@@ -420,6 +442,8 @@ class Coordinator:
         # pass_counts are since summary_started. pass_rated is the last pass's rated offers by the receiver's
         # generation, which the smoke's trade pass reads too.
         self.pass_counts = Counter()
+        # What the last pass read and the pairs it found an exchange for, or None when it did not get that far.
+        self.last_pass = None
         self.pass_rated = Counter()
         self.summary_started = time.monotonic()
         self.prepare_timeout = PREPARE_SECONDS
@@ -1303,7 +1327,7 @@ class Coordinator:
                 for dex in missing[peer] if dex <= inventory.get('dex_total', 151)).items()}
             supply = sorted({dex for peer, inv in inventories if peer != aid and peer not in left_out
                              and (paired is None or paired(aid, peer))
-                             for offer in inv.get('offers', [])
+                             for offer in inv.get('offers', []) if not offer.get('trained')
                              if any(self._compatible_pair(inventory, inv, give, offer) for give in inventory.get('offers', []))
                              and (dex := self._offer_for(offer, inventory).get('arrived_dex', offer.get('dex')))
                              in missing[aid]})
@@ -1332,7 +1356,7 @@ class Coordinator:
                 for pair in pair_backoff(self.registry.pair_transactions(*both), now)}
 
     def schedule_once(self):
-        self.pass_rated = Counter()
+        self.pass_rated, self.last_pass = Counter(), None
         if self.closed.is_set() or self.manager.suspended or self.execution.locked():
             return None
         pending = self.registry.transactions(unresolved=True)
@@ -1357,9 +1381,10 @@ class Coordinator:
         waiting = {aid for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING
                    for aid in (entry['left_id'], entry['right_id'])}
         inventories = [(aid, inv) for aid, inv in inventories
-                       if this.settings[aid]['enabled'] and time.time() - this.last.get(aid, 0) >= COOLDOWN_SECONDS
+                       if this.settings[aid]['enabled'] and time.time() - this.tried.get(aid, 0) >= COOLDOWN_SECONDS
                        and aid not in waiting]
         candidates = self._score_exchanges(this, inventories) or self._friendly_swaps(this, inventories)
+        self.last_pass = this, dict(inventories), {frozenset(candidate[1:3]) for candidate in candidates}
         if candidates and self._manual_waiting_ids() - chosen:
             # A trade the owner chose arrived while automatic candidates were scored.
             return self.drain_manual()
@@ -1407,8 +1432,8 @@ class Coordinator:
             for right_id, right in inventories[index + 1:]:
                 if not this.paired(left_id, right_id):
                     continue
-                gives = [self._offer_for(offer, right) for offer in left.get('offers', [])]
-                takes = [self._offer_for(offer, left) for offer in right.get('offers', [])]
+                gives = [self._offer_for(offer, right) for offer in left.get('offers', []) if not offer.get('trained')]
+                takes = [self._offer_for(offer, left) for offer in right.get('offers', []) if not offer.get('trained')]
                 theirs_by_give = [receivers[right_id].gain(give).points for give in gives]
                 mine_by_take = [receivers[left_id].gain(take).points for take in takes]
                 self.pass_rated.update(side.get('cartridge_generation', 1) for side, offers in
@@ -1423,6 +1448,9 @@ class Coordinator:
 
     def _worth_making(self, this, left_id, right_id, give, take, theirs, mine):
         """Whether the exchange helps a game or, once both were quiet for longer, is a friendly swap."""
+        if give.get('trained') or take.get('trained'):
+            # A trained copy only goes to a friend, whatever it is worth there.
+            mine = theirs = 0
         if this.repeats(left_id, right_id, give, take, theirs, mine):
             return False
         if mine + theirs:
@@ -1436,8 +1464,9 @@ class Coordinator:
         what it gets as a friend's (trade/friends.py). Only the spares seen least in recent trades are paired,
         since a full PC offers hundreds."""
         def spares(aid, inventory, recipient):
-            # A last copy would only take the place of a spare that may go.
+            # A last copy would only take the place of a spare that may go. A trained one goes when no other can.
             rows = [self._offer_for(offer, recipient) for offer in inventory.get('offers', []) if not offer.get('last_copy')]
+            rows = [mon for mon in rows if not mon.get('trained')] or rows
             return sorted(rows, key=lambda mon: (this.recent_species[aid, mon.get('dex')], mon['trade_key']))[:FRIENDLY_SPARES]
         return [(this.rank(left_id, right_id, give, take, 0, 0), left_id, right_id,
                  give['trade_key'], take['trade_key'], (give, 0), (take, 0))
@@ -1811,6 +1840,12 @@ class Coordinator:
         counts, minutes = self.pass_counts, round((now - self.summary_started) / 60)
         self.pass_counts, self.summary_started = Counter(), now
         log.info(SUMMARY, minutes, counts['passes'], counts['failed'], counts[1], counts[2])
+        if self.last_pass is not None:
+            held = {}
+            for left, right, reason in held_pairs(*self.last_pass):
+                held.setdefault(reason, []).append(f'{left}-{right}')
+            log.info('Pairs without a trade: %s', '; '.join(
+                f'{reason} {len(pairs)} ({", ".join(pairs[:PAIRS_LOGGED])})' for reason, pairs in held.items()) or 'none')
 
     def preview(self, aid):
         with self.view_guard:

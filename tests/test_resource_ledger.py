@@ -172,9 +172,10 @@ def test_gen2_ball_buys_leave_the_breeding_funds_while_a_pairing_waits_on_them(m
     policy, snapshot = money_policy(money=25799)
     policy.collection, snapshot.daycare = {}, (None, None)
     monkeypatch.setattr(standdown, 'standing_down', lambda policy, key: False)
-    monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [])
-    assert ledger.buy_reserve(policy, snapshot, 'balls') == 0
     monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [('pair',)])
+    # Nothing is bred before Red is beaten.
+    assert ledger.buy_reserve(policy, snapshot, 'balls') == 0
+    policy.completed = {'red'}
     assert ledger.buy_reserve(policy, snapshot, 'balls') == ledger.buy_reserve(policy, snapshot, 'ultras') == 3000
     # 18 Ultra Balls instead of 20, and the pairing starts on the 4,199 left.
     assert (snapshot.money - ledger.buy_reserve(policy, snapshot, 'ultras')) // MONEY_PRICES['ULTRA_BALL'] == 18

@@ -88,7 +88,10 @@ def test_the_page_has_even_rows(page, live, width, height, look):
     assert width <= 860 or lede['x'] > title['right'] and lede['bottom'] <= title['bottom'] + 8
     # How to add more stays by the heading, while the large keys belong to an empty queue.
     heading, *more = [*boxes(page, '#up-next-heading'), *boxes(page, '#queue-more > *')]
-    assert [link['text'] for link in more] == ['Hunt from the Pokédex', 'Train or evolve from the PC', 'Run a marathon']
+    assert [link['text'] for link in more] == ['Hunt from the Pokédex', 'Run a marathon', 'Train or evolve from the PC']
+    # They follow each other like words, so no column leaves a gap.
+    assert all(after['x'] - before['right'] <= 16.5 for before, after in zip(more, more[1:]) if after['y'] == before['y'])
+    assert len({link['y'] for link in more}) <= 2
     assert more[0]['x'] > heading['right'] if width > 640 else min(link['height'] for link in more) >= 44
     assert not boxes(page, '#queue-add')
     again = boxes(page, '[data-again]')
@@ -167,7 +170,7 @@ def own_jobs(emu):
     policy = emu.policy
     policy.requests.run(None)
     first, *later = (replace(job, turn=job.id) for job in (
-        jobs.train('Eevee', 133, 50, 'key'), jobs.catch('Abra', 63, False), jobs.better('Kangaskhan', 115), jobs.marathon()))
+        jobs.train('Eevee', 133, 50, 'key'), jobs.catch('Abra', 63, False), jobs.explore(), jobs.marathon()))
     policy.now, policy.ranked = jobs.Now(first), tuple(later)
     policy.jobs.tick(policy, emu.snapshot)
     return policy
@@ -182,15 +185,15 @@ def test_the_bots_own_jobs_are_skipped_and_moved_up(page, live):
     up.focus()
     page.keyboard.press('Enter')
     expect(page.locator('#queue-said')).to_have_text('Run the marathon moved up')
-    expect(names).to_have_text(['Train Eevee to level 50', 'Catch Abra', 'Run the marathon', 'Get a better Kangaskhan'])
+    expect(names).to_have_text(['Train Eevee to level 50', 'Catch Abra', 'Run the marathon', 'Explore'])
     page.keyboard.press('Enter')
-    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Catch Abra', 'Get a better Kangaskhan'])
+    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Catch Abra', 'Explore'])
     # The next job stands right after the one that runs, so it can go no further.
     expect(up).to_be_focused()
     expect(up).to_have_attribute('aria-disabled', 'true')
     page.get_by_role('button', name='Skip Catch Abra').click()
     expect(page.locator('#queue-said')).to_have_text('Catch Abra skipped')
-    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Get a better Kangaskhan', 'Catch Abra'])
+    expect(names).to_have_text(['Train Eevee to level 50', 'Run the marathon', 'Explore', 'Catch Abra'])
     page.get_by_role('button', name='Skip Train Eevee to level 50').click()
     expect(page.locator('#job-list .queue-status').first).to_have_text('Stopping')
     assert not boxes(page, '#job-list > li:first-child button')
@@ -233,7 +236,7 @@ def test_a_marathon_is_added_once(page, live):
 def test_an_empty_queue_offers_the_marathon_too(page, game, width, height):
     open_queue(page, game[0], width, height)
     keys = boxes(page, '#queue-add .key')
-    assert [key['text'] for key in keys][-1] == 'Run a marathon' and len(keys) == 3
+    assert [key['text'] for key in keys][1] == 'Run a marathon' and len(keys) == 3
     same([key['height'] for key in keys])
     assert page.evaluate(CUT, '#up-next') == []
     picture(page, 'up-next-empty')
@@ -250,7 +253,7 @@ def test_the_bots_own_jobs_follow_the_requests(page, live, width, height, look):
     theme(page, look)
     rows = page.locator('#job-list > li')
     expect(rows.locator('.queue-label')).to_have_text(
-        ['Train Eevee to level 50', 'Catch Abra', 'Get a better Kangaskhan', 'Run the marathon'])
+        ['Train Eevee to level 50', 'Catch Abra', 'Explore', 'Run the marathon'])
     expect(rows.locator('.queue-place')).to_have_text(['5', '6', '7', '8'])
     expect(rows.locator('.queue-by')).to_have_text(['Bot'] * 4)
     expect(rows.locator('.queue-status')).to_have_text(['Running', '', '', ''])

@@ -467,9 +467,9 @@ def worth_levels(rated, entry, stages, role, experience):
     """Whether the PC would keep the held ``entry`` once levels made it each species of ``stages``.
 
     ``stages`` are the Pokédex numbers of the evolutions ahead in order, or its own with none left. At the
-    last one the copy counts as level 100 with that ``experience``. An only copy of an early stage is a floor
-    but can be a spare once it evolves, and the levels are lost. A training turn can end at any stage, so
-    each one counts. A copy kept only as 'Trained' still goes once the spares are gone. ``role`` says
+    last one the copy counts as level 100 with that ``experience``, or as it is without one. An only copy of
+    an early stage is a floor but can be a spare once it evolves, and the levels are lost. A training turn can
+    end at any stage, so each one counts. A copy kept only as 'Trained' still goes once the spares are gone. ``role`` says
     whether another plan than the training relies on the copy."""
     if rated.unrated:
         return True
@@ -477,7 +477,7 @@ def worth_levels(rated, entry, stages, role, experience):
         moved = replace(entry, slot=INCOMING, group=group(dex, entry.dvs), role=role)
         needed = copies_needed(rated.held - Counter([entry.dex]) + Counter([dex]), rated.inputs)
         peers = [row.entry for row in rated if row.entry is not entry and row.entry.group == moved.group]
-        if dex == stages[-1]:
+        if dex == stages[-1] and experience is not None:
             moved = replace(moved, level=100, experience=experience)
         # Last, so a full tie goes to the copy that is there already.
         row = _rate([*peers, moved], rated.inputs, needed)[-1]

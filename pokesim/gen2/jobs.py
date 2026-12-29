@@ -48,16 +48,23 @@ def hunt(policy, snapshot, species):
     return record.catch(name(policy, species), species, species in snapshot.owned, purpose)
 
 
+def breed(policy, snapshot, species):
+    return record.breed(name(policy, species), species, species in snapshot.owned)
+
+
 def of(policy, snapshot, rung, goal):
     """The job a turn of ``rung`` with ``goal`` is, or None. It reads the record the rung just wrote."""
     state = policy.collection
+    if rung == 'explore':
+        return record.explore()
     if rung == 'postgame':
         return activity(policy, state['postgame']['activity'])
     if rung == 'training':
         return training(policy, snapshot, state['training']) if state.get('training') else None
     if rung == 'breed':
-        species = (state.get('breeding') or {}).get('target')
-        return species and record.breed(name(policy, species), species, species in snapshot.owned)
+        # Its parents may be home again while the egg still has to hatch.
+        species = (state.get('breeding') or {}).get('target') or next((mon.species for mon in snapshot.party if mon.egg), None)
+        return species and breed(policy, snapshot, species)
     species = (getattr(goal, 'trip', None) or goal).species
     if species is None:
         return None
@@ -72,8 +79,10 @@ def now(policy, snapshot):
         return record.Now()
     if 'red' not in policy.completed:
         return record.Now(record.Job(record.STORY, KANTO), f'{(snapshot.badges >> 8).bit_count()} of 8 Kanto badges')
-    if policy.collection.get('funding') is not None:
-        return record.Now(note=record.EARNING)
+    funding = policy.collection.get('funding')
+    if funding is not None:
+        run, species = policy.collection.get('funding_pair') or (None, None)
+        return record.Now(breed(policy, snapshot, species) if run == funding else None, note=record.EARNING)
     if policy.in_league(snapshot) or policy.collection.get('tower'):
         return record.Now()
     return record.Now(policy.turns.job)

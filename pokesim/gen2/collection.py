@@ -110,23 +110,6 @@ def waiting_label(snapshot, wait):
     return f'{doing} until a trade or a return brings new collection work'
 
 
-def while_waiting(policy, snapshot, mem, goal):
-    """Name the clock wait in the label of the work that runs while it accrues."""
-    if goal is None or mem is None or not hasattr(mem, 'byte'):
-        return goal
-    return labelled(goal, named_wait(policy, snapshot, mem, time_of_day(mem)))
-
-
-def labelled(goal, wait):
-    """``goal`` with the named clock wait in its label. A kept goal can carry a wait from an earlier decision, which
-    is replaced or dropped."""
-    if goal is None:
-        return goal
-    base = goal.label.split(' while ', 1)[0]
-    label = f'{base} while {wait}' if wait else base
-    return goal if label == goal.label else replace(goal, label=label)
-
-
 def tree_score(x, y, trainer_id):
     # Facing tile coordinates include the four tile map border in cartridge RAM.
     x, y = x + 4, y + 4
@@ -936,6 +919,11 @@ class Rungs:
         self.request = key
         return None
 
+    def _waited(self, name, took, passive):
+        """The place of a short visit among the others. A turn and a passive goal have none."""
+        turns = getattr(self.policy, 'turns', None)
+        return turns.waited(name, self.policy.clock) if turns and not (took or passive) else 0
+
     def offer(self, name, tier, value, work, build, blocked=None, key=None, turn=None):
         """Ask rung ``name`` of tier ``tier``. ``build`` gives its goal or None, and ``blocked`` maps the goal to the
         Failure that keeps it from starting, or None. A rung whose tier cannot beat the best offer so far is not asked.
@@ -978,11 +966,10 @@ class Rungs:
             write(self.policy, writes)
             self.stopped = funding is None and self.policy.collection.get('funding') is not None
             return
-        passive = goal.key in PASSIVE
-        turns = getattr(self.policy, 'turns', None)
-        place = turns.waited(name, self.policy.clock) if turns and took is None and not passive else 0
+        # The walk that hatches eggs is what a breeding turn is for.
+        passive = took is None and goal.key in PASSIVE
         candidate = Candidate(f'{name}:{key or (trip or goal).key}', tier, value, work + self.travel(goal),
-                              passive=passive, goal=name, place=place)
+                              passive=passive, goal=name, place=self._waited(name, took, passive))
         self.candidates.append(candidate)
         self.labels[candidate.key] = goal.label
         if candidate.passive:
@@ -1025,9 +1012,8 @@ class Rungs:
         self.candidates = [replace(row, place=places[row.key]) if row.key in places else row for row in self.candidates]
         self.coming, self.starts = distinct(work.item[0] for work in works), bool(works)
 
-    def take(self, pick, named=None):
-        """Start the work of ``pick`` and return its goal, with the clock wait ``named`` in the label of work that
-        runs while it accrues."""
+    def take(self, pick):
+        """Start the work of ``pick`` and return its goal."""
         policy = self.policy
         # The step reads what the pick wrote right after this, so it lands now and the ballot's offers carry no commit.
         pick.commit()
@@ -1040,8 +1026,6 @@ class Rungs:
         policy.ladder_rung, policy.ladder_pick = pick.source, pick.candidate.key
         policy.ladder_record = policy.collection['phase'] = pick.source
         goal = pick.goal
-        if pick.source in {'breed', 'hatching', 'training'}:
-            goal = labelled(goal, named)
         if pick.source == 'request':
             policy.collection['phase'] = requests.taken(policy, pick.candidate.key)
         policy.collection_offers = [replace(offered, goal=goal, commit=None) if offered is pick
@@ -1136,22 +1120,26 @@ def held(policy, snapshot, mem, Goal):
 def start_funding(policy, snapshot, Goal):
     """Start a League run for prize money when the purse is short of what wanted work needs, or None."""
     state = policy.collection
-    from .breeding import pairings
+    from .breeding import BREED_KEY, next_pair
     from .ledger import BREEDING_FUNDS, funding_short
     from .. import config
     starter_gifts = getattr(config, 'LEAGUE_REWARDS', False) and not {152, 155, 158} <= snapshot.owned
     from .quests import static_wanted, ultra_shortfall
     from .store_stock import shortfall as store_shortfall
+    pair = None
     if not (funding_short(policy, snapshot) or starter_gifts
             or snapshot.can_catch and ultra_shortfall(policy, snapshot) and static_wanted(policy, snapshot)
-            # A wanted Day Care pair waits for its money.
-            or snapshot.money < BREEDING_FUNDS and not state.get('breeding')
-            and getattr(snapshot, 'daycare', None) is not None and pairings(policy, snapshot)
             or store_shortfall(policy, snapshot)):
-        return None
+        # A Day Care pair waits for its money. None starts before Red is beaten.
+        if ('red' not in policy.completed or snapshot.money >= BREEDING_FUNDS or state.get('breeding')
+                or getattr(snapshot, 'daycare', None) is None or standing_down(policy, BREED_KEY)
+                or (pair := next_pair(policy, snapshot)) is None):
+            return None
     if funding_closed(policy, snapshot):
         return None
     state['funding'] = snapshot.hall_of_fame_count + 1
+    # What the run pays for, as the Queue page names it (jobs.now).
+    state['funding_pair'] = pair and [state['funding'], pair[0]]
     return league_funding(policy, snapshot, Goal)
 
 
@@ -1197,7 +1185,7 @@ def short_work(rungs, mem, Goal, eggs):
     offer('ruins', ACTIVITY_FRAMES, lambda: ruins(policy, snapshot, Goal))
     offer('trade_items', ERRAND_FRAMES, lambda: trade_items(policy, snapshot, Goal))
     offer('celebi', ACTIVITY_FRAMES, lambda: celebi(policy, snapshot, Goal))
-    # A pair at the Day Care is visited until its egg is out. A new pair is a turn.
+    # Between two breeding turns a pair at the Day Care is visited until its egg is out.
     offer('breed', ACTIVITY_FRAMES,
           lambda: breed(policy, snapshot, Goal) if policy.collection.get('breeding') or eggs else None)
     for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS - ROAMERS.keys()):
@@ -1249,9 +1237,10 @@ def fun(rungs, Goal):
     rungs.offer('tower', Tier.PROGRESS, values.SMALL, TOWER_FRAMES, lambda: tower(policy, snapshot, Goal))
 
 
-def turn_builds(policy, snapshot, mem, Goal, current_time, eggs):
+def turn_builds(policy, snapshot, mem, Goal, current_time):
     """What builds the goal of each rung that takes turns, but for the postgame's."""
     from .breeding import journey as breed
+    from .explore import journey as explore
     from .quests import legends
     from .returns import ROAMERS
     from .training import journey as training
@@ -1260,8 +1249,9 @@ def turn_builds(policy, snapshot, mem, Goal, current_time, eggs):
     # Training asks for no hatching trip, since that is a visit of its own.
     return {'hunt': lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
             'legends': lambda: legends(policy, snapshot, Goal, returned=beasts),
-            'training': lambda: training(policy, snapshot, mem, Goal, hatch=False),
-            'breed': lambda: None if policy.collection.get('breeding') or eggs else breed(policy, snapshot, Goal)}
+            'training': lambda: training(policy, snapshot, mem, Goal, hatch=False, spare=True),
+            'breed': lambda: breed(policy, snapshot, Goal),
+            'explore': lambda: explore(policy, snapshot, mem, Goal)}
 
 
 def ask_turn(rungs, mem, Goal, current_time, builds, kind, rung, start):
@@ -1311,7 +1301,7 @@ def journey(policy, snapshot, mem, Goal):
     from .quests import flash_gift
     from .turns import take
     eggs = any(getattr(mon, 'egg', False) for mon in snapshot.party)
-    ask = partial(ask_turn, rungs, mem, Goal, current_time, turn_builds(policy, snapshot, mem, Goal, current_time, eggs))
+    ask = partial(ask_turn, rungs, mem, Goal, current_time, turn_builds(policy, snapshot, mem, Goal, current_time))
     policy.turns.leave(policy, snapshot)
     before_all(rungs, mem, Goal, ask, partial(before_turns, rungs, mem, Goal, current_time, eggs))
     if rungs.request is None and (rungs.survey or not rungs.active()):
@@ -1319,7 +1309,6 @@ def journey(policy, snapshot, mem, Goal):
     if not rungs.survey:
         policy.turns.seen(rungs.asked, {row.goal for row in rungs.candidates if not row.passive and row.key not in rungs.works})
     wait = waiting(policy, snapshot, mem, current_time) if hasattr(mem, 'byte') else None
-    named = wait_name(wait)
     policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
     policy.ladder_decision = getattr(policy, 'decisions', None)
     policy.ladder_labels = rungs.labels
@@ -1342,7 +1331,7 @@ def journey(policy, snapshot, mem, Goal):
         rungs.offer('gifts', Tier.UPKEEP, new, ERRAND_FRAMES, lambda: flash_gift(policy, snapshot, pick.goal))
         policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
         pick = rungs.decision().pick
-    return idle(policy, snapshot, Goal, rungs, named, eggs) if pick is None else rungs.take(pick, named)
+    return idle(policy, snapshot, Goal, rungs, wait_name(wait), eggs) if pick is None else rungs.take(pick)
 
 
 def before_all(rungs, mem, Goal, ask, visits):
@@ -1363,7 +1352,7 @@ def idle(policy, snapshot, Goal, rungs, named, eggs):
     if rungs.passive:
         name, passive = rungs.passive[0]
         policy.collection['phase'] = name
-        return _alone(policy, labelled(passive, named), name, Tier.FILLER, 0.0, ERRAND_FRAMES)
+        return _alone(policy, passive, name, Tier.FILLER, 0.0, ERRAND_FRAMES)
     # Carried eggs hatch on this walk, so only a walk without them is idle.
     policy.collection['phase'] = 'hatching' if eggs else 'waiting'
     goal = patrol(policy, snapshot, Goal, waiting_label(snapshot, named))
@@ -1435,6 +1424,7 @@ RUNGS = {
     'celebi': 'meet Celebi at the Ilex Forest shrine',
     'contest': 'earn a Sun Stone in the Bug-Catching Contest',
     'breed': 'breed a missing Pokémon at the Day Care',
+    'explore': 'battle trainers never beaten and pick berries',
     'prizes': 'exchange Game Corner coins for a Pokémon',
     'stones': 'get an evolution stone',
     'phones': 'collect a stone a phone contact holds',

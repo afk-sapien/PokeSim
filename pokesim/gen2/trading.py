@@ -72,9 +72,35 @@ def sealed(snapshot, policy=None):
     return spare is None or spare(snapshot) is None
 
 
-def _kept(mon, stock, asked=None):
+def _given(emu, payload, snapshot):
+    """(the boxed slots the PC gives away or None without a rating, the trained ones among them)."""
+    from ..trade.worth import given
+    if not hasattr(emu.policy, 'pc_rated'):
+        return None, frozenset()
+    rated = emu.policy.pc_rated(snapshot)
+    trained = _trained(emu, payload, rated)
+    return given(rated) | trained, trained
+
+
+def _trained(emu, payload, rated):
+    """The boxed slots of the trained copies a friend may get (worth.trained_doubles), less those that won a League
+    run and those the bot raises next."""
+    from ..trade.worth import trained_doubles
+    from .league import apply as league_wins
+    slots = trained_doubles(rated)
+    if not slots:
+        return slots
+    listed = getattr(emu.store, 'jobs', None)
+    raised = [job.key for job in (listed.now.job, *listed.ranked) if job is not None and job.key] if listed else []
+    return frozenset((mon['box'], mon['position'])
+                     for mon in league_wins(payload, emu.store, emu.data)['storage']['pokemon']
+                     if (mon['box'], mon['position']) in slots and mon.get('elite_four_wins') == 0
+                     and not any(answers(mon, key) for key in raised))
+
+
+def _kept(mon, stock, asked=None, trained=False):
     """Why one boxed Pokémon stays out of automatic offers, or '' when it is eligible. ``asked`` is the request
-    queue (runtime/requests.py)."""
+    queue (runtime/requests.py), and ``trained`` says that a friend may get it though it is trained."""
     preference = mon.get('trade_preference', 'auto')
     if mon.get('egg'):
         return 'Eggs are not traded'
@@ -90,7 +116,7 @@ def _kept(mon, stock, asked=None):
         return ''
     if mon['species'] in stock:
         return 'Kept as a Day Care parent; a bred spare is sent instead'
-    if sum(mon.get('stat_exp', ())) >= 20000:
+    if sum(mon.get('stat_exp', ())) >= 20000 and not trained:
         return 'Trained partner kept by automatic selection'
     return ''
 
@@ -109,16 +135,17 @@ def offers(emu, payload):
     held = Counter(mon['species'] for mon in party + stored if not mon.get('egg'))
     stock = _stock(emu, party + stored)
     # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
-    from ..trade.worth import given
     from .ledger import fits, kept_item
-    gives = given(emu.policy.pc_rated(snapshot)) if hasattr(emu.policy, 'pc_rated') else None
+    gives, doubles = _given(emu, payload, snapshot)
     result = []
     # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     for mon in stored:
-        if _kept(mon, stock, queue_of(emu.policy)) or mon.get('trade_key') in party_keys:
+        slot = mon['box'], mon['position']
+        trained = slot in doubles
+        if _kept(mon, stock, queue_of(emu.policy), trained) or mon.get('trade_key') in party_keys:
             continue
-        if (gives is not None and (mon['box'], mon['position']) not in gives and held[mon['species']] > 1
+        if (gives is not None and slot not in gives and held[mon['species']] > 1
                 and mon.get('trade_preference') != 'offered'):
             continue
         equip = available_trade_item(emu.data, mon['species'], mon.get('held_item', 0), dict(snapshot.items),
@@ -132,7 +159,7 @@ def offers(emu, payload):
         kept = kept_item(emu.data, snapshot, actual)
         capsule = compatible(actual, emu.data) and (kept is None or fits(emu.data, snapshot, kept))
         result.append({**mon, 'time_capsule_compatible': capsule, 'last_copy': held[mon['species']] == 1,
-                       'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
+                       'trained': trained, 'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
     return result
 
 
