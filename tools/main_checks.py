@@ -3,14 +3,17 @@ only when its run was tried again.
 
 A failed main push run is rerun by itself, so a job that fails one try in a few leaves the gate green.
 The repository is public, so this needs no token. GH_TOKEN, when set, only raises the rate limit.
-Usage: python tools/main_checks.py [--repo owner/name] [--hours 24]
+Usage: python tools/main_checks.py [--repo owner/name] [--hours 24] [--wait]
+With --wait a used up rate limit is waited out once, for up to an hour.
 It exits 0 with nothing found, 1 with one line per finding, and 2 when GitHub cannot be read.
 """
 import argparse
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -97,14 +100,33 @@ def findings(repo, token, since, api=api):
     return red + reruns
 
 
+def until_reset(error):
+    """The seconds until GitHub's rate limit starts over, or None for an error that is not that limit."""
+    if not isinstance(error, HTTPError) or error.headers.get('x-ratelimit-remaining') != '0':
+        return None
+    return min(3600, max(0, int(error.headers.get('x-ratelimit-reset', 0)) - time.time())) + 5
+
+
+def read(repo, token, since, wait):
+    try:
+        return findings(repo, token, since, api=api)
+    except HTTPError as error:
+        seconds = until_reset(error) if wait else None
+        if seconds is None:
+            raise
+    time.sleep(seconds)
+    return findings(repo, token, since, api=api)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--repo', default=os.environ.get('GITHUB_REPOSITORY', 'afk-sapien/PokeSim'))
     parser.add_argument('--hours', type=float, default=24, help='how far back to look for rerun passes')
+    parser.add_argument('--wait', action='store_true', help='wait out a used up rate limit once')
     arguments = parser.parse_args(argv)
     since = (datetime.now(timezone.utc) - timedelta(hours=arguments.hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
     try:
-        found = findings(arguments.repo, os.environ.get('GH_TOKEN', ''), since, api=api)
+        found = read(arguments.repo, os.environ.get('GH_TOKEN', ''), since, arguments.wait)
     except (OSError, ValueError, KeyError, TypeError, Unreadable) as error:
         print(f'main_checks: could not read the checks on main of {arguments.repo}: {error}', file=sys.stderr)
         return 2

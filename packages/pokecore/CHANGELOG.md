@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.15.1
+
+### Fixed
+
+- A cartridge ZIP is read only up to the largest cartridge size. A forged ZIP can claim a small size in
+  its header, and the whole entry was inflated before that was noticed, so a small upload could fill
+  memory. It is refused with the same message as a damaged ZIP.
+
+### Changed
+
+- `LearnMove`, `DeleteMove`, `DayCare` and `ShowPartner` give up after 16 idle looks, as `ChangeBox`
+  does. It was 12.
+- `shortcuts.actions.TossItem` stops when the item's menu never opens.
+- `gen2.cable.CableSide` runs the exchange of `gen1_cable.CableEndpoint` and only names its own addresses.
+  Its methods are the same.
+
+### Added
+
+- `gen2.screens` holds `choose`, `close_pc` and `menu_label`. `shortcuts.gen2ui` still offers them.
+- `gen2.cable.Transport` and `gen2.cable.time_capsule_symbols(symbols, rom, game)`.
+- `gen1_link_metadata.changed_sites(rom, metadata)`, `gen2.state.contest_points(mem, prefix)`, and
+  `type_powers(mon)` and `type_outcomes(mon)` on `gen1_battle_power.BattlePower`.
+
 ## 0.15.0
 
 ### Changed

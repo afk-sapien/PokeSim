@@ -17,7 +17,8 @@
 #   nightly <date> <sha7>: no network, tests not run (<the step that needed it>)
 #   nightly <date> <sha7>: too little memory, tests not run (<why>), see tools/test_workers.sh
 # A known failure is a replay that known_replays() in tools/preflight.py names.
-# What tools/main_checks.py finds on GitHub adds " | RED MAIN <what it found>" to the verdict.
+# What tools/main_checks.py finds on GitHub adds " | RED MAIN <what it found>" to the verdict. When GitHub cannot
+# be read before the tests nor after them, " | checks on main not read" is added, which fails nothing.
 # Private settings come from the file POKESIM_NIGHTLY_ENV names, by default operations/nightly.env in
 # the data folder of the checkout that runs install:
 #   POKESIM_NIGHTLY_ROMS        red.gb, blue.gb, yellow.gb and the Gen II cartridges
@@ -53,7 +54,9 @@ soakdir=$RESULTS/$DAY-soak
 soaklog=$soakdir/soak.log
 # How long the soak waits for a suite that still runs.
 SOAK_WAIT=${POKESIM_NIGHTLY_SOAK_WAIT:-3600}
+# Whether a check on main failed, and what the verdict line says of them.
 red=''
+on_main=''
 # Why the night ran no tests, for a cause outside the code.
 not_run=''
 no_network=''
@@ -70,6 +73,22 @@ online() {
   return "$rc"
 }
 
+NOT_READ=' | checks on main not read'
+# The arguments go to tools/main_checks.py.
+read_main() {
+  local found rc
+  found=$(uv run -q --locked python tools/main_checks.py "$@")
+  rc=$?
+  on_main=''
+  if [ -n "$found" ]; then
+    red=1
+    on_main=" | RED MAIN ${found//$'\n'/ }"
+  elif [ "$rc" -ne 0 ]; then
+    on_main=$NOT_READ
+  fi
+  [ -z "$on_main" ] || echo "--${on_main# |}"
+}
+
 # A run that cannot finish still writes a verdict, so a broken night never looks like a quiet one.
 broke() {
   local sha
@@ -78,10 +97,10 @@ broke() {
   [ -z "$no_network" ] || not_run='no network'
   if [ -n "$not_run" ]; then
     printf 'nightly %s %s: %s, tests not run (%s)%s\nlog: %s\n' "$DAY" "$sha" "$not_run" "$2" \
-      "${red:+ | RED MAIN $red}" "$log" >"$txt"
+      "$on_main" "$log" >"$txt"
   else
     printf 'nightly %s %s: NEW FAILURES (the run broke: %s)%s\nlog: %s\n' "$DAY" "$sha" "$2" \
-      "${red:+ | RED MAIN $red}" "$log" >"$txt"
+      "$on_main" "$log" >"$txt"
   fi
   exit 1
 }
@@ -255,12 +274,7 @@ EOF
     sha=$(git rev-parse --short=7 HEAD)
     echo "-- suite at $(git log -1 --format='%h %s')"
     # Read before the tests, so the day it looks back over ends near the timer's start each night.
-    red=$(uv run -q --locked python tools/main_checks.py)
-    case $? in
-      0 | 1) red=${red//$'\n'/ } ;;
-      *) red='could not read the required checks on main, see the log.' ;;
-    esac
-    [ -z "$red" ] || echo "-- red on main: $red"
+    read_main
     ROMS=${POKESIM_NIGHTLY_ROMS:-}
     DATA=${POKESIM_NIGHTLY_DATA:-}
     SCENARIOS=${POKESIM_NIGHTLY_SCENARIOS:-${DATA:+$DATA/scenarios}}
@@ -334,7 +348,9 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     fi
     # A run that ended early cannot say which known failures passed.
     [ -z "$ended" ] || { verdict="$ended, $verdict" && quiet=(); }
-    [ -z "$red" ] || verdict="$verdict | RED MAIN $red"
+    # Two hours more than before the tests, so the same day is looked back over.
+    [ "$on_main" != "$NOT_READ" ] || read_main --wait --hours 26
+    verdict=$verdict$on_main
     {
       echo "nightly $DAY $sha: $verdict"
       [ ${#quiet[@]} -eq 0 ] || echo "known failures that did not fail: ${quiet[*]}"
