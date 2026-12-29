@@ -30,6 +30,8 @@ class Run:
         self.policy.requests = queue()
         self.state = snapshot([lead()], [mon(16)])
         self.state.in_battle = 0
+        # Whether the pair in care still has no egg.
+        self.laying = False
         monkeypatch.setattr(collection, 'hunt_repeats', lambda *args: False)
         monkeypatch.setattr(collection, 'hunt_blocked', lambda *args: None)
         monkeypatch.setattr(collection.Rungs, 'unarmed', lambda *args: None)
@@ -77,7 +79,7 @@ class Run:
         if project is None and not self.open.get(BREED):
             return None
         policy.collection['breeding'] = project or {'target': self.open[BREED]}
-        return self.goal('breed')
+        return self.goal('collection_hatch' if self.laying else 'breed')
 
     def decide(self, frames=STEP):
         """The kind of the turn that works after ``frames`` more, or the rung of what goes before it."""
@@ -183,6 +185,18 @@ def test_the_visit_that_waited_longest_goes_first(run):
     assert run.decide() == 'gifts'
     run.due = {'returned', 'npc_trades'}
     assert run.decide() == 'returned'
+
+
+def test_a_pair_with_no_egg_yet_is_no_visit_that_waits(run):
+    run.open = {TRAIN: 21}
+    run.policy.collection['breeding'] = {'target': 16}
+    assert run.decide() == 'breed'
+    run.laying = True
+    assert run.decide() == TRAIN and not run.policy.turns.since
+    run.due = {'gifts'}
+    assert run.decide() == 'gifts'
+    run.laying = False
+    assert run.decide() == 'gifts'
 
 
 def test_nothing_cuts_into_a_marathon_which_runs_past_the_length_of_a_turn(run):

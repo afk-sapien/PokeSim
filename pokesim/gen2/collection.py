@@ -1288,7 +1288,7 @@ def journey(policy, snapshot, mem, Goal):
     if rungs.request is None and (rungs.survey or not rungs.active()):
         take(rungs, ask, partial(fun, rungs, Goal))
     if not rungs.survey:
-        policy.turns.seen(rungs.asked, {candidate.goal for candidate in rungs.candidates})
+        policy.turns.seen(rungs.asked, {row.goal for row in rungs.candidates if not row.passive and row.key not in rungs.works})
     wait = waiting(policy, snapshot, mem, current_time) if hasattr(mem, 'byte') else None
     named = wait_name(wait)
     policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
