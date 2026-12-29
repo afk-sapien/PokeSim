@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.20
+
+- On Windows, a browser that dropped its connection at the wrong moment no longer makes PokeSim unreachable until a restart. The games kept running, but no page opened any more. Python's default event loop on Windows closed the app's own port when a connection ended before the app accepted it. The Library, the game workers and the legacy server now use the same kind of loop on every system.
+- Each adventure has a request queue. Hunt in the Pokédex asks for any catch, a shiny or a rating, at the best place or a chosen one, with a limit in game hours or encounters, or none. Train and Evolve in the PC take a level or a stone. The new Queue page lists the requests, where they can be moved, removed and added again, and the live page shows the running one in a line. The bot does them after the Champion, in that order, and each one that waits says why. A Pokémon in a request is not traded or released, and a copy a hunt caught is set to never trade.
+- The queue takes the place of the pinned goal, which is gone with its two controls. A goal pinned before the upgrade is not kept.
+- A busy adventure sends one summary an hour in place of thousands of notifications a day. The first League win, evolution or other event of a kind comes at once. While that kind keeps coming, it is counted and sent as one message. The journal keeps every event.
+- "Stuck or needs attention" goes out before every other notification. When the push service refuses it, it is kept, also over a restart, and sent again with a growing wait of up to an hour. One that waited says when it was written, and one older than two days is dropped.
+- On a Library card, hours, speed, CPU and memory stand in four equal columns over the buttons, or in two on a narrow card. From 100,000 hours on a card shows thousands, such as 100.0K, and the tooltip keeps the whole number.
+- In Red, Blue and Yellow, the journal entry of a trade gives each Pokémon its real level and says who first trained the one that arrived. It could show level 0 or an old level, and the trainer was always missing. Older entries stay as they are.
+- A wrong or damaged ZIP on the import page is refused with a clear message in place of an internal error. A game that is busy or has just stopped answers with a reason as well.
+- A cartridge ZIP that claims a false size is refused before it can fill memory.
+- With scripts turned off, a dark system gets the light theme.
+- The page tabs take a row of their own on windows narrower than 1360 pixels, so no tab is cut. The Trade link in the PC and the Delete button in the notification settings no longer end in three dots.
+- For contributors: the largest functions of the bots, the servers and the Library page are split into short parts, and code that stood in two places has one home. ESLint checks the web scripts. Every test run plays one whole automatic trade between two cartridges of our own through the real app, on Windows too. pokecore moves to 0.15.1.
+
 ## 0.7.19
 
 - Automatic trading between two separate PokeSim installations is gone, with its broker, its trader and their two Compose files. Trading between adventures inside one PokeSim stays the same, and past trades still show. If such a trade is under way, let the old version finish it before you upgrade. A game that an old trade left on hold stays paused and loses nothing, and the self-hosting guide says how to finish the trade with 0.7.18.

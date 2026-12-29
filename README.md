@@ -145,7 +145,7 @@ package manager:
 Open a new terminal, then install the current public release:
 
 ```sh
-uv tool install --python 3.12 --managed-python https://github.com/afk-sapien/PokeSim/releases/download/v0.7.19/pokesim-0.7.19-py3-none-any.whl
+uv tool install --python 3.12 --managed-python https://github.com/afk-sapien/PokeSim/releases/download/v0.7.20/pokesim-0.7.20-py3-none-any.whl
 uv tool update-shell
 ```
 
