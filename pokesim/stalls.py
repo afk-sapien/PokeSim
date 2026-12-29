@@ -32,8 +32,15 @@ IN_PLACE, BEFORE_STALL, HOLD = 1, 2, 3
 WAIT_FRAMES = 7 * 24 * 60 * FRAMES_PER_GAME_MINUTE
 
 
+def achieved(kind, title):
+    """Whether a journal entry can be the last achievement. Only the first League win can."""
+    return kind in ACHIEVEMENTS and (kind != 'champion' or title.endswith('#1'))
+
+
 def last_achievement(store):
-    return next(iter(store.events(limit=1, types=ACHIEVEMENTS)), None)
+    others = [kind for kind in ACHIEVEMENTS if kind != 'champion']
+    rows = store.events(limit=1, types=others) + store.events(limit=1, types=('champion',))
+    return max((row for row in rows if achieved(row['type'], row['title'])), key=lambda row: row['id'], default=None)
 
 
 class StallWatch:

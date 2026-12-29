@@ -40,7 +40,7 @@ from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, NEVER_ENDED, PARK, Supervisor
 from .runtime.unstick import Unstick
 from .screen import W_OPTIONS
-from .stalls import (ACHIEVEMENTS, BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch,  # noqa: F401
+from .stalls import (BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, achieved,  # noqa: F401
                      held, last_achievement, run_ended, worker_watch)
 from .strategy_data import ITEMS, MAPS
 
@@ -651,7 +651,7 @@ class Emulator(EmulatorBase):
         self._handle_events([event], snapshot)
 
     def _note_achievement(self, event, eid):
-        if event.type in ACHIEVEMENTS:
+        if achieved(event.type, event.title):
             self.last_achievement = {'id': eid, 'title': event.title, 'ts': time.time()}
 
     def _retake_shots(self):

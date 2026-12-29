@@ -337,8 +337,23 @@ def hunt_chance(tails, species, bars=None):
 
 
 def turn_key(project):
-    """Names what a long-term hunt is for, whatever the place, in Collection.hunt_turns."""
+    """Names what long-term work is for, whatever the place, in Collection.hunt_turns."""
+    if project['method'] in ('train', 'day_care'):
+        return f'train:{project["parent"]}'
     return f'{"shiny" if project.get("shiny") else "better"}:{project["species"]}'
+
+
+def spare_training(project):
+    """Whether ``project`` raises a copy whose family has its level 100 credit, which earns the Pokédex nothing."""
+    return project['method'] in ('train', 'day_care') and not project.get('mastery_needed')
+
+
+def without_spare(options, projects, lent):
+    """``options`` without the spare training, and that training. An errand that owes a member its seat back,
+    ``lent``, never waits."""
+    spare = [option for option in options if spare_training(projects[option.key])
+             and not (lent and projects[option.key]['method'] == 'day_care')]
+    return [option for option in options if option not in spare], spare
 
 
 # What a League run keeps of the goal its prize money is for.
@@ -540,9 +555,7 @@ NO_BETTER = decide.Failure(decide.NOT_NOW, 'not even a perfect wild copy would b
 KEEPS_NONE = decide.Failure(decide.NOT_NOW, 'the PC would keep no copy this hunt could meet')
 TRAINS_FIRST = decide.Failure(decide.NOT_NOW, 'a Pokémon in the party trains first')
 COOLING = decide.Failure(decide.NOT_NOW, 'its last run gained nothing, so other filler goes first for a while')
-# A partner hunt shares its tier with the methods in WAITED_FOR and would starve them by value.
-PARTNER_WAITS = decide.Failure(decide.NOT_NOW, 'a partner catch waits while training or a Day Care errand is offered')
-WAITED_FOR = frozenset({'train', 'day_care'})
+TAKES_TURNS = decide.Failure(decide.NOT_NOW, 'its family has the level 100 credit, so it takes turns with the long hunts')
 # Both wait for a draw with nothing else (Collection.long_term).
 SEARCHED = decide.Failure(decide.NOT_NOW, 'it had its searches, so it takes turns once other work is done')
 UNLIKELY = decide.Failure(decide.NOT_NOW, 'a copy that would be kept is unlikely to turn up inside its budget')
@@ -904,14 +917,14 @@ class Collection:
             return SEARCHED
         return UNLIKELY if project['hunt_F'] <= PASS_FLOOR and (partner or tails.get(species) is not None) else None
 
-    def long_term(self, draw, priced, projects, refused):
-        """What a draw with no other work offers: a shiny of each species that has none, and the better copies left out
-        for LONG_TERM. Those with the fewest turns so far are offered, so a hunt at its limit goes behind the others,
-        and what they gain for their time picks among them.
+    def long_term(self, draw, priced, projects, refused, spare=()):
+        """What a draw with no other work offers: a shiny of each species that has none, the better copies left out for
+        LONG_TERM, and the options ``spare`` of spare_training. Those with the fewest turns so far are offered, so work
+        at its limit goes behind the others, and what they gain for their time picks among them.
 
         Two projects can share a key, as two rods on one map do, so ``projects`` gets the one offered.
         """
-        hunts = []
+        hunts = [(option, projects[option.key]) for option in spare]
         for option, project in zip(priced, tuple(draw.candidates), strict=True):
             if refused.get(option.key) in LONG_TERM and option.value > 0:
                 if draw.best_tails.get(project['species']) is None and (
@@ -2350,11 +2363,10 @@ class Collection:
         options = party_first(offered, projects, () if repeats is None else self.stale_trainees(s, repeats))
         unblocked = {option.key for option in options}
         dry = {} if repeats is None else repeats.dry
-        waits = self._partners_waiting(options, projects, dry)
-        options = cooled([option for option in options if option.key not in waits], dry, self.clock)
+        options, spare = without_spare(cooled(options, dry, self.clock), projects, lent)
         # A long-term hunt has no end of its own, so it does not keep the adventure unfinished.
         self.finished = self.finished_test(s, offered)
-        options = options or self.long_term(draw, priced, projects, refused)
+        options = options or self.long_term(draw, priced, projects, refused, spare)
         if not options and self.marathon_open(s, draw.nav):
             # With no hunt left either, the marathon comes before its turn, unless its last run was dry.
             options = [option for option in self._late(draw, projects, marathon.candidate())
@@ -2366,7 +2378,7 @@ class Collection:
             drawn = {option.key for option in options}
             for option in priced:
                 if option.key not in drawn:
-                    why = refused.get(option.key) or self._why_left_out(projects[option.key], unblocked, waits)
+                    why = refused.get(option.key) or self._why_left_out(option, unblocked, spare)
                     draw.skipped.setdefault(option.key, (projects[option.key], why, option))
         return options, projects, travel, draw.labels
 
@@ -2385,18 +2397,10 @@ class Collection:
         return self._priced(draw, added)
 
     @staticmethod
-    def _why_left_out(project, unblocked, waits):
-        if project['key'] not in unblocked:
+    def _why_left_out(option, unblocked, spare):
+        if option.key not in unblocked:
             return TRAINS_FIRST
-        if project['key'] in waits:
-            return PARTNER_WAITS
-        return COOLING
-
-    def _partners_waiting(self, options, projects, dry):
-        if not any(projects[option.key]['method'] in WAITED_FOR and option.tier == HUNT_TIER
-                   for option in cooled(options, dry, self.clock)):
-            return set()
-        return {option.key for option in options if projects[option.key].get('partner')}
+        return TAKES_TURNS if option in spare else COOLING
 
     def stale_trainees(self, s, repeats):
         from ..trade.preferences import identity

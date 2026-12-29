@@ -115,6 +115,23 @@ def test_a_hunt_at_its_limit_goes_behind_the_others_and_keeps_its_count():
     assert again.hunt_turns == c.hunt_turns and sum(c.hunt_turns.values()) == 12
 
 
+def test_spare_training_takes_turns_with_the_hunts_and_a_missing_credit_goes_first():
+    spare = replace(COMMON, species=sid(128), level=90, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0))
+    c, snapshot, nav = done(party=(COMMON, spare))
+    assert {project['method'] for project in offered(c, snapshot, nav)[1]} > {'train'}
+    c._start(snapshot, nav, next(p for p in offered(c, snapshot, nav)[1] if p['method'] == 'train'), None, None)
+    c.remaining = 0
+    c.observe(replace(snapshot, frame=60))
+    assert c.project is None and c.hunt_turns == {f'train:{sid(128)}': 1}
+    # A training that ran out of time rests first.
+    c.clock = 10 ** 6
+    later = offered(c, replace(snapshot, frame=60), nav)[1]
+    assert later and not any(project['method'] == 'train' for project in later)
+    # Tauros has no level 100 credit yet.
+    c.milestones = {'level_100': [number for number in range(1, 152) if number != 128]}
+    assert {project['method'] for project in offered(c, replace(snapshot, frame=60), nav)[1]} == {'train'}
+
+
 def hunt(key, species, **changes):
     return {'key': key, 'method': 'grass', 'map': MAPS['ROUTE_1'], 'species': sid(species), 'dv_hunt': True,
             'repeat': True, 'initial_count': 1, 'catch_goal': 1, **changes}

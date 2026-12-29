@@ -337,7 +337,7 @@ def offer(monkeypatch, quality=None, train=None, shiny=None, race=False):
     monkeypatch.setattr(postgame, 'quality', lambda *args: quality)
     monkeypatch.setattr(postgame, 'trainee', lambda *args: train)
     monkeypatch.setattr(postgame, 'shiny', lambda *args: shiny)
-    monkeypatch.setattr(marathon, 'eligible', lambda *args: race)
+    monkeypatch.setattr(marathon, 'eligible', lambda *args, early=False: race)
     monkeypatch.setattr(marathon, 'candidate', lambda snapshot: {'kind': 'marathon'})
 
 

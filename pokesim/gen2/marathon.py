@@ -66,11 +66,11 @@ def sudowoodo_cleared(snapshot):
     return snapshot.event('EVENT_FOUGHT_SUDOWOODO') and snapshot.event('EVENT_ROUTE_36_SUDOWOODO')
 
 
-def eligible(policy, snapshot, finished):
-    """Whether a race may start now. A reload keeps no-route waits, so one from an earlier race would end this
-    one."""
+def eligible(policy, snapshot, finished, early=False):
+    """Whether a race may start now, or with ``early`` before its turn. A reload keeps no-route waits, so one from
+    an earlier race would end this one."""
     if not ('champion' in policy.completed and finished >= PROJECTS and can_cut(snapshot)
-            and sudowoodo_cleared(snapshot) and cooled_down(policy, snapshot)):
+            and sudowoodo_cleared(snapshot) and (early or cooled_down(policy, snapshot))):
         return False
     legs = range(len(course(policy.data).points))
     return not any(no_way(policy, {**engine.candidate(), 'checkpoint': leg}) for leg in legs)
