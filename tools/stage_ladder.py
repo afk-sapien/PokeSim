@@ -773,7 +773,7 @@ def pair(rungs, args, out, env, commit):
         worse = compare([level(means['head'], means['base'])], {name: means['base']}, float('inf'), float('inf'))
         verdict = dict(paired([(seed, runs['base'][seed]['waste'], runs['head'][seed]['waste'])
                                for seed in GATE_PAIRED_SEEDS],
-                              errors=GATE_POSTGAME_ERRORS if result['rung'] == 'post_game' else 0), base=commit,
+                              errors=GATE_POSTGAME_ERRORS * (result['rung'] == 'post_game')), base=commit,
                        worse=[f'{problem} on the merge base {commit[:8]}' for problem in worse],
                        milestones=paired_milestones([(seed, len(runs['base'][seed].get('story') or ()),
                                                       len(runs['head'][seed].get('story') or ()))
