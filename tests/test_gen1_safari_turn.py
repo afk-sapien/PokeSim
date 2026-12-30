@@ -158,12 +158,14 @@ def test_a_visit_catches_one_the_pc_would_let_go_and_leaves_the_rest(monkeypatch
     def inside(*held, **changes):
         return run(map=EAST, event_flags=INSIDE, stored_pokemon=tuple((0, sid, 25, '') for sid in held), **changes)[1]
 
-    def throws(species, *held):
-        snapshot = inside(*held, enemy_species=species, enemy_level=25, in_battle=1)
+    def throws(species, *held, **changes):
+        snapshot = inside(*held, enemy_species=species, enemy_level=25, in_battle=1, **changes)
         return policy._dispatch(snapshot, Screen(memory), 'safari', memory)[0].button == 'a'
     c.project = {**VISIT, 'entered': True, 'needed_capture': True}
     assert not throws(one, one, other)
     c.project = {**VISIT, 'entered': True, 'needed_capture': False}
+    # The last place inside waits for a better one, since a visit without a place ends.
+    assert not throws(one, one, other, party=(mon(level=80),) * 6, boxed_pokemon=((0, 25),) * 19)
     assert throws(one, one, other) and throws(one, one, other)       # a ball that missed
     assert throws(other, one, other)                                 # the first one fled
     assert not throws(one, one, other, other) and not throws(other, one, other, other)

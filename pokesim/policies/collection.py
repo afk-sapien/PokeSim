@@ -1216,10 +1216,10 @@ class Collection:
     def takes_plain(self, s, species):
         """Whether a visit to the Safari Zone catches ``species`` though the PC would let it go again: one Pokémon a
         visit, not of the last one's species. An entry can use up its 30 balls, so while something is missing there
-        they wait for it."""
+        they wait for it. It leaves the last place free, since a visit with none ends."""
         project = self.project or {}
         if (project.get('method') != 'safari_visit' or project.get('needed_capture') or species == self.last_plain
-                or plain_caught(project, s) or not visit_room(s)):
+                or plain_caught(project, s) or not visit_room(s) or open_room(s) < 2):
             return False
         project['plain'] = [species, held_count(s, species)]
         return True
