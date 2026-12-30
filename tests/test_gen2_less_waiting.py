@@ -151,6 +151,21 @@ def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):
     assert patrols == ['Walk the grass while Lapras waits for Friday']
 
 
+def test_the_eggs_go_before_the_lodger_at_the_day_care(data, monkeypatch):
+    """Its PC visit would leave the active box one place, and a box change would then go before the eggs."""
+    from pokesim.gen2 import breeding
+    from pokesim.gen2.collection import journey
+    from pokesim.gen2.policy import Goal
+    hatch = Goal('collection_hatch_pc', 'Bring eggs from storage to hatch', 'GOLDENROD_POKECENTER_1F', 3, 3)
+    home = Goal('collection_breed_pc', 'Make room for the Pokémon at the Day Care', 'GOLDENROD_POKECENTER_1F', 3, 3)
+    train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
+    monkeypatch.setattr(breeding, 'lodge', lambda *args: home)
+    stub_activities(monkeypatch, **{'breeding.hatching': hatch, 'training.journey': train})
+    assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_hatch_pc'
+    stub_activities(monkeypatch, **{'training.journey': train})
+    assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_breed_pc'
+
+
 def test_a_decision_asks_the_hatching_trip_once(data, monkeypatch):
     """A training plan asked on its own still asks the trip first."""
     from pokesim.gen2 import breeding, training
