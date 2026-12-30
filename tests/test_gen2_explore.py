@@ -1,10 +1,13 @@
 """A Gold, Silver or Crystal run also battles trainers it passed by and picks berries (gen2/explore.py)."""
 import copy
 from dataclasses import replace
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from pokecore.gen2.scripts import COMMANDS, command
 from pokesim.gen2 import explore
 from pokesim.gen2.policy import Goal
 from pokesim.runtime.supervision import Tables
@@ -19,7 +22,7 @@ class Rom:
 
     def __init__(self, picked=0):
         self.picked = picked
-        self.scripts = {0x4000: b'\x01\x00', 0x4010: b'\x02\x00', 0x4020: b'\x03\x00', 0x4030: bytes([explore.TREE, 10])}
+        self.scripts = {0x4000: b'\x01\x00', 0x4010: b'\x02\x00', 0x4020: b'\x03\x00', 0x4030: bytes([command('gold', 'fruittree'), 10])}
 
     def __getitem__(self, place):
         return self.scripts[place[1].start]
@@ -33,7 +36,7 @@ def world(monkeypatch):
             2: {'constant': 'THERE', 'objects': [person('NEAR'), person('GONE', event='HIDDEN')]},
             3: {'constant': 'AWAY', 'objects': [person('FAR')]},
             4: {'constant': 'FAST_SHIP_B1F', 'objects': [person('NEAR')]}}
-    data = SimpleNamespace(maps=maps, events={'BEAT_NEAR': 1, 'BEAT_FAR': 2, 'BEAT_GONE': 3, 'HIDDEN': 4},
+    data = SimpleNamespace(game='gold', maps=maps, events={'BEAT_NEAR': 1, 'BEAT_FAR': 2, 'BEAT_GONE': 3, 'HIDDEN': 4},
                            map_ids={entry['constant']: mid for mid, entry in maps.items()},
                            symbols={**{name: (3, place) for name, place in TRAINERS.items()}, 'NearFruitTree': (3, 0x4030)})
     policy, state = expedition(data), snapshot([lead()])
@@ -99,6 +102,34 @@ def test_one_that_never_ends_stands_down_after_a_turn_of_game_time_and_for_about
     assert world.go().map_name == 'HERE'
 
 
+def cartridge(real_data):
+    """The banked reads of the real cartridge."""
+    rom = Path(os.environ.get('GEN2_CARTRIDGE_DIR', '')) / f'{real_data.game}.gbc'
+    if not os.environ.get('GEN2_CARTRIDGE_DIR') or not rom.exists():
+        pytest.skip('Set GEN2_CARTRIDGE_DIR to read a real cartridge')
+    raw = rom.read_bytes()
+
+    class Banks:
+        def __getitem__(self, place):
+            bank, part = place
+            at = (bank - 1) * 0x4000
+            return raw[at + part.start:at + part.stop]
+    return Banks()
+
+
+def test_every_cartridge_has_its_29_berry_trees(real_data):
+    # Gold and Silver never picked a berry, since the command has another number in Crystal.
+    trees = [tree for *_, tree in explore._people(real_data, cartridge(real_data)) if tree is not None]
+    assert len(trees) == len(set(trees)) == 29
+
+
+def test_the_script_commands_have_the_numbers_of_the_cartridge(real_data):
+    memory, (bank, table) = cartridge(real_data), real_data.symbols['ScriptCommandTable']
+    for name in COMMANDS:
+        at = table + 2 * command(real_data.game, name)
+        assert int.from_bytes(memory[bank, at:at + 2], 'little') == real_data.symbols[f'Script_{name}'][1], name
+
+
 def walker(real_data, items=(), start='CELADON_POKECENTER_1F'):
     """A policy, and a snapshot of a player whose lead knows Cut and Surf, with the maps as the items leave them."""
     from pokecore.gen2.maps import event_changes
@@ -134,6 +165,11 @@ def test_a_trainer_of_cycling_road_is_met_by_bicycle_only_and_from_where_a_rider
     assert below == (person['x'], person['y']) or entry['collision'][below[1] * entry['width'] + below[0]] == 0x29
     assert goal.face == ('down' if below == (person['x'], person['y']) else 'up')
     assert way_to(real_data, *walker(real_data), 'ROUTE_17', script)[1] is None
+
+
+def test_a_swimmer_with_a_rock_below_is_met_from_another_side(real_data):
+    policy, here = walker(real_data, start='OLIVINE_POKECENTER_1F')
+    assert way_to(real_data, policy, here, 'ROUTE_41', 'TrainerSwimmerfDenise')[1]
 
 
 def test_a_rider_leaves_cycling_road_at_both_ends_and_never_surfs_there(real_data):
