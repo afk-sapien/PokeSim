@@ -38,19 +38,31 @@ class RunClock:
         clock = PlayClock(data)
         self.hunts, self.spared = clock.hunts, clock.spared
 
+    def follow(self, kept, saved):
+        """Go on from the clock an adventure's store ``kept``, as the application does after a load. It runs ahead
+        of the frame of a save, which every reload takes back."""
+        from ..play_clock import PlayClock
+        clock = PlayClock(kept)
+        clock.restore(saved)
+        self.run.frame = max(self.run.frame, clock.frames)
+        self.exempt, self.hunts, self.spared = clock.exempt, clock.hunts, clock.spared
+
 
 class HeadlessRun(runtime_trace.QueueHost):
     # A tool that saves screenshots renders every frame.
     render = False
     tracer = None
+    adventure = None
 
     def __init__(self, rom, checkpoint=None, seed=7, rng=None, trace=None, queue=None, reseed=False,
-                 fair_wild_dvs=None, data_root=None):
+                 fair_wild_dvs=None, data_root=None, store=None):
         """``trace`` is a folder to record the run in. ``queue`` is a trace segment's ``queue_script``. ``reseed``
         gives a loaded checkpoint's policy ``seed`` in place of the random state it saved. ``fair_wild_dvs``
         rerolls Gen I wild DVs, keyed from the seed when True or by the bytes given. ``data_root`` is where
-        Gen II reads its game data."""
+        Gen II reads its game data. ``store`` is an adventure's database: the run plays on a copy of it and goes
+        on from its PlayClock, so a wait that was over stays over."""
         rom = Path(rom)
+        self.adventure = store
         self.adapter = adapter_for(rom.read_bytes(), data_root)
         self.generation, self.rom_sha1 = self.adapter.generation, self.adapter.sha1
         # A scenario passes its own generator so that a failure replays the same way.
@@ -66,6 +78,8 @@ class HeadlessRun(runtime_trace.QueueHost):
         self.policy = self.adapter.new_policy(self, seed)
         # The goals' stand-downs count on the run's frames, which a reload keeps, as the PlayClock does live.
         self.policy.monitor_tables = Tables(clock=lambda: self.frame)
+        if store:
+            self.store.attach(self.policy, self.generation)
         self.policy.requests = Requests()
         settings = self.adapter.settings
         options = self.adapter.options if settings.options_each_decision else None
@@ -92,6 +106,8 @@ class HeadlessRun(runtime_trace.QueueHost):
             # A reload keeps the run's own hunt counts, as PlayClock.restore does live.
             if metadata.get('play_clock'):
                 self.play_clock.take_hunts(metadata['play_clock'])
+            if self.adventure:
+                self.play_clock.follow(self.store.get('play_clock'), metadata.get('play_clock'))
         with open_state(path) as stream:
             self.pb.load_state(stream)
         self.resume(metadata, reseed=reseed, first=first)
@@ -121,10 +137,13 @@ class HeadlessRun(runtime_trace.QueueHost):
 
     def open_store(self):
         """A store of the run's own, in a folder ``stop`` removes. Its claims count on the run's frames."""
+        import shutil
         import tempfile
 
         from ..store import Store
         self.store_dir = tempfile.TemporaryDirectory(prefix='pokesim-run-')
+        if self.adventure:
+            shutil.copy(self.adventure, Path(self.store_dir.name) / 'pokesim.sqlite')
         self.store = Store(Path(self.store_dir.name))
         self.store.clock = lambda: self.frame
         self.store.exempt = lambda: self.play_clock.exempt
