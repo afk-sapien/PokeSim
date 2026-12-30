@@ -364,10 +364,10 @@ def protected(state, dvs, shiny=False):
         return 'Newly arrived from a linked adventure'
     row = {'dvs': tuple(dvs)}
     if is_perfect(row):
-        return 'Perfect DV Pokémon are never traded automatically'
+        return 'Perfect DV partner preserved for the collection'
     if shiny or is_shiny(row):
         # Even when set to Prefer to trade.
-        return 'Shiny Pokémon are never traded automatically'
+        return 'Shiny partner preserved for the collection'
     return ''
 
 

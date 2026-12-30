@@ -12,9 +12,8 @@
   const RATINGS = [['all', 'All ratings'], ['shiny', '★ Shiny partners'], ['3plus', '3★ and better'], ['4', '4★ Perfect'],
     ['3', '3★'], ['2', '2★'], ['1', '1★'], ['unknown', 'Unknown DVs']]
   // Every Pokémon can be traded unless it is locked, shiny or perfect.
-  const NEVER = 'Never traded'
+  const NO_AUTO = {state: 'No auto trades', note: 'Shiny or perfect DVs'}
   const SETTINGS = [['all', 'All Pokémon'], ['auto', 'Can trade'], ['keep', 'Locked'], ['protected', 'Shiny or perfect']]
-  const SETTING_LABELS = {auto: 'Can trade', first: 'Can trade', keep: 'Locked', protected: NEVER}
   const sortDefaults = {box: 'asc', battle_power: 'desc', power: 'desc', stat_total: 'desc', level: 'desc', HP: 'desc', Attack: 'desc', Defense: 'desc', Speed: 'desc', Special: 'desc', 'Special Attack': 'desc', 'Special Defense': 'desc', dv_stars: 'desc', dvs: 'desc', stat_exp: 'desc', experience: 'desc', dex: 'asc', name: 'asc', nick: 'asc'}
 
   function statTotal(mon, field) {
@@ -65,12 +64,6 @@
     return `<span class="dv-badge dv-stars-${mon.dv_stars}" aria-label="${ratingLabel(mon)}"${title}><span class="dv" aria-hidden="true">${lamps}</span><span class="vh">${'★'.repeat(mon.dv_stars)}${'☆'.repeat(4 - mon.dv_stars)}</span> ${mon.dv_stars === 4 ? 'Perfect DV' : 'DV'}</span>`
   }
 
-  // Every Pokémon without a lock may be traded automatically within the built-in rules.
-  function settingBadge(state) {
-    const label = SETTING_LABELS[state]
-    return state === 'keep' || state === 'protected' ? `<span class="tag trade-tag trade-tag--${state}" title="${state === 'keep' ? 'Locked: never traded automatically' : 'Shiny and perfect DV Pokémon are never traded automatically'}">${label}</span>` : ''
-  }
-
   const isLocked = mon => Boolean(mon && (mon.trade_setting === 'keep' || mon.trade_locked))
   const isProtected = mon => Boolean(mon && (mon.shiny || mon.perfect_dvs))
   function lockIcon(locked = true, extra = '') {
@@ -90,7 +83,7 @@
   function lockControl(mon, options = {}) {
     // A copy at the Day Care is never traded.
     if (!mon || mon.egg || mon.day_care) return ''
-    if (isProtected(mon)) return `<div class="pc-lock-row"><span class="tag trade-tag trade-tag--protected lock-stamp" title="${mon.shiny ? 'Shiny' : 'Perfect DV'} Pokémon are never traded automatically. The best one of each species is never released.">${lockIcon(true)}${NEVER}</span></div>`
+    if (isProtected(mon)) return `<div class="pc-lock-row"><span class="tag trade-tag trade-tag--protected lock-stamp" title="${mon.shiny ? 'Shiny' : 'Perfect DV'} Pokémon are never traded automatically. The best one of each species is never released.">${lockIcon(true)}${NO_AUTO.state}</span></div>`
     const locked = isLocked(mon)
     const blocked = lockBlocked(mon, options)
     const label = locked ? 'Locked' : 'Tradeable'
@@ -217,15 +210,14 @@
   }
 
   function tradeState(mon) {
-    if (!mon.trade_key) return null
-    if (isProtected(mon)) return {state: NEVER, note: 'Shiny or perfect DVs'}
-    return isLocked(mon) ? {state: 'Locked', note: 'Never traded automatically. Change it on the PC page'} : null
+    if (isProtected(mon)) return NO_AUTO
+    return mon.trade_key && isLocked(mon) ? {state: 'Locked', note: 'Never traded automatically. Change it on the PC page'} : null
   }
 
-  function tradeBadge(trade, mon) {
-    if (!trade) return isProtected(mon) ? settingBadge('protected') : ''
-    const key = trade.state === NEVER ? 'protected' : 'keep'
-    return `<span class="tag trade-tag trade-tag--${key}" title="${esc(trade.state)}${trade.note ? `. ${esc(trade.note)}` : ''}">${key === 'keep' ? lockIcon(true) : ''}${esc(trade.state)}</span>`
+  function tradeBadge(trade) {
+    if (!trade) return ''
+    const key = trade === NO_AUTO ? 'protected' : 'keep'
+    return `<span class="tag trade-tag trade-tag--${key}" title="${esc(trade.state)}${trade.note ? `. ${esc(trade.note)}` : ''}">${lockIcon(true)}${esc(trade.state)}</span>`
   }
 
   // A Pokémon knows up to four moves. Unused slots show as blank lines, so the card keeps its height.
@@ -304,7 +296,7 @@
     const statusTag = !mon.egg && status && status !== 'Healthy' ? `<span class="tag pc-status ${mon.hp ? 'tag--warn' : 'tag--crit'}">${esc(status)}</span>` : ''
     const trade = options.trade === false ? null : options.trade || tradeState(mon)
     const pokerus = mon.pokerus === 'infected' ? '<span class="tag tag--warn">Pokérus</span>' : mon.pokerus === 'cured' ? '<span class="tag" title="Pokérus, cured">Pokérus cured</span>' : ''
-    const tags = mon.egg ? tradeBadge(trade, mon) : `${types().shinyBadge(mon)}${ratingBadge(mon)}${statusTag}${pokerus}${tradeBadge(trade, mon)}`
+    const tags = mon.egg ? tradeBadge(trade) : `${types().shinyBadge(mon)}${ratingBadge(mon)}${statusTag}${pokerus}${tradeBadge(trade)}`
     const line = mon.egg ? 'Not yet hatched' : [esc(mon.name), `Level ${mon.level}`, mon.gender ? esc(mon.gender) : '', mon.held_item_name ? `Holding ${esc(mon.held_item_name)}` : ''].filter(Boolean).join(', ')
     const where = options.slot ? esc(options.slot) : mon.day_care ? 'At the Day Care' : `${mon.box === 0 ? 'Party' : `Box ${mon.box}`}, slot ${mon.position || '?'}`
     const head = `<div class="pc-detail-head"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon, options.sprite).replace(' loading="lazy"', '')}</div>`
@@ -382,7 +374,7 @@
     return value && value !== 'all'
   })
 
-  globalThis.MonGrid = {esc, SORTS, RATINGS, SETTINGS, SETTING_LABELS, sortDefaults, statTotal, sortValue, compare,
-    formatTotal, ratingLabel, ratingBadge, settingBadge, isLocked, lockIcon, lockControl, saveLock, tradeLink, matches, card, paint, detail, detailCard, detailLinks, tradeState, statPower, toolbar, generation,
+  globalThis.MonGrid = {esc, SORTS, RATINGS, SETTINGS, NO_AUTO, sortDefaults, statTotal, sortValue, compare,
+    formatTotal, ratingLabel, ratingBadge, isLocked, lockIcon, lockControl, saveLock, tradeLink, matches, card, paint, detail, detailCard, detailLinks, tradeState, statPower, toolbar, generation,
     orderLabels, bind, apply, filtered}
 })()
