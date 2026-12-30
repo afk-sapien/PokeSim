@@ -20,6 +20,13 @@ a PC value, and the cheapest go first. Its popup shows the value, the parts that
 make it up and where it stands: a spare, a copy linked adventures need, or never released. The
 next five to go carry a mark on their cards.
 
+The best shiny of each species is never released. A second one goes after every other
+Pokémon that may go, only below 5 free places, and only while another shiny of its species
+stays that has at least its level and is at least as rare. A shiny that is trained, locked,
+from a friend or in a plan always stays. Perfect Pokémon follow the same rule among
+themselves, but a trained second one may go. The release event names the level of the one
+that left and of the one that stays.
+
 | Part | Adds |
 | --- | --- |
 | A plan role: breeding, training, team or an offered trade | 400 |

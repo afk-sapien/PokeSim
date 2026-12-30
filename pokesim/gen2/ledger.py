@@ -267,8 +267,8 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
 
     An owner's release request goes first, then spares, then copies a plan needs. A released spare's item is lost
     with it, so its price counts too. Taking the item off first needs a free party slot and a bag entry, and is the
-    only way for an item some plan wants, unless the party is full and another copy stays. A shiny spare goes after
-    every plain spare.
+    only way for an item some plan wants, unless the party is full and another copy stays. A second shiny or perfect
+    one goes after all others.
     """
     from ..planning.ledger import box_wanted
     from ..pcvalue import deadlocked, queue, releases, requested, turn
@@ -301,8 +301,8 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
         else:
             worth = len(visit) + row.score + later * KEPT
         base = PLAIN + worth + moved(snapshot, mon)
-        if row.status == 'spare' and not row.entry.requested:
-            (shinies if any(label == 'Shiny' for label, _ in row.parts) else plain).add(key)
+        if not row.entry.requested:
+            (shinies if row.second else plain).add(key)
         if not mon.held_item:
             rows.append(Unit(key, BOX, base, 'release', detail=mon, order=(0, rank)))
             continue
@@ -319,7 +319,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
         need = needs(data, snapshot, mon.held_item)
         rows.append(Unit(key, BOX, HELD + base, 'unequip', needs=Need(pocket_slots=need.pocket_slots, party_slots=1),
                          detail=mon, order=(1, rank)))
-    # A held item's price can lift a plain spare past a shiny, so the shinies move past the dearest plain spare.
+    # A held item's price can lift a plain copy past a shiny, so the shinies move past the dearest plain one.
     dearest = max((unit.value for unit in rows if unit.key in plain), default=None)
     cheapest = min((unit.value for unit in rows if unit.key in shinies), default=None)
     if dearest is None or cheapest is None or cheapest > dearest:
