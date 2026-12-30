@@ -734,6 +734,13 @@ def short(rated, free):
     return free + sum(row.reason != LET_GO for row in rated if may_go(row)) <= BOX_RESERVE
 
 
+def roomy(last, free, held):
+    """Whether ``last``, an older rating or None, settles that the PC is not short: enough that may go is still ``held``,
+    a test by row."""
+    last = list(filter(held, last or ()))
+    return bool(last) and not short(last, free)
+
+
 def shiny_replaces(rated, dex):
     """Whether a boxed plain copy of ``dex`` may go once a shiny one is held, so the shiny takes no more room."""
     rows = rated.adding([incoming(dex, '', 5, dvs=SHINY_DVS)])

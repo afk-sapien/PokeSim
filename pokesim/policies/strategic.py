@@ -363,7 +363,8 @@ class StrategicPolicy(Teller, Policy):
         self.release_spare = None
         # Its (species, PC value text) for the journal, and whether the PC is full with nothing that may go.
         self.release_note, self.pc_deadlock, self.release_stocked = None, False, False
-        self.asked_short = None    # The PC _open_plain_copy last rated.
+        self.asked_short = None    # The PC _open_plain_copy last looked at.
+        self.last_rated = None     # The last pc_rated with no marks or extra rows.
         # The story step that waits on bag room while the team trains in its place, for the journal.
         self.story_waits = None
         # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
@@ -1805,14 +1806,17 @@ class StrategicPolicy(Teller, Policy):
     def _open_plain_copy(self, s):
         """Let the plain copy a short PC gives up next go (pcvalue.let_go). Rating the PC is slow, so each PC is asked
         once."""
-        from ..pcvalue import let_go
+        from ..pcvalue import let_go, roomy
         free = storage_headroom(s)
         if not s.box_counts or free > BOX_RESERVE:
             return
         asked = (s.stored_details, s.stored_pokemon, tuple((mon.species, mon.dvs) for mon in s.party),
                  self.collection.project_key, self.collection.let_go)
-        if asked != self.asked_short:
-            self.asked_short = asked
+        if asked == self.asked_short:
+            return
+        self.asked_short = asked
+        stored = {(mon.species, mon.dvs) for mon in s.stored_details or ()}
+        if not roomy(self.last_rated, free, lambda row: (row.entry.record['species'], row.entry.dvs) in stored):
             self.collection.let_go = let_go(self.pc_rated(s), free, self.collection.let_go) or self.collection.let_go
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
@@ -1820,8 +1824,11 @@ class StrategicPolicy(Teller, Policy):
         it is delivered, and ``extra`` rows an incoming Pokémon."""
         partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         rewards, requested, favor = self.release_inputs()
-        return self.pc.rated(snapshot, self.collection.project, self._preferences(), self.collection, partners,
-                             frozenset(rewards) | marks, requested, favor, extra, self.pc.team)
+        rated = self.pc.rated(snapshot, self.collection.project, self._preferences(), self.collection, partners,
+                              frozenset(rewards) | marks, requested, favor, extra, self.pc.team)
+        if not marks and not extra:
+            self.last_rated = rated
+        return rated
 
     def catch_rating(self, snapshot):
         """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""

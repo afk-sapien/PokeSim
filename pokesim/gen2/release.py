@@ -262,8 +262,11 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
 
 def pc_short(policy, snapshot):
     from ..planning.ledger import BOX_RESERVE
-    from ..pcvalue import short
-    return (bool(getattr(snapshot, 'box_counts', ())) and headroom(snapshot) <= BOX_RESERVE
+    from ..pcvalue import roomy, short
+    if not getattr(snapshot, 'box_counts', ()) or headroom(snapshot) > BOX_RESERVE:
+        return False
+    stored = set(map(id, snapshot.stored))
+    return (not roomy(facts(policy).last('pc rating'), headroom(snapshot), lambda row: id(row.entry.record) in stored)
             and short(policy.pc_rated(snapshot), headroom(snapshot)))
 
 

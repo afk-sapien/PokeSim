@@ -224,6 +224,21 @@ def test_a_short_gen1_pc_offers_its_plain_copy_beside_a_shiny_and_then_releases_
     assert tails[1] == again.collection.let_go['16:0'] * 100 < tails[0]
 
 
+def test_an_older_rating_settles_that_a_gen1_pc_is_not_short_while_its_spare_is_held(monkeypatch):
+    from pokesim.policies.strategic import StrategicPolicy
+    policy = StrategicPolicy(7)
+    copies = [stored(0, level=100, dvs=(10,) * 5), stored(1, dvs=(14, 15, 15, 15, 14)), stored(2, dvs=(2,) * 5)]
+    room = lambda free: snapshot(copies, box_counts=(20,) * 11 + (20 - free,))  # noqa: E731
+    policy.pc_rated(room(6))
+    asked, real = [], policy.pc_rated
+    monkeypatch.setattr(policy, 'pc_rated', lambda s, **changes: asked.append(1) or real(s, **changes))
+    policy._open_plain_copy(room(5))
+    assert not asked and policy.collection.let_go == {}
+    del copies[2]
+    policy._open_plain_copy(room(5))
+    assert asked == [1] and list(policy.collection.let_go) == ['16:0']
+
+
 def test_a_gen1_trade_rates_the_offer_as_the_copy_the_pc_will_hold():
     # The arrival's trainer joins the partners, so once held the copy counts as the player's own catch. With
     # Wartortle and Blastoise missing, the family needs two Squirtle.
