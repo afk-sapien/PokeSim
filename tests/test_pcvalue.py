@@ -535,6 +535,28 @@ def test_a_hunt_scan_reads_the_whole_pc_once_and_not_once_per_species(monkeypatc
         assert len(read) < 20
 
 
+def test_the_next_rating_takes_over_an_added_copys_answer_only_while_nothing_it_read_changed(monkeypatch):
+    held, rarity = [mon(16, (0, 0)), mon(16, (0, 1), dvs=PLAIN), mon(60, (0, 2))], pcvalue.generic
+    asked = []
+    plain = pcvalue._rate
+    monkeypatch.setattr(pcvalue, '_rate', lambda entries, *args: asked.append(entries) or plain(entries, *args))
+    phantom = pcvalue.incoming(16, '#16', 5, dvs=pcvalue.WORST_WILD)
+    first = rate(held, Inputs(rarity=rarity))
+    first.adding((phantom,))
+    changes = {'nothing': (held, {}, phantom, 0), 'another species': ([*held, mon(60, (0, 3))], {}, phantom, 0),
+               'its own copies': ([held[0], held[2]], {}, phantom, 1), 'the wish': (held, {'demand': {16: 2}}, phantom, 1),
+               'the party': (held, {'team': frozenset({(16, PLAIN)})}, phantom, 1),
+               'the room': (held, {'no_place': True}, phantom, 1),
+               'a trade': (held, {}, replace(phantom, role=True), 1)}
+    for what, (rows, inputs, extra, again) in changes.items():
+        base = rate(rows, Inputs(rarity=rarity, **inputs), first)
+        asked.clear()
+        found = base.adding((extra,))
+        assert len(asked) == again, what
+        assert list(found) == list(rate([*rows, extra], base.inputs)), what
+        rate(held, Inputs(rarity=rarity), first).adding((phantom,))
+
+
 def test_the_owners_requests_are_found_without_ranking_the_rest(monkeypatch):
     # Every catch test counts them, and a PC holds hundreds of copies and seldom a request.
     base = rate([mon(16, (0, place), requested='release' if place in (3, 7) else '') for place in range(20)])
