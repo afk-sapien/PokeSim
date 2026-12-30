@@ -209,6 +209,62 @@ def test_the_shiny_hunt_gives_each_plain_species_a_turn_of_its_own(data, monkeyp
     assert offers()['species'] == 16
 
 
+RARE = (0, 15, 15, 15, 14)
+SHINY_DVS = (0, 10, 10, 10, 10)
+
+
+def found_beside_a_trained_one(species, level, position, dvs=RARE, **extra):
+    """A rarer copy found at a low ``level`` and the one at level 100 it took the lead from."""
+    return [mon(species, position=position, level=100, trainer_id=99),
+            mon(species, position=position + 1, level=level, dvs=dvs, experience=level ** 3, **extra)]
+
+
+def test_a_species_is_not_hunted_again_until_its_new_best_copy_is_trained(data, monkeypatch):
+    from pokesim.gen2 import postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {
+        16: [dict(row(5), chance=90)], 19: [row(6, 19)], 21: [row(7, 21)]})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    policy = expedition(data)
+    policy.nav = SimpleNamespace(walk=lambda snapshot, target: [1, 2])
+    stored = [*found_beside_a_trained_one(16, 12, 0), mon(19, position=2), mon(21, position=3)]
+
+    def hunted(stored, turns=4):
+        policy.turns, found = Turns(), {postgame.BETTER: [], SHINY: []}
+        for kind, species in found.items():
+            for _ in range(turns):
+                offer = postgame.quality if kind == postgame.BETTER else postgame.shiny
+                species.append(offer(policy, snapshot([lead()], stored), 'day')['species'])
+                policy.turns.rotation.begin(Work(kind, family(species[-1])))
+        return found
+    assert all(set(species) == {19, 21} for species in hunted(stored).values())
+    # Trained, it is hunted like any other.
+    stored[1].level = 100
+    assert all(set(species) == {16, 19, 21} for species in hunted(stored).values())
+    stored[1].level = 12
+    # With nothing else to hunt it is hunted all the same.
+    assert all(set(species) == {16} for species in hunted(stored[:2]).values())
+    # One that cannot train now holds nothing up.
+    postgame.stand_down(policy, postgame.train_key(postgame.ident(stored[1])))
+    assert all(16 in species for species in hunted(stored).values())
+
+
+def test_a_short_pc_trains_the_new_best_copies_first_the_nearest_to_100_before_the_rest(data):
+    from pokesim.gen2 import postgame
+    policy = expedition(data)
+    stored = [*found_beside_a_trained_one(16, 60, 0), *found_beside_a_trained_one(21, 80, 2, SHINY_DVS, shiny=True),
+              mon(19, position=4, level=95)]
+    view = snapshot([lead()], stored)
+    assert postgame.trainee(policy, view)['species'] == 19
+    view.box_counts = (20,) * 13 + (16,)
+    assert postgame.trainee(policy, view)['identity'] == postgame.ident(stored[3])
+    # The best copy trains, also when another below 100 could grow stronger.
+    strong = mon(21, position=5, level=99, dvs=(15, 13, 13, 13, 13), trainer_id=5)
+    assert postgame.potential(data, strong) > postgame.potential(data, stored[3])
+    assert postgame.trainee(policy, snapshot([lead()], stored[2:4] + [strong]))['identity'] == postgame.ident(stored[3])
+    stored[3].level = 100
+    assert postgame.trainee(policy, view)['identity'] == postgame.ident(stored[1])
+
+
 def test_an_older_shiny_session_ends_and_a_finished_count_stays(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)

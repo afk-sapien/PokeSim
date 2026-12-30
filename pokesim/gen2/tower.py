@@ -252,6 +252,14 @@ def enlist(policy, snapshot, mem, Goal):
     return None
 
 
+def count_opponent(policy, state, number):
+    """Note the opponent the challenge is at. The next one comes only once the last is beaten, a sign of life for the
+    stall watch."""
+    if number > max(1, state.get('wins', 0)):
+        ended(policy)
+    state['wins'] = number
+
+
 def challenge(policy, snapshot, Goal):
     from .collection import weekday
     if policy.data.game != 'crystal':
@@ -270,7 +278,7 @@ def challenge(policy, snapshot, Goal):
     name = policy.data.maps[snapshot.map]['constant']
     if name in {'BATTLE_TOWER_BATTLE_ROOM', 'BATTLE_TOWER_HALLWAY', 'BATTLE_TOWER_ELEVATOR'}:
         state['entered'] = True
-        state['wins'] = min(7, mem.byte('sNrOfBeatenBattleTowerTrainers'))
+        count_opponent(policy, state, min(7, mem.byte('sNrOfBeatenBattleTowerTrainers')))
         return Goal('tower_battle', 'Challenge the Battle Tower opponents', name, snapshot.x, snapshot.y)
     if state['entered'] and name == 'BATTLE_TOWER_1F':
         # The cartridge increments this counter when an opponent is loaded.

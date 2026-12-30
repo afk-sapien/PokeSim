@@ -4,7 +4,8 @@ from types import SimpleNamespace
 from pokesim.gen2 import collection, training
 from pokesim.gen2.menus import ChangeBox, Release, Use
 from pokesim.gen2.standdown import (DECISION_FRAMES, STAND_DOWN, TRAINING_DECISIONS, carry_over, hunt_key, migrate,
-                                    pc_key, search_expected, stalled_objectives, standing_down, team_key, train_key)
+                                    pc_key, search_expected, stalled_objectives, standing_down, team_key, train_key,
+                                    visits_key)
 from pokesim.runtime.supervision import Tables
 
 
@@ -12,7 +13,7 @@ class Policy:
     def __init__(self, goal, *, blocked=(), spare=None):
         self.collection, self.decisions, self.clock, self.menu = {}, 1000, 1000, None
         self.monitor_tables = Tables(clock=lambda: self.clock)
-        self.goal = SimpleNamespace(key=goal)
+        self.goal = SimpleNamespace(key=goal, label='Restore the team')
         self.data = SimpleNamespace(items={'SUPER_ROD': 61, 'EXP_SHARE': 57})
         self.blocked, self.spare = list(blocked), spare
 
@@ -99,7 +100,7 @@ def test_a_reload_during_team_assembly_stands_the_team_down():
     carry_over(restored, stalled_objectives(stuck))
     assert 'activity_team' not in restored.collection
     assert pc_key(['a', 'b']) not in restored.monitor_tables['progress_frames']
-    assert standing_down(restored, team_key(['a', 'b']))
+    assert standing_down(restored, team_key(['a', 'b'])) and standing_down(restored, visits_key('Restore the team'))
 
 
 def test_training_stands_down_after_three_trips_without_experience_and_gains_reset_the_count():

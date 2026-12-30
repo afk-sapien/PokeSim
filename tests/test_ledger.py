@@ -283,7 +283,7 @@ def test_a_held_rise_in_red_ends_the_ledgers_stretch_only_past_the_most_held(sto
 def test_a_gen2_progress_key_change_is_activity(store, clock):
     supervisor = Supervisor(store)
     gen2_read = dict(items=(), step_count=0, breeding_compatible=False)
-    emu = SimpleNamespace(supervisor=supervisor, frame=0, explored=set(), history={'maps': [1]}, progress_key=None,
+    emu = SimpleNamespace(supervisor=supervisor, frame=0, explored=set(), history={'maps': [1]}, progress_keys=[],
                           play_clock=SimpleNamespace(exempt=0))
     play(supervisor, clock, 0)
     clock.frames = 7 * MINUTE

@@ -5,6 +5,7 @@ import pytest
 
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.turns import Turns
+from pokesim.pcvalue import rate
 from pokesim.runtime.supervision import REFUSED_SHORTCUT
 
 
@@ -74,7 +75,7 @@ def expedition(data):
     return SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000, turns=Turns(),
                            completed={'tower': 1}, returned=set(),
                            in_league=lambda snapshot: False, no_room=lambda snapshot: False, memory=None,
-                           rating_key=lambda snapshot: (), pc_rated=lambda snapshot: [])
+                           rating_key=lambda snapshot: (), pc_rated=lambda snapshot: rate([]))
 
 
 def test_available_work_goes_ahead_of_a_clock_wait_and_does_not_speak_of_it(data, monkeypatch):

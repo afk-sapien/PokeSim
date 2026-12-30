@@ -1683,6 +1683,25 @@ def test_tower_win_count_excludes_the_opponent_that_defeated_the_player(real_dat
     assert policy.collection['tower_result']['wins'] == expected
 
 
+def test_each_tower_opponent_beaten_is_a_sign_of_life(real_data, monkeypatch):
+    if real_data.game != 'crystal':
+        return
+    from pokesim.gen2 import tower
+    from pokesim.gen2.policy import Goal, Policy
+    from pokesim.stalls import runs_ended
+    policy = Policy(real_data)
+    policy.memory = None
+    policy.collection['tower'] = {'entered': False, 'returning': False, 'cap': 30, 'original': []}
+    snapshot = SimpleNamespace(map=real_data.map_ids['BATTLE_TOWER_BATTLE_ROOM'], x=3, y=3, party=(), frame=100)
+    seen = []
+    # The first opponent is only met, and the count of an opponent under way is read many times.
+    for opponent in (0, 1, 1, 2, 2, 3):
+        monkeypatch.setattr(tower, 'Memory', lambda *args: SimpleNamespace(byte=lambda name: opponent))
+        tower.journey(policy, snapshot, Goal)
+        seen.append(runs_ended(policy))
+    assert seen == [0, 0, 0, 1, 1, 2]
+
+
 def test_weekly_red_reset_does_not_interrupt_completed_collection(real_data, monkeypatch):
     from pokesim.gen2 import kanto, collection
     from pokesim.gen2.policy import Goal, Policy

@@ -18,7 +18,7 @@ from pokesim.policies.collection import (MAPS, REPEATABLE, UNRATED, VISIT_LOOK, 
                                          visits)
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
-from pokesim.strategy_data import EVENTS, ITEMS
+from pokesim.strategy_data import EVENTS, ITEMS, SPECIES
 from red_postgame import postgame as champion_run
 from test_collection import sid, state
 from test_gen1_requests import ask, hunt as request
@@ -320,6 +320,48 @@ def test_a_copy_below_level_80_trains_though_a_hunt_for_its_species_is_open():
     projects = draw((trainee,))[1].values()
     assert [project['parent'] for project in projects if project['method'] == 'train'] == [trainee.species]
     assert [project for project in projects if project.get('dv_hunt') and project['species'] == trainee.species]
+
+
+def found_beside_a_trained_one(species, level, **changes):
+    """The copy at level 100 and a rarer one, found at a low ``level``, that took the lead."""
+    old = replace(COMMON, species=sid(species), trainer_id=5)
+    return old, replace(old, level=level, trainer_id=6, dvs=(15, 15, 15, 15, 14), moves=(33, 0, 0, 0), pp=(35, 0, 0, 0),
+                        experience=level ** 3, **changes)
+
+
+def coming(kind, party, free=240, waited=128):
+    """The species of the next turns of ``kind`` with ``free`` box slots. ``waited`` is the one with no turn so far."""
+    c, snapshot, nav = done(party=party)
+    c.milestones = {'level_100': [number for number in range(1, 152) if number != 128]}
+    c.rotation.turns = 2
+    c.rotation.last = {f'{kind}:{species}': 1 for species in SPECIES if species != sid(waited)}
+    full = (240 - free) // 20
+    counts = (20,) * full + ((240 - free) % 20,) * (full < 12) + (0,) * (11 - full)
+    projects = offered(c, replace(snapshot, box_counts=counts), nav)[1]
+    return [project.get('parent') or project['species'] for project in projects if turn_kind(project) == kind]
+
+
+@pytest.mark.parametrize('kind', [jobs.SHINY, jobs.BETTER])
+def test_a_species_is_hunted_after_all_others_until_its_new_best_copy_is_trained(kind):
+    old, new = found_beside_a_trained_one(16, 20)
+    assert coming(kind, (COMMON, old, new), waited=16)[-1] == sid(16)
+    # Trained, it is hunted like any other, and so is one whose best copy cannot train.
+    for lead in (replace(new, level=100), replace(new, moves=(45, 0, 0, 0))):
+        assert coming(kind, (COMMON, old, lead), waited=16)[0] == sid(16)
+
+
+def test_a_short_pc_trains_the_new_best_copies_first_the_nearest_to_100_before_the_rest():
+    party = (COMMON, *found_beside_a_trained_one(16, 60), *found_beside_a_trained_one(19, 80), TAUROS)
+    assert coming(jobs.TRAIN, party, free=4) == [sid(19), sid(16), sid(128)]
+    assert coming(jobs.TRAIN, party, free=5)[0] == sid(128)
+
+
+def test_the_new_best_copy_trains_and_not_a_stronger_one_below_level_100(monkeypatch):
+    old, new = found_beside_a_trained_one(16, 20)
+    other = replace(new, level=90, trainer_id=7, dvs=(1, 15, 3, 5, 7), experience=90 ** 3)
+    monkeypatch.setattr(collection, 'potential_power', lambda mon: 900 if mon['level'] == 90 else 500)
+    assert [project['initial_level'] for project in draw((COMMON, old, new, other))[1].values()
+            if project['method'] == 'train'] == [20]
 
 
 @pytest.mark.parametrize('fair', [True, False])
