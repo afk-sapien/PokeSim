@@ -1,5 +1,6 @@
 """An in-game trade that came back for a species already owned takes only a copy a release would let go, the first to
 go first (pcvalue.spares). Without one it waits, and one more copy is hunted for it."""
+import json
 from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
@@ -10,7 +11,8 @@ import pytest
 from pokesim.gen2 import npc_trades
 from pokesim.gen2.collection import own_wanted
 from pokesim.gen2.policy import Goal, Policy
-from pokesim.pcvalue import releases
+from pokesim.gen2.release import TRADE_HOLDS
+from pokesim.pcvalue import TRADE_HOLD, releases, trade_hold
 from pokesim.policies.collection import Draw
 from pokesim.policies.storage import StorageController
 from pokesim.ram import StoredMon
@@ -164,8 +166,13 @@ def test_a_gen1_catch_for_a_returned_trade_is_given_when_it_is_the_spare_and_els
         # The battle keeps a plain copy.
         battle = replace(snapshot, in_battle=1, battle_type=0)
         assert c.repeat_target(sid(ASKED), c.project['map'], battle, PLAIN['dvs']) == sid(ASKED)
+        # The hunt ends in the battle, before the copy is in a box, and no visit that makes room starts in between.
         c._end_project(c.project, True)
+        c.observe(snapshot)
+        assert c.held_partners() == {'trade_1': None}
         snapshot = gen1([BEST, caught])
+        c.observe(snapshot)
+        assert bool(c.held_partners()) == (place is not None)
         [source] = [row for row in c.sources()[sid(GIVEN)] if row['method'] == 'trade']
         offer = Draw(snapshot, Mock(), None, partial(StorageController.rated, snapshot, None, {}, c))
         mon = c._trade_give(offer, sid(GIVEN), source)
@@ -174,6 +181,64 @@ def test_a_gen1_catch_for_a_returned_trade_is_given_when_it_is_the_spare_and_els
             c.clock += later
             wanted = c.partners_wanted(offer, c.sources(), lambda *_: True)
             assert (sid(ASKED) in wanted) == bool(later and place is None)
+
+
+def test_a_release_leaves_the_copy_a_gen1_trade_caught_until_the_hold_ends():
+    snapshot = gen1([BEST])
+    c, options, projects, _ = draw(snapshot)
+    before = c.returned_events
+    # The catch left four places free, so a release comes up before the trade.
+    snapshot = gen1([BEST, PLAIN], free=4)
+    c._hold_partner({'species': sid(ASKED), 'initial_count': 1})
+    c.observe(snapshot)
+    saved = json.loads(json.dumps(c.state_dict()))
+    c.trade_holds = {}
+    c.load(saved)
+    [source] = [row for row in c.sources()[sid(GIVEN)] if row['method'] == 'trade']
+
+    def looks():
+        offer = Draw(snapshot, Mock(), None, partial(StorageController.rated, snapshot, None, {}, c))
+        gone = [row.entry.slot for row in releases(StorageController.rated(snapshot, None, {}, c), 6)]
+        hunted = sid(ASKED) in c.partners_wanted(offer, c.sources(), lambda *_: True)
+        return gone, bool(c.held_partners()), c._trade_give(offer, sid(GIVEN), source), hunted
+    gone, held, mon, hunted = looks()
+    assert not gone and held and mon['position'] == 1 and not hunted
+    # A person out of reach gives the place back after a while, and no other copy is hunted for them.
+    c.clock += TRADE_HOLD
+    gone, held, _, hunted = looks()
+    assert gone == [(1, 1)] and not held and not hunted
+    # Done or closed, the trade lets go of its hold, and the next one hunts again.
+    c.returned_events = {}
+    looks()
+    c.returned_events, snapshot = before, gen1([BEST])
+    assert looks()[-1]
+
+
+def test_a_release_leaves_the_copy_a_gen2_trade_caught_until_the_hold_ends(data, monkeypatch):
+    policy, snapshot = gen2(data, monkeypatch, [BEST])
+    assert CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    snapshot.stored = tuple(chansey(i, **row) for i, row in enumerate([BEST, PLAIN]))
+    snapshot.box_counts, snapshot.can_catch = (16,) + (20,) * 13, True
+    assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+    policy.collection = json.loads(json.dumps(policy.collection))
+    assert not releases(policy.pc_rated(snapshot), 6) and policy.release_target(snapshot) is None
+    assert given(policy, snapshot) == 1
+    policy.collection = {TRADE_HOLDS: policy.collection[TRADE_HOLDS]}
+    policy.clock += TRADE_HOLD
+    assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+    assert [row.entry.slot for row in releases(policy.pc_rated(snapshot), 6)] == [(0, 1)]
+    # Done, the trade lets go of its hold.
+    monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: 0xFF)
+    npc_trades.requests(policy, snapshot, b'')
+    assert not policy.collection[TRADE_HOLDS]
+
+
+def test_a_caught_copy_in_the_party_is_held_only_when_another_covers_it(data, monkeypatch):
+    policy, snapshot = gen2(data, monkeypatch, [{**BEST, 'level': 30}])
+    for dvs, held in ((POOR['dvs'], True), ((15, 13, 13, 13, 13), False)):
+        snapshot.party = (*snapshot.party[:2], chansey(2, box=None, dvs=dvs))
+        found = trade_hold(policy.pc_rated(snapshot), CHANSEY)
+        assert (found is snapshot.party[2]) == held
 
 
 def test_a_gen1_trade_for_a_first_entry_takes_the_last_copy_and_hunts_one_without():

@@ -751,9 +751,14 @@ class StrategicPolicy(Teller, Policy):
         return s.next_free_box is not None and (s.box_full or s.switch_box is not None
                                                 or self.collection.visit_waits_for_box(s))
 
-    def _league_first(self, s, goal):
-        """Whether a League run ends before a visit that makes room. A release under way before the run finishes first."""
-        league_run = (self.collection.project or {}).get('method') == 'rematch' or goal.key in LEAGUE_TRIP
+    def _goes_first(self, s, goal):
+        """Whether other work ends before a visit that makes room: a League run, and while a catch still has a place a
+        paid entry of the Safari Zone or the trade a copy is held for. A release under way before the run finishes
+        first."""
+        project = self.collection.project or {}
+        if s.can_catch and (project.get('entered') or self.collection.held_partners()):
+            return True
+        league_run = project.get('method') == 'rematch' or goal.key in LEAGUE_TRIP
         return s.map in LEAGUE_ROOMS or league_run and self.release_spare is None
 
     def _make_room(self, s, choice):
@@ -769,9 +774,7 @@ class StrategicPolicy(Teller, Policy):
             release = None
         if release is None:
             self.release_spare = None
-        # A paid entry of the Safari Zone goes on while a catch still has a place.
-        entered = (self.collection.project or {}).get('entered') and s.can_catch
-        if owned_box or entered or self._league_first(s, choice.goal):
+        if owned_box or self._goes_first(s, choice.goal):
             return
         if release and not self._room_parked('party_release'):
             self.goal = choice.offer(Goal('party_release', 'Make room in storage',

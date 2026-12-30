@@ -36,7 +36,7 @@ from . import kinds, training, marathon, league_rotation, requests, sights
 from .. import fair_dvs, progress_events
 from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
-from ..pcvalue import UPGRADE_RESERVE, lodges, may_go
+from ..pcvalue import TRADE_HOLD, UPGRADE_RESERVE, lodges, may_go, trade_hold
 from ..strategy_data import ITEMS, MAPS, MOVES, PRICES, SPECIES, WORLD, EVENTS, event_set, object_hidden
 from ..ram import BOX_CAPACITY, MAP_NAMES
 
@@ -867,6 +867,9 @@ class Collection:
         self.begun_spare = None
         # pcvalue.Inputs.let_go. Replaced, never edited.
         self.let_go = {}
+        # By event key, the copy caught for each returned trade still open (pcvalue.TRADE_HOLD). A row outlasts its hold,
+        # so no trade hunts twice. Replaced, never edited.
+        self.trade_holds = {}
         self.trade_preferences = lambda: {}
         # By identity. A copy with one never goes to the Day Care.
         self.release_requests = lambda: {}
@@ -1396,7 +1399,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go','sights')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go','sights','trade_holds')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1496,6 +1499,7 @@ class Collection:
         self.paused = data.get('paused')
         self.begun_spare = data.get('begun_spare')
         self.let_go = data.get('let_go', {})
+        self.trade_holds = data.get('trade_holds', {})
         self.paused_weighed = None
         self.next_marathon = data.get('next_marathon', 0)
         self.marathon_records = data.get('marathon_records', {})
@@ -1676,6 +1680,7 @@ class Collection:
                 self._observe_project(s, delta, suspended, training_ready,
                                       training_ready if training_active is None else training_active,
                                       overworld, support, settling)
+        self._settle_holds(s, settling)
         key = (s.owned, s.items, s.stored_pokemon, tuple((p.species,p.level) for p in s.party), s.event_flags, s.hidden_objects, self.completed_champion, self.version)
         if key != self.report_key:
             self.report_key = key
@@ -1839,6 +1844,36 @@ class Collection:
         self.history = (self.history + [f'Its turn is over: {project.rules.label(project)}'])[-6:]
         self.project = None
 
+    def _hold_partner(self, project):
+        """Open the hold for the returned trade that a partner hunt caught for. The hunt ends in the battle, before the
+        copy is in the party or a box."""
+        give = project['species']
+        key = next((key for sid, rows in self.sources().items() for source in rows
+                    if source['method'] == 'trade' and source['give'] == give
+                    and (key := self.returned_event(sid, source))), None)
+        if key:
+            self.trade_holds = {**self.trade_holds, key: {'copy': None, 'since': self.clock, 'give': give,
+                                                          'before': project['initial_count']}}
+
+    def _settle_holds(self, s, settling):
+        """Name the copy of each hold whose catch has come in, the spare it left."""
+        from ..trade.preferences import identity
+        for key, hold in self.trade_holds.items():
+            if settling or hold['copy'] or held_count(s, hold['give']) <= hold['before']:
+                continue
+            spare = trade_hold(self.pc_rated(s), dex(hold['give']), getattr(s, 'active_box', None))
+            if spare:
+                self.trade_holds = {**self.trade_holds, key: {**hold, 'copy': identity(spare)}}
+            else:
+                # Its trade waits on, and the next catch may be no spare either.
+                self.trade_holds = {other: row for other, row in self.trade_holds.items() if other != key}
+                self.director.monitor.stand_down(PARTNER_KEY % hold['give'], self.clock, progressed=True)
+
+    def held_partners(self):
+        """{event key: trade key} of the copies held for a returned trade, None for one not in yet."""
+        return {key: hold['copy'] for key, hold in self.trade_holds.items()
+                if key in getattr(self, 'returned_events', {}) and self.clock - hold['since'] < TRADE_HOLD}
+
     def _end_project(self, project, finished):
         reason = 'Target reached' if finished else 'Expedition time budget reached'
         self.log_budget_end(project, reason)
@@ -1850,8 +1885,7 @@ class Collection:
         self.director.finish(project, self.clock, finished, reason, made_progress(project))
         self.project = None
         if finished and project.get('partner'):
-            # A catch that is no spare leaves its returned trade waiting, and the next one may be none either.
-            self.director.monitor.stand_down(PARTNER_KEY % project['species'], self.clock, progressed=True)
+            self._hold_partner(project)
         if finished and project['method'] == 'sight':
             self.sights = places.note(self.sights, sights.BY_KEY[project['sight']], self.clock, counted=True)
         if finished and project['method'] == 'marathon' and project.get('request'):
@@ -2310,6 +2344,8 @@ class Collection:
             return None
         from ..trade.preferences import identity
         from .team import storage_headroom
+        if held := self.held_partners().get(self.returned_event(sid, source)):
+            return self.trade_candidate(s, dict(source, give_key=held), room)
         found = (self.trade_candidate(s, dict(source, give_key=identity(mon)), room)
                  for mon in spares(draw.rated(), dex(give), storage_headroom(s) if room else 0, s.active_box))
         return next(filter(None, found), None)
@@ -2780,17 +2816,21 @@ class Collection:
 
     def partners_wanted(self, draw, sources, reachable):
         """The species each wanted in-game trade asks for while no held copy may go. A held copy may be too strong,
-        rare or trained to give, so this asks the trade's own test, not whether a copy is held."""
+        rare or trained to give, so this asks the trade's own test, not whether a copy is held. A returned trade asks
+        for one catch until it is done."""
+        returned = getattr(self, 'returned_events', {})
+        self.trade_holds = {key: hold for key, hold in self.trade_holds.items() if key in returned}
         return {source['give'] for sid, rows in sources.items() for source in rows
-                if source['method'] == 'trade' and (dex(sid) not in draw.s.owned or self.returned_event(sid, source)
-                                                    and not self.director.waiting(PARTNER_KEY % source['give'], self.clock))
-                and self.available(draw.s, source) and reachable(sid, source)
+                if source['method'] == 'trade' and self.available(draw.s, source) and reachable(sid, source)
+                and (dex(sid) not in draw.s.owned or (key := self.returned_event(sid, source)) and key not in self.trade_holds
+                     and not self.director.waiting(PARTNER_KEY % source['give'], self.clock))
                 and self._trade_give(draw, sid, source, room=False) is None}
 
     def trade_gives(self, s):
-        """The trade keys of the held copies the in-game trades for a missing entry would hand over. Each holds a
-        plan role in the PC, so a room-making release never lets go of a partner caught for its trade. A copy
-        counts without room to bring it out, since a release on a full PC makes that room."""
+        """The trade keys of the held copies the in-game trades for a missing entry would hand over, and of those held
+        for a returned trade. Each holds a plan role in the PC, so a room-making release never lets go of a partner
+        caught for its trade. A copy counts without room to bring it out, since a release on a full PC makes that
+        room."""
         from ..trade.preferences import identity
         key = (tuple(s.party), getattr(s, 'stored_details', None), getattr(s, 'stored_pokemon', None),
                getattr(s, 'boxed_pokemon', None), tuple(s.box_counts or ()), getattr(s, 'active_box', None),
@@ -2801,7 +2841,7 @@ class Collection:
                      if source['method'] == 'trade' and dex(sid) not in s.owned and self.available(s, source)
                      for mon in [self.trade_candidate(s, source, room=False)] if mon and mon.get('trainer_id') is not None}
             self._gives = (key, frozenset(gives))
-        return self._gives[1]
+        return self._gives[1].union(filter(None, self.held_partners().values()))
 
     def trade_candidate(self, s, project, room=True):
         """Choose a safe NPC exchange partner. With ``room`` False a boxed copy counts even when nothing would
