@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny, shiny_replaces, short
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -28,7 +28,7 @@ from ..planning.arbiter import Candidate, Tier
 from ..planning import cost
 from ..planning.cost import FRAMES_PER_TILE
 from ..planning.conditions import Can, Count, Item, Requirements, feasible
-from ..planning.ledger import MONEY, Need
+from ..planning.ledger import BOX_RESERVE, MONEY, Need
 from ..planning.monitor import ProgressEvent
 from ..planning.goals import Abandon, GoalRun
 from . import kinds, training, marathon, league_rotation, requests
@@ -767,7 +767,6 @@ PLATEAU_MAPS = frozenset(MAPS[name] for name in ('INDIGO_PLATEAU', 'INDIGO_PLATE
 
 class Draw:
     def __init__(self, s, nav, skipped, rated, let_go=None):
-        from ..pcvalue import group_key
         self.s, self.nav, self.skipped = s, nav, skipped
         self.rated = rated
         self.bag = dict(s.items)
@@ -788,6 +787,13 @@ class Draw:
         for sid, best in self.best_tails.items():
             # A better copy must beat the one a short PC let go too (pcvalue.held_copies).
             self.best_tails[sid] = min(best, (let_go or {}).get(group_key((dex(sid), 0)), 1) * 100)
+
+    @property
+    def short(self):
+        from .team import storage_headroom
+        free = storage_headroom(self.s)
+        # No counts means the boxes were not read.
+        return bool(self.s.box_counts) and free <= BOX_RESERVE and short(self.rated(), free)
 
     @property
     def bars(self):
@@ -930,9 +936,12 @@ class Collection:
         return None if rated and option.value > 0 else UNRATED
 
     def _shiny_hunts(self, draw):
-        """A shiny hunt for each species held without one, at every place where one can appear."""
+        """A shiny hunt for each species held without one, at every place where one can appear. While the PC is short,
+        only for those whose plain copy may then go."""
         s, reach, fair = draw.s, self._reach(draw), self.fair_dvs()
         have = {mon['species'] for mon in draw.individuals if is_shiny(mon)}
+        if draw.short:
+            have |= {sid for sid in SPECIES if not shiny_replaces(draw.rated(), dex(sid))}
         for sid, source in self._open_sources(s, self.sources()):
             method = source['method']
             if (method in REPEATABLE and dex(sid) in s.owned and sid not in have

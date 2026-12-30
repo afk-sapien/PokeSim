@@ -260,11 +260,17 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
                  last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'))
 
 
+def pc_short(policy, snapshot):
+    from ..planning.ledger import BOX_RESERVE
+    from ..pcvalue import short
+    return (bool(getattr(snapshot, 'box_counts', ())) and headroom(snapshot) <= BOX_RESERVE
+            and short(policy.pc_rated(snapshot), headroom(snapshot)))
+
+
 def open_plain_copy(policy, snapshot):
     """Let the plain copy a short PC gives up next go (pcvalue.let_go)."""
-    from ..planning.ledger import BOX_RESERVE
     from ..pcvalue import let_go
-    if not hasattr(snapshot, 'box_counts') or headroom(snapshot) > BOX_RESERVE:
+    if not pc_short(policy, snapshot):
         return
     gone = policy.collection.get('let_go') or {}
     opened = let_go(policy.pc_rated(snapshot), headroom(snapshot), gone)

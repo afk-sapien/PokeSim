@@ -18,6 +18,7 @@ from pokesim.policies.collection import (MAPS, REPEATABLE, UNRATED, VISIT_LOOK, 
                                          visits)
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
+from pokesim.ram import StoredMon
 from pokesim.strategy_data import EVENTS, ITEMS
 from red_postgame import postgame as champion_run
 from test_collection import sid, state
@@ -120,6 +121,30 @@ def test_the_kinds_take_turns_and_so_do_the_species_inside_them():
     assert all(now != then for now, then in zip(kinds, kinds[1:]))
     for kind in (jobs.SHINY, jobs.BETTER):
         assert len({species for species, each in zip(subjects, kinds) if each == kind}) == 4
+
+
+def boxed(*copies, free):
+    """The PC with ``copies`` as (dex, level, dvs) in its last box and ``free`` places left."""
+    stored = tuple(StoredMon(11, i, sid(number), level, '', (33, 0, 0, 0), 8000, dvs, (0,) * 5, trainer_id=1)
+                   for i, (number, level, dvs) in enumerate(copies))
+    return {'stored_details': stored, 'stored_pokemon': tuple((p.box, p.species, p.level, p.nick) for p in stored),
+            'box_counts': (20,) * 11 + (20 - free,), 'active_box': 11, 'player_id': 1}
+
+
+def test_a_short_pc_hunts_a_shiny_only_where_it_takes_no_more_room():
+    # A plain Rattata may go once a shiny one is held. A rarer Tentacool at level 100 may not.
+    c, snapshot, nav = done(party=(COMMON,))
+    copies = (19, 5, (2,) * 5), (72, 100, (14, 15, 15, 15, 14))
+
+    def shinies(copies, free):
+        found = offered(c, replace(snapshot, **boxed(*copies, free=free)), nav)[1]
+        return found, {project['species'] for project in found if turn_kind(project) == jobs.SHINY}
+    assert shinies(copies, 6)[1] >= {sid(19), sid(72)}
+    assert shinies(copies, 5)[1] == {sid(19)}
+    # With no such species left the other kinds share the time, and no League run fills it.
+    found, left = shinies(copies[1:], 5)
+    assert not left and found and not any(project['method'] == 'rematch' for project in found)
+    assert shinies(copies[1:], 6)[1] >= {sid(72)}
 
 
 def test_a_missing_entry_and_a_missing_credit_go_first_inside_their_kind():

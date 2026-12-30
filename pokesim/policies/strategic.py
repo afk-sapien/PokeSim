@@ -1807,7 +1807,7 @@ class StrategicPolicy(Teller, Policy):
         once."""
         from ..pcvalue import let_go
         free = storage_headroom(s)
-        if free > BOX_RESERVE:
+        if not s.box_counts or free > BOX_RESERVE:
             return
         asked = (s.stored_details, s.stored_pokemon, tuple((mon.species, mon.dvs) for mon in s.party),
                  self.collection.project_key, self.collection.let_go)

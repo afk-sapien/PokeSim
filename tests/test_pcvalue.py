@@ -223,6 +223,22 @@ def test_a_species_only_takes_a_copy_twice_as_rare_as_the_one_let_go():
     assert judge(mon(19, (-1, 0), dvs=RAREST), [mon(19, (0, 3), dvs=HELD)], table).keep
 
 
+def test_a_shiny_needs_no_place_only_when_the_plain_copy_of_its_species_may_then_go():
+    trained_one = replace(mon(19, (0, 1), dvs=RARER), stat_exp=RAISED)
+    rated = rate([mon(16, (0, 0), dvs=RARER), trained_one, mon(21, (0, 2), dvs=RARER, level=100),
+                  mon(143, (0, 3), dvs=RARER)], replace(BARE_SHINY, hard={143: 2}))
+    assert [dex for dex in (16, 19, 21, 143, 25) if pcvalue.shiny_replaces(rated, dex)] == [16]
+
+
+def test_the_last_place_takes_a_shiny_though_nothing_may_go():
+    rows = rate([*ONLY_COPIES, mon(16, (-1, 0), dvs=SHINY)], Inputs())
+    assert not any(map(pcvalue.may_go, rate(ONLY_COPIES)))
+    trained_only = [replace(row, stat_exp=RAISED) for row in ONLY_COPIES]
+    held = rate([*trained_only, mon(16, (-1, 0), dvs=SHINY)])
+    assert pcvalue.reserve_allows(rows, 1) and pcvalue.reserve_allows(held, 1)
+    assert not pcvalue.reserve_allows(held, 0)
+
+
 def test_a_rating_reused_after_a_copy_was_let_go_equals_a_fresh_one():
     rows = beside_shinies(mon(16, (0, 0), dvs=RAREST), mon(19, (0, 1), dvs=RARER))
     _, gone = opened(rows)

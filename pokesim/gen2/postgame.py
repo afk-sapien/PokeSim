@@ -271,10 +271,15 @@ def quality(policy, snapshot, current_time):
 
 
 def shiny(policy, snapshot, current_time):
-    """A hunt for a shiny of a species held without one, or None."""
+    """A hunt for a shiny of a species held without one, or None. While the PC is short, only for one whose plain copy
+    may then go."""
     from .places import blocked
+    from .release import pc_short
+    from ..pcvalue import shiny_replaces
     kept, found = held(snapshot), {}
     plain = {mon.species for mon in kept} - {mon.species for mon in kept if mon.shiny}
+    if pc_short(policy, snapshot):
+        plain = {species for species in plain if shiny_replaces(policy.pc_rated(snapshot), species)}
     for species, open_rows in huntable(policy, snapshot, current_time).items():
         rows = [row for row in open_rows if not standing_down(policy, f'shiny:{row["map"]}')]
         if species in plain and rows and 'shiny' not in blocked(policy, species):

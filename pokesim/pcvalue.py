@@ -59,6 +59,8 @@ ROLE_COPIES = 2
 TRAINED_STAT_EXP = 100000
 # How many times rarer than the rarest held copy a new copy must be.
 RARITY_STEP = 2
+# DVs any shiny may have.
+SHINY_DVS = (10,) * 5
 # The commonest DVs a hunt can meet, rarity 1 for every species.
 WORST_WILD = (0, 0, 0, 0, 0)
 LAST_COPY = 'last copy'
@@ -626,9 +628,9 @@ def held_copies(rows):
 
 def reserve_allows(rows, room, *, missing=False):
     """Whether a catch may take a slot when ``room``, the free party and box slots, is down to
-    UPGRADE_RESERVE. A missing entry or a plan role may only when a release can follow it, so the slot comes
-    back. None for ``room`` allows every catch."""
-    if room is None or room > UPGRADE_RESERVE or upgrade(rows):
+    UPGRADE_RESERVE. A shiny always may. A missing entry or a plan role may only when a release can follow it, so the
+    slot comes back. None for ``room`` allows every catch."""
+    if room is None or room > UPGRADE_RESERVE or upgrade(rows) or room > 0 and shiny(rows[-1].entry):
         return True
     return (missing or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
 
@@ -730,6 +732,12 @@ def short(rated, free):
     reserve. One it lets go for that reason does not count as room."""
     from .planning.ledger import BOX_RESERVE
     return free + sum(row.reason != LET_GO for row in rated if may_go(row)) <= BOX_RESERVE
+
+
+def shiny_replaces(rated, dex):
+    """Whether a boxed plain copy of ``dex`` may go once a shiny one is held, so the shiny takes no more room."""
+    rows = rated.adding([incoming(dex, '', 5, dvs=SHINY_DVS)])
+    return any((may_go(row) or opens(row)) and row.entry.slot != INCOMING for row in rows if row.entry.dex == dex)
 
 
 def opens(row):
