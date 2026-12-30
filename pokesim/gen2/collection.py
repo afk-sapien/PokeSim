@@ -1137,12 +1137,12 @@ def money_short(policy, snapshot):
 
 
 def start_funding(policy, snapshot, Goal):
-    """Start a League run for prize money when the purse is short of what wanted work needs and Mom's savings do not
-    cover it, or None."""
+    """Start a League run for prize money when the purse is short of what wanted work needs and Mom is not asked for it
+    (bank.asked), or None."""
     from .. import config
     state, (wallet, pair) = policy.collection, money_short(policy, snapshot)
     starter_gifts = getattr(config, 'LEAGUE_REWARDS', False) and not {152, 155, 158} <= snapshot.owned
-    if not starter_gifts and (not wallet or bank.savings(policy, snapshot, wallet)) or funding_closed(policy, snapshot):
+    if not starter_gifts and (not wallet or bank.asked(policy, snapshot, wallet)) or funding_closed(policy, snapshot):
         return None
     state['funding'] = snapshot.hall_of_fame_count + 1
     # What the run pays for, as the Queue page names it (jobs.now).
@@ -1164,7 +1164,7 @@ def offer_savings(rungs, Goal):
     from .gamecorner import coins_short
     policy, snapshot = rungs.policy, rungs.snapshot
     wallet = money_short(policy, snapshot)[0] or coins_short(policy.data, snapshot)
-    if policy.collection.get('mom') or bank.savings(policy, snapshot, wallet):
+    if policy.collection.get('mom') or bank.asked(policy, snapshot, wallet):
         rungs.offer(bank.RUNG, Tier.UPKEEP, values.NEW_ENTRY, ERRAND_FRAMES,
                     lambda: bank.journey(policy, snapshot, Goal, wallet))
 

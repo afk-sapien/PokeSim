@@ -38,11 +38,11 @@ def journey(policy, snapshot, Goal):
                         'CELADON_GAME_CORNER', 11, 6, 'right')
         wallet = coins_short(policy.data, snapshot)
         if wallet:
-            from .bank import savings
+            from .bank import asked
             from .collection import funding_closed
             from .quests import static_wanted
-            # Mom's savings and a legendary waiting in its room go before a League run for coins.
-            if not (savings(policy, snapshot, wallet) or funding_closed(policy, snapshot) or static_wanted(policy, snapshot)):
+            # A legendary waiting in its room goes before a League run for coins.
+            if not (asked(policy, snapshot, wallet) or funding_closed(policy, snapshot) or static_wanted(policy, snapshot)):
                 policy.collection.setdefault('funding', snapshot.hall_of_fame_count + 1)
             return None
         return policy.person(snapshot, 'collection_coins', 'Buy coins for the prize partner',

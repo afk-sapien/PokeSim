@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pokecore.gen2.state import read_player
 
 from .gamecorner import IDLE_STEPS, VENDOR_STEPS, choose, watch
+from .red import LEAGUE_WON, REST
 from .standdown import rung_key, stand_down, standing_down
 
 RUNG, KEY, LABEL = 'mom', 'collection_mom', 'Picking up savings from Mom'
@@ -26,9 +27,18 @@ def savings(policy, snapshot, wallet):
     return min((short + RESERVE + 999) // 1000 * 1000, held, WALLET_CAP - snapshot.money) if held >= short else 0
 
 
+def asked(policy, snapshot, wallet):
+    """``savings``, or 0 while the League should earn the money: its last win is a week old, and only a win brings Red back
+    to Mt. Silver. Every job short of money asks here."""
+    from .collection import funding_closed
+    amount = savings(policy, snapshot, wallet)
+    league = amount and 'red' in policy.completed and not standing_down(policy, LEAGUE_WON, REST)
+    return 0 if league and not funding_closed(policy, snapshot) else amount
+
+
 def journey(policy, snapshot, Goal, wallet):
     """The visit home that brings the wallet to ``wallet``, or None."""
-    state, amount = policy.collection, savings(policy, snapshot, wallet)
+    state, amount = policy.collection, asked(policy, snapshot, wallet)
     visit = state.pop('mom', None)
     if not amount:
         return None

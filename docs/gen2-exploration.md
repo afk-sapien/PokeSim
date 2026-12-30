@@ -81,7 +81,8 @@ in Olivine so missing field moves cannot strand it. A failed challenge is a norm
 does not prevent the adventure from continuing. The Tower is played once, since
 no goal needs its prize. After the Champion, a League run only earns money a goal
 needs. When Mom has saved enough of the prizes, the player goes home and takes
-the money from her instead.
+the money from her instead. Once Red is beaten, she is asked only in the game
+week after a League win.
 
 When Sun Stones are needed, the controller enters the Bug-Catching Contest on
 its native eligible days, compares catches using the cartridge scoring rules,

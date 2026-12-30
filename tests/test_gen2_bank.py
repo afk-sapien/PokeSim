@@ -1,14 +1,17 @@
-"""Money a job waits for comes from Mom's savings first. The League runs for it only when she has too little."""
+"""Money a job waits for comes from Mom's savings in the week after a League win. Otherwise, or when she has too little, the
+League runs for it."""
 from dataclasses import asdict, dataclass
 import json
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2 import bank, collection, journal
+from pokesim.gen2 import bank, collection, journal, red
 from pokesim.gen2.bank import RESERVE, Savings
 from pokesim.gen2.collection import journey
+from pokesim.gen2.gamecorner import journey as prizes
 from pokesim.gen2.policy import Goal
+from pokesim.gen2.red import LEAGUE_WON, WEEK
 from pokesim.gen2.standdown import rung_key, stand_down, standing_down
 from test_gen2_less_waiting import clock
 from test_gen2_long_term_hunts import finished  # noqa: F401
@@ -143,11 +146,71 @@ def test_a_talk_that_brings_nothing_ends_and_one_that_never_moves_fails():
     assert any(menu.step(still, None) is None for _ in range(200)) and menu.failure
 
 
-def broke(finished):  # noqa: F811
+def broke(finished, won=0):  # noqa: F811
+    """A game short of ball money ``won`` frames after its last League win."""
     policy, state, _ = finished
     state.pockets, state.money = {'balls': []}, 551
     policy.memory = Blank()
+    stand_down(policy, LEAGUE_WON)
+    policy.clock += won
     return policy, state
+
+
+@pytest.mark.parametrize('won, key', [(WEEK - 1, bank.KEY), (WEEK, 'funds_will')])
+def test_the_league_earns_the_money_once_its_last_win_is_a_week_old(finished, held, won, key):  # noqa: F811
+    policy, state = broke(finished, won)
+    held['moms_money'] = 999999
+    assert journey(policy, state, clock(), Goal).key == key
+    assert ('funding' in policy.collection) == (key == 'funds_will')
+
+
+def test_a_save_that_never_noted_a_win_runs_once_and_only_for_money(finished, held):  # noqa: F811
+    policy, state, _ = finished
+    policy.memory, held['moms_money'] = Blank(), 999999
+    assert journey(policy, state, clock(), Goal).key == 'postgame_shiny' and 'funding' not in policy.collection
+    policy.clock += 3600
+    state.pockets, state.money = {'balls': []}, 551
+    assert journey(policy, state, clock(), Goal).key == 'funds_will'
+
+
+def test_mom_pays_while_the_team_may_not_enter_the_league(finished, held, monkeypatch):  # noqa: F811
+    policy, state = broke(finished, 2 * WEEK)
+    held['moms_money'] = 999999
+    monkeypatch.setattr(collection, 'funding_closed', lambda *args: True)
+    assert journey(policy, state, clock(), Goal).key == bank.KEY
+
+
+def test_a_league_win_is_noted_once_in_the_hall_of_fame_and_comes_back_from_a_save(real_data):
+    from pokesim.gen2.policy import Policy
+    from pokesim.planning.monitor import Monitor
+    policy = Policy(real_data, starter='cyndaquil')
+    since = lambda policy: Monitor(policy.monitor_tables).since(LEAGUE_WON)  # noqa: E731
+    at = lambda name: SimpleNamespace(map=real_data.map_ids[name], in_battle=0)  # noqa: E731
+    policy.clock = 5000
+    red.observe(policy, at('LANCES_ROOM'), None)
+    assert since(policy) is None
+    red.observe(policy, at('HALL_OF_FAME'), None)
+    policy.clock += 600
+    red.observe(policy, at('HALL_OF_FAME'), None)
+    assert since(policy) == 5000
+    # A second win within the week starts the week anew.
+    policy.clock += WEEK // 2
+    red.observe(policy, at('HALL_OF_FAME'), None)
+    assert since(policy) == 5600 + WEEK // 2
+    loaded = Policy(real_data, starter='cyndaquil')
+    loaded.clock = policy.clock
+    loaded.load_state_dict(json.loads(json.dumps(policy.state_dict())))
+    assert since(loaded) == since(policy)
+
+
+@pytest.mark.parametrize('won, asked', [(WEEK - 1, True), (WEEK, False)])
+def test_coins_for_a_prize_follow_the_same_rule(finished, held, monkeypatch, won, asked):  # noqa: F811
+    policy, state = broke(finished, won)
+    monkeypatch.setattr(collection, 'funding_closed', lambda *args: False)
+    held['moms_money'] = 999999
+    state.items, state.coins, state.owned = ((policy.data.items['COIN_CASE'], 1),), 0, frozenset({249, 250, 245})
+    assert prizes(policy, state, Goal) is None and policy.collection['prize']
+    assert ('funding' not in policy.collection) == asked
 
 
 def test_savings_go_before_a_league_run(finished, held):  # noqa: F811
