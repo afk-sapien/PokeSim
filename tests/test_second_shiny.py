@@ -190,6 +190,14 @@ def test_a_second_perfect_one_follows_the_same_rule():
         assert (second in pc.going()) == goes
 
 
+def test_a_trained_second_perfect_one_is_a_double_for_a_friend_as_before():
+    from pokesim.trade.worth import trained_doubles
+    pc = Pc()
+    pc.add(90, 0, 65536, dvs=PERFECT)
+    second = pc.add(80, 0, 65536, dvs=PERFECT)
+    assert pc.going() == [second] and trained_doubles(rate(pc.rows, pc.inputs)) == {(1, 2)}
+
+
 def test_a_new_shiny_is_kept_unless_its_own_visit_would_let_it_go():
     pc = Pc()
     held = pc.add(44, 0, 6, dvs=FIRST, stat_exp=())

@@ -444,11 +444,10 @@ def hold_prized(rated, need):
     for kind, label in (('shiny', 'Shiny'), ('perfect', 'Perfect DVs')):
         rows = [row for row in rated if prize(row.entry) == kind]
         loose = [row for row in rows if row.status != 'floor']
+        going = list(beaten([row for row in loose if row in free and not claimed(row.entry)],
+                            [row for row in rows if not claimed(row.entry)]))
         for row in loose:
-            row.status, row.reason = 'floor', row.reason or label
-        for row in beaten([row for row in loose if row in free and not claimed(row.entry)],
-                          [row for row in rows if not claimed(row.entry)]):
-            row.status, row.reason = 'spare', ''
+            row.status, row.reason = ('spare', row.reason) if row in going else ('floor', row.reason or label)
 
 
 def remember(gone, row):
