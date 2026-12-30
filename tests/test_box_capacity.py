@@ -313,6 +313,21 @@ def test_storage_buffer_sends_the_run_to_a_pc_to_free_slots():
     assert p2.release_spare is None
 
 
+@pytest.mark.parametrize('key, counts', [('party_box', (20,) + (0,) * 11), ('party_release', (20,) * 12)])
+def test_a_room_trip_that_found_no_route_gives_way_until_its_wait_ends(key, counts):
+    p = StrategicPolicy(7)
+    s = stuffed(map=MAPS['CINNABAR_ISLAND'], x=8, y=10, box_counts=counts, items=((ITEMS['ULTRA_BALL'], 50),))
+    p.observed_map = s.map
+    p.nav.guided = lambda *args, **kwargs: None
+    memory = bytearray(65536)
+    p.step(PolicyContext(s, 0, memory))
+    assert p.goal.key == key and p.mode == 'no route'
+    p.step(PolicyContext(replace(s, frame=s.frame + 20), 20, memory))
+    assert p.goal.key != key
+    p.step(PolicyContext(replace(s, frame=s.frame + 3600), 3600, memory))
+    assert p.goal.key == key
+
+
 @pytest.mark.parametrize('stock, counts, going', [(0, 14, True), (300, 14, False), (300, 17, True)])
 def test_a_refill_leaves_the_trade_stock_alone_until_the_boxes_run_short(monkeypatch, stock, counts, going):
     monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', stock)

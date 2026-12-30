@@ -43,6 +43,9 @@ class Collector:
     def in_league(self, snapshot):
         return False
 
+    def no_route_waiting(self, goal):
+        return False
+
     def storage_goal(self, snapshot):
         return PC
 
