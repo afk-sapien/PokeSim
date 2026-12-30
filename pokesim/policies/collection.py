@@ -185,10 +185,11 @@ def comes_home(s):
     return not s.box_counts or catch_room(s) >= UPGRADE_RESERVE
 
 
-def full(s, rated, missing=False):
-    """Whether only the last place is left, which a ``missing`` entry may still take, and nothing may go to win it back
-    at once. ``rated`` gives the rated PC. Gen II's twin is release.full."""
-    return last_place(s) and not (missing and catch_room(s) > 0) and not any(map(may_go, rated()))
+def full(s, rated, takes_last=False):
+    """Whether only the last place is left and nothing may go to win it back at once, so no hunt runs. A missing entry
+    and a shiny a person asked for (``takes_last``) may still take that place. ``rated`` gives the rated PC. Gen II's
+    twin is release.full."""
+    return last_place(s) and not (takes_last and catch_room(s) > 0) and not any(map(may_go, rated()))
 
 
 def reserve_allows(s, species, dvs, rated=None):
@@ -1280,7 +1281,7 @@ class Collection:
         elif overworld and self.project.get('met'):
             self._caught(s, asked, request)
         elif (request.kind == queue.HUNT and not self.project.get('met')
-              and full(s, partial(self.pc_rated, s), dex(self.project['species']) not in s.owned)):
+              and full(s, partial(self.pc_rated, s), self.project.get('shiny') or dex(self.project['species']) not in s.owned)):
             self.abandon(requests.FULL_PC, stand_down=False)
 
     def _leave_queued(self, s):

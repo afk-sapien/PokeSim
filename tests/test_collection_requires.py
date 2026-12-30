@@ -80,8 +80,8 @@ def test_a_hunt_waits_at_the_last_place_until_something_may_go():
     assert full(s, lambda: pcvalue.rate([only])) and not full(s, lambda: pcvalue.rate([only, spare]))
     assert not full(replace(s, box_counts=(BOX - 2,) + (BOX,) * 11), lambda: pcvalue.rate([only]))
     # The last place is a missing entry's, and with none even that waits.
-    assert not full(s, lambda: pcvalue.rate([only]), missing=True)
-    assert full(replace(s, box_counts=(BOX,) * 12), lambda: pcvalue.rate([only]), missing=True)
+    assert not full(s, lambda: pcvalue.rate([only]), takes_last=True)
+    assert full(replace(s, box_counts=(BOX,) * 12), lambda: pcvalue.rate([only]), takes_last=True)
     for no_place in (True, False):
         answer = feasible(source_requires(dict(method='grass'), True), CollectionWorld(s, None, no_place))
         assert bool(answer) is not no_place

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.invariants import HUNT_CAP, allowance
+from pokesim.pcvalue import rate
 from pokesim.planning import queue as q
 from pokesim.planning.cost import FRAMES_PER_CATCH
 from pokesim.policies import requests as asking
@@ -475,6 +476,25 @@ def test_a_full_pc_makes_the_hunt_wait_and_stops_a_running_one():
     c.clock += asking.LOOK_AGAIN
     draw(c, s, nav)
     assert asked.running == 'h'
+
+
+@pytest.mark.parametrize('success, runs', [(q.SHINY, True), (q.ANY, False)])
+def test_only_a_shiny_hunt_a_person_asked_for_runs_at_the_last_place(success, runs):
+    c, s, nav = postgame()
+    s = replace(s, owned=s.owned | {RATTATA})
+    last = replace(s, party=s.party * 6, box_counts=(19,) + (20,) * 11)
+    c.pc_rated = lambda *args, **kwargs: rate([])
+    c.fair_dvs = lambda: True
+    asked = ask(c, hunt(success=success))
+    draw(c, last, nav)
+    assert (asked.running == 'h') is runs
+    c, _, nav = postgame()
+    c.fair_dvs = lambda: True
+    asked = ask(c, hunt(success=success))
+    draw(c, s, nav)
+    c.pc_rated = lambda *args, **kwargs: rate([])
+    step(c, last)
+    assert (c.project is not None) is runs
 
 
 def test_a_hunt_with_no_ball_buys_some_and_waits_only_without_the_money():

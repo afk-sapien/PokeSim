@@ -2,7 +2,8 @@
 
 When room is needed, the plain spares of no use go first, then the copies one that stays covers (cover), the others by
 score (turns), the hard to replace ones (scarce), a covered second shiny or perfect one (hold_prized), and last the
-scarce ones no level 100 covers (hold_scarce). Some never go (status floor): Keep-locked Pokémon, eggs, the party, the
+scarce ones no level 100 covers (hold_scarce). Once none of those is left, the most common plain copy beside a level 100
+shiny goes, one at a time (last_resort). Some never go (status floor): Keep-locked Pokémon, eggs, the party, the
 highest trained and every level 100 copy of a species, every legendary, the best and the rarest copy of a species (each
 Unown letter), and the copies a plan relies on. Copies a family or a linked adventure needs go late (status kept).
 
@@ -184,6 +185,7 @@ class Rated:
     idle: bool = False    # Any copy, a plain spare too, that one covers.
     bar: float | None = None    # The rarity of a copy let go before (remember), None while copies are short.
     last: bool = False    # Goes only when nothing else can (hold_scarce).
+    yields: bool = False    # A plain copy beside a level 100 shiny (give_way), which may be the last_resort.
 
     @property
     def second(self):
@@ -261,7 +263,7 @@ class Rating(list):
     ``unrated`` marks a PC no rarity could be read for."""
 
     def __init__(self, rows, inputs, copies, needed, held, unrated=False):
-        super().__init__(rows)
+        super().__init__(last_resort(rows))
         self.inputs, self.copies, self.needed, self.held, self.unrated = inputs, copies, needed, held, unrated
 
     @cached_property
@@ -513,13 +515,37 @@ def hold_prized(rated, need):
             row.status, row.reason = ('spare', row.reason) if row in going else ('floor', row.reason or label)
 
 
+def give_way(rated, need, inputs):
+    """Mark each plain copy of ``rated``, one species, that may be the last_resort: a level 100 shiny stays, and neither
+    a hunt, an evolution nor a linked adventure needs the copy."""
+    dex = rated[0].entry.dex
+    if (len(rated) > need and dex not in LEGENDARY_DEX and dex not in inputs.focus
+            and any(prize(row.entry) == 'shiny' and row.entry.level == 100 and not claimed(row.entry)
+                    and row.status == 'floor' for row in rated)):
+        for row in rated:
+            row.yields = (row.status == 'floor' and row.entry.slot != INCOMING and coverable(row, inputs)
+                          and not scarce(row))
+
+
+def last_resort(rows):
+    """``rows`` in which the most common copy that ``yields`` may go, while no other one of the PC may. A row taken
+    over from an earlier rating is first set back."""
+    rows = [replace(row, status='floor', covered=False, last=False) if row.yields and row.last else row for row in rows]
+    ready = [place for place, row in enumerate(rows) if row.yields]
+    if ready and not any(may_go(row) for row in rows if row.entry.slot != INCOMING):
+        place = min(ready, key=lambda place: (-rows[place].rarity, _rank(rows[place])))
+        rows[place] = replace(rows[place], status='spare', covered=True, last=True)
+    return rows
+
+
 def remember(gone, row):
     """``gone`` (Inputs.let_go) once ``row`` leaves: the rarity a new copy of its species must then have (to_beat),
     whatever becomes of the one that covered it. Only a covered copy counts, never an owner's request."""
     if not row.covered:
         return gone
     key = group_key(row.entry.group)
-    return {**gone, key: min(row.rarity, gone.get(key, 1))}
+    # The shiny beside the last resort is no bar itself, and to_beat lets in one as rare as the bar.
+    return {**gone, key: min(row.rarity / (RARITY_STEP if row.yields else 1), gone.get(key, 1))}
 
 
 def to_beat(best, bar):
@@ -612,6 +638,7 @@ def _rate(entries, inputs, needed):
                 row.status, row.reason = 'kept', FROM_FRIEND
             rows[row.entry] = row
         cover(rated, stay, need, inputs)
+        give_way(rated, need, inputs)
     for entry in entries:
         if entry.egg:
             rows[entry] = Rated(entry, 0, [], 'floor', 'Egg')
@@ -964,7 +991,7 @@ def stocked(rated):
     def place_of(row):
         if row.entry.requested:
             return 0
-        if scarce(row):
+        if scarce(row) or row.last:
             return 1
         if row.status != 'spare' or row.covered:
             return 0

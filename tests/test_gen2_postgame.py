@@ -315,7 +315,7 @@ def test_the_last_place_is_for_a_missing_entry_and_every_other_hunt_waits(data, 
     for free, hunts, entry in ((2, True, True), (1, False, True), (0, False, False)):
         view.box_counts = (20 - free,) + (20,) * 13
         assert postgame.hunting(policy, view) is hunts
-        assert release.full(policy, view, missing=True) is not entry
+        assert release.full(policy, view, takes_last=True) is not entry
     view.box_counts = (19,) + (20,) * 13
     better = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': 1000}
     assert postgame.done(policy, view, better, 'day')
