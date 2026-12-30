@@ -562,6 +562,7 @@ def test_gen1_deposits_into_the_next_free_box_to_make_room(gen1, free):
 
 def test_gen1_full_pc_with_nothing_to_release_fails_and_says_why(gen1):
     candidate = stored(0, trainer_id=101, box=11)
+    gen1.emu.policy.release_choice.return_value = None
     controller, _, snap = gen1.start(candidate, party=hm_party(33, 33, 33, 33, 33),
                                      box_counts=(20,) * 12, boxed_pokemon=((153, 20),) * 20)
     assert controller.step(PolicyContext(snap, 0, storage_menu()))[0].button is None

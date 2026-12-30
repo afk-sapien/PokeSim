@@ -63,7 +63,7 @@ def test_release_in_progress_rechecks_exact_safe_individual(participant, monkeyp
     assert 'no unprotected spare duplicate' in emu.store.get(preparation.KEY)['error']
 
 
-CHARMANDER, EKANS, SANDSHREW = 0xB0, 0x6C, 0x60
+CHARMANDER, EKANS, SANDSHREW, RATTATA, PIDGEY = 0xB0, 0x6C, 0x60, 0xA5, 0x24
 RARE, COMMON = (15, 15, 15, 15, 14), (9, 8, 9, 8, 7)
 
 
@@ -79,7 +79,7 @@ def in_training(policy, mon):
 PROTECTED = {
     'a League reward': (100, lambda policy, mon: setattr(
         policy, 'league_marks', lambda: frozenset({mark(mon.trainer_id, mon.dvs)}))),
-    'a linked game lacks it': (100, lambda policy, mon: setattr(policy.collection, 'peer_demand', {4: 1})),
+    'a linked game lacks it': (100, lambda policy, mon: setattr(policy.collection, 'peer_demand', {19: 1})),
     'in training': (60, in_training)}
 
 
@@ -90,10 +90,10 @@ def test_making_room_keeps_what_the_games_own_policy_keeps(participant, monkeypa
     monkeypatch.setitem(WEIGHTS, 'reward', 500)
     emu, snap, candidate = participant
     policy, recorders = own_policy(emu), record_all(monkeypatch)
-    second = stored(2, trainer_id=103, species=CHARMANDER, level=level, dvs=COMMON)
-    # As many other spares as one visit takes, all rarer than the second Charmander.
-    others = [stored(3 + n, trainer_id=104 + n, species=EKANS, level=level, dvs=(10, 9, 9, 9, n)) for n in range(11)]
-    full = full_of(snap, candidate, stored(1, trainer_id=102, species=CHARMANDER, level=100, dvs=RARE), second, *others)
+    second = stored(2, trainer_id=103, species=RATTATA, level=level, dvs=COMMON)
+    # As many other spares as one visit takes, all rarer than the second Rattata.
+    others = [stored(3 + n, trainer_id=104 + n, species=PIDGEY, level=level, dvs=(13, 13, 13, 13, n)) for n in range(11)]
+    full = full_of(snap, candidate, stored(1, trainer_id=102, species=RATTATA, level=100, dvs=RARE), second, *others)
 
     def goes(name):
         preparation.begin(emu, identity(asdict(candidate)), name)
