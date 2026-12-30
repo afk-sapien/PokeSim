@@ -1360,8 +1360,9 @@ def journey(policy, snapshot, mem, Goal):
 
 
 def pastime(rungs, mem, Goal, ask):
-    """Offer what runs when no work is left, so the game never walks about to wait: a League run, or while the team is
-    not ready for one a visit or a race in turn, before its rest is over."""
+    """Offer what runs when no work and no trade is left, so the game never walks about to wait: a visit and a race in
+    turn before their rest is over, and a League run when it trains a member (planning/league.trains)."""
+    from ..planning.league import TRAINED, trains
     from ..planning.sights import latest
     from ..policies.marathon import INTERVAL
     from .marathon import records
@@ -1371,8 +1372,10 @@ def pastime(rungs, mem, Goal, ask):
         return
 
     def league():
-        if league_closed(policy, snapshot):
+        monitor = standdown_monitor(policy)
+        if league_closed(policy, snapshot) or not trains(snapshot.party, policy.move_power, monitor, policy.clock):
             return None
+        monitor.rows(TRAINED)['last'] = policy.clock
         policy.collection.update(funding=snapshot.hall_of_fame_count + 1, funding_pair=None)
         return league_funding(policy, snapshot, Goal)
 

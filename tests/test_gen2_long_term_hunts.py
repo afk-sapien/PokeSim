@@ -1,4 +1,4 @@
-"""A finished Gen II run hunts. It enters the League for money its work needs, or when no work is left."""
+"""A finished Gen II run hunts. It enters the League only for money its work needs."""
 import json
 
 import pytest
@@ -39,17 +39,17 @@ def test_at_the_money_cap_with_everything_done_a_run_hunts(finished):
     assert 'funding' not in policy.collection
 
 
-def test_at_the_money_cap_with_no_hunt_a_run_enters_the_league_for_no_job_and_never_walks_the_grass(finished, monkeypatch):
+def test_at_the_money_cap_with_no_hunt_a_run_walks_the_grass_and_never_enters_the_league(finished, monkeypatch):
     policy, state, patrols = finished
     monkeypatch.setattr(postgame, 'shiny', lambda *args: None)
-    assert journey(policy, state, clock(), Goal).key == 'funds_will' and not patrols
-    assert (policy.collection['funding'], policy.collection['funding_pair']) == (181, None)
+    assert journey(policy, state, clock(), Goal).key == 'collection_idle' and patrols
+    assert 'funding' not in policy.collection
 
 
 def test_a_stood_down_kind_stays_down_with_nothing_else_to_do(finished):
     policy, state, patrols = finished
     stand_down(policy, kind_key('shiny'))
-    assert journey(policy, state, clock(), Goal).key == 'funds_will' and not patrols
+    assert journey(policy, state, clock(), Goal).key == 'collection_idle' and patrols
     assert standing_down(policy, kind_key('shiny'))
 
 

@@ -12,7 +12,7 @@ from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny,
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
-from .progression import GRASS_TILES, Goal
+from .progression import GRASS_TILES, Goal, power
 
 YELLOW = current_variant() == 'yellow'
 # Yellow's Pikachu refuses the Thunder Stone, and the game treats every Pikachu
@@ -23,7 +23,7 @@ from .navigation import DIRS
 from .director import AdventureDirector, category, new_entry
 from ..planning import values
 from ..planning.values import pass_chance as pass_chance
-from ..planning import catalogue, decide, jobs, queue, rotation, throws
+from ..planning import catalogue, decide, jobs, league, queue, rotation, throws
 from ..planning.arbiter import Candidate, Tier
 from ..planning import cost
 from ..planning.cost import FRAMES_PER_TILE
@@ -995,14 +995,15 @@ class Collection:
         return []
 
     def _pastime(self, draw):
-        """What ``offers`` returns when no work is left, so the game never walks about to wait: a League run, or while
-        that one stands down a visit or a race in turn, before its rest is over."""
+        """What ``offers`` returns when no work and no trade is left, so the game never walks about to wait: a visit and
+        a race in turn before their rest is over, and a League run when it trains a member (planning/league.trains)."""
         fun = [places.offer(row, self.clock) for row in places.due(sights.ROWS, self.sights, math.inf) if sights.ready(draw.s, row)]
         if self.marathon_open(draw.s, draw.nav):
             first = places.latest(self.sights) >= self.next_marathon - marathon.INTERVAL
             fun.insert(0 if first else len(fun), marathon.candidate())
-        league = {'method': 'rematch', 'hof_count': draw.s.hall_of_fame_count}
-        order = self._late(draw, league) or [found for project in fun for found in self._late(draw, project)]
+        if league.trains(draw.s.party, power, self.director.monitor, self.clock):
+            fun.insert(0, {'method': 'rematch', 'hof_count': draw.s.hall_of_fame_count})
+        order = [found for project in fun for found in self._late(draw, project)]
         self.only_filler = bool(order)
         return [option for option, _ in order], {option.key: project for option, project in order}, draw.travel, draw.labels
 
@@ -2142,6 +2143,8 @@ class Collection:
         if project['method'] == 'marathon':
             self.next_marathon = self.clock + marathon.INTERVAL
             self.marathon_previous = None
+        if project['method'] == 'rematch' and 'serves' not in project:
+            self.director.monitor.rows(league.TRAINED)['last'] = self.clock
         if project['method'] == 'sight':
             self.sights = places.note(self.sights, sights.BY_KEY[project['sight']], self.clock)
         if project['method'] == 'day_care' and not project.get('return_leg'):

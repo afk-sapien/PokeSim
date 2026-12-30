@@ -55,7 +55,7 @@ What the table shows:
 
 ### a. A filler job is worth what it yields
 
-A League rematch runs for prize money that a hunt, a Game Corner prize or a trainee's TM waits for, and its project keeps that goal in `serves` (`Collection._league_run`). Without such a goal it runs only when no other work is left (`Collection._pastime`). It is no training either: it earns 0.76 to 2.18 new best levels per hour in every Gen I store, and training the same copies earns 7 to 12.
+A League rematch is no filler. It runs only for prize money that a hunt, a Game Corner prize or a trainee's TM waits for, and its project keeps that goal in `serves` (`Collection._league_run`). At the money cap it is never offered. It is no training either: it earns 0.76 to 2.18 new best levels per hour in every Gen I store, and training the same copies earns 7 to 12.
 
 ### b. Equal filler must not starve
 

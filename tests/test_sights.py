@@ -9,13 +9,14 @@ import pytest
 from pokesim.planning import sights as places
 from pokesim.planning.goals import Abandon
 from pokesim.planning.sights import DAY, LIMIT, LOOK, PICTURE, SETTLE, Sight, Stop
-from pokesim.policies import jobs, kinds, marathon, sights
+from pokesim.policies import jobs, kinds, sights
 from pokesim.policies.collection import CENTERS, MAPS, VISIT_LOOK, Collection
 from pokesim.policies.progression import BAG_SLOTS
+from pokesim.runtime.preparation import overworld_ready
 from pokesim.state import journal
 from pokesim.strategy_data import ITEMS
 from test_gen1_requests import ask, hunt as request
-from test_rotation_gen1 import PLAN, TAUROS, anywhere, done, sid
+from test_rotation_gen1 import COMMON, PLAN, TAUROS, anywhere, done, sid
 from test_strategy import flags
 
 DIPLOMA = Sight('diploma', 'Fetching it', 'Got it', (Stop('A'),), shows='DIPLOMA', milestone=True, first=True)
@@ -114,8 +115,9 @@ def test_a_finished_run_fetches_the_diploma_first_and_sets_its_turn_aside():
     assert jobs.now(policy, snapshot).job.kind == 'train'
 
 
-def test_a_run_with_no_work_left_meets_the_league_and_without_it_the_fun_that_rested_longest():
-    c, snapshot, _ = done(balls=0)
+def left_over(level=100):
+    """A run with no work left whose places and race all rest, and what it draws then."""
+    c, snapshot, _ = done(balls=0, party=(replace(COMMON, level=level), replace(COMMON, level=30, trainer_id=2, moves=(45, 0, 0, 0))))
     c.clock, nav, snapshot = 10 * DAY, anywhere(), replace(snapshot, saffron_open=True)
     c.director.completed.update(train=4)
     nav.can_cut = True
@@ -125,22 +127,44 @@ def test_a_run_with_no_work_left_meets_the_league_and_without_it_the_fun_that_re
     c.sights['oak'] = [1, 1]
     c.next_marathon = c.clock + 1
 
-    def drawn():
-        options, projects, *_ = c.offers(snapshot, nav, random.Random(0))
-        return [projects[option.key] for option in options]
-    assert [project['method'] for project in drawn()] == ['rematch']
-    league = drawn()[0]
-    assert 'money' not in c.goal(snapshot, league).reason
-    # The League stands down after a loss.
-    c.director.monitor.stand_down(league['key'], c.clock)
-    assert drawn()[0]['method'] == 'marathon'
-    c.next_marathon = c.clock + marathon.INTERVAL
-    first = drawn()[0]
-    assert first['sight'] == 'oak'
-    # A visit that starts this way rests again from now on.
+    c._draw_training = lambda *args: None
+    return c, snapshot, nav, lambda: [option.key for option in c.offers(snapshot, nav, random.Random(0))[0]]
+
+
+def test_with_no_work_left_visits_and_marathons_take_turns_and_a_finished_team_never_meets_the_league():
+    c, snapshot, nav, drawn = left_over()
+    kinds_had = []
+    for _ in range(6):
+        goal, _, start = picked(c, snapshot, nav)
+        start()
+        kinds_had.append(c.project['method'])
+        c.project = None
+        c.clock += 60
+    assert kinds_had == ['marathon', 'sight'] * 3
+    assert not any('rematch' in key for key in drawn())
+
+
+def test_with_no_work_left_the_league_runs_only_to_train_the_one_that_leads_and_once_a_day_also_after_a_reload():
+    c, snapshot, nav, drawn = left_over(level=99)
+    before = json.loads(json.dumps(c.state_dict()))
     goal, _, start = picked(c, snapshot, nav)
     start()
-    assert goal.key == 'collect_sight' and c.sights[first['sight']] == [c.clock, 1]
+    assert c.project['method'] == 'rematch' and 'money' not in goal.reason
+    c.load(before)
+    c.project, c.idle_token = None, None
+    assert not any('rematch' in key for key in drawn())
+    c.clock += DAY
+    c.next_marathon = c.clock + 1
+    assert 'rematch' in drawn()[0]
+
+
+def test_a_trade_that_can_run_goes_before_visits_marathons_and_the_league():
+    c, snapshot, nav, drawn = left_over(level=99)
+    trade = {'method': 'trade', 'species': sid(124), 'give': sid(61), 'map': MAPS['ROUTE_1'], 'key': 'trade'}
+    c._weigh = lambda draw, lent, waiting: ([SimpleNamespace(key='trade')], {'trade': trade}, draw.travel, draw.labels)
+    assert drawn() == ['trade']
+    # A trade with another game takes the bot over between any two steps outside the League.
+    assert overworld_ready(SimpleNamespace(valid=True, started=True, in_battle=0, map=snapshot.map, textbox=False, start_menu=False), 'overworld')
 
 
 def test_a_visit_ends_when_it_was_seen_and_the_turn_goes_on():

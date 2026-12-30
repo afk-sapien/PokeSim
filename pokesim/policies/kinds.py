@@ -435,7 +435,7 @@ class Rematch(Kind):
     def target(self, view, p):
         serves = p.get('serves')
         purpose = (f'Earn prize money for {c.name(serves.get("species") or serves.get("parent"))}' if serves
-                   else 'Give the team a good battle while no other work is left')
+                   else 'Train the team while no other work is left')
         if view.s.map != MAPS['INDIGO_PLATEAU_LOBBY']:
             return at('collect_rematch', 'Return for a League rematch', purpose, 'INDIGO_PLATEAU_LOBBY', 8, 10)
         # The title must start with "Challenge", so the boss check guards the walk into Lorelei's room and the

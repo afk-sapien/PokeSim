@@ -8,10 +8,20 @@ from dataclasses import dataclass, replace
 from typing import Callable, NamedTuple
 
 from .boss import UNREADY, Gate, healed_event, unready_event
-from .losses import best_level, boss_trainer
+from .losses import ace_slot, best_level, boss_trainer
 from .readiness import Boss, band, judge, target, team
+from .sights import DAY
 
 LEAGUE = 'league'
+# The monitor's table for the clock of the last run that only trained. A reload to an older save keeps it.
+TRAINED = 'league_trained'
+
+
+def trains(party, power, monitor, clock):
+    """Whether a League run with no job may start: at most once a game day, and only when it trains a member. The best
+    fighter leads, and the others may gain nothing, so that one must be below level 100."""
+    ace, last = ace_slot(party, power), monitor.rows(TRAINED).get('last')
+    return ace is not None and party[ace].level < 100 and (last is None or clock - last >= DAY)
 
 
 @dataclass(frozen=True)
