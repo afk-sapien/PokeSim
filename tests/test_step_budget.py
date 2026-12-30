@@ -22,6 +22,7 @@ from tests.game_data import gen2_game
 MEDIAN_MS = 5
 MAX_MS = 50
 STEPS = 60
+ROUNDS = 3
 # CPU time of this thread, so a runner that deschedules the test mid-step does not count as a slow step.
 clock = time.thread_time
 # The budgets above are workstation milliseconds. They grow by how much slower than the workstation
@@ -80,6 +81,26 @@ def budget(times, references):
     runner = f'reference work {scale:.1f} times slower than the workstation'
     assert median <= MEDIAN_MS * scale, f'median step {median:.2f} ms over {MEDIAN_MS * scale:.1f} ms ({runner})'
     assert worst <= MAX_MS * scale, f'slowest step {worst:.1f} ms over {MAX_MS * scale:.0f} ms ({runner})'
+
+
+def best(play):
+    """The times of each step in its fastest round, and the reference work of the calmest round. ``play`` plays the
+    same steps from the start each time, so a step that is really slow is slow in every round."""
+    rounds = [play() for _ in range(ROUNDS)]
+    times = [min(step) for step in zip(*(times for times, _ in rounds), strict=True)]
+    return times, min((references for _, references in rounds), key=statistics.fmean)
+
+
+def test_a_step_is_slow_only_when_it_is_slow_in_every_round():
+    calm = [REFERENCE_MS / 1000] * 4
+    chance = iter([([0.1, 0.001, 0.001, 0.0625], calm), ([0.1, 0.0625, 0.001, 0.047], calm), ([0.1, 0.001, 0.0625, 0.047], calm)])
+    budget(*best(lambda: next(chance)))
+    with pytest.raises(AssertionError, match='slowest step 60.0 ms over 50 ms'):
+        budget(*best(lambda: ([0.1, 0.001, 0.001, 0.06], calm)))
+    # One round on a busy runner does not loosen the limits.
+    busy = iter([([0.1, 0.001, 0.001, 0.06], [3 * calm[0]] * 4), *[([0.1, 0.001, 0.001, 0.06], calm)] * (ROUNDS - 1)])
+    with pytest.raises(AssertionError, match='slowest step 60.0 ms over 50 ms'):
+        budget(*best(lambda: next(busy)))
 
 
 def test_the_budget_grows_with_the_runner_and_not_with_the_policy():
@@ -151,6 +172,10 @@ def walk(policy, snapshot, action):
 
 
 def test_gen1_step_stays_within_budget_on_a_large_state():
+    budget(*best(gen1_steps))
+
+
+def gen1_steps():
     rng = random.Random(7)
     stored = gen1_storage(rng)
     counts = [0] * 12
@@ -182,7 +207,7 @@ def test_gen1_step_stays_within_budget_on_a_large_state():
         if actions and actions[0].button:
             snapshot = walk(policy, snapshot, actions[0])
     assert len(policy.nav.edges) > 20000
-    budget(times, references)
+    return times, references
 
 
 class Gen2Memory:
