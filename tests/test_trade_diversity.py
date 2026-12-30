@@ -224,13 +224,29 @@ def test_no_game_waits_for_a_missing_species_only_a_trained_copy_offers(setup, m
 
 
 @pytest.mark.parametrize('ago, offers, reason', [
-    (100, True, 'pause after a try'), (800, True, 'rest after a trade'), (1000, True, 'first wait'), (2000, True, 'second wait'), (4000, True, 'ready'),
+    (100, True, 'rest after a trade'), (800, True, 'rest after a trade'), (1000, True, 'first wait'), (2000, True, 'second wait'), (4000, True, 'ready'),
     (4000, False, 'no offers')])
 def test_the_pass_says_why_each_pair_did_not_trade(setup, monkeypatch, ago, offers, reason):
     completed(setup, at=time.time() - ago)
     left, right = setup.data['left_id'], setup.data['right_id']
     selection(setup, monkeypatch, {left: settled(*[plain('mine', 16)] * offers), right: settled(plain('yours', 19))})
     assert held_pairs(*setup.coordinator.last_pass) == [('red', 'red', reason)]
+
+
+@pytest.mark.parametrize('tries, began, resting, reason', [
+    ([('completed', 100)], 200, {1}, 'rest after a trade'),
+    # A trade from before this start says nothing about it.
+    ([('completed', 100)], 50, set(), 'rest after a trade'),
+    ([('aborted', 100)], 200, set(), 'pause after a try'),
+    ([('completed', 150), ('aborted', 100)], 200, set(), 'pause after a try')])
+def test_a_rest_after_a_trade_is_told_from_a_pause_after_a_failed_try(setup, monkeypatch, tries, began, resting, reason):
+    c, (left, right) = setup.coordinator, (setup.data['left_id'], setup.data['right_id'])
+    for phase, ago in tries:
+        completed(setup, phase=phase, at=time.time() - ago)
+    c.began = time.time() - began
+    selection(setup, monkeypatch, {left: settled(plain('mine', 16)), right: settled(plain('yours', 19))})
+    assert c.pass_resting == resting and not c.pass_rated
+    assert held_pairs(*c.last_pass) == [('red', 'red', reason)]
 
 
 @pytest.mark.parametrize('pause, reason', [(LEAGUE_PAUSE, 'League run'), ('Trading pauses during the current event',

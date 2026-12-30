@@ -482,16 +482,17 @@ def test_a_copy_from_an_unknown_trainer_is_worth_more_than_one_from_a_linked_adv
 def test_release_owners_reads_the_player_and_the_linked_adventures():
     from pokesim.gen2.policy import Policy as Gen2Policy
     fake = SimpleNamespace(memory=None, data=None, trade_partners=lambda: frozenset({13132}))
+    fake.player_id = lambda: Gen2Policy.player_id(fake)
     assert Gen2Policy.release_owners(fake) is None
     from pokesim.trade import partners
     assert partners.owners(47325, frozenset({13132})) == {47325, 13132}
 
 
-def visit(party_size, room):
+def visit(party_size, room, **collection):
     from pokesim.gen2.policy import Goal, Policy as Gen2Policy
     view = SimpleNamespace(party=[mon(None, box=None)] * party_size, stored=[], map=1, bug_contest=False,
-                           box_counts=(BOX_CAPACITY - room,) + (BOX_CAPACITY,) * 13)
-    fake = SimpleNamespace(collection={}, monitor_tables={}, clock=0, in_league=lambda view: False, in_transmitter_room=lambda view: False,
+                           box_counts=(BOX_CAPACITY - room,) + (BOX_CAPACITY,) * 13, can_catch=room > 0)
+    fake = SimpleNamespace(collection=collection,monitor_tables={}, clock=0, in_league=lambda view: False, in_transmitter_room=lambda view: False,
                            data=SimpleNamespace(map_ids={'POKECENTER_2F': 2}), storage_target=lambda view: object(),
                            no_route_waiting=lambda goal: False, goal=None,
                            storage_goal=lambda view: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1))
@@ -504,3 +505,9 @@ def test_a_free_party_slot_counts_as_room_before_a_release_visit_starts():
     assert visit(6, BOX_RESERVE - 1).key == 'collection_release'
     # A PC errand that deposits one partner before withdrawing another leaves the party a slot short.
     assert visit(5, BOX_RESERVE - 1) is None
+
+
+def test_the_trade_a_copy_is_held_for_goes_before_a_release_visit():
+    assert visit(6, 4, npc_trade_holds={'1': [[1, [4] * 5], 113, 0]}) is None
+    assert visit(6, 0, npc_trade_holds={'1': [[1, [4] * 5], 113, 0]}).key == 'collection_release'
+    assert visit(6, 4, npc_trade_holds={'1': None}).key == 'collection_release'

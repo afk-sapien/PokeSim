@@ -221,7 +221,7 @@ GATE_PEOPLE = {
 
 def static_quest(policy, snapshot, Goal, owned, returned):
     data = policy.data
-    if full(policy, snapshot):
+    if full(policy, snapshot, not {249, 250} <= snapshot.owned):
         return None
     gate = static_gate(policy, snapshot, owned)
     if gate == 'collection_box':

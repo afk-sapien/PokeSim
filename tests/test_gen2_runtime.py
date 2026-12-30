@@ -1511,7 +1511,7 @@ def test_time_capsule_conversion_matches_retail_exchange(real_data):
 def test_tower_team_has_three_distinct_legal_species():
     from pokesim.gen2.tower import select_team
     def mon(species, level, strength, egg=False):
-        return SimpleNamespace(species=species, level=level, stats=(strength,) * 6, egg=egg)
+        return SimpleNamespace(species=species, level=level, stats=(strength,) * 6, egg=egg, trainer_id=1, dvs=(8,) * 5)
     snapshot = SimpleNamespace(party=(mon(150, 30, 200), mon(25, 30, 90), mon(25, 30, 100)),
         stored=(mon(26, 30, 80), mon(81, 29, 70), mon(250, 20, 150), mon(82, 30, 100, True)))
     cap, team = select_team(snapshot)
@@ -2080,7 +2080,7 @@ def test_pokedex_hunt_asks_each_species_once_and_skips_a_table_nobody_is_hunted_
     monkeypatch.setattr(collection, 'usable', lambda *args: pytest.fail('a row was walked'))
     policy = SimpleNamespace(data=SimpleNamespace(encounters=rows), collection={}, no_room=lambda snapshot: False,
                              monitor_tables={})
-    assert collection.pokedex_hunt(policy, SimpleNamespace(items=()), None, 'day') is None
+    assert collection.pokedex_hunt(policy, SimpleNamespace(items=(), owned=()), None, 'day') is None
     assert sorted(asked) == [16, 19]
 
 
@@ -2465,7 +2465,7 @@ def test_tower_trains_an_evolution_to_cover_shared_weaknesses(real_data):
                                   (169, 70, (141, 17, 44, 19)), (247, 53, (44, 157, 37, 242))]:
         dvs, training = (8,) * 5, (5000,) * 5
         mons.append(SimpleNamespace(data=real_data, species=species, level=level, moves=moves, egg=False,
-            dvs=dvs, stat_exp=training, stats=calculated_stats(real_data.species[species]['stats'], level, dvs, training)))
+            trainer_id=1, dvs=dvs, stat_exp=training, stats=calculated_stats(real_data.species[species]['stats'], level, dvs, training)))
     cap, team = select_team(SimpleNamespace(party=tuple(mons), stored=(), items=()))
     assert cap == 70
     assert {mon.species for mon in team} == {249, 196, 247}

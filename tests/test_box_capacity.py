@@ -3,6 +3,7 @@ import random
 
 import pytest
 
+from pokesim.pcvalue import TRADE_HOLD
 from pokesim.runtime.policy import PolicyContext
 from pokesim.policies.battle import Decision, choose_battle
 from pokesim.policies.progression import Goal
@@ -350,6 +351,18 @@ def test_a_release_visit_under_way_finishes_before_the_league_run():
     p.collection.project = {'method': 'rematch', 'hof_count': 1, 'key': 'league'}
     p.step(PolicyContext(s, 0, bytearray(65536)))
     assert p.goal.key == 'party_release'
+
+
+@pytest.mark.parametrize('since, free, going', [(0, 4, False), (0, 0, True), (-TRADE_HOLD, 4, True)])
+def test_the_trade_a_copy_is_held_for_goes_before_the_visit_that_makes_room(since, free, going):
+    p, s = StrategicPolicy(7), stuffed(items=((ITEMS['ULTRA_BALL'], 50),), box_counts=(20,) * 11 + (20 - free,),
+                                       stored_pokemon=tuple((box, 165, 3 + box, '') for box in range(12) for _ in range(20))[free:],
+                                       boxed_pokemon=((165, 14),) * (20 - free))
+    p.observed_map = s.map
+    p.collection.returned_events = {'trade_1': {'dex': 122, 'room': MAPS['ROUTE_2_TRADE_HOUSE']}}
+    p.collection.trade_holds = {'trade_1': {'copy': 'a key', 'since': p.collection.clock + since, 'give': 148, 'before': 1}}
+    p.step(PolicyContext(s, 0, bytearray(65536)))
+    assert (p.goal.key == 'party_release') is going
 
 
 @pytest.mark.parametrize('stock, counts, going', [(0, 14, True), (300, 14, False), (300, 17, True)])

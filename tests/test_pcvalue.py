@@ -535,6 +535,28 @@ def test_a_hunt_scan_reads_the_whole_pc_once_and_not_once_per_species(monkeypatc
         assert len(read) < 20
 
 
+def test_the_next_rating_takes_over_an_added_copys_answer_only_while_nothing_it_read_changed(monkeypatch):
+    held, rarity = [mon(16, (0, 0)), mon(16, (0, 1), dvs=PLAIN), mon(60, (0, 2))], pcvalue.generic
+    asked = []
+    plain = pcvalue._rate
+    monkeypatch.setattr(pcvalue, '_rate', lambda entries, *args: asked.append(entries) or plain(entries, *args))
+    phantom = pcvalue.incoming(16, '#16', 5, dvs=pcvalue.WORST_WILD)
+    first = rate(held, Inputs(rarity=rarity))
+    first.adding((phantom,))
+    changes = {'nothing': (held, {}, phantom, 0), 'another species': ([*held, mon(60, (0, 3))], {}, phantom, 0),
+               'its own copies': ([held[0], held[2]], {}, phantom, 1), 'the wish': (held, {'demand': {16: 2}}, phantom, 1),
+               'the party': (held, {'team': frozenset({(16, PLAIN)})}, phantom, 1),
+               'the room': (held, {'no_place': True}, phantom, 1),
+               'a trade': (held, {}, replace(phantom, role=True), 1)}
+    for what, (rows, inputs, extra, again) in changes.items():
+        base = rate(rows, Inputs(rarity=rarity, **inputs), first)
+        asked.clear()
+        found = base.adding((extra,))
+        assert len(asked) == again, what
+        assert list(found) == list(rate([*rows, extra], base.inputs)), what
+        rate(held, Inputs(rarity=rarity), first).adding((phantom,))
+
+
 def test_the_owners_requests_are_found_without_ranking_the_rest(monkeypatch):
     # Every catch test counts them, and a PC holds hundreds of copies and seldom a request.
     base = rate([mon(16, (0, place), requested='release' if place in (3, 7) else '') for place in range(20)])
@@ -812,13 +834,16 @@ def test_a_pc_that_could_not_be_rated_stops_no_training():
     assert pcvalue.worth_levels(rows, young, [18], False, AT_100)
 
 
-def test_a_missing_entry_takes_the_reserved_slot_only_when_a_release_can_follow():
+def test_only_a_missing_entry_takes_the_last_slot_when_no_release_can_follow():
     reserve = pcvalue.UPGRADE_RESERVE
     rows = rate([*ONLY_COPIES, mon(99, (-1, 0))], TABLE)
-    assert not pcvalue.reserve_allows(rows, reserve, missing=True)
-    assert pcvalue.reserve_allows(rows, reserve + 1, missing=True)
+    assert pcvalue.reserve_allows(rows, reserve, missing=True) and not pcvalue.reserve_allows(rows, 0, missing=True)
+    assert pcvalue.worth(rows, missing=True, headroom=reserve, room=reserve).keep
+    # A catch with its own rule, such as a field move's carrier, waits until something may go.
+    assert not pcvalue.reserve_allows(rows, reserve, own_rule=True)
+    assert pcvalue.reserve_allows(rows, reserve + 1, own_rule=True)
     # A shiny met by chance is always kept.
     assert pcvalue.reserve_allows(rate([*ONLY_COPIES, mon(99, (-1, 0), dvs=SHINY)], TABLE), reserve)
     assert pcvalue.boxes_full(True, reserve) and not pcvalue.boxes_full(True, reserve + 1)
     spare = rate([*ONLY_COPIES, mon(16, (0, 40), dvs=(0, 2, 2, 2, 2)), mon(99, (-1, 0))], TABLE)
-    assert pcvalue.reserve_allows(spare, reserve, missing=True)
+    assert pcvalue.reserve_allows(spare, reserve, own_rule=True)

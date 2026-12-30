@@ -40,7 +40,7 @@ TERMINAL = {'completed', 'aborted'}
 COOLDOWN_SECONDS = 300
 SUMMARY_SECONDS = 300
 SUMMARY = ('Automatic trading over %d minutes: %d passes, %d failed, %d rated Red, Blue or Yellow offers, '
-           '%d rated Gold, Silver or Crystal offers')
+           '%d rated Gold, Silver or Crystal offers, %d and %d rated none while such a game rested after a trade')
 # The pairs of adventures the summary names for each reason.
 PAIRS_LOGGED = 15
 # Each attempt keeps about half a megabyte, and every backup copies all of it.
@@ -104,6 +104,7 @@ def held_pairs(this, inventories, ready):
         checks = (
             ('no answer', lambda: not all(aid in this.settings for aid in pair)),
             ('off', lambda: not this.paired(*pair)),
+            ('rest after a trade', lambda: any(aid not in inventories and this.resting(aid) for aid in pair)),
             ('pause after a try', lambda: not all(aid in inventories for aid in pair)),
             ('ready', lambda: frozenset(pair) in ready),
             ('League run' if pause == LEAGUE_PAUSE else pause, lambda: pause),
@@ -408,6 +409,13 @@ class TradePass:
         return (time.time() - self.together.get(frozenset((left_id, right_id)), 0) >= seconds
                 and self.rested(left_id, right_id))
 
+    def paused(self, aid):
+        return time.time() - self.tried.get(aid, 0) < COOLDOWN_SECONDS
+
+    def resting(self, aid, since=0):
+        """Whether the adventure pauses because its last try was a trade, finished after ``since``. A failed try is none."""
+        return self.paused(aid) and self.last.get(aid, -1) == self.tried[aid] >= since
+
     def rested(self, left_id, right_id):
         return time.time() - max(self.last.get(left_id, 0), self.last.get(right_id, 0)) >= REST_SECONDS
 
@@ -456,6 +464,8 @@ class Coordinator:
         # What the last pass read and the pairs it found an exchange for, or None when it did not get that far.
         self.last_pass = None
         self.pass_rated = Counter()
+        # The generations with a game that rests after a trade since ``began``, in the last pass.
+        self.pass_resting, self.began = set(), time.time()
         self.summary_started = time.monotonic()
         self.prepare_timeout = PREPARE_SECONDS
         self.prepare_poll = 1
@@ -1367,7 +1377,7 @@ class Coordinator:
                 for pair in pair_backoff(self.registry.pair_transactions(*both), now)}
 
     def schedule_once(self):
-        self.pass_rated, self.last_pass = Counter(), None
+        self.pass_rated, self.pass_resting, self.last_pass = Counter(), set(), None
         if self.closed.is_set() or self.manager.suspended or self.execution.locked():
             return None
         pending = self.registry.transactions(unresolved=True)
@@ -1391,9 +1401,9 @@ class Coordinator:
         self._refresh_collection_demand(inventories, {aid for aid, key in reserved if key == WHOLE_GAME}, this.paired)
         waiting = {aid for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING
                    for aid in (entry['left_id'], entry['right_id'])}
+        self.pass_resting = {inv.get('cartridge_generation', 1) for aid, inv in inventories if this.resting(aid, self.began)}
         inventories = [(aid, inv) for aid, inv in inventories
-                       if this.settings[aid]['enabled'] and time.time() - this.tried.get(aid, 0) >= COOLDOWN_SECONDS
-                       and aid not in waiting]
+                       if this.settings[aid]['enabled'] and not this.paused(aid) and aid not in waiting]
         candidates = self._score_exchanges(this, inventories) or self._friendly_swaps(this, inventories)
         self.last_pass = this, dict(inventories), {frozenset(candidate[1:3]) for candidate in candidates}
         if candidates and self._manual_waiting_ids() - chosen:
@@ -1835,22 +1845,23 @@ class Coordinator:
         try:
             self.schedule_once()
         except Exception:
-            self.pass_counts['failed'] += 1
+            # A shutdown breaks off the exchange under way.
+            self.pass_counts['failed'] += not self.closed.is_set()
             self.last_message = 'Trading is waiting and will try again. Your adventures keep their progress.'
             raise
         else:
             self.pass_counts['passes'] += 1
             self.pass_counts.update(self.pass_rated.keys())
+            self.pass_counts.update(('rest', generation) for generation in self.pass_resting - self.pass_rated.keys())
         finally:
-            self._summarize()
+            if time.monotonic() - self.summary_started >= SUMMARY_SECONDS:
+                self._summarize()
 
     def _summarize(self):
         now = time.monotonic()
-        if now - self.summary_started < SUMMARY_SECONDS:
-            return
         counts, minutes = self.pass_counts, round((now - self.summary_started) / 60)
         self.pass_counts, self.summary_started = Counter(), now
-        log.info(SUMMARY, minutes, counts['passes'], counts['failed'], counts[1], counts[2])
+        log.info(SUMMARY, minutes, counts['passes'], counts['failed'], counts[1], counts[2], counts['rest', 1], counts['rest', 2])
         if self.last_pass is not None:
             held = {}
             for left, right, reason in held_pairs(*self.last_pass):
@@ -1882,3 +1893,5 @@ class Coordinator:
             self.scheduler.join(timeout=60)
             if self.scheduler.is_alive():
                 raise Refused('Trading shutdown exceeded its deadline. Keep the registry open until its worker exits.')
+            # The rest of the time since the last summary, for the image trial.
+            self._summarize()

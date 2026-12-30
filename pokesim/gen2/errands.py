@@ -124,6 +124,7 @@ class Heal(Errand):
         from ..planning import boss
         from .ledger import cured, walk_spent
         from .policy import Goal
+        from .teams import members
         from .training import heal_trip, training_spent
         if policy.heal_blocked(snapshot):
             if any(not mon.egg for mon in getattr(snapshot, 'party', ())):
@@ -135,6 +136,9 @@ class Heal(Errand):
         # A status a cure in the bag clears is treated where the party stands (field_cure).
         party = cured(data, snapshot)
         training = training_spent(policy, party)
+        if training is None and policy.goal is not None and policy.goal.key == 'tower_travel':
+            # A catch on the way to the Battle Tower does not fight, so only the team's own wear counts.
+            party = replace(party, party=members(party.party, policy.collection['tower']['original']))
         spent = bool(healthy) and (walk_spent(data, party) if training is None else training)
         if not healthy or not spent and policy.boss_ready(snapshot, False) != boss.HEAL:
             self.map = None

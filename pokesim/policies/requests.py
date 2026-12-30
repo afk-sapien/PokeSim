@@ -199,7 +199,7 @@ def offer(collection, snapshot, nav, request):
 
 def hunt(collection, s, nav, request):
     target = request.target
-    if c.full(s, lambda: collection.pc_rated(s)):
+    if c.full(s, lambda: collection.pc_rated(s), target['success'] == SHINY or target['species'] not in s.owned):
         return FULL_PC
     places = Places(collection, s, nav).of(target['species'], success(target))
     if target.get('place'):

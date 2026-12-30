@@ -169,13 +169,6 @@ UNOWN_SETS = (range(1, 12), range(12, 19), range(19, 24), range(24, 27))
 LAPRAS, FRIDAY = 131, 5
 
 
-def unown_letter(dvs):
-    """Letter number, 1 for A to 26 for Z, from the two DV bytes (pret GetUnownLetter)."""
-    first, second = dvs[0], dvs[1]
-    value = ((first & 0x60) << 1) | ((first & 0x06) << 3) | ((second & 0x60) >> 3) | ((second & 0x06) >> 1)
-    return value // 10 + 1
-
-
 def unown_letters(policy):
     """The Unown letters the solved puzzles let appear."""
     unlocked = Memory(policy.memory, policy.data).byte('wUnlockedUnowns')
@@ -409,7 +402,7 @@ def own_wanted(policy, snapshot, species):
 
 def own_rule(policy, snapshot, species):
     """Whether a copy of ``species`` is wanted for a reason its DVs cannot change."""
-    return (species not in snapshot.owned
+    return (species not in snapshot.owned or species in getattr(policy, 'partners', ())
             or species == UNOWN and bool(unown_missing(policy, snapshot))
             or species in ITEM_CARRIERS and species in item_hunts(policy, snapshot))
 
@@ -657,7 +650,7 @@ def league_funding(policy, snapshot, Goal):
     if not policy.in_league(snapshot):
         if snapshot.event('EVENT_WILLS_ROOM_ENTRANCE_CLOSED'):
             return Goal('funds_arrive', 'Return to the League reception', 'INDIGO_PLATEAU_POKECENTER_1F', 17, 10)
-        return policy.person(snapshot, 'funds_will', 'Challenge the League to fund the next expedition', 'WILLS_ROOM',
+        return policy.person(snapshot, 'funds_will', 'Challenge the League again', 'WILLS_ROOM',
                              'WillScript_Battle')
     for trainer, room in [('WILL', 'WILLS'), ('KOGA', 'KOGAS'), ('BRUNO', 'BRUNOS'), ('KAREN', 'KARENS')]:
         if not snapshot.event(f'EVENT_BEAT_ELITE_4_{trainer}'):
@@ -1356,7 +1349,38 @@ def journey(policy, snapshot, mem, Goal):
         rungs.offer('gifts', Tier.UPKEEP, new, ERRAND_FRAMES, lambda: flash_gift(policy, snapshot, pick.goal))
         policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
         pick = rungs.decision().pick
-    return idle(policy, snapshot, Goal, rungs, wait_name(wait), eggs) if pick is None else rungs.take(pick)
+    return idle(policy, snapshot, Goal, rungs, wait, eggs, partial(pastime, rungs, mem, Goal, ask)) if pick is None else rungs.take(pick)
+
+
+def pastime(rungs, mem, Goal, ask):
+    """Offer what runs when no work and no trade is left, so the game never walks about to wait: a visit and a race in
+    turn before their rest is over, and a League run when it trains a member (planning/league.trains)."""
+    from ..planning.league import TRAINED, trains
+    from ..planning.sights import latest
+    from ..policies.marathon import INTERVAL
+    from .marathon import records
+    from .sights import offer as sight
+    policy, snapshot = rungs.policy, rungs.snapshot
+    if 'champion' not in policy.completed:
+        return
+
+    def league():
+        monitor = standdown_monitor(policy)
+        if league_closed(policy, snapshot) or not trains(snapshot.party, policy.move_power, monitor, policy.clock):
+            return None
+        monitor.rows(TRAINED)['last'] = policy.clock
+        policy.collection.update(funding=snapshot.hall_of_fame_count + 1, funding_pair=None)
+        return league_funding(policy, snapshot, Goal)
+
+    def race():
+        policy.collection['marathon'] = {**records(policy), 'next': 0}
+        ask(MARATHON, 'postgame', True)
+        rungs.settle([*rungs.works.values()])
+    rungs.offer('funding', Tier.PROGRESS, values.NEW_ENTRY, LEAGUE_FRAMES, league)
+    fun = [race, partial(sight, rungs, mem, Goal, rested=False)]
+    for offer in fun if latest(policy.collection.get('sights') or {}) >= records(policy)['next'] - INTERVAL else reversed(fun):
+        if not rungs.active():
+            offer()
 
 
 def before_all(rungs, mem, Goal, ask, visits):
@@ -1371,8 +1395,15 @@ def before_all(rungs, mem, Goal, ask, visits):
         visits()
 
 
-def idle(policy, snapshot, Goal, rungs, named, eggs):
-    """The goal while nothing can start: a passive one, or a walk."""
+def idle(policy, snapshot, Goal, rungs, wait, eggs, play):
+    """The goal while no work can start: the walk that hatches eggs, what ``play`` offers, another passive one or a
+    walk."""
+    if not (rungs.survey or eggs or any(goal.key == 'collection_hatch' for _, goal in rungs.passive)):
+        play()
+        policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
+        pick = rungs.decision().pick
+        if pick is not None:
+            return rungs.take(pick)
     policy.ladder_rung = policy.ladder_pick = policy.ladder_record = None
     if rungs.passive:
         name, passive = rungs.passive[0]
@@ -1380,7 +1411,7 @@ def idle(policy, snapshot, Goal, rungs, named, eggs):
         return _alone(policy, passive, name, Tier.FILLER, 0.0, ERRAND_FRAMES)
     # Carried eggs hatch on this walk, so only a walk without them is idle.
     policy.collection['phase'] = 'hatching' if eggs else 'waiting'
-    goal = patrol(policy, snapshot, Goal, waiting_label(snapshot, named))
+    goal = patrol(policy, snapshot, Goal, waiting_label(snapshot, wait_name(wait)))
     return _alone(policy, goal, 'collection', Tier.FILLER, 0.0, ERRAND_FRAMES)
 
 
@@ -1559,7 +1590,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
     from .release import full
     data, state = policy.data, policy.collection
     target = state.get('target')
-    room = not full(policy, snapshot)
+    no_room = {missing: full(policy, snapshot, missing) for missing in (True, False)}
     hunted = hunt_wanted(policy, snapshot, only)
     lift_refusals(policy, snapshot)
     leaves = {}
@@ -1573,7 +1604,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
         return leaves[species, level]
 
     if (target and (not hunted(target['species']) or not matching_time(target['time'], current_time)
-                   or not room or standing_down(policy, hunt_key(target['species']))
+                   or no_room[target['species'] not in snapshot.owned] or standing_down(policy, hunt_key(target['species']))
                    or deferred(policy, snapshot, target['species']) or hopeless(target['species'], target.get('level')))):
         key = hunt_key(target['species'])
         if not wanted(policy, snapshot, target['species']):
@@ -1584,7 +1615,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
         state['target'] = target = None
     if target is None:
         # Asked per species first, since walking the whole encounter table on every decision is slow.
-        live = {dex for dex in encounter_species(policy) if hunted(dex)} if room else ()
+        live = {dex for dex in encounter_species(policy) if not no_room[dex not in snapshot.owned] and hunted(dex)}
         if not live:
             return None
         groups = {}

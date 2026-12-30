@@ -40,11 +40,11 @@ def last_place(policy, snapshot):
     return bool(getattr(snapshot, 'box_counts', ())) and room(policy, snapshot) <= UPGRADE_RESERVE
 
 
-def full(policy, snapshot):
-    """Whether only the last place is left and nothing may go to win it back at once. Only a better-copy hunt runs
-    then, since its find lets the old copy go. The battle takes the place for nothing else but a shiny."""
+def full(policy, snapshot, takes_last=False):
+    """Whether only the last place is left and nothing may go to win it back at once, so no hunt runs. A missing entry
+    and a shiny a person asked for (``takes_last``) may still take that place."""
     from ..pcvalue import may_go
-    if not last_place(policy, snapshot):
+    if not last_place(policy, snapshot) or takes_last and room(policy, snapshot) > 0:
         return False
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     return not any(map(may_go, rated))
@@ -96,6 +96,9 @@ def _pair(value):
 # back. Its species is under the key plus SPECIES.
 NPC_TRADE_CLAIM, STONE_SHOW_CLAIM, BREED_CLAIM = CLAIMS = ('npc_trade_withdraw', 'stone_show_withdraw', 'breed_withdraw')
 SPECIES = '_species'
+# The collection key of {trade index: [[trainer, DVs], species, clock], or None once the hold ran out}, the copy caught
+# for each returned NPC trade still open (pcvalue.TRADE_HOLD).
+TRADE_HOLDS = 'npc_trade_holds'
 
 
 def claim(collection, key, mon):
@@ -140,7 +143,7 @@ def claimed(collection, mon):
 def plan_partners(collection, queued=()):
     """Identities a running plan relies on, a mix of partner tuples and the string keys of assembled teams.
     ``queued`` are the family keys the request queue asks for (requests.families)."""
-    keys = {*claims(collection), *queued}
+    keys = {*claims(collection), *queued, *(partner(*hold[:2]) for hold in (collection.get(TRADE_HOLDS) or {}).values() if hold)}
     breeding = collection.get('breeding') or {}
     keys.update(map(partner, breeding.get('parents', ()), breeding.get('species') or (None, None)))
     for project in (collection.get('training'), (collection.get('tower') or {}).get('previous_training'),
@@ -236,21 +239,21 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None, last=None, hard=None, let_go=None):
+          evolutions=None, last=None, hard=None, let_go=None, player=None):
     """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
     pcvalue.Inputs and pcvalue.rate.
     """
     from collections import Counter
-    from ..pcvalue import Inputs, rate
+    from ..pcvalue import Inputs, no_place, rate
     from ..rarity import generic
-    rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested) + list(extra)
+    rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested, player) + list(extra)
     owned = getattr(snapshot, 'owned', None)
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
                              evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned),
-                             hard=hard or {}, let_go=let_go or {}), last)
+                             hard=hard or {}, let_go=let_go or {}, no_place=no_place(snapshot)), last)
 
 
 def team_keys(party):
@@ -278,7 +281,8 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
                  plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
                  focus=hunt_focus(policy.collection), favor=favor, extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
-                 last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'))
+                 last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'),
+                 player=policy.player_id() if hasattr(policy, 'player_id') else None)
 
 
 def may_release(policy, snapshot, box, position):
@@ -422,7 +426,8 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
     if not last_place(policy, snapshot):
         return True
     dvs = dvs() if callable(dvs) else dvs
-    return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(policy, snapshot), missing=True)
+    return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(policy, snapshot),
+                                  missing=dex not in snapshot.owned, own_rule=True)
 
 
 def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):
@@ -464,13 +469,13 @@ def spares(snapshot, demand=None, keep=(), preferences=None, partners=(), owners
 
 
 def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=None, rewards=frozenset(),
-            requested=None):
+            requested=None, player=None):
     """The party and PC as pcvalue rows.
 
     ``names`` maps a species to its name. ``preferences`` are the stored trade preferences, ``partners`` the
     identities a plan relies on (plan_partners), ``stock`` the breeding stock species, ``owners`` the trainer
-    IDs of the player and linked adventures, ``rewards`` the League reward marks and ``requested`` maps a trade
-    key to an owner's release request.
+    IDs of the player and linked adventures, ``rewards`` the League reward marks, ``requested`` maps a trade
+    key to an owner's release request and ``player`` is the player's own trainer ID.
     """
     from ..pcvalue import Entry, group, held_origin
     from ..rewards import mark
@@ -490,7 +495,8 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
             mon.level, mon.experience, tuple(mon.dvs), tuple(mon.stat_exp), bool(mon.egg), origin,
             bool(locked & keys), holds(partners, mon), bool(offered & keys) or mon.species in stock,
             requested[named[index]] if index in named else '', mon,
-            bool(offered & keys) and mon.species not in stock, bool(friends & keys)))
+            bool(offered & keys) and mon.species not in stock, bool(friends & keys),
+            player is not None and mon.trainer_id != player and mon.trainer_id in owners))
     return rows
 
 

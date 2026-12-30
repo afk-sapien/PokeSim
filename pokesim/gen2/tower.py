@@ -155,6 +155,15 @@ def holds_lead(policy):
     return bool(state and state.get('preparation_center') and not state.get('returning'))
 
 
+def twin_levels(mons):
+    """{key: the highest level of its Pokémon}. Twins share a key (teams.key), so the PC could bring one above the
+    challenge level in place of the chosen one."""
+    highest = {}
+    for mon in mons:
+        highest[key(mon)] = max(mon.level, highest.get(key(mon), 0))
+    return highest
+
+
 def select_team(snapshot, skip=(), kept=lambda mon: False):
     """The best level cap with its team. ``kept`` says which Pokémon stay out, since the challenge trains its team
     and teaches it moves."""
@@ -169,12 +178,14 @@ def select_team(snapshot, skip=(), kept=lambda mon: False):
         return value
     choices = []
     held = [mon for mon in snapshot.party + snapshot.stored if not kept(mon)]
+    highest = twin_levels(snapshot.party + snapshot.stored)
     for cap in range(10, 101, 10):
         if cap in skip:
             continue
         candidates = []
         for mon in held:
-            if mon.egg or not cap - 20 < mon.level <= cap or cap < 70 and mon.species in {150, 151, 249, 250, 251}:
+            if (mon.egg or mon.level <= cap - 20 or highest[key(mon)] > cap
+                    or cap < 70 and mon.species in {150, 151, 249, 250, 251}):
                 continue
             expected = forecast(mon, cap)
             score = strength(expected) * (1 - (cap - mon.level) * 0.01)
@@ -326,7 +337,9 @@ def challenge(policy, snapshot, Goal):
         if name == 'OLIVINE_POKECENTER_1F':
             state['preparation_center'] = True
         else:
-            goal = assemble(policy, snapshot, state['original'], Goal, 'Prepare the adventure team for travel to Olivine')
+            # A catch on the way comes along, as Olivine has a PC.
+            goal = assemble(policy, snapshot, state['original'], Goal, 'Prepare the adventure team for travel to Olivine',
+                            extras=True)
             if goal:
                 return goal
             # TRAVEL runs from plain wild battles. The lead is often a slow staller, and long fights would send

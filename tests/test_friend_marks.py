@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from pokesim.pcvalue import FROM_FRIEND, Entry, deadlocked, gives, queue, rate, releases
+from pokesim.pcvalue import FROM_FRIEND, Entry, deadlocked, gives, may_go, queue, rate, releases
 from pokesim.runtime import participant
 from pokesim.runtime.participant import recover_storage
 from pokesim.store import Store
@@ -90,6 +90,25 @@ def test_a_visit_takes_every_spare_and_needed_copy_of_any_box_before_a_friends()
     assert [row.entry for row in releases(rows, 4, active_box=0)] == [asked, away, *kept, friend]
 
 
+@pytest.mark.parametrize('sign', [{'friend': True}, {'linked': True}])
+@pytest.mark.parametrize('best, goes', [({}, True), ({'level': 19}, False), ({'dvs': (0, 1, 1, 1, 1)}, True),
+                                        ({'locked': True}, False)])
+def test_a_copy_from_a_trade_goes_only_while_one_as_high_and_as_rare_stays(sign, best, goes):
+    top = replace(pidgey(0, (15, 14, 14, 14, 14)), **best)
+    came = pidgey(1, **sign)
+    row = rate([top, came])[1]
+    assert (row.entry in [found.entry for found in queue(rate([top, came]))]) is goes
+    # One of the game's own goes as before, and an arrival from a linked adventure can still be traded on.
+    assert may_go(rate([top, pidgey(1)])[1]) or 'locked' in best
+    assert gives(row) is ('linked' in sign)
+
+
+def test_the_last_resort_takes_no_copy_from_a_trade():
+    shiny = replace(pidgey(0, (10,) * 5), level=100)
+    assert [may_go(row) for row in rate([shiny, pidgey(1)])] == [False, True]
+    assert not any(map(may_go, rate([shiny, pidgey(1, linked=True)])))
+
+
 def test_a_mark_names_the_twin_that_arrived():
     first, second = (stored(place, dvs=(0, 6, 6, 6, 6), nick=nick) for place, nick in ((1, 'ANNA'), (2, 'BERT')))
     rows = snapshot(best_and(first, second)).storage_entries()
@@ -142,6 +161,23 @@ def test_gen1_release_and_listing_read_the_mark():
     marks = Counter(mon['trade_preference'] for mon in listed)
     assert marks[FRIEND] == 1 and {mon['trade_setting'] for mon in listed} == {'auto'}
     assert protected(FRIEND, (0, 2, 2, 2, 2)) and merged(settings)[key]['state'] == FRIEND
+
+
+def test_both_generations_know_a_copy_from_a_linked_trainer():
+    from types import SimpleNamespace
+    from pokesim.gen2.release import entries as gen2_entries
+    from pokesim.policies.team import entries as gen1_entries
+    s = snapshot(best_and(*(stored(place, dvs=(0, place, 2, 2, 2), trainer_id=trainer)
+                            for place, trainer in ((1, 13132), (2, 20897)))))
+    # The player's own trainer can be on the list, when a copy came home.
+    linked = frozenset({13132, s.player_id})
+    assert {row.record['trainer_id'] for row in gen1_entries(s, partners=linked) if row.linked} == {13132}
+    mons = tuple(SimpleNamespace(species=16, trainer_id=trainer, dvs=(0, 2, 2, 2, 2), level=20, experience=8000,
+                                 stat_exp=(0,) * 5, egg=False, box=0, position=place, caught=0)
+                 for place, trainer in enumerate((4321, 13132, 20897)))
+    view = SimpleNamespace(party=(), stored=mons)
+    rows = gen2_entries(view, {}, owners=frozenset({4321, 13132}), player=4321)
+    assert [row.linked for row in rows] == [False, True, False]
 
 
 def test_gen1_never_offers_a_marked_copy_even_as_a_last_one():

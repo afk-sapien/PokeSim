@@ -57,6 +57,18 @@ def test_a_team_saved_before_the_family_joined_the_key_still_assembles():
     assert assembled(SimpleNamespace(party=(rhydon,)), [pokemon_identity(7, DVS)])
 
 
+def test_the_tower_leaves_out_a_member_whose_twin_is_above_the_level():
+    # The PC would bring the twin, the Tower would refuse it, and the team would be put together for nothing.
+    from pokesim.gen2.tower import select_team
+    mons = [twin(species, box=0) for species in (16, 19, 21, RHYDON)]
+    above = twin(RHYDON, level=55)
+    for mon in (*mons, above):
+        mon.stats = (mon.species,) * 6
+    chosen = lambda *more: {mon.species for mon in select_team(SimpleNamespace(party=more, stored=tuple(mons)))[1]}  # noqa: E731
+    assert chosen() == {19, 21, RHYDON}
+    assert chosen(above) == {16, 19, 21}
+
+
 def test_a_twin_past_the_tower_level_does_not_count_as_a_member_over_it():
     party = (twin(RHYDON, level=60), twin(ELECTRODE, level=40))
     assert not over_cap(SimpleNamespace(party=party), {'team': [key(party[1])], 'cap': 50})

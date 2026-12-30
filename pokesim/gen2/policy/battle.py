@@ -178,7 +178,7 @@ class BattlePart:
         from ..ledger import spare_throw
         from ..release import full
         floor = catch and not (partner or shiny or request == HELD or spare_throw(self, snapshot, species))
-        allowed = catch and not floor and (bool(request) and not full(self, snapshot)
+        allowed = catch and not floor and (bool(request) and not full(self, snapshot, species not in snapshot.owned)
                                            or self._room_for(snapshot, species, upgrade, legendary))
         if wild:
             self.watch_catch(snapshot, species, allowed and not snapshot.bug_contest, asked and not kept, floor)
@@ -210,8 +210,12 @@ class BattlePart:
                 and needed in self.data.species.get(species, {}).get('machines', []))
 
     def _missing_carrier(self, snapshot, species):
-        """Whether the foe is caught for what it alone brings: a trade item it holds, or a missing Unown letter."""
-        from ..collection import item_hunts, unown_letter, unown_missing
+        """Whether the foe is caught for what it alone brings: a trade item it holds, a missing Unown letter, or the
+        spare a returned trade takes (npc_trades.hunt_partners)."""
+        from ...pcvalue import unown_letter
+        from ..collection import item_hunts, unown_missing
+        if species in getattr(self, 'partners', ()):
+            return True
         if snapshot.in_battle == 1:
             carried = item_hunts(self, snapshot).get(species)
             if carried and self.reads.enemy.held_item == carried:

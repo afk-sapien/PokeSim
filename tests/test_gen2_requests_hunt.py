@@ -294,6 +294,13 @@ def test_a_full_pc_waits_and_a_full_active_box_is_emptied_first(gold, reachable)
     assert (goal.key, why) == ('collection_box', None)
 
 
+def test_a_shiny_hunt_a_person_asked_for_runs_at_the_last_place(gold, reachable):
+    policy, snapshot, mem = adventure(gold, rows=[hunt(success='shiny')])
+    sealed = replace(snapshot, party=snapshot.party * 6, box_counts=(19,) + (20,) * 13)
+    assert build(policy, sealed, mem)[1] is None
+    assert build(policy, replace(sealed, box_counts=(20,) * 14), mem) == (None, requests.NO_ROOM)
+
+
 def unown(data, unlocked, success='any', rating=None):
     policy, snapshot, mem = adventure(data, rows=[hunt(species=201, success=success, rating=rating)])
     policy.memory = Cartridge(data, wTimeOfDay=1, wUnlockedUnowns=unlocked)
@@ -315,7 +322,7 @@ def test_an_unown_is_shiny_only_as_i_or_v_and_four_stars_only_as_z(gold, reachab
 
 def test_the_dv_facts_behind_the_unown_rule():
     from pokecore.gen1_battle_power import dv_rating
-    from pokesim.gen2.collection import unown_letter
+    from pokesim.pcvalue import unown_letter
     # The two DV bytes of a shiny: any of these attacks over a defense, speed and special of 10.
     shinies = {unown_letter((attack << 4 | 10, 0xAA)) for attack in (2, 3, 6, 7, 10, 11, 14, 15)}
     assert shinies == {places.LETTER_I, places.LETTER_V}

@@ -95,8 +95,6 @@ def test_run_fields_cover_every_write_the_goal_makes():
     quality['caught'] += 1
     quality['counted'] = 1
     quality['suspended'] = False
-    del quality['tail']
-    assert quality.setdefault('tail', 0.25) == 0.25
     shiny = kinds.start(kinds.activity(SHINY), copy.deepcopy(SHINY))
     shiny['encounters'] = shiny.get('encounters', 0) + 1
     shiny['in_battle'] = True

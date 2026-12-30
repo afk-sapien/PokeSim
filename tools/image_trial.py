@@ -31,8 +31,9 @@ It passes when, over at least 10 minutes (`check --public` wants 30, for a publi
 - the container never restarts and its health check passes at every probe after the boot,
 - the log has no line matching traceback, error, exception or critical, the rule the post-switch check
   reads the live log with, and no adventure restart or unhealthy line,
-- the cable coordinator's summary lines show no failed pass, at least 3 passes that rated offers for Red,
-  Blue or Yellow and at least 3 that rated offers for Gold, Silver or Crystal.
+- the cable coordinator's summary lines, the last one written as the app stops, show no failed pass, and at
+  least 3 passes for Red, Blue or Yellow and 3 for Gold, Silver or Crystal that rated offers or found such a
+  game at rest after a trade it finished in the trial.
 The report goes to LIVE_SOAK_REPORTS/image-trial/<sha>.json, by default reports in tools/live_soak.py's
 soak root. The
 container is removed at the end, and its log stays in the work folder beside the copied data.
@@ -87,7 +88,7 @@ ERROR = re.compile(r'traceback|error|exception|critical', re.IGNORECASE)
 RESTART = re.compile(r'Adventure \S+ (?:restarts in \d+ seconds because|is unhealthy because)')
 # pokesim.app.coordinator.SUMMARY, kept in step by tests/test_image_trial.py.
 SUMMARY = re.compile(r'Automatic trading over (\d+) minutes: (\d+) passes, (\d+) failed, (\d+) rated Red, Blue or '
-                     r'Yellow offers, (\d+) rated Gold, Silver or Crystal offers')
+                     r'Yellow offers, (\d+) rated Gold, Silver or Crystal offers, (\d+) and (\d+) rated none while')
 SECRETS = ('auth.sqlite', 'auth.sqlite-wal', 'auth.sqlite-shm', 'auth.sqlite-journal', 'cli.token',
            'admin-initial-password.txt')
 # Runs in the candidate image as root, so the copy keeps the owner the container runs as. Arguments are
@@ -210,17 +211,18 @@ def free_port():
         return probe.getsockname()[1]
 
 
-def summaries(log):
-    totals = {'lines': 0, 'passes': 0, 'failed': 0, 'gen1': 0, 'gen2': 0}
-    for match in SUMMARY.finditer(log):
+def summaries(log, ended=''):
+    totals = {'lines': 0, 'passes': 0, 'failed': 0, 'gen1': 0, 'gen2': 0, 'gen1_rest': 0, 'gen2_rest': 0}
+    for match in SUMMARY.finditer(ended or log):
         totals['lines'] += 1
-        for key, value in zip(('passes', 'failed', 'gen1', 'gen2'), match.groups()[1:]):
+        for key, value in zip(('passes', 'failed', 'gen1', 'gen2', 'gen1_rest', 'gen2_rest'), match.groups()[1:]):
             totals[key] += int(value)
     return totals
 
 
-def judge(probes, log, wanted, seconds):
-    """Returns (problems, what the report quotes), with no problems when the trial passed."""
+def judge(probes, log, wanted, seconds, ended=''):
+    """Returns (problems, what the report quotes), with no problems when the trial passed. ``ended`` is the log once the
+    app stopped. Only its summaries count, since a stop breaks off the exchange under way."""
     problems = []
     if seconds < MIN_SECONDS:
         problems.append(f'ran {seconds // 60} minutes, under {MIN_SECONDS // 60}')
@@ -249,15 +251,23 @@ def judge(probes, log, wanted, seconds):
     restart_lines = [line for line in lines if RESTART.search(line)]
     if restart_lines:
         problems.append(f'{len(restart_lines)} adventure restart or unhealthy lines')
-    totals = summaries(log)
+    totals = summaries(log, ended)
     if not totals['lines']:
         problems.append('no trade summary line')
     if totals['failed']:
         problems.append(f'{totals["failed"]} trade scheduler passes failed')
     for key, games in (('gen1', 'Red, Blue or Yellow'), ('gen2', 'Gold, Silver or Crystal')):
-        if totals[key] < MIN_PASSES:
-            problems.append(f'{totals[key]} passes rated {games} offers, under {MIN_PASSES}')
+        if totals[key] + totals[f'{key}_rest'] < MIN_PASSES:
+            problems.append(f'{totals[key]} passes rated {games} offers and {totals[f"{key}_rest"]} found a rest after a '
+                            f'trade, under {MIN_PASSES}')
     return problems, {'errors': errors[:20], 'restart_lines': restart_lines[:20], 'trades': totals}
+
+
+def container_log(container, trial):
+    path = trial / 'container.log'
+    with path.open('w', encoding='utf-8') as stream:
+        subprocess.run(['docker', 'logs', container], stdout=stream, stderr=subprocess.STDOUT)
+    return path.read_text(encoding='utf-8', errors='replace')
 
 
 def compose_command(trial):
@@ -356,7 +366,7 @@ def run(args):
     report = {'commit': sha, 'tag': tag, 'image_id': built, 'compose_sha256': hashlib.sha256(compose).hexdigest(),
               'backup': backup.name, 'work': str(work), 'wanted': copy['wanted'], 'started': time.time(), 'caps': CAPS,
               'trusted_proxies': TRUSTED_PROXIES, 'game_data_copied': data['copied']}
-    probes, log, seconds = [], '', 0
+    probes, log, ended, seconds = [], '', '', 0
     print(f'image trial: starting {tag} on {copy["wanted"]} adventures for {args.minutes} minutes', file=sys.stderr)
     try:
         up = subprocess.run(command + ['up', '-d', '--wait', '--wait-timeout', str(UP_TIMEOUT)], env=env)
@@ -373,12 +383,12 @@ def run(args):
                 print(f'image trial: {look["seconds"] // 60} min {json.dumps(look)}', file=sys.stderr)
             seconds = int(time.monotonic() - start)
         if container:
-            with (trial / 'container.log').open('w', encoding='utf-8') as stream:
-                subprocess.run(['docker', 'logs', container], stdout=stream, stderr=subprocess.STDOUT)
-            log = (trial / 'container.log').read_text(encoding='utf-8', errors='replace')
+            log = container_log(container, trial)
+            subprocess.run(command + ['stop', '-t', '120'], env=env, check=False)
+            ended = container_log(container, trial)
     finally:
         subprocess.run(command + ['down', '-t', '120'], env=env, check=False)
-    problems, found = judge(probes, log, copy['wanted'], seconds)
+    problems, found = judge(probes, log, copy['wanted'], seconds, ended)
     report.update({'finished': time.time(), 'seconds': seconds, 'probes': probes, **found, 'problems': problems,
                    'passed': not problems and built is not None and image_id(tag) == built})
     if built is None or image_id(tag) != built:

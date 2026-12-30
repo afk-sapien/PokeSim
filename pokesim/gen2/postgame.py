@@ -6,10 +6,10 @@ from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 
 from ..investment import MIN_UPGRADE
-from ..pcvalue import unfinished
+from ..pcvalue import RARITY_STEP, unfinished
 from ..planning.jobs import BETTER, MARATHON, SHINY, TRAIN
 from ..planning.ledger import box_wanted
-from ..planning.rotation import finish_rank
+from ..planning.rotation import RARE, finish_rank
 from .standdown import (forget, hunt_key, kind_key, search_expected, stand_down, standing_down, train_key)
 from . import kinds
 from .ledger import HUNT_BALLS, hunt_balls
@@ -64,11 +64,32 @@ def tail(data, mon):
     return 1.0 if odds is None else odds
 
 
+def bars(policy, species, copies):
+    """{group: what a better copy of it must beat (pcvalue.to_beat)} for the DVs of the ``copies`` of ``species`` held."""
+    from ..pcvalue import group, group_key, to_beat
+    from .release import rarity
+    best, gone = {}, policy.collection.get('let_go') or {}
+    for dvs in copies:
+        odds, key = rarity(policy.data)(species, tuple(dvs)), group(species, dvs)
+        best[key] = min(best.get(key, 1.0), 1.0 if odds is None else odds)
+    return {key: to_beat(rarest, gone.get(group_key(key))) for key, rarest in best.items()}
+
+
 def best_tail(policy, snapshot, species):
-    """What a better copy must beat (pcvalue.to_beat), or 1 with none held."""
-    from ..pcvalue import group_key, to_beat
-    tails = [tail(policy.data, mon) for mon in held(snapshot) if mon.species == species]
-    return to_beat(min(tails), (policy.collection.get('let_go') or {}).get(group_key((species, 0)))) if tails else 1.0
+    """What a better copy must beat (bars), or 1 with none held. Any letter of Unown is met, each with its own bar, so
+    there it is the one bar that would keep as many."""
+    from ..pcvalue import UNOWN, unown_letter
+    from .release import families
+    found = bars(policy, species, [mon.dvs for mon in held(snapshot) if mon.species == species])
+    if species != UNOWN or not found:
+        return found.get((species, 0), 1.0)
+    return RARITY_STEP * families(policy.data).chance_within(
+        species, unown_letter, {letter: bar / RARITY_STEP for (_, letter), bar in found.items()})
+
+
+def kept_chance(tail):
+    """The chance that a wild copy is kept over ``tail`` (best_tail)."""
+    return tail / RARITY_STEP
 
 
 def ident(mon):
@@ -184,10 +205,10 @@ def done(policy, snapshot, activity, current_time):
     return kinds.activity(activity).done(policy, snapshot, activity, current_time)
 
 
-def hunting(policy, snapshot, swaps=False):
-    """Whether a hunt may start now. ``swaps`` says its find lets the old copy go, so it needs no place of its own."""
+def hunting(policy, snapshot):
+    """Whether a hunt may start now."""
     from .release import full
-    return (swaps or not full(policy, snapshot)) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
+    return not full(policy, snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
 def offer(policy, snapshot, current_time, kind):
@@ -199,7 +220,7 @@ def offer(policy, snapshot, current_time, kind):
     if kind == 'marathon':
         from . import marathon
         return marathon.candidate(snapshot) if marathon.eligible(policy, snapshot, state(policy)['finished']) else None
-    if not hunting(policy, snapshot, swaps=kind == 'quality'):
+    if not hunting(policy, snapshot):
         return None
     return (quality if kind == 'quality' else shiny)(policy, snapshot, current_time)
 
@@ -240,14 +261,17 @@ def reachable(policy, snapshot, rows):
 
 
 def nearest(policy, snapshot, kind, found):
-    """(species, row) of the hunt in ``found``, {species: rows}, whose species waited longest for a turn of ``kind``,
-    then the one met most often, or None."""
+    """(species, row) of the hunt in ``found``, {species: rows}, whose species is next for a turn of ``kind``
+    (Rotation.wait), then the one met most often, or None."""
     leads = unfinished_leads(policy, snapshot)
+    met = {species: max(row['chance'] for row in rows) for species, rows in found.items()}
 
     def wait(species):
         lead = leads.get(species)
-        return policy.turns.rotation.wait(kind, family(species), rank=finish_rank(kind, lead and lead.level, False))
-    ranked = sorted(found, key=lambda species: (wait(species), -max(row['chance'] for row in found[species]), species))
+        kept = kept_chance(best_tail(policy, snapshot, species)) if kind == BETTER else None
+        odds = {} if kept is None else {'odds': kept * met[species], 'rare': kept < RARE}
+        return policy.turns.rotation.wait(kind, family(species), rank=finish_rank(kind, lead and lead.level, False), **odds)
+    ranked = sorted(found, key=lambda species: (wait(species), -met[species], species))
     for species in ranked[:6]:
         row = reachable(policy, snapshot, found[species])
         if row:

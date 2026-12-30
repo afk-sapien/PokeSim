@@ -88,6 +88,25 @@ def test_a_better_copy_is_hunted_only_of_a_species_whose_best_can_improve(data, 
     assert postgame.quality(policy, state, 'day') is None
 
 
+def test_the_likelier_better_copy_is_hunted_first_and_a_rare_one_every_fifth_turn(data, monkeypatch):
+    from pokesim.gen2 import postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {
+        species: [dict(row(5, species), chance=chance)] for species, chance in ((16, 90), (19, 5), (21, 30))})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    policy, hunted = expedition(data), []
+    # The best Pidgey is so good that only one copy in some thousand beats it.
+    state = snapshot([lead()], [mon(16, dvs=(15, 15, 15, 15, 14)), mon(19, position=1), mon(21, position=2)])
+    for _ in range(5):
+        activity = postgame.quality(policy, state, 'day')
+        policy.collection['postgame'] = {'activity': activity, 'finished': 0}
+        goal = SimpleNamespace(key='collection_hunt', map_name='ROUTE_29', trip=None, species=activity['species'])
+        policy.turns.rotation.begin(policy.turns.work(policy, state, postgame.BETTER, 'postgame', goal))
+        policy.turns.rotation.stopped = True
+        hunted.append(activity['species'])
+    assert hunted == [21, 19, 21, 19, 16]
+    assert policy.turns.rotation.likely == 0
+
+
 def test_a_search_that_spared_its_cap_is_done(data, monkeypatch):
     """invariants.spare marks the search's record capped."""
     from pokesim.gen2 import postgame
@@ -107,16 +126,36 @@ def test_a_better_dv_hunt_ends_at_its_first_better_copy(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)
     first = mon(16)
-    # An older save's hunt has no starting tail.
     hunt = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': 1000, 'seen': [postgame.ident(first)], 'caught': 0}
     postgame.state(policy)['activity'] = hunt
     caught = [mon(16, position=1, trainer_id=99)]
     assert not postgame.done(policy, snapshot([lead()], [first] + caught), hunt, 'day')
-    assert hunt['tail'] == postgame.tail(data, first) and hunt['caught'] == 1
+    assert hunt['caught'] == 1
     caught.append(mon(16, position=2, dvs=(0, 12, 12, 12, 12)))
     assert postgame.done(policy, snapshot([lead()], [first] + caught), hunt, 'day') and hunt['caught'] == 2
     postgame.finish(policy)
     assert postgame.state(policy) == {'activity': None, 'finished': 1}
+
+
+def test_a_hunt_for_unown_rates_each_letter_by_itself(data, monkeypatch):
+    from pokesim.gen2 import postgame
+    from pokesim.pcvalue import group
+    plain_a, best_a, best_z = (0,) * 5, (15, 9, 9, 9, 9), (14, 15, 15, 15, 14)
+    assert [group(201, dvs)[1] for dvs in (plain_a, best_a, best_z)] == [1, 1, 26]
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {201: [row(5, 201)]})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    monkeypatch.setattr('pokesim.gen2.collection.wanted', lambda *args: False)
+    policy = expedition(data)
+    held = [mon(201, dvs=plain_a), mon(201, position=1, dvs=best_z)]
+    # The good Z is no bar for an A.
+    hunt = postgame.quality(policy, snapshot([lead()], held), 'day')
+    assert 0.1 < postgame.kept_chance(hunt['tail']) < 0.2
+    postgame.state(policy)['activity'] = hunt
+    held.append(mon(201, position=2, dvs=best_a))
+    assert postgame.done(policy, snapshot([lead()], held), hunt, 'day') and hunt['better']
+    # One in 20 of all copies is as rare as a better A must be, but hardly any of them is an A.
+    kept = postgame.kept_chance(postgame.best_tail(policy, snapshot([lead()], held), 201))
+    assert kept < 0.01 < postgame.tail(data, held[-1]) / 2
 
 
 def test_a_shiny_search_counts_encounters_without_a_cap_and_keeps_its_count_on_reload(data):
@@ -302,6 +341,23 @@ def test_a_better_copy_hunt_opens_only_when_the_battle_keeps_a_perfect_copy(data
     assert postgame.quality(policy, full, 'day') is None
     room = snapshot([lead()], [mon(16)])
     assert postgame.quality(policy, room, 'day')['species'] == 16
+
+
+def test_the_last_place_is_for_a_missing_entry_and_every_other_hunt_waits(data, monkeypatch):
+    from pokesim import pcvalue
+    from pokesim.gen2 import kinds, postgame, release
+    policy = expedition(data)
+    policy.pc_rated = lambda snapshot, extra=(): pcvalue.rate([pcvalue.Entry((0, 0), (16, 0), 'Pidgey', 5, dvs=(8,) * 5), *extra])
+    monkeypatch.setattr(postgame, 'hunt_balls', lambda *args: 20)
+    monkeypatch.setattr(kinds, 'no_ball', lambda *args: False)
+    view = snapshot([lead()] * 6, [mon(16)])
+    for free, hunts, entry in ((2, True, True), (1, False, True), (0, False, False)):
+        view.box_counts = (20 - free,) + (20,) * 13
+        assert postgame.hunting(policy, view) is hunts
+        assert release.full(policy, view, takes_last=True) is not entry
+    view.box_counts = (19,) + (20,) * 13
+    better = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': 1000}
+    assert postgame.done(policy, view, better, 'day')
 
 
 def test_postgame_work_steps_aside_for_a_pokedex_hunt(data, monkeypatch):

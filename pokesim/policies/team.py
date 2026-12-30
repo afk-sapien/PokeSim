@@ -99,13 +99,13 @@ def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(),
     is as in hard_to_get, ``last`` as in pcvalue.rate and the rest are as in ``entries``."""
     from collections import Counter
     from ..investment import dex_rarity
-    from ..pcvalue import Inputs, rate
+    from ..pcvalue import Inputs, no_place, rate
     owned = getattr(s, 'owned', None)
     return rate([*entries(s, preferences, roles, stock, partners, gifts, rewards, requested), *extra],
                 Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}), favor=favor, rarity=dex_rarity,
                        team=frozenset(team), focus=frozenset(focus), evolutions=evolutions(),
                        owned=None if owned is None else frozenset(owned),
-                       hard=hard_to_get(version or current_variant()), let_go=let_go or {}), last)
+                       hard=hard_to_get(version or current_variant()), let_go=let_go or {}, no_place=no_place(s)), last)
 
 
 def team_keys(party):
@@ -166,6 +166,14 @@ def stock_kind(stock, species):
     return stock[species] if isinstance(stock, dict) else 'plan'
 
 
+def sent_by(trainer, player, partners):
+    """Who a Pokémon of ``trainer`` came from: 'linked', 'stranger', or '' for the player's own or while either is
+    unknown."""
+    if None in (trainer, player) or trainer == player:
+        return ''
+    return 'linked' if trainer in partners else 'stranger'
+
+
 def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts=frozenset(), rewards=frozenset(),
             requested=None):
     """The party and PC as pcvalue rows.
@@ -189,10 +197,10 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
         dex, trainer, dvs = data.get('dex', 0), mon.get('trainer_id'), tuple(mon.get('dvs') or ())
         state = (preferences.get(identity(mon)) or {}).get('state') if preferences and trainer is not None else None
         kind = stock_kind(stock, mon['species'])
+        sender = sent_by(trainer, player, partners)
         origin = held_origin(dex, reward=trainer is not None and len(dvs) == 5 and mark(trainer, dvs) in rewards,
                              gift=trainer == player and mon['species'] in gifts,
-                             stranger=player is not None and trainer is not None and trainer != player
-                             and trainer not in partners)
+                             stranger=sender == 'stranger')
         rows.append(Entry(
             None if mon['box'] is None else (mon['box'], mon['position']), (dex, 0),
             DEX_NAMES.get(dex, data.get('name', '?').replace('_', ' ').title()),
@@ -200,7 +208,8 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
             state in ('locked', 'withdrawn') or bool(preferences) and legacy_lock(preferences, mon),
             trainer is not None and identity(mon) in roles, state == 'offered' or kind is not None,
             requested[named[index]] if index in named else '', mon,
-            kind == 'trade' or state == 'offered' and kind != 'plan', state == 'friend'))
+            kind == 'trade' or state == 'offered' and kind != 'plan', state == 'friend',
+            sender == 'linked'))
     return rows
 
 

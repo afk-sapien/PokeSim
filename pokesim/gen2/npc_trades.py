@@ -8,12 +8,12 @@ from dataclasses import dataclass, replace
 from .facts import facts
 from .ledger import fits
 from .menus import ChangeBox, Storage, Take, choose, pick_party, tracked
-from .release import NPC_TRADE_CLAIM as CLAIM, SPECIES, claim, free_box, holds, partner, unclaim
+from .release import NPC_TRADE_CLAIM as CLAIM, SPECIES, TRADE_HOLDS, claim, free_box, holds, partner, unclaim
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import npc_trade_qualifies as qualifies
 from pokecore.gen2.tables import NPC_TRADES as TRADES, NpcTrade, npc_trades as trades  # noqa: F401  (re-exported)
 from pokecore.timecapsule import is_mail
-from ..pcvalue import spares
+from ..pcvalue import TRADE_HOLD, spares, trade_hold
 from ..runtime.ledger import pokemon_key
 from ..trade.preferences import AUTO, FRIEND, KEEP, protected
 from .field_keep import fetched, field_keep
@@ -25,12 +25,12 @@ def flags(memory, data):
 
 def kept(policy):
     """The identity keys no NPC trade hands over: the owner's Never trade ones, recent arrivals from linked
-    adventures and the ones a running plan relies on, except the copy the trade itself withdrew."""
+    adventures and the ones a running plan relies on, except the copies the trades themselves hold or withdrew."""
     from .release import plan_partners
     from .requests import families
     preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
     keys = {key for key, value in preferences.items() if (value or {}).get('state') in (KEEP, 'withdrawn', FRIEND)}
-    return frozenset(keys | plan_partners({**getattr(policy, 'collection', {}), CLAIM: None}, families(policy)))
+    return frozenset(keys | plan_partners({**getattr(policy, 'collection', {}), CLAIM: None, TRADE_HOLDS: None}, families(policy)))
 
 
 def guarded(mon, keys):
@@ -55,22 +55,63 @@ def candidate(data, snapshot, trade, keys=frozenset(), among=None):
     return min(choices, key=lambda row: row[:7], default=(None,))[-1]
 
 
-def allowed(policy, snapshot, trade):
+def allowed(policy, snapshot, trade, hunting=False):
     """The copies a returned trade for a species already owned may take, the first to take first: those a release would
-    let go (pcvalue.spares), or the one it claimed at the PC. None when any copy will do."""
+    let go (pcvalue.spares), or the one held for it or claimed at the PC. None when any copy will do. With ``hunting`` a
+    spare the boxes have room to keep counts too, since another catch would only join it."""
     from .collection import held_counts
     from .release import headroom
     if trade.give not in snapshot.owned or trade.give not in getattr(policy, 'returned', ()):
         return None
     if held_counts(policy, snapshot)[trade.request] < 2:
         return ()
-    copy = partner(policy.collection.get(CLAIM), policy.collection.get(CLAIM + SPECIES))
+    hold = (policy.collection.get(TRADE_HOLDS) or {}).get(str(trade.index))
+    copy = partner(*hold[:2]) if hold else partner(policy.collection.get(CLAIM), policy.collection.get(CLAIM + SPECIES))
     taken = tuple(mon for mon in snapshot.party + snapshot.stored
                   if copy and mon.species == trade.request and holds({copy}, mon))
-    room = headroom(snapshot), snapshot.active_box
+    room = 0 if hunting else headroom(snapshot), snapshot.active_box
     rated = None if taken else policy.pc_rated(snapshot)
-    return taken or facts(policy).answer(('trade spares', trade.index), (rated, room),
+    return taken or facts(policy).answer(('trade spares', trade.index, hunting), (rated, room),
                                          lambda: tuple(spares(rated, trade.request, *room)))
+
+
+def hunt_partners(policy, snapshot, value):
+    """The species the returned trades hunt, as no held copy is a spare. The spare a catch leaves is held for its trade
+    (release.TRADE_HOLDS), which hunts no other until it is done. A catch that leaves none sets the hunt aside for a
+    while."""
+    from .collection import encounter_species, held_counts
+    from .standdown import hunt_key, standing_down
+    before, policy.partners = getattr(policy, 'partners', {}), {}
+    saved, holds = getattr(policy, 'collection', {}).get(TRADE_HOLDS) or {}, {}
+    for trade in trades(policy.data.game):
+        among = None if value >> trade.index & 1 else allowed(policy, snapshot, trade, hunting=True)
+        if among is None or trade.request not in encounter_species(policy):
+            continue
+        index, key, held = str(trade.index), hunt_key(trade.request), held_counts(policy, snapshot)[trade.request]
+        if index in saved:
+            holds[index] = running(policy, saved[index])
+        elif held > before.get(trade.request, held) and (hold := opened(policy, snapshot, trade)):
+            holds[index] = hold
+        elif among == () and not standing_down(policy, key):
+            policy.partners[trade.request] = held
+    if holds or saved:
+        policy.collection[TRADE_HOLDS] = holds
+    return frozenset(policy.partners)
+
+
+def opened(policy, snapshot, trade):
+    """The hold on the spare a catch for ``trade`` left, or None after setting its hunt aside."""
+    from .standdown import hunt_key, stand_down
+    spare = trade_hold(policy.pc_rated(snapshot), trade.request, snapshot.active_box)
+    if spare is None:
+        stand_down(policy, hunt_key(trade.request))
+        return None
+    return [[spare.trainer_id, list(spare.dvs)], spare.species, policy.clock]
+
+
+def running(policy, hold):
+    """``hold`` (release.TRADE_HOLDS), or None once it ran out."""
+    return hold if hold and policy.clock - hold[2] < TRADE_HOLD else None
 
 
 def worth_trading(policy, snapshot, trade):
@@ -97,7 +138,7 @@ def wild(data, species):
 
 
 def requests(policy, snapshot, memory):
-    """Requested species worth catching because the trade would register a new species.
+    """Requested species worth catching because the trade would register a new species or a returned one.
 
     A guarded copy does not count, so a shiny or locked one asks for another. This runs every step, and a
     read of the trade settings parses every one, so they are read only while an open trade's species is held.
@@ -107,6 +148,8 @@ def requests(policy, snapshot, memory):
     value = flags(memory, policy.data)
     inputs = (policy.data.encounters, value, snapshot.owned, snapshot.party, snapshot.stored)
     wanted, held = facts(policy).answer('trade requests', inputs, lambda: _requests(policy, snapshot, value))
+    if partners := hunt_partners(policy, snapshot, value):
+        wanted |= partners
     if not held:
         return wanted
     keys = kept(policy)
