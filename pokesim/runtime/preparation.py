@@ -495,7 +495,10 @@ class Preparation:
                                          (pc,), 'up', True)
         self.storage_cleanup.menu_context = 'pc'
         self.storage_cleanup.mem, self.storage_cleanup.sp = ctx.mem, ctx.sp
-        return list(self.storage_cleanup._dispatch(snap, screen, kind, ctx.mem))
+        actions = list(self.storage_cleanup._dispatch(snap, screen, kind, ctx.mem))
+        # The journal quotes the adventure's own policy.
+        self.emu.policy.released_note = self.storage_cleanup.released_note
+        return actions
 
     def _storage_preferences(self):
         # The release policy knows Pokémon by family key, so a twin key keeps every twin of the partner.

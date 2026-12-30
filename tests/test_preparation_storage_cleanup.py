@@ -24,6 +24,8 @@ def begin_cleanup(emu, snap, candidate, monkeypatch):
     assert storage_step(controller, full, storage_menu(2)) == 'a'
     recorder = recorders(controller.storage_cleanup.shortcut)
     assert recorder.last.kind == 'release_pokemon' and recorder.last.position == 2
+    # The best that stays is in the party.
+    assert emu.policy.released_note[1].endswith('. It was Lv 3 and one at Lv 50 stays')
     return controller, full, recorder
 
 

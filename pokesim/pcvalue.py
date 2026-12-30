@@ -740,6 +740,15 @@ def queue(rated):
     return sorted(filter(may_go, rated), key=lambda row: (turn(row), stock(row), _rank(row), row.entry.slot or ()))
 
 
+def farewell(rated, row):
+    """What the release event says of ``row``: its value, its level and the best level that stays."""
+    entry = row.entry
+    stay = max((other.entry.level for other in rated if other is not row and other.entry.group == entry.group
+                and not other.entry.egg and not other.entry.trade and not may_go(other)), default=None)
+    left = 'no other is sure to stay' if stay is None else f'one at Lv {stay} stays'
+    return f'{row.describe()}. It was Lv {entry.level} and {left}'
+
+
 def requested(rated):
     return queue(row for row in rated if row.entry.requested)
 
