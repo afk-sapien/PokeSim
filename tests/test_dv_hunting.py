@@ -14,12 +14,14 @@ from test_collection import sid
 from test_duplicates import snapshot, stored
 
 
-def test_a_lv_3_copy_with_rare_dvs_outranks_an_untrained_lv_100_copy():
+def test_a_lv_3_copy_with_rare_dvs_outranks_an_untrained_lv_99_copy():
     # Level is not in the value, since any copy can be trained.
     low = stored(0, level=3, dvs=(13, 15, 13, 15, 15))
-    high = stored(1, level=100, dvs=(0,) * 5)
+    high = stored(1, level=99, dvs=(0,) * 5)
     assert release_target(snapshot([low, high])) == (0, 1)
     assert release_target(snapshot([low, high]), reserved={(0, 1)}) is None
+    # The only level 100 one stays all the same (pcvalue.level_floors).
+    assert release_target(snapshot([low, replace(high, level=100)])) is None
 
 
 def test_training_chooses_best_dvs_within_species_even_at_lower_level():
