@@ -22,7 +22,7 @@ from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
-                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, asks_to_give_up,
+                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, Vitamins, asks_to_give_up,
                      choose, drop_menu, gives_up, may_lose, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
@@ -52,7 +52,7 @@ MENU_MODES = {Buy: 'Buy supplies', Sell: 'Sell a spare item', Storage: 'Manage P
               Give: 'Give a held item', Take: 'Take a held item', Fly: 'Fly to the next destination',
               FieldMove: 'Use a field move', Radio: 'Tune the radio', Teach: 'Teach a move',
               PutAway: 'Store a spare item in the PC', StoreOne: 'Store one copy of a full stack in the PC',
-              Toss: 'Toss a spare item'}
+              Toss: 'Toss a spare item', Vitamins: 'Give vitamins to the Pokémon in training'}
 
 
 def back_out(policy):
@@ -535,7 +535,9 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         if self.collection.get('tower') or self.collection.get('contest'):
             return False
         from ..champion_shop import use as champion_use
-        return self._start(champion_use(self, snapshot), snapshot) or bool(self.field_cure(snapshot))
+        from ..vitamins import offer as vitamins
+        return (self._start(champion_use(self, snapshot), snapshot) or self._start(vitamins(self, snapshot), snapshot)
+                or bool(self.field_cure(snapshot)))
 
     def _wants_iron_tail(self, snapshot):
         """The lead has only Normal and Grass attacks and can learn the machine in the bag."""

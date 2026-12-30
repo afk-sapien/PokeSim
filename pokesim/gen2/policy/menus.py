@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from ...runtime.supervision import REFUSED_SHORTCUT
-from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Buy, Release, Remedy, Storage, block_key, drop_menu
+from ..menus import (MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, VITAMIN_MAX_STEPS, Buy, Release, Remedy, Storage, block_key,
+                     drop_menu)
 
 
 class MenuPart:
     MENU_STEP_LIMIT = MAX_STEPS
-    MENU_STEP_LIMITS = {'Radio': RADIO_MAX_STEPS, 'Slots': SLOT_MAX_STEPS}
+    MENU_STEP_LIMITS = {'Radio': RADIO_MAX_STEPS, 'Slots': SLOT_MAX_STEPS, 'Vitamins': VITAMIN_MAX_STEPS}
 
     def menu_step(self, snapshot, mem):
         menu = self.menu

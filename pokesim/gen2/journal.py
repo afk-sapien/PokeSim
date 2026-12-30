@@ -150,6 +150,18 @@ def _member(mon):
     return [mon.species, mon.trainer_id, list(mon.dvs)]
 
 
+def fed(menu, snapshot, event):
+    """The one row of a visit to the bag that gave vitamins, once it closes the bag."""
+    from .menus import Vitamins
+    if not isinstance(menu, Vitamins) or menu.phase != 'exit' or menu.told or not menu.given:
+        return []
+    menu.told, data = True, snapshot.data
+    counts = [f'{count} {data.item_names[data.items[name]]}' for name, count in menu.given.items()]
+    mon = snapshot.party[menu.slot]
+    return [event('item', f'{_label(mon)} got {" and ".join(filter(None, (", ".join(counts[:-1]), counts[-1])))}',
+                  'Vitamins from the bag make it stronger before it trains toward level 100.', priority=LOW, species=mon.species)]
+
+
 class Releases:
     """Journal a spare that a planner Release task let go.
 

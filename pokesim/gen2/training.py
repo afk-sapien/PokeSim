@@ -13,7 +13,7 @@ from ..planning.stance import TRAIN
 from ..progress_events import Choice
 from ..stalls import ended
 from .facts import facts
-from .ledger import (LEAD_LAG, fight_room, fighter, fits, free_slot_task, kept_item, make_room, members_room, quantity,
+from .ledger import (LEAD_LAG, UNUSED, fight_room, fighter, fits, free_slot_task, kept_item, make_room, members_room, quantity,
                      room, tidy_goal)
 from .requests import give_way, reads, stones, unasked
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, kind_key, lead_key, monitor, project_scope,
@@ -815,6 +815,12 @@ def arrive(policy, snapshot):
         if mon.box is None:
             state.pop('share_holder', None)
             return 'b'
+        bag = dict(snapshot.items)
+        unused = (PutAway(data.items[name], bag[data.items[name]]) for name in UNUSED if bag.get(data.items.get(name)))
+        task = next((task for task in unused if getattr(policy, 'allowed', lambda *args: True)(task, snapshot)), None)
+        if task is not None:
+            policy.menu = task
+            return 'a'
         if len(snapshot.party) == 6:
             if snapshot.box_counts[snapshot.active_box] >= 20:
                 task = free_slot_task(policy, snapshot)

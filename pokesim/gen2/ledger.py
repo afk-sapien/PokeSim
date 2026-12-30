@@ -33,12 +33,14 @@ PARTY_SIZE = 6
 STACK = 99
 # Items each plan uses from the bag. wanted_items adds the evolution items.
 WANTS = {
-    'training': ('EXP_SHARE', 'EVERSTONE'),
+    'training': ('EXP_SHARE', 'EVERSTONE', 'HP_UP', 'PROTEIN', 'IRON', 'CARBOS', 'CALCIUM'),
     'battle': ('FULL_RESTORE', 'MAX_POTION', 'HYPER_POTION', 'SUPER_POTION', 'POTION', 'MAX_REVIVE', 'REVIVE',
                'FULL_HEAL', 'ANTIDOTE', 'AWAKENING', 'PARLYZ_HEAL', 'BURN_HEAL', 'ICE_HEAL'),
     'champion shop': tuple(SUPPLIES),
     'battle tower': ('PRZCUREBERRY', 'LEFTOVERS'),
 }
+# Of no use to any plan, so a visit to the PC stores them (training.arrive).
+UNUSED = ('GOLD_LEAF', 'DRAGON_FANG', 'POLKADOT_BOW', 'X_ACCURACY')
 # Sold for money when the wallet runs dry, so they leave the bag last.
 VALUABLES = ('NUGGET', 'PEARL', 'BIG_PEARL', 'STARDUST', 'STAR_PIECE')
 # Added to a valuable's worth so every ordinary entry goes before any valuable.
