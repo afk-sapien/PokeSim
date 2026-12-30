@@ -9,11 +9,11 @@ from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, 
 from pokecore.identity import family
 
 from .menus import ChangeBox, DayCare, Storage, block_key
-from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch
+from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch, last_place
 from .field_keep import fetched, field_keep
 from .requests import queued, reads, unasked
 from ..planning.jobs import BREED
-from ..planning.ledger import FIELD_MOVES
+from ..planning.ledger import BOX_RESERVE, FIELD_MOVES
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
 
@@ -139,6 +139,14 @@ def in_care(snapshot):
     return tuple(view(mon) if mon else None for mon in getattr(snapshot, 'daycare', ()))
 
 
+def roomless(policy, snapshot):
+    """The species whose egg has no place: every one at the last place, and those held within the reserve."""
+    if last_place(policy, snapshot):
+        return frozenset(policy.data.species)
+    free = free_slots(snapshot) - sum(map(bool, snapshot.daycare))
+    return frozenset() if free > BOX_RESERVE else frozenset(snapshot.owned)
+
+
 def pairings(policy, snapshot, spare=False):
     """Every Day Care pair worth breeding, as (target, first boxed, second boxed, identities, species). With ``spare``
     the best pair for each species that needs none, whose egg may still hatch into a better copy or a shiny.
@@ -148,13 +156,12 @@ def pairings(policy, snapshot, spare=False):
     holds the whole party and PC and not only each view.
     """
     data, parents = policy.data, snapshot.daycare
-    room = free_slots(snapshot) >= 3
-    unhatched = egg_lines(data, snapshot)
+    barred = egg_lines(data, snapshot) | roomless(policy, snapshot)
     if any(policy.demand.values()):
         held = (snapshot.party, snapshot.stored)
     else:
         held = (tuple(map(view, snapshot.party)), tuple(map(view, snapshot.stored)))
-    key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), room, reads(policy))
+    key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), barred, reads(policy))
     cached = getattr(policy, '_breeding_pairings', None)
     if cached is not None and cached[0] == key:
         return cached[2 if spare else 1]
@@ -163,10 +170,7 @@ def pairings(policy, snapshot, spare=False):
     needs = cache(partial(egg_needed, policy, snapshot))
     choices, spares = [], {}
     for first, second in combinations(mons, 2):
-        for target in offspring(data, first, second) - unhatched:
-            if target in snapshot.owned and not room:
-                # A spare copy needs box slots for the egg and parent shuffles, or the PC errand loops.
-                continue
+        for target in offspring(data, first, second) - barred:
             pair = (target, first.box is not None, second.box is not None, identity(first), identity(second),
                     first.species, second.species)
             if needs(target):

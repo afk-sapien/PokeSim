@@ -286,9 +286,9 @@ def test_a_hunt_does_not_judge_the_map_it_stands_on_while_that_loads(gold, monke
 
 def test_a_full_pc_waits_and_a_full_active_box_is_emptied_first(gold, reachable):
     policy, snapshot, mem = adventure(gold, rows=[hunt()])
-    policy.no_room = lambda snapshot: True
-    assert build(policy, snapshot, mem) == (None, requests.NO_ROOM)
-    del policy.no_room
+    # The last place alone lets no catch in while nothing may go.
+    sealed = replace(snapshot, party=snapshot.party * 6, box_counts=(19,) + (20,) * 13)
+    assert build(policy, sealed, mem) == (None, requests.NO_ROOM)
     full = replace(snapshot, party=snapshot.party * 6, box_counts=(20,) + (0,) * 13)
     goal, why = build(policy, full, mem)
     assert (goal.key, why) == ('collection_box', None)

@@ -1,5 +1,8 @@
 import itertools
+from dataclasses import replace
 from types import SimpleNamespace
+
+import pytest
 
 from pokesim.planning.conditions import Can, Count, feasible
 from pokesim.policies.collection import HUNT_BALLS, REPEATABLE, CollectionWorld, source_requires
@@ -59,6 +62,26 @@ def test_sources_are_candidates_exactly_when_the_former_checks_passed():
                                                                      (False, True)):
         s = snap(items=items, money=money, **room)
         assert candidate(s, source, owned, surf) == former_candidate(s, source, owned, surf), (source, items, room, money)
+
+
+@pytest.mark.parametrize('method', ['gift', 'fossil'])
+def test_no_gift_takes_the_last_free_place(method):
+    for free, offered in ((2, True), (1, False), (0, False)):
+        s = snap(party=(mon(),) * 6, boxed_pokemon=((1, 5),) * (BOX - free), box_counts=(BOX - free,) + (BOX,) * 11)
+        assert candidate(s, dict(method=method), False, False) == offered, free
+
+
+def test_a_hunt_waits_at_the_last_place_until_something_may_go():
+    from pokesim import pcvalue
+    from pokesim.policies.collection import full
+    only = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(8,) * 5)
+    spare = pcvalue.Entry((0, 2), (16, 0), 'Pidgey', 5, dvs=(1,) * 5)
+    s = snap(party=(mon(),) * 6, box_counts=(BOX - 1,) + (BOX,) * 11, items=((ITEMS['POKE_BALL'], 9),))
+    assert full(s, lambda: pcvalue.rate([only])) and not full(s, lambda: pcvalue.rate([only, spare]))
+    assert not full(replace(s, box_counts=(BOX - 2,) + (BOX,) * 11), lambda: pcvalue.rate([only]))
+    for no_place in (True, False):
+        answer = feasible(source_requires(dict(method='grass'), True), CollectionWorld(s, None, no_place))
+        assert bool(answer) is not no_place
 
 
 def test_a_missing_condition_is_named_in_the_answer():

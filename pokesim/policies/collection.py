@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, UPGRADE_RESERVE, gives, may_go, shiny
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -172,10 +172,21 @@ def catch_room(s):
     return storage_headroom(s) + max(6 - len(s.party), 0)
 
 
+def last_place(s):
+    """Whether the last free place is all that is left, which no gift and no copy home from the Day Care may take. Gen
+    II's twin is release.last_place."""
+    return bool(getattr(s, 'box_counts', ())) and catch_room(s) <= UPGRADE_RESERVE
+
+
+def full(s, rated):
+    """Whether no catch has a place, so every hunt waits. ``rated`` gives the rated PC. Gen II's twin is release.full."""
+    return last_place(s) and not any(map(may_go, rated()))
+
+
 def reserve_allows(s, species, dvs, rated=None):
     """Whether a missing entry, a field-move carrier or a shiny may take a slot from the reserve."""
     from .. import pcvalue
-    if not hasattr(s, 'box_counts') or catch_room(s) > pcvalue.UPGRADE_RESERVE:
+    if not last_place(s):
         return True
     return pcvalue.reserve_allows(_with_new(s, species, dvs, rated), catch_room(s), missing=True)
 
@@ -590,10 +601,12 @@ def needs(found):
 
 
 class CollectionWorld:
-    """What a collection source asks of a Red, Blue or Yellow snapshot and the route planner."""
+    """What a collection source asks of a Red, Blue or Yellow snapshot and the route planner. ``full`` says no catch
+    has a place (full)."""
 
-    def __init__(self, snapshot, nav):
+    def __init__(self, snapshot, nav, full=False):
         self.snapshot = snapshot
+        self.full = full
         self.nav = nav
         self.counts = dict(snapshot.items)
 
@@ -614,14 +627,14 @@ class CollectionWorld:
 
     def can(self, action):
         if action == 'catch':
-            return self.snapshot.can_catch
+            return self.snapshot.can_catch and not self.full
         if action in ('throw', 'throw at a legendary'):
             return throws.spare_throw(1, sum(self.item_count(item) for item in BALL_ITEMS
                                              if action != 'throw' or item != ITEMS['MASTER_BALL']))
         if action == 'surf':
             return self.nav.can_surf
         if action == 'take':
-            return storage_exchange_possible(self.snapshot)
+            return storage_exchange_possible(self.snapshot) and not last_place(self.snapshot)
         raise ValueError(f'unknown action {action}')
 
 
@@ -980,7 +993,7 @@ class Collection:
                     **seat, **fields}
         if s.daycare is not None:
             inside = asdict(s.daycare)
-            if s.daycare.level < 100 or s.daycare_fee > s.money - RESERVE or not identity(inside):
+            if s.daycare.level < 100 or last_place(s) or s.daycare_fee > s.money - RESERVE or not identity(inside):
                 return None
             return errand(inside, mastery_needed=self.credit_short(training_family(s.daycare.species)))
         if s.money - RESERVE < DAY_CARE_FEE:
@@ -1213,7 +1226,7 @@ class Collection:
             self.abandon('The request left the queue', stand_down=False)
         elif overworld and self.project.get('met'):
             self._caught(s, asked, request)
-        elif request.kind == queue.HUNT and not self.project.get('met') and catch_room(s) <= 0:
+        elif request.kind == queue.HUNT and not self.project.get('met') and full(s, partial(self.pc_rated, s)):
             self.abandon(requests.FULL_PC, stand_down=False)
 
     def _leave_queued(self, s):
@@ -2120,7 +2133,7 @@ class Collection:
     def _reach(draw):
         """What a species' source still needs, as a function."""
         from .ledger import ledger
-        world, books = CollectionWorld(draw.s, draw.nav), ledger()
+        world, books = CollectionWorld(draw.s, draw.nav, full(draw.s, draw.rated)), ledger()
         books.snapshot(draw.s, kinds=(MONEY,))
         return lambda sid, source: feasible(source_requires(source, dex(sid) in draw.s.owned), world, books,
                                             key='collection')
@@ -2425,7 +2438,7 @@ class Collection:
 
     def _draw_items(self, draw):
         s, bag = draw.s, draw.bag
-        if 137 not in s.owned and (s.money >= 20000 or s.coins >= PORYGON_COINS.get(self.version, 9999)):
+        if 137 not in s.owned and not last_place(s) and (s.money >= 20000 or s.coins >= PORYGON_COINS.get(self.version, 9999)):
             porygon = next(sid for sid, mon in SPECIES.items() if mon['dex'] == 137)
             self._add(draw, {'method': 'prize', 'species': porygon, 'map': MAPS['GAME_CORNER_PRIZE_ROOM']})
         for rod, room in RODS.items():

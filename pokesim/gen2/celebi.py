@@ -7,6 +7,7 @@ from .. import config
 from ..runtime import trace
 from ..runtime.reward_delivery import BARRIER, PENDING, recover_storage, write_result
 from ..state import journal, kv
+from .release import full
 from pokecore.gen2.ram import Memory, read_snapshot
 from pokecore.gen2.resets import GS_BALL, set_gs_ball
 
@@ -70,9 +71,9 @@ def journey(policy, snapshot, Goal, returned=frozenset()):
     if snapshot.event('EVENT_FOREST_IS_RESTLESS'):
         if policy.data.items['GS_BALL'] not in dict(snapshot.items):
             return Goal('celebi_kurt_returns', 'Meet Kurt outside his house', 'AZALEA_TOWN', 9, 6)
+        if full(policy, snapshot):
+            return None
         if not snapshot.can_catch:
-            if policy.no_room(snapshot):
-                return None
             goal = policy.storage_goal(snapshot)
             return replace(goal, key='collection_box', label='Make room for Celebi')
         return Goal('legend_celebi', 'Bring the GS Ball to the Ilex Forest shrine', 'ILEX_FOREST', 8, 23, 'up',

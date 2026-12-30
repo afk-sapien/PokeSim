@@ -180,7 +180,8 @@ def done(policy, snapshot, activity, current_time):
 
 def hunting(policy, snapshot):
     """Whether a hunt may start now."""
-    return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
+    from .release import full
+    return not full(policy, snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
 def offer(policy, snapshot, current_time, kind):

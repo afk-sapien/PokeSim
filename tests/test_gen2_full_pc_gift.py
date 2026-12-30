@@ -26,10 +26,10 @@ def test_a_gift_waits_while_the_party_and_every_box_are_full():
     assert run.people == []
 
 
-def test_a_gift_still_makes_room_when_a_box_has_a_slot():
+def test_a_gift_still_makes_room_when_the_boxes_have_more_than_the_last_place():
     from pokesim.gen2.quests import gifts
-    goal = gifts(policy(), snapshot(boxes=(19,) + FULL[1:]), Goal)
-    assert goal.key == 'collection_gift_room'
+    assert gifts(policy(), snapshot(boxes=(19,) + FULL[1:]), Goal) is None
+    assert gifts(policy(), snapshot(boxes=(18,) + FULL[1:]), Goal).key == 'collection_gift_room'
 
 
 def test_the_gift_room_visit_backs_out_of_a_pc_with_no_room():

@@ -1528,9 +1528,10 @@ def fleeting(policy, snapshot, current_time):
 def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
     """Walk the Pokédex hunt target, choosing one first when there is none, or None with nothing to hunt. ``only``
     names the species to choose from."""
+    from .release import full
     data, state = policy.data, policy.collection
     target = state.get('target')
-    room = not policy.no_room(snapshot)
+    room = not full(policy, snapshot)
     hunted = hunt_wanted(policy, snapshot, only)
     lift_refusals(policy, snapshot)
     leaves = {}

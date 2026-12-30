@@ -97,9 +97,10 @@ class Activity(Kind):
         """Called on every step, even while other work holds the plan."""
 
     def done(self, policy, snapshot, activity, current_time):
-        if policy.no_room(snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity['row'].get('species')):
-            return True
         from .collection import matching_time
+        from .release import full
+        if full(policy, snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity['row'].get('species')):
+            return True
         if not matching_time(activity['row']['time'], current_time):
             return True
         return self.searched(policy, snapshot, activity) or bool(activity.get('capped'))

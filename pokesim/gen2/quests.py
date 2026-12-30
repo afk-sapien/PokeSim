@@ -4,7 +4,7 @@ from dataclasses import replace
 from .flash import dark
 from .ledger import make_room
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
-from .release import STONE_SHOW_CLAIM, claim, free_box, unclaim
+from .release import STONE_SHOW_CLAIM, claim, free_box, full, last_place, unclaim
 from .requests import unasked
 from .standdown import exhausted, setup_key, stand_down, standing_down
 from . import kinds
@@ -49,12 +49,6 @@ def rock_smash_task(policy, snapshot):
                  and 249 in policy.data.species[mon.species]['machines']
                  and not all(move in FIELD_MOVES for move in mon.moves)), None)
     return Teach(249, slot) if slot is not None else None
-
-
-def no_room(snapshot):
-    """The party and every box are full, so a walk to the PC cannot make room for a gift."""
-    from .release import headroom
-    return len(snapshot.party) >= 6 and headroom(snapshot) == 0
 
 
 def room_for_gift(policy, snapshot, Goal):
@@ -129,7 +123,7 @@ def gifts(policy, snapshot, Goal):
     goal = flash_gift(policy, snapshot)
     if goal:
         return goal
-    if no_room(snapshot):
+    if last_place(policy, snapshot):
         return None
     if open_gift(policy, snapshot, 'gift_eevee', 'EVENT_GOT_EEVEE', 'BILLS_FAMILYS_HOUSE'):
         if snapshot.event('EVENT_MET_BILL'):
@@ -227,10 +221,10 @@ GATE_PEOPLE = {
 
 def static_quest(policy, snapshot, Goal, owned, returned):
     data = policy.data
+    if full(policy, snapshot):
+        return None
     gate = static_gate(policy, snapshot, owned)
     if gate == 'collection_box':
-        if policy.no_room(snapshot):
-            return None
         goal = policy.storage_goal(snapshot)
         return replace(goal, key='collection_box', label='Make room for the legendary encounter')
     if gate == 'gift_master_ball':

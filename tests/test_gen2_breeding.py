@@ -77,6 +77,54 @@ def test_cable_demand_for_a_hitmon_breeds_tyrogue_and_waits_for_box_space(real_d
     assert pairings(policy, snapshot((hitmonlee, ditto))) == []
 
 
+def test_an_egg_of_a_species_held_never_takes_the_working_places(real_data):
+    from pokesim.gen2.breeding import pairings
+    from pokesim.planning.ledger import BOX_RESERVE
+    pair = mon(16, 'Female', dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))
+    boxes = lambda free: (20,) * 13 + (20 - free,)  # noqa: E731
+    policy = planner(real_data, {})
+    assert pairings(policy, snapshot(pair, boxes=boxes(BOX_RESERVE)), spare=True) == []
+    assert pairings(policy, snapshot(pair, boxes=boxes(BOX_RESERVE + 1)), spare=True)
+    # The egg of a missing entry may take the reserve, but never the last place. The party has five places here.
+    missing = snapshot(pair, boxes=boxes(0), owned=set(range(1, 252)) - {16})
+    assert pairings(policy, missing)
+    missing.party = full_game().party[:5]
+    assert pairings(policy, missing) == []
+
+
+def full_game(**changes):
+    """Six in the party, every box full and nothing that may go."""
+    state = snapshot([mon(16, dvs=(1, 2, 3, 4, 5))], boxes=(20,) * 14)
+    others = [mon(19 + index, box=None, level=100, dvs=(index, 2, 3, 4, 5)) for index in range(4)]
+    state.party = (lead(), *others, mon(30, box=None, level=90, moves=(15, 0, 0, 0), dvs=(9,) * 5))
+    vars(state).update(can_catch=False, **changes)
+    return state
+
+
+def test_the_free_places_leave_out_the_parents_and_the_egg_on_their_way(real_data):
+    from pokesim.gen2.release import last_place, room
+    policy = planner(real_data, {})
+    state = snapshot([], boxes=(20,) * 13 + (16,))
+    state.party, state.daycare = full_game().party, (mon(16), mon(132))
+    assert room(policy, state) == 4
+    policy.collection['breeding'] = {'target': 16}
+    assert room(policy, state) == 1 and last_place(policy, state)
+    # The egg is held now and fills a place of its own.
+    policy.collection['breeding']['hatched'] = True
+    assert room(policy, state) == 2 and not last_place(policy, state)
+
+
+def test_no_gift_and_no_contest_takes_the_last_place(real_data):
+    from pokesim.gen2.quests import gifts
+    policy = planner(real_data, {})
+    policy.person = lambda snapshot, key, label, *place, **more: Goal(key, label, place[0], 1, 1)
+    state = full_game(event=lambda flag: flag in ('EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_GOT_HM05_FLASH', 'EVENT_NEVER_MET_BILL'))
+    for free, offered in ((2, True), (1, False), (0, False)):
+        state.box_counts = (20,) * 13 + (20 - free,)
+        state.can_catch = free > 0
+        assert bool(gifts(policy, state, Goal)) == offered, free
+
+
 def test_a_pair_no_plan_needs_is_bred_only_with_no_needed_pair_and_never_earns_money(real_data):
     from pokesim.gen2.breeding import journey, next_pair, pairings
     from pokesim.gen2.ledger import pairing_waits

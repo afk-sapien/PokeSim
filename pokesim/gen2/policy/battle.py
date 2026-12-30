@@ -166,8 +166,10 @@ class BattlePart:
         catch = (wild and (species not in snapshot.owned or own_rule or upgrade) and snapshot.can_catch
                  and self._holds_ball(snapshot))
         from ..ledger import spare_throw
+        from ..release import full
         floor = catch and not (partner or shiny or request == HELD or spare_throw(self, snapshot, species))
-        allowed = catch and not floor and (bool(request) or self._room_for(snapshot, species, upgrade, legendary))
+        allowed = catch and not floor and (bool(request) and not full(self, snapshot)
+                                           or self._room_for(snapshot, species, upgrade, legendary))
         if wild:
             self.watch_catch(snapshot, species, allowed and not snapshot.bug_contest, asked and not kept, floor)
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.

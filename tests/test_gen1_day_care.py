@@ -357,6 +357,9 @@ def test_the_copy_comes_back_at_100_when_the_purse_covers_its_fee_over_the_reser
     assert errands(replace(s, daycare=left(COPY, 99))) == []
     assert errands(replace(s, money=tm_shop.RESERVE + 4099)) == []
     assert len(errands(replace(s, money=tm_shop.RESERVE + 4100))) == 1
+    # It never takes the last free place.
+    crowded = replace(s, party=(STRONG, *OTHERS[:4], SEAT))
+    assert [len(errands(replace(crowded, box_counts=(20 - free,) + (20,) * 11))) for free in (2, 1)] == [1, 0]
     full = replace(s, party=FULL)
     assert [e['seat_key'] for e in errands(full)] == [key(SEAT)]
     assert errands(replace(full, party=(STRONG, replace(SEAT, level=99), *OTHERS))) == []

@@ -185,9 +185,13 @@ def test_gen2_a_missing_entry_waits_when_only_the_upgrade_slot_is_free(real_data
         bug_contest=False)
     mem = SimpleNamespace(byte=lambda name: 0, read=lambda name, size: b'\xff' * size)
     throw = ('Throw', real_data.items['POKE_BALL'])
-    assert room(snapshot) == pcvalue.UPGRADE_RESERVE
+    assert room(policy, snapshot) == pcvalue.UPGRADE_RESERVE
     assert fight(policy, snapshot, mem).button != throw and policy.boxes_full
-    assert pcvalue.boxes_full(policy.boxes_full, room(snapshot))
+    assert pcvalue.boxes_full(policy.boxes_full, room(policy, snapshot))
+    # Nor does a shiny met by chance, which stays wild rather than take the place.
+    snapshot.enemy_shiny, snapshot.roamers, snapshot.event = True, (), lambda flag: True
+    assert fight(policy, snapshot, mem).button != throw
+    snapshot.enemy_shiny = False
     spare = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(1,) * 5)
     policy.pc_rated = lambda snapshot, extra=(): pcvalue.rate([floor, spare, *extra])
     assert fight(policy, snapshot, mem).button == throw and not policy.boxes_full

@@ -5,6 +5,7 @@ from ..shiny import shiny_bytes
 from ..stalls import ended
 from .ledger import make_room
 from .menus import choose
+from .release import last_place
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import contest_points as score
 from .standdown import stand_down, standing_down
@@ -67,9 +68,9 @@ def journey(policy, snapshot, Goal, *, force=False):
                 or mem.byte('wDailyFlags1') & 2 or policy.collection.get('tower')
                 or not force and standing_down(policy, CONTEST_KEY)):
             return None
+        if last_place(policy, snapshot):
+            return None
         if not snapshot.can_catch:
-            if policy.no_room(snapshot):
-                return None
             goal = policy.storage_goal(snapshot)
             return replace(goal, key='collection_box', label='Make room for the Bug-Catching Contest')
         if prize:
