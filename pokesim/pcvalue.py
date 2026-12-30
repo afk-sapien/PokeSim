@@ -678,11 +678,19 @@ def held_copies(rows):
 
 def reserve_allows(rows, room, *, missing=False):
     """Whether a catch may take a slot when ``room``, the free party and box slots, is down to
-    UPGRADE_RESERVE. A missing entry or a plan role may only when a release can follow it, so the slot comes
-    back. None for ``room`` allows every catch."""
-    if room is None or room > UPGRADE_RESERVE or upgrade(rows):
+    UPGRADE_RESERVE. A shiny always may. A missing entry or a plan role may only when a release can follow it, so
+    the slot comes back. None for ``room`` allows every catch."""
+    if room is None or room > UPGRADE_RESERVE or shiny(rows[-1].entry) or upgrade(rows):
         return True
     return (missing or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
+
+
+def lodges(row):
+    """Whether a party member may wait at the Day Care while the party and every box are full and nothing may go. The
+    party slot it frees is then the only way for a boxed Pokémon to come out. At level 100 it gains no level and
+    changes no move there."""
+    entry = row.entry
+    return entry.level >= 100 and not (entry.locked or entry.requested or entry.role or prize(entry))
 
 
 BOXES_FULL = 'Boxes full'

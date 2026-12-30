@@ -231,10 +231,11 @@ def _hunt(policy, snapshot, mem, Goal, row):
 
     from . import kinds
     from .collection import hunt, time_of_day
+    from .release import full
     target, state = row.target, policy.collection
     if training(policy) is not None:
         take_back(policy)
-    if policy.no_room(snapshot):
+    if full(policy, snapshot):
         return None, NO_ROOM
     why = blocked(policy, target['species']).get(success_key(target))
     if why:
