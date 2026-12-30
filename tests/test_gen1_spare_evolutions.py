@@ -166,6 +166,7 @@ def test_a_spare_begun_that_only_rode_along_is_no_league_member():
     c.league_rotation_goal(s, {'league_rotation': True, 'trainee_key': member, 'parent': s.party[0].species,
                                'family': [s.party[0].species], 'scoped_partner': True, 'box': None})
     assert c.league_appearances == {member: 1}
+    assert set(c.league_rotation(s, {}, {})) == {member}
 
 
 def test_a_turn_evolves_one_spare():

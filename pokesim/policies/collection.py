@@ -2713,7 +2713,7 @@ class Collection:
                 counts[key] = max(count, counts.get(key, 0))
         for mon in s.party:
             key = identity(asdict(mon))
-            if key:
+            if key not in (None, self.begun_spare):
                 counts.setdefault(key, 1)
         if not storage_exchange_possible(s):
             return counts
