@@ -3,17 +3,17 @@
  "games": {
   "red": {
    "memory_decodes": {"count": 14938, "same": 10816},
-   "snapshot_parts": {"count": 1911, "same": 12},
+   "snapshot_parts": {"count": 2777, "same": 12},
    "observations_stored": {"count": 1105, "same": 207},
-   "goal_drafts": {"count": 3257, "same": 3212},
-   "pc_ratings": {"count": 9888, "same": 6057},
-   "pc_rating_calls": {"count": 1181, "same": 410},
+   "goal_drafts": {"count": 4063, "same": 4030},
+   "pc_ratings": {"count": 2845, "same": 1878},
+   "pc_rating_calls": {"count": 866, "same": 344},
    "partner_ratings": {"count": 13, "same": 0},
    "stand_down_tables": {"count": 3, "same": 0},
-   "walk_lists": {"count": 5, "same": 0},
+   "walk_lists": {"count": 8, "same": 0},
    "save_descriptions": {"count": 19, "same": 0},
    "store_parses": {"count": 326, "same": 210},
-   "database_commits": {"count": 531, "same": 0}
+   "database_commits": {"count": 562, "same": 2}
   },
   "gold": {
    "memory_decodes": {"count": 13574, "same": 6225},
