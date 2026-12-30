@@ -331,19 +331,70 @@ FLAT = legs((QUIET + SPARED + 5, {'experience': 100000, 'badges': 0xFF, 'flags':
             (1, {'battle': True}))
 
 
-@pytest.mark.parametrize('ends', [False, True])
-def test_a_goal_run_that_ends_restarts_the_gates_quiet_stretch(tmp_path, monkeypatch, ends):
-    """As a Battle Tower win does for a worker (stalls.run_ended)."""
+def end_hunt(policy, finished):
+    from pokesim.gen2 import postgame
+    postgame.state(policy)['activity'] = {'kind': 'quality', 'species': 16, 'better': finished}
+    postgame.finish(policy)
+
+
+def end_race(policy, finished):
+    from pokesim.gen2 import marathon
+    race = {**marathon.engine.candidate(), 'kind': 'marathon', 'started_frame': 0, 'progress_frame': 0}
+    marathon.finish(policy, {**race, 'checkpoint': len(marathon.course(policy.data).points) if finished else 3})
+
+
+def end_training(policy, finished):
+    from pokesim.gen2 import kinds, training
+    from pokesim.gen2.policy import Goal
+    from tests.test_gen2_full_bag import Named, mon as member, view
+    trainee = member(1, level=41)
+    training.begin(policy, kinds.project({'identity': training.identity(trainee), 'target': 16, 'item': None, 'species': 16,
+                                          'terminal': True, 'level_goal': 41, 'start_level': 40}))
+    if not finished:
+        # A stall or a spent budget sets the trainee aside (standdown.carry_over).
+        training.stand_down(policy, training.train_key(training.identity(trainee)))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(training, 'next_project', lambda *args: None)
+        assert training.journey(policy, view(policy.data, [], party=[trainee]), Named(), Goal) is None
+
+
+def end_tower(policy, finished):
+    from pokesim.gen2 import tower
+    from pokesim.gen2.policy import Goal
+    policy.collection['tower'] = {'entered': finished, 'returning': True, 'abandoned': not finished, 'cap': 30, 'original': [],
+                                  'wins': 7}
+    hall = SimpleNamespace(map=policy.data.map_ids['OLIVINE_POKECENTER_1F'], x=3, y=3, party=(), stored=(), frame=100)
+    assert tower.challenge(policy, hall, Goal) is None and 'tower' not in policy.collection
+
+
+def end_project(policy, finished):
+    policy.collection.director.finish({'method': 'catch', 'key': 'catch:repeat', 'repeat': True}, 0, finished, 'Over')
+
+
+@pytest.mark.parametrize('finished', [False, True], ids=['given up', 'finished'])
+@pytest.mark.parametrize('end', [end_hunt, end_race, end_training, end_tower, end_project])
+def test_only_a_goal_run_that_finished_restarts_the_gates_quiet_stretch(tmp_path, monkeypatch, end, finished):
+    from pokesim.gen2 import tower
+    from pokesim.gen2.policy import Policy
+    from pokesim.policies.director import AdventureDirector
+    from tests.game_data import gen2_game
     monkeypatch.setattr(rung, '_bundle', lambda *args, **fields: None)
-    run, watch = gold_run(FLAT), rung.GateWatch(tmp_path, None, QUIET, 1000)
-    run.policy.collection = {}
+    monkeypatch.setattr(tower, 'Memory', lambda *args: SimpleNamespace(byte=lambda name: 3))
+    red = end is end_project
+    run, watch = RedRun(FLAT) if red else gold_run(FLAT), rung.GateWatch(tmp_path, None, QUIET, 1000)
+    if red:
+        policy = run.policy
+        policy.collection = SimpleNamespace(director=AdventureDirector())
+    else:
+        policy = Policy(gen2_game('crystal'), seed=1, starter='cyndaquil')
+        policy.memory, run.policy.collection = None, policy.collection
     for minute in range(len(FLAT)):
         run.frame = minute * MINUTE
-        if ends and minute == 7:
-            run.policy.collection['runs_ended'] = 1
+        if minute == 7:
+            end(policy, finished)
         if watch(run, run.read()):
             break
-    assert minute == (QUIET + 7 if ends else QUIET)
+    assert minute == (QUIET + 7 if finished else QUIET)
 
 
 def hunting():
