@@ -40,11 +40,11 @@ def last_place(policy, snapshot):
     return bool(getattr(snapshot, 'box_counts', ())) and room(policy, snapshot) <= UPGRADE_RESERVE
 
 
-def full(policy, snapshot):
-    """Whether only the last place is left and nothing may go to win it back at once. Only a better-copy hunt runs
-    then, since its find lets the old copy go. The battle takes the place for nothing else but a shiny."""
+def full(policy, snapshot, missing=False):
+    """Whether only the last place is left, which a ``missing`` entry may still take, and nothing may go to win it back
+    at once. No hunt runs then."""
     from ..pcvalue import may_go
-    if not last_place(policy, snapshot):
+    if not last_place(policy, snapshot) or missing and room(policy, snapshot) > 0:
         return False
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     return not any(map(may_go, rated))
@@ -422,7 +422,8 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
     if not last_place(policy, snapshot):
         return True
     dvs = dvs() if callable(dvs) else dvs
-    return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(policy, snapshot), missing=True)
+    return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(policy, snapshot),
+                                  missing=dex not in snapshot.owned, own_rule=True)
 
 
 def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):

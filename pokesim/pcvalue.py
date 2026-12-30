@@ -800,13 +800,13 @@ def held_copies(rows):
     return same, to_beat(min((other.rarity for other in same if other.rarity is not None), default=None), rows[-1].bar)
 
 
-def reserve_allows(rows, room, *, missing=False):
+def reserve_allows(rows, room, *, missing=False, own_rule=False):
     """Whether a catch may take a slot when ``room``, the free party and box slots, is down to
-    UPGRADE_RESERVE. A shiny always may. A missing entry or a plan role may only when a release can follow it, so
-    the slot comes back. None for ``room`` allows every catch."""
-    if room is None or room > UPGRADE_RESERVE or shiny(rows[-1].entry) or upgrade(rows):
+    UPGRADE_RESERVE. A shiny and a missing entry always may. A plan role or a catch with its own rule may only when
+    a release can follow it, so the slot comes back. None for ``room`` allows every catch."""
+    if room is None or room > UPGRADE_RESERVE or missing and room > 0 or shiny(rows[-1].entry) or upgrade(rows):
         return True
-    return (missing or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
+    return (missing or own_rule or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
 
 
 def lodges(row):

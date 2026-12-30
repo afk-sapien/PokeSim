@@ -71,7 +71,7 @@ def journey(policy, snapshot, Goal, returned=frozenset()):
     if snapshot.event('EVENT_FOREST_IS_RESTLESS'):
         if policy.data.items['GS_BALL'] not in dict(snapshot.items):
             return Goal('celebi_kurt_returns', 'Meet Kurt outside his house', 'AZALEA_TOWN', 9, 6)
-        if full(policy, snapshot):
+        if full(policy, snapshot, 251 not in snapshot.owned):
             return None
         if not snapshot.can_catch:
             goal = policy.storage_goal(snapshot)

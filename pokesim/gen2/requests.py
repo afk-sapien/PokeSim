@@ -235,7 +235,7 @@ def _hunt(policy, snapshot, mem, Goal, row):
     target, state = row.target, policy.collection
     if training(policy) is not None:
         take_back(policy)
-    if full(policy, snapshot):
+    if full(policy, snapshot, target['species'] not in snapshot.owned):
         return None, NO_ROOM
     why = blocked(policy, target['species']).get(success_key(target))
     if why:

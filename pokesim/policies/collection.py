@@ -185,10 +185,10 @@ def comes_home(s):
     return not s.box_counts or catch_room(s) >= UPGRADE_RESERVE
 
 
-def full(s, rated):
-    """Whether only the last place is left and nothing may go to win it back at once. ``rated`` gives the rated PC. Gen
-    II's twin is release.full."""
-    return last_place(s) and not any(map(may_go, rated()))
+def full(s, rated, missing=False):
+    """Whether only the last place is left, which a ``missing`` entry may still take, and nothing may go to win it back
+    at once. ``rated`` gives the rated PC. Gen II's twin is release.full."""
+    return last_place(s) and not (missing and catch_room(s) > 0) and not any(map(may_go, rated()))
 
 
 def reserve_allows(s, species, dvs, rated=None):
@@ -196,7 +196,8 @@ def reserve_allows(s, species, dvs, rated=None):
     from .. import pcvalue
     if not last_place(s):
         return True
-    return pcvalue.reserve_allows(_with_new(s, species, dvs, rated), catch_room(s), missing=True)
+    return pcvalue.reserve_allows(_with_new(s, species, dvs, rated), catch_room(s), missing=dex(species) not in s.owned,
+                                  own_rule=True)
 
 
 def _with_new(s, species, dvs, rated=None, partner=False):
@@ -1278,7 +1279,8 @@ class Collection:
             self.abandon('The request left the queue', stand_down=False)
         elif overworld and self.project.get('met'):
             self._caught(s, asked, request)
-        elif request.kind == queue.HUNT and not self.project.get('met') and full(s, partial(self.pc_rated, s)):
+        elif (request.kind == queue.HUNT and not self.project.get('met')
+              and full(s, partial(self.pc_rated, s), dex(self.project['species']) not in s.owned)):
             self.abandon(requests.FULL_PC, stand_down=False)
 
     def _leave_queued(self, s):
@@ -2216,15 +2218,13 @@ class Collection:
     def _reach(draw):
         """What a species' source still needs, as a function."""
         from .ledger import ledger
-        world, books = CollectionWorld(draw.s, draw.nav, full(draw.s, draw.rated)), ledger()
-        # The find of a better-copy hunt lets the old copy go, so it needs no place of its own (_rate_repeat).
-        swap = CollectionWorld(draw.s, draw.nav)
+        held, missing = (CollectionWorld(draw.s, draw.nav, full(draw.s, draw.rated, entry)) for entry in (False, True))
+        books = ledger()
         books.snapshot(draw.s, kinds=(MONEY,))
 
         def needs_of(sid, source):
             owned = dex(sid) in draw.s.owned
-            return feasible(source_requires(source, owned), swap if owned and source['method'] in REPEATABLE else world,
-                            books, key='collection')
+            return feasible(source_requires(source, owned), held if owned else missing, books, key='collection')
         return needs_of
 
     def _draw_sources(self, draw, short=False):
