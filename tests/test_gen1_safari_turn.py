@@ -68,6 +68,10 @@ def test_the_visit_is_offered_only_for_something_worth_catching(monkeypatch):
     # A better copy starts none, nor a hunt of its own there.
     rows = drawn(better=True, monkeypatch=monkeypatch, stored_pokemon=full)
     assert not [row for row in rows if row['method'] in ('safari', 'safari_visit') and not row.get('shiny')]
+    # With no box that has room for a visit, the hunt stays, so a full PC does not end the Safari Zone.
+    crowded = drawn(better=True, monkeypatch=monkeypatch, stored_pokemon=full, party=(mon(level=80),) * 6,
+                    boxed_pokemon=((0, 25, ''),) * 18, box_counts=(18,) * 12)
+    assert not visits(crowded) and [row for row in crowded if row['method'] == 'safari' and not row.get('shiny')]
     assert visits(drawn(monkeypatch=monkeypatch, stored_pokemon=short, money=700)) == {}
 
 

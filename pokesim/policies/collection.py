@@ -2154,7 +2154,7 @@ class Collection:
             areas[project['map']] = areas.get(project['map'], False) or project['needed_capture']
         if refusal is not None:
             draw.skip(project, refusal)
-        elif not safari or project['needed_capture'] or project.get('partner'):
+        elif not safari or project['needed_capture'] or project.get('partner') or not visit_room(draw.s):
             self._add(draw, project)
 
     def _visit_source(self, sid, source):
