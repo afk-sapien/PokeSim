@@ -88,6 +88,16 @@ def open_fixture(fixture, work, gen2_data=None):
     return settings, cartridge
 
 
+def first_visits_made(policy, clock):
+    """Mark the visits a finished game makes before any other as made at ``clock``, so the next one waits a game day."""
+    if isinstance(policy.collection, dict):
+        from pokesim.gen2.sights import ROWS
+        policy.collection['sights'] = {row.key: [clock, 1] for row in ROWS if row.first}
+    else:
+        from pokesim.policies.sights import ROWS
+        policy.collection.sights = {row.key: [clock, 1] for row in ROWS if row.first}
+
+
 def run(args):
     fixture = args.fixture.resolve()
     output = args.output.resolve()
@@ -185,6 +195,8 @@ def run(args):
         def profiled_run(emu):
             start_wall, start_cpu = time.perf_counter(), time.thread_time()
             start_frame = emu.frame
+            if args.visited:
+                first_visits_made(emu.policy, emu.store.clock())
             if work:
                 work.frames = lambda: emu.executed_frames
                 with emu.store.reading() as db:
@@ -262,6 +274,8 @@ def main(argv=None, prog=None):
     replay.add_argument('--profiler', choices=['none', 'timers', 'detailed', 'cprofile', 'work'], default='none')
     replay.add_argument('--cpu', type=int)
     replay.add_argument('--gen2-data', type=Path, help="a folder whose gen2 data replaces the fixture's own")
+    replay.add_argument('--visited', action='store_true',
+                        help='count the visits a finished game makes first, for its diploma and to Oak, as just made')
     args = parser.parse_args(argv)
     checkout = Path(__file__).resolve().parents[2]
     if args.output.resolve().is_relative_to(checkout) and not args.output.resolve().is_relative_to(checkout / 'data'):
