@@ -215,8 +215,9 @@ def test_a_time_capsule_trade_takes_off_even_the_item_a_trade_would_spend(real_d
 
 def rated(record, score):
     entry = SimpleNamespace(slot=(record.box, record.position), record=record, requested='', dvs=record.dvs,
-                            experience=record.experience, level=record.level)
-    return SimpleNamespace(entry=entry, status='spare', reason='Spare', score=score, rarity=1, parts=[])
+                            experience=record.experience, level=record.level, egg=False, locked=False, role='',
+                            stat_exp=record.stat_exp, group=record.species)
+    return SimpleNamespace(entry=entry, status='spare', reason='Spare', score=score, rarity=1, hard=0, parts=[])
 
 
 def test_no_release_takes_a_pokemon_holding_a_kept_item(real_data, monkeypatch):
