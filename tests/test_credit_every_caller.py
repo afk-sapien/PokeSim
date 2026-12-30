@@ -331,6 +331,21 @@ FLAT = legs((QUIET + SPARED + 5, {'experience': 100000, 'badges': 0xFF, 'flags':
             (1, {'battle': True}))
 
 
+@pytest.mark.parametrize('ends', [False, True])
+def test_a_goal_run_that_ends_restarts_the_gates_quiet_stretch(tmp_path, monkeypatch, ends):
+    """As a Battle Tower win does for a worker (stalls.run_ended)."""
+    monkeypatch.setattr(rung, '_bundle', lambda *args, **fields: None)
+    run, watch = gold_run(FLAT), rung.GateWatch(tmp_path, None, QUIET, 1000)
+    run.policy.collection = {}
+    for minute in range(len(FLAT)):
+        run.frame = minute * MINUTE
+        if ends and minute == 7:
+            run.policy.collection['runs_ended'] = 1
+        if watch(run, run.read()):
+            break
+    assert minute == (QUIET + 7 if ends else QUIET)
+
+
 def hunting():
     """A Red run of FLAT whose healthy hunt spares its first SPARED game minutes (PlayClock.exempt)."""
     run = RedRun(FLAT)

@@ -35,7 +35,8 @@ from .runtime.headless import HeadlessRun
 from .runtime.ledger import pokemon_key
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.supervision import CANNOT_END, NEVER_ENDED, Supervisor, battle_key
-from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, collected, held, quiet_sources
+from .stalls import (FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, collected, held,
+                     quiet_sources, run_ended)
 from .strategy_data import EVENTS, ITEMS
 from .trade.partners import valid as valid_partner
 from .yellow import YELLOW_SHA1
@@ -459,13 +460,13 @@ class PlannerMarks:
     """
 
     def passed(self, reached):
-        """Whether the race passed a checkpoint that no race of the run passed before, since a reload passes
-        some again. The first look, and the first after a reload, only sets the mark."""
+        """Whether a goal run ended (stalls.run_ended), or the race passed a checkpoint that no race of the run passed
+        before, since a reload passes some again. The first look, and the first after a reload, only sets the mark."""
         passed = reached is not None and self.checkpoint is not None and reached > self.raced
         self.checkpoint = reached
         if reached is not None:
             self.raced = max(self.raced, reached)
-        return passed
+        return run_ended(self, self.run.policy) or passed
 
     def reset_marks(self):
         self.entries, self.unconfirmed = None, frozenset()
