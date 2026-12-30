@@ -6,7 +6,10 @@ from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 
 from ..investment import MIN_UPGRADE
+from ..pcvalue import unfinished
 from ..planning.jobs import BETTER, MARATHON, SHINY, TRAIN
+from ..planning.ledger import box_wanted
+from ..planning.rotation import finish_rank
 from .standdown import (forget, hunt_key, kind_key, search_expected, stand_down, standing_down, train_key)
 from . import kinds
 from .ledger import HUNT_BALLS, hunt_balls
@@ -178,9 +181,10 @@ def done(policy, snapshot, activity, current_time):
     return kinds.activity(activity).done(policy, snapshot, activity, current_time)
 
 
-def hunting(policy, snapshot):
-    """Whether a hunt may start now."""
-    return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
+def hunting(policy, snapshot, swaps=False):
+    """Whether a hunt may start now. ``swaps`` says its find lets the old copy go, so it needs no place of its own."""
+    from .release import full
+    return (swaps or not full(policy, snapshot)) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
 def offer(policy, snapshot, current_time, kind):
@@ -192,7 +196,7 @@ def offer(policy, snapshot, current_time, kind):
     if kind == 'marathon':
         from . import marathon
         return marathon.candidate(snapshot) if marathon.eligible(policy, snapshot, state(policy)['finished']) else None
-    if not hunting(policy, snapshot):
+    if not hunting(policy, snapshot, swaps=kind == 'quality'):
         return None
     return (quality if kind == 'quality' else shiny)(policy, snapshot, current_time)
 
@@ -235,14 +239,25 @@ def reachable(policy, snapshot, rows):
 def nearest(policy, snapshot, kind, found):
     """(species, row) of the hunt in ``found``, {species: rows}, whose species waited longest for a turn of ``kind``,
     then the one met most often, or None."""
-    wait = policy.turns.rotation.wait
-    ranked = sorted(found, key=lambda species: (wait(kind, family(species)),
-                                                -max(row['chance'] for row in found[species]), species))
+    leads = unfinished_leads(policy, snapshot)
+
+    def wait(species):
+        lead = leads.get(species)
+        return policy.turns.rotation.wait(kind, family(species), rank=finish_rank(kind, lead and lead.level, False))
+    ranked = sorted(found, key=lambda species: (wait(species), -max(row['chance'] for row in found[species]), species))
     for species in ranked[:6]:
         row = reachable(policy, snapshot, found[species])
         if row:
             return species, row
     return None
+
+
+def unfinished_leads(policy, snapshot):
+    """{species: its best copy} for each that can train toward level 100 beside one that is there."""
+    from .release import release_rated
+    rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
+    leads = [row.entry.record for row in unfinished(rated)]
+    return {mon.species: mon for mon in leads if not resting(policy, mon)}
 
 
 def quality(policy, snapshot, current_time):
@@ -311,21 +326,29 @@ def resting(policy, mon):
 
 def trainee(policy, snapshot):
     """Train the best copy of a species toward level 100, for as long as its turn lasts. A species with no copy at
-    level 100 goes first, then the one that waited longest for a turn."""
+    level 100 goes first, then the one that waited longest for a turn. While the PC is short of room the ones of
+    unfinished_leads go before them (rotation.finish_rank)."""
+    from .release import headroom
     data, wait = policy.data, policy.turns.rotation.wait
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
+    leads, short = unfinished_leads(policy, snapshot), bool(box_wanted(headroom(snapshot), False))
+
+    def pick(copies):
+        return pick_trainee(copies, lambda mon: potential(data, mon), sealed, lambda mon: resting(policy, mon))
     groups = {}
     for mon in held(snapshot):
         groups.setdefault(mon.species, []).append(mon)
     choices = []
     for species, copies in groups.items():
-        best = pick_trainee(copies, lambda mon: potential(data, mon), sealed,
-                            lambda mon: resting(policy, mon))
+        lead = leads.get(species)
+        best = pick([lead] if lead else []) or pick(copies)
         if best is None:
             continue
+        level = best.level if best is lead else None
         cost = experience_at(100, data.species[species]['growth']) - best.experience
         first = all(mon.level < 100 for mon in copies)
-        choices.append((wait(TRAIN, family(species), first), best.box is not None, cost, species, ident(best)))
+        turn = wait(TRAIN, family(species), first, finish_rank(TRAIN, level, short))
+        choices.append((turn, best.box is not None, cost, species, ident(best)))
     if not choices:
         return None
     *_, species, identity = min(choices)

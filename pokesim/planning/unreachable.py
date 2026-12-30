@@ -47,6 +47,10 @@ class NoRoute:
         row = self.monitor.rows(ATTEMPTS).get(name)
         return bool(targets) and self.monitor.standing_down(name, now) and (row is None or now < row['until'])
 
+    def goal_waiting(self, goal, now):
+        """Whether a walk to ``goal``, to any of its places, still waits."""
+        return any(row['goal'] == goal and now < row['until'] for row in self.attempts())
+
     def walled(self, goal, place, targets, progress):
         """Whether the walk last failed with the story still at ``progress``. A wall such as a crowd at a door
         stays until the story moves."""

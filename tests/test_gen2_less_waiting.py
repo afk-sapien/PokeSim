@@ -5,6 +5,7 @@ import pytest
 
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.turns import Turns
+from pokesim.pcvalue import rate
 from pokesim.runtime.supervision import REFUSED_SHORTCUT
 
 
@@ -74,7 +75,7 @@ def expedition(data):
     return SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000, turns=Turns(),
                            completed={'tower': 1}, returned=set(),
                            in_league=lambda snapshot: False, no_room=lambda snapshot: False, memory=None,
-                           rating_key=lambda snapshot: (), pc_rated=lambda snapshot: [])
+                           rating_key=lambda snapshot: (), pc_rated=lambda snapshot: rate([]))
 
 
 def test_available_work_goes_ahead_of_a_clock_wait_and_does_not_speak_of_it(data, monkeypatch):
@@ -148,6 +149,21 @@ def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):
     goal = journey(policy, state, clock(), Goal)
     assert goal.key == 'collection_idle' and policy.collection['phase'] == 'waiting'
     assert patrols == ['Walk the grass while Lapras waits for Friday']
+
+
+def test_the_eggs_go_before_the_lodger_at_the_day_care(data, monkeypatch):
+    """Its PC visit would leave the active box one place, and a box change would then go before the eggs."""
+    from pokesim.gen2 import breeding
+    from pokesim.gen2.collection import journey
+    from pokesim.gen2.policy import Goal
+    hatch = Goal('collection_hatch_pc', 'Bring eggs from storage to hatch', 'GOLDENROD_POKECENTER_1F', 3, 3)
+    home = Goal('collection_breed_pc', 'Make room for the Pokémon at the Day Care', 'GOLDENROD_POKECENTER_1F', 3, 3)
+    train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
+    monkeypatch.setattr(breeding, 'lodge', lambda *args: home)
+    stub_activities(monkeypatch, **{'breeding.hatching': hatch, 'training.journey': train})
+    assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_hatch_pc'
+    stub_activities(monkeypatch, **{'training.journey': train})
+    assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_breed_pc'
 
 
 def test_a_decision_asks_the_hatching_trip_once(data, monkeypatch):

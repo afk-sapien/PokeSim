@@ -51,6 +51,8 @@ def test_league_backlog_continues_after_mew_or_when_event_is_disabled(tmp_path):
 
 @pytest.mark.parametrize('changes', [
     {'in_battle': 1}, {'textbox': True}, {'start_menu': True}, {'box_counts': (20,) * 12},
+    # The last free place, with a full party.
+    {'box_counts': (20,) * 11 + (19,), 'party': snap().party[:1] * 6},
 ])
 def test_retroactive_mew_waits_for_safe_play_and_storage(tmp_path, monkeypatch, changes):
     from pokesim import ram

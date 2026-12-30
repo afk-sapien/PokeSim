@@ -73,9 +73,9 @@ def test_a_build_stand_down_another_rung_outranked_carries_no_count_to_the_next_
     assert hunt.policy.collection['target']['map'] == NEAR and not standing_down(hunt.policy, hunt_key(16))
     # A full PC drops the target while it is still wanted and refused nothing, and the next pick, with room
     # again, finds no tile near.
-    hunt.policy.no_room = lambda snapshot: True
-    assert pick(hunt, 'day') is None and hunt.policy.collection['target'] is None
-    hunt.policy.no_room = lambda snapshot: False
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr('pokesim.gen2.release.full', lambda policy, snapshot: True)
+        assert pick(hunt, 'day') is None and hunt.policy.collection['target'] is None
     hunt.policy.data.encounters[1]['time'] = 'any'
     assert pick(hunt, 'day') == 16 and hunt.policy.collection['target']['map'] == FAR
     search(hunt, 1)

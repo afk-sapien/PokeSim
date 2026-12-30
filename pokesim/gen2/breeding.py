@@ -5,16 +5,17 @@ from functools import cache, partial
 from itertools import combinations
 from operator import itemgetter
 
-from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, egg_lines, free_slots, offspring
+from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, egg_lines, free_slots, offspring, retrieval_cost
 from pokecore.identity import family
 
 from .menus import ChangeBox, DayCare, Storage, block_key
-from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch
+from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch, last_place, room
 from .field_keep import fetched, field_keep
 from .requests import queued, reads, unasked
+from ..pcvalue import UPGRADE_RESERVE, lodges
 from ..planning.jobs import BREED
-from ..planning.ledger import FIELD_MOVES
-from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
+from ..planning.ledger import BOX_RESERVE, FIELD_MOVES
+from .training import ask, held_back, holder_out, identity, level_lead_slot, sealed, stored_holder
 
 
 # Eggs carried at once.
@@ -139,6 +140,14 @@ def in_care(snapshot):
     return tuple(view(mon) if mon else None for mon in getattr(snapshot, 'daycare', ()))
 
 
+def roomless(policy, snapshot):
+    """The species whose egg has no place: every one at the last place, and those held within the reserve."""
+    if last_place(policy, snapshot):
+        return frozenset(policy.data.species)
+    free = free_slots(snapshot) - sum(map(bool, snapshot.daycare))
+    return frozenset() if free > BOX_RESERVE else frozenset(snapshot.owned)
+
+
 def pairings(policy, snapshot, spare=False):
     """Every Day Care pair worth breeding, as (target, first boxed, second boxed, identities, species). With ``spare``
     the best pair for each species that needs none, whose egg may still hatch into a better copy or a shiny.
@@ -148,13 +157,12 @@ def pairings(policy, snapshot, spare=False):
     holds the whole party and PC and not only each view.
     """
     data, parents = policy.data, snapshot.daycare
-    room = free_slots(snapshot) >= 3
-    unhatched = egg_lines(data, snapshot)
+    barred = egg_lines(data, snapshot) | roomless(policy, snapshot)
     if any(policy.demand.values()):
         held = (snapshot.party, snapshot.stored)
     else:
         held = (tuple(map(view, snapshot.party)), tuple(map(view, snapshot.stored)))
-    key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), room, reads(policy))
+    key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), barred, reads(policy))
     cached = getattr(policy, '_breeding_pairings', None)
     if cached is not None and cached[0] == key:
         return cached[2 if spare else 1]
@@ -163,10 +171,7 @@ def pairings(policy, snapshot, spare=False):
     needs = cache(partial(egg_needed, policy, snapshot))
     choices, spares = [], {}
     for first, second in combinations(mons, 2):
-        for target in offspring(data, first, second) - unhatched:
-            if target in snapshot.owned and not room:
-                # A spare copy needs box slots for the egg and parent shuffles, or the PC errand loops.
-                continue
+        for target in offspring(data, first, second) - barred:
             pair = (target, first.box is not None, second.box is not None, identity(first), identity(second),
                     first.species, second.species)
             if needs(target):
@@ -254,8 +259,7 @@ def journey(policy, snapshot, Goal):
         if mon and (complete or not member(mon, project, index)):
             if len(snapshot.party) == 6:
                 return make_room(policy, snapshot, Goal, 'Make room to retrieve the Day Care partner', project)
-            return policy.person(snapshot, 'collection_breed_take_' + str(index), 'Retrieve the Day Care partner',
-                                 'DAY_CARE', 'DayCareManScript_Inside' if index == 0 else 'DayCareLadyScript')
+            return talk_goal(policy, snapshot, index, leaves=False)
     if complete:
         state['breeding'] = None
         return nursery(policy, snapshot, Goal) if walk else None
@@ -271,8 +275,7 @@ def journey(policy, snapshot, Goal):
             if len(snapshot.party) == 6:
                 return make_room(policy, snapshot, Goal, 'Bring the breeding partner from storage', project)
             return pc_goal(policy, snapshot, Goal, 'Bring the breeding partner from storage')
-        return policy.person(snapshot, 'collection_breed_leave_' + str(index), 'Leave a partner at the Day Care',
-                             'DAY_CARE', 'DayCareManScript_Inside' if index == 0 else 'DayCareLadyScript')
+        return talk_goal(policy, snapshot, index, leaves=True)
     return nursery(policy, snapshot, Goal)
 
 
@@ -494,6 +497,47 @@ def hatch_arrive(policy, snapshot):
     return 'a'
 
 
+# Stands for the breeding project at a PC visit that makes room for a lodger. It has no parents to keep.
+LODGING = {'hatched': True}
+
+
+def lodger(policy, snapshot):
+    """The Day Care talk that leaves a level 100 party member there while everything is full, or takes it back once
+    its place leaves the last one free, or None. Both are read from the save alone, so a restart changes nothing."""
+    parents, fees = snapshot.daycare, retrieval_cost(policy.data, snapshot)
+    if policy.collection.get('breeding'):
+        return None
+    if any(parents) and room(policy, snapshot) >= UPGRADE_RESERVE and snapshot.money >= fees:
+        # The man stands outside while an egg waits.
+        return DayCare(1) if parents[1] else None if snapshot.egg_ready else DayCare(0)
+    if not sealed(policy, snapshot):
+        return None
+    party, rated = snapshot.party, policy.pc_rated(snapshot)
+    strong = [slot for slot, mon in enumerate(party) if mon.level >= 100 and not mon.egg]
+    slots = [slot for slot in hatch_spares(policy, snapshot) if lodges(rated[slot]) and not queued(policy, party[slot])]
+    if len(strong) < 2:
+        return None
+    # Two that could breed would bring an egg.
+    return next((DayCare(index, slot) for index in (1, 0) if parents[index] is None and not (index == 0 and snapshot.egg_ready)
+                 for slot in slots if not (parents[1 - index] and offspring(policy.data, parents[1 - index], party[slot]))), None)
+
+
+def lodge(policy, snapshot, Goal):
+    """The way out of a full PC. The party slot a lodger leaves lets the PC swap again."""
+    talk = lodger(policy, snapshot)
+    if talk is None:
+        return None
+    if talk.slot is None and len(snapshot.party) == 6:
+        return make_room(policy, snapshot, Goal, 'Make room for the Pokémon at the Day Care', LODGING)
+    return talk_goal(policy, snapshot, talk.parent, talk.slot is not None)
+
+
+def talk_goal(policy, snapshot, index, leaves):
+    key, label = ('leave', 'Leave a partner at the Day Care') if leaves else ('take', 'Retrieve the Day Care partner')
+    return policy.person(snapshot, f'collection_breed_{key}_{index}', label, 'DAY_CARE',
+                         'DayCareManScript_Inside' if index == 0 else 'DayCareLadyScript')
+
+
 def pc_goal(policy, snapshot, Goal, label):
     goal = policy.storage_goal(snapshot)
     return replace(goal, key='collection_breed_pc', label=label)
@@ -506,8 +550,13 @@ def arrive(policy, snapshot):
         return 'wait'
     if key == 'collection_hatch_pc':
         return hatch_arrive(policy, snapshot)
-    if not project:
+    if key == 'collection_breed_pc':
+        return pc_arrive(policy, snapshot, project or LODGING)
+    if not key.startswith('collection_breed_'):
         return None
+    if not project:
+        policy.menu = lodger(policy, snapshot)
+        return 'a' if policy.menu else None
     if key.startswith('collection_breed_leave_'):
         index = int(key[-1])
         slot = next((i for i, mon in enumerate(snapshot.party) if member(mon, project, index)), None)
@@ -518,23 +567,24 @@ def arrive(policy, snapshot):
     if key.startswith('collection_breed_take_'):
         policy.menu = DayCare(int(key[-1]))
         return 'a'
-    if key == 'collection_breed_pc':
-        if len(snapshot.party) == 6:
-            if snapshot.box_counts[snapshot.active_box] >= 20:
-                box = free_box(snapshot)
-                if box is not None:
-                    policy.menu = ChangeBox(box)
-                    return 'a'
-                return 'b'
-            candidates = spare_slots(policy, snapshot, project)
-            if not candidates:
-                return 'b'
-            policy.menu = Storage('DEPOSIT', candidates[0], 6)
-        else:
-            species = state.get('breed_withdraw_species')
-            mon = next((mon for mon in snapshot.stored if identity(mon) == state.get('breed_withdraw')
-                        and (species is None or mon.species == species)), None)
-            if mon:
-                policy.menu = ChangeBox(mon.box) if mon.box != snapshot.active_box else Storage('WITHDRAW', mon.position, len(snapshot.party))
-        return 'a'
     return None
+
+
+def pc_arrive(policy, snapshot, project):
+    if len(snapshot.party) == 6:
+        if snapshot.box_counts[snapshot.active_box] >= 20:
+            box = free_box(snapshot)
+            if box is not None:
+                policy.menu = ChangeBox(box)
+                return 'a'
+            return 'b'
+        candidates = spare_slots(policy, snapshot, project)
+        if not candidates:
+            return 'b'
+        policy.menu = Storage('DEPOSIT', candidates[0], 6)
+        return 'a'
+    species, wanted = policy.collection.get('breed_withdraw_species'), policy.collection.get('breed_withdraw')
+    mon = next((mon for mon in snapshot.stored if identity(mon) == wanted and (species is None or mon.species == species)), None)
+    if mon:
+        policy.menu = ChangeBox(mon.box) if mon.box != snapshot.active_box else Storage('WITHDRAW', mon.position, len(snapshot.party))
+    return 'a'

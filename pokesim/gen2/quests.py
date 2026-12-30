@@ -4,7 +4,7 @@ from dataclasses import replace
 from .flash import dark
 from .ledger import make_room
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
-from .release import STONE_SHOW_CLAIM, claim, free_box, unclaim
+from .release import STONE_SHOW_CLAIM, claim, free_box, full, last_place, unclaim
 from .requests import unasked
 from .standdown import exhausted, setup_key, stand_down, standing_down
 from . import kinds
@@ -49,12 +49,6 @@ def rock_smash_task(policy, snapshot):
                  and 249 in policy.data.species[mon.species]['machines']
                  and not all(move in FIELD_MOVES for move in mon.moves)), None)
     return Teach(249, slot) if slot is not None else None
-
-
-def no_room(snapshot):
-    """The party and every box are full, so a walk to the PC cannot make room for a gift."""
-    from .release import headroom
-    return len(snapshot.party) >= 6 and headroom(snapshot) == 0
 
 
 def room_for_gift(policy, snapshot, Goal):
@@ -129,7 +123,7 @@ def gifts(policy, snapshot, Goal):
     goal = flash_gift(policy, snapshot)
     if goal:
         return goal
-    if no_room(snapshot):
+    if last_place(policy, snapshot):
         return None
     if open_gift(policy, snapshot, 'gift_eevee', 'EVENT_GOT_EEVEE', 'BILLS_FAMILYS_HOUSE'):
         if snapshot.event('EVENT_MET_BILL'):
@@ -227,10 +221,10 @@ GATE_PEOPLE = {
 
 def static_quest(policy, snapshot, Goal, owned, returned):
     data = policy.data
+    if full(policy, snapshot):
+        return None
     gate = static_gate(policy, snapshot, owned)
     if gate == 'collection_box':
-        if policy.no_room(snapshot):
-            return None
         goal = policy.storage_goal(snapshot)
         return replace(goal, key='collection_box', label='Make room for the legendary encounter')
     if gate == 'gift_master_ball':
@@ -631,14 +625,16 @@ def static_lead(policy, snapshot, species, Goal, trip=None):
     # False Swipe chips a sleeping legendary to 1 HP with no risk.
     swipers = [row for row in snapshot.party + snapshot.stored if not row.egg and row is not mon
                and any(pp and data.moves.get(move, {}).get('effect') == 'EFFECT_FALSE_SWIPE' for move, pp in zip(row.moves, row.pp))]
-    swiper = None if any(row.box is None for row in swipers) else max(swipers, key=lambda row: row.level, default=None)
-    joining = [row for row in (mon, swiper) if row is not None and row.box is not None]
+    swiper = max(swipers, key=lambda row: (row.box is None, row.level), default=None)
+    pair = [row for row in (mon, swiper) if row is not None]
+    joining = [row for row in pair if row.box is not None]
     if joining:
-        # The rank reads the party alone, as in prepare_lead, and again after each removal.
+        # The rank reads the party alone, as in prepare_lead, and again after each removal. One of the pair that is
+        # already out stays, or its place goes to the other and the two fetch each other for ever.
         from .breeding import put_away_rank
         team, owned = list(snapshot.party), fetched(snapshot)
         while len(team) + len(joining) > 6:
-            team.remove(min((row for row in team[1:] if row is not mon), key=lambda row: (
+            team.remove(min((row for row in team[1:] if all(row is not one for one in pair)), key=lambda row: (
                 put_away_rank(policy, snapshot, team, row, owned), row.egg,
                 row.held_item == data.items['EXP_SHARE'], row.level)))
         return assemble(policy, snapshot, [key(row) for row in team + joining], Goal,

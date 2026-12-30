@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny, unfinished
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -28,13 +28,14 @@ from ..planning.arbiter import Candidate, Tier
 from ..planning import cost
 from ..planning.cost import FRAMES_PER_TILE
 from ..planning.conditions import Can, Count, Item, Requirements, feasible
-from ..planning.ledger import MONEY, Need
+from ..planning.ledger import MONEY, Need, box_wanted
 from ..planning.monitor import ProgressEvent
 from ..planning.goals import Abandon, GoalRun
 from . import kinds, training, marathon, league_rotation, requests
 from .. import fair_dvs, progress_events
 from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
+from ..pcvalue import UPGRADE_RESERVE, lodges, may_go
 from ..strategy_data import ITEMS, MAPS, MOVES, PRICES, SPECIES, WORLD, EVENTS, event_set, object_hidden
 from ..ram import BOX_CAPACITY, MAP_NAMES
 
@@ -167,15 +168,32 @@ def catch_worth(s, species, dvs, rated=None, watch=None, partner=False):
 
 
 def catch_room(s):
-    """Free slots a catch may fill, across the party and every box."""
+    """Free slots a catch may fill, across the party and every box, less the one of the Pokémon at the Day Care, which
+    comes home."""
     from .team import storage_headroom
-    return storage_headroom(s) + max(6 - len(s.party), 0)
+    return storage_headroom(s) + max(6 - len(s.party), 0) - (getattr(s, 'daycare', None) is not None)
+
+
+def last_place(s):
+    """Whether the last free place is all that is left, which no gift may take. Gen II's twin is release.last_place."""
+    return bool(getattr(s, 'box_counts', ())) and catch_room(s) <= UPGRADE_RESERVE
+
+
+def comes_home(s):
+    """Whether the Pokémon at the Day Care leaves the last place free when it comes home."""
+    return not s.box_counts or catch_room(s) >= UPGRADE_RESERVE
+
+
+def full(s, rated):
+    """Whether only the last place is left and nothing may go to win it back at once. ``rated`` gives the rated PC. Gen
+    II's twin is release.full."""
+    return last_place(s) and not any(map(may_go, rated()))
 
 
 def reserve_allows(s, species, dvs, rated=None):
     """Whether a missing entry, a field-move carrier or a shiny may take a slot from the reserve."""
     from .. import pcvalue
-    if not hasattr(s, 'box_counts') or catch_room(s) > pcvalue.UPGRADE_RESERVE:
+    if not last_place(s):
         return True
     return pcvalue.reserve_allows(_with_new(s, species, dvs, rated), catch_room(s), missing=True)
 
@@ -590,10 +608,12 @@ def needs(found):
 
 
 class CollectionWorld:
-    """What a collection source asks of a Red, Blue or Yellow snapshot and the route planner."""
+    """What a collection source asks of a Red, Blue or Yellow snapshot and the route planner. ``full`` says no catch
+    has a place (full)."""
 
-    def __init__(self, snapshot, nav):
+    def __init__(self, snapshot, nav, full=False):
         self.snapshot = snapshot
+        self.full = full
         self.nav = nav
         self.counts = dict(snapshot.items)
 
@@ -614,14 +634,14 @@ class CollectionWorld:
 
     def can(self, action):
         if action == 'catch':
-            return self.snapshot.can_catch
+            return self.snapshot.can_catch and not self.full
         if action in ('throw', 'throw at a legendary'):
             return throws.spare_throw(1, sum(self.item_count(item) for item in BALL_ITEMS
                                              if action != 'throw' or item != ITEMS['MASTER_BALL']))
         if action == 'surf':
             return self.nav.can_surf
         if action == 'take':
-            return storage_exchange_possible(self.snapshot)
+            return storage_exchange_possible(self.snapshot) and not last_place(self.snapshot)
         raise ValueError(f'unknown action {action}')
 
 
@@ -771,6 +791,7 @@ class Draw:
         self.rated = rated
         self.bag = dict(s.items)
         self.individuals = [dict(asdict(mon), box=None) for mon in s.party] + s.storage_entries()
+        self.counts = Counter(mon['species'] for mon in self.individuals)
         self.distance_to = nav.distance_lookup((s.map, s.x, s.y), s.frame)
         self.candidates, self.travel, self.labels = [], {}, {}
         # hunt_rating and keeps_worst_copy, by species.
@@ -778,6 +799,8 @@ class Draw:
         self.leaves = {}
         # The sources that lack only money or the balls it buys.
         self.unfunded = []
+        # The levels of the best copies that can train toward 100 beside one that is there, by species.
+        self.leads = {}
         # Percent, by species.
         self.best_tails = {}
         for mon in self.individuals:
@@ -925,6 +948,8 @@ class Collection:
 
     def _shiny_hunts(self, draw):
         """A shiny hunt for each species held without one, at every place where one can appear."""
+        if full(draw.s, draw.rated):
+            return
         s, reach, fair = draw.s, self._reach(draw), self.fair_dvs()
         have = {mon['species'] for mon in draw.individuals if is_shiny(mon)}
         for sid, source in self._open_sources(s, self.sources()):
@@ -980,7 +1005,7 @@ class Collection:
                     **seat, **fields}
         if s.daycare is not None:
             inside = asdict(s.daycare)
-            if s.daycare.level < 100 or s.daycare_fee > s.money - RESERVE or not identity(inside):
+            if s.daycare.level < 100 or not comes_home(s) or s.daycare_fee > s.money - RESERVE or not identity(inside):
                 return None
             return errand(inside, mastery_needed=self.credit_short(training_family(s.daycare.species)))
         if s.money - RESERVE < DAY_CARE_FEE:
@@ -1007,14 +1032,44 @@ class Collection:
             choices.append(((not no_machine, -left * FRAMES_PER_EXPERIENCE, not project['mastery_needed']), project))
         return min(choices, key=lambda choice: choice[0])[1] if choices else None
 
+    def lodger(self, s):
+        """The errand that leaves a level 100 party member at the Day Care while everything is full and nothing may
+        go, or None (pcvalue.lodges). day_care_offer takes it back once its place leaves the last one free."""
+        from ..trade.preferences import identity
+        from .team import reserves
+        if not self.completed_champion or s.daycare is not None or storage_exchange_possible(s):
+            return None
+        rated = self.pc_rated(s)
+        if any(map(may_go, rated)):
+            return None
+        for index in reserves(s, prefer_completed=True):
+            mon = asdict(s.party[index])
+            errand = {'method': 'day_care', 'lodger': True, 'trainee_key': identity(mon), 'parent': mon['species'],
+                      'family': [mon['species']], 'trainee_nick': mon['nick'], 'scoped_partner': True, 'seat_key': None}
+            if (lodges(rated[index]) and errand['trainee_key'] and not self.asked_for(mon)
+                    and len(self.partner_matches(s, errand)) == 1):
+                return errand
+        return None
+
+    @staticmethod
+    def in_care(s, p):
+        """Whether the copy of the errand ``p`` is at the Day Care."""
+        from ..trade.preferences import identity
+        return (s.daycare is not None and s.daycare.species in p['family']
+                and same(identity(asdict(s.daycare)), p['trainee_key']))
+
+    @staticmethod
+    def goes_home(level, p):
+        """Whether the errand ``p`` ends with its copy at home. A lodger's ends once it is at the Day Care, and a
+        later errand brings it home."""
+        return level >= 100 and not p.get('lodger')
+
     @staticmethod
     def day_care_move(s, p):
         """The next move of the Day Care errand ``p``: ('give', party index) or ('take', None) at the Day
         Care, ('deposit', party index) or ('withdraw', storage row) at a PC, None once it is done, or an
         Abandon when its copy or its seat went elsewhere. A ``return_leg`` only brings the lent seat home.
         """
-        from ..trade.preferences import identity
-
         def seat_back():
             return Collection.seat_home(s, p)
 
@@ -1025,10 +1080,8 @@ class Collection:
 
         if p.get('return_leg'):
             return seat_back()
-        inside = (s.daycare is not None and s.daycare.species in p['family']
-                  and same(identity(asdict(s.daycare)), p['trainee_key']))
-        if inside:
-            if s.daycare.level < 100:
+        if Collection.in_care(s, p):
+            if not Collection.goes_home(s.daycare.level, p):
                 return seat_back()
             return ('take', None) if len(s.party) < 6 else seat_out()
         copies = Collection.partner_matches(s, p)
@@ -1037,7 +1090,7 @@ class Collection:
                                           else 'More than one copy matches the Day Care errand')
         copy = copies[0]
         index = copy.get('party_index')
-        if copy['level'] >= 100:
+        if Collection.goes_home(copy['level'], p):
             return ('deposit', index) if index is not None else seat_back()
         if s.daycare is not None:
             return seat_back() or Abandon('Another Pokémon is at the Day Care')
@@ -1213,7 +1266,7 @@ class Collection:
             self.abandon('The request left the queue', stand_down=False)
         elif overworld and self.project.get('met'):
             self._caught(s, asked, request)
-        elif request.kind == queue.HUNT and not self.project.get('met') and catch_room(s) <= 0:
+        elif request.kind == queue.HUNT and not self.project.get('met') and full(s, partial(self.pc_rated, s)):
             self.abandon(requests.FULL_PC, stand_down=False)
 
     def _leave_queued(self, s):
@@ -2120,10 +2173,16 @@ class Collection:
     def _reach(draw):
         """What a species' source still needs, as a function."""
         from .ledger import ledger
-        world, books = CollectionWorld(draw.s, draw.nav), ledger()
+        world, books = CollectionWorld(draw.s, draw.nav, full(draw.s, draw.rated)), ledger()
+        # The find of a better-copy hunt lets the old copy go, so it needs no place of its own (_rate_repeat).
+        swap = CollectionWorld(draw.s, draw.nav)
         books.snapshot(draw.s, kinds=(MONEY,))
-        return lambda sid, source: feasible(source_requires(source, dex(sid) in draw.s.owned), world, books,
-                                            key='collection')
+
+        def needs_of(sid, source):
+            owned = dex(sid) in draw.s.owned
+            return feasible(source_requires(source, owned), swap if owned and source['method'] in REPEATABLE else world,
+                            books, key='collection')
+        return needs_of
 
     def _draw_sources(self, draw, short=False):
         """``short`` draws only the visits."""
@@ -2377,28 +2436,41 @@ class Collection:
         """(copy, its teach_plan or True, how the project names it) for the best copy of each species that can
         train here and has no evolution left to make."""
         from ..trade.preferences import identity
-        s, individuals, preferences = draw.s, draw.individuals, self.trade_preferences()
-        counts = Counter(mon['species'] for mon in individuals)
-        ready = self._ready(draw)
+        individuals, ready = draw.individuals, self._ready(draw)
         best, leading = {}, {}
         for i in sorted(ready, key=lambda i: copy_order(individuals[i], i)):
             sid = individuals[i]['species']
             best[sid] = max(best.get(sid, -1), potential_power(individuals[i]) or -1)
             # Copies with one identity tie on potential, so only the first trains and the pick never alternates.
             leading.setdefault(identity(individuals[i]), i)
+        leads = self._unfinished(draw, ready)
         for i, plan in ready.items():
             mon = individuals[i]
             sid, key = mon['species'], identity(mon)
-            leads = not key or leading[key] == i
-            spare = (counts[sid] > self.demand().get(dex(sid), 0)
-                     and preferences.get(key, {}).get('state') != 'offered')
-            if ((potential_power(mon) or -1) >= best[sid] and leads and spare
-                    and not self._evolves_first(s, sid) and not self.asked_for(mon)):
-                family = training_family(sid)
-                reference = {'trainee_key': key, 'family': family, 'trainee_nick': mon.get('nick', ''),
-                             'scoped_partner': True}
-                if (len(self.partner_matches(s, reference)) if key else sum(counts[other] for other in family)) == 1:
-                    yield mon, plan, reference
+            first = (potential_power(mon) or -1) >= best[sid] and (not key or leading[key] == i)
+            if (leads[sid] == i if sid in leads else first) and (reference := self._reference(draw, mon)):
+                yield mon, plan, reference
+
+    def _unfinished(self, draw, ready):
+        """{species: the place in ``draw.individuals`` of its best copy} for each that can train now beside a copy at
+        level 100."""
+        waiting = {id(row) for row in unfinished(draw.rated())}
+        leads = {mon['species']: i for i, (mon, row) in enumerate(zip(draw.individuals, draw.rated()))
+                 if id(row) in waiting and ready.get(i, 'wait') != 'wait' and self._reference(draw, mon)}
+        draw.leads = {sid: draw.individuals[i]['level'] for sid, i in leads.items()}
+        return leads
+
+    def _reference(self, draw, mon):
+        """How a training project names ``mon``, or None when that one may not train."""
+        from ..trade.preferences import identity
+        sid, key, counts = mon['species'], identity(mon), draw.counts
+        if (counts[sid] <= self.demand().get(dex(sid), 0) or self.trade_preferences().get(key, {}).get('state') == 'offered'
+                or self._evolves_first(draw.s, sid) or self.asked_for(mon)):
+            return None
+        family = training_family(sid)
+        reference = {'trainee_key': key, 'family': family, 'trainee_nick': mon.get('nick', ''), 'scoped_partner': True}
+        alike = len(self.partner_matches(draw.s, reference)) if key else sum(counts[other] for other in family)
+        return reference if alike == 1 else None
 
     def _ready(self, draw):
         """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``."""
@@ -2417,7 +2489,7 @@ class Collection:
 
     def _draw_errands(self, draw):
         if self.day_care_errand is None:
-            errand = self.day_care_offer(draw.s, self.trade_preferences())
+            errand = self.lodger(draw.s) or self.day_care_offer(draw.s, self.trade_preferences())
             if errand is not None:
                 self._add(draw, errand)
         if self.marathon_due(draw.s, draw.nav):
@@ -2425,7 +2497,7 @@ class Collection:
 
     def _draw_items(self, draw):
         s, bag = draw.s, draw.bag
-        if 137 not in s.owned and (s.money >= 20000 or s.coins >= PORYGON_COINS.get(self.version, 9999)):
+        if 137 not in s.owned and not last_place(s) and (s.money >= 20000 or s.coins >= PORYGON_COINS.get(self.version, 9999)):
             porygon = next(sid for sid, mon in SPECIES.items() if mon['dex'] == 137)
             self._add(draw, {'method': 'prize', 'species': porygon, 'map': MAPS['GAME_CORNER_PRIZE_ROOM']})
         for rod, room in RODS.items():
@@ -2473,7 +2545,7 @@ class Collection:
             unpaid += [{**project, 'dv_hunt': dex(project['species']) in s.owned} for project in draw.unfunded]
         unpaid = [{**project, 'key': kinds.rules(project['method']).key(project)} for project in unpaid]
         works += [turn(project, option) for option, project in self._priced(draw, unpaid)]
-        works = self.rotation.order(works)
+        works = self.rotation.order(self._ranked(draw, works))
         # A hunt with no end of its own and spare training do not keep the adventure unfinished.
         owed = bool(short) or any(work.first > bool(work.item[1].get('spare')) for work in works)
         self.finished = not owed and self.nothing_missing(s)
@@ -2488,6 +2560,15 @@ class Collection:
                 if option.key not in projects:
                     draw.skipped.setdefault(option.key, (project, refused.get(option.key, OTHER_PLACE), option))
         return [option for option, _ in order], projects, draw.travel, draw.labels
+
+    @staticmethod
+    def _ranked(draw, works):
+        """``works`` with the rank of each species whose best copy has training on offer (rotation.finish_rank)."""
+        from .team import storage_headroom
+        short = bool(hasattr(draw.s, 'box_counts') and box_wanted(storage_headroom(draw.s), False))
+        training = {work.subject for work in works if work.kind == jobs.TRAIN}
+        return [replace(work, rank=rotation.finish_rank(work.kind, draw.leads.get(work.subject), short))
+                if work.subject in training else work for work in works]
 
     def _visits_ready(self, draw):
         """The visits ``draw`` found, each with its candidate, the one that waited longest first."""

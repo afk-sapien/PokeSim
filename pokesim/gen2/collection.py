@@ -1058,8 +1058,9 @@ def holds(policy, snapshot, mem, Goal):
             return goal
     if (not snapshot.can_catch or box_switch(policy, snapshot) is not None) and not policy.in_league(snapshot):
         if any(count < 20 for count in snapshot.box_counts):
-            goal = policy.storage_goal(snapshot)
-            return replace(goal, key='collection_box', label='Make room for new catches', lead='keep')
+            goal = replace(policy.storage_goal(snapshot), key='collection_box', label='Make room for new catches', lead='keep')
+            if not policy.no_route_waiting(goal):
+                return goal
     return funding_run(policy, snapshot, Goal)
 
 
@@ -1154,7 +1155,7 @@ def _alone(policy, goal, source, tier, value, frames):
 
 def short_work(rungs, mem, Goal, eggs):
     """Offer what goes before a turn: the enablers, the visits and the errands of a later catch."""
-    from .breeding import hatching, journey as breed
+    from .breeding import hatching, journey as breed, lodge
     from .celebi import journey as celebi
     from .champion_shop import journey as champion_shop
     from .gamecorner import journey as prizes
@@ -1195,7 +1196,9 @@ def short_work(rungs, mem, Goal, eggs):
     offer('phones', ERRAND_FRAMES, lambda: phones(policy, snapshot, mem, Goal))
     offer('store', ERRAND_FRAMES, lambda: store(policy, snapshot, Goal))
     offer('champion_shop', ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
-    offer('hatching', ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
+    # The eggs go before a lodger, or their PC visit needs a box change first.
+    offer('hatching', ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal)
+          or (None if policy.collection.get('breeding') or eggs else lodge(policy, snapshot, Goal)))
     offer('peer_store', ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
 
 
@@ -1430,7 +1433,7 @@ RUNGS = {
     'phones': 'collect a stone a phone contact holds',
     'store': 'buy extra Goldenrod Dept. Store stock',
     'champion_shop': 'buy limited TMs and Champion supplies',
-    'hatching': 'hatch the eggs the party carries',
+    'hatching': 'hatch the eggs the party carries, or fetch a Pokémon from the Day Care',
     'peer_store': 'box a Pokémon a peer adventure can take',
     'training': 'raise a collected partner',
     'legends': 'meet a legendary Pokémon',
@@ -1528,9 +1531,10 @@ def fleeting(policy, snapshot, current_time):
 def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
     """Walk the Pokédex hunt target, choosing one first when there is none, or None with nothing to hunt. ``only``
     names the species to choose from."""
+    from .release import full
     data, state = policy.data, policy.collection
     target = state.get('target')
-    room = not policy.no_room(snapshot)
+    room = not full(policy, snapshot)
     hunted = hunt_wanted(policy, snapshot, only)
     lift_refusals(policy, snapshot)
     leaves = {}

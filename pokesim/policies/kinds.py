@@ -10,7 +10,6 @@ from dataclasses import asdict, dataclass, replace
 
 from ..planning import rotation
 from ..planning.goals import Abandon, Rules
-from ..planning.monitor import hold_key
 from ..planning.stance import HUNT, TRAIN
 from ..progress_events import Choice
 from ..shiny import is_shiny
@@ -50,7 +49,7 @@ def gift(view, goal):
     s = view.s
     if len(s.items) < BAG_SLOTS:
         return goal
-    if view.collection.director.waiting(hold_key('bag_room'), view.collection.clock):
+    if view.collection.director.room_parked('bag_room', view.collection.clock):
         return None
     return bag_room(s, 1)
 

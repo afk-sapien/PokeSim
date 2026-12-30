@@ -9,10 +9,12 @@ from dataclasses import replace
 from pokecore.identity import family_key, is_legacy, legacy
 
 from .menus import ChangeBox, Storage
-from .standdown import exhausted, forget, pc_key, stand_down, standing_down, team_key
+from .standdown import exhausted, forget, pc_key, stand_down, standing_down, team_key, visits_key
 
 # Consecutive PC visits with nothing left to do before an assembly stands down.
 BLOCKED_LIMIT = 8
+# All PC visits for one trip's team. Six Pokémon out and six in take two visits each, and full boxes take more.
+VISITS_LIMIT = 60
 
 
 def key(mon):
@@ -85,8 +87,9 @@ def assemble(policy, snapshot, wanted, Goal, label, trip=None):
     if assembled(snapshot, wanted):
         collection.pop('activity_team', None)
         forget(policy, pc_key(wanted))
+        forget(policy, visits_key(label))
         return None
-    if standing_down(policy, team_key(wanted)):
+    if standing_down(policy, team_key(wanted)) or standing_down(policy, visits_key(label)):
         if collection.get('activity_team') == wanted:
             collection.pop('activity_team')
         return None
@@ -106,6 +109,11 @@ def assemble(policy, snapshot, wanted, Goal, label, trip=None):
 def arrive(policy, snapshot):
     if policy.goal.key != 'collection_activity_team':
         return None
+    visits = visits_key(policy.goal.label)
+    # A trip that asks for another team after each change never blocks, so all its visits count.
+    if exhausted(policy, visits, VISITS_LIMIT):
+        stand_down(policy, visits)
+        return 'b'
     extra, missing = changes(snapshot, policy.collection['activity_team'])
     # Withdrawing first frees a box slot for the deposits that follow.
     if missing is not None and len(snapshot.party) < 6:
