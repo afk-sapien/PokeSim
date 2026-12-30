@@ -796,7 +796,7 @@ def test_returned_statics_make_room_and_need_a_ball_before_the_trip(data):
     # The party is full and the open box has no slot, while another box still does.
     snapshot = SimpleNamespace(event=lambda name: name not in shown, can_catch=False, frame=0, badges=0xFFFF,
                                map=data.map_ids['VERMILION_CITY'], pockets={'balls': [(data.items['POKE_BALL'], 5)]},
-                               box_counts=(20,) * 13 + (12,))
+                               box_counts=(20,) * 13 + (12,), owned={143})
     mem = SimpleNamespace(byte=lambda name: 0xFF)
     assert kanto(policy, snapshot, mem, Goal).label == 'Make room for Snorlax'
     snapshot.can_catch = True
