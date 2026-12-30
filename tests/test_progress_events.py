@@ -467,6 +467,7 @@ def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
     # The stall truth's reload row goes first, before the load, while the worker still holds the stall.
     monkeypatch.setattr(capture, 'reload_row', lambda host, why, target: reasons.append(f'row {why}'))
     game, gen2 = reloading(tmp_path)
+    game.policy = SimpleNamespace()
     emulator.Emulator._unstick(game, game.frame, 'battle cannot end')
     Gen2._unstick(gen2, 0.0, 'stuck')
     assert reasons == ['row battle cannot end', 'battle cannot end', 'row stuck', 'stuck']

@@ -1,12 +1,15 @@
 """A Gold, Silver or Crystal run also battles trainers it passed by and picks berries (gen2/explore.py)."""
+import copy
 from types import SimpleNamespace
 
 import pytest
 
 from pokesim.gen2 import explore
 from pokesim.gen2.policy import Goal
+from pokesim.runtime.supervision import Tables
 from test_gen2_less_waiting import expedition, lead, snapshot
 
+HOUR = 60 * 3600
 TRAINERS = {'NEAR': 0x4000, 'FAR': 0x4010, 'GONE': 0x4020}
 
 
@@ -79,12 +82,32 @@ def test_a_place_with_no_way_there_is_passed_over(world):
     assert world.go().map_name == 'AWAY'
 
 
-def test_one_that_never_ends_stands_down(world, monkeypatch):
-    down = set()
-    monkeypatch.setattr(explore, 'stand_down', lambda policy, key: down.add(key))
-    monkeypatch.setattr(explore, 'standing_down', lambda policy, key: key in down)
-    world.go()
-    for _ in range(explore.DECISIONS + 3):
-        world.policy.decisions += 1
+def test_one_that_never_ends_stands_down_after_a_turn_of_game_time_and_for_about_a_day(world):
+    policy = world.policy
+    policy.monitor_tables, policy.clock = Tables(), 5000
+    began, goal = policy.clock, world.go()
+    while goal.map_name == 'HERE' and policy.clock < 2 * explore.TURN:
+        policy.clock += 600
         goal = world.go()
-    assert goal.map_name == 'THERE' and down == {explore.key('NearFruitTree')}
+    assert goal.map_name == 'THERE' and explore.TURN <= policy.clock - began <= explore.TURN + 1200
+    policy.collection['explore'] = None
+    policy.clock += 23 * HOUR
+    assert world.go().map_name == 'THERE'
+    policy.collection['explore'] = None
+    policy.clock += HOUR
+    assert world.go().map_name == 'HERE'
+
+
+def test_a_reload_keeps_the_time_one_trainer_took(world):
+    policy = world.policy
+    policy.monitor_tables, policy.clock = Tables(), 5000
+    world.go()
+    saved = copy.deepcopy(policy.collection)
+    for _ in range(30 * 6):
+        policy.clock += 600
+        assert world.go().map_name == 'HERE'
+    # The store keeps the monitor's tables and the clock, and the save takes the rest back.
+    policy.collection, began = saved, policy.clock
+    while world.go().map_name == 'HERE' and policy.clock - began < explore.TURN:
+        policy.clock += 600
+    assert policy.clock - began <= 8 * 3600

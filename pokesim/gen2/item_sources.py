@@ -11,6 +11,7 @@
 from dataclasses import replace
 
 from ..planning.decide import NO_CALL
+from ..planning.rotation import TURN
 from .facts import facts
 from .ledger import make_room
 from .requests import reads, stones, unasked
@@ -26,13 +27,14 @@ PHONE_GIFTS = {
     'WATER_STONE': ('Tully', 29, 'ROUTE_42', 'TrainerFisherTully', 7, 17, 'EVENT_BEAT_FISHER_TULLY'),
 }
 PHONE_SLOTS = 10
-# Decisions spent on one step before it stands down. A wait decision is 24 frames, so 27000 is about three
-# game hours. Any registered trainer may make the call that comes every 20 to 30 game minutes.
-REGISTER_DECISIONS = 6000
+# Frames spent on one step before it stands down.
+LIMIT = 2 * TURN
+# Frames away from a step after which its count starts over, and the most between two decisions on it that count.
+AWAY, STEP = 24 * 60 * 3600, 3600
+# A wait decision is 24 frames, so 27000 is about three game hours. Any registered trainer may make the call that
+# comes every 20 to 30 game minutes.
 WAIT_DECISIONS = 27000
-PICKUP_DECISIONS = 8000
-SQUARE_DECISIONS = 8000
-# Decisions away from a step after which its count starts over.
+# The most decisions between two looks at a wait that count.
 GAP = 2000
 MONDAY, NIGHT = 1, 2
 SQUARE_ROCK = 3
@@ -95,18 +97,15 @@ def _registered(mem, contact):
     return contact in mem.read('wPhoneList', PHONE_SLOTS)
 
 
-def _limited(policy, key, limit):
-    """Whether ``key`` has been the goal for over ``limit`` decisions in a row."""
-    state = policy.collection.get('item_sources') or {}
-    start, last = state.get(key) or (policy.decisions, policy.decisions)
-    if policy.decisions - last > GAP:
-        start = policy.decisions
-    others = {name: row for name, row in state.items() if name != key and policy.decisions - row[1] <= GAP}
-    if policy.decisions - start > limit:
-        policy.collection['item_sources'] = others
-        return True
-    policy.collection['item_sources'] = {**others, key: [start, policy.decisions]}
-    return False
+def limited(policy, key, limit=LIMIT):
+    """Whether ``key`` has been the goal for ``limit`` frames, with less than AWAY between two turns of it. The monitor
+    keeps the count, so a reload does not start it over."""
+    asked = policy.collection.get('limited') or {}
+    away = policy.clock - asked.get(key, policy.clock)
+    policy.collection['limited'] = {**{name: at for name, at in asked.items() if policy.clock - at <= AWAY}, key: policy.clock}
+    if away > AWAY:
+        forget(policy, key)
+    return exhausted(policy, key, limit, away if 0 < away <= STEP else 0)
 
 
 def _waited(policy, item):
@@ -135,7 +134,7 @@ def pickups(policy, snapshot, mem, Goal):
             if (item not in needs or standing_down(policy, key) or not _registered(mem, contact)
                     or not (_bit(mem, 'wDailyPhoneItemFlags', item_bit) or _bit(mem, 'wDailyRematchFlags', rematch_bit))):
                 continue
-            if _limited(policy, 'pickup:' + name, PICKUP_DECISIONS):
+            if limited(policy, 'pickup:' + name):
                 stand_down(policy, key)
                 continue
             # The trainer keeps the stone for another day while the Items pocket is full.
@@ -161,7 +160,7 @@ def moon_square(policy, snapshot, mem, needs, Goal):
     danced = mem.byte('wDailyFlags2') & 1
     if snapshot.map == square and danced and not snapshot.event('EVENT_MOUNT_MOON_SQUARE_HIDDEN_MOON_STONE'):
         # Leaving the square hides the stone again.
-        if _limited(policy, key, SQUARE_DECISIONS):
+        if limited(policy, key):
             stand_down(policy, key)
             return None
         goal = make_room(policy, snapshot, item, key)
@@ -176,7 +175,7 @@ def moon_square(policy, snapshot, mem, needs, Goal):
     from .quests import rock_smash_task
     if rock_smash_task(policy, snapshot) is None or policy.nav.route(snapshot.map, square) is None:
         return None
-    if _limited(policy, key, SQUARE_DECISIONS):
+    if limited(policy, key):
         stand_down(policy, key)
         return None
     # Room comes first, since leaving the square to make it hides the stone again.
@@ -204,7 +203,7 @@ def phones(policy, snapshot, mem, Goal):
             if sum(1 for slot in mem.read('wPhoneList', PHONE_SLOTS) if slot) >= PHONE_SLOTS:
                 stand_down(policy, key)
                 continue
-            if _limited(policy, 'register:' + name, REGISTER_DECISIONS):
+            if limited(policy, 'register:' + name):
                 stand_down(policy, key)
                 continue
             verb = 'Get' if snapshot.event(beaten) else 'Beat'

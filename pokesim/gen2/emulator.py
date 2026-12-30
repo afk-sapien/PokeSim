@@ -178,10 +178,24 @@ class Gen2Unstick(Unstick):
 
     def before_load(self):
         from .postgame import stalled_kind
-        from .standdown import stalled_objectives
+        from .standdown import rung_key, stalled_objectives
         self.note_lost_boss()
         self.stalled = stalled_objectives(self.game.policy, snapshot=self.snapshot)
         self.kind = stalled_kind(self.game.policy, self.stalled['keys'])
+        if not self.stalled['keys'] and (rung := self.stalled_rung()):
+            self.stalled['keys'].append(rung_key(rung))
+
+    def stalled_rung(self):
+        """The rung of the visit that ran into the stall, or None. A turn is over after a reload (Unstick.load), and a
+        League run and a marathon end by their own rules."""
+        source = Emulator._sets_aside(self.game, self.why)
+        return None if self.turn() is not None or source in PARK_SOURCES | {'funding', 'postgame'} else source
+
+    def turn(self):
+        policy = self.game.policy
+        turns = getattr(policy, 'turns', None)
+        works = turns is not None and turns.rung is not None and getattr(policy, 'ladder_record', None) == turns.rung
+        return turns.rotation if works else None
 
     def restore(self, paths):
         game = self.game
@@ -805,26 +819,26 @@ class Emulator(EmulatorBase):
         self._reset_watch()
         return until
 
-    def _parking(self, why):
-        """A function that sets the stalled goal aside in place of a reload, or None when it cannot be. Only the
-        collection's goal parks. Standing down gets no story goal, battle, glitch or League run going."""
+    def _sets_aside(self, why):
+        """The source of the stalled goal, or None when it cannot be set aside. Only the collection's goal can. Standing
+        down gets no story goal, battle, glitch or League run going."""
         from .collection import RUNGS
-        failure = PARKS.get(why)
         policy, snapshot = getattr(self, 'policy', None), getattr(self, 'snapshot', None)
         goal, picked = getattr(policy, 'goal', None), getattr(policy, 'picked', None)
-        if failure is None or goal is None or snapshot is None or picked is None:
+        if why not in PARKS or goal is None or snapshot is None or picked is None:
             return None
         if picked[0] not in PARK_SOURCES and picked[0] not in RUNGS or picked[1] != goal.key:
             return None
         if not (getattr(snapshot, 'valid', False) and getattr(snapshot, 'started', False)):
             return None
-        if getattr(snapshot, 'in_battle', 0) or policy.in_league(snapshot):
-            return None
+        return None if getattr(snapshot, 'in_battle', 0) or policy.in_league(snapshot) else picked[0]
+
+    def _parking(self, why):
+        """A function that sets the stalled goal aside in place of a reload, or None when it cannot be."""
         from .standdown import stalled_objectives
-        stalled = stalled_objectives(policy, picked[0], snapshot)
-        if not stalled['keys']:
-            return None
-        return lambda: Emulator._park(self, failure, stalled)
+        source = Emulator._sets_aside(self, why)
+        stalled = stalled_objectives(self.policy, source, self.snapshot) if source else {'keys': []}
+        return (lambda: Emulator._park(self, PARKS[why], stalled)) if stalled['keys'] else None
 
     def _park(self, failure, stalled):
         """Set the collection's goal aside for ``failure``. The run keeps everything it did since the last save."""
