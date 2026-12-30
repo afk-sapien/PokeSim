@@ -203,6 +203,20 @@ def pushed(sha):
                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
+def holds_main(sha, root=ROOT):
+    """Whether ``sha`` has the newest main merged in. Without it a merge may conflict after the whole run."""
+    subprocess.run(['git', '-C', str(root), 'fetch', '--quiet', 'origin', 'main'], check=True)
+    return subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', 'origin/main', sha],
+                          check=False).returncode == 0
+
+
+def refuse_unready(sha):
+    if not pushed(sha):
+        raise SystemExit(f'{sha[:7]} is not on GitHub, so push it first or pass --no-post')
+    if not holds_main(sha):
+        raise SystemExit(f'{sha[:7]} does not hold the newest main, so merge main first or pass --no-post')
+
+
 def environment(roms):
     """The environment of the checks. The Gen II helper also replaces stale or broken data a run before left."""
     env = dict(os.environ, DATA_DIR=str(data_dir()), GEN2_CARTRIDGE_DIR=str(roms))
@@ -334,8 +348,8 @@ def main(argv=None):
     parser.add_argument('--no-post', action='store_true', help='print the result without posting a commit status')
     args = parser.parse_args(argv)
     sha = head()
-    if not args.no_post and not pushed(sha):
-        raise SystemExit(f'{sha[:7]} is not on GitHub, so push it first or pass --no-post')
+    if not args.no_post:
+        refuse_unready(sha)
     base = start_of_branch(sha) if args.same_play else None
     full = not args.slow_only
     stuck = expected_stuck()
