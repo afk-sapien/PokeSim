@@ -306,7 +306,7 @@ def leaves_for_visit(project):
                 or project.get('entered'))
 
 
-# The catches a visit to the Safari Zone must have a place for, since no PC is inside.
+# The most one entry to the Safari Zone catches. No PC is inside, so a visit opens the box with that room, or the most.
 VISIT_ROOM = 5
 
 
@@ -321,8 +321,10 @@ def next_box_room(s):
 
 
 def visit_room(s):
-    """Whether the open box, or one a PC switches to first, has room for a visit's catches."""
-    return max(open_room(s), next_box_room(s)) >= VISIT_ROOM
+    """Whether the boxes take a visit's first catch without a release. Without a place inside, the rest is left."""
+    from .. import pcvalue
+    from .team import storage_headroom
+    return not pcvalue.catch_visit(storage_headroom(s))
 
 
 # What a Pokémon that stands on the map and battles like a trainer looks like.
@@ -1203,7 +1205,7 @@ class Collection:
         """Whether the visit under way changes the box before it pays."""
         project = self.project or {}
         return (project.get('method') == 'safari_visit' and not project.get('entered')
-                and open_room(s) < VISIT_ROOM <= next_box_room(s))
+                and open_room(s) < min(VISIT_ROOM, next_box_room(s)))
 
     def _sought(self, project, species, map_id):
         """The species a battle with ``species`` on ``map_id`` may catch again, or None."""
