@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, UPGRADE_RESERVE, gives, lodges, may_go, shiny
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -35,6 +35,7 @@ from . import kinds, training, marathon, league_rotation, requests
 from .. import fair_dvs, progress_events
 from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
+from ..pcvalue import UPGRADE_RESERVE, lodges, may_go
 from ..strategy_data import ITEMS, MAPS, MOVES, PRICES, SPECIES, WORLD, EVENTS, event_set, object_hidden
 from ..ram import BOX_CAPACITY, MAP_NAMES
 
