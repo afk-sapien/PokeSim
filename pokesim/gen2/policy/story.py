@@ -527,10 +527,14 @@ class StoryPart:
         if self.in_league(snapshot) or self.in_transmitter_room(snapshot):
             # The League rooms only lead forward.
             return None
+        from ..collection import league_run_under_way
         from ..release import full
         if full(self, snapshot):
             return None
         if not snapshot.can_catch:
+            if league_run_under_way(self):
+                # No release starts before the run is closed, so a visit for room could wait for ever.
+                return None
             goal = self.storage_goal(snapshot)
             return replace(goal, key='collection_box', label=f'Make room for {name}')
         master = self.data.items['MASTER_BALL']

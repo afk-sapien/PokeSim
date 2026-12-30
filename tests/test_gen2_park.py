@@ -218,6 +218,16 @@ def test_no_room_trip_starts_during_a_league_run(monkeypatch):
     assert policy.release_goal(snapshot, None) is None
 
 
+def test_a_returned_encounter_lets_a_league_run_close_before_it_asks_for_room(monkeypatch):
+    """It comes before the step that closes a won run, and no release starts until that one ran."""
+    policy, snapshot, _ = room_trips(monkeypatch)
+    monkeypatch.setattr('pokesim.gen2.release.full', lambda *args: False)
+    policy.collection['funding'] = 2
+    assert policy.returned_encounter(snapshot, Goal, 'Sudowoodo') is None
+    policy.collection.clear()
+    assert policy.returned_encounter(snapshot, Goal, 'Sudowoodo').key == 'collection_box'
+
+
 def test_a_room_trip_that_found_no_route_gives_way_until_its_wait_ends(monkeypatch):
     policy, snapshot, trips = room_trips(monkeypatch)
     assert [trip().key for trip in trips] == ['collection_box', 'collection_release']
