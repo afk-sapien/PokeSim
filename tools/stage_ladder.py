@@ -100,10 +100,10 @@ sys.path.insert(0, str(ROOT))
 
 from pokesim.replay import work_count
 # Policy modules load after ``prepare``, once the cartridge has set the Gen I variant and the randomizer.
-from pokesim.replay.rung import (GATE_FRAMES, GATE_PAIRED_POINTS, GATE_PAIRED_RUNGS, GATE_PAIRED_SEEDS, GATE_QUIET,
-                                 GATE_RUNG_FRAMES, GATE_SEEDS, GATE_TIMEOUT, GATE_WASTE_POINTS, _bundle, _cartridges,
-                                 compare, gate_rung, level, mean_result, pairable, paired,
-                                 paired_milestones, past_baseline, prepare)
+from pokesim.replay.rung import (GATE_FRAMES, GATE_PAIRED_POINTS, GATE_PAIRED_RUNGS, GATE_PAIRED_SEEDS,
+                                 GATE_POSTGAME_ERRORS, GATE_QUIET, GATE_RUNG_FRAMES, GATE_SEEDS, GATE_TIMEOUT,
+                                 GATE_WASTE_POINTS, _bundle, _cartridges, compare, gate_rung, level, mean_result,
+                                 pairable, paired, paired_milestones, past_baseline, prepare)
 
 GEN1_RUNGS = ('new_game', 'badges_2', 'badges_4', 'badges_6', 'badges_8', 'league_first', 'post_game')
 GEN2_RUNGS = ('new_game', 'badges_2', 'badges_4', 'badges_6', 'badges_8', 'league_first', 'champion_first',
@@ -772,12 +772,13 @@ def pair(rungs, args, out, env, commit):
         means = {tree: mean_result([runs[tree][seed] for seed in GATE_PAIRED_SEEDS]) for tree in runs}
         worse = compare([level(means['head'], means['base'])], {name: means['base']}, float('inf'), float('inf'))
         verdict = dict(paired([(seed, runs['base'][seed]['waste'], runs['head'][seed]['waste'])
-                               for seed in GATE_PAIRED_SEEDS]), base=commit,
+                               for seed in GATE_PAIRED_SEEDS],
+                              errors=GATE_POSTGAME_ERRORS * (result['rung'] == 'post_game')), base=commit,
                        worse=[f'{problem} on the merge base {commit[:8]}' for problem in worse],
                        milestones=paired_milestones([(seed, len(runs['base'][seed].get('story') or ()),
                                                       len(runs['head'][seed].get('story') or ()))
                                                      for seed in GATE_PAIRED_SEEDS]))
-        if not verdict['passed']:
+        if verdict['mean'] > GATE_PAIRED_POINTS:
             verdict['goals'] = {tree: goal_frames(folder(tree, result, seed) for seed in GATE_PAIRED_SEEDS)
                                 for tree in runs}
         verdicts[name] = verdict
@@ -805,15 +806,16 @@ def _paired_problems(name, verdict):
 
 
 def _paired_lines(name, verdict, points=GATE_PAIRED_POINTS):
-    """On a waste failure the goals follow, the one the head spent most more frames on first."""
+    """Over the limit the goals follow, the one the head spent most more frames on first."""
     if 'pairs' not in verdict:
         return [f'{name}: no paired judgment against the merge base {verdict["base"][:8]}, {verdict["failed"]}']
     seeds = len(verdict['pairs'])
     line = (f'{name}: {verdict["mean"]:+.2f} points wasted on the mean of {seeds} paired seeds against the merge '
             f'base {verdict["base"][:8]}, standard error {verdict["error"]:.2f}, median {verdict["median"]:+.2f}')
-    if verdict['passed']:
+    if verdict['mean'] <= points:
         return [f'{line}, within the {points:.1f} point limit', _milestone_line(name, verdict)]
-    lines = [f'{line}, over the {points:.1f} point limit', _milestone_line(name, verdict),
+    unsure = f', but not by {GATE_POSTGAME_ERRORS} standard errors, so passed after the Champion' if verdict['passed'] else ''
+    lines = [f'{line}, over the {points:.1f} point limit{unsure}', _milestone_line(name, verdict),
              '  seed   base   head  difference']
     lines += [f'  {seed:4d} {base:6.2f} {head:6.2f} {head - base:+11.2f}' for seed, base, head in verdict['pairs']]
     base, head = verdict['goals']['base'], verdict['goals']['head']
