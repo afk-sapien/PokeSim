@@ -290,7 +290,7 @@ def test_completed_reports_each_new_flag_once(monkeypatch):
     assert history == [1, 2]
 
 
-def test_trade_requests_answer_again_when_a_flag_the_dex_a_copy_or_a_return_changes(monkeypatch):
+def test_trade_requests_answer_again_when_a_flag_or_the_dex_changes_and_a_return_asks_for_nothing(monkeypatch):
     value = {'flags': 0}
     monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: value['flags'])
     data = SimpleNamespace(symbols={'wTradeFlags': [0, 0]}, game='gold', encounters=[{'species': 69}])
@@ -305,8 +305,6 @@ def test_trade_requests_answer_again_when_a_flag_the_dex_a_copy_or_a_return_chan
     value['flags'], snapshot.owned = 0, frozenset(range(1, 252))
     assert not npc_trades.requests(policy, snapshot, b'')
     policy.returned = {95}
-    assert npc_trades.requests(policy, snapshot, b'') == {69}
-    snapshot.party = (mon(69),)
     assert not npc_trades.requests(policy, snapshot, b'')
 
 

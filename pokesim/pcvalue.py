@@ -1021,6 +1021,13 @@ def releases(rated, needed, active_box=None, kept=None):
                                            -per_box[turn(row), row.entry.slot[0]], row.entry.slot))
 
 
+def spares(rated, dex, headroom, active_box=None):
+    """The copies of ``dex`` a PC visit could let go with ``headroom`` free box slots, the first to go first. A returned
+    in-game trade takes no other."""
+    return [row.entry.record for row in lowest(rated, len(rated), active_box)
+            if row.entry.dex == dex and refill_takes(row, headroom, rated)]
+
+
 SHOWN = 5
 
 

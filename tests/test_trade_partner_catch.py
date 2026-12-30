@@ -1,5 +1,5 @@
-"""A ready in-game trade with no copy it may give asks for a catch of the species it wants. The draw offers
-that catch as a partner hunt, and the battle keeps the first copy it meets."""
+"""A ready in-game trade for a missing entry with no copy it may give asks for a catch of the species it wants. The
+draw offers that catch as a partner hunt, and the battle keeps the first copy it meets."""
 import random
 from dataclasses import asdict, replace
 from unittest.mock import Mock
@@ -26,7 +26,7 @@ def fighter(number, level=100, dvs=PLAIN):
 
 
 def postgame(party):
-    return state(map=MAPS['ROUTE_1'], money=999999, hall_of_fame_count=1, owned=frozenset(range(1, 152)),
+    return state(map=MAPS['ROUTE_1'], money=999999, hall_of_fame_count=1, owned=frozenset(range(1, 152)) - {GIVEN},
                  items=tuple((ITEMS[item], 10) for item in ('POKE_BALL', 'OLD_ROD', 'GOOD_ROD', 'SUPER_ROD')),
                  party=party, box_counts=(0,) * 12)
 
