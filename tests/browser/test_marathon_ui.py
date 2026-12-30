@@ -22,8 +22,6 @@ def test_marathon_checkpoint_updates_in_place(page, game, monkeypatch):
     expect(page.locator('#decision')).to_contain_text('Head to Pallet Town')
     project.update(checkpoint=3, race_frames=36000)
     project['gains']['steps'] = 1234
-    expect(page.locator('#decision')).to_contain_text('Vermilion City', timeout=15000)
-    expect(page.locator('#decision')).to_contain_text('Checkpoint 3 of 11')
-    expect(page.locator('#decision')).to_contain_text('10:00')
+    expect(page.locator('#decision')).to_have_text('Vermilion City · Checkpoint 3 of 11 · Running for 10:00', timeout=15000)
     expect(page.locator('#objective')).to_have_text('Kanto Marathon')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')

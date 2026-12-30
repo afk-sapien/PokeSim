@@ -95,8 +95,8 @@ def test_a_clear_screen_is_kept_and_pushed_at_once(tmp_path):
     assert emu._retakes == ()
 
 
-def arrival(tmp_path, generation, screen):
-    """A game of ``generation`` that just arrived at the map of ``snap()``."""
+def arrival(tmp_path, generation, screen, event=Event('map', 'Arrived at Route 1', priority=2)):
+    """A game of ``generation`` that just arrived at the map of ``snap()``, or has another ``event`` there."""
     if generation == 1:
         emu = game(tmp_path, screen)
     else:
@@ -106,7 +106,7 @@ def arrival(tmp_path, generation, screen):
     emu.pb = SimpleNamespace(memory={FADE_PALETTE: 0}, screen=SimpleNamespace(image=screen[0]))
     emu.place = snap().map
     emu._loaded_map = lambda: emu.place
-    emu._event(Event('map', 'Arrived at Route 1', priority=2), snap())
+    emu._event(event, snap())
     return emu
 
 
@@ -120,10 +120,11 @@ def pass_frames(emu, screen, image, palette, frames):
     return entry
 
 
+@pytest.mark.parametrize('event', (Event('map', 'Arrived at Route 1', priority=2), Event('trainer', 'Defeated Red', priority=4)))
 @pytest.mark.parametrize('generation', (1, 2))
-def test_an_arrival_is_pictured_once_the_fade_is_over(tmp_path, generation):
-    screen = [solid((255, 255, 255))]
-    emu = arrival(tmp_path, generation, screen)
+def test_an_arrival_and_a_won_battle_are_pictured_once_the_fade_is_over(tmp_path, generation, event):
+    screen = [scene()]
+    emu = arrival(tmp_path, generation, screen, event)
     [arrived] = emu.store.events()
     assert arrived['shot'] is None
     assert pass_frames(emu, screen, scene(), 0x90, 40)['shot'] is None      # half faded
@@ -131,7 +132,7 @@ def test_an_arrival_is_pictured_once_the_fade_is_over(tmp_path, generation):
     entry = pass_frames(emu, screen, scene(), 0xE4, 4)
     assert not blank_frame(Image.open(emu.store.shots / entry['shot']).convert('RGB'))
     assert (entry['ts'], entry['map']) == (arrived['ts'], arrived['map'])
-    assert [title for title, _ in emu.ntfy.sent] == ['Arrived at Route 1'] and emu._retakes == ()
+    assert [title for title, _ in emu.ntfy.sent] == [event.title] and emu._retakes == ()
 
 
 @pytest.mark.parametrize('generation', (1, 2))

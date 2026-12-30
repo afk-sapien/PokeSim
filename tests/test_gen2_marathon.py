@@ -135,7 +135,8 @@ def test_a_full_race_is_timed_journaled_and_recorded(data):
     frame = run_course(policy, points[:1], 1000)
     assert [event['title'] for event in marathon.take_events(policy)] == ['The Johto Marathon is on!']
     goal = step(policy, at(points[0], frame))
-    assert goal.map_name == 'CHERRYGROVE_CITY' and 'Checkpoint 1 of 10' in goal.label
+    assert goal.map_name == 'CHERRYGROVE_CITY'
+    assert goal.label.endswith('Cherrygrove City · Checkpoint 1 of 10 · Running for 0:00')
     shown = marathon.details(policy)
     assert shown['name'] == 'Johto Marathon' and shown['current']['started'] and shown['total_checkpoints'] == 10
     for index, point in enumerate(points[1:-1], start=1):
