@@ -1,0 +1,132 @@
+"""Short visits to places and people a finished game has nothing to gain from, at most one a game day
+(docs/design/goal-queue.md section 7).
+
+Each generation keeps a table of ``Sight`` rows, says which of them can be visited now and presses the buttons. Which
+one comes next, how a visit goes on once something opened and when it counts is the same for both.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .goals import Abandon
+
+HOUR = 216000
+DAY = 24 * HOUR
+# Frames a visit may take with its walk, heals and battles.
+LIMIT = HOUR // 3
+# Frames the best moment stays on the screen, and into it when its picture is taken.
+LOOK, PICTURE = 240, 120
+# Frames without a text after which the person has nothing more to say.
+SETTLE = 90
+
+
+@dataclass(frozen=True)
+class Stop:
+    """Where to go and what to do there. ``who`` is the name of a person or sign on ``map``, or a tile with the way to
+    face, as (x, y, facing). A tile with no way to face starts the scene by itself."""
+    map: str
+    who: object = None
+    # The row to choose in the menu or question that opens.
+    answer: int = 0
+    # Whether it asks for a team member.
+    member: bool = False
+
+
+@dataclass(frozen=True)
+class Sight:
+    key: str
+    # What the live page says while the visit runs, and the journal after it.
+    title: str
+    told: str
+    stops: tuple[Stop, ...]
+    # The words on the screen at the best moment. A visit that never shows them does not count. Without any, the first
+    # text of the last stop is it.
+    shows: str = ''
+    # How many pages of that moment to turn before leaving with B, or None to read to the end.
+    pages: int | None = None
+    # Game days before the next visit.
+    rest: int = 3
+    # What it needs: species owned, money, and an entry free in the bag.
+    owned: int = 0
+    money: int = 0
+    room: bool = False
+    # The weekdays, 0 for Sunday, and the hours it is open. Empty for always.
+    weekdays: frozenset[int] = frozenset()
+    hours: frozenset[int] = frozenset()
+    # The flag the visit sets, which tells whether it counted. Nothing is left to see while it is set.
+    flag: str | None = None
+    # Shown once for ever, and a milestone in the journal.
+    milestone: bool = False
+    # Comes before the others and outside the one a day, until it was seen.
+    first: bool = False
+
+
+# The fields a visit writes once it is under way.
+RUN = frozenset({'stop', 'opened', 'quiet', 'seen', 'told', 'turned'})
+
+
+def _seen(kept, row):
+    return kept.get(row.key, (0, 0))[1]
+
+
+def due(rows, kept, clock):
+    """The rows whose rest is over, the one to visit next first. ``kept`` holds (the clock of the last visit, how many
+    counted) by key, and a visit that failed rests as long as one that did not."""
+    today = any(clock - last < DAY for last, _ in kept.values())
+    found = [(not row.first or _seen(kept, row) > 0, kept.get(row.key, (-1, 0))[0], place, row)
+             for place, row in enumerate(rows)
+             if (row.key not in kept or clock - kept[row.key][0] >= row.rest * DAY)
+             and not (row.milestone and _seen(kept, row))]
+    return [row for later, _, _, row in sorted(found, key=lambda entry: entry[:3]) if not (later and today)]
+
+
+def note(kept, row, clock, counted=False):
+    """``kept`` with a visit to ``row`` that started at ``clock``, or that ``counted`` then."""
+    return {**kept, row.key: [clock, _seen(kept, row) + counted]}
+
+
+def offer(row, clock):
+    """The goal of a visit to ``row`` that starts at ``clock``."""
+    return {'method': 'sight', 'sight': row.key, 'key': f'sight:{row.key}', 'stop': 0, 'since': clock}
+
+
+def finished(row, run, clock, flagged):
+    """Whether the visit ``run`` is over, or an Abandon when it showed nothing. ``flagged`` says whether the flag of
+    ``row`` is set."""
+    if clock - run['since'] >= LIMIT:
+        return Abandon('The visit took too long')
+    if run['stop'] < len(row.stops):
+        return False
+    return bool(flagged if row.flag else run.get('told')) or Abandon('There was nothing to see')
+
+
+def follow(row, run, clock, text):
+    """What to do at the stop of ``run`` once something opened: 'wait', 'answer', 'a', 'b' or 'picture', which waits
+    too. ``text`` is the upper case text on the screen, or None in the overworld."""
+    if text is None:
+        if clock - run.setdefault('quiet', clock) >= SETTLE:
+            run['stop'] += 1
+            run.pop('opened')
+            run.pop('quiet')
+        return 'wait'
+    run.pop('quiet', None)
+    best = row.shows in text if row.shows else run['stop'] == len(row.stops) - 1
+    if best and clock - run.setdefault('seen', clock) < LOOK:
+        if not run.get('told') and clock - run['seen'] >= PICTURE:
+            run['told'] = True
+            return 'picture'
+        return 'wait'
+    if row.pages is None or 'seen' not in run:
+        return 'answer'
+    if best and run.setdefault('turned', 0) < row.pages:
+        run['turned'] += 1
+        # The next page stays as long.
+        run['seen'] = clock
+        return 'a'
+    return 'b'
+
+
+def entry(row):
+    """The journal entry of a visit, a milestone or a small one."""
+    return {'type': 'visit', 'title': row.told, 'priority': 4 if row.milestone else 2,
+            'tags': 'mortar_board' if row.milestone else 'camera'}

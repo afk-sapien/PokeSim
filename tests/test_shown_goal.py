@@ -129,6 +129,8 @@ GEN1 = [
     ('rod', project_of('rod', room='FUCHSIA_GOOD_ROD_HOUSE'), {}, 'collect_rod', NOTHING),
     ('amber', project_of('amber'), {}, 'collect_amber', NOTHING),
     ('day_care', project_of('day_care', **HELD), {}, 'collect_day_care', NOTHING),
+    ('sight', {'method': 'sight', 'sight': 'museum', 'key': 'sight:museum', 'stop': 0, 'since': 0}, {}, 'collect_sight',
+     NOTHING),
 ]
 
 

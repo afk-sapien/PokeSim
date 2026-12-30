@@ -1,0 +1,192 @@
+"""A finished Red, Blue or Yellow run visits a place for the sight of it now and then (planning/sights.py)."""
+import json
+import random
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from pokesim.planning import sights as places
+from pokesim.planning.goals import Abandon
+from pokesim.planning.sights import DAY, LIMIT, LOOK, PICTURE, SETTLE, Sight, Stop
+from pokesim.policies import jobs, kinds, sights
+from pokesim.policies.collection import CENTERS, MAPS, VISIT_LOOK, Collection
+from pokesim.policies.progression import BAG_SLOTS
+from pokesim.strategy_data import ITEMS
+from test_gen1_requests import ask, hunt as request
+from test_rotation_gen1 import PLAN, TAUROS, anywhere, done, sid
+from test_strategy import flags
+
+DIPLOMA = Sight('diploma', 'Fetching it', 'Got it', (Stop('A'),), shows='DIPLOMA', milestone=True, first=True)
+OAK = Sight('oak', 'Asking', 'Asked', (Stop('B'),), first=True)
+HOME = Sight('home', 'Going home', 'Was home', (Stop('C'),))
+ZOO = Sight('zoo', 'Looking', 'Looked', (Stop('D'), Stop('E')))
+ROWS = (HOME, DIPLOMA, OAK, ZOO)
+
+
+def keys(kept, clock):
+    return [row.key for row in places.due(ROWS, kept, clock)]
+
+
+def test_the_diploma_and_oak_come_at_once_and_the_rest_one_a_day_the_longest_unseen_first():
+    kept, clock = {}, 5 * DAY
+    assert keys(kept, clock) == ['diploma', 'oak', 'home', 'zoo']
+    kept = places.note(places.note(kept, DIPLOMA, clock), DIPLOMA, clock, counted=True)
+    assert keys(kept, clock + 1) == ['oak']
+    kept = places.note(kept, OAK, clock + 1, counted=True)
+    assert keys(kept, clock + 2) == []
+    assert keys(kept, clock + 1 + DAY) == ['home', 'zoo']
+    kept = places.note(kept, HOME, clock + 1 + DAY, counted=True)
+    assert keys(kept, clock + 1 + 2 * DAY) == ['zoo']
+    kept = places.note(kept, ZOO, clock + 1 + 2 * DAY, counted=True)
+    # Oak is the longest unseen now, and the diploma never comes again.
+    assert keys(kept, clock + 1 + 9 * DAY) == ['oak', 'home', 'zoo']
+
+
+def test_a_visit_that_showed_nothing_rests_like_any_other_and_a_milestone_is_tried_again():
+    kept = places.note({}, DIPLOMA, 0)
+    assert 'diploma' not in keys(kept, DIPLOMA.rest * DAY - 1)
+    assert keys(kept, DIPLOMA.rest * DAY)[0] == 'oak'
+    assert 'diploma' in keys(kept, DIPLOMA.rest * DAY)
+
+
+def test_the_best_moment_stays_on_the_screen_and_its_picture_is_taken_once():
+    run = {'stop': 0, 'opened': True}
+    assert places.follow(DIPLOMA, run, 0, 'CONGRATULATIONS!') == 'answer'
+    assert [places.follow(DIPLOMA, run, clock, 'DIPLOMA') for clock in (10, 10 + PICTURE, 11 + PICTURE)] == [
+        'wait', 'picture', 'wait']
+    assert places.follow(DIPLOMA, run, 10 + LOOK, 'DIPLOMA') == 'answer'
+    assert places.follow(DIPLOMA, run, 500, None) == 'wait' and run['stop'] == 0
+    places.follow(DIPLOMA, run, 500 + SETTLE, None)
+    assert run['stop'] == 1 and 'opened' not in run
+
+
+def test_a_row_with_pages_turns_that_many_and_leaves_with_b():
+    row = Sight('teams', 'Looking', 'Looked', (Stop('PC', answer=3),), shows='TEAM', pages=2)
+    run, taken = {'stop': 0, 'opened': True}, []
+    assert places.follow(row, run, 0, 'LOG OFF') == 'answer'
+    for clock in range(1, 4 * LOOK, 10):
+        taken.append(places.follow(row, run, clock, 'TEAM 1'))
+    assert [press for press in taken if press != 'wait'][:3] == ['picture', 'a', 'a'] and taken[-1] == 'b'
+    assert places.follow(row, run, 5 * LOOK, 'LOG OFF') == 'b'
+
+
+def test_a_flag_and_not_a_text_tells_whether_a_visit_with_one_counted():
+    gift = Sight('gift', 'Going', 'Got one', (Stop('A'),), flag='EVENT_GOT_TM29')
+    run = {'since': 0, 'stop': 1, 'told': True}
+    assert places.finished(gift, run, 1, True) is True
+    assert places.finished(gift, run, 1, False) == Abandon('There was nothing to see')
+
+
+@pytest.mark.parametrize('row', sights.ROWS, ids=lambda row: row.key)
+def test_every_row_names_a_place_to_stand_and_plain_words(row):
+    s = SimpleNamespace(map=1, x=2, y=3)
+    for stop in row.stops:
+        goal = sights.goal(s, row, stop, CENTERS)
+        assert goal.targets and goal.key == 'collect_sight' and goal.title == row.title
+        assert stop.map == sights.PIKACHU or goal.facing
+    assert not any(word in (row.title + row.told).lower() for word in ('outing', 'sight'))
+    assert row.room == bool(row.flag)
+
+
+def finished():
+    c, snapshot, _ = done()
+    c.clock = 10 * DAY
+    return c, snapshot, anywhere()
+
+
+def picked(c, snapshot, nav):
+    return c.pick(snapshot, nav, random.Random(0), PLAN)
+
+
+def test_a_finished_run_fetches_the_diploma_first_and_sets_its_turn_aside():
+    c, snapshot, nav = finished()
+    c.project = {'method': 'train', 'parent': sid(128), 'target_level': 100, 'key': 'train', 'initial_level': 90}
+    goal, _, start = picked(c, snapshot, nav)
+    assert goal.title == 'Fetching the diploma for a finished Pokédex'
+    assert c.sights == {} and c.project['method'] == 'train'
+    start()
+    assert c.project_key == 'sight:diploma' and c.paused['project']['method'] == 'train'
+    assert c.sights == {'diploma': [c.clock, 0]}
+    # The Queue page goes on naming the turn, and no list of coming turns holds the visit.
+    policy = SimpleNamespace(collection=c, requests=None)
+    assert jobs.now(policy, snapshot).job.kind == 'train'
+
+
+def test_a_visit_ends_when_it_was_seen_and_the_turn_goes_on():
+    c, snapshot, nav = finished()
+    picked(c, snapshot, nav)[2]()
+    c.project.update(stop=1, told=True)
+    c.observe(snapshot)
+    assert c.project is None and c.sights['diploma'][1] == 1 and c.history[-1].startswith('Completed: Fetching the diploma')
+
+
+@pytest.mark.parametrize('change, reason', [({'stop': 1}, 'There was nothing to see'), ({}, 'The visit took too long')])
+def test_a_visit_with_nothing_to_see_or_past_its_limit_is_given_up_and_rests(change, reason):
+    c, snapshot, nav = finished()
+    picked(c, snapshot, nav)[2]()
+    c.project.update(change)
+    c.clock += 0 if change else LIMIT
+    assert c.project.rules.finished(kinds.View(c, snapshot), c.project) == Abandon(reason)
+    c.observe(snapshot)
+    assert c.project is None and c.sights['diploma'][1] == 0
+    c.clock += VISIT_LOOK
+    assert c._pick_sight(snapshot, nav)[0].title == 'Showing Professor Oak the finished Pokédex'
+
+
+@pytest.mark.parametrize('project', [
+    {'method': 'marathon', 'key': 'marathon', 'checkpoint': 1},
+    {'method': 'rematch', 'key': 'rematch'},
+    {'method': 'safari_visit', 'key': 'safari', 'map': MAPS['SAFARI_ZONE_EAST'], 'entered': True},
+    {'method': 'grass', 'species': sid(128), 'map': 12, 'key': 'asked', 'request': 'a'},
+    {'method': 'gift', 'species': sid(133), 'map': 128, 'fragment': 'EEVEE_POKEBALL', 'key': 'eevee'},
+], ids=lambda project: project['key'])
+def test_no_visit_cuts_into_a_race_a_league_run_a_paid_entry_a_request_or_another_visit(project):
+    c, snapshot, nav = finished()
+    c.project = project
+    assert c._pick_sight(snapshot, nav) is None
+
+
+def test_no_visit_starts_in_a_battle_or_before_a_persons_request():
+    c, snapshot, nav = finished()
+    assert c._pick_sight(replace(snapshot, in_battle=1), nav) is None
+    snapshot = replace(snapshot, party=(TAUROS,), stored_pokemon=())
+    asked = ask(c, request('a', 128))
+    goal, _, start = picked(c, snapshot, nav)
+    start()
+    assert c.project.get('request') == 'a' and asked.running == 'a' and c.sights == {}
+
+
+def test_a_place_with_no_way_or_a_need_not_met_is_left_out(monkeypatch):
+    c, snapshot, nav = finished()
+    monkeypatch.setattr(sights, 'ROWS', (sights.BY_KEY['museum'],))
+    assert c._pick_sight(replace(snapshot, money=49), nav) is None
+    c.look_for_sight = 0
+    nav.distance_lookup.return_value = lambda targets: None
+    assert c._pick_sight(snapshot, nav) is None and c.sights == {}
+    psychic = sights.BY_KEY['psychic']
+    snapshot = replace(snapshot, event_flags=flags('EVENT_GOT_POKEDEX'))
+    assert sights.ready(snapshot, psychic)
+    assert not sights.ready(replace(snapshot, items=((ITEMS['POTION'], 1),) * BAG_SLOTS), psychic)
+    assert not sights.ready(replace(snapshot, event_flags=flags('EVENT_GOT_TM29')), psychic)
+    assert not sights.ready(replace(snapshot, owned=frozenset(range(1, 150))), sights.BY_KEY['diploma'])
+
+
+def test_the_places_seen_survive_a_save_and_an_older_save_has_none():
+    c, snapshot, nav = finished()
+    picked(c, snapshot, nav)[2]()
+    saved = json.loads(json.dumps(c.state_dict()))
+    loaded = Collection()
+    loaded.load(saved)
+    assert loaded.sights == {'diploma': [10 * DAY, 0]} and loaded.project == c.project
+    del saved['sights']
+    loaded.load(saved)
+    assert loaded.sights == {}
+
+
+def test_the_diploma_is_a_milestone_and_any_other_visit_a_small_entry():
+    from pokesim.events import Event
+    from pokesim.store import MILESTONE_PRIORITY
+    entries = {row.key: Event(**places.entry(row)) for row in sights.ROWS}
+    assert all(entry.notable for entry in entries.values())
+    assert [key for key, entry in entries.items() if entry.priority >= MILESTONE_PRIORITY] == ['diploma']

@@ -9,13 +9,14 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, replace
 
 from ..planning import rotation
+from ..planning import sights as places
 from ..planning.goals import Abandon, Rules
 from ..planning.stance import HUNT, TRAIN
 from ..progress_events import Choice
 from ..shiny import is_shiny
 from ..strategy_data import ITEMS, MAPS, WORLD, event_set
 from . import collection as c
-from . import marathon, requests, training
+from . import marathon, requests, sights, training
 from .move_development import evolution_wait, move_name
 from .navigation import CYCLING_HILL
 from .progression import BAG_SLOTS, Goal, approaches_to, at, bag_room, object_goal
@@ -678,9 +679,32 @@ class DayCare(Kind):
         return f'{c.name(run["parent"])} at the Day Care'
 
 
+class Sight(Kind):
+    """A visit to a place for the sight of it (planning/sights.py)."""
+    kind = 'sight'
+    category = 'exploration'
+    about = 'visit a place or a person for the fun of it'
+    run = BASE_RUN | places.RUN
+
+    def key(self, p):
+        return f'sight:{p["sight"]}'
+
+    def target(self, view, p):
+        row = sights.BY_KEY[p['sight']]
+        return sights.goal(view.s, row, row.stops[min(p['stop'], len(row.stops) - 1)], c.CENTERS)
+
+    def finished(self, view, run):
+        row = sights.BY_KEY[run['sight']]
+        return places.finished(row, run, view.collection.clock,
+                               bool(row.flag) and event_set(view.s.event_flags, row.flag))
+
+    def label(self, run):
+        return sights.BY_KEY[run['sight']].title
+
+
 RULES = {rules.kind: rules for rules in (
     Grass(), Surf(), Fish(), Safari(), SafariVisit(), Static(), Gift(), Trade(), Fossil(), ReturnFossil(), Marathon(),
-    Rematch(), Trainer(), Explore(), Prize(), Rod(), Amber(), Evolve(), Train(), DayCare())}
+    Rematch(), Trainer(), Explore(), Prize(), Rod(), Amber(), Evolve(), Train(), DayCare(), Sight())}
 OTHER = Kind()
 
 

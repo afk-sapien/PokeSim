@@ -31,7 +31,8 @@ from ..planning.conditions import Can, Count, Item, Requirements, feasible
 from ..planning.ledger import MONEY, Need, box_wanted
 from ..planning.monitor import ProgressEvent
 from ..planning.goals import Abandon, GoalRun
-from . import kinds, training, marathon, league_rotation, requests
+from ..planning import sights as places
+from . import kinds, training, marathon, league_rotation, requests, sights
 from .. import fair_dvs, progress_events
 from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
@@ -291,7 +292,7 @@ def candidate(project, travel, tails, owned, wild=None, bars=None):
     return Candidate(project.get('key', method), tier, value, frames, goal=project_kind(project))
 
 
-VISIT_METHODS = frozenset(('gift', 'fossil', 'trade', 'day_care', 'amber', 'rod', 'return_fossil'))
+VISIT_METHODS = frozenset(('gift', 'fossil', 'trade', 'day_care', 'amber', 'rod', 'return_fossil', 'sight'))
 
 
 def visits(project):
@@ -443,7 +444,7 @@ def budget_line(project, outcome, counted):
 
 
 def project_label(project):
-    return name(project['species']) if project.get('species') else project['method'].title()
+    return kinds.rules(project['method']).label(project)
 
 
 CENTERS = tuple((m, 13, 4) for m, w in WORLD.items() if 'Pokecenter' in w['name'] and w['width'] == 14)
@@ -881,6 +882,9 @@ class Collection:
         self.rotation = rotation.Rotation()
         # The clock each visit on offer was first seen at, by key, and the clock of the next look for one.
         self.visits_since, self.look_again = {}, 0
+        # (The clock of the last visit, how many counted) of each place seen for fun, by its key in the table
+        # (policies/sights.py), and the clock of the next look for one.
+        self.sights, self.look_for_sight = {}, 0
         # Species left for a new move, member or ball, by throw_signature.
         self.deferred_catches = {}
         # The partners other adventures ask for. Never saved.
@@ -1388,7 +1392,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go','sights')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1498,7 +1502,8 @@ class Collection:
             if key in data and key not in ('director', 'remaining', 'rotation'):
                 setattr(self,key,data[key])
         self.rotation = rotation.Rotation(data.get('rotation'))
-        self.look_again = 0
+        self.look_again = self.look_for_sight = 0
+        self.sights = data.get('sights', {})
         self.next_marathon += self.clock_shift(data)
         # A reload keeps the frames each project spent, so the save's budget and idle count are taken
         # only when the director had no tables yet. Older saves kept the retry times beside it.
@@ -1840,6 +1845,8 @@ class Collection:
         self.history = (self.history + [f'{done}: {project.rules.label(project)}'])[-6:]
         self.director.finish(project, self.clock, finished, reason, made_progress(project))
         self.project = None
+        if finished and project['method'] == 'sight':
+            self.sights = places.note(self.sights, sights.BY_KEY[project['sight']], self.clock, counted=True)
         if finished and project['method'] == 'marathon' and project.get('request'):
             self.requests().finish(project['request'])
         # A stone takes a minute, and one turn could use up every spare.
@@ -2007,9 +2014,7 @@ class Collection:
         # Not in ``observe``, which sees an angler only in the middle of a cast.
         if self.project and self.rotation.over and takes_turn(self.project) and not s.in_battle:
             self._end_turn(self.project)
-        asked = self._pick_visit(s, nav)
-        if asked is None and not (self.project and visits(self.project)):
-            asked = self.pick_request(s, nav)
+        asked = self._pick_visit(s, nav) or self._pick_between(s, nav)
         if asked is not None:
             return asked
         if self.project is None and self.paused is not None:
@@ -2147,6 +2152,32 @@ class Collection:
             if goal is not None:
                 return goal, option, partial(self._interrupt, s, nav, project, option)
         return None
+
+    def _pick_between(self, s, nav):
+        """The pick for a request, or else for a place to visit. Neither ends a visit under way."""
+        if self.project and visits(self.project):
+            return None
+        return self.pick_request(s, nav) or self._pick_sight(s, nav)
+
+    def _pick_sight(self, s, nav):
+        """The pick for a place to visit for fun (planning/sights.py), or None. No request waits for one."""
+        if (s.in_battle or self.clock < self.look_for_sight or self.day_care_errand is not None
+                or self.project is not None and (self.project.get('request') or not leaves_for_visit(self.project))):
+            return None
+        self.look_for_sight = self.clock + VISIT_LOOK
+        distance_to = nav.distance_lookup((s.map, s.x, s.y), s.frame)
+        for row in places.due(sights.ROWS, self.sights, self.clock):
+            project = places.offer(row, self.clock)
+            goal = self.goal(s, project)
+            travel = distance_to(goal.targets) if sights.ready(s, row) else None
+            if travel is not None:
+                option = candidate(project, travel, {}, s.owned)
+                return goal, option, partial(self._visit_sight, s, nav, row, project, option)
+        return None
+
+    def _visit_sight(self, s, nav, row, project, option):
+        self.sights = places.note(self.sights, row, self.clock)
+        self._interrupt(s, nav, project, option)
 
     def _interrupt(self, s, nav, project, option):
         self._set_aside('A short visit goes first')
