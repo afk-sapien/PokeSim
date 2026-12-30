@@ -991,6 +991,18 @@ class Collection:
             works.pop(0)
         return []
 
+    def _pastime(self, draw):
+        """What ``offers`` returns when no work is left, so the game never walks about to wait: a League run, or while
+        that one stands down a visit or a race in turn, before its rest is over."""
+        fun = [places.offer(row, self.clock) for row in places.due(sights.ROWS, self.sights, math.inf) if sights.ready(draw.s, row)]
+        if self.marathon_open(draw.s, draw.nav):
+            first = places.latest(self.sights) >= self.next_marathon - marathon.INTERVAL
+            fun.insert(0 if first else len(fun), marathon.candidate())
+        league = {'method': 'rematch', 'hof_count': draw.s.hall_of_fame_count}
+        order = self._late(draw, league) or [found for project in fun for found in self._late(draw, project)]
+        self.only_filler = bool(order)
+        return [option for option, _ in order], {option.key: project for option, project in order}, draw.travel, draw.labels
+
     def day_care_offer(self, s, preferences):
         """The Day Care errand the draw offers after the Champion, or None.
 
@@ -2096,6 +2108,8 @@ class Collection:
         if project['method'] == 'marathon':
             self.next_marathon = self.clock + marathon.INTERVAL
             self.marathon_previous = None
+        if project['method'] == 'sight':
+            self.sights = places.note(self.sights, sights.BY_KEY[project['sight']], self.clock)
         if project['method'] == 'day_care' and not project.get('return_leg'):
             self.day_care_errand = dict(project)
         self.idle_frames = 0
@@ -2140,7 +2154,8 @@ class Collection:
         self._draw_places(draw, rng)
         for project in self._shiny_hunts(draw):
             self._add(draw, project)
-        return self._weigh(draw, lent, waiting)
+        offered = self._weigh(draw, lent, waiting)
+        return offered if offered[0] else self._pastime(draw)
 
     def _pick_visit(self, s, nav):
         """The pick for a short visit that is ready while a longer turn runs, or None. Its start sets the turn
@@ -2182,12 +2197,8 @@ class Collection:
             travel = distance_to(goal.targets) if sights.ready(s, row) else None
             if travel is not None:
                 option = candidate(project, travel, {}, s.owned)
-                return goal, option, partial(self._visit_sight, s, nav, row, project, option)
+                return goal, option, partial(self._interrupt, s, nav, project, option)
         return None
-
-    def _visit_sight(self, s, nav, row, project, option):
-        self.sights = places.note(self.sights, row, self.clock)
-        self._interrupt(s, nav, project, option)
 
     def _interrupt(self, s, nav, project, option):
         self._set_aside('A short visit goes first')

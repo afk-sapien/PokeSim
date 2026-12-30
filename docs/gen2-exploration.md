@@ -79,8 +79,8 @@ wins and restores the original team. It compares usable attacks when choosing
 partners, trains them to their bracket cap and prepares the temporary party
 in Olivine so missing field moves cannot strand it. A failed challenge is a normal result and
 does not prevent the adventure from continuing. The Tower is played once, since
-no goal needs its prize. After the Champion, a League run only earns money a goal
-needs. When Mom has saved enough of the prizes, the player goes home and takes
+no goal needs its prize. After the Champion, a League run earns money a goal
+needs, or fills the time when no other work is left. When Mom has saved enough of the prizes, the player goes home and takes
 the money from her instead. Once Red is beaten, she is asked only in the game
 week after a League win.
 

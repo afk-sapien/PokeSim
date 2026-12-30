@@ -9,7 +9,7 @@ import pytest
 from pokesim.planning import sights as places
 from pokesim.planning.goals import Abandon
 from pokesim.planning.sights import DAY, LIMIT, LOOK, PICTURE, SETTLE, Sight, Stop
-from pokesim.policies import jobs, kinds, sights
+from pokesim.policies import jobs, kinds, marathon, sights
 from pokesim.policies.collection import CENTERS, MAPS, VISIT_LOOK, Collection
 from pokesim.policies.progression import BAG_SLOTS
 from pokesim.state import journal
@@ -112,6 +112,35 @@ def test_a_finished_run_fetches_the_diploma_first_and_sets_its_turn_aside():
     # The Queue page goes on naming the turn, and no list of coming turns holds the visit.
     policy = SimpleNamespace(collection=c, requests=None)
     assert jobs.now(policy, snapshot).job.kind == 'train'
+
+
+def test_a_run_with_no_work_left_meets_the_league_and_without_it_the_fun_that_rested_longest():
+    c, snapshot, _ = done(balls=0)
+    c.clock, nav, snapshot = 10 * DAY, anywhere(), replace(snapshot, saffron_open=True)
+    c.director.completed.update(train=4)
+    nav.can_cut = True
+    # Every place was seen today and the race was run six hours ago, so all of them rest.
+    c.sights = {row.key: [c.clock - 100 - place, 1] for place, row in enumerate(sights.ROWS)}
+    # One place has had no way there for days, which must not keep the race waiting.
+    c.sights['oak'] = [1, 1]
+    c.next_marathon = c.clock + 1
+
+    def drawn():
+        options, projects, *_ = c.offers(snapshot, nav, random.Random(0))
+        return [projects[option.key] for option in options]
+    assert [project['method'] for project in drawn()] == ['rematch']
+    league = drawn()[0]
+    assert 'money' not in c.goal(snapshot, league).reason
+    # The League stands down after a loss.
+    c.director.monitor.stand_down(league['key'], c.clock)
+    assert drawn()[0]['method'] == 'marathon'
+    c.next_marathon = c.clock + marathon.INTERVAL
+    first = drawn()[0]
+    assert first['sight'] == 'oak'
+    # A visit that starts this way rests again from now on.
+    goal, _, start = picked(c, snapshot, nav)
+    start()
+    assert goal.key == 'collect_sight' and c.sights[first['sight']] == [c.clock, 1]
 
 
 def test_a_visit_ends_when_it_was_seen_and_the_turn_goes_on():

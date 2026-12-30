@@ -8,8 +8,9 @@ from pokesim.gen2 import collection, explore, postgame, sights
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.policy.state import Saved
 from pokesim.gen2.turns import LOOK as LOOK_AGAIN
-from pokesim.planning.jobs import CATCH
+from pokesim.planning.jobs import CATCH, MARATHON
 from pokesim.planning.sights import DAY, LIMIT, LOOK, PICTURE, SETTLE
+from pokesim.policies.marathon import INTERVAL
 from test_gen2_requests import hunt, queue
 from test_gen2_turns import ALL, Run
 
@@ -77,6 +78,38 @@ def test_the_diploma_comes_first_then_oak_and_then_one_place_a_day(run):
     assert run.decide() == 'sight'
     assert run.policy.goal.label == sights.BY_KEY[run.policy.collection['sight']['sight']].title
     assert run.policy.collection['sight']['sight'] not in ('diploma', 'oak')
+
+
+def test_a_run_with_no_work_left_meets_the_league_and_without_it_the_fun_that_rested_longest(run, monkeypatch):
+    policy, now = run.policy, run.policy.clock
+    policy.completed['champion'] = 1
+    # Every place was seen today and the race was run six hours ago, so all of them rest.
+    seen = {row.key: [now - 100 - place, 1] for place, row in enumerate(sights.ROWS)}
+    # One place has had no way there for days, which must not keep the race waiting.
+    seen['oak'] = [1, 1]
+    policy.collection.update(sights=dict(seen), marathon={'records': {}, 'next': now + DAY, 'clock': 'play'})
+    monkeypatch.setattr(collection, 'league_verdict', lambda *args: None)
+    monkeypatch.setattr(collection, 'league_funding', lambda policy, snapshot, Goal: Goal('funds_will', 'Meet Will', 'WILLS_ROOM', 1, 1))
+    run.open = {}
+    assert run.decide() == 'funding' and policy.goal.key == 'funds_will'
+    assert policy.collection['funding'] == run.state.hall_of_fame_count + 1
+    # A team that lost there has to train first.
+    policy.collection['funding'] = None
+    monkeypatch.setattr(collection, 'league_verdict', lambda *args: 'train')
+
+    def race(policy, snapshot, mem, Goal, time, kind, start=True):
+        if kind != 'marathon' or policy.clock < policy.collection['marathon']['next']:
+            return None
+        policy.collection['postgame'] = {**postgame.state(policy), 'activity': {'kind': 'marathon', 'checkpoint': 0}}
+        return run.goal('postgame_marathon')
+    monkeypatch.setattr(postgame, 'journey', race)
+    policy.collection['marathon']['next'] = now + INTERVAL // 2
+    assert run.decide() == MARATHON
+    policy.collection.update(postgame=None, marathon={'records': {}, 'next': policy.clock + INTERVAL, 'clock': 'play'})
+    policy.turns.end(policy)
+    assert run.decide() == 'sight'
+    visit = policy.collection['sight']['sight']
+    assert seen[visit][0] < now - 100 and policy.collection['sights'][visit] == [policy.clock, 1]
 
 
 def test_a_turn_goes_on_after_a_visit_and_the_queue_never_names_one(run, monkeypatch):

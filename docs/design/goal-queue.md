@@ -113,7 +113,7 @@ Once a game day a finished adventure visits a place or a person only to see it, 
 
 ### League, Battle Tower and Bug-Catching Contest
 
-A League run earns money for a named job, such as the 3,000 a Day Care pair needs, and is never training or filler. None starts for a Game Corner prize while a missing legendary waits in its room. The Battle Tower and the Bug-Catching Contest are played for fun between two turns, at most once per game day each.
+A League run earns money for a named job, such as the 3,000 a Day Care pair needs. With no work left at all it runs for the battles, so the game never walks about to wait. While the League is closed too, a visit and a marathon take turns before their rest is over. None starts for a Game Corner prize while a missing legendary waits in its room. The Battle Tower and the Bug-Catching Contest are played for fun between two turns, at most once per game day each.
 
 ### The Queue page
 

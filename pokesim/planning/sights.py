@@ -80,6 +80,11 @@ def due(rows, kept, clock):
     return [row for later, _, _, row in sorted(found, key=lambda entry: entry[:3]) if not (later and today)]
 
 
+def latest(kept):
+    """The clock of the last visit to any place, 0 before the first."""
+    return max((last for last, _ in kept.values()), default=0)
+
+
 def note(kept, row, clock, counted=False):
     """``kept`` with a visit to ``row`` that started at ``clock``, or that ``counted`` then."""
     return {**kept, row.key: [clock, _seen(kept, row) + counted]}

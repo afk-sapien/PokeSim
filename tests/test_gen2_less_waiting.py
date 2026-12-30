@@ -507,7 +507,8 @@ def test_the_exp_share_holder_is_a_spare_but_never_traded(data):
     assert kept_item(data, state, holder) == EXP_SHARE
 
 
-def test_a_finished_run_with_nothing_to_do_walks_the_grass_and_names_the_wait(data, monkeypatch):
+def test_a_finished_run_that_may_not_enter_the_league_walks_the_grass_and_names_the_wait(data, monkeypatch):
+    from pokesim.gen2 import collection
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
     party = [mon(157, box=None, level=100)]
@@ -518,6 +519,7 @@ def test_a_finished_run_with_nothing_to_do_walks_the_grass_and_names_the_wait(da
     patrols = stub_activities(monkeypatch, **{'training.journey': train})
     assert journey(policy, snapshot(party), clock(), Goal).key == 'collection_train'
     # A clock-gated encounter keeps the walk that names it.
+    monkeypatch.setattr(collection, 'league_closed', lambda *args: True)
     patrols = stub_activities(monkeypatch)
     state = snapshot(party, owned=set(range(1, 252)) - {131})
     goal = journey(policy, state, clock(), Goal)

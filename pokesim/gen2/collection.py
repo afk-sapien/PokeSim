@@ -657,7 +657,7 @@ def league_funding(policy, snapshot, Goal):
     if not policy.in_league(snapshot):
         if snapshot.event('EVENT_WILLS_ROOM_ENTRANCE_CLOSED'):
             return Goal('funds_arrive', 'Return to the League reception', 'INDIGO_PLATEAU_POKECENTER_1F', 17, 10)
-        return policy.person(snapshot, 'funds_will', 'Challenge the League to fund the next expedition', 'WILLS_ROOM',
+        return policy.person(snapshot, 'funds_will', 'Challenge the League again', 'WILLS_ROOM',
                              'WillScript_Battle')
     for trainer, room in [('WILL', 'WILLS'), ('KOGA', 'KOGAS'), ('BRUNO', 'BRUNOS'), ('KAREN', 'KARENS')]:
         if not snapshot.event(f'EVENT_BEAT_ELITE_4_{trainer}'):
@@ -1356,7 +1356,35 @@ def journey(policy, snapshot, mem, Goal):
         rungs.offer('gifts', Tier.UPKEEP, new, ERRAND_FRAMES, lambda: flash_gift(policy, snapshot, pick.goal))
         policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
         pick = rungs.decision().pick
-    return idle(policy, snapshot, Goal, rungs, wait_name(wait), eggs) if pick is None else rungs.take(pick)
+    return idle(policy, snapshot, Goal, rungs, wait, eggs, partial(pastime, rungs, mem, Goal, ask)) if pick is None else rungs.take(pick)
+
+
+def pastime(rungs, mem, Goal, ask):
+    """Offer what runs when no work is left, so the game never walks about to wait: a League run, or while the team is
+    not ready for one a visit or a race in turn, before its rest is over."""
+    from ..planning.sights import latest
+    from ..policies.marathon import INTERVAL
+    from .marathon import records
+    from .sights import offer as sight
+    policy, snapshot = rungs.policy, rungs.snapshot
+    if 'champion' not in policy.completed:
+        return
+
+    def league():
+        if league_closed(policy, snapshot):
+            return None
+        policy.collection.update(funding=snapshot.hall_of_fame_count + 1, funding_pair=None)
+        return league_funding(policy, snapshot, Goal)
+
+    def race():
+        policy.collection['marathon'] = {**records(policy), 'next': 0}
+        ask(MARATHON, 'postgame', True)
+        rungs.settle([*rungs.works.values()])
+    rungs.offer('funding', Tier.PROGRESS, values.NEW_ENTRY, LEAGUE_FRAMES, league)
+    fun = [race, partial(sight, rungs, mem, Goal, rested=False)]
+    for offer in fun if latest(policy.collection.get('sights') or {}) >= records(policy)['next'] - INTERVAL else reversed(fun):
+        if not rungs.active():
+            offer()
 
 
 def before_all(rungs, mem, Goal, ask, visits):
@@ -1371,8 +1399,15 @@ def before_all(rungs, mem, Goal, ask, visits):
         visits()
 
 
-def idle(policy, snapshot, Goal, rungs, named, eggs):
-    """The goal while nothing can start: a passive one, or a walk."""
+def idle(policy, snapshot, Goal, rungs, wait, eggs, play):
+    """The goal while no work can start: the walk that hatches eggs, what ``play`` offers, another passive one or a
+    walk."""
+    if not (rungs.survey or eggs or any(goal.key == 'collection_hatch' for _, goal in rungs.passive)):
+        play()
+        policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
+        pick = rungs.decision().pick
+        if pick is not None:
+            return rungs.take(pick)
     policy.ladder_rung = policy.ladder_pick = policy.ladder_record = None
     if rungs.passive:
         name, passive = rungs.passive[0]
@@ -1380,7 +1415,7 @@ def idle(policy, snapshot, Goal, rungs, named, eggs):
         return _alone(policy, passive, name, Tier.FILLER, 0.0, ERRAND_FRAMES)
     # Carried eggs hatch on this walk, so only a walk without them is idle.
     policy.collection['phase'] = 'hatching' if eggs else 'waiting'
-    goal = patrol(policy, snapshot, Goal, waiting_label(snapshot, named))
+    goal = patrol(policy, snapshot, Goal, waiting_label(snapshot, wait_name(wait)))
     return _alone(policy, goal, 'collection', Tier.FILLER, 0.0, ERRAND_FRAMES)
 
 
