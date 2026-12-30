@@ -9,6 +9,15 @@ from ..navigation import field_moves
 from .state import Goal
 
 
+def goes_first(policy, snapshot):
+    """Whether a League run, or while a catch still has a place the trade a copy is held for, ends before a visit that
+    makes room starts."""
+    from ..collection import league_run_under_way
+    from ..release import TRADE_HOLDS
+    return (league_run_under_way(policy) or getattr(policy.goal, 'key', '').startswith('league_')
+            or any((policy.collection.get(TRADE_HOLDS) or {}).values()) and snapshot.can_catch)
+
+
 class StoragePart:
     def storage_units(self, snapshot):
         """The ledger's next box unit and the next one that can go straight from the box."""
@@ -99,7 +108,6 @@ class StoragePart:
         """The PC visit that releases spares while box slots are wanted. ``releasing`` says one is under way, which
         frees slots up to the refill mark."""
         from ...planning.ledger import box_wanted
-        from ..collection import league_run_under_way
         from ..release import headroom, pending, refill_takes
         unequipping = bool(self.collection.get('unequip')) or pending(self, snapshot)
         # A catch goes to a free party slot first, so a new visit counts those as room.
@@ -108,8 +116,7 @@ class StoragePart:
                 or snapshot.map == self.data.map_ids['POKECENTER_2F'] or self.collection.get('time_capsule_restore')
                 or self.collection.get('tower') or snapshot.bug_contest):
             return None
-        if not releasing and (league_run_under_way(self) or getattr(self.goal, 'key', '').startswith('league_')):
-            # A League run ends before a visit starts.
+        if not releasing and goes_first(self, snapshot):
             return None
         target = self.storage_target(snapshot)
         if target is None and not unequipping:
