@@ -76,7 +76,8 @@ class StorageController:
         """Every Pokémon scored as release_target scores it, for the PC tab. ``extra`` adds rows."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_rated(snapshot, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor,
-                             extra, team, hunt_focus(project), getattr(collection, 'version', None))
+                             extra, team, hunt_focus(project), getattr(collection, 'version', None),
+                             getattr(collection, 'let_go', None))
 
     @staticmethod
     def field_move_box(snapshot, goal_key):

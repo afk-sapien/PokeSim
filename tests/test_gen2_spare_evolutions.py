@@ -36,6 +36,21 @@ def test_a_spare_evolves_though_its_entry_is_owned(data):
     assert (PIDGEY, training.identity(copy)) in evolving(policy, state)
 
 
+def test_a_better_copy_that_took_the_last_place_lets_the_old_one_go_before_any_spare_evolves(data, monkeypatch):
+    from pokesim.gen2.release import last_place
+    old, new = two(level=15, dvs=(5,) * 5)
+    policy, state = held(data, old, new)
+    before = policy.pc_rated(state)
+    # The catch rule lets the new one in because the old one may go.
+    pair = [next(row.entry for row in before if row.entry.record is mon) for mon in (old, new)]
+    assert pcvalue.reserve_allows(pcvalue.rate(pair), pcvalue.UPGRADE_RESERVE)
+    state.party, state.box_counts = state.party * 6, (20,) * 14
+    assert last_place(policy, state) and not evolving(policy, state)
+    # With nothing to release, a spare evolution may be what lets a copy go.
+    monkeypatch.setattr(training, 'may_go', lambda row: False)
+    assert evolving(policy, state)
+
+
 @pytest.mark.parametrize('changes', [{'locked': True}, {'role': True}, {'friend': True}, {'requested': 'release'}])
 def test_a_pokemon_somebody_counts_on_does_not_evolve(data, changes):
     copy, best = two(level=15)
@@ -61,6 +76,20 @@ def test_the_best_copy_evolves_only_while_the_pc_would_keep_it(data):
     assert (PIDGEY, training.identity(best)) in evolving(*held(data, copy, best))
     better = [mon(PIDGEOTTO, position=place, dvs=(15,) * 5, level=60) for place in (2, 3)]
     assert (PIDGEY, training.identity(best)) not in evolving(*held(data, copy, best, *better))
+
+
+@pytest.mark.parametrize('kept,reason,status', [
+    ({'level': 100}, pcvalue.LEVEL_100, 'floor'), ({'level': 50, 'stat_exp': (65535,) * 5}, 'Trained', 'floor'),
+    # The best copy has its level and is as rare, so it covers this one.
+    ({'level': 40, 'stat_exp': (65535,) * 5}, 'Trained', 'spare')])
+def test_the_level_100_or_trained_copy_evolves_only_when_another_covers_it(data, kept, reason, status):
+    copy, best = two(GLOOM, dvs=(5,) * 5, **kept)
+    policy, state = held(data, copy, best, mon(GLOOM, position=2, dvs=(4,) * 5), items=((data.items['SUN_STONE'], 2),))
+    row = policy.pc_rated(state)[1]
+    assert (row.status, row.reason) == (status, reason)
+    evolves = [identity for _, identity in evolving(policy, state)]
+    assert (training.identity(copy) in evolves) is (status == 'spare')
+    assert training.identity(state.stored[2]) in evolves
 
 
 def test_only_an_evolving_turn_takes_a_spare_and_it_stays_the_project(data, monkeypatch):

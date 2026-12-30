@@ -16,6 +16,7 @@ from pokesim.gen2 import collection as ladder_module
 from pokesim.gen2.collection import ERRAND_FRAMES, GOAL_PARAM, RUNGS
 from pokesim.gen2.policy import Policy
 from pokesim.gen2.standdown import rung_key, stand_down
+from pokesim.gen2.turns import Turns
 from pokesim.planning import arbiter, catalogue, decide, values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.planning.monitor import Monitor
@@ -122,6 +123,7 @@ def test_gen2_the_catalogue_lists_the_offers_then_the_rungs_left_out_and_changes
     owner = gen2_policy(rng=random.Random(5))
     stand_down(owner, rung_key('tower'), failure=decide.STUCK.kind)
     owner.no_route_waiting = lambda goal: goal.key == 'league'
+    owner.turns = Turns()
     before, tables = owner.rng.getstate(), deepcopy(owner.monitor_tables)
     priced = {offer.key: offer for offer in weigh(gen2_policy()).candidates}
 
@@ -129,6 +131,7 @@ def test_gen2_the_catalogue_lists_the_offers_then_the_rungs_left_out_and_changes
         rungs = weigh(policy)
         rungs.offer('tower', Tier.FILLER, values.SMALL, ERRAND_FRAMES, lambda: gen2_goal('tower'))
         policy.collection['target'] = 'changed'
+        policy.turns.waited('gifts', 100)
         policy.rng.random()
         policy.ladder_offers, policy.ladder_labels = rungs.candidates, rungs.labels
         policy.ladder_skipped = rungs.skipped
@@ -141,7 +144,7 @@ def test_gen2_the_catalogue_lists_the_offers_then_the_rungs_left_out_and_changes
         catalogue.goal('league:league', 'league', {'goal': 'league'}, 'Label league', failure=decide.NO_ROUTE),
         catalogue.goal('tower', 'tower', {'goal': None}, RUNGS['tower'].capitalize(), failure=decide.STUCK)]
     assert owner.collection == {'target': None} and owner.rng.getstate() == before
-    assert owner.monitor_tables == tables and not hasattr(owner, 'ladder_offers')
+    assert owner.monitor_tables == tables and not hasattr(owner, 'ladder_offers') and owner.turns.since == {}
     owner.completed = {}
     assert ladder_module.catalogue(owner, None, None, None) == ([], 'Finish the story first')
 

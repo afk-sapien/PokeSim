@@ -12,6 +12,7 @@ from ...planning.ledger import LEARN_KEPT
 from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
 from ...planning.throws import SLEEP_OR_FREEZE
 from ...runtime.policy import Action
+from pokecore.dvs import hp_dv
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
 from pokecore.gen2.screens import ScreenText, mask_roster
 from ..menus import Attack, Flee, Lead, Learn, Send, Throw, block_key
@@ -54,13 +55,22 @@ def transformed(player, mon):
     if player is None or mon is None or not player.transformed:
         return mon
     return replace(mon, species=player.species, moves=tuple(player.moves), pp=tuple(player.pp),
-                   stats=(mon.stats[0],) + tuple(player.stats[1:]))
+                   stats=(mon.stats[0],) + tuple(player.stats[1:]), dvs=fought_dvs(player))
+
+
+def fought_dvs(battler):
+    """The DVs Hidden Power reads. Transform copies them, and ``battler.dvs`` keeps the ones a catch has."""
+    if not battler.transformed:
+        return battler.dvs
+    first, second = battler.shown_dvs
+    dvs = first >> 4, first & 15, second >> 4, second & 15
+    return hp_dv(*dvs), *dvs
 
 
 def foe_attacker(snapshot, foe):
     """The foe as the user of its moves in move_score."""
     return SimpleNamespace(species=snapshot.enemy_species, level=snapshot.enemy_level, stats=foe.stats,
-                           status=foe.status, dvs=foe.dvs)
+                           status=foe.status, dvs=fought_dvs(foe))
 
 
 def party_target(mon):

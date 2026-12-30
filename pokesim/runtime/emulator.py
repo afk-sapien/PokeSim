@@ -152,15 +152,16 @@ class EmulatorBase(trace.QueueHost):
         """The key a release request names a boxed Pokémon by."""
 
     def pc_values(self):
-        """({(box, position): PC value}, whether nothing may go)."""
-        from ..pcvalue import annotate, deadlocked
+        """({(box, position): PC value}, what the page says while nothing may go or '')."""
+        from ..pcvalue import annotate, deadlocked, full_text
 
         def view():
             snapshot = self.snapshot
             if snapshot is None or not hasattr(self.policy, 'pc_rated'):
-                return {}, False
+                return {}, ''
             rated = self.policy.pc_rated(snapshot)
-            return annotate(rated, snapshot.active_box), deadlocked(rated, self._headroom(snapshot))
+            full = deadlocked(rated, self._headroom(snapshot))
+            return annotate(rated, snapshot.active_box), full_text(self, snapshot) if full else ''
         return self.call(view, timeout=5)
 
     def _request_slots(self, snapshot, key):

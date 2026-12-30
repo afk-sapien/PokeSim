@@ -60,11 +60,11 @@ def test_an_unknown_player_leaves_the_trainer_out_of_the_rules():
 
 
 @pytest.mark.parametrize('dex', [144, 145, 146, 150, 151])
-def test_a_legendary_copy_goes_after_every_plain_spare(dex):
+def test_a_legendary_copy_never_goes(dex):
     copies = [stored(position, dex, dvs=(0,) + (2 * position + 2,) * 4) for position in range(3)]
     pidgey = [stored(3, dvs=(0, 4, 4, 4, 4)), stored(4, dvs=(15,) * 5)]
     s = snapshot(copies + pidgey)
-    assert order(s) == [(0, 3), (0, 0), (0, 1)]
+    assert order(s) == [(0, 3)]
     assert ('Legendary', 200) in next(row for row in release_rated(s) if row.entry.slot == (0, 0)).parts
 
 

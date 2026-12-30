@@ -236,7 +236,7 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None, last=None, hard=None):
+          evolutions=None, last=None, hard=None, let_go=None):
     """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
@@ -250,7 +250,7 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
                              evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned),
-                             hard=hard or {}), last)
+                             hard=hard or {}, let_go=let_go or {}), last)
 
 
 def team_keys(party):
@@ -278,7 +278,7 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
                  plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
                  focus=hunt_focus(policy.collection), favor=favor, extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
-                 last=last, hard=hard(policy.data))
+                 last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'))
 
 
 def may_release(policy, snapshot, box, position):
@@ -289,6 +289,19 @@ def may_release(policy, snapshot, box, position):
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     return any(row.entry.slot == (box, position) and may_go(row) and kept_item(policy.data, snapshot, row.entry.record) is None
                for row in rated)
+
+
+def note_let_go(policy, snapshot, menu):
+    """Once ``menu`` is about to confirm a release, keep the bar it leaves (pcvalue.remember) in the save, so a
+    rollback takes both back. Every runner of a Gen II release must call it before each press."""
+    from ..pcvalue import remember
+    from .menus import Release, may_lose
+    if not isinstance(menu, Release) or not may_lose(menu, snapshot):
+        return
+    rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
+    row = next((row for row in rated if row.entry.slot == (menu.box, menu.position)), None)
+    if row is not None and row.covered:
+        policy.collection['let_go'] = remember(policy.collection.get('let_go') or {}, row)
 
 
 def refill_takes(policy, snapshot, box, position):

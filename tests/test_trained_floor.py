@@ -1,5 +1,6 @@
-"""Only the trained copy of a species with the highest level, and a trained shiny or event Pokémon, is a Trained
-floor. Another trained copy goes after every spare, so a PC full of them is not a deadlock."""
+"""Only the trained copy of a species with the highest level, and a trained shiny that nothing covers or an event
+Pokémon, is a Trained floor. Another trained copy goes first when it is covered (test_covered_release.py) and else
+after every spare, so a PC full of them is not a deadlock."""
 from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
@@ -35,31 +36,36 @@ def test_the_full_red_pc_frees_its_extra_trained_copies():
     line = queue(rated)
     assert not pcvalue.deadlocked(rated, 0)
     assert len(line) == 43 and Counter(row.entry.dex for row in line)[141] == 21
-    assert all((row.status, row.reason) == ('kept', 'Trained') for row in line)
+    # The others are level 100 doubles and one best copy that a higher one matches in rarity.
+    assert Counter(row.reason for row in line) == {'Trained': 39, 'Level 100': 3, 'Best copy': 1}
+    # A level 100 one goes only when another covers it.
+    assert all(row.covered for row in line if row.entry.level == 100)
     assert not any(is_shiny({'dvs': list(row.entry.dvs)}) or row.entry.origin == 'legendary' for row in line)
     for dex in {row.entry.dex for row in line}:
         top = max((row for row in rated if row.entry.dex == dex and trained(row)),
                   key=lambda row: (row.entry.level, sum(row.entry.stat_exp), row.entry.experience))
         assert top.status == 'floor'
-    assert all(row.status == 'floor' for row in rated if row.reason in ('Only copy', 'Best copy', 'Rarest copy'))
+    assert all(row.status == 'floor' or row.covered for row in rated if row.reason in ('Only copy', 'Best copy', 'Rarest copy'))
 
 
 def test_a_pc_visit_frees_the_full_red_pc_to_its_refill_mark():
     # The visit Gen I starts with no slot free, as policies/team.py asks for it.
     chosen = pcvalue.releases(rate(entries(), red()), box_wanted(0, True))
-    assert len(chosen) == BOX_REFILL and all((row.status, row.reason) == ('kept', 'Trained') for row in chosen)
+    assert len(chosen) == BOX_REFILL and all(row.covered and row.entry.level < 100 for row in chosen)
 
 
 def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare():
-    best, top, extra = trainee(141, (0, 0), 0, BEST), trainee(141, (0, 1), 300000), trainee(141, (0, 2), 150000)
-    # A shiny best copy, a plain trained copy and a trained shiny less trained than it.
-    shiny, plain, trained_shiny = (trainee(25, (0, 3), 0, SHINY, 200000), trainee(25, (0, 4), 300000),
+    # The extra one is a little rarer than the top one, so nothing covers it.
+    best, top, extra = (replace(trainee(141, (0, 0), 0, BEST), level=40), trainee(141, (0, 1), 300000),
+                        trainee(141, (0, 2), 150000, (8, 8, 8, 8, 9)))
+    # A shiny best copy, a plain trained copy and a trained shiny that covers the first one.
+    shiny, plain, trained_shiny = (trainee(25, (0, 3), 0, SHINY, 200000), replace(trainee(25, (0, 4), 300000), level=60),
                                    trainee(25, (0, 5), 150000, SHINY))
     # Every copy an event Pokémon, so each one's training keeps it.
     event = [trainee(144, (1, index), 300000 - 50000 * index, origin='legendary') for index in range(3)]
-    # The party holds the most trained Charizard, so the boxed one is an extra.
+    # The party holds the most trained Charizard, which covers the boxed one.
     party, boxed = trainee(6, None, 300000), trainee(6, (1, 3), 150000)
-    # A gift spare scores above a caught trained copy, yet still goes first.
+    # A gift spare is hard to replace, so without a level 100 it goes last.
     gift, spare = trainee(16, (1, 4), 0, BEST, origin='gift'), trainee(16, (1, 5), 0, origin='gift')
     rows = [best, top, extra, shiny, plain, trained_shiny, *event, party, boxed, gift, spare]
     rated = {row.entry: row for row in rate(rows)}
@@ -67,9 +73,9 @@ def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare
     assert (rated[extra].status, rated[extra].reason) == ('kept', 'Trained')
     assert rated[plain].reason == 'Trained' and rated[trained_shiny].status == 'floor'
     assert all(rated[copy].status == 'floor' for copy in event)
-    assert (rated[boxed].status, rated[boxed].reason) == ('kept', 'Trained')
+    assert rated[boxed].covered and not rated[extra].covered
     assert rated[spare].score > rated[extra].score
-    assert [row.entry for row in queue(rated.values())] == [spare, extra, boxed]
+    assert [row.entry for row in queue(rated.values())] == [boxed, extra, shiny, spare]
 
 
 def graded(dex, copies, **inputs):
@@ -91,7 +97,8 @@ def test_a_level_100_stays_beside_a_rarer_level_71_and_trained_shinies():
     rated = graded(169, [(top, 1 / 127), (rare, 1 / 10923), *((copy, 1 / 8192) for copy in shinies)])
     assert rated[rare].reason == 'Rarest copy'
     assert (rated[top].status, rated[top].reason) == ('floor', 'Trained')
-    assert queue(rated.values()) == []
+    # The shiny at 93 covers the one at 70.
+    assert [row.entry for row in queue(rated.values())] == [shinies[0]]
 
 
 def test_a_level_100_stays_beside_a_more_trained_level_90():
@@ -116,9 +123,9 @@ def test_an_untrained_level_100_goes_only_beside_another_that_stays():
     first, second = (leveled(100, (0, index), index, (8, 8, 8, 8, index)) for index in range(2))
     trainee_90 = leveled(90, (0, 3), 300000, (8, 8, 8, 8, 3))
     rated = graded(169, [(best, 1 / 5000), (first, 1 / 20), (trainee_90, 1 / 20)])
-    # The trained copy keeps its own floor, since a full PC of plain level 100 ones holds no training.
-    assert (rated[first].status, rated[first].reason) == ('floor', 'Level 100') and rated[trainee_90].status == 'floor'
-    assert not pcvalue.gives(rated[first])
+    assert (rated[first].status, rated[first].reason) == ('floor', 'Level 100') and not pcvalue.gives(rated[first])
+    # Training is no measure, so the level 100 one covers it.
+    assert rated[trainee_90].covered
     rated = graded(169, [(best, 1 / 5000), (first, 1 / 20), (second, 1 / 20)])
     assert rated[second].status == 'floor' and [row.entry for row in queue(rated.values())] == [first]
     # A trained level 100 one stays for both.
@@ -139,7 +146,7 @@ def test_a_copy_on_its_way_out_does_not_let_the_last_level_100_go():
     for leaving in ({'trade': True, 'stock': True}, {'requested': 'release'}, {'role': True}, {'locked': True}):
         out, held = leveled(100, (0, 0), 500000, **leaving), leveled(100, (0, 2), 200000, (8, 8, 8, 8, 2))
         rated = graded(169, [(best, 1 / 5000), (out, 1 / 20), (held, 1 / 20), (low, 1 / 20)])
-        assert rated[held].status == 'floor' and rated[low].status == 'kept', leaving
+        assert rated[held].status == 'floor' and rated[low].covered, leaving
         # An offered level 100 is not let go either while only a lower one is sure to stay.
         rated = graded(169, [(best, 1 / 5000), (out, 1 / 20), (low, 1 / 20)])
         assert rated[out].status == rated[low].status == 'floor', leaving

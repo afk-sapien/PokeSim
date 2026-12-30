@@ -23,6 +23,7 @@ def participant(tmp_path, monkeypatch):
     memory = bytearray(65536)
     emu = SimpleNamespace(store=store, paused=False, manual_mode=False, frame=snap.frame,
                           input_epoch=0, preparation=None, policy=Mock(), pb=SimpleNamespace(memory=memory))
+    emu.policy.collection.let_go = {}
     monkeypatch.setattr(preparation, 'read_snapshot', lambda *args: snap)
     yield emu, snap, candidate
     store.close()
@@ -295,6 +296,7 @@ def test_full_active_box_deposits_elsewhere_before_switching_to_offer(participan
 
 def test_full_storage_fails_without_releasing_anything(participant):
     emu, snap, candidate = participant
+    emu.policy.release_choice.return_value = None
     preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
     full = replace(snap, party=storage_party(), boxed_pokemon=((153, 20),) * 20,
                    box_counts=(20,) * 12, textbox=True)

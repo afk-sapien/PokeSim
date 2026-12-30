@@ -286,7 +286,7 @@ class Preparation:
                 # The policy does not plan during a preparation, so its plan is asked before every press that
                 # could let the spare go, and its writes are undone.
                 from .collection import undone
-                from .release import may_release
+                from .release import may_release, note_let_go
                 with undone(policy):
                     policy.memory, policy.clock, policy.ballot = emu.pb.memory, emu.play_clock.frames, None
                     policy.journey(snapshot, mem)
@@ -294,6 +294,7 @@ class Preparation:
                 if not allowed:
                     self.refused.append(self.menu.member)
                     self.menu.back_out()
+                note_let_go(policy, snapshot, self.menu)
             button = self.menu.step(snapshot, mem)
             if button:
                 return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)

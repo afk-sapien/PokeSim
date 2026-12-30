@@ -1954,7 +1954,7 @@ def test_the_pair_search_gives_the_same_answer_on_objects_that_hold_only_its_vie
         return whole_mon(real_data, species, level=rng.choice([5, 20, 50, 99, 100]),
                          dvs=tuple(rng.randrange(16) for _ in range(5)),
                          moves=tuple(rng.sample([33, 45, 52, 57, 15, 70, 148, 0], 4)),
-                         box=None if index < 7 else rng.randrange(14), egg=rng.random() < 0.1,
+                         box=None if index < 7 else rng.randrange(14), egg=index in (10, 20),
                          trainer_id=rng.choice([1, 2]), stat_exp=tuple(rng.randrange(5000) for _ in range(5)))
     mons = [made(index, species) for index, species in enumerate(kinds)]
     owned = set(rng.sample(range(1, 252), 150)) | set(kinds[:6])

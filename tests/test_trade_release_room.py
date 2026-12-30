@@ -45,8 +45,8 @@ def test_a_trade_may_release_a_spare_holding_an_item_but_never_an_egg_or_a_last_
     plain = mon(SNORLAX, box=6, position=0, dvs=(0, 10, 10, 8, 8))
     trained = mon(SNORLAX, box=6, position=1, dvs=(0, 2, 2, 2, 2), stat_exp=(30000,) * 5)
     roomy = full([*snapshot.stored, plain, trained], party=snapshot.party)
-    # The trained copy and the rarest copy stay, and the rest go commonest first.
-    assert [(m.box, m.position) for m in spares(roomy)] == [(11, 1), (4, 3), (6, 0)]
+    # The rarest copy covers the rest, the trained one too, and they go commonest first.
+    assert [(m.box, m.position) for m in spares(roomy)] == [(6, 1), (11, 1), (4, 3), (6, 0)]
 
 
 def test_a_shiny_and_the_rarest_copy_stay_while_a_plain_one_goes():
@@ -59,7 +59,7 @@ def test_a_shiny_and_the_rarest_copy_stay_while_a_plain_one_goes():
     assert spares(full([shiny, perfect, egg])) == []
 
 
-def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
+def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data, monkeypatch):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data, seed=1, starter='chikorita')
     snapshot = gold_like()
@@ -75,7 +75,11 @@ def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
     # With the weaker spares protected, the boxed upgrade stays even though the party has a copy.
     assert policy.trade_spare(snapshot, protect=[key(middle).split('-')[0]]) is None
     assert policy.trade_spare(snapshot, protect=[key(middle), key(best)]) is None
-    # A wished species is stock, which holds a role for two copies only, so a third copy may still go.
+    # No wild one brings a Snorlax back, and a wished one may leave, so none is sure to stay and no third copy goes.
+    assert policy.trade_spare(snapshot, wished=[SNORLAX]) is None
+    monkeypatch.setattr('pokesim.gen2.release.hard', lambda data: {})
+    policy = Policy(real_data, seed=1, starter='chikorita')
+    policy.trade_preferences = lambda: {key(weakest): {'state': 'locked'}}
     assert policy.trade_spare(snapshot, wished=[SNORLAX]) is middle
 
 

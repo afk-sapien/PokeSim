@@ -580,7 +580,12 @@ def test_unreachable_goal_is_searched_again_only_after_the_graph_changes(terrain
     searched = len(expansions)
     assert searched and nav.route(source, goal, 10) is None
     assert len(expansions) == searched
-    cases = ((lambda: None, (ROOM, 1, 1)),
+    # A place the search reached has its answer too. The compiled search does not say what it reached.
+    assert nav.route((ROOM, 1, 1), goal, 10) is None
+    assert (len(expansions) == searched) is not compiled
+    # A place it did not reach is searched, and so is one a search cut off at its limit never judged.
+    cases = ((lambda: None, (FIELD, 3, 0)),
+             (lambda: nav.route(source, goal, 10, limit=3), (ROOM, 4, 4)),
              (lambda: nav.blocked.__setitem__(((ROOM, 1, 1), 'right'), 100), (ROOM, 1, 1)),
              (lambda: nav.edges.__setitem__((ROOM, 4, 4), {'right': (ROOM, 9, 9)}), (ROOM, 1, 1)))
     for change, start in cases:

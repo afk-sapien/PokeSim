@@ -92,11 +92,11 @@ def hunt_focus(project):
 
 def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts=frozenset(),
                   rewards=frozenset(), requested=None, demand=None, favor=None, extra=(), team=frozenset(),
-                  focus=frozenset(), version=None):
+                  focus=frozenset(), version=None, let_go=None):
     """Every Pokémon scored with pcvalue.rate. ``demand`` maps a Pokédex number to the linked adventures
     missing it, which keeps that many copies. ``favor`` is the Favor shiny or Favor DVs setting, ``extra``
-    adds rows such as an incoming trade, ``team`` and ``focus`` are as in pcvalue.Inputs, ``version`` is as in
-    hard_to_get and the rest are as in ``entries``."""
+    adds rows such as an incoming trade, ``team``, ``focus`` and ``let_go`` are as in pcvalue.Inputs, ``version``
+    is as in hard_to_get and the rest are as in ``entries``."""
     from collections import Counter
     from ..investment import dex_rarity
     from ..pcvalue import Inputs, rate
@@ -105,7 +105,7 @@ def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(),
                 Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}), favor=favor, rarity=dex_rarity,
                        team=frozenset(team), focus=frozenset(focus), evolutions=evolutions(),
                        owned=None if owned is None else frozenset(owned),
-                       hard=hard_to_get(version or current_variant())))
+                       hard=hard_to_get(version or current_variant()), let_go=let_go or {}))
 
 
 def team_keys(party):
@@ -116,9 +116,8 @@ def team_keys(party):
 
 def spare_copies(s, stock=()):
     """Boxed duplicates that may be given up, lowest value first, as (box, position, level)."""
-    from ..pcvalue import queue
-    return [(*row.entry.slot, row.entry.level) for row in queue(release_rated(s, stock=stock))
-            if row.status == 'spare' and not row.entry.requested]
+    from ..pcvalue import gives, queue
+    return [(*row.entry.slot, row.entry.level) for row in queue(release_rated(s, stock=stock), gives)]
 
 
 # The last release_target inputs, its answer, and what release_note tells about it.
@@ -155,8 +154,8 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
 
 
 def release_note():
-    """The last release_target answer's (species, PC value text), None when it found none, whether nothing at all
-    may go, and whether it is one the next trades need (pcvalue.stocked)."""
+    """The last release_target answer's (species, PC value text, rated row), None when it found none, whether nothing
+    at all may go, and whether it is one the next trades need (pcvalue.stocked)."""
     return _RELEASE[2] or (None, False, False)
 
 
@@ -274,7 +273,7 @@ def _release_target(s, stock, reserved, partners, gifts, preferences, demand, re
                       getattr(s, 'active_box', None))
     row = chosen[0] if chosen else None
     return (row.entry.slot if row else None,
-            ((row.entry.record['species'], farewell(every, row)) if row else None,
+            ((row.entry.record['species'], farewell(every, row), row) if row else None,
              deadlocked(every, storage_headroom(s)), bool(row and stocked(every)(row))))
 
 

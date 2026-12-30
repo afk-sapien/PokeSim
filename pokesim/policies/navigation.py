@@ -293,7 +293,8 @@ class Navigator:
         self._edges_seen = None
         # Counts changes to the searched graph, so a failed search is not repeated on the same one.
         self._graph_generation = 0
-        self._failed_route = None
+        # The last failed search and the places it answers for.
+        self._failed_route = None, ()
         self._neighbor_cache = {}
         self._compiled_graph = None
         self._open_navigation = None
@@ -952,9 +953,10 @@ class Navigator:
         neighbors = self._search_neighbors(frame)
         failure = None
         if getattr(self.neighbors, '__func__', None) is Navigator.neighbors:
-            # An unreachable goal would otherwise search the whole graph again on every step.
-            failure = (self._graph_generation, pos, goals, limit)
-            if failure == self._failed_route:
+            # An unreachable goal would otherwise search the whole graph again on every step. No place the search
+            # reached can reach the goal either.
+            failure = (self._graph_generation, goals, limit)
+            if failure == self._failed_route[0] and pos in self._failed_route[1]:
                 return None
             from .navigation_numba import SearchGraph, disable, kernel
             run = kernel()
@@ -964,12 +966,20 @@ class Navigator:
                         self._compiled_graph = SearchGraph(run, self._graph_signature, DIRS)
                     self.path.extend(self._compiled_graph.route(pos, goals, limit, neighbors, self._neighbor_cache))
                     if not self.path:
-                        self._failed_route = failure
+                        self._failed_route = failure, (pos,)
                     return self.path[0][1] if self.path else None
                 except Exception as error:
                     disable(error)
                     self._compiled_graph = None
                     self.path.clear()
+        reached = self._search(pos, goals, limit, neighbors)
+        if not self.path and failure is not None:
+            # A search cut off at the limit answers only for its start.
+            self._failed_route = failure, reached if len(reached) < limit else (pos,)
+        return self.path[0][1] if self.path else None
+
+    def _search(self, pos, goals, limit, neighbors):
+        """Put the shortest way from ``pos`` to one of ``goals`` in the path. Returns the places it reached."""
         prev = {pos: None}
         queue = deque([pos])
         found = None
@@ -986,9 +996,7 @@ class Navigator:
             p, dr = prev[found]
             self.path.appendleft((p, dr, found))
             found = p
-        if not self.path and failure is not None:
-            self._failed_route = failure
-        return self.path[0][1] if self.path else None
+        return prev
 
     def ball_route(self, pos, goals, frame, opens, limit=60000):
         """(direction, ball) for a walk that reaches ``goals`` only once it picks up a shown item ball, or None.

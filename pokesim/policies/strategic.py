@@ -35,7 +35,7 @@ from ..runtime.battle_still import BattleStill
 from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
-from .shopping import ShoppingController, no_ball_for_partner
+from .shopping import LEAGUE_TRIP, ShoppingController, no_ball_for_partner
 from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
@@ -54,7 +54,7 @@ from ..planning.stance import FLEE_TRIES, STORY
 from .awareness import ActionWatch
 from .team import (held_requests, next_opponent, potential, readiness, release_note, requested_slots,
                    reserve_to_deposit, storage_headroom, team_keys)
-from ..pcvalue import VisitTeam
+from ..pcvalue import VisitTeam, remember
 from ..screen import Screen, W_PLAYER_MON_NUMBER
 from ..ram import W_TILEMAP
 from pokecore.gen1 import (BIT_SPINNING, BIT_STRENGTH_ACTIVE, JOY_DPAD, W_FACING, W_JOY_IGNORE, W_MOVE_NUM,
@@ -228,8 +228,6 @@ class StrategicPolicy(Teller, Policy):
         self.collection.requests = lambda: self.requests
         # The best fighter level that lost to each boss. Store.attach keeps it in the adventure's store.
         self.losses = Losses()
-        # The boxed slots a trade under way needs (runtime.preparation).
-        self.spoken_for = lambda snapshot: frozenset()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: releases(self)
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
@@ -361,7 +359,7 @@ class StrategicPolicy(Teller, Policy):
         self.visit_team = VisitTeam()
         # The spare the run lets go next as (box, position). Trading never offers it.
         self.release_spare = None
-        # Its (species, PC value text) for the journal, and whether the PC is full with nothing that may go.
+        # Its (species, PC value text, rated row) for the journal, and whether the PC is full with nothing that may go.
         self.release_note, self.pc_deadlock, self.release_stocked = None, False, False
         # The story step that waits on bag room while the team trains in its place, for the journal.
         self.story_waits = None
@@ -750,6 +748,11 @@ class StrategicPolicy(Teller, Policy):
         return s.next_free_box is not None and (s.box_full or s.switch_box is not None
                                                 or self.collection.visit_waits_for_box(s))
 
+    def _league_first(self, s, goal):
+        """Whether a League run ends before a visit that makes room. A release under way before the run finishes first."""
+        league_run = (self.collection.project or {}).get('method') == 'rematch' or goal.key in LEAGUE_TRIP
+        return s.map in LEAGUE_ROOMS or league_run and self.release_spare is None
+
     def _make_room(self, s, choice):
         """A PC visit that releases a spare or switches the box."""
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
@@ -765,7 +768,7 @@ class StrategicPolicy(Teller, Policy):
             self.release_spare = None
         # A paid entry of the Safari Zone goes on while a catch still has a place.
         entered = (self.collection.project or {}).get('entered') and s.can_catch
-        if owned_box or entered or s.map in LEAGUE_ROOMS:
+        if owned_box or entered or self._league_first(s, choice.goal):
             return
         if release and not self._room_parked('party_release'):
             self.goal = choice.offer(Goal('party_release', 'Make room in storage',
@@ -1782,6 +1785,9 @@ class StrategicPolicy(Teller, Policy):
             machine, key = ReleasePokemon(*args, allow_release=True), ('release', s.active_box, *args)
             self.release_start = (s.active_box, self._box_count(s))
             self.released_note = self.release_note if self._release_target(s) == (s.active_box, *args) else None
+            if self.released_note:
+                # The bar the release leaves goes into the save, so a rollback takes both back.
+                self.collection.let_go = remember(self.collection.let_go, self.released_note[2])
         else:
             raise ValueError(f'Unsupported menu request: {operation}')
         return self._start_shortcut(s, machine, key, purpose)
@@ -1793,12 +1799,18 @@ class StrategicPolicy(Teller, Policy):
         # A release that just failed waits for its retry time. Without the stack pointer a nickname can stop the
         # PC list short of a slot, so that slot waits too.
         self.pc.avoid = frozenset(key[1:] for key, until in self.shortcut.failures.items()
-                                  if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp) | self.spoken_for(snapshot)
+                                  if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp)
         self.pc.partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
-        target = self.pc.release_target(snapshot, self.collection.project, self._preferences(), self.collection,
-                                        self.pc.avoid, self.pc.partners, *self.release_inputs(), team=self.pc.team)
+        target = self.release_choice(snapshot, self.pc.avoid, self._preferences())
         self.release_note, self.pc_deadlock, self.release_stocked = release_note()
         return target
+
+    def release_choice(self, snapshot, avoid, preferences):
+        """The (box, position) of the Pokémon this game lets go next, outside the slots ``avoid``. It changes nothing
+        here, so a trade that makes room asks it too (runtime.preparation)."""
+        partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
+        return self.pc.release_target(snapshot, self.collection.project, preferences, self.collection, avoid,
+                                      partners, *self.release_inputs(), team=self.pc.team)
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
         """Every Pokémon scored as the next release scores it. Extra League reward ``marks`` rate a gift before
@@ -1811,7 +1823,8 @@ class StrategicPolicy(Teller, Policy):
     def catch_rating(self, snapshot):
         """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""
         party = tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in snapshot.party)
-        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key)
+        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key,
+                self.collection.let_go)
 
         def rated(extra):
             if self.caught_rated is None or self.caught_rated[0] != held:

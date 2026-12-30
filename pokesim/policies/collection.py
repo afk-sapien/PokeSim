@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny, unfinished
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny, to_beat, unfinished
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -786,7 +786,7 @@ PLATEAU_MAPS = frozenset(MAPS[name] for name in ('INDIGO_PLATEAU', 'INDIGO_PLATE
 
 
 class Draw:
-    def __init__(self, s, nav, skipped, rated):
+    def __init__(self, s, nav, skipped, rated, let_go=None):
         self.s, self.nav, self.skipped = s, nav, skipped
         self.rated = rated
         self.bag = dict(s.items)
@@ -806,7 +806,9 @@ class Draw:
         for mon in self.individuals:
             tail = rarity(mon)
             if tail is not None:
-                self.best_tails[mon['species']] = min(self.best_tails.get(mon['species'], 100), tail * 100)
+                self.best_tails[mon['species']] = min(self.best_tails.get(mon['species'], 1), tail)
+        for sid, best in self.best_tails.items():
+            self.best_tails[sid] = to_beat(best, (let_go or {}).get(group_key((dex(sid), 0)))) * 100
 
     @property
     def bars(self):
@@ -858,6 +860,8 @@ class Collection:
         self.dojo_choice = 106
         # The spare last begun, by identity. It stays in the party between its turns.
         self.begun_spare = None
+        # pcvalue.Inputs.let_go. Replaced, never edited.
+        self.let_go = {}
         self.trade_preferences = lambda: {}
         # By identity. A copy with one never goes to the Day Care.
         self.release_requests = lambda: {}
@@ -1113,7 +1117,7 @@ class Collection:
     def demand_rated(self, s, extra=()):
         """The PC rated without plans or trade settings, for a Collection with no policy."""
         from .team import release_rated
-        return release_rated(s, demand=self.demand(), extra=extra)
+        return release_rated(s, demand=self.demand(), extra=extra, let_go=self.let_go)
 
     def raised_kept(self, s, rated):
         """A test, by place in the party and then the boxes, of whether the PC would keep a copy after its
@@ -1384,7 +1388,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1483,6 +1487,7 @@ class Collection:
         self.met = self.weighed_requests = self.levels_noted = None
         self.paused = data.get('paused')
         self.begun_spare = data.get('begun_spare')
+        self.let_go = data.get('let_go', {})
         self.paused_weighed = None
         self.next_marathon = data.get('next_marathon', 0)
         self.marathon_records = data.get('marathon_records', {})
@@ -2106,7 +2111,7 @@ class Collection:
         ``skipped``, a dict, gets each project left out for now, by key, as ``(project, Failure, Candidate or
         None)``. A source the game will not offer again is left out of it too.
         """
-        draw = Draw(s, nav, skipped, cache(partial(self.pc_rated, s)))
+        draw = Draw(s, nav, skipped, cache(partial(self.pc_rated, s)), self.let_go)
         passage = self.passage(s, draw.distance_to)
         if passage is not None:
             return passage
@@ -2129,7 +2134,7 @@ class Collection:
                 or self.day_care_errand is not None):
             return None
         self.look_again = self.clock + VISIT_LOOK
-        draw = Draw(s, nav, None, cache(partial(self.pc_rated, s)))
+        draw = Draw(s, nav, None, cache(partial(self.pc_rated, s)), self.let_go)
         if self.passage(s, draw.distance_to) is not None:
             return None
         self._draw_sources(draw, short=True)
@@ -2365,11 +2370,12 @@ class Collection:
 
     def _spares(self, draw):
         """The boxed copies that may evolve with nothing to gain, and the one begun: the best and the rarest copy of
-        the species stay, and neither a person, a plan, a linked game nor one of the next turns counts on this one."""
+        the species stay, and neither a person, a plan, a linked game nor one of the next turns counts on this one. None
+        at the last free place while a release can win one back (Gen II's twin is training.spares)."""
         from ..trade.preferences import identity
-        if not partner_exchange_possible(draw.s):
-            return []
         rated, demand = draw.rated(), self.demand()
+        if not partner_exchange_possible(draw.s) or last_place(draw.s) and any(map(may_go, rated)):
+            return []
         # Its own levels can make the one begun the best copy, so only a claim stops it.
         begun = lambda mon: identity(mon) == self.begun_spare is not None
         ours = {(mon['box'], mon.get('position')) for mon in draw.individuals if begun(mon)}

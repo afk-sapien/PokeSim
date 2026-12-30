@@ -83,7 +83,7 @@ def entries(party, stored, line=None):
 def spares(party, stored, inventory, demand=None):
     """The boxed records a trade may give (pcvalue.gives), lowest value first."""
     rated = pcvalue.rate(entries(party, stored), inputs(inventory, demand))
-    return [row.entry.record for row in pcvalue.queue(rated) if pcvalue.gives(row)]
+    return [row.entry.record for row in pcvalue.queue(rated, pcvalue.gives)]
 
 
 def given(rated):
@@ -93,15 +93,14 @@ def given(rated):
 
 
 def trained_doubles(rated):
-    """The boxed slots of the trained copies a friendly swap may give, as (box, position) counted from 1. A copy
-    that is no worse and has a higher level stays, one the PC does not release."""
-    def outdone(entry):
-        return any(row.entry.group == entry.group and not row.entry.egg and row.status != 'spare'
-                   and row.entry.level > entry.level and sum(row.entry.dvs) >= sum(entry.dvs) for row in rated)
+    """The boxed slots of the trained copies a friendly swap may give, as (box, position) counted from 1. One that
+    stays covers each (pcvalue.covers)."""
+    stay = list(filter(pcvalue.staying, rated))
     return frozenset((row.entry.slot[0] + 1, row.entry.slot[1] + 1) for row in rated
                      if row.reason == 'Trained' and row.entry.slot is not None and row.entry.level < 100
                      and not (row.entry.locked or row.entry.role or row.entry.friend or row.entry.requested
-                              or pcvalue.held_for_good(row.entry)) and outdone(row.entry))
+                              or pcvalue.held_for_good(row.entry))
+                     and any(pcvalue.covers(other, row) for other in stay))
 
 
 # The Entry fields a shipped row carries.
@@ -125,7 +124,7 @@ def shipped(rated, forms):
         table = None
     return {'rows': rows, 'demand': given.demand, 'focus': sorted(given.focus), 'wishes': dict(given.wishes),
             'favor': given.favor, 'team': sorted([dex, list(dvs)] for dex, dvs in given.team),
-            'evolutions': given.evolutions, 'owned': None if given.owned is None else sorted(given.owned),
+            'let_go': given.let_go, 'evolutions': given.evolutions, 'owned': None if given.owned is None else sorted(given.owned),
             'forms': table}
 
 
@@ -163,7 +162,8 @@ class Receiver:
                              rarity=_unrated if forms is None else Families.known(_numbered(forms)).rarity,
                              team=frozenset((dex, tuple(dvs)) for dex, dvs in pc.get('team') or ()),
                              evolutions={dex: tuple(after) for dex, after in _numbered(pc.get('evolutions')).items()},
-                             owned=None if pc.get('owned') is None else frozenset(pc['owned']))
+                             owned=None if pc.get('owned') is None else frozenset(pc['owned']),
+                             let_go=pc.get('let_go') or {})
 
     def rated(self, mon):
         """The PC's rows of ``mon``'s species and later stages rated with ``mon`` held, which comes last.

@@ -297,6 +297,25 @@ def test_nothing_else_changes_or_gives_away_a_pokemon_in_the_queue(data):
     assert requests.queued(policy, asked) and not requests.queued(policy, snapshot.party[0])
 
 
+def test_no_release_ever_takes_an_egg(data):
+    """Not beside better copies in full boxes, not on the owner's request and not by a release already under way. The
+    same Pokémon out of its egg may go."""
+    from pokesim.gen2.menus import Release
+    from pokesim.pcvalue import may_go, releases
+    best = mon(data, PIDGEY, 100, box=0, position=0, dvs=(15, 15, 15, 15, 15))
+    for egg in (True, False):
+        boxed = replace(mon(data, PIDGEY, 5, box=0, position=1, dvs=(3, 3, 5, 6, 7)), egg=egg)
+        policy, snapshot, _ = adventure(data, mon(data, 157, 80), stored=(best, boxed))
+        snapshot = replace(snapshot, box_counts=(20,) * 14)
+        for asked in ({}, {key_of(snapshot, boxed): 'release'}):
+            policy.release_requests = lambda asked=asked: asked
+            assert release.may_release(policy, snapshot, 0, 1) is not egg
+            rated = release.release_rated(policy, snapshot)
+            assert [row.entry.record for row in releases(rated, 20)] == ([] if egg else [boxed])
+            assert not any(may_go(row) for row in rated if row.entry.egg)
+        assert Release(0, 1, [PIDGEY, boxed.trainer_id, list(boxed.dvs)]).giving_up(snapshot) is not egg
+
+
 def test_a_breeding_pair_never_holds_a_pokemon_in_the_queue(data):
     first = mon(data, 133, 30, box=0, position=0, dvs=(8, 15, 9, 9, 9))
     ditto = mon(data, 132, 30, box=0, position=1, dvs=(3, 3, 5, 6, 7))

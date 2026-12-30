@@ -1,5 +1,5 @@
 """The resource ledger's view of a Gold, Silver or Crystal snapshot: bag, box, party and money."""
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 import math
 
@@ -248,8 +248,8 @@ def cure_wanted(policy, snapshot):
                for shop in entry.get('shops', ()))
 
 
-# Added to a boxed spare's PC score (pcvalue.py). KEPT is above any score, so a copy a plan needs goes after every spare.
-PLAIN, HELD, KEPT = 1, 10, 5000
+# Added to a boxed spare's PC score (pcvalue.py).
+PLAIN, HELD = 1, 10
 # A box change saves the game and takes about as long as a release.
 BOX_CHANGE = 10
 
@@ -265,13 +265,12 @@ def member(mon):
 def box_units(policy, snapshot, allowed=lambda mon: True):
     """Boxed Pokémon that could go to free a slot, worth least first.
 
-    An owner's release request goes first, then spares, then copies a plan needs. A released spare's item is lost
-    with it, so its price counts too. Taking the item off first needs a free party slot and a bag entry, and is the
-    only way for an item some plan wants, unless the party is full and another copy stays. A second shiny or perfect
-    one goes after all others.
+    An owner's release request goes first, then the order of pcvalue.turns. A released Pokémon's item is lost with it,
+    so its price counts too. Taking the item off first needs a free party slot and a bag entry, and is the only way for
+    an item some plan wants, unless the party is full and another copy stays.
     """
     from ..planning.ledger import box_wanted
-    from ..pcvalue import deadlocked, queue, releases, requested, turn
+    from ..pcvalue import deadlocked, queue, releases, requested, turns
     from .release import release_rated
     from .standdown import standing_down
     data = policy.data
@@ -286,23 +285,15 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
     bag = dict(snapshot.pockets.get('items', ()))
     party_full = len(snapshot.party) >= PARTY_SIZE
     holders = Counter(row.held_item for row in snapshot.party + snapshot.stored if row.held_item)
-    rows, plain, shinies = [], set(), set()
+    turn, groups = turns(rated), defaultdict(list)
     for rank, row in enumerate(queue(rated)):
         mon = row.entry.record
         if not allowed(mon):
             continue
         key = ('mon', mon.box, mon.position)
-        later = turn(row)[1] - 1
-        if row.entry.requested:
-            worth = 0
-        elif row.entry.slot in visit:
-            # A box change must not put a needed copy or a friend's before a spare.
-            worth = visit[row.entry.slot] + later * (BOX_CHANGE + 1)
-        else:
-            worth = len(visit) + row.score + later * KEPT
+        rows = groups[turn(row)]
+        worth = 0 if row.entry.requested else visit.get(row.entry.slot, len(visit) + row.score)
         base = PLAIN + worth + moved(snapshot, mon)
-        if not row.entry.requested:
-            (shinies if row.second else plain).add(key)
         if not mon.held_item:
             rows.append(Unit(key, BOX, base, 'release', detail=mon, order=(0, rank)))
             continue
@@ -319,12 +310,13 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
         need = needs(data, snapshot, mon.held_item)
         rows.append(Unit(key, BOX, HELD + base, 'unequip', needs=Need(pocket_slots=need.pocket_slots, party_slots=1),
                          detail=mon, order=(1, rank)))
-    # A held item's price can lift a plain copy past a shiny, so the shinies move past the dearest plain one.
-    dearest = max((unit.value for unit in rows if unit.key in plain), default=None)
-    cheapest = min((unit.value for unit in rows if unit.key in shinies), default=None)
-    if dearest is None or cheapest is None or cheapest > dearest:
-        return rows
-    return [replace(unit, value=unit.value + dearest - cheapest + 1) if unit.key in shinies else unit for unit in rows]
+    # A box change or a held item's price must not put a later turn first, so each moves past the dearest one before it.
+    found, dearest = [], 0
+    for _, units in sorted((turn, units) for turn, units in groups.items() if units):
+        rise = max(dearest + 1 - min(unit.value for unit in units), 0)
+        found += [replace(unit, value=unit.value + rise) for unit in units]
+        dearest = max(unit.value for unit in found)
+    return found
 
 
 UNEQUIP = 'unequip:'

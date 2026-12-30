@@ -1056,7 +1056,8 @@ def holds(policy, snapshot, mem, Goal):
         goal = tower(policy, snapshot, Goal)
         if goal:
             return goal
-    if (not snapshot.can_catch or box_switch(policy, snapshot) is not None) and not policy.in_league(snapshot):
+    if ((not snapshot.can_catch or box_switch(policy, snapshot) is not None) and not policy.in_league(snapshot)
+            and not league_run_under_way(policy)):
         if any(count < 20 for count in snapshot.box_counts):
             goal = replace(policy.storage_goal(snapshot), key='collection_box', label='Make room for new catches', lead='keep')
             if not policy.no_route_waiting(goal):
@@ -1374,7 +1375,7 @@ def undone(policy):
     """Undo everything the block writes on ``policy`` and its errands, for a question asked outside a decision."""
     saved = _save(policy)
     rng = policy.rng.getstate() if hasattr(policy, 'rng') else None
-    parts = (getattr(policy, name, None) for name in ('heal', 'shop', 'visit_team'))
+    parts = (getattr(policy, name, None) for name in ('heal', 'shop', 'visit_team', 'turns'))
     owners = [vars(owner) for owner in (policy, *parts) if owner is not None]
     # Plain containers are edited in place, so their entries are kept as well as the attribute.
     kept = [(attributes, dict(attributes), [(value, value.copy()) for value in attributes.values()

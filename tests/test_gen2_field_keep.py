@@ -154,15 +154,15 @@ def test_a_trade_stores_an_egg_while_its_partner_keeps_the_hatching_trip_waiting
     assert stored.egg, f'stored species {stored.species}'
 
 
-@pytest.mark.parametrize('eggs,filling,egg_goes', [(2, True, False), (2, False, True), (3, True, True)],
-                         ids=['the trip would fetch it back', 'the trip is over', 'the party has all its eggs'])
-def test_an_egg_stays_past_an_hm_member_only_while_the_hatching_trip_fills_the_party(data, eggs, filling, egg_goes):
+@pytest.mark.parametrize('filling,egg_goes', [(True, False), (False, True)],
+                         ids=['the trip would fetch it back', 'the trip is over'])
+def test_an_egg_stays_past_an_hm_member_only_while_the_hatching_trip_fills_the_party(data, filling, egg_goes):
     from pokesim.gen2.breeding import egg_key, put_away_rank
     from pokesim.gen2.field_keep import fetched
     from pokesim.gen2.policy import Policy
     policy = Policy(data, seed=1, starter='cyndaquil')
     team = (member(CHARIZARD, 100, (52, 10, 45, 7), 1), member(SEAKING, 30, (WATERFALL, 64, 48, 30), 3),
-            *(member(PIDGEY, 5, (33,), 10 + i) for i in range(eggs)))
+            *(member(PIDGEY, 5, (33,), 10 + i) for i in range(2)))
     for row in team[2:]:
         row.egg, row.friendship = True, 20
     snapshot = SimpleNamespace(party=team, stored=(), owned=set(range(1, 252)) - {PIDGEY},

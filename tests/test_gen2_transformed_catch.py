@@ -63,3 +63,47 @@ def test_the_keep_rule_judges_the_ditto_by_its_own_dvs(real_data, monkeypatch):
     policy.battle(snapshot, mem)
     assert seen and seen[0] == (DITTO, (0, 0, 0, 0, 0))
     assert rolled == [(DITTO, (0, 0, 0, 0, 0))]
+
+
+class Cartridge:
+    """Memory with ``values`` at the cartridge's own addresses and zeros elsewhere."""
+
+    def __init__(self, data, values):
+        self.bytes = {}
+        for name, raw in values.items():
+            bank, address = data.symbols[name]
+            self.bytes.update({(bank, address + index): value for index, value in enumerate(raw)})
+
+    def __getitem__(self, key):
+        bank, where = key
+        if isinstance(where, slice):
+            return [self.bytes.get((bank, address), 0) for address in range(where.start, where.stop)]
+        return self.bytes.get((bank, where), 0)
+
+
+def test_the_catch_reserve_and_request_rules_read_the_dvs_the_cartridge_backs_up(real_data, monkeypatch):
+    from pokesim import pcvalue
+    from pokesim.gen2 import postgame, release, requests
+    from pokesim.gen2.policy.battle import foe_attacker
+    from pokesim.gen2.policy.reads import Reads
+    monkeypatch.setattr(postgame, 'quality_species', lambda policy: DITTO)
+    own, copied = (15, 1, 3, 5, 7), b'\xff\xff'
+    foe = bytes((RAIKOU, 0, 84, 0, 0, 0)) + copied + bytes(24)
+    policy = policy_for(real_data)
+    policy.capture_move = lambda *args, **kwargs: None
+    policy.reads = Reads(Cartridge(real_data, {'wBattleMode': [1], 'wEnemySubStatus5': [8], 'wEnemyMon': foe,
+                                               'wEnemyBackupDVs': b'\x13\x57'}), real_data.game)
+    assert (policy.reads.enemy.dvs, policy.reads.enemy.shown_dvs) == (own, copied)
+    # Its Hidden Power hits by the copied ones.
+    assert foe_attacker(meeting(real_data, owned=(), balls=[]), policy.reads.enemy).dvs == (15,) * 5
+    kept, reserved = [], []
+    monkeypatch.setattr(release, 'keeps_another', lambda policy, snapshot, dex, level=5, dvs=None: kept.append(dvs) and False)
+    monkeypatch.setattr(release, 'catch_worth', lambda policy, snapshot, dex, dvs=None: kept.append(dvs) or pcvalue.Worth(
+        False, pcvalue.SPARE, 0.5))
+    monkeypatch.setattr(release, 'reserve_allows', lambda policy, snapshot, dex, dvs=None: reserved.append(dvs()) or False)
+    balls = [(real_data.items['ULTRA_BALL'], 20)]
+    for owned in ({RAIKOU, DITTO}, {RAIKOU}):
+        policy.battle(meeting(real_data, owned=owned, balls=balls), transformed_memory())
+    assert set(kept) == {own} and set(reserved) == {own}
+    monkeypatch.setattr(requests, 'hunting', lambda policy: SimpleNamespace(target={'species': DITTO, 'success': 'dvs', 'rating': 4}))
+    assert requests.match(policy, meeting(real_data, owned={DITTO}, balls=balls)) is None
