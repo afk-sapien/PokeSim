@@ -937,8 +937,8 @@ class StrategicPolicy(Teller, Policy):
             self.catch_watch.target_kept(s)
         own_rule = s.enemy_shiny or missing
         if s.can_catch and (own_rule and self._reserve(s, s.enemy_species, mem)() or targeted
-                            or self.collection.takes_spare(s, s.enemy_species)
-                            or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))):
+                            or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))
+                            or self.collection.takes_plain(s, s.enemy_species)):
             self.reason = "Use Safari Balls in the Safari Zone"
             return tap("left") if scr.top_x != 1 else self._select(scr, 0)
         self.reason = ('Leave the encounter because the party and active box are full' if not s.can_catch

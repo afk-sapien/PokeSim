@@ -145,19 +145,48 @@ def test_the_page_names_the_visit():
     assert gen1_jobs.job(VISIT, set()).title == 'Visit the Safari Zone'
 
 
-@pytest.mark.parametrize('held, needed, button', [(1, False, 'a'), (2, False, 'right'), (1, True, 'right')])
-def test_a_ball_goes_to_a_species_with_no_spare(monkeypatch, held, needed, button):
-    """With a missing species in the area the balls wait for it."""
-    one = living()[0]
-    policy = StrategicPolicy(7)
-    c, snapshot = run(map=EAST, enemy_species=one, enemy_level=25, in_battle=1,
-                      stored_pokemon=tuple((0, one, 25, '') for _ in range(held)))
+def test_a_visit_catches_one_the_pc_would_let_go_and_leaves_the_rest(monkeypatch):
+    """Not the species of the last visit, so visits differ. With a missing species in the area the balls wait for it."""
+    one, other = living()[:2]
+    policy, keeps = StrategicPolicy(7), Mock(return_value=False)
+    c, _ = run()
     policy.collection = c
-    c.project = {**VISIT, 'entered': True, 'needed_capture': needed}
     c.repeat_target = Mock(return_value=None)
-    monkeypatch.setattr(policy, '_keeps', lambda *args: lambda: False)
+    monkeypatch.setattr(policy, '_keeps', lambda *args: keeps)
     memory = menu({12: 'BALL', 14: 'ROCK'}, (1, 12), top=(1, 12))
-    assert policy._dispatch(snapshot, Screen(memory), 'safari', memory)[0].button == button
+
+    def inside(*held, **changes):
+        return run(map=EAST, event_flags=INSIDE, stored_pokemon=tuple((0, sid, 25, '') for sid in held), **changes)[1]
+
+    def throws(species, *held):
+        snapshot = inside(*held, enemy_species=species, enemy_level=25, in_battle=1)
+        return policy._dispatch(snapshot, Screen(memory), 'safari', memory)[0].button == 'a'
+    c.project = {**VISIT, 'entered': True, 'needed_capture': True}
+    assert not throws(one, one, other)
+    c.project = {**VISIT, 'entered': True, 'needed_capture': False}
+    assert throws(one, one, other) and throws(one, one, other)       # a ball that missed
+    assert throws(other, one, other)                                 # the first one fled
+    assert not throws(one, one, other, other) and not throws(other, one, other, other)
+    keeps.return_value = True
+    assert throws(one, one, other, other)
+    keeps.return_value = False
+    c._keep_plain(c.project, inside(one, other, other))
+    policy.collection = c = Collection()
+    c.load({'last_plain': other})
+    c.repeat_target = Mock(return_value=None)
+    c.project = {**VISIT, 'entered': True, 'needed_capture': False}
+    assert not throws(other, one, other) and throws(one, one, other)
+
+
+def test_the_species_of_a_visit_is_in_the_save():
+    one = living()[0]
+    c, snapshot = run(stored_pokemon=((0, one, 25, ''),) * 2)
+    c._keep_plain({**VISIT, 'plain': [one, 2]}, snapshot)            # it fled
+    assert c.state_dict()['last_plain'] is None
+    c._keep_plain({**VISIT, 'plain': [one, 1]}, snapshot)
+    again = Collection()
+    again.load(c.state_dict())
+    assert again.last_plain == one
 
 
 def test_the_walk_goes_to_the_grass_of_the_area():
