@@ -121,8 +121,7 @@ def spare_copies(s, stock=()):
             if row.status == 'spare' and not row.entry.requested]
 
 
-# The last release_target inputs, its answer, and the chosen Pokémon's species and PC value text with
-# whether nothing at all may go (release_note).
+# The last release_target inputs, its answer, and what release_note tells about it.
 _RELEASE = [None, None, None]
 
 
@@ -156,10 +155,9 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
 
 
 def release_note():
-    """The last release_target answer's (species, PC value text), None when it found none, and whether
-    nothing at all may go."""
-    note = _RELEASE[2]
-    return (note[0] if note else None), bool(note and note[1])
+    """The last release_target answer's (species, PC value text), None when it found none, whether nothing at all
+    may go, and whether it is one the next trades need (pcvalue.stocked)."""
+    return _RELEASE[2] or (None, False, False)
 
 
 def stock_kind(stock, species):
@@ -267,7 +265,7 @@ def held_requests(s, requested):
 def _release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards, requested, roles, favor, team=frozenset(),
                     focus=frozenset(), version=None):
     from ..planning.ledger import box_wanted
-    from ..pcvalue import deadlocked, releases, requested as asked
+    from ..pcvalue import deadlocked, releases, requested as asked, stocked
     every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor, team=team,
                           focus=focus, version=version)
     rated = [row for row in every if row.entry.slot not in reserved]
@@ -277,7 +275,7 @@ def _release_target(s, stock, reserved, partners, gifts, preferences, demand, re
     row = chosen[0] if chosen else None
     return (row.entry.slot if row else None,
             ((row.entry.record['species'], row.describe()) if row else None,
-             deadlocked(every, storage_headroom(s))))
+             deadlocked(every, storage_headroom(s)), bool(row and stocked(every)(row))))
 
 
 def dark_cave_ahead(s):
