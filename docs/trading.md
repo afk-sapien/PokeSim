@@ -44,7 +44,8 @@ and the party. A view link shows the lock but cannot change it.
 A locked Pokémon is never traded automatically, and automatic PC release never
 releases it. You can still pick it by hand in Make a trade. A lock also protects a
 Pokémon in the party from the in-game trader. Shiny and perfect DV Pokémon are
-always protected, and the popup shows them as Protected instead of a lock key.
+never traded automatically, and the popup shows Never traded instead of a lock key.
+A second one may still be [released](pc-storage.md#release-order).
 
 Locks use the stored trade setting, so locks and Never trade choices from earlier
 releases carry over unchanged. The stored values are `auto`, `offered` and
