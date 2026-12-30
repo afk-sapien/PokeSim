@@ -228,8 +228,6 @@ class StrategicPolicy(Teller, Policy):
         self.collection.requests = lambda: self.requests
         # The best fighter level that lost to each boss. Store.attach keeps it in the adventure's store.
         self.losses = Losses()
-        # The boxed slots a trade under way needs (runtime.preparation).
-        self.spoken_for = lambda snapshot: frozenset()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: releases(self)
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
@@ -1796,12 +1794,18 @@ class StrategicPolicy(Teller, Policy):
         # A release that just failed waits for its retry time. Without the stack pointer a nickname can stop the
         # PC list short of a slot, so that slot waits too.
         self.pc.avoid = frozenset(key[1:] for key, until in self.shortcut.failures.items()
-                                  if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp) | self.spoken_for(snapshot)
+                                  if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp)
         self.pc.partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
-        target = self.pc.release_target(snapshot, self.collection.project, self._preferences(), self.collection,
-                                        self.pc.avoid, self.pc.partners, *self.release_inputs(), team=self.pc.team)
+        target = self.release_choice(snapshot, self.pc.avoid, self._preferences())
         self.release_note, self.pc_deadlock, self.release_stocked = release_note()
         return target
+
+    def release_choice(self, snapshot, avoid, preferences):
+        """The (box, position) of the Pokémon this game lets go next, outside the slots ``avoid``. It changes nothing
+        here, so a trade that makes room asks it too (runtime.preparation)."""
+        partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
+        return self.pc.release_target(snapshot, self.collection.project, preferences, self.collection, avoid,
+                                      partners, *self.release_inputs(), team=self.pc.team)
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
         """Every Pokémon scored as the next release scores it. Extra League reward ``marks`` rate a gift before

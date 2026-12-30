@@ -7,7 +7,7 @@ from .menus import ChangeBox, Give, PutAway, Remedy, Storage, StoreOne, Take, To
 from .navigation import can_cut, can_surf
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
-from ..pcvalue import worth_levels
+from ..pcvalue import LEVEL_100, worth_levels
 from ..planning.jobs import EVOLVE
 from ..planning.stance import TRAIN
 from ..progress_events import Choice
@@ -471,8 +471,10 @@ def spares(policy, snapshot):
 
 
 def outgrows(rated, row, species):
-    """Whether the best or rarest copy ``row`` would be one more spare as ``species``."""
-    return row.reason in ('Best copy', 'Rarest copy') and not worth_levels(rated, row.entry, [species], False, None)
+    """Whether the copy ``row`` that stays is missed once it is a ``species``: it is the trained or level 100 one of
+    its own, or it would be one more spare there."""
+    return row.status == 'floor' and (row.reason in ('Trained', LEVEL_100)
+                                      or not worth_levels(rated, row.entry, [species], False, None))
 
 
 def projects(policy, snapshot, current_time, demand=None, spare=False):

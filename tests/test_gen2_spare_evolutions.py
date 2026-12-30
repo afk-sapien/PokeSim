@@ -63,6 +63,16 @@ def test_the_best_copy_evolves_only_while_the_pc_would_keep_it(data):
     assert (PIDGEY, training.identity(best)) not in evolving(*held(data, copy, best, *better))
 
 
+@pytest.mark.parametrize('kept,reason', [({'level': 100}, pcvalue.LEVEL_100), ({'stat_exp': (65535,) * 5}, 'Trained')])
+def test_the_level_100_or_trained_copy_that_stays_does_not_evolve(data, kept, reason):
+    copy, best = two(GLOOM, dvs=(5,) * 5, **kept)
+    policy, state = held(data, copy, best, mon(GLOOM, position=2, dvs=(4,) * 5), items=((data.items['SUN_STONE'], 2),))
+    row = policy.pc_rated(state)[1]
+    assert (row.status, row.reason) == ('floor', reason)
+    evolves = [identity for _, identity in evolving(policy, state)]
+    assert training.identity(copy) not in evolves and training.identity(state.stored[2]) in evolves
+
+
 def test_only_an_evolving_turn_takes_a_spare_and_it_stays_the_project(data, monkeypatch):
     copy, best = two(level=15)
     policy, state = held(data, copy, best)

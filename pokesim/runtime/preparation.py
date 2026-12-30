@@ -41,18 +41,13 @@ def with_queued_kept(preferences, snapshot, policy):
     return {**preferences, **{identity(mon): {'state': KEEP} for mon in held if requests.protects(mon)}}
 
 
-def sealed(snapshot, preferences, partners=frozenset(), sp=None):
-    """Whether preparation could not make room for a boxed offer. Without the stack pointer ``sp`` pc_list
+def sealed(snapshot, preferences, policy, sp=None):
+    """Whether the game's ``policy`` could not make room for a boxed offer. Without the stack pointer ``sp`` pc_list
     guards some slots."""
     if (len(getattr(snapshot, 'party', ())) < 6 or not getattr(snapshot, 'box_full', False)
             or getattr(snapshot, 'next_free_box', 0) is not None):
         return False
-    from ..policies.strategic import StrategicPolicy
-    policy = StrategicPolicy()
-    policy.trade_preferences = lambda: merged(preferences)
-    policy.trade_partners = lambda: partners
-    policy.sp = sp
-    return policy._release_target(snapshot) is None
+    return policy.release_choice(snapshot, guarded(snapshot, sp), merged(preferences)) is None
 
 
 def answering(snapshot, preferences, key):
@@ -475,10 +470,9 @@ class Preparation:
             return None
         if self.storage_cleanup is None:
             from ..policies.strategic import StrategicPolicy
+            # It only works the menus. The game's own policy knows what may go.
             self.storage_cleanup = StrategicPolicy()
-            self.storage_cleanup.trade_preferences = self._storage_preferences
-            self.storage_cleanup.trade_partners = self.emu.store.trade_partners
-            self.storage_cleanup.spoken_for = self._spoken_for
+            self.storage_cleanup.release_choice = self._release_choice
             self.storage_cleanup.collection.let_go = self.emu.policy.collection.let_go
         self.storage_cleanup.sp = ctx.sp
         if self.storage_cleanup._release_target(snap) is None:
@@ -501,6 +495,9 @@ class Preparation:
         self.emu.policy.released_note = self.storage_cleanup.released_note
         self.emu.policy.collection.let_go = self.storage_cleanup.collection.let_go
         return actions
+
+    def _release_choice(self, snapshot, avoid, _):
+        return self.emu.policy.release_choice(snapshot, avoid | self._spoken_for(snapshot), self._storage_preferences())
 
     def _storage_preferences(self):
         # The release policy knows Pokémon by family key, so a twin key keeps every twin of the partner.

@@ -296,6 +296,7 @@ def test_full_active_box_deposits_elsewhere_before_switching_to_offer(participan
 
 def test_full_storage_fails_without_releasing_anything(participant):
     emu, snap, candidate = participant
+    emu.policy.release_choice.return_value = None
     preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
     full = replace(snap, party=storage_party(), boxed_pokemon=((153, 20),) * 20,
                    box_counts=(20,) * 12, textbox=True)

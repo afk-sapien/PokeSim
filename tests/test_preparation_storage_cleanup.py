@@ -1,5 +1,10 @@
 from dataclasses import asdict, replace
 
+import pytest
+
+from pokesim.pcvalue import WEIGHTS
+from pokesim.policies.strategic import StrategicPolicy
+from pokesim.rewards import mark
 from pokesim.runtime import preparation
 from pokesim.trade.preferences import identity
 from test_duplicates import snapshot, stored
@@ -15,7 +20,15 @@ def full_storage(snap, candidate):
                    textbox=True, box_counts=(20,) * 12, boxed_pokemon=((153, 20),) * 20)
 
 
+def own_policy(emu):
+    if not isinstance(emu.policy, StrategicPolicy):
+        emu.policy = StrategicPolicy(7)
+        emu.store.attach(emu.policy)
+    return emu.policy
+
+
 def begin_cleanup(emu, snap, candidate, monkeypatch):
+    own_policy(emu)
     recorders = record_all(monkeypatch)
     preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
     full = full_storage(snap, candidate)
@@ -33,7 +46,7 @@ def test_cleanup_reserves_offer_and_existing_lock_before_selecting_spare(partici
     emu, snap, candidate = participant
     controller, full, _ = begin_cleanup(emu, snap, candidate, monkeypatch)
     assert controller.storage_cleanup._release_target(full) == (0, 2)
-    preferences = controller.storage_cleanup.trade_preferences()
+    preferences = controller._storage_preferences()
     assert preferences[controller.state['trade_key']]['state'] == 'offered'
     assert preferences[identity(asdict(full.stored_details[1]))]['state'] == 'locked'
     assert emu.store.trade_preferences().get(controller.state['trade_key']) is None
@@ -48,6 +61,88 @@ def test_release_in_progress_rechecks_exact_safe_individual(participant, monkeyp
     assert not runner.active
     assert storage_step(controller, full, storage_menu(2)) is None
     assert 'no unprotected spare duplicate' in emu.store.get(preparation.KEY)['error']
+
+
+CHARMANDER, EKANS, SANDSHREW = 0xB0, 0x6C, 0x60
+RARE, COMMON = (15, 15, 15, 15, 14), (9, 8, 9, 8, 7)
+
+
+def full_of(snap, *copies):
+    return replace(snapshot(copies, party=storage_party()), map=snap.map, x=snap.x, y=snap.y, textbox=True,
+                   box_counts=(20,) * 12, boxed_pokemon=((153, 20),) * 20)
+
+
+def in_training(policy, mon):
+    policy.collection.project = {'method': 'train', 'parent': mon.species, 'trainee_key': identity(asdict(mon))}
+
+
+PROTECTED = {
+    'a League reward': (100, lambda policy, mon: setattr(
+        policy, 'league_marks', lambda: frozenset({mark(mon.trainer_id, mon.dvs)}))),
+    'a linked game lacks it': (100, lambda policy, mon: setattr(policy.collection, 'peer_demand', {4: 1})),
+    'in training': (60, in_training)}
+
+
+@pytest.mark.parametrize('level,protect', PROTECTED.values(), ids=PROTECTED)
+def test_making_room_keeps_what_the_games_own_policy_keeps(participant, monkeypatch, level, protect):
+    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 0)
+    # A reward adds no points, so this shows whether the rating knows it for one.
+    monkeypatch.setitem(WEIGHTS, 'reward', 500)
+    emu, snap, candidate = participant
+    policy, recorders = own_policy(emu), record_all(monkeypatch)
+    second = stored(2, trainer_id=103, species=CHARMANDER, level=level, dvs=COMMON)
+    # As many other spares as one visit takes, all rarer than the second Charmander.
+    others = [stored(3 + n, trainer_id=104 + n, species=EKANS, level=level, dvs=(10, 9, 9, 9, n)) for n in range(11)]
+    full = full_of(snap, candidate, stored(1, trainer_id=102, species=CHARMANDER, level=100, dvs=RARE), second, *others)
+
+    def goes(name):
+        preparation.begin(emu, identity(asdict(candidate)), name)
+        assert storage_step(emu.preparation, full, storage_menu(2)) == 'a'
+        position = recorders(emu.preparation.storage_cleanup.shortcut).last.position
+        preparation.cancel(emu, name)
+        return position
+    assert goes('transaction-1') == 2
+    protect(policy, second)
+    assert goes('transaction-2') > 2
+
+
+@pytest.mark.parametrize('version,position', [('red', 3), ('blue', 1)])
+def test_making_room_knows_what_this_version_catches_again(participant, monkeypatch, version, position):
+    """Red has Ekans in the grass and Blue has Sandshrew, so that one's double goes before the one kept for trades."""
+    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 1)
+    emu, snap, candidate = participant
+    policy, recorders = own_policy(emu), record_all(monkeypatch)
+    policy.collection.version = version
+    full = full_of(snap, candidate, *(stored(place, trainer_id=101 + place, species=species, dvs=dvs) for place, species, dvs in (
+        (1, SANDSHREW, COMMON), (2, SANDSHREW, RARE), (3, EKANS, COMMON), (4, EKANS, RARE))))
+    preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
+    assert storage_step(emu.preparation, full, storage_menu(2)) == 'a'
+    assert recorders(emu.preparation.storage_cleanup.shortcut).last.position == position
+
+
+@pytest.mark.parametrize('ends', ['cancelled', 'finished'])
+def test_making_room_leaves_nothing_on_the_games_own_policy(participant, monkeypatch, ends):
+    emu, snap, candidate = participant
+    policy = own_policy(emu)
+
+    def standing():
+        kept = {f'{type(part).__name__}.{name}': repr(value) for part in (policy, policy.pc, policy.collection)
+                for name, value in vars(part).items() if not name.startswith('_')}
+        # The journal quotes the last release from here.
+        del kept['StrategicPolicy.released_note']
+        return kept
+    before = standing()
+    controller, full, recorder = begin_cleanup(emu, snap, candidate, monkeypatch)
+    if ends == 'finished':
+        recorder.finish()
+        freed = replace(full, box_counts=(19,) + (20,) * 11, boxed_pokemon=full.boxed_pokemon[:19], textbox=False)
+        storage_step(controller, freed, bytearray(65536))
+        assert controller.storage_cleanup is None
+    assert standing() == before
+    if ends == 'cancelled':
+        preparation.cancel(emu, 'transaction-1')
+    # The Pokémon the trade sends is an ordinary spare again.
+    assert policy._release_target(full) == (0, 0)
 
 
 def test_one_freed_slot_closes_cleanup_before_normal_deposit(participant, monkeypatch):
@@ -67,6 +162,7 @@ def test_one_freed_slot_closes_cleanup_before_normal_deposit(participant, monkey
 
 def test_only_offered_spare_and_unique_pokemon_are_never_released(participant):
     emu, snap, candidate = participant
+    own_policy(emu)
     preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
     unique = stored(1, trainer_id=102, species=0xB0)
     full = replace(snapshot((candidate, unique), party=storage_party()),
@@ -77,10 +173,10 @@ def test_only_offered_spare_and_unique_pokemon_are_never_released(participant):
 
 
 def test_a_pc_nothing_can_be_released_from_is_sealed_for_offers(participant):
-    _, snap, candidate = participant
-    full = full_storage(snap, candidate)
-    assert not preparation.sealed(full, {})
+    emu, snap, candidate = participant
+    policy, full = own_policy(emu), full_storage(snap, candidate)
+    assert not preparation.sealed(full, {}, policy)
     locked = {identity(asdict(mon)): {'state': 'locked'} for mon in full.stored_details}
-    assert preparation.sealed(full, locked)
+    assert preparation.sealed(full, locked, policy)
     assert not preparation.sealed(replace(full, box_counts=(19,) + (20,) * 11,
-                                          boxed_pokemon=full.boxed_pokemon[:19]), locked)
+                                          boxed_pokemon=full.boxed_pokemon[:19]), locked, policy)
