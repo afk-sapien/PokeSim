@@ -519,7 +519,7 @@ class Emulator(EmulatorBase):
     def _observe(self):
         self._observe_snapshot()
 
-    def _place(self):
+    def _loaded_map(self):
         return self.pb.memory[W_CUR_MAP]
 
     def _watch_boss(self, before, snap):

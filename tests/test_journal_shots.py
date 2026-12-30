@@ -105,7 +105,7 @@ def arrival(tmp_path, generation, screen):
         emu._state_bytes, emu._manifest = lambda: b'state', lambda: None
     emu.pb = SimpleNamespace(memory={FADE_PALETTE: 0}, screen=SimpleNamespace(image=screen[0]))
     emu.place = snap().map
-    emu._place = lambda: emu.place
+    emu._loaded_map = lambda: emu.place
     emu._event(Event('map', 'Arrived at Route 1', priority=2), snap())
     return emu
 
