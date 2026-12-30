@@ -71,4 +71,5 @@ shiny part with Favor shiny, or the DV parts with Favor DVs.
 A visit takes the cheapest Pokémon box by box. Values within 50 of each other
 count as equal, so a visit stays in one box instead of saving the game at every
 box change. When the boxes are full and every stored Pokémon is protected, the PC page and the journal
-say the PC is full.
+say the PC is full. They say that training makes room instead while the Pokémon in training
+lets another one go once it reaches its level.

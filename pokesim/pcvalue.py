@@ -69,6 +69,7 @@ WORST_WILD = (0, 0, 0, 0, 0)
 LAST_COPY = 'last copy'
 UNRATED = 'Not rated'
 DEADLOCK = 'PC full: every stored Pokémon is Keep-locked, trained, shiny, a plan\'s or the best copy of its species.'
+TRAINING = 'Training makes room. A Pokémon may go once the one in training reaches its level.'
 # No slot is free and nothing may go, so the producer must park.
 FULL_LOCKED = 'PC full'
 HUNT_BEST, FAMILY = 'Hunt best', 'Family'
@@ -667,9 +668,37 @@ def trains(battles):
     return battles is None or battles <= TRAINING_BATTLES
 
 
-def full_alert(box_counts, waiting=()):
+def training_makes_room(rated, slot, level):
+    """Whether a boxed copy of the full ``rated`` may go once the party member at ``slot`` reaches ``level``, its goal
+    (progress_events.trained)."""
+    if slot is None or level is None:
+        return False
+    rows = [row.entry for row in rated]
+    rows[slot] = replace(rows[slot], level=level, role=False)
+    return bool(queue(rate(rows, rated.inputs, rated)))
+
+
+def full_text(emu, snapshot):
+    """What the PC page and the journal say while no slot is free and nothing may go."""
+    from .progress_events import paged, trained
+    if not hasattr(emu.policy, 'pc_rated'):
+        return DEADLOCK
+    training = trained(paged(emu, emu.store), snapshot.party)
+    return TRAINING if training_makes_room(emu.policy.pc_rated(snapshot), *training) else DEADLOCK
+
+
+def full_event(emu, snapshot, waiting=()):
+    from .events import HIGH, Event
+    said = full_text(emu, snapshot)
+    text = full_alert(getattr(snapshot, 'box_counts', ()), waiting, said)
+    if said == TRAINING:
+        return Event('pc_full', 'Training makes room', text)
+    return Event('pc_full', 'PC full', f'{text} Release or unlock one from the PC tab.', priority=HIGH, tags='warning')
+
+
+def full_alert(box_counts, waiting=(), said=DEADLOCK):
     counts = list(box_counts or ())
-    text = f'{DEADLOCK} {len(counts)} boxes hold {sum(counts)} Pokémon.'
+    text = f'{said} {len(counts)} boxes hold {sum(counts)} Pokémon.'
     waiting = [goal for goal in waiting if goal]
     return text + (f" Waiting for room: {', '.join(waiting)}." if waiting else '')
 
