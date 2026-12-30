@@ -35,9 +35,9 @@ def test_the_full_red_pc_frees_its_extra_trained_copies():
     rated = rate(entries(), red())
     line = queue(rated)
     assert not pcvalue.deadlocked(rated, 0)
-    assert len(line) == 42 and Counter(row.entry.dex for row in line)[141] == 20
+    assert len(line) == 43 and Counter(row.entry.dex for row in line)[141] == 21
     # The others are level 100 doubles and one best copy that a higher one matches in rarity.
-    assert Counter(row.reason for row in line) == {'Trained': 39, 'Level 100': 2, 'Best copy': 1}
+    assert Counter(row.reason for row in line) == {'Trained': 39, 'Level 100': 3, 'Best copy': 1}
     # A level 100 one goes only when another covers it.
     assert all(row.covered for row in line if row.entry.level == 100)
     assert not any(is_shiny({'dvs': list(row.entry.dvs)}) or row.entry.origin == 'legendary' for row in line)
@@ -65,7 +65,7 @@ def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare
     event = [trainee(144, (1, index), 300000 - 50000 * index, origin='legendary') for index in range(3)]
     # The party holds the most trained Charizard, which covers the boxed one.
     party, boxed = trainee(6, None, 300000), trainee(6, (1, 3), 150000)
-    # A gift spare scores above a caught trained copy, yet still goes first.
+    # A gift spare is hard to replace, so it goes after a caught trained copy.
     gift, spare = trainee(16, (1, 4), 0, BEST, origin='gift'), trainee(16, (1, 5), 0, origin='gift')
     rows = [best, top, extra, shiny, plain, trained_shiny, *event, party, boxed, gift, spare]
     rated = {row.entry: row for row in rate(rows)}
@@ -75,7 +75,7 @@ def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare
     assert all(rated[copy].status == 'floor' for copy in event)
     assert rated[boxed].covered and not rated[extra].covered
     assert rated[spare].score > rated[extra].score
-    assert [row.entry for row in queue(rated.values())] == [boxed, spare, extra, shiny]
+    assert [row.entry for row in queue(rated.values())] == [boxed, extra, spare, shiny]
 
 
 def graded(dex, copies, **inputs):

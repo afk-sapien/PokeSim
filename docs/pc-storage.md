@@ -24,13 +24,15 @@ A single copy that stays covers another when it has at least its level and DVs a
 rare. A shiny covers no plain copy, and neither does one a plan uses. Releases go in this
 order:
 
-1. Spares of no use: covered, or below level 50 and more common than 1 in 100. A species
-   that no wild Pokémon leads to, such as a starter's, waits for step 4.
+1. Spares of no use: covered, or below level 50 and more common than 1 in 100.
 2. Covered copies below level 100 that would otherwise stay.
 3. Covered level 100 copies, the most common first.
 4. The other spares, and then the four plain ones kept for the next trades.
-5. Trained seconds and copies held for linked adventures, and then those from a friend.
-6. A second shiny, or a second perfect Pokémon.
+5. Trained seconds and copies held for linked adventures.
+6. Second copies that are hard to replace, below 5 free places: gifts, League rewards,
+   Pokémon from an in-game trade or an unlinked trainer, and species that no wild Pokémon
+   leads to, such as a starter's. Only a level 100 copy covers one of these.
+7. Copies from a friend, and then a second shiny or a second perfect Pokémon.
 
 The best shiny of each species is never released. A second one goes only below 5 free
 places, and only while another shiny of its species stays that has at least its level and
@@ -38,10 +40,11 @@ is at least as rare, even when it is trained or level 100. A shiny that is locke
 friend or in a plan always stays. Perfect Pokémon follow the same rule among themselves. The
 release event names the level of the one that left and of the one that stays.
 
-A legendary, gift or locked Pokémon is never covered by a plain one, nor is one that a plan, a
-missing Pokédex entry or a linked adventure needs. A level 100 copy goes only when covered.
-After a covered copy went, the next one caught of its species must be at least as rare, and
-twice as rare as the rarest one held while that one is as rare.
+A legendary is never released automatically, Mew and Celebi included. A locked Pokémon is
+never covered, nor is one that a plan, a missing Pokédex entry or a linked adventure needs.
+A level 100 copy goes only when covered. After a covered copy went, the next one caught of
+its species must be at least as rare, and twice as rare as the rarest one held while that
+one is as rare.
 
 | Part | Adds |
 | --- | --- |

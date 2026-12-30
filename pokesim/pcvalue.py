@@ -1,10 +1,10 @@
 """One value score for every Pokémon in the PC, and one rule for making room, in all six games.
 
 When room is needed, the plain spares of no use go first, then the copies that one that stays covers, with at least
-their level and as rare (cover), then the others by score (turns), and last a covered second shiny or perfect one
-(hold_prized). Some never go (status floor): Keep-locked Pokémon, eggs, the party, the highest trained and every level
-100 copy of a species, every trained event Pokémon, the best and the rarest copy of a species (each Unown letter), and
-the copies a plan relies on. Copies its family or a linked adventure needs go late (status kept).
+their level and as rare (cover), then the others by score (turns), then the hard to replace ones (scarce), and last a
+covered second shiny or perfect one (hold_prized). Some never go (status floor): Keep-locked Pokémon, eggs, the party,
+the highest trained and every level 100 copy of a species, every legendary, the best and the rarest copy of a species
+(each Unown letter), and the copies a plan relies on. Copies its family or a linked adventure needs go late (status kept).
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
@@ -58,6 +58,8 @@ ROLE_COPIES = 2
 TRAINED_STAT_EXP = 100000
 # The reason of a copy that only its level 100 keeps, which goes only when it is covered (cover).
 LEVEL_100 = 'Level 100'
+# The reason of a second legendary, which a trade may still give (gives).
+LEGENDARY = 'Legendary'
 # The floors a shiny or perfect copy loses while another one covers it (hold_prized).
 LOOSE = ('Best copy', 'Trained', LEVEL_100)
 # How many times rarer than the rarest held copy a new copy must be.
@@ -416,16 +418,21 @@ def covers(other, row):
 
 def coverable(row, inputs):
     entry = row.entry
-    return not (stays(entry, inputs) or claimed(entry) or row.reason == HUNT_BEST or row.rarity is None or row.hard == 2
-                or entry.origin in ('legendary', 'gift', 'reward') or prize(entry))
+    return not (stays(entry, inputs) or claimed(entry) or row.reason == HUNT_BEST or row.rarity is None or prize(entry))
+
+
+def scarce(row):
+    """Whether the plain ``row`` is hard to replace: a gift, a reward, one from a trainer not linked, or one of a species
+    no wild one leads to. An in-game trade's trainer is not linked either."""
+    return (row.hard == 2 or row.entry.origin in ('gift', 'reward', 'traded')) and not prize(row.entry)
 
 
 def beaten(rows, stay):
-    """Each of ``rows``, one species with the best first, that one of ``stay`` covers. The least valuable is asked
-    first, an untrained one before a trained one, and covers no other once it is given, so whatever covers the last
-    one covers them all."""
+    """Each of ``rows``, one species with the best first, that one of ``stay`` covers, a ``scarce`` one only at level
+    100. The least valuable is asked first, an untrained one before a trained one, and covers no other once it is given,
+    so whatever covers the last one covers them all."""
     for row in sorted(reversed(rows), key=lambda row: trained(row.entry)):
-        if any(covers(other, row) for other in stay):
+        if any(covers(other, row) and (other.entry.level == 100 or not scarce(row)) for other in stay):
             stay = [other for other in stay if other is not row]
             yield row
 
@@ -433,10 +440,20 @@ def beaten(rows, stay):
 def cover(rated, stay, need, inputs):
     """Mark each copy of ``rated``, one species, that one of ``stay`` covers, so nothing is lost when it goes. The
     first ``need`` are held for an evolution or a linked adventure. A copy that was a spare before is only ``idle``."""
+    if rated[0].entry.dex in LEGENDARY_DEX:
+        return hold_legendary(rated)
     free = rated[need if need > 1 else 0:]
     for row in beaten([row for row in free if coverable(row, inputs)], stay):
         row.idle, row.covered, row.status = True, row.status != 'spare', 'spare'
     hold_prized(rated, need)
+
+
+def hold_legendary(rated):
+    """Make each held copy of ``rated``, one legendary, a floor. A plain new one that is a spare is still refused."""
+    for row in rated:
+        if row.status != 'floor' and (row.entry.slot != INCOMING or prize(row.entry)):
+            row.reason = LEGENDARY if row.status == 'spare' else '' if row.reason == FROM_FRIEND else row.reason
+            row.status = 'floor'
 
 
 def hold_prized(rated, need):
@@ -585,7 +602,7 @@ def gives(row):
     """Whether a trade may give a held Pokémon away. The only copy of a species is the owner's choice and is
     not counted here, and a covered copy is only released."""
     spare = row.status == 'spare' and not row.covered and row.reason not in LOOSE
-    return (spare or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
+    return (spare or row.reason in (SUPPLY, LEGENDARY)) and not row.entry.egg and not locked(row)
 
 
 def worth_levels(rated, entry, stages, role, experience):
@@ -800,33 +817,37 @@ def release_bar(rows, needed, active_box=None):
 TRADE_STOCK = 4
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
 # Where a release takes a copy (step), an owner's request first.
-ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, FRIEND, PRIZED = range(9)
+ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, FRIEND, PRIZED = range(10)
 
 
 def no_use(row):
-    """Whether a plain spare goes before the covered copies: one covers it, or it is low and common. Never one of a
-    species that no wild one leads to."""
-    return row.hard != 2 and (row.idle or row.entry.level < 50 and (row.rarity or 1) > 1 / 100)
+    """Whether a plain spare goes before the covered copies: one covers it, or it is low and common."""
+    return row.idle or row.entry.level < 50 and (row.rarity or 1) > 1 / 100
 
 
 def step(row, place):
     """Where a release takes ``row``, with its ``place`` among the spares (stocked)."""
     if row.entry.requested:
         return ASKED
+    if row.reason == FROM_FRIEND:
+        return FRIEND
+    if scarce(row):
+        return SCARCE
     if row.covered:
         return COVERED_100 if row.entry.level == 100 else COVERED
     if row.status == 'kept':
-        return FRIEND if row.reason == FROM_FRIEND else KEPT
+        return KEPT
     return (PLAIN if no_use(row) else GOOD, STOCK, PRIZED)[place]
 
 
 def turns(rated):
-    """The place in the release order of a row of ``rated``. The covered copies at level 100 go the most common first."""
+    """The place in the release order of a row of ``rated``. The covered copies at level 100 go the most common first,
+    and of the scarce ones the covered go first."""
     stock = stocked(rated)
 
     def turn(row):
         found = step(row, stock(row))
-        return found, -row.rarity if found == COVERED_100 else 0
+        return found, -row.rarity if found == COVERED_100 else int(found == SCARCE and not row.idle)
     return turn
 
 
@@ -847,7 +868,7 @@ def may_go(row):
 def stocked(rated):
     """The place of a row among the spares: 1 for the few plain ones a game holds for its next trades, one of each
     species before a second, the hardest to get again first and then the newest. They go after the other spares, and
-    only when a catch needs the room. A second shiny or perfect one outlasts them (2).
+    only when a catch needs the room, as a scarce one does. A second shiny or perfect one outlasts them (2).
 
     A save holds no arrival time. The cartridge puts a catch at the front of its box, so the lowest place counts as
     the newest."""
@@ -860,7 +881,11 @@ def stocked(rated):
     slots = {slot for *_, slot in sorted(rows)[:TRADE_STOCK]}
 
     def place_of(row):
-        if row.status != 'spare' or row.covered or row.entry.requested:
+        if row.entry.requested:
+            return 0
+        if scarce(row):
+            return 1
+        if row.status != 'spare' or row.covered:
             return 0
         return 2 if prize(row.entry) else int(row.entry.slot in slots)
     return place_of

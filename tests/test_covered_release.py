@@ -278,21 +278,13 @@ def test_a_copy_that_may_leave_is_not_the_one_that_stays(leaving):
 
 
 @pytest.mark.parametrize('kind', [
-    {'origin': 'legendary'}, {'origin': 'gift'}, {'origin': 'reward'}, {'dvs': SHINY}, {'dvs': PERFECT},
-    {'locked': True}, {'role': True}, {'stock': True}, {'stock': True, 'trade': True}])
+    {'dvs': SHINY}, {'dvs': PERFECT}, {'locked': True}, {'role': True}, {'stock': True}, {'stock': True, 'trade': True}])
 @pytest.mark.parametrize('stat_exp', [TRAINED, ()])
 def test_a_protected_level_100_is_never_covered(kind, stat_exp):
     pc = Pc()
     pc.add(100, 60, 500)
     pc.add(100, 55, 20, **{'stat_exp': stat_exp, **kind})
     assert not any(row.covered for row in rate(pc.rows, pc.inputs)) and pc.going() == []
-
-
-def test_only_a_species_no_wild_one_becomes_is_protected():
-    pc = Pc()
-    pc.add(100, 60, 50)
-    double = pc.add(100, 55, 20)
-    assert pc.going(hard={16: 1}) == [double] and pc.going(hard={16: 2}) == []
 
 
 def test_rarity_decides_and_not_the_dv_sum_and_the_level_must_match():
