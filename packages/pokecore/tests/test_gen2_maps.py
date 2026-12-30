@@ -118,8 +118,7 @@ def test_travel_collision_raises_the_story_walls_until_they_clear():
     assert maps.travel_collision(data, at(1, {'EVENT_ROUTE_36_SUDOWOODO'}), 1, data.maps[1]['collision']) == [0] * 480
     assert sum(maps.travel_collision(data, at(2), 2, data.maps[2]['collision'])) == 4 * 7
     assert sum(maps.travel_collision(data, at(3), 3, data.maps[3]['collision'])) == 2 * 7
-    assert sum(maps.travel_collision(data, at(3, items=[(7, 1)]), 3, data.maps[3]['collision'])) == 2 * 7, \
-        'Cycling Road stays closed with a Bicycle'
+    assert sum(maps.travel_collision(data, at(3, items=[(7, 1)]), 3, data.maps[3]['collision'])) == 0
     gate = maps.travel_collision(data, at(4, {'EVENT_OPENED_MT_SILVER'}), 4, data.maps[4]['collision'])
     assert gate[5 * 40 + 12] == 7 and gate[5 * 40 + 7] == 0
     assert sum(maps.travel_collision(data, at(5), 5, data.maps[5]['collision'])) == 6 * 4 * 7
@@ -134,7 +133,7 @@ def test_event_changes_open_doors_on_maps_that_are_not_loaded():
     data = tables(entries)
     data.events = {'EVENT_RECEIVED_CARD_KEY': 1}
     closed = maps.event_changes(data, at(1))
-    assert set(closed) == set(range(1, 7)) | {10} and closed[10] == store['collision']
+    assert set(closed) == set(range(1, 8)) | {10} and closed[10] == store['collision']
     opened = maps.event_changes(data, at(1, {'EVENT_RECEIVED_CARD_KEY'}))[10]
     assert [opened[4 * 40 + 16], opened[4 * 40 + 17], opened[5 * 40 + 16], opened[5 * 40 + 17]] == [0x70, 0x71, 0x72, 0x73]
     live = {10: [9] * 480}
