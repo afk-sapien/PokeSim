@@ -232,10 +232,10 @@ def test_a_boxed_egg_stops_its_line_from_breeding_again(real_data):
 
 
 def test_hatching_withdraws_boxed_eggs_into_a_free_party_slot(real_data):
-    from pokesim.gen2.breeding import HATCH_BATCH, arrive, hatching, journey
+    from pokesim.gen2.breeding import FULL_BATCH, arrive, hatching, journey
     from pokesim.gen2.menus import ChangeBox, Storage
     from pokesim.gen2.policy import Goal
-    eggs = [egg(215, box=2, position=i, dvs=(i,) * 5) for i in range(5)]
+    eggs = [egg(215, box=2, position=i, dvs=(i,) * 5) for i in range(7)]
     policy, state = hatcher(real_data, [lead()], eggs)
     from pokesim.gen2.training import journey as train
     assert train(policy, state, None, Goal).key == 'collection_hatch_pc'
@@ -250,8 +250,8 @@ def test_hatching_withdraws_boxed_eggs_into_a_free_party_slot(real_data):
     state.party, state.stored = (lead(), eggs[0]), tuple(eggs[1:])
     assert journey(policy, state, Goal) is None
     assert hatching(policy, state, Goal).key == 'collection_hatch_pc'
-    state.party = (lead(),) + tuple(eggs[:HATCH_BATCH])
-    state.stored = tuple(eggs[HATCH_BATCH:])
+    state.party = (lead(),) + tuple(eggs[:FULL_BATCH])
+    state.stored = tuple(eggs[FULL_BATCH:])
     assert hatching(policy, state, Goal) is None
     state.party = (lead(), eggs[0], mon(215, box=None, level=5))
     assert hatching(policy, state, Goal) is None
@@ -276,7 +276,9 @@ def test_hatching_swaps_a_spare_for_an_egg_and_never_stores_an_egg(real_data):
     state.party = (lead(), egg(215, box=None), surf, trainee)
     state.party += (egg(215, box=None, dvs=(4,) * 5), egg(215, box=None, dvs=(5,) * 5))
     policy.collection['hatch_fill'] = True
-    assert hatching(policy, state, Goal) is None
+    # Three eggs are out and one still waits, so the lead's second Surf user makes room and no egg does.
+    policy.goal = hatching(policy, state, Goal)
+    assert arrive(policy, state) == 'a' and policy.menu == Storage('DEPOSIT', 2, 6)
     policy.menu = None
     policy.collection['hatch_fill'], policy.collection['hatch_ops'] = True, 0
     state.party = (lead(), egg(215, box=None), surf, trainee, egg(215, box=None, dvs=(4,) * 5), spare)
@@ -334,8 +336,9 @@ def test_a_short_pc_hatches_every_waiting_egg_and_fills_the_party_in_one_visit(r
     from pokesim.gen2.breeding import hatching
     owned = set(range(1, 252))
     boxed = [mon(215, box=1, dvs=(15,) * 5), *spare_eggs(7)]
-    policy, state = hatcher(real_data, [lead()], boxed, owned=owned)
-    assert hatching(policy, state, Goal) is None
+    for boxes, fetched in (((5,) * 14, False), (SHORT, True)):
+        policy, state = hatcher(real_data, [lead()], boxed[:3], owned=owned, boxes=boxes)
+        assert (hatching(policy, state, Goal) is not None) is fetched
     policy, state = hatcher(real_data, [lead()], boxed, owned=owned, boxes=SHORT)
     fetch_all(policy, state, Goal)
     assert [row.egg for row in state.party] == [False] + [True] * 5
@@ -392,6 +395,29 @@ def test_no_pair_is_bred_while_three_eggs_wait(real_data):
         assert bool(pairings(policy, state)) is breeds
         journey(policy, state, Goal)
         assert bool(policy.collection.get('breeding')) is breeds
+
+
+def test_eggs_that_stop_the_breeding_hatch_with_room_in_the_pc_too(real_data):
+    """An egg the PC would not keep never leaves by itself, so three of them would stop new pairs for good."""
+    from pokesim.gen2.breeding import hatching, journey, pairings
+    eevee, ditto = mon(196, dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))
+    held = (eevee, ditto, mon(215, box=1, dvs=(15,) * 5))
+    owned = set(range(1, 252))
+    policy, state = hatcher(real_data, [lead()], [*held, *spare_eggs(2)], owned=owned)
+    policy.demand = {196: 1}
+    # Two stop nothing, so they wait as before.
+    assert hatching(policy, state, Goal) is None and pairings(policy, state)
+    policy, state = hatcher(real_data, [lead()], [*held, *spare_eggs(3)], owned=owned)
+    policy.demand = {196: 1}
+    assert not pairings(policy, state)
+    fetch_all(policy, state, Goal)
+    assert sum(row.egg for row in state.party) == 3
+    journey(policy, state, Goal)
+    assert not policy.collection.get('breeding')
+    for row in state.party:
+        row.egg = False
+    journey(policy, state, Goal)
+    assert policy.collection['breeding']['target'] == 133
 
 
 def test_training_sends_an_egg_to_the_pc_last(real_data):
@@ -526,7 +552,8 @@ def test_eggs_of_a_registered_species_never_hold_up_training(real_data, monkeypa
     from pokesim.gen2.training import journey
     party = [lead(), mon(72, box=None, moves=(250, 0, 0, 0)), mon(18, box=None, moves=(19, 0, 0, 0)),
              mon(40, box=None, moves=(70, 0, 0, 0)), mon(54, box=None, moves=(127, 0, 0, 0)), mon(143, box=None, level=50)]
-    sneasel = [egg(215, box=0, position=i, dvs=(i,) * 5) for i in range(5)]
+    # Three would stop the breeding, and then all of them hatch.
+    sneasel = [egg(215, box=0, position=i, dvs=(i,) * 5) for i in range(2)]
     owned = set(range(1, 252))
     policy, state = hatcher(real_data, party[:5], [mon(215, box=1), *sneasel], owned=owned)
     assert hatching(policy, state, Goal) is None

@@ -17,8 +17,8 @@ from ..planning.ledger import FIELD_MOVES, box_wanted
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
 
-# Eggs carried at once, and while the PC is short of room.
-HATCH_BATCH, SHORT_BATCH = 3, 5
+# Eggs carried at once, and while every egg hatches (hatches_all).
+HATCH_BATCH, FULL_BATCH = 3, 5
 # No new pair is bred while this many eggs wait in the party and the PC.
 WAITING_EGGS = 3
 # PC operations a hatching trip may take before it stands down instead of looping at the PC.
@@ -150,7 +150,7 @@ def pairings(policy, snapshot, spare=False):
     holds the whole party and PC and not only each view.
     """
     data, parents = policy.data, snapshot.daycare
-    if sum(mon.egg for mon in snapshot.party + snapshot.stored) >= WAITING_EGGS:
+    if eggs_wait(snapshot):
         return []
     room = free_slots(snapshot) >= 3
     unhatched = egg_lines(data, snapshot)
@@ -297,26 +297,34 @@ def brought_eggs(state, snapshot):
     return brought
 
 
-def short(policy, snapshot):
-    """Whether the boxes are below their reserve, or below the refill mark while eggs of a trip are out. A carried
-    egg counts as boxed, since what hatches needs a slot, so the trip itself never ends the shortage."""
+def eggs_wait(snapshot):
+    """Whether so many eggs wait that no new pair is bred."""
+    return sum(getattr(mon, 'egg', False) for mon in (*snapshot.party, *getattr(snapshot, 'stored', ()))) >= WAITING_EGGS
+
+
+def hatches_all(policy, snapshot):
+    """Whether every waiting egg hatches, whatever the PC thinks of it. An egg is never released, so it holds its slot
+    for good, and too many stop the breeding (eggs_wait). Otherwise only while the boxes are below their reserve, or
+    below the refill mark while eggs of a trip are out. A carried egg counts as boxed, since what hatches needs a
+    slot, so the trip itself never ends the shortage."""
+    if eggs_wait(snapshot):
+        return True
     counts = getattr(snapshot, 'box_counts', None)
     eggs = sum(getattr(mon, 'egg', False) for mon in snapshot.party)
     return counts is not None and bool(box_wanted(free_slots(snapshot) - eggs, bool(policy.collection.get('hatching'))))
 
 
 def _hatches(policy, snapshot, mons):
-    """The eggs among ``mons`` worth hatching. An egg is never released, so a PC short of room hatches every one.
-    The slow PC rating is not built when none is an egg."""
+    """The eggs among ``mons`` to hatch. The slow PC rating is not built when none is an egg."""
     eggs = [mon for mon in mons if getattr(mon, 'egg', False)]
-    if not eggs or short(policy, snapshot):
+    if not eggs or hatches_all(policy, snapshot):
         return eggs
     keeps = hatch_worth(policy, snapshot)
     return (mon for mon in eggs if keeps(mon.species, mon.dvs))
 
 
 def batch(policy, snapshot):
-    return SHORT_BATCH if short(policy, snapshot) else HATCH_BATCH
+    return FULL_BATCH if hatches_all(policy, snapshot) else HATCH_BATCH
 
 
 def carried(policy, snapshot, mon):
@@ -350,7 +358,7 @@ def hatch_spares(policy, snapshot, *, trainee=True):
     Members the next errand would fetch straight back stay. An activity team may go, since a finished
     activity can leave its last team on record. With ``trainee`` False the training project's trainee may
     go too, from the lead as well when the level reorder would then move it out (training.level_lead_slot).
-    While the PC is short the eggs may take every other slot, so then the strongest member stays too.
+    While every egg hatches they may take every other slot, so then the strongest member stays too.
     """
     from .release import holds, partner, plan_partners
     state, party = policy.collection, snapshot.party
@@ -367,7 +375,7 @@ def hatch_spares(policy, snapshot, *, trainee=True):
     trainee_copy = None if trainee else partner(project.get('identity'), project.get('species'))
     trainee_leads = (trainee_copy is not None and bool(party) and holds({trainee_copy}, party[0])
                      and level_lead_slot(party) is not None)
-    ace = max(party, key=lambda mon: (not mon.egg, mon.level)) if party and short(policy, snapshot) else None
+    ace = max(party, key=lambda mon: (not mon.egg, mon.level)) if party and hatches_all(policy, snapshot) else None
     slots = [i for i, mon in enumerate(party) if (i or trainee_leads) and not mon.egg and mon is not ace
              and not keeps_field_move(policy, snapshot, i) and mon.held_item != share and not holds(partners, mon)]
     return sorted(slots, key=lambda i: (bool(FIELD_MOVES.intersection(party[i].moves)),
@@ -384,9 +392,9 @@ def goes_first(policy, snapshot, stored):
 def hatching(policy, snapshot, Goal):
     """Bring a few eggs from the PC into the party so the walks of other errands hatch them.
 
-    The trip starts once the party carries none and fills it up to HATCH_BATCH eggs, or SHORT_BATCH while the PC is
-    short of room. It then ends for good once the party has no slot to give, so one free slot never starts a visit
-    for one more egg.
+    The trip starts once the party carries none and fills it up to HATCH_BATCH eggs, or FULL_BATCH while every
+    egg hatches (hatches_all). That trip ends for good once the party has no slot to give, so one free slot never
+    starts a visit for one more egg.
     """
     from .standdown import standing_down
     state, most = policy.collection, batch(policy, snapshot)
@@ -475,9 +483,9 @@ def hatch_arrive(policy, snapshot):
     from .standdown import stand_down
     state = policy.collection
     state['hatch_ops'] = state.get('hatch_ops', 0) + 1
-    pending = list(_hatches(policy, snapshot, snapshot.stored))
+    pending, keeps = list(_hatches(policy, snapshot, snapshot.stored)), hatch_worth(policy, snapshot)
     eggs = sorted((mon for mon in pending if not pull_blocked(policy, snapshot, mon)),
-                  key=lambda mon: (mon.box != snapshot.active_box, mon.box))
+                  key=lambda mon: (not keeps(mon.species, mon.dvs), mon.box != snapshot.active_box, mon.box))
     holder = stored_holder(policy, snapshot)
     if holder is not None and identity(holder) == state.get('share_holder'):
         if pull_blocked(policy, snapshot, holder):
