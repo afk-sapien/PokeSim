@@ -87,7 +87,7 @@ def foe(policy, *effects):
     moves = tuple(next(mid for mid, entry in policy.data.moves.items() if entry.get('effect') == effect)
                   for effect in effects)
     policy.reads = SimpleNamespace(enemy=SimpleNamespace(moves=moves, stats=(100, 50, 50, 50, 50, 50), status=0,
-                                                         dvs=(0, 0, 0, 0, 0)))
+                                                         dvs=(0, 0, 0, 0, 0), transformed=False))
 
 
 def test_a_trainee_leading_the_walk_switches_out_of_a_close_battle(data):
@@ -185,7 +185,7 @@ def race_walk(data, trainee_hp, enemy_hp, over=16):
     policy, top = walk(data)
     move = next(mid for mid, entry in data.moves.items() if entry['constant'] == 'DOUBLE_EDGE')
     policy.reads = SimpleNamespace(enemy=SimpleNamespace(moves=(move,), stats=(100, 50, 50, 50, 50, 50), status=0,
-                                                         dvs=(0, 0, 0, 0, 0)))
+                                                         dvs=(0, 0, 0, 0, 0), transformed=False))
     party = [mon(data, 3, top + 16, hp=trainee_hp), mon(data, 1, top + 40), mon(data, 2, top + 10)]
     party[0].max_hp = trainee_hp
     snapshot = train(policy, party, 0)
