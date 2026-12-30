@@ -469,6 +469,13 @@ class Vitamins(CoreTask):
 
     leave = True
 
+    @property
+    def use(self):
+        return getattr(self, 'machine', None)
+
+    def key(self):
+        return (*super().key(), sum(self.given.values()))
+
     def build(self, snapshot):
         from .vitamins import following
         mon = tracked(self, snapshot)

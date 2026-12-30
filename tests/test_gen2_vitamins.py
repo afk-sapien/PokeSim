@@ -8,6 +8,7 @@ from pokecore.shortcuts import Done
 from pokesim.events import Event
 from pokesim.gen2 import journal, kinds, menus, training, vitamins
 from pokesim.gen2.ledger import units
+from pokesim.invariants import menu_task
 from pokesim.pcvalue import Entry, Inputs, rate
 from tests.game_data import gen2_game
 
@@ -85,9 +86,12 @@ class Use:
     """Core's shortcut, which takes one copy out of the bag and adds what the cartridge adds."""
 
     def __init__(self, item, slot, **options):
-        self.item = item
+        self.item, self.pressed = item, False
 
     def step(self, memory, ui=None):
+        if not self.pressed:
+            self.pressed = True
+            return 'a'
         world, constant = Use.world, {number: name for name, number in Use.world.data.items.items()}
         world.items = tuple((item, count - (item == self.item)) for item, count in world.items if (item, count) != (self.item, 1))
         stat, values = vitamins.STATS[constant[self.item]], list(world.party[0].stat_exp)
@@ -104,8 +108,11 @@ def test_all_of_them_go_in_one_visit_up_to_the_last_the_cartridge_takes(world, m
     policy, snapshot = world([mon(stat_exp=(0, 25599, 0, 0, 5000))], items=(('PROTEIN', 5), ('IRON', 99), ('CALCIUM', 2)))
     Use.world, task, buttons, told = snapshot, vitamins.offer(policy, snapshot), [], []
     mem = SimpleNamespace(memory=None, data=snapshot.data)
+    world, uses = SimpleNamespace(menu=task, goal=None, task_key=lambda menu: menu.key()), []
     for _ in range(60):
         button = task.step(snapshot, mem)
+        if (use := menu_task(world))[0] is not None:
+            uses.append(use)
         told += journal.fed(task, snapshot, Event)
         if button is None:
             break
@@ -113,6 +120,8 @@ def test_all_of_them_go_in_one_visit_up_to_the_last_the_cartridge_takes(world, m
         if button == 'b':
             screens.append('overworld')
     assert button is None and buttons.count('b') == 1
+    # The alarm for a task held too long or started too often sees 13 short ones.
+    assert len({id(ref) for ref, _ in uses}) == len({key for _, key in uses}) == 13
     assert snapshot.party[0].stat_exp == (0, 28159, 25600, 0, 10120)
     assert [(event.type, event.title) for event in told] == [('item', 'Machamp got 1 Protein, 10 Iron and 2 Calcium')]
 
