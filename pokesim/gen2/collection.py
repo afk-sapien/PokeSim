@@ -1374,7 +1374,7 @@ def undone(policy):
     """Undo everything the block writes on ``policy`` and its errands, for a question asked outside a decision."""
     saved = _save(policy)
     rng = policy.rng.getstate() if hasattr(policy, 'rng') else None
-    parts = (getattr(policy, name, None) for name in ('heal', 'shop', 'visit_team'))
+    parts = (getattr(policy, name, None) for name in ('heal', 'shop', 'visit_team', 'turns'))
     owners = [vars(owner) for owner in (policy, *parts) if owner is not None]
     # Plain containers are edited in place, so their entries are kept as well as the attribute.
     kept = [(attributes, dict(attributes), [(value, value.copy()) for value in attributes.values()
