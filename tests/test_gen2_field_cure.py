@@ -1,6 +1,7 @@
 """A status a cure in the bag clears is treated where the party stands in Gold, Silver and Crystal."""
 import random
 from dataclasses import replace
+from types import SimpleNamespace
 
 from tests.test_step_budget import gen2_mon
 
@@ -47,8 +48,6 @@ def test_a_status_a_cure_in_the_bag_clears_sends_no_heal_walk(data, monkeypatch)
 
 def preparing(data, monkeypatch):
     """A Cable Club preparation with the real policy, on a clear overworld screen, that walks when asked for a path."""
-    from types import SimpleNamespace
-
     from pokesim.gen2 import preparation
     from pokesim.gen2.policy import Action
     monkeypatch.setattr(preparation, 'update_world', lambda *args: None)
@@ -77,6 +76,20 @@ def test_a_trade_uses_the_cure_in_the_bag_and_walks_on(data, monkeypatch):
     well = replace(sick, items=(), party=(replace(sick.party[0], status=0), sick.party[1]))
     assert control.advance(well).button == 'down'
     assert control.emu.policy.mode == 'Prepare the Cable Club exchange'
+
+
+def test_a_trade_backs_out_of_a_menu_that_is_still_opening(data, monkeypatch):
+    # The trade begins with the Pack open. After B the start menu shows without its cursor for a moment, and A
+    # there opens the Pack again.
+    from pokesim.gen2 import preparation
+    control = preparing(data, monkeypatch)
+    well = snapshot(data, 'ROUTE_34', [], status=0)
+    monkeypatch.setattr(preparation, 'Memory', lambda *args: SimpleNamespace(byte=lambda name: 255))
+    pressed = {}
+    for screen in ('bag', 'unknown', 'pause', 'dialogue'):
+        monkeypatch.setattr(preparation, 'current_screen', lambda *args, screen=screen: screen)
+        pressed[screen] = control.advance(well).button
+    assert pressed == {'bag': 'b', 'unknown': 'b', 'pause': 'b', 'dialogue': 'a'}
 
 
 def test_a_trade_goes_on_when_the_game_refuses_the_cure(data, monkeypatch):

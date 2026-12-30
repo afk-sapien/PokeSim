@@ -34,3 +34,15 @@ def test_with_a_bicycle_cycling_road_is_ridden_downhill_only():
     # A step up the bot once saw itself take is no way either.
     nav.edges = {bottom: {'up': (road, 3, 99)}}
     assert all(direction != 'up' for direction, _ in nav.neighbors(bottom, 0))
+
+
+def test_no_way_on_cycling_road_crosses_the_water():
+    """The game refuses Surf there, and the way back up from the shore of Route 17 is closed."""
+    nav = Navigator()
+    nav.update_story(snap(map=GATE, badges=255, items=((ITEMS['BICYCLE'], 1),)))
+    nav.can_surf = True
+    road, center = MAPS['ROUTE_17'], (MAPS['FUCHSIA_POKECENTER'], 3, 4)
+    assert nav.route((road, 18, 75), [center], 0)
+    assert (road, 18, 123) not in {pos for pos, _, _ in nav.path}
+    for shore in ((MAPS['ROUTE_16'], 15, 15), (road, 18, 123), (MAPS['ROUTE_18'], 13, 9)):
+        assert all(direction != 'down' for direction, _ in nav.neighbors(shore, 0))

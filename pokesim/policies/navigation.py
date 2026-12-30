@@ -101,6 +101,8 @@ class StoryWorld:
 
 CYCLING_HILL = MAPS['ROUTE_17']
 CYCLING_ROAD = (MAPS['ROUTE_16'], CYCLING_HILL)
+# The game keeps the player on the Bicycle beside all the water of these maps and refuses Surf there.
+NO_SURF = (*CYCLING_ROAD, MAPS['ROUTE_18'])
 
 
 def _guard_gates():
@@ -765,8 +767,12 @@ class Navigator:
         seen at its gate shows no way."""
         return self.edges.get(pos, {}) if pos[0] != MAPS['SAFARI_ZONE_GATE'] else {}
 
+    def _surfs(self, m):
+        return self.can_surf and m not in NO_SURF
+
     def _ways(self, pos, frame, indices):
         m, x, y = pos
+        surf = self._surfs(m)
         observed = self._walked(pos)
         for dr, q in sorted(observed.items()):
             dx, dy = DIRS[dr]
@@ -789,7 +795,7 @@ class Navigator:
                 # water, so a tile the land passes needs no Surf.
                 landing = WORLD.get(q[0])
                 tile = self.active_tile(landing, q[1], q[2]) if landing else None
-                if (not self.can_surf and landing and landing["tileset"] in WATER_TILESETS
+                if (not surf and landing and landing["tileset"] in WATER_TILESETS
                         and tile in WATER_TILES and tile not in landing["passable"]):
                     continue
             if (m, x + dx, y + dy) in self.closed_passages or q in self.closed_passages:
@@ -841,7 +847,7 @@ class Navigator:
                     other = WORLD[dest]
                     tx = x - offset * 2 if dx == 0 else other["width"] - 1 if dx < 0 else 0
                     ty = y - offset * 2 if dy == 0 else other["height"] - 1 if dy < 0 else 0
-                    water = self.can_surf and other["tileset"] in WATER_TILESETS and self.active_tile(other, tx, ty) in WATER_TILES
+                    water = surf and other["tileset"] in WATER_TILESETS and self.active_tile(other, tx, ty) in WATER_TILES
                     if self.active_tile(other, tx, ty) in other["passable"] or water:
                         yield dr, (dest, tx, ty)
                 continue
@@ -851,7 +857,7 @@ class Navigator:
                     yield dr, (m, lx, ly)
                 continue
             cuttable = self.can_cut and cut_tree(world["tileset"], tile)
-            water = self.can_surf and world["tileset"] in WATER_TILESETS and tile in WATER_TILES
+            water = surf and world["tileset"] in WATER_TILESETS and tile in WATER_TILES
             if (tile not in passable and not cuttable and not water) or (nx, ny) in static_objects:
                 # Some exits activate by pressing into the boundary from the warp square.
                 warp = warps.get((x, y))
