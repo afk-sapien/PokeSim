@@ -269,10 +269,12 @@ def unfinished(rated):
 class Rating(list):
     """Rated rows in the order given, with their ``inputs``, which a trade ships to the other adventure
     (trade/worth.py). ``copies`` counts by group and ``held`` by dex number, ``needed`` is copies_needed, and
-    ``unrated`` marks a PC no rarity could be read for."""
+    ``unrated`` marks a PC no rarity could be read for. ``answers`` holds the last one of each added group (_answer),
+    which the next rating takes over."""
 
-    def __init__(self, rows, inputs, copies, needed, held, unrated=False):
+    def __init__(self, rows, inputs, copies, needed, held, unrated=False, answers=None):
         super().__init__(last_resort(rows, inputs.no_place))
+        self.answers = {} if answers is None else answers
         self.inputs, self.copies, self.needed, self.held, self.unrated = inputs, copies, needed, held, unrated
 
     @cached_property
@@ -311,13 +313,26 @@ class Rating(list):
         try:
             if self.unrated:
                 raise RatingUnavailable
-            fresh = _rate([self[place].entry for place in places] + extra, self.inputs, needed)
+            fresh = self._answer([self[place].entry for place in places] + extra, extra, needed)
         except RatingUnavailable:
             return rate([row.entry for row in self] + extra, self.inputs)
         rows = [*self, *fresh[len(places):]]
         for place, row in zip(places, fresh):
             rows[place] = row
         return Rating(rows, self.inputs, copies, needed, held)
+
+    def _answer(self, entries, extra, needed):
+        """``_rate`` of ``entries`` with the ``extra`` ones last. Each plan asks this for dozens of species, and most of
+        them still stand as at the last one."""
+        key, wants = tuple(entry.group for entry in extra), [needed(entry.dex) for entry in entries]
+        if key in self.answers:
+            rated, wanted, inputs, rows = self.answers[key]
+            if (rated == entries and wanted == wants and inputs == self.inputs
+                    and all(same_record(entry.record, other.record) for entry, other in zip(entries, rated))):
+                return rows
+        rows = _rate(entries, self.inputs, needed)
+        self.answers[key] = entries, wants, self.inputs, rows
+        return rows
 
     @cached_property
     def before(self):
@@ -377,7 +392,7 @@ def rate(entries, inputs=Inputs(), last=None):
         kept = {} if last is None else {group: iter(rows) for group, rows in last.standing(entries, inputs, needed).items()}
         fresh = iter(_rate([entry for entry in entries if entry.egg or entry.group not in kept], inputs, needed))
         return Rating([next(fresh if entry.egg else kept.get(entry.group, fresh)) for entry in entries],
-                      inputs, copies, needed, held)
+                      inputs, copies, needed, held, answers=None if last is None else last.answers)
     except RatingUnavailable:
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
                                 else 'Only copy' if copies[entry.group] == 1 else UNRATED)
