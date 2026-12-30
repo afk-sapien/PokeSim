@@ -5,9 +5,9 @@ or the navigation graph has to be cached on the inputs it reads. The first step 
 and has no budget.
 """
 import gc
-import math
 import random
 import statistics
+import sys
 import time
 from dataclasses import replace
 
@@ -23,8 +23,9 @@ MEDIAN_MS = 5
 MAX_MS = 50
 STEPS = 60
 ROUNDS = 3
-# CPU time of this thread, so a runner that deschedules the test mid-step does not count as a slow step.
-clock = time.thread_time
+# CPU time of this thread, so a runner that deschedules the test mid-step does not count as a slow step. Windows counts it
+# in 15.6 ms ticks, so there it is the wall clock, and the best round is the one nothing disturbed.
+clock = time.perf_counter if sys.platform == 'win32' else time.thread_time
 # The budgets above are workstation milliseconds. They grow by how much slower than the workstation
 # a fixed piece of pure Python work next to each step ran.
 REFERENCE_MS = 0.25
@@ -38,9 +39,6 @@ class Reference:
         self.table = {(m, x, y): (x + y, m) for m in range(40) for x in range(40) for y in range(40)}
         keys = list(self.table)
         self.keys = [rng.choice(keys) for _ in range(2000)]
-        # Windows counts thread time in 15.6 ms ticks, so there the work repeats for about one tick a step.
-        resolution_ms = time.get_clock_info('thread_time').resolution * 1000
-        self.repeats = max(1, math.ceil(resolution_ms / REFERENCE_MS))
 
     def run(self):
         total = 0
@@ -52,9 +50,8 @@ class Reference:
 
     def time(self):
         start = clock()
-        for _ in range(self.repeats):
-            self.run()
-        return (clock() - start) / self.repeats
+        self.run()
+        return clock() - start
 
 
 def settle():
@@ -67,11 +64,7 @@ def settle():
 
 
 def slowdown(references):
-    """How many times slower than the workstation this runner did the reference work, at least 1.
-
-    The mean, because on a clock that ticks coarsely each sample is a whole number of ticks while the
-    total over all steps stays close to the time the work took.
-    """
+    """How many times slower than the workstation this runner did the reference work, at least 1."""
     return max(1.0, statistics.fmean(references) * 1000 / REFERENCE_MS)
 
 
@@ -280,8 +273,6 @@ def test_gen2_step_stays_within_budget_on_a_large_state(game):
                    for box in range(14) for position in range(20))
     balls = ((data.items['ULTRA_BALL'], 50),)
     mid = data.map_ids['VICTORY_ROAD']
-    memory = Gen2Memory(data)
-    memory.load(mid)
     # Every flag but Silver Cave's: Oak opens it only after the Hall of Fame, and a save past it prices the
     # League walk against postgame goals.
     flags = bytearray([255] * 256)
@@ -294,7 +285,13 @@ def test_gen2_step_stays_within_budget_on_a_large_state(game):
         enemy_species=0, enemy_level=0, enemy_hp=0, enemy_max_hp=0, trainer_class=0, battle_type=0,
         playtime=(100, 0, 0), hall_of_fame_count=0, event_flags=bytes(flags), tiles=(' ' * 20,) * 18,
         objects=(), valid=True, data=data)
-    policy = Policy(data, starter='totodile', seed=7)
+    budget(*best(lambda: gen2_steps(Policy(data, starter='totodile', seed=7), snapshot)))
+
+
+def gen2_steps(policy, snapshot):
+    mid = snapshot.map
+    memory = Gen2Memory(snapshot.data)
+    memory.load(mid)
     reference = Reference()
     settle()
     times, references, maps = [], [], {mid}
@@ -308,4 +305,4 @@ def test_gen2_step_stays_within_budget_on_a_large_state(game):
             snapshot = gen2_walk(policy, snapshot, memory, action.button)
             maps.add(snapshot.map)
     assert len(maps) >= 3, 'the walk should cross Victory Road into the maps beyond it'
-    budget(times, references)
+    return times, references
