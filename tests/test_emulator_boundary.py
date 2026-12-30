@@ -1,5 +1,25 @@
 import ast
+import inspect
 from pathlib import Path
+
+import pytest
+
+from pokesim.emulator import Emulator
+from pokesim.gen2.emulator import Emulator as Gen2Emulator
+from pokesim.runtime.emulator import EmulatorBase
+
+
+@pytest.mark.parametrize('emulator', (Emulator, Gen2Emulator))
+def test_an_override_takes_the_required_arguments_of_the_base(emulator):
+    """The base calls its own methods, so a new method that reuses a name by accident breaks that call."""
+    def required(cls, name):
+        bound = getattr(cls.__new__(cls), name)
+        return sum(argument.default is argument.empty and argument.kind is not argument.VAR_POSITIONAL
+                   and argument.kind is not argument.VAR_KEYWORD for argument in inspect.signature(bound).parameters.values())
+    shared = [name for name, value in inspect.getmembers_static(EmulatorBase)
+              if inspect.isfunction(value) or isinstance(value, (staticmethod, classmethod))]
+    differ = [name for name in shared if required(emulator, name) != required(EmulatorBase, name)]
+    assert not differ, differ
 
 
 def test_no_backend_imports_or_private_adapter_access():
