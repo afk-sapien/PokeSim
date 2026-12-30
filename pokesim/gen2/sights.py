@@ -1,6 +1,8 @@
 """The places Gold, Silver and Crystal visit for the sight of them after Red (planning/sights.py)."""
 from __future__ import annotations
 
+from pokecore.gen2.state import clock_hour
+
 from ..planning import sights, values
 from ..planning.arbiter import Tier
 from ..planning.sights import Sight, Stop
@@ -124,7 +126,7 @@ def ready(snapshot, mem, row):
     first = next((mon for mon in snapshot.party if not mon.egg), None)
     return (first is not None and len(snapshot.owned) >= row.owned and snapshot.money >= row.money
             and (not row.room or roomy(snapshot)) and (not row.weekdays or weekday(mem) in row.weekdays)
-            and (not row.hours or mem.byte('hHours') in row.hours) and not flagged(snapshot, mem, row)
+            and (not row.hours or clock_hour(mem.memory, mem.data.game) in row.hours) and not flagged(snapshot, mem, row)
             and (row.key != 'sandstorm' or first.friendship >= HAPPY))
 
 

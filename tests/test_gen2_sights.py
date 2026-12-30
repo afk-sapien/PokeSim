@@ -30,7 +30,8 @@ def run(data, monkeypatch):
     for member in state.party:
         member.friendship = 255
     state.text, state.tiles, state.script_running = '', [''] * 18, False
-    run.mem = SimpleNamespace(byte=lambda name: run.bytes.get(name, 0), memory=None)
+    run.mem = SimpleNamespace(byte=lambda name: run.bytes.get(name, 0), memory=None, data=data)
+    monkeypatch.setattr(sights, 'clock_hour', lambda *_: run.bytes['hHours'])
 
     def walk():
         found = []
