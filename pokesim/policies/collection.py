@@ -2370,11 +2370,12 @@ class Collection:
 
     def _spares(self, draw):
         """The boxed copies that may evolve with nothing to gain, and the one begun: the best and the rarest copy of
-        the species stay, and neither a person, a plan, a linked game nor one of the next turns counts on this one."""
+        the species stay, and neither a person, a plan, a linked game nor one of the next turns counts on this one. None
+        at the last free place while a release can win one back (Gen II's twin is training.spares)."""
         from ..trade.preferences import identity
-        if not partner_exchange_possible(draw.s):
-            return []
         rated, demand = draw.rated(), self.demand()
+        if not partner_exchange_possible(draw.s) or last_place(draw.s) and any(map(may_go, rated)):
+            return []
         # Its own levels can make the one begun the best copy, so only a claim stops it.
         begun = lambda mon: identity(mon) == self.begun_spare is not None
         ours = {(mon['box'], mon.get('position')) for mon in draw.individuals if begun(mon)}

@@ -66,6 +66,15 @@ def test_a_copy_past_the_first_evolves_though_every_entry_is_owned():
     assert spares(boxed(PIDGEY, 0)) == []
 
 
+def test_at_the_last_place_the_release_goes_before_any_spare_evolves(monkeypatch):
+    monkeypatch.setattr(gen1, 'last_place', lambda snapshot: True)
+    # The old copy may go, which is why the catch rule let the better one in.
+    assert spares(*two()) == []
+    # With nothing to release, a spare evolution may be what lets a copy go.
+    monkeypatch.setattr(gen1, 'may_go', lambda row: False)
+    assert spares(*two())
+
+
 @pytest.mark.parametrize('change', [{'locked': True}, {'role': True}, {'friend': True}, {'requested': 'release'}])
 def test_a_pokemon_somebody_counts_on_does_not_evolve(change):
     assert spares(*two(), change=change) == []
