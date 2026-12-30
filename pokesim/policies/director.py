@@ -5,7 +5,8 @@ tables (runtime.supervision.Tables), so a reload keeps them, and their times are
 """
 from copy import deepcopy
 
-from ..planning.monitor import STAND_DOWNS, STOOD_DOWN, Backoff, Monitor
+from ..planning.monitor import STAND_DOWNS, STOOD_DOWN, Backoff, Monitor, hold_key
+from ..planning.unreachable import FRAMES, NoRoute
 from ..runtime.supervision import Tables
 
 
@@ -82,6 +83,10 @@ class AdventureDirector:
     def waiting(self, key, clock):
         """``clock`` is a PlayClock frame."""
         return self.monitor.standing_down(key, clock)
+
+    def room_parked(self, key, clock):
+        """Whether the storage visit ``key`` waits after a stall or after it found no route."""
+        return self.waiting(hold_key(key), clock) or NoRoute(self.progress, FRAMES).goal_waiting(key, clock)
 
     def forget_expired(self, clock):
         """Drop retry times that have passed. The counts stay, so the next stand-down still doubles."""

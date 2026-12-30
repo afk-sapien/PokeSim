@@ -180,12 +180,35 @@ def test_a_parked_box_goal_does_not_come_straight_back():
     Emulator._check_guards(emu)
     policy = emu.policy
     snapshot = SimpleNamespace(can_catch=False, box_counts=[20, 3])
-    policy.in_league = lambda snapshot: False
+    policy.in_league = policy.no_route_waiting = lambda _: False
     policy.storage_goal = lambda snapshot: BOX
     assert collection.holds(policy, snapshot, None, Goal).key == BOX.key
     assert collection.held(policy, snapshot, None, Goal) is None
     policy.clock += standdown.STAND_DOWN
     assert collection.held(policy, snapshot, None, Goal).key == BOX.key
+
+
+def test_a_room_trip_that_found_no_route_gives_way_until_its_wait_ends(monkeypatch):
+    from pokesim.gen2 import collection
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2.release import BOX_CAPACITY
+    policy = Policy.__new__(Policy)
+    policy.monitor_tables, policy.clock, policy.collection, policy.completed = Tables(), 500000, {}, {}
+    policy.data = SimpleNamespace(map_ids={'POKECENTER_2F': 2})
+    policy.in_league = policy.in_transmitter_room = lambda snapshot: False
+    policy.storage_target = lambda snapshot: object()
+    policy.storage_goal = lambda snapshot: Goal('storage', 'PC', 'AZALEA_POKECENTER_1F', 5, 5)
+    monkeypatch.setattr(collection, 'funding_run', lambda *args: None)
+    snapshot = SimpleNamespace(can_catch=False, box_counts=[BOX_CAPACITY, BOX_CAPACITY - 3], party=[None] * 6, stored=[],
+                               map=1, map_name='Route 32', bug_contest=False)
+    trips = (lambda: collection.holds(policy, snapshot, None, Goal), lambda: policy.release_goal(snapshot, None))
+    assert [trip().key for trip in trips] == ['collection_box', 'collection_release']
+    for trip in trips:
+        policy.goal = trip()
+        policy.no_route(snapshot)
+        assert trip() is None
+    policy.clock += 3600
+    assert all(trip() for trip in trips)
 
 
 @pytest.mark.parametrize('source', ['training', 'collection'])
