@@ -108,6 +108,17 @@ def stranded(party, slot):
     return not any(mon.hp and not mon.egg for i, mon in enumerate(party) if i != slot)
 
 
+def leaving(snapshot, mem, screen):
+    """The button that closes an open menu or text, or None on a clear screen."""
+    if screen in BACKABLE:
+        return 'b'
+    if '┌' not in snapshot.tiles[12] and not mem.byte('wScriptRunning'):
+        return None
+    # The start menu and the Pack run as scripts and read as unknown while they open. A there would open the Pack
+    # again and again.
+    return 'b' if screen == 'unknown' else 'a'
+
+
 class Preparation:
     def __init__(self, emu, state):
         self.emu, self.state = emu, state
@@ -296,11 +307,9 @@ class Preparation:
             return Action('b', 8, 32)
         if 'CHANGE BOX' in snapshot.text or 'Choose a' in snapshot.text or 'CANCEL' in snapshot.text:
             return Action('b', 8, 32)
-        # The start menu and the Pack run as scripts, so the A below would only cycle them.
-        if current_screen(emu.pb.memory, data.game) in BACKABLE:
-            return Action('b', 8, 32)
-        if '┌' in snapshot.tiles[12] or mem.byte('wScriptRunning'):
-            return Action('a', 8, 32)
+        button = leaving(snapshot, mem, current_screen(emu.pb.memory, data.game))
+        if button:
+            return Action(button, 8, 32)
         if any(member.status for member in snapshot.party if not member.egg):
             # The heal check skips a status the bag cures (ledger.cured), so the cure comes first.
             if policy.field_cure(snapshot):
