@@ -248,7 +248,7 @@ def _look(policy, snapshot, row, run, text):
         # Nobody answered, or only the phone did.
         run['stop'], run['tries'] = 0, run.get('tries', 0) + 1
     if press == 'picture':
-        plan_events(policy).append(sights.entry(row))
+        plan_events(policy).append(sights.entry(row, _kept(policy)))
     if press in ('picture', 'wait'):
         return 'wait'
     # A on the last page would open the talk again.

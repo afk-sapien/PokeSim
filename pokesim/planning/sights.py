@@ -126,7 +126,8 @@ def follow(row, run, clock, text):
     return 'b'
 
 
-def entry(row):
-    """The journal entry of a visit, a milestone or a small one."""
-    return {'type': 'visit', 'title': row.told, 'priority': 4 if row.milestone else 2,
+def entry(row, kept):
+    """The journal entry of a visit: a milestone, a small one, or for a place seen before one that only the full
+    journal shows."""
+    return {'type': 'visit', 'title': row.told, 'priority': 1 if _seen(kept, row) else 4 if row.milestone else 2,
             'tags': 'mortar_board' if row.milestone else 'camera'}

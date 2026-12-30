@@ -107,7 +107,7 @@ Once a game day a finished adventure visits a place or a person only to see it, 
 - Each place is one row of a table (`policies/sights.py`): where to go, what to answer, what it needs, the words for the live page and the journal. The row form, the choice and the course of a visit are shared by both generations (`planning/sights.py`).
 - The place not visited for the longest time comes next. The diploma for a finished Pokédex and Professor Oak's rating come first, at once and outside the one a day. The diploma comes once and is a milestone in the journal.
 - A visit waits for a request that can run and for the end of a battle, a marathon, a League run, a paid entry of the Safari Zone or another visit. Then it cuts into the turn, which goes on after it.
-- At the best moment the bot stops for four seconds and the journal gets its one line with that picture. A visit that never shows the moment does not count.
+- At the best moment the bot stops for four seconds and the journal gets its one line with that picture. A visit that never shows the moment does not count. Only the first visit to a place is among the highlights and sends a notice. Later ones show under Everything in the journal.
 - A visit ends after 20 game minutes at the latest. Whether it worked or not, the place rests for three game days. A place with no way to it, a full bag or too little money makes it wait.
 - The Queue page says nothing about it, as with the other visits.
 

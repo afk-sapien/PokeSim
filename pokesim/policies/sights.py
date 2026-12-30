@@ -117,7 +117,7 @@ def look(policy, row, stop, text, scr, kind):
     policy.reason = 'Take a moment to look around'
     press = sights.follow(row, policy.collection.project, policy.clock, text)
     if press == 'picture':
-        policy.collection.activity_events.append(sights.entry(row))
+        policy.collection.activity_events.append(sights.entry(row, policy.collection.sights))
     if press in ('picture', 'wait'):
         return tap(None, 0, 12)
     if press == 'answer' and kind in ('yes_no', 'pc_root'):

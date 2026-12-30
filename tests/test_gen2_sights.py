@@ -160,8 +160,10 @@ def test_two_people_of_one_place_never_come_in_a_row(run, monkeypatch):
     assert run.journey().map_name == 'ROUTE_32'
 
 
-def test_a_talk_is_pictured_once_answered_yes_and_left_with_b(run, monkeypatch):
+@pytest.mark.parametrize('counted, priority', [(0, 2), (1, 1)])
+def test_a_talk_is_pictured_once_answered_yes_and_left_with_b(run, monkeypatch, counted, priority):
     only(monkeypatch, 'older_barber')
+    run.policy.collection['sights'] = {'older_barber': [0, counted], 'roar': [7 * DAY, 1]}
     run.bytes['wCurDay'] = 2
     run.policy.goal = run.journey()
     assert look(run, 'A PASSER-BY') is None
@@ -177,12 +179,13 @@ def test_a_talk_is_pictured_once_answered_yes_and_left_with_b(run, monkeypatch):
     assert set(presses[:-1]) == {'wait'} and presses[-1] == 'b'
     entry, = run.policy.plan_events
     assert entry['title'] == 'The older barber in the Goldenrod Underground gave a haircut' and entry['type'] == 'visit'
+    assert entry['priority'] == priority
     assert PICTURE < LOOK
     run.state.script_running = False
     look(run)
     look(run, frames=SETTLE)
     run.bytes['wDailyFlags2'] = 4
-    assert run.journey() is None and run.policy.collection['sights']['older_barber'][1] == 1
+    assert run.journey() is None and run.policy.collection['sights']['older_barber'][1] == counted + 1
 
 
 def test_a_tile_starts_its_scene_before_the_bot_arrives_and_the_battle_is_left_to_the_battle_code(run, monkeypatch):

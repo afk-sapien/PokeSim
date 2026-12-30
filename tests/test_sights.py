@@ -12,6 +12,7 @@ from pokesim.planning.sights import DAY, LIMIT, LOOK, PICTURE, SETTLE, Sight, St
 from pokesim.policies import jobs, kinds, sights
 from pokesim.policies.collection import CENTERS, MAPS, VISIT_LOOK, Collection
 from pokesim.policies.progression import BAG_SLOTS
+from pokesim.state import journal
 from pokesim.strategy_data import ITEMS
 from test_gen1_requests import ask, hunt as request
 from test_rotation_gen1 import PLAN, TAUROS, anywhere, done, sid
@@ -198,6 +199,31 @@ def test_the_places_seen_survive_a_save_and_an_older_save_has_none():
 def test_the_diploma_is_a_milestone_and_any_other_visit_a_small_entry():
     from pokesim.events import Event
     from pokesim.store import MILESTONE_PRIORITY
-    entries = {row.key: Event(**places.entry(row)) for row in sights.ROWS}
+    entries = {row.key: Event(**places.entry(row, {row.key: [0, 0]})) for row in sights.ROWS}
     assert all(entry.notable for entry in entries.values())
     assert [key for key, entry in entries.items() if entry.priority >= MILESTONE_PRIORITY] == ['diploma']
+
+
+def test_a_place_seen_before_is_only_on_the_full_journal(tmp_path):
+    from pokesim.events import MINIMAL, Event
+    from pokesim.store import Store
+    first, again = (Event(**places.entry(HOME, {'home': [0, counted]})) for counted in (0, 1))
+    assert again.priority == MINIMAL and not again.notable and again.title == first.title
+    store = Store(tmp_path)
+    snapshot = SimpleNamespace(map_name='Pallet Town', playtime=(1, 0, 0))
+    with store.transaction():
+        for event in (first, again, again):
+            journal.add(store.db, 1, event.type, event.title, event.body, int(event.notable), event.priority,
+                        snapshot.map_name)
+    assert len(store.events(notable_only=True)) == 1 and len(store.events()) == 3
+
+
+def test_a_visit_tells_the_journal_whether_its_place_was_seen_before():
+    c, snapshot, nav = finished()
+    row = sights.BY_KEY['museum']
+    policy = SimpleNamespace(collection=c, clock=PICTURE, reason='')
+    for counted, priority in ((0, 2), (1, 1)):
+        c.sights = {row.key: [0, counted]}
+        c.project = {**places.offer(row, 0), 'stop': len(row.stops) - 1, 'opened': True, 'seen': 0}
+        sights.look(policy, row, row.stops[-1], 'A FOSSIL', None, 'dialogue')
+        assert c.activity_events.pop()['priority'] == priority
