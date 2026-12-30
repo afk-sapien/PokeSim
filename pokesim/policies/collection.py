@@ -2311,16 +2311,19 @@ class Collection:
         if not partner_exchange_possible(draw.s):
             return []
         rated, demand = draw.rated(), self.demand()
-        free = {row.entry.slot for row in rated if row.entry.slot is not None and row.reason not in BETTER
-                and not demand.get(row.entry.dex) and not needed_for_trade(rated, row)
+        # Its own levels can make the one begun the best copy, so only a claim stops it.
+        begun = lambda mon: identity(mon) == self.begun_spare is not None
+        ours = {(mon['box'], mon.get('position')) for mon in draw.individuals if begun(mon)}
+        free = {row.entry.slot for row in rated if row.entry.slot is not None and not demand.get(row.entry.dex)
+                and (row.entry.slot in ours or row.reason not in BETTER and not needed_for_trade(rated, row))
                 and not (row.entry.locked or row.entry.role or row.entry.requested or row.entry.friend
                          or shiny(row.entry))}
         coming = [self.project, (self.paused or {}).get('project'), *(self.ranking or ())[:NEXT_TURNS]]
         raised = {project.get('trainee_key') for project in coming if project and project['method'] in ('train', 'rematch')}
-        begun = lambda mon: (mon['box'] is None and identity(mon) == self.begun_spare is not None
-                             and not demand.get(dex(mon['species'])))
         return [mon for mon in draw.individuals
-                if ((mon['box'], mon.get('position')) in free or begun(mon)) and EVOS.get(mon['species'])
+                if ((mon['box'], mon.get('position')) in free
+                    or mon['box'] is None and begun(mon) and not demand.get(dex(mon['species'])))
+                and EVOS.get(mon['species'])
                 and mon['level'] < 100 and dex(mon['species']) not in REFUSES_EVOLUTION
                 and held_count(draw.s, mon['species']) > 1
                 and self._unclaimed(mon, identity(mon), raised)]
@@ -2734,9 +2737,11 @@ class Collection:
         partner = matches[0]
         if 'party_index' in partner:
             project['rotation_ready'] = True
+            # A spare begun waits in the party between its turns and only rides along.
+            left_out = {None, self.begun_spare} - {project['trainee_key']}
             for mon in s.party:
                 key = identity(asdict(mon))
-                if key:
+                if key not in left_out:
                     appearances[key] = appearances.get(key, 0) + 1
             return None
         if (not storage_exchange_possible(s) or len(s.party) >= 6

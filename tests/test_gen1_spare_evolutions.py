@@ -132,6 +132,42 @@ def test_the_spare_begun_goes_on_from_the_party_and_after_a_reload():
         assert project['trainee_key'] == key_of(raised) and project['box'] is None
 
 
+def raised_past_the_other():
+    """The one begun, back in a box as the best copy of its species, and the copy it passed."""
+    return boxed(PIDGEY, 0, level=17, dvs=(9,) * 5), boxed(PIDGEY, 1, level=5, dvs=(3,) * 5)
+
+
+def test_the_spare_begun_goes_on_from_a_box_though_its_levels_made_it_the_best_copy(monkeypatch):
+    begun, other = raised_past_the_other()
+    assert [project['trainee_key'] for project in spares(begun, other)] != [key_of(begun)]
+    project, = spares(begun, other, collection={'begun_spare': key_of(begun)})
+    assert project['trainee_key'] == key_of(begun)
+    monkeypatch.setattr(gen1, 'TRADE_STOCK', 4)
+    assert [project['trainee_key'] for project in spares(begun, other, collection={'begun_spare': key_of(begun)})] == [key_of(begun)]
+
+
+@pytest.mark.parametrize('change', [{'locked': True}, {'role': True}, {'friend': True}, {'requested': 'release'}])
+def test_the_spare_begun_stops_for_whoever_counts_on_it(change):
+    begun, other = raised_past_the_other()
+    collection = {'begun_spare': key_of(begun)}
+    assert key_of(begun) not in [project['trainee_key'] for project in spares(begun, other, change=change, collection=collection)]
+    assert spares(begun, other, collection={**collection, 'peer_demand': {16: 1}}) == []
+    top = replace(begun, level=100, experience=100 ** 3)
+    assert key_of(top) not in [project['trainee_key'] for project in spares(top, other, collection={'begun_spare': key_of(top)})]
+
+
+def test_a_spare_begun_that_only_rode_along_is_no_league_member():
+    """The party of a rematch counts as its team, and a spare waits in the party between its turns."""
+    c, s, _ = done()
+    rider = replace(s.party[0], species=PIDGEY, level=15, experience=15 ** 3, dvs=(5,) * 5)
+    s = replace(s, party=(s.party[0], rider))
+    c.begun_spare = key_of(rider)
+    member = key_of(s.party[0])
+    c.league_rotation_goal(s, {'league_rotation': True, 'trainee_key': member, 'parent': s.party[0].species,
+                               'family': [s.party[0].species], 'scoped_partner': True, 'box': None})
+    assert c.league_appearances == {member: 1}
+
+
 def test_a_turn_evolves_one_spare():
     c, _, _ = done()
     c.project = GoalRun.start({**spares(*two())[0], 'initial_owned': []}, kinds.rules('evolve'))
