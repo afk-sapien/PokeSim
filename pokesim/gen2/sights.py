@@ -1,0 +1,255 @@
+"""The places Gold, Silver and Crystal visit for the sight of them after Red (planning/sights.py)."""
+from __future__ import annotations
+
+from ..planning import sights, values
+from ..planning.arbiter import Tier
+from ..planning.sights import Sight, Stop
+from .explore import roomy
+from .menus import choose, pick_party
+
+KEY = 'collection_sight'
+# How often a person who was gone or walked off is looked for again.
+TRIES = 2
+# The friendship of the first team member that the woman with the Sandstorm TM asks for.
+HAPPY = 150
+
+
+def _scene(key, title, told, place, who, shows, **needs):
+    return Sight(key, title, told, (Stop(place, who),), shows=shows, **needs)
+
+
+def _gift(key, who, gift, place, person, flag, **needs):
+    """Someone who gives ``gift`` away once."""
+    return _scene(key, f'Visiting {who}', f'{who[0].upper()}{who[1:]} gave away {gift}', place, person, 'RECEIVED',
+                  flag=f'EVENT_{flag}', **needs)
+
+
+def _sibling(day, where, gift, place, person, flag):
+    """One of seven siblings, who each stand at their place on one day of the week."""
+    return _gift(f'sibling_{day}', f'one of seven siblings {where}', gift, place, person, flag, room=True,
+                 weekdays=frozenset({day}))
+
+
+ROWS = (
+    _scene('diploma', 'Fetching the diploma for a finished Pokédex', 'Received the diploma for a finished Pokédex!',
+           'CELADON_MANSION_3F', 'GameFreakGameDesignerScript', 'CERTIFIES', owned=249, milestone=True, first=True),
+    _scene('oak', 'Showing Professor Oak the finished Pokédex', 'Professor Oak rated the finished Pokédex',
+           'OAKS_LAB', 'Oak', 'OWNED', owned=249, first=True),
+    _sibling(0, 'on Route 37', 'a Magnet', 'ROUTE_37', 'SunnyScript', 'GOT_MAGNET_FROM_SUNNY'),
+    _sibling(1, 'on Route 40', 'a Sharp Beak', 'ROUTE_40', 'MonicaScript', 'GOT_SHARP_BEAK_FROM_MONICA'),
+    _sibling(2, 'on Route 29', 'a Pink Bow', 'ROUTE_29', 'TuscanyScript', 'GOT_PINK_BOW_FROM_TUSCANY'),
+    _sibling(3, 'at the Lake of Rage', 'a Blackbelt', 'LAKE_OF_RAGE', 'WesleyScript', 'GOT_BLACKBELT_FROM_WESLEY'),
+    _sibling(4, 'on Route 36', 'a Hard Stone', 'ROUTE_36', 'ArthurScript', 'GOT_HARD_STONE_FROM_ARTHUR'),
+    _sibling(5, 'on Route 32', 'a Poison Barb', 'ROUTE_32', 'FriedaScript', 'GOT_POISON_BARB_FROM_FRIEDA'),
+    _sibling(6, 'in Blackthorn City', 'a Spell Tag', 'BLACKTHORN_CITY', 'SantosScript', 'GOT_SPELL_TAG_FROM_SANTOS'),
+    _scene('older_barber', 'Getting a haircut in the Goldenrod Underground',
+           'The older barber in the Goldenrod Underground gave a haircut', 'GOLDENROD_UNDERGROUND',
+           'OlderHaircutBrotherScript', 'ALL DONE', flag='wDailyFlags2.2', money=500, weekdays=frozenset({2, 4, 6})),
+    _scene('tea', "Visiting the Gym Leader's sister in Pallet Town at tea time",
+           "The Gym Leader's sister in Pallet Town groomed a team member", 'BLUES_HOUSE', 'DaisyScript', 'ALL DONE',
+           flag='wDailyFlags2.4', hours=frozenset({15})),
+    _scene('lucky_number', 'Checking the lucky number at the Radio Tower', 'Checked the lucky number at the Radio Tower',
+           'RADIO_TOWER_1F', 'RadioTower1FLuckyNumberManScript', 'MATCH', room=True, rest=7),
+    _scene('trainer_house', 'Visiting the Trainer House in Viridian City',
+           'Battled the trainer of the day in the Trainer House', 'TRAINER_HOUSE_B1F', (7, 3), 'OPPONENT TODAY',
+           flag='wDailyFlags1.7'),
+    # No call reaches the den, so the first text is always the rival's.
+    _scene('rival', "Looking in on the rival's training in the Dragon's Den", "Met the rival training in the Dragon's Den",
+           'DRAGONS_DEN_B1F', 'DragonsDenB1FRivalScript', '', weekdays=frozenset({2, 4})),
+    _scene('happiness', 'Asking in Goldenrod City how happy a team member is',
+           'A teacher in Goldenrod City told how happy a team member is', 'GOLDENROD_HAPPINESS_RATER',
+           'GoldenrodHappinessRaterTeacherScript', 'LET ME SEE'),
+    _gift('coins', 'a lucky gambler in the Celadon Game Corner', '18 coins', 'CELADON_GAME_CORNER',
+          'CeladonGameCornerFisherScript', 'GOT_COINS_FROM_GAMBLER_AT_CELADON', hours=frozenset({*range(4), *range(10, 24)})),
+    _scene('younger_barber', 'Getting a cheap haircut in the Goldenrod Underground',
+           'The younger barber in the Goldenrod Underground gave a haircut', 'GOLDENROD_UNDERGROUND',
+           'YoungerHaircutBrotherScript', 'ALL DONE', flag='wDailyFlags2.2', money=300, weekdays=frozenset({0, 3, 5})),
+    _gift('dream_eater', 'a sleepy man in Viridian City', 'TM42, Dream Eater', 'VIRIDIAN_CITY',
+          'ViridianCityDreamEaterFisher', 'GOT_TM42_DREAM_EATER'),
+    _gift('curse', 'a man on a roof in Celadon City at night', 'TM03, Curse', 'CELADON_MANSION_ROOF_HOUSE',
+          'CeladonMansionRoofHousePharmacistScript', 'GOT_TM03_CURSE', hours=frozenset({*range(4), *range(18, 24)})),
+    _gift('steel_wing', 'a celebrity on Route 28', 'TM47, Steel Wing', 'ROUTE_28_STEEL_WING_HOUSE', 'Celebrity',
+          'GOT_TM47_STEEL_WING'),
+    _gift('sandstorm', 'a woman on Route 27', 'TM37, Sandstorm', 'ROUTE_27_SANDSTORM_HOUSE', 'SandstormHouseWoman',
+          'GOT_TM37_SANDSTORM'),
+    _gift('psychic', 'Mr. Psychic in Saffron City', 'TM29, Psychic', 'MR_PSYCHICS_HOUSE', 'MrPsychic',
+          'GOT_TM29_PSYCHIC'),
+    _gift('sunny_day', 'a trainer in the Radio Tower', 'TM11, Sunny Day', 'RADIO_TOWER_3F',
+          'RadioTower3FCooltrainerFScript', 'GOT_SUNNY_DAY_FROM_RADIO_TOWER'),
+    _gift('sweet_scent', 'a teacher at the gate of Ilex Forest', 'TM12, Sweet Scent', 'ROUTE_34_ILEX_FOREST_GATE',
+          'Route34IlexForestGateTeacherScript', 'GOT_TM12_SWEET_SCENT'),
+    _gift('hidden_power', 'a man at the Lake of Rage', 'TM10, Hidden Power', 'LAKE_OF_RAGE_HIDDEN_POWER_HOUSE',
+          'HiddenPowerGuy', 'GOT_TM10_HIDDEN_POWER'),
+    _gift('sludge_bomb', 'a guard on Route 43', 'TM36, Sludge Bomb', 'ROUTE_43_GATE',
+          'OfficerScript_GuardWithSludgeBomb', 'GOT_TM36_SLUDGE_BOMB'),
+    _gift('roar', 'a man on Route 32', 'TM05, Roar', 'ROUTE_32', 'Route32RoarTMGuyScript', 'GOT_TM05_ROAR'),
+    _gift('itemfinder', 'a man in Ecruteak City', 'the Itemfinder', 'ECRUTEAK_ITEMFINDER_HOUSE', 'EcruteakItemfinderGuy',
+          'GOT_ITEMFINDER'),
+    _gift('lure_ball', 'the Ball maker in Azalea Town', 'a Lure Ball', 'KURTS_HOUSE', 'Kurt1', 'KURT_GAVE_YOU_LURE_BALL'),
+    _gift('rare_candy', 'the chairman of the Pokémon Fan Club', 'a Rare Candy', 'POKEMON_FAN_CLUB',
+          'PokemonFanClubChairmanScript', 'LISTENED_TO_FAN_CLUB_PRESIDENT', room=True),
+    _gift('nugget', 'a man on Route 2', 'a Nugget', 'ROUTE_2_NUGGET_HOUSE', 'Route2NuggetHouseFisherScript',
+          'GOT_NUGGET_FROM_GUY', room=True),
+    _gift('hp_up', 'a man in Vermilion City', 'an HP Up', 'VERMILION_CITY', 'VermilionGymBadgeGuy',
+          'GOT_HP_UP_FROM_VERMILION_GUY', room=True),
+    _gift('cleanse_tag', 'an old woman on Route 5', 'a Cleanse Tag', 'ROUTE_5_CLEANSE_TAG_HOUSE',
+          'Route5CleanseTagHouseGrannyScript', 'GOT_CLEANSE_TAG', room=True),
+    _gift('pink_bow', 'a radio host in Goldenrod City', 'a Pink Bow', 'RADIO_TOWER_4F', 'RadioTower4FDJMaryScript',
+          'GOT_PINK_BOW_FROM_MARY', room=True),
+    _gift('charcoal', 'the charcoal maker in Azalea Town', 'Charcoal', 'CHARCOAL_KILN', 'CharcoalKilnApprentice',
+          'GOT_CHARCOAL_IN_CHARCOAL_KILN', room=True),
+    _gift('quick_claw', 'a teacher in the National Park', 'a Quick Claw', 'NATIONAL_PARK', 'NationalParkTeacher1Script',
+          'GOT_QUICK_CLAW', room=True),
+    _gift('miracle_seed', 'a trainer on Route 32', 'a Miracle Seed', 'ROUTE_32', 'Route32CooltrainerMScript',
+          'GOT_MIRACLE_SEED_IN_ROUTE_32', room=True),
+    _gift('blackglasses', 'a man in the Dark Cave', 'Blackglasses', 'DARK_CAVE_BLACKTHORN_ENTRANCE',
+          'DarkCaveBlackthornEntrancePharmacistScript', 'GOT_BLACKGLASSES_IN_DARK_CAVE', room=True),
+    _gift('mystic_water', 'a man in Cherrygrove City', 'Mystic Water', 'CHERRYGROVE_CITY', 'MysticWaterGuy',
+          'GOT_MYSTIC_WATER_IN_CHERRYGROVE', room=True),
+    _gift('berry', 'a man on Route 30', 'a Berry', 'ROUTE_30_BERRY_HOUSE', 'Route30BerryHousePokefanMScript',
+          'GOT_BERRY_FROM_ROUTE_30_HOUSE', room=True),
+)
+BY_KEY = {row.key: row for row in ROWS}
+
+
+def flagged(snapshot, mem, row):
+    """Whether the flag of ``row`` is set, an event or a bit the cartridge clears each day, as in wDailyFlags1.7."""
+    name, _, bit = (row.flag or '').partition('.')
+    return bool(name) and bool(mem.byte(name) >> int(bit) & 1 if bit else snapshot.event(name))
+
+
+def ready(snapshot, mem, row):
+    """Whether the game gives what ``row`` needs now, but for the way there."""
+    from .collection import weekday
+    first = next((mon for mon in snapshot.party if not mon.egg), None)
+    return (first is not None and len(snapshot.owned) >= row.owned and snapshot.money >= row.money
+            and (not row.room or roomy(snapshot)) and (not row.weekdays or weekday(mem) in row.weekdays)
+            and (not row.hours or mem.byte('hHours') in row.hours) and not flagged(snapshot, mem, row)
+            and (row.key != 'sandstorm' or first.friendship >= HAPPY))
+
+
+def offer(rungs, mem, Goal):
+    """Offer the visit under way, or the next one when nothing else waits, since it is only for the fun of it. No page
+    lists one."""
+    from .collection import ERRAND_FRAMES
+    policy, snapshot = rungs.policy, rungs.snapshot
+    if policy.collection.get('sight'):
+        starts = False
+    elif rungs.active() or _busy(policy, snapshot) or not sights.due(ROWS, _kept(policy), policy.clock):
+        return
+    else:
+        starts = True
+    if not rungs.survey:
+        rungs.offer('sight', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES,
+                    lambda: (_start if starts else _go_on)(policy, snapshot, mem, Goal))
+
+
+def go_on(rungs, mem, Goal):
+    """Offer the visit under way alone when other short work was looked for within the last minute. True when it did."""
+    from .turns import LOOK
+    looked = rungs.policy.turns.looked
+    if (not rungs.policy.collection.get('sight') or rungs.survey or rungs.request is not None or rungs.active()
+            or looked is None or not 0 <= rungs.policy.clock - looked < LOOK):
+        return False
+    offer(rungs, mem, Goal)
+    return True
+
+
+def alone(rungs):
+    """Whether a visit is all that is on offer, so other short work is looked for once a minute as in a turn."""
+    return not rungs.stopped and all(row.source == 'sight' for row in rungs.offers)
+
+
+def _kept(policy):
+    return policy.collection.get('sights') or {}
+
+
+def _go_on(policy, snapshot, mem, Goal):
+    """The walk to the place under way, or None once the visit is over."""
+    state, run = policy.collection, policy.collection['sight']
+    row = BY_KEY.get(run['sight'])
+    over = row is None or sights.finished(row, run, policy.clock, flagged(snapshot, mem, row))
+    if not over:
+        return _goal(policy, snapshot, row, Goal)
+    if row is not None and over is True:
+        state['sights'] = sights.note(state['sights'], row, policy.clock, counted=True)
+    state['sight'] = None
+    return None
+
+
+def _busy(policy, snapshot):
+    """Whether what runs now leaves no time for a visit."""
+    from .marathon import race
+    state = policy.collection
+    return ('red' not in policy.completed or policy.in_league(snapshot) or race(policy) is not None
+            or bool(state.get('contest') or state.get('tower')))
+
+
+def _start(policy, snapshot, mem, Goal):
+    """The walk to the first place that is open and has a way there, or None."""
+    state, kept = policy.collection, _kept(policy)
+    latest = BY_KEY.get(max(kept, key=lambda key: kept[key][0], default=None))
+    for row in sights.due(ROWS, kept, policy.clock):
+        # Two people of one place never come in a row.
+        if latest is not None and row.stops[0].map == latest.stops[0].map or not ready(snapshot, mem, row):
+            continue
+        goal = _goal(policy, snapshot, row, Goal)
+        way = policy.reachable_path(snapshot, policy.data.map_ids[goal.map_name], (goal.x, goal.y))
+        if way is not None and not policy.no_route_waiting(goal):
+            state['sight'], state['sights'] = sights.offer(row, policy.clock), sights.note(kept, row, policy.clock)
+            return goal
+    return None
+
+
+def _goal(policy, snapshot, row, Goal):
+    stop = row.stops[0]
+    if isinstance(stop.who, tuple):
+        return Goal(KEY, row.title, stop.map, *stop.who)
+    return policy.person(snapshot, KEY, row.title, stop.map, stop.who)
+
+
+def arrive(policy, snapshot):
+    """Talk to the person the goal stands at, or let the tile start its scene."""
+    if policy.goal.key != KEY:
+        return None
+    run = policy.collection['sight']
+    run['opened'] = True
+    return 'wait' if isinstance(BY_KEY[run['sight']].stops[0].who, tuple) else 'a'
+
+
+def control(policy, snapshot, mem):
+    """The press the scene under way waits for, 'wait', or None on the way there and in a battle."""
+    run = policy.collection.get('sight')
+    row = BY_KEY.get(run['sight']) if run else None
+    if row is None or snapshot.in_battle or policy.menu is not None or policy.clock - run['since'] >= sights.LIMIT:
+        return None
+    text, box = snapshot.text.upper(), '┌' in snapshot.tiles[12]
+    if not run.get('opened'):
+        # A tile starts its scene in the step onto it, before the bot arrives.
+        stop = row.stops[0]
+        if not ((box or snapshot.script_running) and (snapshot.x, snapshot.y) == stop.who
+                and snapshot.map == policy.data.map_ids[stop.map]):
+            return None
+        run['opened'] = True
+    policy.mode = row.title
+    if 'CHOOSE A' in text and 'CANCEL' in text:
+        return pick_party(mem, next(slot for slot, mon in enumerate(snapshot.party) if not mon.egg))
+    if not box and not (row.shows and row.shows in text):
+        if snapshot.script_running:
+            return 'wait'
+        text = None
+    return _look(policy, snapshot, row, run, text)
+
+
+def _look(policy, snapshot, row, run, text):
+    from .collection import plan_events
+    press = sights.follow(row, run, policy.clock, text)
+    if run['stop'] and 'seen' not in run and run.get('tries', 0) < TRIES:
+        # Nobody answered, or only the phone did.
+        run['stop'], run['tries'] = 0, run.get('tries', 0) + 1
+    if press == 'picture':
+        plan_events(policy).append(sights.entry(row))
+    if press in ('picture', 'wait'):
+        return 'wait'
+    # A on the last page would open the talk again.
+    return choose(snapshot.tiles, 'YES', exact=True) or 'b'

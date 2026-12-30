@@ -3,7 +3,7 @@ from copy import deepcopy
 import pytest
 
 from pokesim.app import watchdog
-from pokesim.gen2 import collection
+from pokesim.gen2 import collection, sights as gen2_sights
 from pokesim.policies import sights
 from pokesim.store import Store
 from tests.game_data import gen2_game
@@ -32,9 +32,10 @@ def roomy_disk(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def only_its_own_tests_visit_places(request, monkeypatch):
-    """A finished Gen I run would visit a place for fun before the turn a test is about."""
-    if request.module.__name__.rpartition('.')[2] != 'test_sights':
+    """A finished run would visit a place for fun before the turn a test is about."""
+    if request.module.__name__.rpartition('.')[2] not in ('test_sights', 'test_gen2_sights'):
         monkeypatch.setattr(sights, 'ROWS', ())
+        monkeypatch.setattr(gen2_sights, 'ROWS', ())
 
 
 @pytest.fixture(autouse=True)

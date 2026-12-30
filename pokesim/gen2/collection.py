@@ -1165,6 +1165,7 @@ def short_work(rungs, mem, Goal, eggs):
     from .quests import gifts, legends, stones, trade_items
     from .returns import ROAMERS
     from .ruins import journey as ruins
+    from .sights import offer as sight
     from .store_stock import journey as store
     policy, snapshot, UPKEEP = rungs.policy, rungs.snapshot, Tier.UPKEEP
 
@@ -1201,6 +1202,7 @@ def short_work(rungs, mem, Goal, eggs):
     offer('hatching', ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal)
           or (None if policy.collection.get('breeding') or eggs else lodge(policy, snapshot, Goal)))
     offer('peer_store', ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
+    sight(rungs, mem, Goal)
 
 
 def passing(rungs, mem, Goal, current_time):
@@ -1222,14 +1224,15 @@ def passing(rungs, mem, Goal, current_time):
 
 def before_turns(rungs, mem, Goal, current_time, eggs):
     """Offer what goes before a turn. With a request on offer only the visits do."""
+    from .sights import alone, go_on
     turns, asked = rungs.policy.turns, rungs.request is not None
-    if not (rungs.survey or asked or not rungs.active() and turns.looks(rungs.policy.clock)):
+    if go_on(rungs, mem, Goal) or not (rungs.survey or asked or not rungs.active() and turns.looks(rungs.policy.clock)):
         return
     if not asked:
         passing(rungs, mem, Goal, current_time)
     if rungs.survey or asked or not rungs.active():
         short_work(rungs, mem, Goal, eggs)
-    turns.looked = None if rungs.active() else rungs.policy.clock
+    turns.looked = None if rungs.active() and not alone(rungs) else rungs.policy.clock
 
 
 def fun(rungs, Goal):
@@ -1429,6 +1432,7 @@ RUNGS = {
     'contest': 'earn a Sun Stone in the Bug-Catching Contest',
     'breed': 'breed a missing Pokémon at the Day Care',
     'explore': 'battle trainers never beaten and pick berries',
+    'sight': 'visit a place or a person for the fun of it',
     'prizes': 'exchange Game Corner coins for a Pokémon',
     'stones': 'get an evolution stone',
     'phones': 'collect a stone a phone contact holds',
@@ -1791,42 +1795,12 @@ def give_up(policy):
 
 def arrive(policy, snapshot):
     key = policy.goal.key
-    from .gamecorner import arrive as prize
-    result = prize(policy, snapshot)
-    if result is not None:
-        return result
-    from .teams import arrive as team
-    result = team(policy, snapshot)
-    if result is not None:
-        return result
-    from .breeding import arrive as breed
-    result = breed(policy, snapshot)
-    if result is not None:
-        return result
-    from .quests import arrive as gift
-    result = gift(policy, snapshot)
-    if result is not None:
-        return result
-    from .npc_trades import arrive as npc_trade
-    result = npc_trade(policy, snapshot)
-    if result is not None:
-        return result
-    from .item_sources import arrive as item_source
-    result = item_source(policy, snapshot)
-    if result is not None:
-        return result
-    from .store_stock import arrive as store
-    result = store(policy, snapshot)
-    if result is not None:
-        return result
-    from .champion_shop import arrive as champion_shop
-    result = champion_shop(policy, snapshot)
-    if result is not None:
-        return result
-    from .training import arrive as train
-    result = train(policy, snapshot)
-    if result is not None:
-        return result
+    from . import (breeding, champion_shop, gamecorner, item_sources, npc_trades, quests, sights, store_stock, teams,
+                   training)
+    for place in (gamecorner, teams, breeding, quests, npc_trades, item_sources, store_stock, champion_shop, training, sights):
+        result = place.arrive(policy, snapshot)
+        if result is not None:
+            return result
     if key == 'collection_peer_store':
         return peer_store_arrive(policy, snapshot)
     if key == 'collection_release':
