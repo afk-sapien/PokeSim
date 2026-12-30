@@ -20,6 +20,7 @@ from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
 from pokesim.ram import StoredMon
 from pokesim.strategy_data import EVENTS, ITEMS
+from pokesim.trade.preferences import identity
 from red_postgame import postgame as champion_run
 from test_collection import sid, state
 from test_gen1_requests import ask, hunt as request
@@ -145,6 +146,18 @@ def test_a_short_pc_hunts_a_shiny_only_where_it_takes_no_more_room():
     found, left = shinies(copies[1:], 5)
     assert not left and found and not any(project['method'] == 'rematch' for project in found)
     assert shinies(copies[1:], 6)[1] >= {sid(72)}
+
+
+def test_a_short_pc_trains_the_shiny_of_a_species_and_not_the_plain_copy():
+    c, snapshot, nav = done(party=(COMMON,))
+
+    def trainees(free):
+        view = replace(snapshot, **boxed((128, 90, PERFECT), (128, 85, SHINY), (115, 90, PERFECT), free=free))
+        return {(project['parent'], project['trainee_key']) for project in offered(c, view, nav)[1]
+                if project['method'] == 'train'}
+    plain, shiny, other = ((sid(number), identity({'dvs': dvs, 'trainer_id': 1, 'species': sid(number)}))
+                           for number, dvs in ((128, PERFECT), (128, SHINY), (115, PERFECT)))
+    assert trainees(6) == {plain, other} and trainees(5) == {shiny, other}
 
 
 def test_a_missing_entry_and_a_missing_credit_go_first_inside_their_kind():

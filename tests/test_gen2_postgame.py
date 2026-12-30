@@ -61,6 +61,19 @@ def test_a_species_with_no_copy_at_level_100_trains_first_and_spare_copies_after
     assert postgame.trainee(policy, snapshot([lead()], [done])) is None
 
 
+def test_a_short_pc_trains_the_shiny_of_a_species_and_not_the_plain_copy(data, monkeypatch):
+    from pokesim.gen2 import postgame
+    policy = expedition(data)
+    plain, shiny = mon(16, level=90, dvs=PERFECT), mon(16, position=1, level=5, experience=100, shiny=True)
+    view = snapshot([lead()], [plain, shiny])
+    monkeypatch.setattr('pokesim.gen2.release.pc_short', lambda policy, snapshot: False)
+    assert postgame.trainee(policy, view)['identity'] == postgame.ident(plain)
+    monkeypatch.setattr('pokesim.gen2.release.pc_short', lambda policy, snapshot: True)
+    assert postgame.trainee(policy, view)['identity'] == postgame.ident(shiny)
+    view.stored = (plain,)
+    assert postgame.trainee(policy, view)['identity'] == postgame.ident(plain)
+
+
 def test_a_party_copy_trains_before_a_boxed_one_only_a_little_stronger(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)

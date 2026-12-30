@@ -319,7 +319,10 @@ def resting(policy, mon):
 
 def trainee(policy, snapshot):
     """Train the best copy of a species toward level 100, for as long as its turn lasts. A species with no copy at
-    level 100 goes first, then the one that waited longest for a turn."""
+    level 100 goes first, then the one that waited longest for a turn. A trained copy stays for good, so a short PC
+    trains no plain one beside a shiny."""
+    from .release import pc_short
+    short = pc_short(policy, snapshot)
     data, wait = policy.data, policy.turns.rotation.wait
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
     groups = {}
@@ -327,7 +330,7 @@ def trainee(policy, snapshot):
         groups.setdefault(mon.species, []).append(mon)
     choices = []
     for species, copies in groups.items():
-        best = pick_trainee(copies, lambda mon: potential(data, mon), sealed,
+        best = pick_trainee(short and [mon for mon in copies if mon.shiny] or copies, lambda mon: potential(data, mon), sealed,
                             lambda mon: resting(policy, mon))
         if best is None:
             continue

@@ -2417,10 +2417,13 @@ class Collection:
                     yield mon, plan, reference
 
     def _ready(self, draw):
-        """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``."""
+        """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``. A trained copy
+        stays for good, so a short PC trains no plain one beside a shiny."""
         exchange, ready = partner_exchange_possible(draw.s), {}
+        shinies = {mon['species'] for mon in draw.individuals if is_shiny(mon)} if draw.short else ()
         for i, mon in enumerate(draw.individuals):
-            if mon['level'] < 100 and (exchange or mon['box'] is None):
+            if (mon['level'] < 100 and (exchange or mon['box'] is None)
+                    and (mon['species'] not in shinies or is_shiny(mon))):
                 plan = True if can_train(mon) else self.teach_plan(draw.s, mon)
                 if plan is not None:
                     ready[i] = plan
