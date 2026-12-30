@@ -78,6 +78,15 @@ BADGES = TABLES["badges"]
 LEADERS = TABLES["leaders"]
 KEY_ITEM_IDS = set(TABLES["key_item_ids"])
 NOTABLE_TRAINERS = set(TABLES["notable_trainers"])
+
+
+def trainer_name(tc, rival):
+    name = TRAINER_NAMES.get(tc, f"trainer #{tc}")
+    if name.startswith("Rival"):
+        return f"rival {rival}" if rival else "the rival"
+    return name
+
+
 HALL_OF_FAME_MAP = TABLES["hall_of_fame_map"]
 
 
@@ -289,7 +298,7 @@ class Snapshot:
             "in_battle": self.in_battle, "enemy": SPECIES_NAMES.get(self.enemy_species) if self.in_battle else None,
             "enemy_shiny": self.enemy_shiny if self.in_battle == 1 else False,
             "enemy_level": self.enemy_level if self.in_battle else None,
-            "opponent": TRAINER_NAMES.get(self.trainer_class) if self.trainer_class is not None else None,
+            "opponent": trainer_name(self.trainer_class, self.rival_name) if self.trainer_class is not None else None,
             "player_name": self.player_name, "rival_name": self.rival_name,
             "playtime": "%d:%02d:%02d" % self.playtime, "playtime_seconds": self.playtime_seconds,
             "textbox": self.textbox, "start_menu": self.start_menu,

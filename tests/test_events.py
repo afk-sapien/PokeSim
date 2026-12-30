@@ -418,6 +418,16 @@ def test_pending_slot_is_labelled_rather_than_named_after_species_zero():
     assert entry["pending"] is True
 
 
+def test_the_live_page_names_a_trainer_as_the_journal_does():
+    for tc in range(1, 50):
+        fight, after = snap(in_battle=2, opponent=200 + tc), snap()
+        mem = RunMemory()
+        diff(None, fight, mem)
+        [beaten] = [event for event in diff(fight, after, mem) if event.type == 'trainer']
+        assert beaten.title == f"Defeated {fight.to_dict()['opponent']}"
+    assert snap().to_dict()['opponent'] is None
+
+
 def test_owned_without_seen_is_not_pokedex_data():
     """Oak's lab leaves other values where the Pokédex flags will later live. The cartridge always sets the seen
     flag alongside the owned flag."""
