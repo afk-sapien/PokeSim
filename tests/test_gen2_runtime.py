@@ -2710,6 +2710,21 @@ def test_person_goal_skips_tiles_occupied_by_other_people():
     assert policy.nav.local(snapshot, [(goal.x, goal.y)]) is not None
 
 
+@pytest.mark.parametrize('crossing', [0x29, 0x24], ids=['water', 'whirlpool'])
+def test_a_person_across_the_water_is_met_on_the_same_free_side_in_and_out_of_view(crossing):
+    # A twin stands on the side of Jasmine nearest to the player.
+    policy, near = _person_fixture([(2, 2)])
+    policy.data.maps[1]['collision'] = [0, 0, 0, crossing, 0] * 3
+    policy.data.permissions[crossing] = 1
+    surfer = SimpleNamespace(moves=(57,), egg=False)
+    near = replace(near, badges=255, party=(surfer,))
+    policy.nav.observe(near)
+    far = replace(near, objects=())
+    goals = [policy.person(state, 'explore', 'Battle', 'ROOM', 'Jasmine') for state in (near, far)]
+    assert [(goal.x, goal.y) for goal in goals] == [(2, 0), (2, 0)]
+    assert policy.nav.local(near, [(2, 0)], surf=True) is not None
+
+
 def test_person_goal_fails_over_when_the_nearest_side_is_blocked_and_keeps_open_sides():
     policy, snapshot = _person_fixture([])
     nearest = policy.person(snapshot, 'amphy', 'Help', 'ROOM', 'Jasmine')
