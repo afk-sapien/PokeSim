@@ -972,6 +972,14 @@ class Navigator:
                     disable(error)
                     self._compiled_graph = None
                     self.path.clear()
+        reached = self._search(pos, goals, limit, neighbors)
+        if not self.path and failure is not None:
+            # A search cut off at the limit answers only for its start.
+            self._failed_route = failure, reached if len(reached) < limit else (pos,)
+        return self.path[0][1] if self.path else None
+
+    def _search(self, pos, goals, limit, neighbors):
+        """Put the shortest way from ``pos`` to one of ``goals`` in the path. Returns the places it reached."""
         prev = {pos: None}
         queue = deque([pos])
         found = None
@@ -988,10 +996,7 @@ class Navigator:
             p, dr = prev[found]
             self.path.appendleft((p, dr, found))
             found = p
-        if not self.path and failure is not None:
-            # A search cut off at the limit answers only for its start.
-            self._failed_route = failure, prev if len(prev) < limit else (pos,)
-        return self.path[0][1] if self.path else None
+        return prev
 
     def ball_route(self, pos, goals, frame, opens, limit=60000):
         """(direction, ball) for a walk that reaches ``goals`` only once it picks up a shown item ball, or None.
