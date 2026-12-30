@@ -2395,8 +2395,7 @@ class StrategicPolicy(Teller, Policy):
             monitor.stand_down(key, now, failure=decide.BAG_FULL.kind)
 
     def _room_parked(self, key):
-        """Whether a stall set the storage visit ``key`` aside and its wait has not run out."""
-        return self.collection.director.waiting(hold_key(key), self.collection.clock)
+        return self.collection.director.room_parked(key, self.collection.clock)
 
     def _recovery_step(self, snapshot):
         self.mode = "finding another approach"
