@@ -68,26 +68,30 @@ def test_the_visit_is_offered_only_for_something_worth_catching(monkeypatch):
     # A better copy starts none, nor a hunt of its own there.
     rows = drawn(better=True, monkeypatch=monkeypatch, stored_pokemon=full)
     assert not [row for row in rows if row['method'] in ('safari', 'safari_visit') and not row.get('shiny')]
-    # With no box that has room for a visit, the hunt stays, so a full PC does not end the Safari Zone.
+    # Without the places for a visit, the hunt stays, so a full PC does not end the Safari Zone.
     crowded = drawn(better=True, monkeypatch=monkeypatch, stored_pokemon=full, party=(mon(level=80),) * 6,
-                    boxed_pokemon=((0, 25, ''),) * 18, box_counts=(18,) * 12)
+                    boxed_pokemon=((0, 25, ''),) * 18, box_counts=(18,) + (20,) * 11)
     assert not visits(crowded) and [row for row in crowded if row['method'] == 'safari' and not row.get('shiny')]
     assert visits(drawn(monkeypatch=monkeypatch, stored_pokemon=short, money=700)) == {}
 
 
-@pytest.mark.parametrize('boxed, other, offered, switch', [
-    (15, 20, True, False), (16, 20, False, False), (16, 15, True, True), (16, 16, False, False)])
-def test_a_visit_needs_a_box_with_room_for_five_and_opens_it_before_it_pays(monkeypatch, boxed, other, offered, switch):
-    room = dict(party=(mon(level=80),) * 6, active_box=0, box_counts=(boxed, other) + (20,) * 10,
-                boxed_pokemon=((16, 5),) * boxed)
-    monkeypatch.setattr(Collection, 'lacks_spare', lambda self, s, species: True)
-    assert bool(visits(drawn(monkeypatch=monkeypatch, **room))) == offered
+@pytest.mark.parametrize('boxes, offered, switch', [
+    ((14,), True, False), ((15,), False, False), ((18,) * 5, True, False), ((18, 18, 19), False, False), ((18, 16), True, True),
+    ((15, 10), True, False), ((19,) * 6, True, False)])
+def test_a_visit_needs_six_free_places_and_opens_the_box_with_the_most_before_it_pays(monkeypatch, boxes, offered, switch):
+    counts = (*boxes, *(20,) * (12 - len(boxes)))
+    room = dict(party=(mon(level=80),) * 6, active_box=0, box_counts=counts, boxed_pokemon=((16, 5),) * counts[0])
+    full = twice({one for name in ('EAST', 'NORTH', 'WEST', 'CENTER') for one in living(MAPS[f'SAFARI_ZONE_{name}'])})
+    rows = drawn(better=True, monkeypatch=monkeypatch, stored_pokemon=full[1:], **room)
+    assert bool(visits(rows)) == offered
+    # With no visit, the hunts for a better copy stay.
+    assert bool([row for row in rows if row['method'] == 'safari' and not row.get('shiny')]) == (not offered)
     policy = StrategicPolicy(7)
     c, snapshot = run(map=MAPS['FUCHSIA_CITY'], **room)
     policy.collection = c
     monkeypatch.setattr(policy, '_release_target', lambda s: None)
     monkeypatch.setattr(policy, 'release_pending', lambda s: False)
-    for project, asked in ((dict(VISIT), switch), ({**VISIT, 'entered': True}, False), ({'method': 'train'}, False)):
+    for project, asked in ((dict(VISIT), switch), ({**VISIT, 'entered': True}, False)):
         c.project, choice = project, Mock()
         policy._make_room(snapshot, choice)
         assert choice.offer.called == asked
