@@ -146,7 +146,7 @@ class Quality(Activity):
         new = {repr(row) for row in activity['seen']}
         species = activity['species']
         # Older saves lack the tail the hunt set out to beat, so they beat today's best.
-        start = activity.setdefault('tail', pg.best_tail(policy.data, snapshot, species))
+        start = activity.setdefault('tail', pg.best_tail(policy, snapshot, species))
         better = False
         for mon in pg.held(snapshot):
             if mon.species == species and repr(pg.ident(mon)) not in new:

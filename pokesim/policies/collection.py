@@ -766,7 +766,8 @@ PLATEAU_MAPS = frozenset(MAPS[name] for name in ('INDIGO_PLATEAU', 'INDIGO_PLATE
 
 
 class Draw:
-    def __init__(self, s, nav, skipped, rated):
+    def __init__(self, s, nav, skipped, rated, let_go=None):
+        from ..pcvalue import group_key
         self.s, self.nav, self.skipped = s, nav, skipped
         self.rated = rated
         self.bag = dict(s.items)
@@ -784,6 +785,9 @@ class Draw:
             tail = rarity(mon)
             if tail is not None:
                 self.best_tails[mon['species']] = min(self.best_tails.get(mon['species'], 100), tail * 100)
+        for sid, best in self.best_tails.items():
+            # A better copy must beat the one a short PC let go too (pcvalue.held_copies).
+            self.best_tails[sid] = min(best, (let_go or {}).get(group_key((dex(sid), 0)), 1) * 100)
 
     @property
     def bars(self):
@@ -835,6 +839,8 @@ class Collection:
         self.dojo_choice = 106
         # The spare last begun, by identity. It stays in the party between its turns.
         self.begun_spare = None
+        # pcvalue.Inputs.let_go. Replaced, never edited.
+        self.let_go = {}
         self.trade_preferences = lambda: {}
         # By identity. A copy with one never goes to the Day Care.
         self.release_requests = lambda: {}
@@ -1060,7 +1066,7 @@ class Collection:
     def demand_rated(self, s, extra=()):
         """The PC rated without plans or trade settings, for a Collection with no policy."""
         from .team import release_rated
-        return release_rated(s, demand=self.demand(), extra=extra)
+        return release_rated(s, demand=self.demand(), extra=extra, let_go=self.let_go)
 
     def raised_kept(self, s, rated):
         """A test, by place in the party and then the boxes, of whether the PC would keep a copy after its
@@ -1331,7 +1337,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1430,6 +1436,7 @@ class Collection:
         self.met = self.weighed_requests = self.levels_noted = None
         self.paused = data.get('paused')
         self.begun_spare = data.get('begun_spare')
+        self.let_go = data.get('let_go', {})
         self.paused_weighed = None
         self.next_marathon = data.get('next_marathon', 0)
         self.marathon_records = data.get('marathon_records', {})
@@ -2053,7 +2060,7 @@ class Collection:
         ``skipped``, a dict, gets each project left out for now, by key, as ``(project, Failure, Candidate or
         None)``. A source the game will not offer again is left out of it too.
         """
-        draw = Draw(s, nav, skipped, cache(partial(self.pc_rated, s)))
+        draw = Draw(s, nav, skipped, cache(partial(self.pc_rated, s)), self.let_go)
         passage = self.passage(s, draw.distance_to)
         if passage is not None:
             return passage
@@ -2076,7 +2083,7 @@ class Collection:
                 or self.day_care_errand is not None):
             return None
         self.look_again = self.clock + VISIT_LOOK
-        draw = Draw(s, nav, None, cache(partial(self.pc_rated, s)))
+        draw = Draw(s, nav, None, cache(partial(self.pc_rated, s)), self.let_go)
         if self.passage(s, draw.distance_to) is not None:
             return None
         self._draw_sources(draw, short=True)

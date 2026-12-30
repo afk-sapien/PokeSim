@@ -11,7 +11,7 @@ from pokecore.shortcuts import (BuyItem, ChangeBox, ChooseMove, DayCare, Deposit
 from ..ground_items import goal_ball
 from ..runtime.policy import Action, Policy
 from ..runtime.requests import releases
-from ..planning.ledger import box_wanted
+from ..planning.ledger import BOX_RESERVE, box_wanted
 from pokecore.textmatch import ScreenText
 from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      enemy_dvs, field_cure, healing_item, hurts, needs_healing, ranked_moves, read_battler, replacement_slot,
@@ -363,6 +363,7 @@ class StrategicPolicy(Teller, Policy):
         self.release_spare = None
         # Its (species, PC value text) for the journal, and whether the PC is full with nothing that may go.
         self.release_note, self.pc_deadlock, self.release_stocked = None, False, False
+        self.asked_short = None    # The PC _open_plain_copy last rated.
         # The story step that waits on bag room while the team trains in its place, for the journal.
         self.story_waits = None
         # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
@@ -754,6 +755,7 @@ class StrategicPolicy(Teller, Policy):
         """A PC visit that releases a spare or switches the box."""
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
         owned_box = self.pc.withdraw_box(s, self.goal.key, self.collection.project, self.collection) is not None
+        self._open_plain_copy(s)
         # A release visit under way keeps going to the refill mark, so the next catch needs no new visit.
         self.pc_deadlock = False
         release = (self._release_target(s) if box_wanted(storage_headroom(s), self.release_spare is not None)
@@ -1800,6 +1802,19 @@ class StrategicPolicy(Teller, Policy):
         self.release_note, self.pc_deadlock, self.release_stocked = release_note()
         return target
 
+    def _open_plain_copy(self, s):
+        """Let the plain copy a short PC gives up next go (pcvalue.let_go). Rating the PC is slow, so each PC is asked
+        once."""
+        from ..pcvalue import let_go
+        free = storage_headroom(s)
+        if free > BOX_RESERVE:
+            return
+        asked = (s.stored_details, s.stored_pokemon, tuple((mon.species, mon.dvs) for mon in s.party),
+                 self.collection.project_key, self.collection.let_go)
+        if asked != self.asked_short:
+            self.asked_short = asked
+            self.collection.let_go = let_go(self.pc_rated(s), free, self.collection.let_go) or self.collection.let_go
+
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
         """Every Pokémon scored as the next release scores it. Extra League reward ``marks`` rate a gift before
         it is delivered, and ``extra`` rows an incoming Pokémon."""
@@ -1811,7 +1826,8 @@ class StrategicPolicy(Teller, Policy):
     def catch_rating(self, snapshot):
         """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""
         party = tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in snapshot.party)
-        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key)
+        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key,
+                self.collection.let_go)
 
         def rated(extra):
             if self.caught_rated is None or self.caught_rated[0] != held:

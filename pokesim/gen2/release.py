@@ -215,7 +215,7 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None, last=None, hard=None):
+          evolutions=None, last=None, hard=None, let_go=None):
     """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
@@ -229,7 +229,7 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
                              evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned),
-                             hard=hard or {}), last)
+                             hard=hard or {}, let_go=let_go or {}), last)
 
 
 def team_keys(party):
@@ -257,7 +257,19 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
                  plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
                  focus=hunt_focus(policy.collection), favor=favor, extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
-                 last=last, hard=hard(policy.data))
+                 last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'))
+
+
+def open_plain_copy(policy, snapshot):
+    """Let the plain copy a short PC gives up next go (pcvalue.let_go)."""
+    from ..planning.ledger import BOX_RESERVE
+    from ..pcvalue import let_go
+    if not hasattr(snapshot, 'box_counts') or headroom(snapshot) > BOX_RESERVE:
+        return
+    gone = policy.collection.get('let_go') or {}
+    opened = let_go(policy.pc_rated(snapshot), headroom(snapshot), gone)
+    if opened is not None:
+        policy.collection['let_go'] = opened
 
 
 def may_release(policy, snapshot, box, position):

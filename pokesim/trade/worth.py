@@ -125,7 +125,7 @@ def shipped(rated, forms):
         table = None
     return {'rows': rows, 'demand': given.demand, 'focus': sorted(given.focus), 'wishes': dict(given.wishes),
             'favor': given.favor, 'team': sorted([dex, list(dvs)] for dex, dvs in given.team),
-            'evolutions': given.evolutions, 'owned': None if given.owned is None else sorted(given.owned),
+            'let_go': given.let_go, 'evolutions': given.evolutions, 'owned': None if given.owned is None else sorted(given.owned),
             'forms': table}
 
 
@@ -163,7 +163,8 @@ class Receiver:
                              rarity=_unrated if forms is None else Families.known(_numbered(forms)).rarity,
                              team=frozenset((dex, tuple(dvs)) for dex, dvs in pc.get('team') or ()),
                              evolutions={dex: tuple(after) for dex, after in _numbered(pc.get('evolutions')).items()},
-                             owned=None if pc.get('owned') is None else frozenset(pc['owned']))
+                             owned=None if pc.get('owned') is None else frozenset(pc['owned']),
+                             let_go=pc.get('let_go') or {})
 
     def rated(self, mon):
         """The PC's rows of ``mon``'s species and later stages rated with ``mon`` held, which comes last.
