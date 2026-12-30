@@ -389,10 +389,12 @@ def rate(entries, inputs=Inputs(), last=None):
     held = Counter(entry.dex for entry in entries if not entry.egg)
     needed = copies_needed(held, inputs)
     try:
-        kept = {} if last is None else {group: iter(rows) for group, rows in last.standing(entries, inputs, needed).items()}
+        kept, answers = {}, None
+        if last is not None:
+            kept, answers = {group: iter(rows) for group, rows in last.standing(entries, inputs, needed).items()}, last.answers
         fresh = iter(_rate([entry for entry in entries if entry.egg or entry.group not in kept], inputs, needed))
         return Rating([next(fresh if entry.egg else kept.get(entry.group, fresh)) for entry in entries],
-                      inputs, copies, needed, held, answers=None if last is None else last.answers)
+                      inputs, copies, needed, held, answers=answers)
     except RatingUnavailable:
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
                                 else 'Only copy' if copies[entry.group] == 1 else UNRATED)
