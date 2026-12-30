@@ -34,10 +34,24 @@ class Work:
     # Frames until it pays, which decides between places for one species that waited equally long.
     cost: float = 0.0
     item: object = field(default=None, compare=False)
+    # What finish_rank says, the lowest first.
+    rank: int = 0
 
     @property
     def name(self):
         return f'{self.kind}:{self.subject}'
+
+
+def finish_rank(kind, level, short):
+    """Where a species whose best copy trains toward level 100 beside one that is there (pcvalue.unfinished) comes in
+    a turn of ``kind``. ``level`` is that copy's, or None for any other species. A hunt takes the others first, since
+    one more find would lead at a low level again. Training takes the copy nearest to 100 first while the PC is
+    ``short`` of room, since the older one can go only after that."""
+    if level is None:
+        return 0
+    if kind in (SHINY, BETTER):
+        return 1
+    return -level if kind == TRAIN and short else 0
 
 
 @cache
@@ -83,20 +97,20 @@ class Rotation:
     def _goes_on(self, kind):
         return kind == self.kind and kind not in WHOLE and not self.over
 
-    def wait(self, kind, subject, first=False):
-        """Orders the species of one kind, the next one lowest."""
+    def wait(self, kind, subject, first=False, rank=0):
+        """Orders the species of one kind, the next one lowest. One a person moved up goes before any ``rank``."""
         name = f'{kind}:{subject}'
         had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
-        return self._wish(name), had == self.turns > 0, not first, had
+        return self._wish(name), rank, had == self.turns > 0, not first, had
 
     def place(self, name):
         """Orders the places, the one that waited longest lowest."""
         return self._had(f'place:{name}')
 
     def _within(self, work):
-        return (self.wait(work.kind, work.subject, work.first), self.place(work.place), work.cost, str(work.subject),
-                str(work.place))
+        return (self.wait(work.kind, work.subject, work.first, work.rank), self.place(work.place), work.cost,
+                str(work.subject), str(work.place))
 
     def order(self, works):
         """The coming turns, with one for each species of a kind. The first is the next turn."""

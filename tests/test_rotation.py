@@ -1,11 +1,12 @@
 """The kinds of the bot's own work take turns, and so do the species and places inside a kind."""
 import json
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 
 from pokesim.planning.jobs import BETTER, BREED, CATCH, EVOLVE, LEAD, MARATHON, SHINY, SKIP, TRAIN
-from pokesim.planning.rotation import EXPLORE, HUNT_TURN, TURN, Rotation, Work
+from pokesim.planning.rotation import EXPLORE, HUNT_TURN, TURN, Rotation, Work, finish_rank
 
 
 def play(rotation, works, turns):
@@ -49,6 +50,41 @@ def test_a_missing_entry_goes_first_inside_its_kind_but_not_twice_in_a_row():
         [work.subject for work in done if work.kind == CATCH] == [9, 9, 9, 9]
     alone = play(Rotation(), [Work(CATCH, 3), missing], 4)
     assert [work.subject for work in alone] == [9, 3, 9, 3]
+
+
+def finishing(works, leads, short=False):
+    """``works`` with the species of ``leads``, {subject: level}, whose best copy trains beside one at level 100."""
+    return [replace(work, rank=finish_rank(work.kind, leads.get(work.subject), short)) for work in works]
+
+
+def test_a_species_whose_best_copy_trains_is_hunted_only_when_no_other_can_be():
+    for hunts in (HUNTS, BETTERS):
+        done = play(Rotation(), finishing(hunts + TRAINING, {1: 40, 2: 90}), 12)
+        assert not {1, 2} & {work.subject for work in done if work.kind == hunts[0].kind}
+    # With every species waiting the hunts go on, and they still change the species.
+    done = play(Rotation(), finishing(HUNTS + TRAINING, dict.fromkeys(range(1, 6), 40)), 10)
+    assert Counter(work.kind for work in done) == {SHINY: 5, TRAIN: 5}
+    assert {work.subject for work in done if work.kind == SHINY} == {1, 2, 3, 4, 5}
+
+
+def test_a_hunt_a_person_moved_up_does_not_wait_for_the_training():
+    rotation = Rotation()
+    rotation.steer({'op': LEAD, 'turns': [f'{BETTER}:1']})
+    works = finishing(BETTERS + TRAINING, {1: 40})
+    assert rotation.order(works)[0].name == f'{BETTER}:1'
+    rotation.begin(rotation.order(works)[0])
+    rotation.charge(TURN)
+    assert f'{BETTER}:1' not in [work.name for work in play(rotation, works, 8)]
+
+
+def test_a_short_pc_trains_the_best_copy_nearest_to_100_and_takes_no_turn_from_another_kind():
+    works = BETTERS + HUNTS + [Work(TRAIN, 7, first=True), Work(TRAIN, 1), Work(TRAIN, 2)]
+    done = play(Rotation(), finishing(works, {1: 40, 2: 90}, short=True), 12)
+    assert [work.subject for work in done if work.kind == TRAIN] == [2] * 4
+    assert Counter(work.kind for work in done) == {TRAIN: 4, SHINY: 4, BETTER: 4}
+    assert all(now.kind != then.kind for now, then in zip(done, done[1:]))
+    plain = [work.subject for work in play(Rotation(), works, 12) if work.kind == TRAIN]
+    assert plain == [work.subject for work in play(Rotation(), finishing(works, {1: 40, 2: 90}), 12) if work.kind == TRAIN]
 
 
 def test_the_cheaper_place_wins_between_places_that_waited_equally():

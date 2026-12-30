@@ -28,6 +28,8 @@ def own_policy(emu):
 
 
 def begin_cleanup(emu, snap, candidate, monkeypatch):
+    # As if a wild Bulbasaur could be caught again (pcvalue.scarce).
+    monkeypatch.setattr('pokesim.policies.team.hard_to_get', lambda version: {})
     own_policy(emu)
     recorders = record_all(monkeypatch)
     preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')

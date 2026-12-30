@@ -113,10 +113,10 @@ def test_the_last_copy_and_party_members_are_never_offered():
 
 
 @pytest.mark.parametrize('species', [144, 249])
-def test_a_trained_lv_100_copy_stays_and_a_duplicate_legendary_still_goes(species):
+def test_a_trained_lv_100_copy_and_a_duplicate_legendary_stay(species):
     copies = [mon(species, position=index, dvs=even(2 * index + 2), level=50) for index in range(2)]
     veteran = [mon(16, position=2, dvs=(15,) * 5, level=99), mon(16, position=3, level=100, stat_exp=(40000,) * 5)]
-    assert spares(snapshot([*copies, *veteran])) == [copies[0]]
+    assert spares(snapshot([*copies, *veteran])) == []
 
 
 @pytest.mark.parametrize('landmark', [0x7E, 0x7F])
@@ -327,7 +327,7 @@ def test_a_copy_for_trade_is_hunted_only_while_no_rated_copy_would_go_for_it(mon
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     names = {16: 'Pidgey', 19: 'Rattata', 79: 'Slowpoke'}
     policy = SimpleNamespace(data=SimpleNamespace(species={dex: {'name': name} for dex, name in names.items()},
-                                                  game='crystal'),
+                                                  game='crystal', encounters=[{'species': dex} for dex in names]),
                              demand={16: 1, 79: 1}, collection={}, trade_preferences=lambda: {})
     pidgeys = [mon(16, position=0), mon(16, position=1)]
     rattatas = [mon(19, position=2 + index) for index in range(12)]

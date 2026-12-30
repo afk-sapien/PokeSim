@@ -1056,10 +1056,12 @@ def holds(policy, snapshot, mem, Goal):
         goal = tower(policy, snapshot, Goal)
         if goal:
             return goal
-    if (not snapshot.can_catch or box_switch(policy, snapshot) is not None) and not policy.in_league(snapshot):
+    if ((not snapshot.can_catch or box_switch(policy, snapshot) is not None) and not policy.in_league(snapshot)
+            and not league_run_under_way(policy)):
         if any(count < 20 for count in snapshot.box_counts):
-            goal = policy.storage_goal(snapshot)
-            return replace(goal, key='collection_box', label='Make room for new catches', lead='keep')
+            goal = replace(policy.storage_goal(snapshot), key='collection_box', label='Make room for new catches', lead='keep')
+            if not policy.no_route_waiting(goal):
+                return goal
     return funding_run(policy, snapshot, Goal)
 
 

@@ -14,7 +14,7 @@
     const key = Array.isArray(types) ? String(types[0] ?? '').trim().toLowerCase() : ''
     return labels.has(key) ? `type-${key}` : 'type-unknown'
   }
-  const shinyBadge = mon => mon?.shiny ? '<span class="tag shiny-badge" title="Gen 2 shiny DVs. Collected shiny partners are protected from automatic release and trading.">★ Shiny</span>' : ''
+  const shinyBadge = mon => mon?.shiny ? '<span class="tag shiny-badge" title="Gen 2 shiny DVs. Never traded automatically. The best shiny of each species is never released.">★ Shiny</span>' : ''
   const asEgg = mon => mon?.egg ? {...mon, name: 'Egg', nick: 'Egg', dex: null, type_names: [], shiny: false,
     dvs: null, dv_stars: null, perfect_dvs: false, move_details: [], experience: null, held_item_name: null} : mon
   // Drawn inline so no portrait is requested.

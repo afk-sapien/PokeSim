@@ -1,6 +1,7 @@
 """Managed Gen II runtime with isolated saves, manual input and policy control."""
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 import io
@@ -140,6 +141,10 @@ def boss_attempt(policy, data, before, snapshot):
         boss = league.boss_key(goal.key)
     blackout = before is not None and snapshot.all_fainted and not before.all_fainted
     return boss, blackout
+
+
+# The last states a run was in, which do not count as progress when it comes back to them.
+PROGRESS_KEYS = 64
 
 
 def progress_key(tiles, maps, snapshot):
@@ -284,7 +289,7 @@ class Emulator(EmulatorBase):
         self.progress_frame = 0
         # The PlayClock's exempt count when the progress clock last restarted (_check_guards).
         self.progress_exempt = self.play_clock.exempt
-        self.progress_key = None
+        self.progress_keys = deque(maxlen=PROGRESS_KEYS)
         self.explored = set()
         # A worker restart must go on with the quiet stretch, or the watchdog's no_progress never comes.
         self.stall = worker_watch(store, store.get(STALL_KEY))
@@ -685,15 +690,13 @@ class Emulator(EmulatorBase):
             self._event(event, snapshot)
         for event in self.releases.observe(self.policy.menu, snapshot, self.data, Event, self._pc_value_text):
             self._event(event, snapshot)
-        from ..pcvalue import full_alert, full_notice
+        from ..pcvalue import full_event, full_notice
         from .release import headroom
         # The ledger updates pc_deadlock only when it looks for room, so it can be out of date.
         free = headroom(snapshot)
         if full_notice(self.store, bool(getattr(self.policy, 'pc_deadlock', False)) and free <= 0, free):
             goal = getattr(self.policy, 'goal', None)
-            text = full_alert(getattr(snapshot, 'box_counts', ()), [getattr(goal, 'label', None)])
-            self._event(Event('pc_full', 'PC full', f'{text} Release or unlock one from the PC tab.',
-                              priority=HIGH), snapshot)
+            self._event(full_event(self, snapshot, [getattr(goal, 'label', None)]), snapshot)
         for event in journal.party_events(before, snapshot, self.data, Event):
             self._event(event, snapshot)
         now = time.time()
@@ -770,8 +773,10 @@ class Emulator(EmulatorBase):
         from the policy's navigator: each recovery starts a fresh one, and the failure limit is never reached."""
         self.explored.add((snapshot.map, snapshot.x, snapshot.y))
         key = progress_key(len(self.explored), len(self.history['maps']), snapshot)
-        if key != self.progress_key:
-            self.progress_key, self.progress_frame = key, self.frame
+        # A state it was just in is no progress, as when the same two Pokémon trade places at a PC for ever.
+        if key not in self.progress_keys:
+            self.progress_keys.append(key)
+            self.progress_frame = self.frame
             self.progress_exempt = self.play_clock.exempt
             self.stuck_frame = self.frame
             self.failure_streak = 0
@@ -787,7 +792,8 @@ class Emulator(EmulatorBase):
             counters.reset()
         self.progress_frame = self.screen_frame = self.stuck_frame = self.last_reload_frame = self.frame
         self.progress_exempt = self.play_clock.exempt
-        self.screen_key = self.progress_key = None
+        self.screen_key = None
+        self.progress_keys = deque(maxlen=PROGRESS_KEYS)
         self.invalid_frame = self.battle_frame = self.throws = self.runs_seen = None
         self._reward_check_frame = self.frame
         # A reload rewinds the frame counter. Left at the old frame, the guards sleep until the run catches up.

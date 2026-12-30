@@ -35,7 +35,7 @@ from ..runtime.battle_still import BattleStill
 from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
-from .shopping import ShoppingController, no_ball_for_partner
+from .shopping import LEAGUE_TRIP, ShoppingController, no_ball_for_partner
 from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
@@ -748,6 +748,11 @@ class StrategicPolicy(Teller, Policy):
         return s.next_free_box is not None and (s.box_full or s.switch_box is not None
                                                 or self.collection.visit_waits_for_box(s))
 
+    def _league_first(self, s, goal):
+        """Whether a League run ends before a visit that makes room. A release under way before the run finishes first."""
+        league_run = (self.collection.project or {}).get('method') == 'rematch' or goal.key in LEAGUE_TRIP
+        return s.map in LEAGUE_ROOMS or league_run and self.release_spare is None
+
     def _make_room(self, s, choice):
         """A PC visit that releases a spare or switches the box."""
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
@@ -763,7 +768,7 @@ class StrategicPolicy(Teller, Policy):
             self.release_spare = None
         # A paid entry of the Safari Zone goes on while a catch still has a place.
         entered = (self.collection.project or {}).get('entered') and s.can_catch
-        if owned_box or entered or s.map in LEAGUE_ROOMS:
+        if owned_box or entered or self._league_first(s, choice.goal):
             return
         if release and not self._room_parked('party_release'):
             self.goal = choice.offer(Goal('party_release', 'Make room in storage',
@@ -2403,8 +2408,7 @@ class StrategicPolicy(Teller, Policy):
             monitor.stand_down(key, now, failure=decide.BAG_FULL.kind)
 
     def _room_parked(self, key):
-        """Whether a stall set the storage visit ``key`` aside and its wait has not run out."""
-        return self.collection.director.waiting(hold_key(key), self.collection.clock)
+        return self.collection.director.room_parked(key, self.collection.clock)
 
     def _recovery_step(self, snapshot):
         self.mode = "finding another approach"

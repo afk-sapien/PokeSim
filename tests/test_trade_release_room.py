@@ -59,7 +59,7 @@ def test_a_shiny_and_the_rarest_copy_stay_while_a_plain_one_goes():
     assert spares(full([shiny, perfect, egg])) == []
 
 
-def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
+def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data, monkeypatch):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data, seed=1, starter='chikorita')
     snapshot = gold_like()
@@ -75,7 +75,11 @@ def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
     # With the weaker spares protected, the boxed upgrade stays even though the party has a copy.
     assert policy.trade_spare(snapshot, protect=[key(middle).split('-')[0]]) is None
     assert policy.trade_spare(snapshot, protect=[key(middle), key(best)]) is None
-    # A wished species is stock, which holds a role for two copies only, so a third copy may still go.
+    # No wild one brings a Snorlax back, and a wished one may leave, so none is sure to stay and no third copy goes.
+    assert policy.trade_spare(snapshot, wished=[SNORLAX]) is None
+    monkeypatch.setattr('pokesim.gen2.release.hard', lambda data: {})
+    policy = Policy(real_data, seed=1, starter='chikorita')
+    policy.trade_preferences = lambda: {key(weakest): {'state': 'locked'}}
     assert policy.trade_spare(snapshot, wished=[SNORLAX]) is middle
 
 

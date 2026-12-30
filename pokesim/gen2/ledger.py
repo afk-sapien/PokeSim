@@ -265,13 +265,12 @@ def member(mon):
 def box_units(policy, snapshot, allowed=lambda mon: True):
     """Boxed Pokémon that could go to free a slot, worth least first.
 
-    An owner's release request goes first, then the order of pcvalue.turns, a shiny spare after every plain one. A
-    released Pokémon's item is lost with it, so its price counts too. Taking the item off first needs a free party
-    slot and a bag entry, and is the only way for an item some plan wants, unless the party is full and another copy
-    stays.
+    An owner's release request goes first, then the order of pcvalue.turns. A released Pokémon's item is lost with it,
+    so its price counts too. Taking the item off first needs a free party slot and a bag entry, and is the only way for
+    an item some plan wants, unless the party is full and another copy stays.
     """
     from ..planning.ledger import box_wanted
-    from ..pcvalue import deadlocked, queue, releases, requested, shiny, turns
+    from ..pcvalue import deadlocked, queue, releases, requested, turns
     from .release import release_rated
     from .standdown import standing_down
     data = policy.data
@@ -292,7 +291,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
         if not allowed(mon):
             continue
         key = ('mon', mon.box, mon.position)
-        rows = groups[turn(row), shiny(row.entry)]
+        rows = groups[turn(row)]
         worth = 0 if row.entry.requested else visit.get(row.entry.slot, len(visit) + row.score)
         base = PLAIN + worth + moved(snapshot, mon)
         if not mon.held_item:

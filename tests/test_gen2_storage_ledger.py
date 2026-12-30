@@ -223,6 +223,7 @@ def test_a_release_visit_ends_at_the_refill_mark():
 def test_a_refill_past_the_reserve_lets_no_kept_copy_go(monkeypatch):
     from pokesim.planning.ledger import BOX_RESERVE
     policy = Policy()
+    policy.data.encounters = [{'species': 16}]
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     # A linked adventure misses Pidgey, so the second copy is kept for trade, and no spare is left.
     policy.demand = {16: 1}
@@ -260,6 +261,7 @@ def test_the_box_changes_for_a_spare_before_a_friends_pokemon_goes():
     from pokesim.trade import friends
     from pokesim.trade.preferences import identity
     policy, friend, spare = Policy(), mon(1, dvs=(0, 2, 2, 2, 2), trainer_id=13132), mon(0, box=1)
+    policy.data.encounters = [{'species': 16}]
     key = identity({'trainer_id': 13132, 'dvs': friend.dvs, 'dex': 16})
     policy.trade_preferences = lambda: friends.marked({}, (key,))
     units = ledger.box_units(policy, snapshot([BEST, friend, spare], PARTY))
@@ -400,6 +402,7 @@ def test_a_shiny_spare_goes_after_a_plain_spare_holding_a_dear_item():
     # The plain spare's Pearl costs more than the shiny's score, and a full party cannot take it off.
     from pokesim.gen2.release import release_rated
     policy = Policy()
+    policy.data.encounters = [{'species': 16}]
     policy.data.item_attributes[PEARL] = {'price': 1400, 'pocket': 'ITEM'}
     shiny, other = mon(1, dvs=(0, 14, 10, 10, 10)), mon(4, dvs=(0, 6, 10, 10, 10))
     pearl = mon(2, held_item=PEARL)
@@ -429,6 +432,7 @@ def test_a_full_party_lets_a_held_spare_go_before_a_copy_kept_for_trade():
     from pokesim.gen2.release import release_rated
     from pokesim.planning.ledger import BOX_REFILL
     policy = Policy()
+    policy.data.encounters = [{'species': 16}, {'species': 19}]
     policy.demand = {16: 1}
     kept = mon(1)
     stone = mon(3, species=19, held_item=EVERSTONE)
@@ -489,6 +493,7 @@ def visit(party_size, room):
                            box_counts=(BOX_CAPACITY - room,) + (BOX_CAPACITY,) * 13)
     fake = SimpleNamespace(collection={}, monitor_tables={}, clock=0, in_league=lambda view: False, in_transmitter_room=lambda view: False,
                            data=SimpleNamespace(map_ids={'POKECENTER_2F': 2}), storage_target=lambda view: object(),
+                           no_route_waiting=lambda goal: False, goal=None,
                            storage_goal=lambda view: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1))
     memory = SimpleNamespace(byte=lambda name: 0)
     return Gen2Policy.release_goal(fake, view, memory)

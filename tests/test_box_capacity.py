@@ -270,8 +270,8 @@ def test_one_copy_of_every_species_always_survives_a_release():
 
 
 def test_a_party_member_counts_as_the_surviving_copy():
-    s = snap(party=(mon(species=171, level=50),), stored_pokemon=((0, 171, 9, ''),),
-             box_counts=(1,) + (0,) * 11, boxed_pokemon=((171, 9),))
+    s = snap(party=(mon(species=165, level=50),), stored_pokemon=((0, 165, 9, ''),),
+             box_counts=(1,) + (0,) * 11, boxed_pokemon=((165, 9),))
     assert release_target(s) == (0, 0)
 
 
@@ -288,8 +288,8 @@ def test_equal_level_duplicates_keep_exactly_one():
 
 
 def test_an_evolution_partner_goes_after_every_plain_spare():
-    s = snap(party=(mon(),), stored_pokemon=((0, 124, 8, ''), (0, 124, 5, ''), (0, 171, 9, ''), (0, 171, 6, '')),
-             box_counts=(4,) + (0,) * 11, boxed_pokemon=((124, 8), (124, 5), (171, 9), (171, 6)))
+    s = snap(party=(mon(),), stored_pokemon=((0, 124, 8, ''), (0, 124, 5, ''), (0, 165, 9, ''), (0, 165, 6, '')),
+             box_counts=(4,) + (0,) * 11, boxed_pokemon=((124, 8), (124, 5), (165, 9), (165, 6)))
     assert release_target(s) == (0, 1)
     assert release_target(s, {124}) == (0, 3)
 
@@ -311,6 +311,45 @@ def test_storage_buffer_sends_the_run_to_a_pc_to_free_slots():
     p2.step(PolicyContext(roomy, 0, memory))
     assert p2.goal.key != 'party_release'
     assert p2.release_spare is None
+
+
+@pytest.mark.parametrize('key, counts', [('party_box', (20,) + (0,) * 11), ('party_release', (20,) * 12)])
+def test_a_room_trip_that_found_no_route_gives_way_until_its_wait_ends(key, counts):
+    p = StrategicPolicy(7)
+    s = stuffed(map=MAPS['CINNABAR_ISLAND'], x=8, y=10, box_counts=counts, items=((ITEMS['ULTRA_BALL'], 50),))
+    p.observed_map = s.map
+    p.nav.guided = lambda *args, **kwargs: None
+    memory = bytearray(65536)
+    p.step(PolicyContext(s, 0, memory))
+    assert p.goal.key == key and p.mode == 'no route'
+    p.step(PolicyContext(replace(s, frame=s.frame + 20), 20, memory))
+    assert p.goal.key != key
+    p.step(PolicyContext(replace(s, frame=s.frame + 3600), 3600, memory))
+    assert p.goal.key == key
+
+
+@pytest.mark.parametrize('key, counts', [('party_box', (20,) + (0,) * 11), ('party_release', (20,) * 12)])
+def test_no_room_trip_starts_during_a_league_run(key, counts):
+    p = StrategicPolicy(7)
+    s = stuffed(map=MAPS['VICTORY_ROAD_1F'], x=7, y=16, box_counts=counts, items=((ITEMS['ULTRA_BALL'], 50),))
+    p.observed_map = s.map
+    p.collection.completed_champion = True
+    memory = bytearray(65536)
+    p.collection.project = {'method': 'rematch', 'hof_count': 1, 'key': 'league'}
+    p.step(PolicyContext(s, 0, memory))
+    assert p.goal.key == 'collect_rematch' and p.release_spare is None
+    p.collection.project = None
+    p.step(PolicyContext(replace(s, frame=s.frame + 20), 20, memory))
+    assert p.goal.key == key
+
+
+def test_a_release_visit_under_way_finishes_before_the_league_run():
+    p, s = StrategicPolicy(7), stuffed(items=((ITEMS['ULTRA_BALL'], 50),))
+    p.observed_map, p.release_spare = s.map, release_target(s)
+    p.collection.completed_champion = True
+    p.collection.project = {'method': 'rematch', 'hof_count': 1, 'key': 'league'}
+    p.step(PolicyContext(s, 0, bytearray(65536)))
+    assert p.goal.key == 'party_release'
 
 
 @pytest.mark.parametrize('stock, counts, going', [(0, 14, True), (300, 14, False), (300, 17, True)])
