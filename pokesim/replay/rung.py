@@ -193,6 +193,27 @@ def _healed(before, after):
                or sum(getattr(after, 'pp', ())) > sum(getattr(before, 'pp', ())))
 
 
+class RedWins:
+    """Counts a won battle with Red as progress of the goal that seeks him, at most once a week of game time. A lost one
+    and a climb that never reaches him stay wasted."""
+
+    def __init__(self):
+        self.last = None
+
+    def found(self, key, previous, current, frame):
+        if key != 'red' or previous is None or current is None or previous.in_battle != 2:
+            return []
+        from pokesim.gen2.readiness import CLASSES
+        from pokesim.gen2.red import WEEK
+        from pokesim.planning.monitor import ProgressEvent
+        # Only a win pays prize money.
+        if (previous.trainer_class != CLASSES['red'] or current.money <= previous.money
+                or self.last is not None and frame - self.last < WEEK):
+            return []
+        self.last = frame
+        return [ProgressEvent('red', current.money - previous.money)]
+
+
 def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
     """The progress events of ``current`` for goal ``key``. Most reads below cover a gain that keeps the held
     count, so no other event shows it. ``cards`` is (before, after) of wPokegearFlags or None, ``demand`` the
@@ -385,7 +406,7 @@ def run_one(args, watch=None):
         if not done[2]:
             wasted[done[0]] += done[1]
         trace.close(done[3], how)
-    hunts = HuntTurns()
+    hunts, wins = HuntTurns(), RedWins()
     seeded = None  # The goal key the last reseed was for. Seeds follow goal keys, not rows.
     # The story milestones held when the policy first read them. Gen I starts on a boot goal and reads them
     # on its first decision after it.
@@ -440,6 +461,7 @@ def run_one(args, watch=None):
                 span = [line, 0, False, trace.open(line, key, before, snapshot, cards), snapshot]
             monitor.start(line)
         found = _goal_events(key, snapshot, current, (cards, cards_now), getattr(run.policy, 'demand', None), span[4])
+        found += wins.found(key, snapshot, current, run.frame)
         if seeds is not None and seeded != key:
             seeds.start(run, key)
         seeded = key
