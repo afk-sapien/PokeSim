@@ -403,7 +403,7 @@ test('shiny Pokémon are never traded, the best one is never released and eggs h
   await view.ready()
   view.element('#pc-grid').onclick({target: {closest: () => ({dataset: {mon: '0'}})}})
   const html = view.element('#pc-detail-body').innerHTML
-  assert.match(html, /<\/svg>Never traded<\/span>/)
+  assert.equal(html.match(/<\/svg>No auto trades<\/span>/g).length, 1)
   assert.match(html, /title="Gen 2 shiny DVs\. Never traded automatically\. The best shiny of each species is never released\."/)
   assert.doesNotMatch(html, /lock-toggle|Protected/)
 })

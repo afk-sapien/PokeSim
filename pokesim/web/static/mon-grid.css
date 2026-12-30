@@ -397,7 +397,7 @@
 @media (max-width: 640px) {
   .pc-detail-head {
     grid-template-areas: "plate ." "plate where" "plate line" "name name" "tags tags";
-    grid-template-rows: 1fr auto auto auto auto;
+    grid-template-rows: minmax(48px, 1fr) auto auto auto auto;
     gap: 0 var(--s3);
     padding-right: var(--pad);
   }
@@ -450,7 +450,7 @@
 .lock-toggle[aria-busy="true"] { cursor: progress; }
 .lock-note { flex: 1 1 200px; min-width: 0; margin: 0; color: var(--ink-2); font: 13px / 1.4 var(--font-text); letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
 .lock-stamp { display: inline-flex; align-items: center; gap: 6px; }
-.pc-detail .trade-tag--keep .lock-icon { margin-right: 4px; }
+.pc-detail-tags .lock-icon { margin-right: 4px; }
 .trade-detail-lock { display: flex; align-items: center; gap: var(--s2); margin: 0; }
 .trade-detail-lock .lock-icon { color: var(--ok); }
 @media (max-width: 640px) {
