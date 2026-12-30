@@ -63,7 +63,8 @@ def gen2_gift(game, boxes):
 @pytest.mark.parametrize(('gen1', 'gen2'), PAIRS)
 def test_an_in_game_gift_with_a_full_party_waits_for_a_full_pc_and_makes_room_otherwise(gen1, gen2):
     full1, full2 = (20,) * 12, (20,) * 14
-    room1, room2 = (20, 19) + full1[2:], (20, 19) + full2[2:]
+    # The last free place is no room for a gift, so two are free.
+    room1, room2 = (20, 18) + full1[2:], (20, 18) + full2[2:]
     assert (gen1_gift(gen1, full1), gen2_gift(gen2, full2)) == (False, False)
     assert (gen1_gift(gen1, room1), gen2_gift(gen2, room2)) == (True, True)
 
