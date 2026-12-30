@@ -25,6 +25,7 @@ def run(data, monkeypatch):
     policy.clock, policy.menu = 10 * DAY, None
     policy.person = lambda snapshot, key, label, name, script: Goal(key, label, name, 1, 1, 'up')
     policy.reachable_path = lambda *args: []
+    policy.storage_goal = lambda snapshot: Goal('storage', 'Storage', 'ECRUTEAK_POKECENTER_1F', 9, 2, 'up')
     # A finished game but for the gifts of the rows.
     run.events, run.bytes = set(data.events) - {row.flag for row in sights.BY_KEY.values()}, dict(EVENING)
     state.event, state.pockets['items'] = run.events.__contains__, []
@@ -58,8 +59,8 @@ def look(run, text=None, frames=12, tiles=None):
 @pytest.mark.parametrize('row', sights.BY_KEY.values(), ids=lambda row: row.key)
 def test_every_row_names_a_person_of_the_cartridge_and_plain_words(row, data):
     stop, = row.stops
-    entry = data.maps[data.map_ids[stop.map]]
-    assert isinstance(stop.who, tuple) or stop.who in {person['script'] for person in entry['objects']}
+    assert (stop.map == sights.CENTER or isinstance(stop.who, tuple)
+            or stop.who in {person['script'] for person in data.maps[data.map_ids[stop.map]]['objects']})
     assert row.flag is None or '.' in row.flag or row.flag in data.events
     assert not any(word in (row.title + row.told).lower() for word in ('outing', 'sight'))
 
@@ -246,6 +247,43 @@ def test_a_talk_is_pictured_once_answered_yes_and_left_with_b(run, monkeypatch, 
     look(run, frames=SETTLE)
     run.bytes['wDailyFlags2'] = 4
     assert run.journey() is None and run.policy.collection['sights']['older_barber'][1] == counted + 1
+
+
+def pc_list(cursor):
+    rows = [f'│{"▶" if label == cursor else " "}{label:<13}│' for label in ('BILL  PC', 'HALL OF FAME', 'TURN OFF')]
+    return rows + [''] * 9 + ['┌──────────────────┐', '│Access whose PC?  │'] + [''] * 4
+
+
+def test_the_pc_of_the_nearest_center_shows_a_team_of_the_hall_of_fame(run, monkeypatch):
+    only(monkeypatch, 'hall_of_fame')
+    goal = run.policy.goal = run.journey()
+    assert (goal.map_name, goal.face, goal.label) == ('ECRUTEAK_POKECENTER_1F', 'up', sights.BY_KEY['hall_of_fame'].title)
+    assert run.arrive() == 'a'
+    run.state.script_running = True
+    ask = 'Access whose PC? BILL PC HALL OF FAME TURN OFF'
+    assert look(run, 'GOLD turned on the PC.') == 'b'
+    # The list is drawn row by row.
+    assert look(run, 'Access whose PC? BILL PC') == 'wait'
+    assert look(run, ask, tiles=pc_list('BILL  PC')) == 'down' and look(run, ask, tiles=pc_list('HALL OF FAME')) == 'a'
+    # Each of the six stays on the screen as long.
+    presses = [look(run, '200-Time Famer CLEFABLE', tiles=[''] * 18) for _ in range(6 * LOOK // 12 + 1)]
+    assert [place * 12 // LOOK for place, press in enumerate(presses) if press == 'a'] == [1, 2, 3, 4, 5]
+    assert presses[-1] == 'b' and set(presses) == {'wait', 'a', 'b'} and presses.count('b') == 1
+    entry, = run.policy.plan_events
+    assert (entry['title'], entry['priority']) == ('Looked back at the Hall of Fame teams', 2)
+    assert look(run, ask, tiles=pc_list('HALL OF FAME')) == 'b'
+    run.state.script_running = False
+    look(run)
+    look(run, frames=SETTLE)
+    assert run.journey() is None and run.policy.collection['sights']['hall_of_fame'][1] == 1
+
+
+def test_a_team_left_open_by_a_visit_out_of_time_is_closed(run):
+    from pokesim.gen2.policy import Policy
+    policy = Policy(run.policy.data, seed=1, starter='cyndaquil')
+    view = SimpleNamespace(text='200-Time Famer CLEFABLE', in_battle=0, tiles=[''] * 18,
+                           map=run.policy.data.map_ids['ECRUTEAK_POKECENTER_1F'])
+    assert policy._stray_menu(view).button == 'b'
 
 
 def test_a_tile_starts_its_scene_before_the_bot_arrives_and_the_battle_is_left_to_the_battle_code(run, monkeypatch):

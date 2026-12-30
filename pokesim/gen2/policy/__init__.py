@@ -409,7 +409,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         if pc and self.constant(snapshot).endswith('POKECENTER_1F'):
             self.mode, self.backing_out = 'Close the PC', True
             return Action(close_pc(snapshot.tiles, text) if 'TURN OFF' in text else 'b', 8, 36)
-        if 'CANCEL' in text or 'PACK' in text and 'SAVE' in text or 'Teach ' in text and 'POKéMON?' in text:
+        # The second is a team of the Hall of Fame, left open by a visit that ran out of time.
+        if 'CANCEL' in text or '-Time Famer' in text or 'PACK' in text and 'SAVE' in text or 'Teach ' in text and 'POKéMON?' in text:
             self.mode, self.backing_out = 'Close a menu', True
             return Action('b', 8, 28)
         return None

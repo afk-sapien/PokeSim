@@ -1,6 +1,7 @@
 """The places Gold, Silver and Crystal visit for the sight of them after Red (planning/sights.py)."""
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 
 from pokecore.gen2.state import clock_hour
@@ -12,6 +13,8 @@ from .explore import roomy
 from .menus import choose, pick_party
 
 KEY = 'collection_sight'
+# The PC of the nearest Pokémon Center.
+CENTER = 'CENTER'
 # How often a person who was gone or walked off is looked for again.
 TRIES = 2
 # The friendship of the first team member that the woman with the Sandstorm TM asks for.
@@ -39,6 +42,8 @@ ROWS = (
            'CELADON_MANSION_3F', 'GameFreakGameDesignerScript', 'CERTIFIES', owned=249, milestone=True, first=True),
     _scene('oak', 'Showing Professor Oak the finished Pokédex', 'Professor Oak rated the finished Pokédex',
            'OAKS_LAB', 'Oak', 'OWNED', owned=249, first=True),
+    _scene('hall_of_fame', 'Looking at the winning teams of the Hall of Fame', 'Looked back at the Hall of Fame teams',
+           CENTER, None, 'FAMER', pages=5),
     _sibling(0, 'on Route 37', 'a Magnet', 'ROUTE_37', 'SunnyScript', 'GOT_MAGNET_FROM_SUNNY'),
     _sibling(1, 'on Route 40', 'a Sharp Beak', 'ROUTE_40', 'MonicaScript', 'GOT_SHARP_BEAK_FROM_MONICA'),
     _sibling(2, 'on Route 29', 'a Pink Bow', 'ROUTE_29', 'TuscanyScript', 'GOT_PINK_BOW_FROM_TUSCANY'),
@@ -206,6 +211,8 @@ def _start(policy, snapshot, mem, Goal, rows):
 
 def _goal(policy, snapshot, row, Goal):
     stop = row.stops[0]
+    if stop.map == CENTER:
+        return replace(policy.storage_goal(snapshot), key=KEY, label=row.title)
     if isinstance(stop.who, tuple):
         return Goal(KEY, row.title, stop.map, *stop.who)
     return policy.person(snapshot, KEY, row.title, stop.map, stop.who)
@@ -254,5 +261,10 @@ def _look(policy, snapshot, row, run, text):
         plan_events(policy).append(sights.entry(row, _kept(policy)))
     if press in ('picture', 'wait'):
         return 'wait'
+    if press == 'a':
+        return press
+    if text and 'WHOSE PC' in text and 'seen' not in run:
+        # The list is drawn row by row, and B would close it.
+        return choose(snapshot.tiles, 'HALL OF FAME') or 'wait'
     # A on the last page would open the talk again.
     return choose(snapshot.tiles, 'YES', exact=True) or 'b'
