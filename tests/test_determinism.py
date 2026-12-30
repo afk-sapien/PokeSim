@@ -170,6 +170,36 @@ def test_a_crystal_run_starts_with_the_rows_its_save_carries_and_keeps_its_own_o
         run.stop()
 
 
+def test_a_run_of_an_adventures_store_goes_on_from_its_play_clock(start, tmp_path):
+    from pokesim.checkpoints import CheckpointStore
+    from pokesim.planning.monitor import STOOD_DOWN
+    from pokesim.runtime.headless import HeadlessRun
+    from pokesim.runtime.supervision import MONITOR_KEY
+    from pokesim.store import Store
+    generation, rom, checkpoint = start
+    ahead = {'frames': 9000000, 'initialized': True, 'exempt': 700, 'hunts': 3, 'spared': {'3': 40}}
+    adventure = tmp_path / 'pokesim.sqlite'
+    store = Store(tmp_path)
+    store.set('play_clock', ahead)
+    store.set(MONITOR_KEY, {STOOD_DOWN: {'hunt:1': 5000000}})
+    store.close()
+    saved = CheckpointStore(checkpoint.parent).checkpoint_metadata(checkpoint)['frame']
+    data_root = os.environ['GEN2_DATA_DIR'] if generation == 2 else None
+    for given, clock in ((None, (saved, 0, 0)), (adventure, (9000000, 700, 3))):
+        run = HeadlessRun(rom, checkpoint, seed=7, data_root=data_root, store=given)
+        try:
+            assert (run.play_clock.frames, run.play_clock.exempt, run.play_clock.hunts) == clock
+            assert run.store.clock() == clock[0]
+            assert (run.policy.monitor_tables.get(STOOD_DOWN) or {}) == ({'hunt:1': 5000000} if given else {})
+            # The run plays on a copy of its own.
+            run.store.set('play_clock', {})
+        finally:
+            run.stop()
+    store = Store(tmp_path)
+    assert store.get('play_clock') == ahead
+    store.close()
+
+
 @pytest.mark.parametrize('event', ['none', 'reload', 'demand'])
 def test_two_runs_of_one_checkpoint_and_seed_record_the_same_trace(start, tmp_path, event):
     heads = [play(start, tmp_path / name, event) for name in ('first', 'second')]
