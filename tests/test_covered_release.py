@@ -211,6 +211,46 @@ def test_the_last_resort_takes_no_copy_rarer_than_one_in_1000(one_in, goes):
     assert pc.going() == [copy] * goes
 
 
+def test_with_no_place_for_a_swap_one_rarer_copy_goes_after_the_others():
+    pc = Pc()
+    copies = {}
+    for dex, one_in in ((16, 5000), (19, 2000), (21, 50)):
+        pc.add(100, 50, 4, dex=dex, dvs=SHINY)
+        copies[one_in] = pc.add(100, 60, one_in, dex=dex)
+    pc.add(100, 60, 50, dex=23)
+    double = pc.add(100, 55, 5, dex=23)
+    assert pc.going() == [double, copies[50]]
+    assert pc.going(no_place=True)[:3] == [double, copies[50], copies[2000]]
+    # A rating taken over from the one before drops the copy once a place is free again.
+    left = [row for row in pc.rows if row not in (double, copies[50])]
+    full = rate(left, replace(pc.inputs, no_place=True))
+    assert [row.entry for row in queue(full)] == [copies[2000]] and queue(rate(left, pc.inputs, full)) == []
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_full_party_and_full_boxes_leave_no_place_for_a_swap(generation, monkeypatch):
+    rows = [dict(level=100, dvs=SHINY, stat_exp=TRAINED), dict(level=100, dvs=(14, 15, 15, 15, 14), stat_exp=TRAINED)]
+    if generation == 1:
+        from pokesim.policies.strategic import StrategicPolicy
+        from test_strategy import mon as member
+        boxed = [stored(index, **row) for index, row in enumerate(rows)]
+        going = lambda size, free: queue(StrategicPolicy(7).pc_rated(gen1_snapshot(  # noqa: E731
+            boxed, party=(member(),) * size, box_counts=(20,) * 11 + (20 - free,))))
+    else:
+        from pokesim.gen2.release import release_rated
+        from test_gen2_storage_ledger import PARTY, Policy, mon, snapshot
+        monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+        policy = Policy()
+        policy.data.encounters = [{'species': 16}]
+
+        def going(size, free):
+            view = snapshot([mon(index, **row) for index, row in enumerate(rows)], (PARTY * 2)[:size])
+            view.box_counts = (20,) * 13 + (20 - free,)
+            return queue(release_rated(policy, view))
+    assert [row.entry.slot for row in going(6, 0)] == [(0, 1)]
+    assert going(6, 1) == going(5, 0) == []
+
+
 def test_the_last_resort_takes_no_legendary_and_never_the_shiny():
     pc = Pc()
     pc.add(100, 50, 4, dex=150, dvs=SHINY)

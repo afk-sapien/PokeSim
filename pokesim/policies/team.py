@@ -99,13 +99,13 @@ def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(),
     is as in hard_to_get, ``last`` as in pcvalue.rate and the rest are as in ``entries``."""
     from collections import Counter
     from ..investment import dex_rarity
-    from ..pcvalue import Inputs, rate
+    from ..pcvalue import Inputs, no_place, rate
     owned = getattr(s, 'owned', None)
     return rate([*entries(s, preferences, roles, stock, partners, gifts, rewards, requested), *extra],
                 Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}), favor=favor, rarity=dex_rarity,
                        team=frozenset(team), focus=frozenset(focus), evolutions=evolutions(),
                        owned=None if owned is None else frozenset(owned),
-                       hard=hard_to_get(version or current_variant()), let_go=let_go or {}), last)
+                       hard=hard_to_get(version or current_variant()), let_go=let_go or {}, no_place=no_place(s)), last)
 
 
 def team_keys(party):

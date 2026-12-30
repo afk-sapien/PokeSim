@@ -10,7 +10,7 @@ import pytest
 from pokesim.gen2 import npc_trades
 from pokesim.gen2.collection import own_wanted
 from pokesim.gen2.policy import Goal, Policy
-from pokesim.pcvalue import releases
+from pokesim.pcvalue import Entry, rate, releases, spares
 from pokesim.policies.collection import Draw
 from pokesim.policies.storage import StorageController
 from pokesim.ram import StoredMon
@@ -22,6 +22,7 @@ PLAIN = {'dvs': (4, 4, 4, 4, 4), 'level': 9}
 POOR = {'dvs': (0, 0, 0, 0, 0), 'level': 9}
 SHINY = {'dvs': (10, 10, 10, 10, 10)}
 TOP = {'dvs': (0, 0, 0, 0, 0), 'level': 100}
+WORKED = {'dvs': (4, 4, 4, 4, 4), 'level': 50, 'stat_exp': (30000,) * 5}
 
 # (the copies held, the free box slots, the place of the one handed over or None, whether another is hunted)
 CASES = {
@@ -31,7 +32,22 @@ CASES = {
     'two copies, both stay': ([BEST, TOP], 1, None, True),
     'two copies, the spare is trade stock and the boxes have room': ([BEST, PLAIN], 15, None, False),
     'the last shiny and a plain one': ([SHINY, PLAIN], 1, 1, False),
+    'nothing may go, and the better plain copy stays': ([BEST, WORKED], 1, 1, False),
+    'nothing may go, and only one copy is plain': ([SHINY, WORKED], 1, None, True),
 }
+
+
+@pytest.mark.parametrize('fields, others, given', [
+    ({}, 0, True), ({'level': 100}, 0, False), ({'locked': True}, 0, False), ({'role': True}, 0, False),
+    ({'dvs': SHINY['dvs']}, 0, False), ({'dvs': (15,) * 5}, 0, False), ({'slot': None}, 0, False), ({}, 1, False)])
+def test_with_nothing_to_release_a_trade_takes_the_lower_of_two_plain_copies(fields, others, given):
+    lower = Entry((0, 0), (16, 0), 'Pidgey', 50, dvs=WORKED['dvs'], stat_exp=WORKED['stat_exp'], record='lower')
+    best = Entry((0, 1), (16, 0), 'Pidgey', 20, dvs=(12,) * 5, record='best')
+    # A spare of another species may still go, so the trade waits for the release.
+    spare = [Entry((0, 2 + place), (19, 0), 'Rattata', 5 + 40 * place, dvs=(place,) * 5) for place in range(2 * others)]
+    found = spares(rate([replace(lower, **fields), best, *spare]), 16, 1)
+    assert found == ['lower'] if given else 'lower' not in found
+    assert spares(rate([lower]), 16, 1) == []
 
 
 @pytest.fixture(params=CASES.values(), ids=CASES)
@@ -44,9 +60,9 @@ CHANSEY, AERODACTYL = 113, 142
 MEM = SimpleNamespace(memory=b'')
 
 
-def chansey(position, *, box=0, dvs, level=20, species=CHANSEY):
+def chansey(position, *, box=0, dvs, level=20, species=CHANSEY, stat_exp=(0,) * 5):
     return SimpleNamespace(species=species, level=level, box=box, position=position, held_item=0, moves=(1,), gender='Female',
-                           egg=False, trainer_id=1, dvs=dvs, experience=level ** 3, stat_exp=(0,) * 5, name='CHANSEY',
+                           egg=False, trainer_id=1, dvs=dvs, experience=level ** 3, stat_exp=stat_exp, name='CHANSEY',
                            nickname='CHANSEY', caught=0, hp=50, max_hp=50, status=0, pp=(35,), happiness=70)
 
 
@@ -128,7 +144,7 @@ OTHERS = tuple(member(species=sid(number), level=100, trainer_id=1, dvs=(15, 1, 
 
 
 def gen1(copies, free=1, *, owned=True):
-    rows = tuple(StoredMon(1, i, sid(ASKED), row.get('level', 20), '', (33,), row.get('level', 20) ** 3, row['dvs'], (0,) * 5,
+    rows = tuple(StoredMon(1, i, sid(ASKED), row.get('level', 20), '', (33,), row.get('level', 20) ** 3, row['dvs'], row.get('stat_exp', (0,) * 5),
                            trainer_id=1) for i, row in enumerate(copies))
     snapshot = postgame(OTHERS)
     return replace(snapshot, stored_details=rows, stored_pokemon=stored(*rows), active_box=1,
