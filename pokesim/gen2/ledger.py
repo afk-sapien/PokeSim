@@ -787,22 +787,21 @@ def spare_throw(policy, snapshot, species):
 
 
 def funding_short(policy, snapshot):
-    """The money need a League run pays for, 'daycare' or 'balls', or None."""
+    """The wallet that pays the Day Care or the balls a hunt needs when the money is short of it, or None."""
     data = policy.data
-    needs = money_needs(data, snapshot)
-    if 'daycare' in needs and snapshot.money < held_money(data, snapshot):
-        return 'daycare'
+    if 'daycare' in money_needs(data, snapshot) and snapshot.money < (wallet := held_money(data, snapshot)):
+        return wallet
     # The Ultra Balls a due legendary trip keeps count here, or a League run would come before the trip.
     if hunt_balls(policy, snapshot, every=True) >= HUNT_BALLS:
         return None
-    best = ball_names(snapshot)[0]
-    return 'balls' if snapshot.money < held_money(data, snapshot, 'balls') + price(data, best) * HUNT_BALLS else None
+    wallet = held_money(data, snapshot, 'balls') + price(data, ball_names(snapshot)[0]) * HUNT_BALLS
+    return wallet if snapshot.money < wallet else None
 
 
 def red_short(policy, snapshot):
-    """Whether the potions run low before Red and the money past the reservations cannot restock them."""
+    """The wallet that restocks the potions before Red when they run low and the money is short of it, or 0."""
     data = policy.data
     inventory = dict(snapshot.items)
     count = sum(inventory.get(data.items[name], 0) for name in POTIONS)
-    return (count < POTION_LOW
-            and snapshot.money < held_money(data, snapshot) + price(data, POTIONS[-1]) * (POTION_FULL - count))
+    wallet = held_money(data, snapshot) + price(data, POTIONS[-1]) * (POTION_FULL - count)
+    return wallet if count < POTION_LOW and snapshot.money < wallet else 0

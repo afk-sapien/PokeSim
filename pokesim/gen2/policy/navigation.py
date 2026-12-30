@@ -69,9 +69,12 @@ class NavigationPart:
         mid = self.data.map_ids[map_name]
         entry = self.data.maps[mid]
         matches = [(i, obj) for i, obj in enumerate(entry['objects'], 1) if obj['script'] == script]
-        index, obj = next(((i, obj) for i, obj in matches
-                           if obj['event'] not in self.data.events or not snapshot.event(obj['event'])), matches[0])
-        x, y = next(((x, y) for i, x, y in snapshot.objects if i == index), (obj['x'], obj['y'])) if snapshot.map == mid else (obj['x'], obj['y'])
+        seen = {i: (x, y) for i, x, y in snapshot.objects} if snapshot.map == mid else {}
+        # Mom has a place for each time of day, and only the one on screen tells which is in use.
+        index, obj = next(((i, obj) for i, obj in matches if i in seen), None) or next(
+            ((i, obj) for i, obj in matches
+             if obj['event'] not in self.data.events or not snapshot.event(obj['event'])), matches[0])
+        x, y = seen.get(index, (obj['x'], obj['y']))
         grid = self.nav.collision(replace(snapshot, map=mid), self.memory if snapshot.map == mid else None)
         # People out of view keep their tiles, or the side chosen flips each time one comes into view.
         taken = {spot for i, spot in self.nav.objects.get(mid, {}).items() if i != index}

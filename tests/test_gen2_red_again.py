@@ -5,9 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2 import collection, contest, kanto, ledger, red, tower
+from pokesim.gen2 import bank, collection, contest, kanto, ledger, red, tower
 from pokesim.gen2.journal import events
 from pokesim.gen2.policy import Goal, Policy
+from pokesim.gen2.standdown import stand_down
 from pokesim.planning.jobs import TRAIN
 from pokesim.planning.losses import LastBattle
 from pokesim.planning.monitor import Monitor
@@ -30,8 +31,8 @@ def peak(real_data, monkeypatch):
     policy.clock = 100 * DAY
     policy.matchup = lambda snapshot: lambda key: peak.score
     policy.person = lambda snapshot, key, label, name, script: Goal(key, label, name, 9, 11, 'up')
-    monkeypatch.setattr(collection, 'start_funding', lambda policy, snapshot, Goal: (
-        policy.collection.update(funding=4) if snapshot.money < peak.floor else None))
+    monkeypatch.setattr(collection, 'money_short', lambda policy, snapshot: (
+        peak.floor if snapshot.money < peak.floor else 0, None))
     fields = vars(snapshot([lead()])) | {'map': real_data.map_ids['PALLET_TOWN'], 'in_battle': 0, 'trainer_class': 0,
                                          'enemy_species': 0, 'enemy_level': 0, 'all_fainted': False}
     state = make_dataclass('State', fields)(**fields)
@@ -134,13 +135,31 @@ def test_the_purse_must_hold_twice_the_kit(peak, potions, revives, money, goes):
     assert bool(peak.goal()) == goes
 
 
-def test_a_loss_must_leave_the_purse_clear_of_a_league_run(peak):
+def test_a_loss_must_leave_a_purse_that_pays_the_waiting_work(peak):
     peak.hold(0, 20000)
     peak.floor = 5500
     assert peak.goal()
     peak.floor = 5501
     assert peak.goal() is None
     assert 'funding' not in peak.policy.collection
+
+
+@pytest.mark.parametrize('days', [1, 8])
+def test_moms_savings_cover_a_loss_however_old_the_last_league_win_is(peak, monkeypatch, days):
+    peak.hold(0, 20000)
+    peak.floor, peak.policy.memory = 5501, b'a cartridge'
+    monkeypatch.setattr(bank, 'read_player', lambda *args: {'moms_money': mom[0]})
+    stand_down(peak.policy, red.LEAGUE_WON)
+    peak.policy.clock += days * DAY
+    mom = [999999]
+    assert peak.goal()
+    assert not {'mom', 'funding'} & peak.policy.collection.keys()
+    mom[0] = 0
+    assert peak.goal() is None
+    # The kit itself is paid from the purse, and nobody goes to Mom for it.
+    mom[0] = 999999
+    peak.hold(0, 5000)
+    assert peak.goal() is None and 'mom' not in peak.policy.collection
 
 
 def test_the_shop_buys_medicine_only_for_the_walk_to_red(peak, monkeypatch):
