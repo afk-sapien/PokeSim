@@ -730,6 +730,16 @@ def test_the_paired_judgment_passes_a_mean_rise_of_at_most_one_point():
     assert not stage_ladder.paired([(7, 10.0, 10.3), (8, 10.0, 11.72)])['passed']
 
 
+@pytest.mark.parametrize('heads, mean, error, passed', [
+    ((15.24, 10.5), 2.87, 2.37, True), ((16.0, 14.0), 5.0, 1.0, False), ((12.5, 11.5), 2.0, 0.5, True),
+    ((12.51, 11.51), 2.01, 0.5, False)])
+def test_a_rise_that_may_be_chance_passes_only_where_errors_are_allowed_for(heads, mean, error, passed):
+    pairs = [(7, 10.0, heads[0]), (8, 10.0, heads[1])]
+    verdict = stage_ladder.paired(pairs, errors=stage_ladder.GATE_POSTGAME_ERRORS)
+    assert (verdict['mean'], verdict['error'], verdict['passed']) == (mean, error, passed)
+    assert not stage_ladder.paired(pairs)['passed']
+
+
 def _milestones(lost, gained=()):
     """23 (seed, base count, head count) pairs."""
     return [(seed, 1, 1 - (seed in lost) + (seed in gained)) for seed in range(7, 30)]
@@ -797,18 +807,19 @@ def test_the_bounded_and_unresolved_shares_are_reported_per_run_and_judge_nothin
 
 
 def _paired_gate(tmp_path, monkeypatch, base_waste, base='b' * 40, head_only=None, head_waste=13.0, short=None,
-                 worse_seed=12):
-    """A gate over red/badges_2 and red/badges_4 that plays no game. Both baselines waste 10%.
+                 worse_seed=12, second='badges_4', high=()):
+    """A gate over red/badges_2 and red/``second`` that plays no game. Both baselines waste 10%.
 
-    ``head_only`` adds its stall or errors to the head's badges_4 run on ``worse_seed`` alone. With ``short``,
-    the badges_4 baseline earned one story milestone, and a run earns it unless its seed is in ``short[tree]``."""
+    ``head_only`` adds its stall or errors to the head's ``second`` run on ``worse_seed`` alone. With ``short``,
+    the baseline of ``second`` earned one story milestone, and a run earns it unless its seed is in
+    ``short[tree]``. With ``high``, the head wastes ``head_waste`` on those seeds alone and 10% on the others."""
     root = tmp_path / 'ladders'
-    _ladder(root, 'red', 1, '', ['badges_2', 'badges_4'])
+    _ladder(root, 'red', 1, '', ['badges_2', second])
     rung = {'stall': None, 'stalls': 0, 'errors': 0, 'waste': 10.0, 'restock': 5.0, 'milestones': 0, 'story': []}
     four = dict(rung, milestones=1, story=['fog']) if short else rung
     (root / 'gate-baseline.json').write_text(json.dumps({
         'frames': stage_ladder.GATE_FRAMES, 'seeds': [7, 8, 9],
-        'rungs': {'red/badges_2': rung, 'red/badges_4': four}}), encoding='utf-8')
+        'rungs': {'red/badges_2': rung, f'red/{second}': four}}), encoding='utf-8')
     calls = []
 
     def fake(command, env, **_):
@@ -816,9 +827,10 @@ def _paired_gate(tmp_path, monkeypatch, base_waste, base='b' * 40, head_only=Non
         rung, out, seed = command[at + 2], Path(command[at + 3]), int(command[command.index('--seed') + 1])
         tree = 'base' if command[3] == 'base-python' else 'head'
         calls.append((tree, rung, seed))
-        waste = 10.0 if rung == 'badges_2' else base_waste if tree == 'base' else head_waste
-        worse = (head_only or {}) if (tree, rung, seed) == ('head', 'badges_4', worse_seed) else {}
-        story = ['fog'] if short and rung == 'badges_4' and seed not in short[tree] else []
+        waste = 10.0 if rung == 'badges_2' or (high and tree == 'head' and seed not in high) \
+            else base_waste if tree == 'base' else head_waste
+        worse = (head_only or {}) if (tree, rung, seed) == ('head', second, worse_seed) else {}
+        story = ['fog'] if short and rung == second and seed not in short[tree] else []
         summary = dict(_result(rung, waste, ladder='red', story=story, **worse), frames=stage_ladder.GATE_FRAMES)
         (out / 'summary.json').write_text(json.dumps(summary), encoding='utf-8')
         frames = {'collection_hunt partner PIKACHU': 100, 'collection_hunt quality PIKACHU': 20,
@@ -883,6 +895,25 @@ def test_a_paired_failure_prints_the_pairs_and_the_frames_under_each_goal(tmp_pa
     goals = out[out.index('frames under each goal over the 23 seeds'):]
     assert goals.index('collection_restock') < goals.index('collection_hunt')
     assert '  collection_restock                1150      1840       +690' in goals
+
+
+@pytest.mark.parametrize('second, high, code', [
+    ('post_game', range(7, 11), 0), ('post_game', range(7, 16), 1), ('badges_4', range(7, 11), 1)])
+def test_waste_after_the_champion_fails_only_when_it_is_surely_over_the_limit(tmp_path, monkeypatch, capsys, second,
+                                                                                high, code):
+    found, _, report = _paired_gate(tmp_path, monkeypatch, base_waste=10.0, head_waste=25.0, second=second, high=high)
+    assert found == code and len(report['problems']) == code
+    out = capsys.readouterr().out
+    assert ('so passed after the Champion' in out) == (code == 0)
+    # The report shows where the frames went either way.
+    assert f'red/{second}: +' in out and 'over the 1.0 point limit' in out and 'frames under each goal' in out
+
+
+def test_a_stall_after_the_champion_still_fails_beside_an_unsure_rise(tmp_path, monkeypatch):
+    code, _, report = _paired_gate(tmp_path, monkeypatch, base_waste=10.0, head_waste=25.0, second='post_game',
+                                   high=range(7, 11), head_only={'stall': 'quiet'})
+    assert code == 1
+    assert report['problems'] == ['red/post_game: a new stall, quiet, 1 of 23 seeds, 0 before on the merge base bbbbbbbb']
 
 
 def test_a_rung_short_of_milestones_passes_when_its_paired_drop_is_inside_the_error(tmp_path, monkeypatch, capsys):

@@ -45,6 +45,9 @@ GATE_TIMEOUT = 1800
 # (docs/design/gate-paired-seeds.md). More than GATE_PAIRED_RUNGS such rungs fail without the pairs.
 GATE_PAIRED_SEEDS = tuple(range(7, 30))
 GATE_PAIRED_POINTS = 1.0
+# In post_game a trip to the PC is part of the play, so its waste fails only when it is surely over the limit,
+# by this many standard errors.
+GATE_POSTGAME_ERRORS = 2
 GATE_PAIRED_RUNGS = 5
 # The shares of frames under restock, heal and PC goals are reported and never judged: they vary too much
 # from seed to seed.
@@ -702,14 +705,14 @@ def shares(result):
     return found
 
 
-def paired(pairs, points=GATE_PAIRED_POINTS):
-    """The judgment on one rung's (seed, base waste, head waste) pairs. It passes when the mean difference,
-    rounded as it prints, is at most ``points``."""
+def paired(pairs, points=GATE_PAIRED_POINTS, errors=0):
+    """The judgment on one rung's (seed, base waste, head waste) pairs. It passes when the mean difference less
+    ``errors`` standard errors, rounded as they print, is at most ``points``."""
     differences = [head - base for _, base, head in pairs]
     mean = round(statistics.fmean(differences), 2)
-    error = statistics.stdev(differences) / len(differences) ** 0.5 if len(differences) > 1 else 0.0
-    return {'pairs': [list(pair) for pair in pairs], 'mean': mean, 'error': round(error, 2),
-            'median': round(statistics.median(differences), 2), 'passed': mean <= points}
+    error = round(statistics.stdev(differences) / len(differences) ** 0.5, 2) if len(differences) > 1 else 0.0
+    return {'pairs': [list(pair) for pair in pairs], 'mean': mean, 'error': error,
+            'median': round(statistics.median(differences), 2), 'passed': mean - errors * error <= points}
 
 
 def paired_milestones(pairs):

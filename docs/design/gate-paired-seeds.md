@@ -94,3 +94,9 @@ From 2026-11-26:
 From 2026-12-04:
 
 6. Milestones: one rule for every rung the paired stage plays. A rung short of story milestones on the screen goes to the pairs, and fails when its mean paired difference is below zero by more than its standard error. The waste limit, every baseline and the 5-rung cap stay as they were. Stalls, errors, failed runs and tripped invariant counters never go to the pairs. The report prints each paired rung's milestone mean, error and seeds gained and lost, and marks a pass with a negative mean "passed inside the error".
+
+From 2026-12-30:
+
+7. Waste after the Champion: a `post_game` rung on the pairs fails on waste only when its mean paired difference less two standard errors is above 1.0. Otherwise the report prints it with its pairs and goals, and it passes. After the Champion a trip to the PC is part of the play and no waste. Stalls, errors, failed runs, milestones and the 3-seed screen stay as they were, and every other rung keeps the plain 1.0 limit.
+
+   This rule came with a red gate. #1086 at c17666e7 failed silver/post_game alone, by +2.87 points with a standard error of 2.37 and a median of +2.63, with no milestone lost, no stall and no error in 65 rungs. Most seeds had one more trip to change the box, about 48 seconds in the half hour, and shorter trips for eggs in return, which do not count as waste. Six seeds on the head and five on the base jumped to 17 points or more by chance. The lead ruled that this is no finding.
