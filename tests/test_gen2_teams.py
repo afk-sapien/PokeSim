@@ -6,7 +6,7 @@ import pytest
 from pokesim.gen2.menus import ChangeBox, Release, Storage
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.standdown import STAND_DOWN, standing_down, team_key
-from pokesim.gen2.teams import BLOCKED_LIMIT, arrive, assemble, assembled, key
+from pokesim.gen2.teams import BLOCKED_LIMIT, VISITS_LIMIT, arrive, assemble, assembled, key
 
 
 def mon(name, *, box=None, position=0, dvs=(8, 8, 8, 8, 8), trainer_id=None, species=16):
@@ -23,7 +23,7 @@ class Policy:
     def __init__(self, spare=None):
         self.collection, self.decisions, self.menu, self.spare = {}, 100, None, spare
         self.monitor_tables, self.clock = {}, 100
-        self.goal = SimpleNamespace(key='collection_activity_team')
+        self.goal = SimpleNamespace(key='collection_activity_team', label='Prepare')
 
     def storage_goal(self, _):
         return Goal('storage', 'PC', 'OLIVINE_POKECENTER_1F', 9, 2, 'up')
@@ -85,6 +85,87 @@ def test_a_team_with_nothing_left_to_do_stands_down_and_waits_before_retrying():
     assert assemble(policy, view, wanted, Goal, 'Prepare') is None
     policy.clock += STAND_DOWN
     assert assemble(policy, view, wanted, Goal, 'Prepare') is not None
+
+
+def visit(policy, party, stored, ask, most=200):
+    """Play ``ask``'s team goals at a PC with one active box for each task. Returns (visits, party) once it asks none."""
+    active, boxes = 0, [0] * 14
+    for row in stored:
+        boxes[row.box] += 1
+    for visits in range(most):
+        stored.sort(key=lambda row: (row.box, row.position))
+        view = snapshot(party, stored, active_box=active, boxes=tuple(boxes))
+        view.event = lambda name: False
+        policy.goal, policy.menu = ask(view), None
+        if policy.goal is None:
+            return visits, party
+        arrive(policy, view)
+        task = policy.menu
+        if isinstance(task, ChangeBox):
+            active = task.box
+        elif isinstance(task, Storage) and task.operation == 'DEPOSIT':
+            row = party.pop(task.slot)
+            row.box, row.position = active, boxes[active]
+            boxes[active] += 1
+            stored.append(row)
+        elif isinstance(task, Storage):
+            row = next(row for row in stored if (row.box, row.position) == (active, task.slot))
+            stored.remove(row)
+            for other in stored:
+                other.position -= other.box == active and other.position > row.position
+            boxes[active] -= 1
+            row.box = None
+            party.append(row)
+    raise AssertionError(f'still at the PC after {most} visits')
+
+
+@pytest.mark.parametrize('swiper_out', [False, True])
+def test_a_sleeper_and_a_false_swipe_user_both_join_a_full_party(monkeypatch, swiper_out):
+    from pokesim.gen2 import breeding, quests
+    monkeypatch.setattr(quests, 'sleep_chance', lambda policy, row, species, level: row.name == 'sleeper')
+    monkeypatch.setattr(quests, 'static_level', lambda data, species: 40)
+    # The False Swipe user is the member the party can spare most.
+    monkeypatch.setattr(breeding, 'put_away_rank', lambda policy, view, team, row, owned: row.name != 'swiper')
+    names = ['lead', 'b', 'c', 'egg', 'e', 'f']
+    sleeper, swiper = mon('sleeper', box=8), mon('swiper', box=None if swiper_out else 7)
+    party = [mon(name) for name in names[:5 if swiper_out else 6]] + [swiper] * swiper_out
+    stored = [sleeper] + [swiper] * (not swiper_out)
+    for row in party + stored:
+        row.egg, row.level, row.held_item, row.moves, row.pp = row.name == 'egg', 50, 0, (206 * (row is swiper),), (10,)
+    policy = Policy()
+    policy.data = SimpleNamespace(species={16: {'name': 'A'}, 250: {'name': 'B'}}, items={'EXP_SHARE': 57},
+                                  moves={206: {'effect': 'EFFECT_FALSE_SWIPE'}})
+    policy.allowed = lambda task, view: False
+    visits, team = visit(policy, party, stored, lambda view: quests.static_lead(policy, view, 250, Goal))
+    assert visits < 12 and {'lead', 'sleeper', 'swiper'} <= {row.name for row in team}
+
+
+def test_a_trip_that_asks_for_another_team_after_each_change_stands_down():
+    # The two take the last place in turns, so no team is ever complete and no visit is ever blocked.
+    first, second = mon('first', box=1), mon('second', box=2)
+    policy = Policy()
+
+    def ask(view):
+        return assemble(policy, view, [key(lead), key(second if first in view.party else first)], Goal, 'Bring two')
+    lead = mon('lead')
+    visits, _ = visit(policy, [lead], [first, second], ask)
+    assert visits == VISITS_LIMIT
+    # Another trip still has its team put together, and this one waits.
+    assert ask(snapshot([lead], [first, second])) is None
+    assert assemble(policy, snapshot([lead], [first, second]), [key(lead), key(first)], Goal, 'Prepare') is not None
+
+
+@pytest.mark.parametrize('egg', ['carried', 'deposited', 'hatched', 'gone'])
+def test_a_saved_team_with_an_egg_is_restored_or_given_up(egg):
+    lead, carried, partner = mon('lead', box=1), mon('egg', species=1), mon('partner')
+    wanted = [key(lead), key(carried)]
+    carried.egg, carried.box = egg != 'hatched', 1 if egg in ('deposited', 'hatched') else None
+    carried.position = 1
+    party = [partner] + [carried] * (egg == 'carried')
+    stored = [lead] + [carried] * (egg in ('deposited', 'hatched'))
+    policy = Policy()
+    visits, team = visit(policy, party, stored, lambda view: assemble(policy, view, wanted, Goal, 'Restore'))
+    assert visits < 8 and (team == [partner] if egg == 'gone' else set(map(key, team)) == set(wanted))
 
 
 def test_tower_challenge_stands_down_when_its_team_cannot_be_assembled(real_data):
