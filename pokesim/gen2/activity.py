@@ -12,6 +12,7 @@ import logging
 import time
 
 from pokecore.gen2.ram import Memory
+from pokecore.gen2.scripts import command
 
 from ..activity_ledger import KEY, increment
 from ..state import kv, tracking
@@ -68,7 +69,7 @@ def hooks(memory, data):
     return rows
 
 
-GIVEITEM, IFFALSE, TAKEMONEY, YOUR_MONEY, ITEM_FROM_MEM = 0x1F, 0x08, 0x23, 0, 0xFF
+YOUR_MONEY, ITEM_FROM_MEM = 0, 0xFF
 
 
 def vended(memory, mem):
@@ -81,13 +82,14 @@ def vended(memory, mem):
     bank, position = mem.byte('wScriptBank'), int.from_bytes(mem.read('wScriptPos', 2), 'little')
     if not 0x4000 + 12 <= position < 0x8000:
         return None
+    giveitem, iffalse, takemoney = (command(mem.data.game, name) for name in ('giveitem', 'iffalse', 'takemoney'))
     code = bytes(memory[bank, position - 12:position + 1])
-    if code[-2:] != bytes((TAKEMONEY, YOUR_MONEY)):
+    if code[-2:] != bytes((takemoney, YOUR_MONEY)):
         return None
     # waitsfx comes one command number after playsound in every one of these scripts' engines.
     for start, between in ((5, True), (1, code[7] == code[8] + 1)):
         give = code[start:start + 6]
-        if between and give[0] == GIVEITEM and give[3] == IFFALSE:
+        if between and give[0] == giveitem and give[3] == iffalse:
             item = mem.byte('wCurItem') if give[1] == ITEM_FROM_MEM else give[1]
             return item, give[2]
     return None

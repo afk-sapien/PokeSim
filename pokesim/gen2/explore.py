@@ -1,4 +1,6 @@
 """A turn off the beaten track in Gold, Silver and Crystal: trainers never beaten and berry trees that are ripe."""
+from pokecore.gen2.scripts import command
+
 from ..planning.monitor import Backoff
 from ..planning.rotation import TURN
 from .facts import facts
@@ -12,7 +14,6 @@ WAIT = Backoff(5 * STAND_DOWN)
 POCKET, SPARE = 20, 4
 # The nearest maps whose people are asked for a way.
 MAPS = 6
-TREE = 0x9b    # the script command fruittree, followed by the number of the tree
 # The ferry sails only on some days.
 FERRY = 'FAST_SHIP'
 
@@ -30,7 +31,7 @@ def _people(data, memory):
             first, second = memory[bank, address:address + 2]
             if trainer and (beaten := names.get(first | second << 8)):
                 found.append((entry['constant'], person['script'], person['event'], beaten, None))
-            elif tree and first == TREE:
+            elif tree and first == command(data.game, 'fruittree'):    # The number of the tree follows it.
                 found.append((entry['constant'], person['script'], person['event'], None, second - 1))
     return tuple(found)
 

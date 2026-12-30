@@ -44,7 +44,7 @@ class NavigationPart:
         return (goal is not None and goal.key in self.WAIT_GOALS and self.menu is None
                 and self.data.map_ids.get(goal.map_name) == snapshot.map)
 
-    def _sides(self, entry, grid, x, y):
+    def _sides(self, entry, grid, x, y, surf=False):
         """(x, y, facing) of each tile someone at (x, y) can be talked to from, over a counter too."""
         for face, (dx, dy) in DIRS.items():
             for distance in (1, 2):
@@ -53,12 +53,12 @@ class NavigationPart:
                     continue
                 if distance == 2 and grid[(y - dy) * entry['width'] + x - dx] not in (0x90, 0x98):
                     continue
-                if self.nav.passable(grid[py * entry['width'] + px]):
+                if self.nav.passable(grid[py * entry['width'] + px], surf=surf):
                     yield px, py, face
 
     def _approaches(self, entry, grid, x, y):
-        """The sides of someone at (x, y) to talk from."""
-        sides = list(self._sides(entry, grid, x, y))
+        """The sides of someone at (x, y) to talk from. A swimmer has only water around."""
+        sides = list(self._sides(entry, grid, x, y)) or list(self._sides(entry, grid, x, y, surf=True))
         if entry.get('constant') == HILL:
             # A rider rolls on from beside a trainer. From above their body stops the Bicycle, and the one with water
             # above looks down and sees who passes.
