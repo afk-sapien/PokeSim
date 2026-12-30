@@ -482,6 +482,7 @@ def test_a_copy_from_an_unknown_trainer_is_worth_more_than_one_from_a_linked_adv
 def test_release_owners_reads_the_player_and_the_linked_adventures():
     from pokesim.gen2.policy import Policy as Gen2Policy
     fake = SimpleNamespace(memory=None, data=None, trade_partners=lambda: frozenset({13132}))
+    fake.player_id = lambda: Gen2Policy.player_id(fake)
     assert Gen2Policy.release_owners(fake) is None
     from pokesim.trade import partners
     assert partners.owners(47325, frozenset({13132})) == {47325, 13132}
