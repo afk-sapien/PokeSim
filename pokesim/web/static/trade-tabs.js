@@ -434,7 +434,7 @@
   function trade(card, side) {
     if (side === 'theirs') return false
     const state = ownSetting(card)
-    return state === 'protected' ? {state: 'Protected', note: 'Never traded automatically'}
+    return state === 'protected' ? {state: 'Never traded', note: 'Shiny or perfect DVs'}
       : state === 'keep' ? {state: 'Locked', note: 'Never traded automatically'} : false
   }
   function renderDetail() {

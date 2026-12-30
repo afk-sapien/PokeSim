@@ -10,7 +10,7 @@ switching. Sorting never writes to game storage.
 For Power, DVs, training, and victory counts, see [Pokémon stats and Power](pokemon-stats.md).
 A locked partner has a lock icon on its card. Press a Pokémon and press
 **Locked: never traded** in its popup to lock or unlock it. Shiny and perfect
-Pokémon show Protected instead. The popup's **Trade** link opens the Trading page
+Pokémon show Never traded instead. The popup's **Trade** link opens the Trading page
 with that Pokémon chosen. See [Locks](trading.md#locks).
 
 ## Release order
@@ -28,12 +28,23 @@ order:
 2. Covered copies below level 100 that would otherwise stay.
 3. Covered level 100 copies, the most common first.
 4. The other spares, and then the four plain ones kept for the next trades.
-5. Trained seconds and copies held for linked adventures, and last those from a friend.
+5. Trained seconds and copies held for linked adventures.
+6. Second copies that are hard to replace, below 5 free places: gifts, League rewards,
+   Pokémon from an in-game trade or an unlinked trainer, and species that no wild Pokémon
+   leads to, such as a starter's. Only a level 100 copy covers one of these.
+7. Copies from a friend, and then a second shiny or a second perfect Pokémon.
 
-A shiny, perfect, legendary, gift or locked Pokémon is never covered, nor is one that a plan, a
-missing Pokédex entry or a linked adventure needs. A level 100 copy goes only when covered.
-After a covered copy went, the next one caught of its species must be at least as rare, and
-twice as rare as the rarest one held while that one is as rare.
+The best shiny of each species is never released. A second one goes only below 5 free
+places, and only while another shiny of its species stays that has at least its level and
+is at least as rare, even when it is trained or level 100. A shiny that is locked, from a
+friend or in a plan always stays. Perfect Pokémon follow the same rule among themselves. The
+release event names the level of the one that left and of the one that stays.
+
+A legendary is never released automatically, Mew and Celebi included. A locked Pokémon is
+never covered, nor is one that a plan, a missing Pokédex entry or a linked adventure needs.
+A level 100 copy goes only when covered. After a covered copy went, the next one caught of
+its species must be at least as rare, and twice as rare as the rarest one held while that
+one is as rare.
 
 | Part | Adds |
 | --- | --- |
@@ -60,4 +71,5 @@ shiny part with Favor shiny, or the DV parts with Favor DVs.
 A visit takes the cheapest Pokémon box by box. Values within 50 of each other
 count as equal, so a visit stays in one box instead of saving the game at every
 box change. When the boxes are full and every stored Pokémon is protected, the PC page and the journal
-say the PC is full.
+say the PC is full. They say that training makes room instead while the Pokémon in training
+lets another one go once it reaches its level.

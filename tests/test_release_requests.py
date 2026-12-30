@@ -263,7 +263,7 @@ def test_the_pc_api_saves_requests_and_favor_and_shows_each_value(game, monkeypa
     mon = client.get('/api/pokedex/status').json()['storage']['pokemon'][0]
     slot = (mon['box'] - 1, mon['position'] - 1)
     emu.pc_values.return_value = ({slot: {'score': 40, 'text': 'Score 40', 'status': 'spare', 'reason': '',
-                                          'next': 1, 'requested': None}}, True)
+                                          'next': 1, 'requested': None}}, DEADLOCK)
     emu.request_release.side_effect = lambda box, position, key, confirm: (
         store.set_release_request(key, 'release') and 'release')
     body = {'key': mon['trade_key'], 'box': mon['box'], 'position': mon['position']}

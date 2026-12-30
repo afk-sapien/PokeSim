@@ -52,13 +52,12 @@ def live_status(*args, **kwargs):
 def pc_values(game, payload, live=True):
     """Add each boxed Pokémon's PC value, the owner's pending requests and the Favor setting. The values wait
     on the game, so ?values=0 leaves them out, and the PC draws without them while the adventure is busy."""
-    from ..pcvalue import DEADLOCK  # pcvalue loads Red and Blue data, which a Gold-only Library lacks
     emu, store = game.emu, game.store
     storage = payload.get('storage')
     try:
-        values, deadlock = emu.pc_values() if live and hasattr(emu, 'pc_values') else ({}, False)
+        values, full = emu.pc_values() if live and hasattr(emu, 'pc_values') else ({}, '')
     except (RuntimeError, TimeoutError, ValueError):
-        values, deadlock = {}, False
+        values, full = {}, ''
     requests = store.release_requests()
     if isinstance(storage, dict):
         party, boxed = payload.get('party') or [], storage.get('pokemon') or []
@@ -75,7 +74,7 @@ def pc_values(game, payload, live=True):
                     **({'release_requested': True} if index in asked else {})}
         storage = {**storage, 'pokemon': [mark(index, mon) for index, mon in enumerate(boxed)]}
     return {**payload, 'storage': storage, 'pc_favor': store.pc_favor(),
-            'pc_deadlock': DEADLOCK if deadlock else None}
+            'pc_deadlock': full or None}
 
 
 def pokedex_status(game, plan=True, records=True):

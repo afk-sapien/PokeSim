@@ -1,10 +1,10 @@
 """One value score for every Pokémon in the PC, and one rule for making room, in all six games.
 
 When room is needed, the plain spares of no use go first, then the copies that one that stays covers, with at least
-their level and as rare (cover), and then the others by score (turns). Some never go (status floor): Keep-locked
-Pokémon, eggs, the party, the highest trained and every level 100 copy of a species, every trained shiny or event
-Pokémon, the best and the rarest copy of a species (each Unown letter), and the copies a plan relies on. Copies its
-evolution family or a linked adventure needs go after every spare (status kept).
+their level and as rare (cover), then the others by score (turns), then the hard to replace ones (scarce), and last a
+covered second shiny or perfect one (hold_prized). Some never go (status floor): Keep-locked Pokémon, eggs, the party,
+the highest trained and every level 100 copy of a species, every legendary, the best and the rarest copy of a species
+(each Unown letter), and the copies a plan relies on. Copies its family or a linked adventure needs go late (status kept).
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
@@ -24,7 +24,7 @@ from .rarity import RatingUnavailable, generic
 
 # A score is the sum of the parts a Pokémon earns.
 WEIGHTS = {
-    'shiny': 900,       # shiny DVs, above the rarest plain DVs, so it only goes once every plain spare is gone
+    'shiny': 900,       # shiny DVs, above the rarest plain DVs
     'rarity': 50,       # each halving of the share of copies that score as well (rarity.py), 800 at the rarest
     'focus': 150,       # the best candidate of an open DV hunt, locked until the hunt ends
     'demand': 50,       # each linked adventure that wishes for the species in trade
@@ -58,13 +58,18 @@ ROLE_COPIES = 2
 TRAINED_STAT_EXP = 100000
 # The reason of a copy that only its level 100 keeps, which goes only when it is covered (cover).
 LEVEL_100 = 'Level 100'
+# The reason of a second legendary, which a trade may still give (gives).
+LEGENDARY = 'Legendary'
+# The floors a shiny or perfect copy loses while another one covers it (hold_prized).
+LOOSE = ('Best copy', 'Trained', LEVEL_100)
 # How many times rarer than the rarest held copy a new copy must be.
 RARITY_STEP = 2
 # The commonest DVs a hunt can meet, rarity 1 for every species.
 WORST_WILD = (0, 0, 0, 0, 0)
 LAST_COPY = 'last copy'
 UNRATED = 'Not rated'
-DEADLOCK = 'PC full: every stored Pokémon is Keep-locked, trained, a plan\'s or the best copy of its species.'
+DEADLOCK = 'PC full: every stored Pokémon is Keep-locked, trained, shiny, a plan\'s or the best copy of its species.'
+TRAINING = 'Training makes room. A Pokémon may go once the one in training reaches its level.'
 # No slot is free and nothing may go, so the producer must park.
 FULL_LOCKED = 'PC full'
 HUNT_BEST, FAMILY = 'Hunt best', 'Family'
@@ -179,10 +184,15 @@ class Rated:
     idle: bool = False    # Any copy, a plain spare too, that one covers.
     bar: float | None = None    # The rarity of a copy let go before (remember), None while copies are short.
 
+    @property
+    def second(self):
+        """Whether it is a shiny or perfect one that may go (hold_prized)."""
+        return self.status == 'spare' and bool(prize(self.entry))
+
     def describe(self):
         """Such as "Score 1238: Rarity 1 in 512 +450, Shiny +900"."""
         parts = ', '.join(f'{label} +{points}' for label, points in self.parts if points)
-        head = 'Another has its level and is as rare. ' if self.covered else f'{self.reason}. ' if self.reason else ''
+        head = 'Another has its level and is as rare. ' if self.covered or self.second else f'{self.reason}. ' if self.reason else ''
         return f'{head}Score {self.score}' + (f': {parts}' if parts else '')
 
 
@@ -393,9 +403,12 @@ def trained_floors(copies):
 def staying(row):
     """Whether ``row``, a floor for its own value, is sure to stay, so that it can cover another. A shiny covers none,
     since a species keeps its best plain copy too."""
-    entry = row.entry
-    return (row.status == 'floor' and row.reason != 'Plan role' and not shiny(entry)
-            and not (entry.locked or entry.requested or entry.friend or entry.stock or entry.role))
+    return row.status == 'floor' and row.reason != 'Plan role' and not shiny(row.entry) and not claimed(row.entry)
+
+
+def claimed(entry):
+    """Whether a person, a trade or a plan may take it away."""
+    return bool(entry.locked or entry.requested or entry.friend or entry.stock or entry.role)
 
 
 def covers(other, row):
@@ -406,20 +419,55 @@ def covers(other, row):
 
 def coverable(row, inputs):
     entry = row.entry
-    return not (stays(entry, inputs) or entry.requested or entry.friend or entry.role or entry.stock
-                or row.reason == HUNT_BEST or row.rarity is None or row.hard == 2
-                or entry.origin in ('legendary', 'gift', 'reward') or shiny(entry) or is_perfect({'dvs': list(entry.dvs)}))
+    return not (stays(entry, inputs) or claimed(entry) or row.reason == HUNT_BEST or row.rarity is None or prize(entry))
+
+
+def scarce(row):
+    """Whether the plain ``row`` is hard to replace: a gift, a reward, one from a trainer not linked, or one of a species
+    no wild one leads to. An in-game trade's trainer is not linked either."""
+    return (row.hard == 2 or row.entry.origin in ('gift', 'reward', 'traded')) and not prize(row.entry)
+
+
+def beaten(rows, stay):
+    """Each of ``rows``, one species with the best first, that one of ``stay`` covers, a ``scarce`` one only at level
+    100. The least valuable is asked first, an untrained one before a trained one, and covers no other once it is given,
+    so whatever covers the last one covers them all."""
+    for row in sorted(reversed(rows), key=lambda row: trained(row.entry)):
+        if any(covers(other, row) and (other.entry.level == 100 or not scarce(row)) for other in stay):
+            stay = [other for other in stay if other is not row]
+            yield row
 
 
 def cover(rated, stay, need, inputs):
-    """Mark each copy of ``rated``, one species with the best first, that one of ``stay`` covers, so nothing is lost
-    when it goes. The least valuable is asked first, an untrained one before a trained one, and no longer covers
-    another once it is marked, so whatever covers the last one covers them all. The first ``need`` are held for an
-    evolution or a linked adventure. A copy that was a spare before is only ``idle``."""
-    for row in sorted(reversed(rated[need if need > 1 else 0:]), key=lambda row: trained(row.entry)):
-        if coverable(row, inputs) and any(covers(other, row) for other in stay):
-            row.idle, row.covered, row.status = True, row.status != 'spare', 'spare'
-            stay = [other for other in stay if other is not row]
+    """Mark each copy of ``rated``, one species, that one of ``stay`` covers, so nothing is lost when it goes. The
+    first ``need`` are held for an evolution or a linked adventure. A copy that was a spare before is only ``idle``."""
+    if rated[0].entry.dex in LEGENDARY_DEX:
+        return hold_legendary(rated)
+    free = rated[need if need > 1 else 0:]
+    for row in beaten([row for row in free if coverable(row, inputs)], stay):
+        row.idle, row.covered, row.status = True, row.status != 'spare', 'spare'
+    hold_prized(rated, need)
+
+
+def hold_legendary(rated):
+    """Make each held copy of ``rated``, one legendary, a floor. A plain new one that is a spare is still refused."""
+    for row in rated:
+        if row.status != 'floor' and (row.entry.slot != INCOMING or prize(row.entry)):
+            row.reason = LEGENDARY if row.status == 'spare' else '' if row.reason == FROM_FRIEND else row.reason
+            row.status = 'floor'
+
+
+def hold_prized(rated, need):
+    """Each shiny of ``rated``, one species, is a floor unless another shiny that stays covers it, and so is each
+    perfect one. The first ``need`` are held for an evolution or a linked adventure."""
+    free = rated[need if need > 1 else 0:]
+    for kind, label in (('shiny', 'Shiny'), ('perfect', 'Perfect DVs')):
+        rows = [row for row in rated if prize(row.entry) == kind]
+        loose = [row for row in rows if row.status != 'floor' or row.reason in LOOSE]
+        going = list(beaten([row for row in loose if row in free and not claimed(row.entry)],
+                            [row for row in rows if not claimed(row.entry)]))
+        for row in loose:
+            row.status, row.reason = ('spare', row.reason) if row in going else ('floor', row.reason or label)
 
 
 def remember(gone, row):
@@ -439,6 +487,11 @@ def to_beat(best, bar):
 
 def shiny(entry):
     return len(entry.dvs) == 5 and is_shiny({'dvs': list(entry.dvs)})
+
+
+def prize(entry):
+    """'shiny', 'perfect' or ''."""
+    return 'shiny' if shiny(entry) else 'perfect' if is_perfect({'dvs': list(entry.dvs)}) else ''
 
 
 def stays(entry, inputs):
@@ -549,7 +602,8 @@ def locked(row):
 def gives(row):
     """Whether a trade may give a held Pokémon away. The only copy of a species is the owner's choice and is
     not counted here, and a covered copy is only released."""
-    return (row.status == 'spare' and not row.covered or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
+    spare = row.status == 'spare' and not row.covered and row.reason not in LOOSE
+    return (spare or row.reason in (SUPPLY, LEGENDARY)) and not row.entry.egg and not locked(row)
 
 
 def worth_levels(rated, entry, stages, role, experience):
@@ -614,9 +668,37 @@ def trains(battles):
     return battles is None or battles <= TRAINING_BATTLES
 
 
-def full_alert(box_counts, waiting=()):
+def training_makes_room(rated, slot, level):
+    """Whether a boxed copy of the full ``rated`` may go once the party member at ``slot`` reaches ``level``, its goal
+    (progress_events.trained)."""
+    if slot is None or level is None:
+        return False
+    rows = [row.entry for row in rated]
+    rows[slot] = replace(rows[slot], level=level, role=False)
+    return bool(queue(rate(rows, rated.inputs, rated)))
+
+
+def full_text(emu, snapshot):
+    """What the PC page and the journal say while no slot is free and nothing may go."""
+    from .progress_events import paged, trained
+    if not hasattr(emu.policy, 'pc_rated'):
+        return DEADLOCK
+    training = trained(paged(emu, emu.store), snapshot.party)
+    return TRAINING if training_makes_room(emu.policy.pc_rated(snapshot), *training) else DEADLOCK
+
+
+def full_event(emu, snapshot, waiting=()):
+    from .events import HIGH, Event
+    said = full_text(emu, snapshot)
+    text = full_alert(getattr(snapshot, 'box_counts', ()), waiting, said)
+    if said == TRAINING:
+        return Event('pc_full', 'Training makes room', text)
+    return Event('pc_full', 'PC full', f'{text} Release or unlock one from the PC tab.', priority=HIGH, tags='warning')
+
+
+def full_alert(box_counts, waiting=(), said=DEADLOCK):
     counts = list(box_counts or ())
-    text = f'{DEADLOCK} {len(counts)} boxes hold {sum(counts)} Pokémon.'
+    text = f'{said} {len(counts)} boxes hold {sum(counts)} Pokémon.'
     waiting = [goal for goal in waiting if goal]
     return text + (f" Waiting for room: {', '.join(waiting)}." if waiting else '')
 
@@ -698,7 +780,7 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
     if missing:
         return Worth(True, 'New entry', row.rarity)
     if shiny(row.entry):
-        return Worth(True, 'Shiny', row.rarity)
+        return shiny_verdict(rows, needed, active_box)
     if row.entry.group == (UNOWN, 0):
         # An Unown without DVs has no letter.
         return Worth(False, 'DVs not known')
@@ -735,6 +817,13 @@ def added_release(rows, needed, active_box=None):
     return next(reversed(lowest(rows, needed, active_box)), None)
 
 
+def shiny_verdict(rows, needed, active_box=None):
+    """A new shiny, last in ``rows``, is kept unless the visit would release that one again."""
+    new = rows[-1]
+    again = any(row is new for row in lowest(rows, needed, active_box))
+    return Worth(not again, SPARE if again else 'Shiny', new.rarity)
+
+
 def pushes_out(rows, needed, active_box=None):
     """Whether the visit would release the new copy itself, last in ``rows``, or a rarer one. A ready trade's
     give (a plan role) is handed over at once, so its own rarity is not compared."""
@@ -757,32 +846,37 @@ def release_bar(rows, needed, active_box=None):
 TRADE_STOCK = 4
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
 # Where a release takes a copy (step), an owner's request first.
-ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, SHINY_SPARE, KEPT, FRIEND = range(9)
+ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, FRIEND, PRIZED = range(10)
 
 
 def no_use(row):
     """Whether a plain spare goes before the covered copies: one covers it, or it is low and common."""
-    return row.idle or row.entry.level < 50 and (row.rarity or 1) > 1 / 100 and not shiny(row.entry)
+    return row.idle or row.entry.level < 50 and (row.rarity or 1) > 1 / 100
 
 
 def step(row, place):
     """Where a release takes ``row``, with its ``place`` among the spares (stocked)."""
     if row.entry.requested:
         return ASKED
+    if row.reason == FROM_FRIEND:
+        return FRIEND
+    if scarce(row):
+        return SCARCE
     if row.covered:
         return COVERED_100 if row.entry.level == 100 else COVERED
     if row.status == 'kept':
-        return FRIEND if row.reason == FROM_FRIEND else KEPT
-    return (PLAIN if no_use(row) else GOOD, STOCK, SHINY_SPARE)[place]
+        return KEPT
+    return (PLAIN if no_use(row) else GOOD, STOCK, PRIZED)[place]
 
 
 def turns(rated):
-    """The place in the release order of a row of ``rated``. The covered copies at level 100 go the most common first."""
+    """The place in the release order of a row of ``rated``. The covered copies at level 100 go the most common first,
+    and of the scarce ones the covered go first."""
     stock = stocked(rated)
 
     def turn(row):
         found = step(row, stock(row))
-        return found, -row.rarity if found == COVERED_100 else 0
+        return found, -row.rarity if found == COVERED_100 else int(found == SCARCE and not row.idle)
     return turn
 
 
@@ -803,12 +897,12 @@ def may_go(row):
 def stocked(rated):
     """The place of a row among the spares: 1 for the few plain ones a game holds for its next trades, one of each
     species before a second, the hardest to get again first and then the newest. They go after the other spares, and
-    only when a catch needs the room. A shiny spare outlasts them (2).
+    only when a catch needs the room, as a scarce one does. A second shiny or perfect one outlasts them (2).
 
     A save holds no arrival time. The cartridge puts a catch at the front of its box, so the lowest place counts as
     the newest."""
     plain = sorted((row for row in rated if row.status == 'spare' and gives(row) and not row.entry.requested
-                    and not shiny(row.entry)), key=lambda row: row.entry.slot[::-1])
+                    and not prize(row.entry)), key=lambda row: row.entry.slot[::-1])
     seen, rows = Counter(), []
     for place, row in enumerate(plain):
         rows.append((seen[row.entry.group], -row.hard, place, row.entry.slot))
@@ -816,9 +910,13 @@ def stocked(rated):
     slots = {slot for *_, slot in sorted(rows)[:TRADE_STOCK]}
 
     def place_of(row):
-        if not slots or row.status != 'spare' or row.covered or row.entry.requested:
+        if row.entry.requested:
             return 0
-        return 1 if row.entry.slot in slots else 2 * shiny(row.entry)
+        if scarce(row):
+            return 1
+        if row.status != 'spare' or row.covered:
+            return 0
+        return 2 if prize(row.entry) else int(row.entry.slot in slots)
     return place_of
 
 
@@ -830,11 +928,14 @@ def queue(rated):
 
 
 def farewell(rated, row):
-    """What the release event says of ``row``: its value, its level and the best level that stays."""
-    entry = row.entry
+    """What the release event says of ``row``: its value, its level and the best level that stays, of a shiny or
+    perfect one's own kind."""
+    entry, kind = row.entry, prize(row.entry)
     stay = max((other.entry.level for other in rated if other is not row and other.entry.group == entry.group
-                and not other.entry.egg and not other.entry.trade and not may_go(other)), default=None)
-    left = 'no other is sure to stay' if stay is None else f'one at Lv {stay} stays'
+                and not other.entry.egg and not other.entry.trade and not may_go(other)
+                and kind in ('', prize(other.entry))), default=None)
+    of = {'': ('one', 'no other'), 'shiny': ('a shiny one', 'no other shiny'), 'perfect': ('a perfect one', 'no other perfect one')}
+    left = f'{of[kind][1]} is sure to stay' if stay is None else f'{of[kind][0]} at Lv {stay} stays'
     return f'{row.describe()}. It was Lv {entry.level} and {left}'
 
 

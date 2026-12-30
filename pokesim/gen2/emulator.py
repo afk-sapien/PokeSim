@@ -685,15 +685,13 @@ class Emulator(EmulatorBase):
             self._event(event, snapshot)
         for event in self.releases.observe(self.policy.menu, snapshot, self.data, Event, self._pc_value_text):
             self._event(event, snapshot)
-        from ..pcvalue import full_alert, full_notice
+        from ..pcvalue import full_event, full_notice
         from .release import headroom
         # The ledger updates pc_deadlock only when it looks for room, so it can be out of date.
         free = headroom(snapshot)
         if full_notice(self.store, bool(getattr(self.policy, 'pc_deadlock', False)) and free <= 0, free):
             goal = getattr(self.policy, 'goal', None)
-            text = full_alert(getattr(snapshot, 'box_counts', ()), [getattr(goal, 'label', None)])
-            self._event(Event('pc_full', 'PC full', f'{text} Release or unlock one from the PC tab.',
-                              priority=HIGH), snapshot)
+            self._event(full_event(self, snapshot, [getattr(goal, 'label', None)]), snapshot)
         for event in journal.party_events(before, snapshot, self.data, Event):
             self._event(event, snapshot)
         now = time.time()

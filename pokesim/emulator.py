@@ -801,7 +801,7 @@ class Emulator(EmulatorBase):
 
     def _release_journal(self, events, snap):
         """Quote the PC value of a released spare, and say once when the PC is full with nothing that may go."""
-        from .pcvalue import full_alert, full_notice
+        from .pcvalue import full_event, full_notice
         policy = getattr(self, 'policy', None)
         # The note of the release the policy started, not the next target's.
         note = getattr(policy, 'released_note', None)
@@ -813,9 +813,7 @@ class Emulator(EmulatorBase):
         if policy is not None and full_notice(self.store, blocked, free):
             details = policy.details() if hasattr(policy, 'details') else {}
             waiting = [(details.get('objective') or {}).get('title')]
-            text = full_alert(getattr(snap, 'box_counts', ()), waiting)
-            events.append(Event('pc_full', 'PC full', f'{text} Release or unlock one from the PC tab.',
-                                priority=HIGH, tags='warning'))
+            events.append(full_event(self, snap, waiting))
 
     def _bag_wait_journal(self, events, snap):
         """Say once that the story waits on bag room (progression.bag_full_training). The step said is kept in

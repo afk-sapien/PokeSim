@@ -223,6 +223,7 @@ def test_a_release_visit_ends_at_the_refill_mark():
 def test_a_refill_past_the_reserve_lets_no_kept_copy_go(monkeypatch):
     from pokesim.planning.ledger import BOX_RESERVE
     policy = Policy()
+    policy.data.encounters = [{'species': 16}]
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     # A linked adventure misses Pidgey, so the second copy is kept for trade, and no spare is left.
     policy.demand = {16: 1}
@@ -429,6 +430,7 @@ def test_a_full_party_lets_a_held_spare_go_before_a_copy_kept_for_trade():
     from pokesim.gen2.release import release_rated
     from pokesim.planning.ledger import BOX_REFILL
     policy = Policy()
+    policy.data.encounters = [{'species': 16}, {'species': 19}]
     policy.demand = {16: 1}
     kept = mon(1)
     stone = mon(3, species=19, held_item=EVERSTONE)

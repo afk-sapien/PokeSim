@@ -5,7 +5,6 @@
   const HINTS = {auto: 'Automatic trading may use it when it is a spare.',
     first: 'Automatic trading uses it before other spares.',
     keep: 'Never traded automatically. You can still pick it by hand.'}
-  const PROTECTED_HINT = 'Shiny and perfect DV Pokémon are always protected.'
   let status = null
   let loading = false
   let writing = false
@@ -75,5 +74,5 @@
     await pending
     await refresh()
   }
-  globalThis.TradeUI = {esc, control, find, change, refresh, setting, SETTINGS, HINTS, PROTECTED_HINT, subscribe: fn => listeners.push(fn), status: () => status}
+  globalThis.TradeUI = {esc, control, find, change, refresh, setting, SETTINGS, HINTS, subscribe: fn => listeners.push(fn), status: () => status}
 })()

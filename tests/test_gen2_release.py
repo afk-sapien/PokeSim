@@ -113,10 +113,10 @@ def test_the_last_copy_and_party_members_are_never_offered():
 
 
 @pytest.mark.parametrize('species', [144, 249])
-def test_a_trained_lv_100_copy_stays_and_a_duplicate_legendary_still_goes(species):
+def test_a_trained_lv_100_copy_and_a_duplicate_legendary_stay(species):
     copies = [mon(species, position=index, dvs=even(2 * index + 2), level=50) for index in range(2)]
     veteran = [mon(16, position=2, dvs=(15,) * 5, level=99), mon(16, position=3, level=100, stat_exp=(40000,) * 5)]
-    assert spares(snapshot([*copies, *veteran])) == [copies[0]]
+    assert spares(snapshot([*copies, *veteran])) == []
 
 
 @pytest.mark.parametrize('landmark', [0x7E, 0x7F])
