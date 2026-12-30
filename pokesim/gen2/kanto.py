@@ -63,7 +63,7 @@ def journey(policy, snapshot, mem, Goal):
         return snorlax()
     if not snapshot.event('EVENT_VERMILION_CITY_SNORLAX'):
         # A walking return shows Snorlax again without clearing the fought flag.
-        goal = policy.returned_encounter(snapshot, Goal, 'Snorlax')
+        goal = policy.returned_encounter(snapshot, Goal, 'Snorlax', 143 not in snapshot.owned)
         if goal is not None:
             return goal or snorlax()
     left = [key for mask, key in [(256, 'brock'), (16384, 'blaine')] if not snapshot.badges & mask]

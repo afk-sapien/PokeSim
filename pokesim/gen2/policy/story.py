@@ -255,7 +255,7 @@ class StoryPart:
             return step('sudowoodo', 'Investigate the moving tree')
         if not snapshot.event('EVENT_ROUTE_36_SUDOWOODO'):
             # The tree stands again after a fled battle or a walking return.
-            goal = self.returned_encounter(snapshot, Goal, 'Sudowoodo')
+            goal = self.returned_encounter(snapshot, Goal, 'Sudowoodo', 185 not in snapshot.owned)
             if goal is not None:
                 return goal or step('sudowoodo', 'Investigate the moving tree')
         if self.data.game == 'crystal' and not snapshot.event('EVENT_RELEASED_THE_BEASTS'):
@@ -522,14 +522,14 @@ class StoryPart:
             return self.data.maps[self.data.map_ids['NEW_BARK_TOWN']]['region']
         return self.data.maps[snapshot.map]['region']
 
-    def returned_encounter(self, snapshot, Goal, name):
+    def returned_encounter(self, snapshot, Goal, name, missing=False):
         """Prepare for a one-time encounter that came back: a storage goal, False to go now, None to wait."""
         if self.in_league(snapshot) or self.in_transmitter_room(snapshot):
             # The League rooms only lead forward.
             return None
         from ..collection import league_run_under_way
         from ..release import full
-        if full(self, snapshot):
+        if full(self, snapshot, missing):
             return None
         if not snapshot.can_catch:
             if league_run_under_way(self):

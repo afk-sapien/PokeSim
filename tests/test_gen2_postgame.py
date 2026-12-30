@@ -304,6 +304,23 @@ def test_a_better_copy_hunt_opens_only_when_the_battle_keeps_a_perfect_copy(data
     assert postgame.quality(policy, room, 'day')['species'] == 16
 
 
+def test_the_last_place_is_for_a_missing_entry_and_every_other_hunt_waits(data, monkeypatch):
+    from pokesim import pcvalue
+    from pokesim.gen2 import kinds, postgame, release
+    policy = expedition(data)
+    policy.pc_rated = lambda snapshot, extra=(): pcvalue.rate([pcvalue.Entry((0, 0), (16, 0), 'Pidgey', 5, dvs=(8,) * 5), *extra])
+    monkeypatch.setattr(postgame, 'hunt_balls', lambda *args: 20)
+    monkeypatch.setattr(kinds, 'no_ball', lambda *args: False)
+    view = snapshot([lead()] * 6, [mon(16)])
+    for free, hunts, entry in ((2, True, True), (1, False, True), (0, False, False)):
+        view.box_counts = (20 - free,) + (20,) * 13
+        assert postgame.hunting(policy, view) is hunts
+        assert release.full(policy, view, takes_last=True) is not entry
+    view.box_counts = (19,) + (20,) * 13
+    better = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': 1000}
+    assert postgame.done(policy, view, better, 'day')
+
+
 def test_postgame_work_steps_aside_for_a_pokedex_hunt(data, monkeypatch):
     from pokesim.gen2 import breeding, postgame, training
     from pokesim.gen2.policy import Goal

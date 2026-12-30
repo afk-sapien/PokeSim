@@ -1559,7 +1559,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
     from .release import full
     data, state = policy.data, policy.collection
     target = state.get('target')
-    room = not full(policy, snapshot)
+    no_room = {missing: full(policy, snapshot, missing) for missing in (True, False)}
     hunted = hunt_wanted(policy, snapshot, only)
     lift_refusals(policy, snapshot)
     leaves = {}
@@ -1573,7 +1573,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
         return leaves[species, level]
 
     if (target and (not hunted(target['species']) or not matching_time(target['time'], current_time)
-                   or not room or standing_down(policy, hunt_key(target['species']))
+                   or no_room[target['species'] not in snapshot.owned] or standing_down(policy, hunt_key(target['species']))
                    or deferred(policy, snapshot, target['species']) or hopeless(target['species'], target.get('level')))):
         key = hunt_key(target['species'])
         if not wanted(policy, snapshot, target['species']):
@@ -1584,7 +1584,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
         state['target'] = target = None
     if target is None:
         # Asked per species first, since walking the whole encounter table on every decision is slow.
-        live = {dex for dex in encounter_species(policy) if hunted(dex)} if room else ()
+        live = {dex for dex in encounter_species(policy) if not no_room[dex not in snapshot.owned] and hunted(dex)}
         if not live:
             return None
         groups = {}

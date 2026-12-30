@@ -812,13 +812,16 @@ def test_a_pc_that_could_not_be_rated_stops_no_training():
     assert pcvalue.worth_levels(rows, young, [18], False, AT_100)
 
 
-def test_a_missing_entry_takes_the_reserved_slot_only_when_a_release_can_follow():
+def test_only_a_missing_entry_takes_the_last_slot_when_no_release_can_follow():
     reserve = pcvalue.UPGRADE_RESERVE
     rows = rate([*ONLY_COPIES, mon(99, (-1, 0))], TABLE)
-    assert not pcvalue.reserve_allows(rows, reserve, missing=True)
-    assert pcvalue.reserve_allows(rows, reserve + 1, missing=True)
+    assert pcvalue.reserve_allows(rows, reserve, missing=True) and not pcvalue.reserve_allows(rows, 0, missing=True)
+    assert pcvalue.worth(rows, missing=True, headroom=reserve, room=reserve).keep
+    # A catch with its own rule, such as a field move's carrier, waits until something may go.
+    assert not pcvalue.reserve_allows(rows, reserve, own_rule=True)
+    assert pcvalue.reserve_allows(rows, reserve + 1, own_rule=True)
     # A shiny met by chance is always kept.
     assert pcvalue.reserve_allows(rate([*ONLY_COPIES, mon(99, (-1, 0), dvs=SHINY)], TABLE), reserve)
     assert pcvalue.boxes_full(True, reserve) and not pcvalue.boxes_full(True, reserve + 1)
     spare = rate([*ONLY_COPIES, mon(16, (0, 40), dvs=(0, 2, 2, 2, 2)), mon(99, (-1, 0))], TABLE)
-    assert pcvalue.reserve_allows(spare, reserve, missing=True)
+    assert pcvalue.reserve_allows(spare, reserve, own_rule=True)

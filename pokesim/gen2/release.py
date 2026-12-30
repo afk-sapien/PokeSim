@@ -40,11 +40,11 @@ def last_place(policy, snapshot):
     return bool(getattr(snapshot, 'box_counts', ())) and room(policy, snapshot) <= UPGRADE_RESERVE
 
 
-def full(policy, snapshot):
-    """Whether only the last place is left and nothing may go to win it back at once. Only a better-copy hunt runs
-    then, since its find lets the old copy go. The battle takes the place for nothing else but a shiny."""
+def full(policy, snapshot, takes_last=False):
+    """Whether only the last place is left and nothing may go to win it back at once, so no hunt runs. A missing entry
+    and a shiny a person asked for (``takes_last``) may still take that place."""
     from ..pcvalue import may_go
-    if not last_place(policy, snapshot):
+    if not last_place(policy, snapshot) or takes_last and room(policy, snapshot) > 0:
         return False
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     return not any(map(may_go, rated))
@@ -246,14 +246,14 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     pcvalue.Inputs and pcvalue.rate.
     """
     from collections import Counter
-    from ..pcvalue import Inputs, rate
+    from ..pcvalue import Inputs, no_place, rate
     from ..rarity import generic
     rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested) + list(extra)
     owned = getattr(snapshot, 'owned', None)
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
                              evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned),
-                             hard=hard or {}, let_go=let_go or {}), last)
+                             hard=hard or {}, let_go=let_go or {}, no_place=no_place(snapshot)), last)
 
 
 def team_keys(party):
@@ -425,7 +425,8 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
     if not last_place(policy, snapshot):
         return True
     dvs = dvs() if callable(dvs) else dvs
-    return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(policy, snapshot), missing=True)
+    return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(policy, snapshot),
+                                  missing=dex not in snapshot.owned, own_rule=True)
 
 
 def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):

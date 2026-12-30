@@ -63,7 +63,7 @@ def test_gen1_safari_catch_asks_verdict(refuse):
     assert policy._dispatch(state, Screen(memory), 'safari', memory)[0].button == 'right'
 
 
-def test_gen1_a_missing_entry_waits_when_only_the_upgrade_slot_is_free():
+def test_gen1_a_missing_entry_takes_the_last_place_but_not_the_one_of_the_day_cares_pokemon():
     from pokesim.emulator import Emulator
     # A full party and one free box slot, with nothing boxed that may go.
     party = tuple(mon(level=50) for _ in range(6))
@@ -71,6 +71,9 @@ def test_gen1_a_missing_entry_waits_when_only_the_upgrade_slot_is_free():
                        boxed_pokemon=((sid(1), 50),) * 19)
     policy, mem = StrategicPolicy(7), wild()
     enemy = mon(species=sid(25), types=(23, 23), level=30, hp=1, moves=(), pp=())
+    assert policy._reserve(state, sid(25), mem)() and not policy.boxes_full
+    assert not policy._reserve(replace(state, owned=state.owned | {25}), sid(25), mem)()
+    state = replace(state, daycare=party[0])
     reserve = policy._reserve(state, sid(25), mem)
     assert choose_battle(state, party[0], enemy, 0, collect_missing=True).kind == 'item'
     assert choose_battle(state, party[0], enemy, 0, collect_missing=True, reserve=reserve).kind != 'item'
@@ -165,7 +168,7 @@ def test_gen2_a_legendary_trip_leaves_a_better_copy_of_an_owned_species(real_dat
         assert fight(policy, lugia, mem).button == throw
 
 
-def test_gen2_a_missing_entry_waits_when_only_the_upgrade_slot_is_free(real_data):
+def test_gen2_a_missing_entry_takes_the_last_place_but_not_the_one_of_the_day_cares_pokemon(real_data):
     from pokesim.gen2.policy import Policy
     from pokesim.gen2.release import room
     policy = Policy(real_data)
@@ -186,6 +189,8 @@ def test_gen2_a_missing_entry_waits_when_only_the_upgrade_slot_is_free(real_data
     mem = SimpleNamespace(byte=lambda name: 0, read=lambda name, size: b'\xff' * size)
     throw = ('Throw', real_data.items['POKE_BALL'])
     assert room(policy, snapshot) == pcvalue.UPGRADE_RESERVE
+    assert fight(policy, snapshot, mem).button == throw and not policy.boxes_full
+    snapshot.daycare = (party[0], None)
     assert fight(policy, snapshot, mem).button != throw and policy.boxes_full
     assert pcvalue.boxes_full(policy.boxes_full, room(policy, snapshot))
     # A shiny met by chance is always kept, so it alone may take the place.

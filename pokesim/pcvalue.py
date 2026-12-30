@@ -2,15 +2,15 @@
 
 When room is needed, the plain spares of no use go first, then the copies one that stays covers (cover), the others by
 score (turns), the hard to replace ones (scarce), a covered second shiny or perfect one (hold_prized), and last the
-scarce ones no level 100 covers (hold_scarce). Some never go (status floor): Keep-locked Pokémon, eggs, the party, the
-highest trained and every level 100 copy of a species, every legendary, the best and the rarest copy of a species (each
-Unown letter), and the copies a plan relies on. Copies a family or a linked adventure needs go late (status kept).
+scarce ones no level 100 covers (hold_scarce). With none left, a plain copy beside a level 100 shiny goes (last_resort).
+Otherwise some never go (status floor): Keep-locked Pokémon, eggs, the party, the highest trained and every level 100
+copy of a species, every legendary, the best and the rarest copy of a species (each Unown letter), and the copies a plan
+relies on. Copies a family or a linked adventure needs go late (status kept).
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
 
-The generation adapters (release.py in each generation) turn their snapshot into ``Entry`` rows, so
-this module knows nothing about either cartridge.
+Each generation's adapter turns its snapshot into ``Entry`` rows, so this module knows nothing about a cartridge.
 """
 import math
 import unicodedata
@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 from pokecore.dvs import is_perfect, is_shiny
+from pokecore.gen1 import BOX_CAPACITY
 
 from .rarity import RatingUnavailable, generic
 
@@ -68,7 +69,8 @@ RARITY_STEP = 2
 WORST_WILD = (0, 0, 0, 0, 0)
 LAST_COPY = 'last copy'
 UNRATED = 'Not rated'
-DEADLOCK = 'PC full: every stored Pokémon is Keep-locked, trained, shiny, a plan\'s or the best copy of its species.'
+DEADLOCK = ('The PC is full, and every Pokémon in it is one worth keeping, so none is let go. The game goes on with the '
+            'Pokémon in the party.')
 TRAINING = 'Training makes room. A Pokémon may go once the one in training reaches its level.'
 # No slot is free and nothing may go, so the producer must park.
 FULL_LOCKED = 'PC full'
@@ -140,7 +142,8 @@ class Inputs:
     ``wishes`` to how many want it in trade. ``rarity(dex, dvs)`` gives a rarity or None. ``team`` holds the
     (dex, DVs) of the party as the PC visit began, so a member deposited at this visit is no spare. ``focus``
     holds the dex numbers of open hunts, ``evolutions`` maps a dex number to those it evolves into,
-    ``owned`` is the Pokédex, or None to leave family demand out, and ``let_go`` is what remember keeps."""
+    ``owned`` is the Pokédex, or None to leave family demand out, ``let_go`` is what remember keeps, and ``no_place``
+    says the party and every box are full (no_place), so none can be swapped."""
     demand: dict = field(default_factory=dict)
     focus: frozenset = frozenset()
     wishes: Counter = field(default_factory=Counter)
@@ -151,6 +154,13 @@ class Inputs:
     owned: frozenset | None = None
     hard: dict = field(default_factory=dict)    # hard_to_get
     let_go: dict = field(default_factory=dict)
+    no_place: bool = False
+
+
+def no_place(snapshot):
+    """Whether the party and every box are full, so nothing boxed can come out."""
+    boxes = getattr(snapshot, 'box_counts', ())
+    return bool(boxes) and min(boxes) >= BOX_CAPACITY and len(snapshot.party) >= 6
 
 
 def group_key(group):
@@ -184,6 +194,7 @@ class Rated:
     idle: bool = False    # Any copy, a plain spare too, that one covers.
     bar: float | None = None    # The rarity of a copy let go before (remember), None while copies are short.
     last: bool = False    # Goes only when nothing else can (hold_scarce).
+    yields: bool = False    # A plain copy beside a level 100 shiny (give_way), which may be the last_resort.
 
     @property
     def second(self):
@@ -261,7 +272,7 @@ class Rating(list):
     ``unrated`` marks a PC no rarity could be read for."""
 
     def __init__(self, rows, inputs, copies, needed, held, unrated=False):
-        super().__init__(rows)
+        super().__init__(last_resort(rows, inputs.no_place))
         self.inputs, self.copies, self.needed, self.held, self.unrated = inputs, copies, needed, held, unrated
 
     @cached_property
@@ -513,13 +524,38 @@ def hold_prized(rated, need):
             row.status, row.reason = ('spare', row.reason) if row in going else ('floor', row.reason or label)
 
 
+def give_way(rated, need, inputs):
+    """Mark each plain copy of ``rated``, one species, that may be the last_resort: a level 100 shiny stays, and no hunt,
+    evolution or linked adventure needs the copy."""
+    dex = rated[0].entry.dex
+    if (len(rated) > need and dex not in LEGENDARY_DEX and dex not in inputs.focus
+            and any(prize(row.entry) == 'shiny' and row.entry.level == 100 and not claimed(row.entry)
+                    and row.status == 'floor' for row in rated)):
+        for row in rated:
+            row.yields = (row.status == 'floor' and row.entry.slot != INCOMING and coverable(row, inputs)
+                          and not scarce(row))
+
+
+def last_resort(rows, no_place):
+    """``rows`` in which the most common copy that ``yields`` may go, while no other one of the PC may. One rarer than
+    one in 1,000 goes only with ``no_place`` (Inputs), so the next swap has one. A row taken over from an earlier rating
+    is first set back."""
+    rows = [replace(row, status='floor', covered=False, last=False) if row.yields and row.last else row for row in rows]
+    ready = [place for place, row in enumerate(rows) if row.yields and (no_place or row.rarity >= 1 / 1000)]
+    if ready and not any(may_go(row) for row in rows if row.entry.slot != INCOMING):
+        place = min(ready, key=lambda place: (-rows[place].rarity, _rank(rows[place])))
+        rows[place] = replace(rows[place], status='spare', covered=True, last=True)
+    return rows
+
+
 def remember(gone, row):
     """``gone`` (Inputs.let_go) once ``row`` leaves: the rarity a new copy of its species must then have (to_beat),
     whatever becomes of the one that covered it. Only a covered copy counts, never an owner's request."""
     if not row.covered:
         return gone
     key = group_key(row.entry.group)
-    return {**gone, key: min(row.rarity, gone.get(key, 1))}
+    # The shiny beside the last resort is no bar itself, and to_beat lets in one as rare as the bar.
+    return {**gone, key: min(row.rarity / (RARITY_STEP if row.yields else 1), gone.get(key, 1))}
 
 
 def to_beat(best, bar):
@@ -612,6 +648,7 @@ def _rate(entries, inputs, needed):
                 row.status, row.reason = 'kept', FROM_FRIEND
             rows[row.entry] = row
         cover(rated, stay, need, inputs)
+        give_way(rated, need, inputs)
     for entry in entries:
         if entry.egg:
             rows[entry] = Rated(entry, 0, [], 'floor', 'Egg')
@@ -800,13 +837,13 @@ def held_copies(rows):
     return same, to_beat(min((other.rarity for other in same if other.rarity is not None), default=None), rows[-1].bar)
 
 
-def reserve_allows(rows, room, *, missing=False):
+def reserve_allows(rows, room, *, missing=False, own_rule=False):
     """Whether a catch may take a slot when ``room``, the free party and box slots, is down to
-    UPGRADE_RESERVE. A shiny always may. A missing entry or a plan role may only when a release can follow it, so
-    the slot comes back. None for ``room`` allows every catch."""
-    if room is None or room > UPGRADE_RESERVE or shiny(rows[-1].entry) or upgrade(rows):
+    UPGRADE_RESERVE. A shiny and a missing entry always may. A plan role or a catch with its own rule may only when
+    a release can follow it, so the slot comes back. None for ``room`` allows every catch."""
+    if room is None or room > UPGRADE_RESERVE or missing and room > 0 or shiny(rows[-1].entry) or upgrade(rows):
         return True
-    return (missing or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
+    return (missing or own_rule or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
 
 
 def lodges(row):
@@ -964,7 +1001,7 @@ def stocked(rated):
     def place_of(row):
         if row.entry.requested:
             return 0
-        if scarce(row):
+        if scarce(row) or row.last:
             return 1
         if row.status != 'spare' or row.covered:
             return 0
@@ -1031,10 +1068,14 @@ def releases(rated, needed, active_box=None, kept=None):
 
 
 def spares(rated, dex, headroom, active_box=None):
-    """The copies of ``dex`` a PC visit could let go with ``headroom`` free box slots, the first to go first. A returned
-    in-game trade takes no other."""
-    return [row.entry.record for row in lowest(rated, len(rated), active_box)
-            if row.entry.dex == dex and refill_takes(row, headroom, rated)]
+    """The copies of ``dex`` a returned in-game trade may take, the first to go first: those a PC visit could let go with
+    ``headroom`` free box slots, or while nothing in the PC may go the plain ones below its best plain one."""
+    going = lowest(rated, len(rated), active_box)
+    if going:
+        return [row.entry.record for row in going if row.entry.dex == dex and refill_takes(row, headroom, rated)]
+    plain = sorted((row for row in rated if row.entry.dex == dex and not (row.entry.egg or prize(row.entry))), key=_rank)
+    return [row.entry.record for row in plain[:-1] if row.entry.level < 100 and not row.entry.role
+            and not stays(row.entry, rated.inputs)]
 
 
 # The PlayClock frames the copy caught for a returned in-game trade is held for it, a game hour. The trade is one trip,
