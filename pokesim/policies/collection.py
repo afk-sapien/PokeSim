@@ -311,6 +311,8 @@ def leaves_for_visit(project):
 
 # The most one entry to the Safari Zone catches. No PC is inside, so a visit opens the box with that room, or the most.
 VISIT_ROOM = 5
+# About a dozen battles of the 502 steps.
+LAST_STEPS = 100
 
 
 def open_room(s):
@@ -1213,13 +1215,13 @@ class Collection:
         return (dex(species) in s.owned and held_count(s, species) < pcvalue.ROLE_COPIES
                 and not pcvalue.catch_visit(storage_headroom(s)))
 
-    def takes_plain(self, s, species):
+    def takes_plain(self, s, species, steps):
         """Whether a visit to the Safari Zone catches ``species`` though the PC would let it go again: one Pokémon a
         visit, not of the last one's species. An entry can use up its 30 balls, so while something is missing there
-        they wait for it. It leaves the last place free, since a visit with none ends."""
+        they wait for it. A visit with no place left ends, so the last one waits for the end of its ``steps``."""
         project = self.project or {}
         if (project.get('method') != 'safari_visit' or project.get('needed_capture') or species == self.last_plain
-                or plain_caught(project, s) or not visit_room(s) or open_room(s) < 2):
+                or plain_caught(project, s) or not visit_room(s) or open_room(s) < 2 and steps > LAST_STEPS):
             return False
         project['plain'] = [species, held_count(s, species)]
         return True

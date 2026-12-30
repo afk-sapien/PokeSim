@@ -63,6 +63,9 @@ W_PLAYER_STARTER = 0xD717
 # wTownVisitedFlag: one bit per town or city map ID, set on entering it.
 W_TOWN_VISITED = 0xD70B
 
+# wSafariSteps: the steps left of a paid entry, high byte first.
+W_SAFARI_STEPS = 0xD70D
+
 # wOptions: bits 0 to 2 the text delay (1 fast, 3 medium, 5 slow), bit 6 the set battle style,
 # bit 7 battle animations off.
 W_OPTIONS = 0xD355

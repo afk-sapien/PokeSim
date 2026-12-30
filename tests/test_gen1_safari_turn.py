@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from pokecore.gen1 import W_SAFARI_STEPS
 from pokesim.planning import jobs, rotation
 from pokesim.policies import collection, kinds
 from pokesim.policies import jobs as gen1_jobs
@@ -164,8 +165,10 @@ def test_a_visit_catches_one_the_pc_would_let_go_and_leaves_the_rest(monkeypatch
     c.project = {**VISIT, 'entered': True, 'needed_capture': True}
     assert not throws(one, one, other)
     c.project = {**VISIT, 'entered': True, 'needed_capture': False}
-    # The last place inside waits for a better one, since a visit without a place ends.
-    assert not throws(one, one, other, party=(mon(level=80),) * 6, boxed_pokemon=((0, 25),) * 19)
+    # The last place inside waits for a better one until the steps run out, since a visit without a place ends.
+    for steps, last in ((101, False), (100, True)):
+        memory[W_SAFARI_STEPS + 1] = steps
+        assert throws(one, one, other, party=(mon(level=80),) * 6, boxed_pokemon=((0, 25),) * 19) == last
     assert throws(one, one, other) and throws(one, one, other)       # a ball that missed
     assert throws(other, one, other)                                 # the first one fled
     assert not throws(one, one, other, other) and not throws(other, one, other, other)
