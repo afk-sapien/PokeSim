@@ -315,21 +315,22 @@ def hatches_all(policy, snapshot):
 
 
 def _hatches(policy, snapshot, mons):
-    """The eggs among ``mons`` to hatch. The slow PC rating is not built when none is an egg."""
+    """The eggs among ``mons`` to hatch, with every one a trip has brought out before. The slow PC rating is not
+    built when none is an egg."""
     eggs = [mon for mon in mons if getattr(mon, 'egg', False)]
     if not eggs or hatches_all(policy, snapshot):
         return eggs
-    keeps = hatch_worth(policy, snapshot)
-    return (mon for mon in eggs if keeps(mon.species, mon.dvs))
+    brought, keeps = brought_eggs(policy.collection, snapshot), hatch_worth(policy, snapshot)
+    return (mon for mon in eggs if egg_key(mon) in brought or keeps(mon.species, mon.dvs))
 
 
 def carried(policy, snapshot, mon):
-    """Whether a party member is an egg a hatching trip brought from the PC that is worth hatching, or a
-    copy another rung withdrew for its own work (release.CLAIMS)."""
+    """Whether a party member is an egg a hatching trip brought from the PC, or a copy another rung withdrew
+    for its own work (release.CLAIMS)."""
     from .release import claimed
     state = getattr(policy, 'collection', {})
     if getattr(mon, 'egg', False):
-        return egg_key(mon) in brought_eggs(state, snapshot) and any(_hatches(policy, snapshot, (mon,)))
+        return egg_key(mon) in brought_eggs(state, snapshot)
     return claimed(state, mon)
 
 

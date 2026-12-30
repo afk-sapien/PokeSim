@@ -420,6 +420,24 @@ def test_eggs_that_stop_the_breeding_hatch_with_room_in_the_pc_too(real_data):
     assert policy.collection['breeding']['target'] == 133
 
 
+def test_an_egg_a_trip_brought_out_stays_carried_until_it_hatches(real_data):
+    """One of three hatches, so the two left no longer stop the breeding and the PC has room."""
+    from pokesim.gen2.breeding import carried, hatching
+    policy, state = hatcher(real_data, [lead()], [mon(215, box=1, dvs=(15,) * 5), *spare_eggs(3)],
+                            owned=set(range(1, 252)))
+    fetch_all(policy, state, Goal)
+    eggs = [row for row in state.party if row.egg]
+    assert len(eggs) == 3 and all(carried(policy, state, row) for row in eggs)
+    eggs[0].egg = False
+    assert all(carried(policy, state, row) for row in eggs[1:])
+    # One that a full party sent back comes out again.
+    boxed = eggs[2]
+    boxed.box = 0
+    state.party = tuple(row for row in state.party if row is not boxed and row is not eggs[1])
+    state.stored = (*state.stored, boxed)
+    assert hatching(policy, state, Goal).key == 'collection_hatch_pc'
+
+
 def test_training_sends_an_egg_to_the_pc_last(real_data):
     from pokesim.gen2.menus import Storage
     from pokesim.gen2.training import arrive
