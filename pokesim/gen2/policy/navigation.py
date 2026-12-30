@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from pokecore.gen2.maps import ICE
+from pokecore.gen2.maps import HILL, ICE
 from pokecore.gen2.state import sliding
 
 from ...runtime.policy import Action, Hold
@@ -56,6 +56,15 @@ class NavigationPart:
                 if self.nav.passable(grid[py * entry['width'] + px]):
                     yield px, py, face
 
+    def _approaches(self, entry, grid, x, y):
+        """The sides of someone at (x, y) to talk from."""
+        sides = list(self._sides(entry, grid, x, y))
+        if entry.get('constant') == HILL:
+            # A rider rolls on from beside a trainer. From above their body stops the Bicycle, and the one with water
+            # above looks down and sees who passes.
+            sides = [side for side in sides if side[2] == 'down'] or [side for side in sides if side[2] == 'up']
+        return sides
+
     def person(self, snapshot, key, label, map_name, script):
         mid = self.data.map_ids[map_name]
         entry = self.data.maps[mid]
@@ -66,7 +75,7 @@ class NavigationPart:
         grid = self.nav.collision(replace(snapshot, map=mid), self.memory if snapshot.map == mid else None)
         # People out of view keep their tiles, or the side chosen flips each time one comes into view.
         taken = {spot for i, spot in self.nav.objects.get(mid, {}).items() if i != index}
-        approaches = list(self._sides(entry, grid, x, y))
+        approaches = self._approaches(entry, grid, x, y)
         choices = [(len(path), px, py, face) for px, py, face in approaches if (px, py) not in taken
                    and (path := self.reachable_path(snapshot, mid, (px, py))) is not None]
         if not choices:
@@ -224,15 +233,22 @@ class NavigationPart:
         if ride:
             return ride
         self.nav.issued(snapshot, path[0])
+        return self._press(snapshot, memory, path, reads, state)
+
+    def _press(self, snapshot, memory, path, reads, state):
+        """The press that walks or rides the first tiles of ``path``. ``state`` is 1 on the Bicycle."""
+        # On the hill a rider rolls back between two presses, so one follows the other at once.
+        hill = self.data.maps[snapshot.map].get('constant') == HILL
+        gap = 0 if hill else 16
         tiles = self.held_tiles(snapshot, memory, path, reads)
         if tiles:
             stop = HeldWalk(self.nav, memory, self.data.game, snapshot.frame, path[0], tiles)
-            return Hold(path[0], 16 * tiles + 32, 16, stop=stop)
+            return Hold(path[0], 16 * tiles + 32, gap, stop=stop)
         # The Bicycle covers a tile in 8 frames, so a 16-frame press would start a second step. A press in a
-        # new direction turns the rider first, and an 8-frame press ends in that turn.
-        if state == 1 and reads.ui.facing == path[0]:
-            return Action(path[0], 8, 8)
-        return Action(path[0], 16, 16)
+        # new direction turns the rider first, and an 8-frame press ends in that turn. A climb is as slow as a walk.
+        if state == 1 and (path[0] != 'up' if hill else reads.ui.facing == path[0]):
+            return Action(path[0], 8, min(gap, 8))
+        return Action(path[0], 16, gap)
 
     # The map environments the game lets the Bicycle out in (BikeFunction).
     BIKE_ENVIRONMENTS = frozenset(('ROUTE', 'TOWN', 'CAVE', 'GATE'))

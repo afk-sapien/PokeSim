@@ -1,5 +1,6 @@
 """A Gold, Silver or Crystal run also battles trainers it passed by and picks berries (gen2/explore.py)."""
 import copy
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -96,6 +97,65 @@ def test_one_that_never_ends_stands_down_after_a_turn_of_game_time_and_for_about
     policy.collection['explore'] = None
     policy.clock += HOUR
     assert world.go().map_name == 'HERE'
+
+
+def walker(real_data, items=(), start='CELADON_POKECENTER_1F'):
+    """A policy, and a snapshot of a player whose lead knows Cut and Surf, with the maps as the items leave them."""
+    from pokecore.gen2.maps import event_changes
+    from pokesim.gen2.policy import Policy
+    from test_gen2_field_cure import snapshot as standing
+    policy = Policy(real_data, seed=1, starter='cyndaquil')
+    here = standing(real_data, start, [], status=0)
+    here = replace(here, items=tuple((real_data.items[name], 1) for name in items), badges=0xFFFF,
+                   party=(replace(here.party[0], moves=(57, 15)), *here.party[1:]))
+    for mid, grid in event_changes(real_data, here).items():
+        policy.nav.regions.observe(mid, grid)
+    return policy, here
+
+
+def way_to(real_data, policy, here, place, script):
+    goal = policy.person(here, 'collection_explore', 'Battle', place, script)
+    return goal, policy.reachable_path(here, real_data.map_ids[place], (goal.x, goal.y))
+
+
+BIKERS = ['TrainerBikerRiley', 'TrainerBikerJoel', 'TrainerBikerGlenn', 'TrainerBikerCharles']
+
+
+@pytest.mark.parametrize('script', BIKERS)
+def test_a_trainer_of_cycling_road_is_met_by_bicycle_only_and_from_where_a_rider_stays(real_data, script):
+    from pokecore.gen2.maps import DIRS
+    policy, here = walker(real_data, ['BICYCLE'])
+    goal, way = way_to(real_data, policy, here, 'ROUTE_17', script)
+    assert way
+    # The trainer, or water, is on the tile below.
+    entry = real_data.maps[real_data.map_ids['ROUTE_17']]
+    person = next(obj for obj in entry['objects'] if obj['script'] == script)
+    below = goal.x + DIRS['down'][0], goal.y + DIRS['down'][1]
+    assert below == (person['x'], person['y']) or entry['collision'][below[1] * entry['width'] + below[0]] == 0x29
+    assert goal.face == ('down' if below == (person['x'], person['y']) else 'up')
+    assert way_to(real_data, *walker(real_data), 'ROUTE_17', script)[1] is None
+
+
+def test_a_rider_leaves_cycling_road_at_both_ends_and_never_surfs_there(real_data):
+    policy, here = walker(real_data, ['BICYCLE'], start='ROUTE_17')
+    rider = replace(here, x=3, y=40)
+    for place in ('CELADON_CITY', 'FUCHSIA_CITY'):
+        assert policy.reachable_path(rider, real_data.map_ids[place], (20, 20)) or policy.nav.regions.route(
+            rider, real_data.map_ids[place], [(x, y) for x in range(30) for y in range(20)], cut=True, surf=True)
+    assert policy.nav.local(rider, [(5, 40)], surf=True) is None
+
+
+def test_presses_on_cycling_road_leave_no_time_to_roll_back(real_data):
+    policy, _ = walker(real_data)
+    reads = SimpleNamespace(ui=SimpleNamespace(movement_state=1, facing='up'))
+    policy.held_tiles = lambda *args: 0
+    def press(place, button):
+        action = policy._press(SimpleNamespace(map=real_data.map_ids[place]), None, [button], reads, 1)
+        return action.hold, action.gap
+    assert press('ROUTE_17', 'up') == (16, 0)
+    # A longer press rides two tiles sideways, and a rider went past the way up for ever.
+    assert press('ROUTE_17', 'left') == press('ROUTE_17', 'down') == (8, 0)
+    assert press('ROUTE_18', 'up') == (8, 8) and press('ROUTE_18', 'left') == (16, 16)
 
 
 def test_a_reload_keeps_the_time_one_trainer_took(world):

@@ -17,8 +17,10 @@ OPPOSITE = {'up': 'down', 'down': 'up', 'left': 'right', 'right': 'left'}
 # The map environments Fly can be used from.
 OUTSIDE = frozenset({'TOWN', 'ROUTE'})
 
-TRAVEL_MAPS = ('ROUTE_16_GATE', 'ROUTE_17_ROUTE_18_GATE', 'VERMILION_CITY', 'ROUTE_19', 'ROUTE_36',
-               'VICTORY_ROAD_GATE')
+# On this part of Cycling Road a rider who holds no direction rolls down.
+HILL = 'ROUTE_17'
+CYCLING_ROAD = ('ROUTE_16_GATE', HILL, 'ROUTE_17_ROUTE_18_GATE')
+TRAVEL_MAPS = (*CYCLING_ROAD, 'VERMILION_CITY', 'ROUTE_19', 'ROUTE_36', 'VICTORY_ROAD_GATE')
 
 
 def has_ice(grid):
@@ -91,6 +93,14 @@ def passable(data, collision, surf=False):
     return permission == 0 or permission == 1 and surf
 
 
+def _cycling_road(name, width, grid, bicycle):
+    """The gates let only a Bicycle pass. The game lets no rider off it on the hill, so nobody surfs there."""
+    if name == HILL:
+        return [7 if tile == 0x29 else tile for tile in grid]
+    closed = () if bicycle else (4 * width + 5, 5 * width + 5)
+    return [7 if place in closed else tile for place, tile in enumerate(grid)]
+
+
 def travel_collision(data, snapshot, mid, grid):
     """``grid`` with the walls the game raises until story flags or items clear them.
 
@@ -112,12 +122,8 @@ def travel_collision(data, snapshot, mid, grid):
             for dy in range(2):
                 for dx in range(2):
                     grid[(y + dy) * width + x + dx] = entry['block_collision'][0x7A][dy * 2 + dx]
-    if name in {'ROUTE_16_GATE', 'ROUTE_17_ROUTE_18_GATE'}:
-        # Closed with a Bicycle too. Route 17 pulls a player downhill between short presses, so a
-        # route north never arrives, and a grid cannot allow south only.
-        grid = list(grid)
-        for y in (4, 5):
-            grid[y * width + 5] = 7
+    if name in CYCLING_ROAD:
+        grid = _cycling_road(name, width, grid, data.items.get('BICYCLE') in dict(snapshot.items))
     if name == 'VERMILION_CITY' and not snapshot.event('EVENT_VERMILION_CITY_SNORLAX'):
         grid = list(grid)
         for y in (8, 9):
