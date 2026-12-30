@@ -13,12 +13,14 @@ from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch
 from .field_keep import fetched, field_keep
 from .requests import queued, reads, unasked
 from ..planning.jobs import BREED
-from ..planning.ledger import FIELD_MOVES
+from ..planning.ledger import FIELD_MOVES, box_wanted
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
 
-# Eggs carried at once.
-HATCH_BATCH = 3
+# Eggs carried at once, and while the PC is short of room.
+HATCH_BATCH, SHORT_BATCH = 3, 5
+# No new pair is bred while this many eggs wait in the party and the PC.
+WAITING_EGGS = 3
 # PC operations a hatching trip may take before it stands down instead of looping at the PC.
 HATCH_OPS = 30
 # Egg cycles left at most on a carried egg a PC swap waits for. Each cycle is 256 steps.
@@ -148,6 +150,8 @@ def pairings(policy, snapshot, spare=False):
     holds the whole party and PC and not only each view.
     """
     data, parents = policy.data, snapshot.daycare
+    if sum(mon.egg for mon in snapshot.party + snapshot.stored) >= WAITING_EGGS:
+        return []
     room = free_slots(snapshot) >= 3
     unhatched = egg_lines(data, snapshot)
     if any(policy.demand.values()):
@@ -155,8 +159,8 @@ def pairings(policy, snapshot, spare=False):
     else:
         held = (tuple(map(view, snapshot.party)), tuple(map(view, snapshot.stored)))
     key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), room, reads(policy))
-    cached = getattr(policy, '_breeding_pairings', None)
-    if cached is not None and cached[0] == key:
+    cached = getattr(policy, '_breeding_pairings', (None,))
+    if cached[0] == key:
         return cached[2 if spare else 1]
     mons = [mon for mon in unasked(policy, snapshot.party[1:] + snapshot.stored + tuple(mon for mon in parents if mon))
             if not mon.egg and (mon.box is not None or not FIELD_MOVES.intersection(mon.moves))]
@@ -293,11 +297,26 @@ def brought_eggs(state, snapshot):
     return brought
 
 
+def short(policy, snapshot):
+    """Whether the boxes are below their reserve, or below the refill mark while eggs of a trip are out. A carried
+    egg counts as boxed, since what hatches needs a slot, so the trip itself never ends the shortage."""
+    counts = getattr(snapshot, 'box_counts', None)
+    eggs = sum(getattr(mon, 'egg', False) for mon in snapshot.party)
+    return counts is not None and bool(box_wanted(free_slots(snapshot) - eggs, bool(policy.collection.get('hatching'))))
+
+
 def _hatches(policy, snapshot, mons):
-    """The eggs among ``mons`` worth hatching. The slow PC rating is not built when none is an egg."""
+    """The eggs among ``mons`` worth hatching. An egg is never released, so a PC short of room hatches every one.
+    The slow PC rating is not built when none is an egg."""
     eggs = [mon for mon in mons if getattr(mon, 'egg', False)]
-    keeps = hatch_worth(policy, snapshot) if eggs else None
+    if not eggs or short(policy, snapshot):
+        return eggs
+    keeps = hatch_worth(policy, snapshot)
     return (mon for mon in eggs if keeps(mon.species, mon.dvs))
+
+
+def batch(policy, snapshot):
+    return SHORT_BATCH if short(policy, snapshot) else HATCH_BATCH
 
 
 def carried(policy, snapshot, mon):
@@ -320,7 +339,7 @@ def put_away_rank(policy, snapshot, team, mon, owned):
     from .npc_trades import partner_waits
     refetched, sole = field_keep(policy.data, team, mon, owned)
     stays = carried(policy, snapshot, mon)
-    filling = (policy.collection.get('hatch_fill') and sum(row.egg for row in team) < HATCH_BATCH
+    filling = (policy.collection.get('hatch_fill') and sum(row.egg for row in team) < batch(policy, snapshot)
                and not partner_waits(policy, snapshot))
     return stays and (not mon.egg or bool(filling)), refetched, stays, sole
 
@@ -331,6 +350,7 @@ def hatch_spares(policy, snapshot, *, trainee=True):
     Members the next errand would fetch straight back stay. An activity team may go, since a finished
     activity can leave its last team on record. With ``trainee`` False the training project's trainee may
     go too, from the lead as well when the level reorder would then move it out (training.level_lead_slot).
+    While the PC is short the eggs may take every other slot, so then the strongest member stays too.
     """
     from .release import holds, partner, plan_partners
     state, party = policy.collection, snapshot.party
@@ -347,39 +367,47 @@ def hatch_spares(policy, snapshot, *, trainee=True):
     trainee_copy = None if trainee else partner(project.get('identity'), project.get('species'))
     trainee_leads = (trainee_copy is not None and bool(party) and holds({trainee_copy}, party[0])
                      and level_lead_slot(party) is not None)
-    slots = [i for i, mon in enumerate(party) if (i or trainee_leads) and not mon.egg
+    ace = max(party, key=lambda mon: (not mon.egg, mon.level)) if party and short(policy, snapshot) else None
+    slots = [i for i, mon in enumerate(party) if (i or trainee_leads) and not mon.egg and mon is not ace
              and not keeps_field_move(policy, snapshot, i) and mon.held_item != share and not holds(partners, mon)]
     return sorted(slots, key=lambda i: (bool(FIELD_MOVES.intersection(party[i].moves)),
                                         bool(party[i].held_item), party[i].level))
 
 
+def goes_first(policy, snapshot, stored):
+    """Whether a trainee waiting in the PC, or the partner of an in-game trade, needs the party slot before an egg."""
+    from .npc_trades import partner_waits
+    project = policy.collection.get('training')
+    return project and any(identity(mon) == project['identity'] for mon in stored) or partner_waits(policy, snapshot)
+
+
 def hatching(policy, snapshot, Goal):
     """Bring a few eggs from the PC into the party so the walks of other errands hatch them.
 
-    The trip starts once the party carries none and fills it up to HATCH_BATCH eggs.
+    The trip starts once the party carries none and fills it up to HATCH_BATCH eggs, or SHORT_BATCH while the PC is
+    short of room. It then ends for good once the party has no slot to give, so one free slot never starts a visit
+    for one more egg.
     """
     from .standdown import standing_down
-    state = policy.collection
+    state, most = policy.collection, batch(policy, snapshot)
     carried = sum(getattr(mon, 'egg', False) for mon in snapshot.party)
     stored = getattr(snapshot, 'stored', ())
     hatches = list(_hatches(policy, snapshot, stored))
     boxed = any(not pull_blocked(policy, snapshot, mon) for mon in hatches)
-    if not boxed and carried < HATCH_BATCH and state.get('hatch_fill') and hatches:
+    if not boxed and carried < most and hatches:
         refused_trip(policy, snapshot, hatches)
     # A Battle Tower run or a Time Capsule restore needs an exact party, so the eggs wait for it.
-    if (not boxed or carried >= HATCH_BATCH or state.get('breeding') or state.get('tower')
+    if (not boxed or carried >= most or state.get('breeding') or state.get('tower')
             or state.get('time_capsule_restore') or standing_down(policy, HATCH_KEY) or carried and not state.get('hatch_fill')):
         state.pop('hatch_fill', None)
         state.pop('hatch_ops', None)
         return None
-    # A trainee waiting in the PC needs the party slot first, and so does the partner of an in-game trade.
-    from .npc_trades import partner_waits
-    project = state.get('training') or {}
-    if project and any(identity(mon) == project['identity'] for mon in stored) or partner_waits(policy, snapshot):
+    if goes_first(policy, snapshot, stored):
         return None
+    project = state.get('training')
     if len(snapshot.party) >= 6 and (not hatch_spares(policy, snapshot) or free_slots(snapshot) < 1):
         # Once the holder is out the trip ends. Swapping it for one more egg would take a second visit.
-        if holder_out(policy, snapshot):
+        if holder_out(policy, snapshot) or most > HATCH_BATCH:
             state.pop('hatch_fill', None)
             state.pop('hatch_ops', None)
         return None
