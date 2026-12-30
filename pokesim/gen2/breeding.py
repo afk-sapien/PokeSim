@@ -17,8 +17,8 @@ from ..planning.ledger import FIELD_MOVES, box_wanted
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
 
-# Eggs carried at once, and while every egg hatches (hatches_all).
-HATCH_BATCH, FULL_BATCH = 3, 5
+# Eggs carried at once, beside the lead.
+HATCH_BATCH = 5
 # No new pair is bred while this many eggs wait in the party and the PC.
 WAITING_EGGS = 3
 # PC operations a hatching trip may take before it stands down instead of looping at the PC.
@@ -323,10 +323,6 @@ def _hatches(policy, snapshot, mons):
     return (mon for mon in eggs if keeps(mon.species, mon.dvs))
 
 
-def batch(policy, snapshot):
-    return FULL_BATCH if hatches_all(policy, snapshot) else HATCH_BATCH
-
-
 def carried(policy, snapshot, mon):
     """Whether a party member is an egg a hatching trip brought from the PC that is worth hatching, or a
     copy another rung withdrew for its own work (release.CLAIMS)."""
@@ -347,8 +343,7 @@ def put_away_rank(policy, snapshot, team, mon, owned):
     from .npc_trades import partner_waits
     refetched, sole = field_keep(policy.data, team, mon, owned)
     stays = carried(policy, snapshot, mon)
-    filling = (policy.collection.get('hatch_fill') and sum(row.egg for row in team) < batch(policy, snapshot)
-               and not partner_waits(policy, snapshot))
+    filling = policy.collection.get('hatch_fill') and not partner_waits(policy, snapshot)
     return stays and (not mon.egg or bool(filling)), refetched, stays, sole
 
 
@@ -392,20 +387,20 @@ def goes_first(policy, snapshot, stored):
 def hatching(policy, snapshot, Goal):
     """Bring a few eggs from the PC into the party so the walks of other errands hatch them.
 
-    The trip starts once the party carries none and fills it up to HATCH_BATCH eggs, or FULL_BATCH while every
-    egg hatches (hatches_all). That trip ends for good once the party has no slot to give, so one free slot never
-    starts a visit for one more egg.
+    The trip starts once the party carries none and fills it up to HATCH_BATCH eggs. While every egg hatches
+    (hatches_all) it ends for good once the party has no slot to give, so one free slot never starts a visit for
+    one more egg.
     """
     from .standdown import standing_down
-    state, most = policy.collection, batch(policy, snapshot)
+    state = policy.collection
     carried = sum(getattr(mon, 'egg', False) for mon in snapshot.party)
     stored = getattr(snapshot, 'stored', ())
     hatches = list(_hatches(policy, snapshot, stored))
     boxed = any(not pull_blocked(policy, snapshot, mon) for mon in hatches)
-    if not boxed and carried < most and hatches:
+    if not boxed and carried < HATCH_BATCH and hatches:
         refused_trip(policy, snapshot, hatches)
     # A Battle Tower run or a Time Capsule restore needs an exact party, so the eggs wait for it.
-    if (not boxed or carried >= most or state.get('breeding') or state.get('tower')
+    if (not boxed or carried >= HATCH_BATCH or state.get('breeding') or state.get('tower')
             or state.get('time_capsule_restore') or standing_down(policy, HATCH_KEY) or carried and not state.get('hatch_fill')):
         state.pop('hatch_fill', None)
         state.pop('hatch_ops', None)
@@ -415,7 +410,7 @@ def hatching(policy, snapshot, Goal):
     project = state.get('training')
     if len(snapshot.party) >= 6 and (not hatch_spares(policy, snapshot) or free_slots(snapshot) < 1):
         # Once the holder is out the trip ends. Swapping it for one more egg would take a second visit.
-        if holder_out(policy, snapshot) or most > HATCH_BATCH:
+        if holder_out(policy, snapshot) or hatches_all(policy, snapshot):
             state.pop('hatch_fill', None)
             state.pop('hatch_ops', None)
         return None

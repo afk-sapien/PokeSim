@@ -232,7 +232,7 @@ def test_a_boxed_egg_stops_its_line_from_breeding_again(real_data):
 
 
 def test_hatching_withdraws_boxed_eggs_into_a_free_party_slot(real_data):
-    from pokesim.gen2.breeding import FULL_BATCH, arrive, hatching, journey
+    from pokesim.gen2.breeding import HATCH_BATCH, arrive, hatching, journey
     from pokesim.gen2.menus import ChangeBox, Storage
     from pokesim.gen2.policy import Goal
     eggs = [egg(215, box=2, position=i, dvs=(i,) * 5) for i in range(7)]
@@ -250,8 +250,8 @@ def test_hatching_withdraws_boxed_eggs_into_a_free_party_slot(real_data):
     state.party, state.stored = (lead(), eggs[0]), tuple(eggs[1:])
     assert journey(policy, state, Goal) is None
     assert hatching(policy, state, Goal).key == 'collection_hatch_pc'
-    state.party = (lead(),) + tuple(eggs[:FULL_BATCH])
-    state.stored = tuple(eggs[FULL_BATCH:])
+    state.party = (lead(),) + tuple(eggs[:HATCH_BATCH])
+    state.stored = tuple(eggs[HATCH_BATCH:])
     assert hatching(policy, state, Goal) is None
     state.party = (lead(), eggs[0], mon(215, box=None, level=5))
     assert hatching(policy, state, Goal) is None
