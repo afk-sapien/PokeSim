@@ -78,6 +78,8 @@ class Activity(Kind):
     # An activity is suspended while other work holds the plan (policy.story). invariants.allowance writes the
     # number and the cap of a search.
     run = frozenset({'suspended', 'hunt_number', 'capped'})
+    # Whether a find lets the old copy go, so the hunt needs no place of its own (postgame.hunting).
+    swaps = False
 
     def goal_key(self, record):
         return record['kind'], self.tier
@@ -99,7 +101,8 @@ class Activity(Kind):
     def done(self, policy, snapshot, activity, current_time):
         from .collection import matching_time
         from .release import full
-        if full(policy, snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity['row'].get('species')):
+        if (not self.swaps and full(policy, snapshot) or not snapshot.can_catch
+                or no_ball(policy, snapshot, activity['row'].get('species'))):
             return True
         if not matching_time(activity['row']['time'], current_time):
             return True
@@ -131,6 +134,7 @@ class Activity(Kind):
 class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
+    swaps = True
     aim = 'better'
     run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail'}
 

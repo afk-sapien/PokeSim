@@ -373,6 +373,29 @@ def moved(s, p):
     return move
 
 
+def test_a_full_game_leaves_a_level_100_member_until_its_place_leaves_the_last_one_free(monkeypatch):
+    from pokesim.policies import collection
+    full = replace(boxed(postgame(party=FULL)), box_counts=(20,) * 12, boxed_pokemon=((1, 5),) * 20)
+    # BENCH and the party are the only copies of their species, so nothing may go.
+    [p] = errands(full)
+    assert p['lodger'] and p['trainee_key'] == key(SEAT) and moved(full, p) == ('give', 1)
+    # Below level 100, locked or the last with a field move, it stays.
+    assert errands(replace(full, party=(STRONG, replace(SEAT, level=99), *OTHERS))) == []
+    surfer = (STRONG, replace(SEAT, moves=(57, 0, 0, 0)), *OTHERS)
+    assert errands(replace(full, party=surfer)) == []
+    monkeypatch.setattr(collection, 'lodges', lambda row: False)
+    assert errands(full) == []
+    monkeypatch.undo()
+    # Once there the errand is done, and it runs only while no place is free.
+    inside = replace(full, party=(STRONG, *OTHERS), daycare=left(SEAT, 100), daycare_fee=100)
+    assert moved(inside, p) is None and errands(inside) == []
+    # A fresh plan, as after a restart, fetches it at two free places, and waits for the fee.
+    free = replace(inside, box_counts=(20,) * 11 + (19,))
+    [back] = errands(free)
+    assert 'lodger' not in back and moved(free, back) == ('take', None)
+    assert errands(replace(free, money=50)) == []
+
+
 def test_a_deposit_frees_a_seat_carries_the_copy_and_puts_the_same_seat_back():
     start = boxed(postgame(party=FULL), COPY)
     [p] = errands(start)

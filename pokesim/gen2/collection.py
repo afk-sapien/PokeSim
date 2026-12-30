@@ -1154,7 +1154,7 @@ def _alone(policy, goal, source, tier, value, frames):
 
 def short_work(rungs, mem, Goal, eggs):
     """Offer what goes before a turn: the enablers, the visits and the errands of a later catch."""
-    from .breeding import hatching, journey as breed
+    from .breeding import hatching, journey as breed, lodge
     from .celebi import journey as celebi
     from .champion_shop import journey as champion_shop
     from .gamecorner import journey as prizes
@@ -1187,7 +1187,7 @@ def short_work(rungs, mem, Goal, eggs):
     offer('celebi', ACTIVITY_FRAMES, lambda: celebi(policy, snapshot, Goal))
     # Between two breeding turns a pair at the Day Care is visited until its egg is out.
     offer('breed', ACTIVITY_FRAMES,
-          lambda: breed(policy, snapshot, Goal) if policy.collection.get('breeding') or eggs else None)
+          lambda: (breed if policy.collection.get('breeding') or eggs else lodge)(policy, snapshot, Goal))
     for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS - ROAMERS.keys()):
         offer('returned', LEGEND_FRAMES, lambda dex=dex: legends(policy, snapshot, Goal, returned={dex}))
     offer('prizes', ACTIVITY_FRAMES, lambda: prizes(policy, snapshot, Goal))

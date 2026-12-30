@@ -178,10 +178,10 @@ def done(policy, snapshot, activity, current_time):
     return kinds.activity(activity).done(policy, snapshot, activity, current_time)
 
 
-def hunting(policy, snapshot):
-    """Whether a hunt may start now."""
+def hunting(policy, snapshot, swaps=False):
+    """Whether a hunt may start now. ``swaps`` says its find lets the old copy go, so it needs no place of its own."""
     from .release import full
-    return not full(policy, snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
+    return (swaps or not full(policy, snapshot)) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
 def offer(policy, snapshot, current_time, kind):
@@ -193,7 +193,7 @@ def offer(policy, snapshot, current_time, kind):
     if kind == 'marathon':
         from . import marathon
         return marathon.candidate(snapshot) if marathon.eligible(policy, snapshot, state(policy)['finished']) else None
-    if not hunting(policy, snapshot):
+    if not hunting(policy, snapshot, swaps=kind == 'quality'):
         return None
     return (quality if kind == 'quality' else shiny)(policy, snapshot, current_time)
 

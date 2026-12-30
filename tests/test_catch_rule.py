@@ -188,9 +188,10 @@ def test_gen2_a_missing_entry_waits_when_only_the_upgrade_slot_is_free(real_data
     assert room(policy, snapshot) == pcvalue.UPGRADE_RESERVE
     assert fight(policy, snapshot, mem).button != throw and policy.boxes_full
     assert pcvalue.boxes_full(policy.boxes_full, room(policy, snapshot))
-    # Nor does a shiny met by chance, which stays wild rather than take the place.
+    # A shiny met by chance is always kept, so it alone may take the place.
     snapshot.enemy_shiny, snapshot.roamers, snapshot.event = True, (), lambda flag: True
-    assert fight(policy, snapshot, mem).button != throw
+    shiny = SimpleNamespace(byte=mem.byte, read=lambda name, size: b'\x2a\xaa' if name == 'wEnemyMonDVs' else b'\xff' * size)
+    assert fight(policy, snapshot, shiny).button == throw
     snapshot.enemy_shiny = False
     spare = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(1,) * 5)
     policy.pc_rated = lambda snapshot, extra=(): pcvalue.rate([floor, spare, *extra])

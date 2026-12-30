@@ -286,6 +286,11 @@ def dark_cave_ahead(s):
 
 
 def reserve_to_deposit(s, *, prefer_completed=False):
+    return next(iter(reserves(s, prefer_completed=prefer_completed)), None)
+
+
+def reserves(s, *, prefer_completed=False):
+    """The party slots the team can spare, best choice first."""
     strongest = max(range(len(s.party)), key=lambda i: s.party[i].level, default=None)
     # The party's only Flash user stays until the run is through Rock Tunnel.
     kept = (15, 19, 57, 70) + ((FLASH,) if dark_cave_ahead(s) else ())
@@ -293,8 +298,8 @@ def reserve_to_deposit(s, *, prefer_completed=False):
                   and not any(move in kept
                               and not any(move in other.moves for j, other in enumerate(s.party) if j != i)
                               for move in p.moves)]
-    return min(candidates, key=lambda i: (not (prefer_completed and s.party[i].level >= 100),
-                                         s.party[i].level * 10 + potential(s.party[i].species))) if candidates else None
+    return sorted(candidates, key=lambda i: (not (prefer_completed and s.party[i].level >= 100),
+                                             s.party[i].level * 10 + potential(s.party[i].species)))
 
 
 def battles_to_level(mon, gain):

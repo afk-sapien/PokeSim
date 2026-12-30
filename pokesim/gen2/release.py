@@ -25,10 +25,10 @@ def headroom(snapshot):
 
 
 def room(policy, snapshot):
-    """Free slots a catch may fill, across the party and every box (pcvalue.reserve_allows), less those of a running
-    breeding project: its parents on their way home and its egg until that is held."""
+    """Free slots a catch may fill, across the party and every box (pcvalue.reserve_allows), less those of the
+    Pokémon at the Day Care, which come home, and of a breeding project's egg until that is held."""
     project = getattr(policy, 'collection', {}).get('breeding')
-    coming = sum(map(bool, snapshot.daycare)) + (not project.get('hatched')) if project else 0
+    coming = sum(map(bool, getattr(snapshot, 'daycare', None) or ())) + bool(project and not project.get('hatched'))
     return headroom(snapshot) + max(6 - len(getattr(snapshot, 'party', ())), 0) - coming
 
 
@@ -41,8 +41,8 @@ def last_place(policy, snapshot):
 
 
 def full(policy, snapshot):
-    """Whether no catch has a place: only the last one is left, and nothing may go to win it back at once. Every hunt
-    waits then, since the battle would refuse what it finds."""
+    """Whether only the last place is left and nothing may go to win it back at once. Only a better-copy hunt runs
+    then, since its find lets the old copy go. The battle takes the place for nothing else but a shiny."""
     from ..pcvalue import may_go
     if not last_place(policy, snapshot):
         return False
