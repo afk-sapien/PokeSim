@@ -105,6 +105,7 @@ class Entry:
     record: object = field(default=None, compare=False, hash=False)
     trade: bool = False     # the stock is a trade's give or an offered partner, so it holds a role but no floor
     friend: bool = False    # a recent arrival from a linked adventure (trade/friends.py)
+    linked: bool = False    # its trainer is a linked adventure's, so it came in a trade, however long ago
 
     @property
     def dex(self):
@@ -115,14 +116,18 @@ UNOWN = 201
 
 
 def group(dex, dvs):
-    """(dex, Unown letter), the letter from the DVs, 1 for A to 26 for Z (pret GetUnownLetter), or 0 for any
-    other species and an Unown without DVs."""
+    """(dex, Unown letter), or 0 for the letter of any other species and an Unown without DVs."""
     if dex != UNOWN or len(dvs) != 5:
         return (dex, 0)
     attack, defense, speed, special = dvs[1:]
-    first, second = attack << 4 | defense, speed << 4 | special
+    return (UNOWN, unown_letter((attack << 4 | defense, speed << 4 | special)))
+
+
+def unown_letter(dvs):
+    """Letter number, 1 for A to 26 for Z, from the two DV bytes (pret GetUnownLetter)."""
+    first, second = dvs[0], dvs[1]
     value = ((first & 0x60) << 1) | ((first & 0x06) << 3) | ((second & 0x60) >> 3) | ((second & 0x06) >> 1)
-    return (UNOWN, value // 10 + 1)
+    return value // 10 + 1
 
 
 INCOMING = (-1, 0)  # the slot of a copy not held yet (incoming)
@@ -499,7 +504,9 @@ def cover(rated, stay, need, inputs):
     free = rated[need if need > 1 else 0:]
     for row in beaten([row for row in free if coverable(row, inputs)], stay):
         row.idle, row.covered, row.status = True, row.status != 'spare', 'spare'
-    hold_scarce(rated, [row for row in stay if not row.idle])
+    stay = [row for row in stay if not row.idle]
+    hold_scarce(rated, stay)
+    hold_traded(rated, stay)
     hold_prized(rated, need)
 
 
@@ -513,6 +520,16 @@ def hold_scarce(rated, stay):
                                                   for other in stay)
         if not row.last and row.entry.slot != INCOMING:
             hold(row, NO_BETTER)
+
+
+def hold_traded(rated, stay):
+    """Each plain one of ``rated``, one species, that came from a linked adventure is a floor while none of ``stay``, or
+    of those held before it, covers it."""
+    for row in rated:
+        if ((row.entry.friend or row.entry.linked) and row.status != 'floor' and row.entry.slot != INCOMING
+                and not prize(row.entry) and not any(covers(other, row) for other in stay)):
+            hold(row, NO_BETTER)
+            stay = [*stay, row]
 
 
 def hold(row, reason):
@@ -550,7 +567,7 @@ def give_way(rated, need, inputs):
                     and row.status == 'floor' for row in rated)):
         for row in rated:
             row.yields = (row.status == 'floor' and row.entry.slot != INCOMING and coverable(row, inputs)
-                          and not scarce(row))
+                          and not scarce(row) and not row.entry.linked)
 
 
 def last_resort(rows, no_place):

@@ -758,7 +758,7 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
 
     class Policy(StoragePart):
         data = SimpleNamespace(species={16: {'name': 'Pidgey'}}, game='gold')
-        demand, collection, facts = {}, {}, Facts()
+        demand, collection, facts, memory = {}, {}, Facts(), None
         visit_team = SimpleNamespace(keys=frozenset())
         goal_watch = SimpleNamespace(expect=lambda dex, dvs, found: noted.append((dex, dvs)))
 

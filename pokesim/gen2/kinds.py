@@ -5,7 +5,9 @@ and ``collection['postgame']['activity']``. ``run`` names the fields written onc
 """
 from __future__ import annotations
 
-from ..pcvalue import RARITY_STEP
+import math
+
+from ..pcvalue import RARITY_STEP, group
 from ..planning.goals import GoalRun, Rules
 from ..stalls import ended
 from . import postgame as pg
@@ -133,7 +135,7 @@ class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
     aim = 'better'
-    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail'}
+    run = Activity.run | {'seen', 'caught', 'better', 'counted'}
 
     def search_row(self, activity):
         return activity['row']
@@ -147,15 +149,14 @@ class Quality(Activity):
     def searched(self, policy, snapshot, activity):
         new = {repr(row) for row in activity['seen']}
         species = activity['species']
-        # Older saves lack the tail the hunt set out to beat, so they beat today's best.
-        start = activity.setdefault('tail', pg.best_tail(policy, snapshot, species))
+        bars = pg.bars(policy, species, [dvs for _, dvs in activity['seen']])
         better = False
         for mon in pg.held(snapshot):
             if mon.species == species and repr(pg.ident(mon)) not in new:
                 activity['seen'] = [*activity['seen'], pg.ident(mon)]
                 activity['caught'] += 1
                 # Better as the PC counts it (pcvalue.worth).
-                better = better or pg.tail(policy.data, mon) * RARITY_STEP <= start
+                better = better or pg.tail(policy.data, mon) * RARITY_STEP <= bars.get(group(species, mon.dvs), math.inf)
         activity['better'] = activity.get('better') or better
         return activity['better'] or standing_down(policy, hunt_key(species))
 

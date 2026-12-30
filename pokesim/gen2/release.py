@@ -239,7 +239,7 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None, last=None, hard=None, let_go=None):
+          evolutions=None, last=None, hard=None, let_go=None, player=None):
     """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
@@ -248,7 +248,7 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     from collections import Counter
     from ..pcvalue import Inputs, no_place, rate
     from ..rarity import generic
-    rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested) + list(extra)
+    rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested, player) + list(extra)
     owned = getattr(snapshot, 'owned', None)
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
@@ -281,7 +281,8 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
                  plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
                  focus=hunt_focus(policy.collection), favor=favor, extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
-                 last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'))
+                 last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'),
+                 player=policy.player_id() if hasattr(policy, 'player_id') else None)
 
 
 def may_release(policy, snapshot, box, position):
@@ -468,13 +469,13 @@ def spares(snapshot, demand=None, keep=(), preferences=None, partners=(), owners
 
 
 def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=None, rewards=frozenset(),
-            requested=None):
+            requested=None, player=None):
     """The party and PC as pcvalue rows.
 
     ``names`` maps a species to its name. ``preferences`` are the stored trade preferences, ``partners`` the
     identities a plan relies on (plan_partners), ``stock`` the breeding stock species, ``owners`` the trainer
-    IDs of the player and linked adventures, ``rewards`` the League reward marks and ``requested`` maps a trade
-    key to an owner's release request.
+    IDs of the player and linked adventures, ``rewards`` the League reward marks, ``requested`` maps a trade
+    key to an owner's release request and ``player`` is the player's own trainer ID.
     """
     from ..pcvalue import Entry, group, held_origin
     from ..rewards import mark
@@ -494,7 +495,8 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
             mon.level, mon.experience, tuple(mon.dvs), tuple(mon.stat_exp), bool(mon.egg), origin,
             bool(locked & keys), holds(partners, mon), bool(offered & keys) or mon.species in stock,
             requested[named[index]] if index in named else '', mon,
-            bool(offered & keys) and mon.species not in stock, bool(friends & keys)))
+            bool(offered & keys) and mon.species not in stock, bool(friends & keys),
+            player is not None and mon.trainer_id != player and mon.trainer_id in owners))
     return rows
 
 

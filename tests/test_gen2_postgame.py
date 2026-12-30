@@ -126,16 +126,36 @@ def test_a_better_dv_hunt_ends_at_its_first_better_copy(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)
     first = mon(16)
-    # An older save's hunt has no starting tail.
     hunt = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': 1000, 'seen': [postgame.ident(first)], 'caught': 0}
     postgame.state(policy)['activity'] = hunt
     caught = [mon(16, position=1, trainer_id=99)]
     assert not postgame.done(policy, snapshot([lead()], [first] + caught), hunt, 'day')
-    assert hunt['tail'] == postgame.tail(data, first) and hunt['caught'] == 1
+    assert hunt['caught'] == 1
     caught.append(mon(16, position=2, dvs=(0, 12, 12, 12, 12)))
     assert postgame.done(policy, snapshot([lead()], [first] + caught), hunt, 'day') and hunt['caught'] == 2
     postgame.finish(policy)
     assert postgame.state(policy) == {'activity': None, 'finished': 1}
+
+
+def test_a_hunt_for_unown_rates_each_letter_by_itself(data, monkeypatch):
+    from pokesim.gen2 import postgame
+    from pokesim.pcvalue import group
+    plain_a, best_a, best_z = (0,) * 5, (15, 9, 9, 9, 9), (14, 15, 15, 15, 14)
+    assert [group(201, dvs)[1] for dvs in (plain_a, best_a, best_z)] == [1, 1, 26]
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {201: [row(5, 201)]})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    monkeypatch.setattr('pokesim.gen2.collection.wanted', lambda *args: False)
+    policy = expedition(data)
+    held = [mon(201, dvs=plain_a), mon(201, position=1, dvs=best_z)]
+    # The good Z is no bar for an A.
+    hunt = postgame.quality(policy, snapshot([lead()], held), 'day')
+    assert 0.1 < postgame.kept_chance(hunt['tail']) < 0.2
+    postgame.state(policy)['activity'] = hunt
+    held.append(mon(201, position=2, dvs=best_a))
+    assert postgame.done(policy, snapshot([lead()], held), hunt, 'day') and hunt['better']
+    # One in 20 of all copies is as rare as a better A must be, but hardly any of them is an A.
+    kept = postgame.kept_chance(postgame.best_tail(policy, snapshot([lead()], held), 201))
+    assert kept < 0.01 < postgame.tail(data, held[-1]) / 2
 
 
 def test_a_shiny_search_counts_encounters_without_a_cap_and_keeps_its_count_on_reload(data):

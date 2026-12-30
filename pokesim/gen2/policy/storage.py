@@ -34,12 +34,15 @@ class StoragePart:
             self.release_cache = (key, (storage_unit(self, snapshot), storage_unit(self, snapshot, direct=True)))
         return self.release_cache[1]
 
+    def player_id(self):
+        """The player's trainer id, or None without the cartridge's memory."""
+        return trainer_id(self.memory, self.data.game) if self.memory is not None else None
+
     def release_owners(self):
         """The original trainers whose Pokémon may be released: the player and the linked adventures. Without the
         cartridge's memory the rules ignore the trainer."""
         from ...trade.partners import owners
-        player = trainer_id(self.memory, self.data.game) if self.memory is not None else None
-        return owners(player, self.trade_partners())
+        return owners(self.player_id(), self.trade_partners())
 
     def rating_key(self, snapshot):
         """Everything the PC values read. A new input to the rating must be added here."""
