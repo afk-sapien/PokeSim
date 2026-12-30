@@ -367,10 +367,11 @@ def blocked(mon):
     return ''
 
 
-def protected(state, dvs, shiny=False):
+def protected(state, dvs, shiny=False, extra=False):
     """Why the owner or the collection keeps a Pokémon out of every automatic trade, or ''.
 
-    ``dvs`` are its five DVs and ``shiny`` a listing's own shiny mark.
+    ``dvs`` are its five DVs, ``shiny`` a listing's own shiny mark and ``extra`` says that a better shiny of its species
+    stays (worth.extra_shinies).
     """
     if state == KEEP:
         return 'Set to Never trade by you'
@@ -381,9 +382,9 @@ def protected(state, dvs, shiny=False):
     row = {'dvs': tuple(dvs)}
     if is_perfect(row):
         return 'Perfect DV Pokémon are never traded automatically'
-    if shiny or is_shiny(row):
+    if not extra and (shiny or is_shiny(row)):
         # Even when set to Prefer to trade.
-        return 'Shiny Pokémon are never traded automatically'
+        return 'A shiny Pokémon is traded automatically only while a better shiny one of its species stays'
     return ''
 
 
@@ -553,7 +554,8 @@ def update(store, payload, key, state):
         raise ValueError('This Pokémon left the collection or cannot be identified uniquely. Refresh and try again.')
     mon = matches[0]
     if state == FIRST and is_shiny(mon):
-        raise ValueError('Shiny Pokémon are never traded automatically, so they cannot be set to Prefer to trade.')
+        raise ValueError('Shiny Pokémon cannot be set to Prefer to trade. An extra one goes by itself when a linked '
+                         'adventure would gain it.')
     if state == FIRST and is_perfect(mon):
         raise ValueError('Perfect DV Pokémon are never traded automatically, so they cannot be set to Prefer to trade.')
     value = {'state': state, 'name': mon['name'], 'nick': mon['nick'], 'dex': mon['dex']}

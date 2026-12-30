@@ -49,7 +49,8 @@ class StorageController:
         failed, ``last`` is as in pcvalue.rate and the other inputs are as in team.entries."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles, favor,
-                              team, hunt_focus(project), getattr(collection, 'version', None), last)
+                              team, hunt_focus(project), getattr(collection, 'version', None), last,
+                              getattr(collection, 'wanted_shinies', frozenset()))
 
     @staticmethod
     def plan_inputs(project, collection=None, snapshot=None):
@@ -79,7 +80,7 @@ class StorageController:
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_rated(snapshot, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor,
                              extra, team, hunt_focus(project), getattr(collection, 'version', None),
-                             getattr(collection, 'let_go', None), last)
+                             getattr(collection, 'let_go', None), last, getattr(collection, 'wanted_shinies', frozenset()))
 
     @staticmethod
     def field_move_box(snapshot, goal_key):

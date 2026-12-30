@@ -356,7 +356,7 @@ class Registry:
         if not isinstance(settings, dict) or not isinstance(settings.get(aid), dict):
             return
         settings[aid] = {key: value for key, value in settings[aid].items()
-                         if key not in {'enabled', 'open_to_offers', 'across_owners'}}
+                         if key not in {'enabled', 'extra_shinies', 'open_to_offers', 'across_owners'}}
         self.db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (TRADE_SETTINGS, json.dumps(settings)))
 
     def request_lifecycle(self, aid, action, request_id, *, owner=LIBRARY_OWNER):

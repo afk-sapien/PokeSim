@@ -108,6 +108,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.visit_team = VisitTeam()
         self.shop_offers = set()
         self.demand = {}
+        # The extra shinies linked adventures would take (pcvalue.Inputs.wanted). Never saved.
+        self.wanted_shinies = frozenset()
         self.naming = Naming(seed)
         self.learning = False
         self.refusals = {}

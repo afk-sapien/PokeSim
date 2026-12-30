@@ -1,0 +1,235 @@
+"""An extra shiny goes to a linked adventure that gains it while a better one of its species stays
+(worth.extra_shinies), and never otherwise."""
+import random
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from pokesim import pcvalue
+from pokesim.app import coordinator as coordinator_module
+from pokesim.app import trade_settings
+from pokesim.pcvalue import incoming, rate
+from pokesim.runtime.participant import Participant, wanted_shinies
+from pokesim.trade.worth import POINTS, Receiver, extra_shinies
+from test_covered_release import Pc
+from test_managed_coordinator import setup  # noqa: F401  (fixture)
+from test_trade_diversity import completed, plain, selection, settled
+
+# A better attack is rarer among shinies of species 16.
+SHINIES = {attack: ((attack & 1) * 8, attack, 10, 10, 10) for attack in (2, 3, 6, 7, 10, 11, 14, 15)}
+BEST, GOOD, LOW = SHINIES[15], SHINIES[11], SHINIES[2]
+
+
+def two(**better):
+    """A PC with a better shiny of a species and an extra one, and its rating."""
+    pc = Pc()
+    pc.add(100, 50, 8, dvs=BEST, **better)
+    pc.add(20, 50, 2, dvs=GOOD)
+    return rate(pc.rows, pc.inputs)
+
+
+def test_only_a_shiny_a_better_one_covers_is_extra():
+    assert extra_shinies(two()) == {(1, 2)}
+    pc = Pc()
+    pc.add(20, 50, 2, dvs=GOOD)
+    assert extra_shinies(rate(pc.rows, pc.inputs)) == set()
+    # Neither covers the other: one has the level, the other is rarer.
+    pc.add(5, 50, 8, dvs=BEST)
+    assert extra_shinies(rate(pc.rows, pc.inputs)) == set()
+
+
+@pytest.mark.parametrize('claim', ['locked', 'requested', 'friend', 'stock', 'role'])
+def test_a_better_shiny_that_may_leave_covers_none(claim):
+    assert extra_shinies(two(**{claim: True})) == set()
+
+
+@pytest.mark.parametrize('claim', ['locked', 'requested', 'friend', 'stock', 'role'])
+def test_a_claimed_extra_shiny_stays(claim):
+    pc = Pc()
+    pc.add(100, 50, 8, dvs=BEST)
+    pc.add(20, 50, 2, dvs=GOOD, **{claim: True})
+    assert extra_shinies(rate(pc.rows, pc.inputs)) == set()
+
+
+def test_a_wanted_extra_shiny_goes_last_but_still_counts_as_room():
+    pc = Pc()
+    pc.add(100, 50, 8, dvs=BEST)
+    extra = pc.add(20, 50, 2, dvs=GOOD)
+    pc.add(100, 60, 500, dex=19)
+    better = pc.add(100, 50, 8, dex=21, dvs=BEST)
+    other = pc.add(20, 50, 2, dex=21, dvs=GOOD)
+    stock = pc.add(60, 40, 300, dex=19)
+    wanted = frozenset({(extra.dex, extra.dvs)})
+    assert pc.going(wanted=wanted)[-1] == extra and better not in pc.going(wanted=wanted)
+    assert set(pc.going()) == set(pc.going(wanted=wanted)) == {extra, other, stock}
+    assert all(pcvalue.may_go(row) for row in rate(pc.rows, pcvalue.replace(pc.inputs, wanted=wanted)) if row.entry in (extra, other))
+
+
+def test_an_earlier_rating_hears_of_a_new_wish():
+    pc = Pc()
+    pc.add(100, 50, 8, dvs=BEST)
+    extra = pc.add(20, 50, 2, dvs=GOOD)
+    first = rate(pc.rows, pc.inputs)
+    inputs = pcvalue.replace(pc.inputs, wanted=frozenset({(extra.dex, extra.dvs)}))
+    assert [row.wanted for row in rate(pc.rows, inputs, first)] == [False, True]
+    assert [row.wanted for row in rate(pc.rows, pc.inputs, rate(pc.rows, inputs))] == [False, False]
+
+
+def shiny(key, dvs=GOOD, level=20, dex=16, **changes):
+    return {**plain(key, dex, level=level), 'dvs': list(dvs), 'shiny': True, 'covered': True, 'extra_shiny': True, **changes}
+
+
+def holding(game, *mons):
+    return {**game, 'storage': {'pokemon': [{'box': 1, 'position': place, 'species': mon['dex'], **mon}
+                                            for place, mon in enumerate(mons, 1)]}}
+
+
+def copy(dvs, level=20, dex=16, **fields):
+    return {'dex': dex, 'level': level, 'dvs': list(dvs), 'name': '?', **fields}
+
+
+@pytest.mark.parametrize('held, gains', [((), True), ((LOW,), True), ((GOOD,), False), ((BEST,), False), ((LOW, BEST), False)])
+def test_only_a_game_without_one_as_rare_gains_it(held, gains):
+    receiver = Receiver(holding(settled(), *(copy(dvs) for dvs in held)))
+    assert bool(receiver.gain(shiny('extra')).points) is gains
+
+
+@pytest.fixture
+def games(setup, monkeypatch):  # noqa: F811
+    left, right = setup.data['left_id'], setup.data['right_id']
+    completed(setup, at=time.time() - 9000)
+    asked = {}
+    real = setup.coordinator._refresh_collection_demand
+
+    def refresh(inventories, left_out, paired, shinies):
+        asked.update(shinies)
+        return real(inventories, left_out, paired, shinies)
+    monkeypatch.setattr(setup.coordinator, '_refresh_collection_demand', refresh)
+
+    def play(mine, yours):
+        asked.clear()
+        found = selection(setup, monkeypatch, {left: mine, right: yours})
+        return found and 'extra' in found.values(), asked[left]
+    return SimpleNamespace(play=play, left=left, right=right, setup=setup)
+
+
+def test_an_extra_shiny_is_traded_and_held_for_it(games):
+    mine = settled(shiny('extra'))
+    assert games.play(mine, settled(plain('yours', 19))) == (True, [[16, *GOOD]])
+    assert games.play(mine, holding(settled(plain('yours', 19)), copy(BEST))) == (None, [])
+
+
+def test_an_unmarked_shiny_is_never_traded(games):
+    mine = settled(shiny('extra', covered=False, extra_shiny=False))
+    assert games.play(mine, settled(plain('yours', 19))) == (None, [])
+
+
+@pytest.mark.parametrize('switch', ['enabled', 'extra_shinies'])
+def test_the_switches_keep_extra_shinies_home(games, switch):
+    trade_settings.update(games.setup.registry, games.left, **{switch: False})
+    assert games.play(settled(shiny('extra')), settled(plain('yours', 19))) == (None, [])
+
+
+def test_it_waits_for_the_pair_like_any_useful_trade(games):
+    completed(games.setup, at=time.time() - 1000)
+    assert games.play(settled(shiny('extra')), settled(plain('yours', 19))) == (None, [[16, *GOOD]])
+
+
+def test_it_never_goes_back(games):
+    completed(games.setup, right_key='extra', at=time.time() - 8000)
+    assert games.play(settled(shiny('extra')), settled(plain('yours', 19)))[0] is None
+
+
+def test_a_pause_changes_no_wish_and_a_full_day_bounds_them(games):
+    many = [shiny(f'extra-{number}', dex=dex, dvs=dvs) for number, (dex, dvs) in
+            enumerate((dex, dvs) for dex in range(1, 100) for dvs in (GOOD, LOW))]
+    yours = settled(plain('yours', 19))
+    assert len(games.play(settled(*many), yours)[1]) == coordinator_module.SHINIES_HELD == 48
+    assert games.play({**settled(), 'trade_pause': 'In a battle'}, yours)[1] is None
+
+
+def test_an_extra_shiny_stays_while_one_of_its_species_is_hand_picked(games, monkeypatch):
+    mine = holding(settled(shiny('extra')), copy(BEST, 100, trade_key='better'), copy(GOOD, trade_key='extra'))
+    yours = settled(plain('yours', 19))
+    assert games.play(mine, yours)[0]
+    monkeypatch.setattr(games.setup.coordinator, 'hand_picked_keys', lambda: {(games.left, 'better')})
+    assert games.play(mine, yours) == (None, [])
+    picked = {'left_id': games.left, 'right_id': games.right, 'left_key': 'extra', 'right_key': 'yours'}
+    with pytest.raises(coordinator_module.Waiting, match='stays home'):
+        games.setup.coordinator._still_free(picked, [mine, yours], [mine['offers'][0], yours['offers'][0]])
+
+
+def participant(rated):
+    worker = object.__new__(Participant)
+    worker.emu = SimpleNamespace(policy=SimpleNamespace(pc_rated=lambda snapshot: rated()))
+    return worker
+
+
+@pytest.mark.parametrize('changed', ['', 'better left', 'better locked', 'extra locked', 'better lower'])
+def test_the_last_check_calls_the_trade_off_when_its_cover_is_gone(changed):
+    pc = Pc()
+    pc.add(20, 50, 2, dvs=GOOD)
+    pc.add(5 if changed == 'better lower' else 100, 50, 8, dvs=BEST, locked=changed == 'better locked')
+    sent, better = pc.rows
+    sent = pcvalue.replace(sent, slot=None, locked=changed == 'extra locked')
+    worker = participant(lambda: rate([sent, *([] if changed == 'better left' else [better])], pc.inputs))
+    if changed:
+        with pytest.raises(ValueError, match='No better shiny'):
+            worker.better_stays({}, None, 0)
+    else:
+        worker.better_stays({}, None, 0)
+    # A person's own trade is never checked.
+    worker.better_stays({'manual': True}, None, 0)
+
+
+def test_the_last_check_lets_a_plain_one_pass():
+    pc = Pc()
+    sent = pcvalue.replace(pc.add(20, 50, 2), slot=None)
+    participant(lambda: rate([sent], pc.inputs)).better_stays({}, None, 0)
+
+
+def test_a_bad_wish_is_refused():
+    assert wanted_shinies({'shinies': [[16, *GOOD]]}, frozenset()) == {(16, GOOD)}
+    assert wanted_shinies({'shinies': None}, {(16, GOOD)}) == {(16, GOOD)}
+    assert wanted_shinies({}, {(16, GOOD)}) == set()
+    for bad in ([[16]], [[16, 1, 2, 3, 4, '5']], 'all', [[16, *GOOD]] * 252):
+        with pytest.raises(ValueError):
+            wanted_shinies({'shinies': bad}, frozenset())
+
+
+@pytest.mark.parametrize('seed', range(30))
+def test_shinies_settle_and_no_game_loses_its_best(seed):
+    rng, pc = random.Random(seed), Pc()
+    for _ in range(18):
+        attack = rng.choice(list(SHINIES))
+        pc.add(rng.choice((5, 20, 60, 100)), 50, {15: 8, 11: 6, 7: 4, 3: 3}.get(attack, 2), dex=rng.choice((16, 19)), dvs=SHINIES[attack])
+    games = [pc.rows[side::3] for side in range(3)]
+    homes = {id(entry): {side} for side, rows in enumerate(games) for entry in rows}
+
+    def best(rows):
+        return {dex: min(pc.shares[entry.dvs] for entry in rows if entry.dex == dex) for dex in {entry.dex for entry in rows}}
+
+    def moves():
+        for side, rows in enumerate(games):
+            offered = extra_shinies(rate(rows, pc.inputs))
+            for entry in rows:
+                for other in {0, 1, 2} - {side}:
+                    new = incoming(entry.dex, entry.name, entry.level, dvs=entry.dvs, stat_exp=entry.stat_exp)
+                    after = rate([*games[other], new], pc.inputs)
+                    if (entry.slot[0] + 1, entry.slot[1] + 1) in offered and worth_it(after):
+                        yield side, other, entry
+
+    while (move := next(moves(), None)):
+        side, other, entry = move
+        before = best(games[side])
+        games[side] = [row for row in games[side] if row is not entry]
+        games[other] = [*games[other], entry]
+        assert best(games[side]) == before
+        assert other not in homes[id(entry)]
+        homes[id(entry)].add(other)
+
+
+def worth_it(rows):
+    from pokesim.trade.worth import takes_shiny
+    return bool(POINTS['Shiny'] and takes_shiny(rows))

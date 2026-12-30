@@ -160,6 +160,7 @@ class Inputs:
     hard: dict = field(default_factory=dict)    # hard_to_get
     let_go: dict = field(default_factory=dict)
     no_place: bool = False
+    wanted: frozenset = frozenset()    # The (dex, DVs) of the extra shinies linked adventures would take.
 
 
 def no_place(snapshot):
@@ -201,6 +202,7 @@ class Rated:
     last: bool = False    # Goes only when nothing else can (hold_scarce).
     yields: bool = False    # A newest arrival, or a plain copy beside a level 100 shiny (give_way): may be the last_resort.
     needed: bool = False    # A newest arrival the game would keep for itself, such as for an evolution.
+    wanted: bool = False    # An extra shiny (extra_shiny) a linked adventure would take.
 
     @property
     def second(self):
@@ -377,9 +379,9 @@ class Rating(list):
                 now[entry.group].append(entry)
         wants = lambda inputs, group: (inputs.demand.get(group[0]), inputs.wishes.get(group[0]),  # noqa: E731
                                        group[0] in inputs.focus, inputs.let_go.get(group_key(group)))
-        team = {dex for dex, _ in inputs.team ^ self.inputs.team}
+        moved = {dex for dex, _ in (inputs.team ^ self.inputs.team) | (inputs.wanted ^ self.inputs.wanted)}
         return {group: before[group] for group, copies in now.items()
-                if len(copies) == len(before[group]) and group[0] not in team and needed(group[0]) == self.needed(group[0])
+                if len(copies) == len(before[group]) and group[0] not in moved and needed(group[0]) == self.needed(group[0])
                 and wants(inputs, group) == wants(self.inputs, group)
                 and all(same_record(entry.record, row.entry.record) and entry == row.entry
                         for entry, row in zip(copies, before[group]))}
@@ -519,6 +521,19 @@ def cover(rated, stay, need, inputs):
     hold_scarce(rated, stay)
     hold_traded(rated, stay)
     hold_prized(rated, need)
+    for row in rated:
+        row.wanted = extra_shiny(row) and (row.entry.dex, row.entry.dvs) in inputs.wanted
+
+
+def extra_shiny(row):
+    """Whether ``row`` is a boxed shiny that may go, since a better one of its species stays (hold_prized)."""
+    return row.status == 'spare' and prize(row.entry) == 'shiny' and row.entry.slot not in (None, INCOMING)
+
+
+def better_shiny_stays(rated, row):
+    """Whether another shiny of ``rated`` that nobody may take away covers the shiny ``row``, by the rule hold_prized
+    uses. A trade asks it once the one it sends is in the party, where no copy counts as spare."""
+    return any(prize(other.entry) == 'shiny' and not claimed(other.entry) and covers(other, row) for other in rated)
 
 
 def hold_scarce(rated, stay):
@@ -1034,7 +1049,7 @@ def needed_for_trades(rated):
 
 
 # Where a release takes a copy (step), an owner's request first.
-ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, PRIZED, LAST = range(10)
+ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, PRIZED, WANTED, LAST = range(11)
 
 
 def no_use(row):
@@ -1054,7 +1069,7 @@ def step(row, place):
         return COVERED_100 if row.entry.level == 100 else COVERED
     if row.status == 'kept':
         return KEPT
-    return (PLAIN if no_use(row) else GOOD, STOCK, PRIZED)[place]
+    return (PLAIN if no_use(row) else GOOD, STOCK, WANTED if row.wanted else PRIZED)[place]
 
 
 def turns(rated):

@@ -69,7 +69,7 @@ def test_changes_to_different_adventures_at_once_all_stick():
 
 def test_settings_default_on_and_switch_per_adventure(setup):  # noqa: F811
     aid = setup.data['left_id']
-    closed = {'open_to_offers': False, 'across_owners': False}
+    closed = {'extra_shinies': True, 'open_to_offers': False, 'across_owners': False}
     assert trade_settings.get(setup.registry, aid) == {'enabled': True, **closed}
     assert trade_settings.update(setup.registry, aid, enabled=False) == {'enabled': False, **closed}
     assert trade_settings.update(setup.registry, aid, open_to_offers=True)['open_to_offers'] is True
@@ -243,7 +243,7 @@ def test_auto_settings_route_reads_writes_and_respects_view_only(managed, monkey
     client, aid = managed.client, managed.aid
     path = f'/api/v1/interactions/auto-settings?adventure_id={aid}'
     data = client.get(path).json()
-    closed = {'open_to_offers': False, 'across_owners': False}
+    closed = {'extra_shinies': True, 'open_to_offers': False, 'across_owners': False}
     assert data == {'adventure_id': aid, 'enabled': True, **closed, 'viewer_only': False, 'can_change': True}
     saved = client.put(path, json={'enabled': False}).json()
     assert saved == {'adventure_id': aid, 'enabled': False, **closed, 'viewer_only': False}

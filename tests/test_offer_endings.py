@@ -44,7 +44,7 @@ def test_an_adventure_changes_hands_only_after_its_running_trade(quiet, people):
 def test_a_new_owner_starts_with_the_trading_switches_at_their_defaults(quiet, people):  # noqa: F811
     from pokesim.app import trade_settings
     registry = quiet.manager.registry
-    defaults = {'enabled': True, 'open_to_offers': False, 'across_owners': False}
+    defaults = {'enabled': True, 'extra_shinies': True, 'open_to_offers': False, 'across_owners': False}
     for aid in (people.red, people.blue):
         trade_settings.update(registry, aid, enabled=False, open_to_offers=True, across_owners=True)
     # Bob gives Blue to Alice, who never chose to trade it with other people.

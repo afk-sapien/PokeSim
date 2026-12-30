@@ -245,7 +245,7 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None, last=None, hard=None, let_go=None, player=None):
+          evolutions=None, last=None, hard=None, let_go=None, player=None, wanted=frozenset()):
     """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
@@ -259,7 +259,7 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
                              evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned),
-                             hard=hard or {}, let_go=let_go or {}, no_place=no_place(snapshot)), last)
+                             hard=hard or {}, let_go=let_go or {}, no_place=no_place(snapshot), wanted=wanted), last)
 
 
 def team_keys(party):
@@ -288,7 +288,8 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
                  focus=hunt_focus(policy.collection), favor=favor, extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
                  last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'),
-                 player=policy.player_id() if hasattr(policy, 'player_id') else None)
+                 player=policy.player_id() if hasattr(policy, 'player_id') else None,
+                 wanted=getattr(policy, 'wanted_shinies', frozenset()))
 
 
 def may_release(policy, snapshot, box, position):

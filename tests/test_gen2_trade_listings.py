@@ -61,6 +61,23 @@ def test_a_trained_double_is_offered_unless_it_won_the_league_or_is_raised_next(
     assert not offered['k1']
 
 
+def test_a_shiny_is_offered_only_as_an_extra_one_nobody_locked(emu, monkeypatch):
+    from pokesim.gen2 import league
+    from pokesim.trade import worth
+    rows = payload()
+    rows['storage']['pokemon'] += [boxed(3, 9, shiny=True, trade_preference='locked'), boxed(3, 10, shiny=True)]
+    monkeypatch.setattr(trading, 'room_for', lambda *args: lambda key: True)
+    emu.snapshot.stored += tuple(SimpleNamespace(box=0, position=place, held_item=0) for place in (8, 9))
+    for name in ('given', 'trained_doubles', 'covered_offers'):
+        monkeypatch.setattr(worth, name, lambda rated: frozenset())
+    monkeypatch.setattr(worth, 'extra_shinies', lambda rated: frozenset({(1, 3), (1, 9)}))
+    monkeypatch.setattr(league, 'apply', lambda seen, store, data: {
+        'storage': {'pokemon': [{**mon, 'elite_four_wins': 0} for mon in seen['storage']['pokemon']]}})
+    emu.policy.pc_rated, emu.store = lambda snapshot: [], SimpleNamespace()
+    offered = {row['trade_key']: (row['covered'], row['extra_shiny']) for row in trading.offers(emu, rows)}
+    assert offered['k3'] == (True, True) and not {'k9', 'k10'} & offered.keys()
+
+
 def test_an_arrival_is_offered_only_as_a_present(emu, monkeypatch):
     from pokesim.gen2 import presents
     from pokesim.trade import worth

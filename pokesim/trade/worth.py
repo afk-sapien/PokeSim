@@ -104,6 +104,27 @@ def trained_doubles(rated):
                      and any(pcvalue.covers(other, row) for other in stay))
 
 
+def covered_offers(rated):
+    """The boxed slots of the covered copies worth a trade before they are released, at level 100 or one in 100 or
+    rarer, as (box, position) counted from 1. They go only where they are better than what is held."""
+    return frozenset((row.entry.slot[0] + 1, row.entry.slot[1] + 1) for row in rated
+                     if row.covered and (row.entry.level == 100 or row.rarity <= 1 / 100))
+
+
+def extra_shinies(rated):
+    """The boxed slots of the shinies a trade may give, as (box, position) counted from 1. They are those the next
+    release may take, less one the owner asked to release."""
+    return frozenset((row.entry.slot[0] + 1, row.entry.slot[1] + 1) for row in rated
+                     if pcvalue.extra_shiny(row) and not row.entry.requested)
+
+
+def takes_shiny(rows):
+    """Whether a PC gains the new shiny, the last of ``rows``: it has none of the species, or only more common ones."""
+    new = rows[-1]
+    held = [row for row in rows[:-1] if row.entry.group == new.entry.group and pcvalue.shiny(row.entry)]
+    return new.status != 'spare' and all(None not in (row.rarity, new.rarity) and new.rarity < row.rarity for row in held)
+
+
 # The Entry fields a shipped row carries.
 SHIPPED = tuple(field for field in fields(Entry) if field.name not in ('name', 'record'))
 SEQUENCES = ('slot', 'group', 'dvs', 'stat_exp')
@@ -186,6 +207,8 @@ class Receiver:
             return Gain(NEW_ENTRY * len(new), 'New entry', new)
         rows = self.rated(mon)
         found = pcvalue.verdict(rows)
+        if pcvalue.shiny(rows[-1].entry) and not takes_shiny(rows):
+            return Gain(0, 'A shiny as rare is held', covered=True)
         return Gain(POINTS.get(found.reason, 0) if found.keep else 0, found.reason,
                     covered=pcvalue.covered_on_arrival(rows))
 

@@ -11,8 +11,9 @@
     ['name', 'Species name'], ['nick', 'Nickname']]
   const RATINGS = [['all', 'All ratings'], ['shiny', '★ Shiny partners'], ['3plus', '3★ and better'], ['4', '4★ Perfect'],
     ['3', '3★'], ['2', '2★'], ['1', '1★'], ['unknown', 'Unknown DVs']]
-  // Every Pokémon can be traded unless it is locked, shiny or perfect.
-  const NO_AUTO = {state: 'No auto trades', note: 'Shiny or perfect DVs'}
+  // Every Pokémon can be traded unless it is locked or perfect, a shiny only while a better one stays.
+  const NO_AUTO = {state: 'No auto trades', note: 'Perfect DVs'}
+  const EXTRA = {state: 'Only extras trade', note: 'A better shiny one of its species always stays'}
   const SETTINGS = [['all', 'All Pokémon'], ['auto', 'Can trade'], ['keep', 'Locked'], ['protected', 'Shiny or perfect']]
   const sortDefaults = {box: 'asc', battle_power: 'desc', power: 'desc', stat_total: 'desc', level: 'desc', HP: 'desc', Attack: 'desc', Defense: 'desc', Speed: 'desc', Special: 'desc', 'Special Attack': 'desc', 'Special Defense': 'desc', dv_stars: 'desc', dvs: 'desc', stat_exp: 'desc', experience: 'desc', dex: 'asc', name: 'asc', nick: 'asc'}
 
@@ -65,7 +66,7 @@
   }
 
   const isLocked = mon => Boolean(mon && (mon.trade_setting === 'keep' || mon.trade_locked))
-  const isProtected = mon => Boolean(mon && (mon.shiny || mon.perfect_dvs))
+  const isProtected = mon => Boolean(mon?.perfect_dvs)
   function lockIcon(locked = true, extra = '') {
     const shackle = locked ? 'M3 1h6v1H3zM2 2h1v3H2zM9 2h1v3H9z' : 'M3 0h6v1H3zM2 1h1v4H2zM9 1h1v2H9z'
     return `<svg class="lock-icon${extra ? ' ' + extra : ''}" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="${shackle}M1 5h10v6H1zM5 7v2h2V7z"/></svg>`
@@ -79,15 +80,21 @@
     if (options.stale) return 'Waiting for the PC to update.'
     return ''
   }
+  // The lock's label and what a press does.
+  function lockWords(mon, locked) {
+    if (locked) return ['Locked', 'Locked: never traded automatically. Press to unlock.']
+    return mon.shiny ? [EXTRA.state, `${EXTRA.note}. Press to lock.`]
+      : ['Tradeable', 'Tradeable: may be traded automatically. Press to lock.']
+  }
   // Options: busy (a change is saving), viewer, stale and note (a refused change to show under it).
   function lockControl(mon, options = {}) {
     // A copy at the Day Care is never traded.
     if (!mon || mon.egg || mon.day_care) return ''
-    if (isProtected(mon)) return `<div class="pc-lock-row"><span class="tag trade-tag trade-tag--protected lock-stamp" title="${mon.shiny ? 'Shiny' : 'Perfect DV'} Pokémon are never traded automatically. The best one of each species is never released.">${lockIcon(true)}${NO_AUTO.state}</span></div>`
+    if (isProtected(mon)) return `<div class="pc-lock-row"><span class="tag trade-tag trade-tag--protected lock-stamp" title="Perfect DV Pokémon are never traded automatically. The best one of each species is never released.">${lockIcon(true)}${NO_AUTO.state}</span></div>`
     const locked = isLocked(mon)
     const blocked = lockBlocked(mon, options)
-    const label = locked ? 'Locked' : 'Tradeable'
-    const title = blocked || (locked ? 'Locked: never traded automatically. Press to unlock.' : 'Tradeable: may be traded automatically. Press to lock.')
+    const [label, press] = lockWords(mon, locked)
+    const title = blocked || press
     const why = blocked ? `<span class="vh">, ${esc(blocked)}</span>` : ''
     return `<div class="pc-lock-row"><button type="button" class="lock-toggle" data-lock-key="${esc(mon.trade_key || '')}" data-locked="${locked ? 'true' : 'false'}"${blocked || options.busy ? ' disabled' : ''}${options.busy ? ' aria-busy="true"' : ''} title="${esc(title)}">${lockIcon(locked)}<span>${label}</span>${why}</button>${options.note ? `<p class="lock-note" role="status">${esc(options.note)}</p>` : ''}</div>`
   }
@@ -122,7 +129,7 @@
     const blocked = options.blocked ? String(options.blocked) : ''
     const locked = options.locked ?? isLocked(mon)
     const level = Number.isFinite(mon.level) ? mon.level : null
-    const label = `${esc(mon.nick || mon.name)}${level === null ? '' : `, level ${level}`}${mon.type_names?.length ? ', ' + esc(mon.type_names.join(' / ')) : ''}, ${mon.day_care ? 'at the Day Care' : mon.box === 0 ? 'party' : `box ${mon.box}`}${', ' + ratingLabel(mon)}${mon.shiny ? ', shiny, never traded automatically' : ''}${mon.perfect_dvs ? ', perfect DVs, never traded automatically' : ''}${locked ? ', locked, never traded automatically' : ''}${options.label ? ', ' + esc(options.label) : ''}${blocked ? `, cannot be picked: ${esc(blocked)}` : ''}`
+    const label = `${esc(mon.nick || mon.name)}${level === null ? '' : `, level ${level}`}${mon.type_names?.length ? ', ' + esc(mon.type_names.join(' / ')) : ''}, ${mon.day_care ? 'at the Day Care' : mon.box === 0 ? 'party' : `box ${mon.box}`}${', ' + ratingLabel(mon)}${mon.shiny ? ', shiny' : ''}${mon.perfect_dvs ? ', perfect DVs, never traded automatically' : ''}${locked ? ', locked, never traded automatically' : ''}${options.label ? ', ' + esc(options.label) : ''}${blocked ? `, cannot be picked: ${esc(blocked)}` : ''}`
     const classes = ['pc-mon', mon.perfect_dvs ? 'perfect-entry' : '', blocked ? 'is-blocked' : '', options.pressed ? 'is-chosen' : ''].filter(Boolean).join(' ')
     const state = [options.pressed !== undefined ? ` aria-pressed="${options.pressed ? 'true' : 'false'}"` : '', blocked ? ` aria-disabled="true" title="${esc(blocked)}"` : ''].join('')
     const metrics = options.all ? `<span class="pc-metrics"><span class="pc-power">Battle Power <b>${Number.isFinite(mon.battle_power) ? mon.battle_power.toLocaleString() : 'Unavailable'}</b></span><span>Stat Power <b>${Number.isFinite(mon.power) ? mon.power.toLocaleString() : 'Unavailable'}</b></span><span>Total DVs <b>${formatTotal(mon, 'dvs')}</b></span><span>Stat exp. <b>${formatTotal(mon, 'stat_exp')}</b></span></span>` : ''
@@ -211,12 +218,13 @@
 
   function tradeState(mon) {
     if (isProtected(mon)) return NO_AUTO
-    return mon.trade_key && isLocked(mon) ? {state: 'Locked', note: 'Never traded automatically. Change it on the PC page'} : null
+    if (mon.trade_key && isLocked(mon)) return {state: 'Locked', note: 'Never traded automatically. Change it on the PC page'}
+    return mon.shiny ? EXTRA : null
   }
 
   function tradeBadge(trade) {
     if (!trade) return ''
-    const key = trade === NO_AUTO ? 'protected' : 'keep'
+    const key = trade === NO_AUTO || trade === EXTRA ? 'protected' : 'keep'
     return `<span class="tag trade-tag trade-tag--${key}" title="${esc(trade.state)}${trade.note ? `. ${esc(trade.note)}` : ''}">${lockIcon(true)}${esc(trade.state)}</span>`
   }
 
@@ -374,7 +382,7 @@
     return value && value !== 'all'
   })
 
-  globalThis.MonGrid = {esc, SORTS, RATINGS, SETTINGS, NO_AUTO, sortDefaults, statTotal, sortValue, compare,
+  globalThis.MonGrid = {esc, SORTS, RATINGS, SETTINGS, NO_AUTO, EXTRA, sortDefaults, statTotal, sortValue, compare,
     formatTotal, ratingLabel, ratingBadge, isLocked, lockIcon, lockControl, saveLock, tradeLink, matches, card, paint, detail, detailCard, detailLinks, tradeState, statPower, toolbar, generation,
     orderLabels, bind, apply, filtered}
 })()

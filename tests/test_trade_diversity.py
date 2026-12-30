@@ -219,17 +219,47 @@ def test_a_trained_copy_only_goes_to_a_friend_and_after_every_other_spare(setup,
     assert selection(setup, monkeypatch, inventories) is None
 
 
+# A trained one below level 100 may go to a friend as well.
+@pytest.mark.parametrize('trained', [False, True])
+@pytest.mark.parametrize('ago, happens', [(1700, False), (1900, True)])
+def test_a_covered_copy_goes_after_the_usual_wait_where_it_is_better(setup, monkeypatch, trained, ago, happens):
+    completed(setup, at=time.time() - ago)
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(offer('double', 16, covered=True, trained=trained)), right: settled(plain('yours', 19))}
+    assert (selection(setup, monkeypatch, inventories) is not None) == happens
+
+
+def test_a_covered_copy_never_returns_to_a_game_it_was_in(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(offer('double', 16, covered=True)), right: settled(plain('yours', 19))}
+    completed(setup, at=time.time() - 9000)
+    assert selection(setup, monkeypatch, inventories) is not None
+    completed(setup, right_key='double', at=time.time() - 9000)
+    assert selection(setup, monkeypatch, inventories) is None
+
+
+def test_a_covered_copy_that_is_no_better_goes_to_no_friend(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('double', 25, covered=True)), right: settled(plain('yours', 19))}
+    assert selection(setup, monkeypatch, inventories) is None
+    # Nor when only the other side gains.
+    inventories[right] = settled(offer('better', 19))
+    assert selection(setup, monkeypatch, inventories) is None
+    inventories[left]['offers'][0]['trained'] = True
+    assert 'double' in selection(setup, monkeypatch, inventories).values()
+
+
 def test_a_spare_goes_before_a_trained_copy(setup, monkeypatch):
     left, right = setup.data['left_id'], setup.data['right_id']
     inventories = {left: settled(plain('a-raised', 25, trained=True), plain('z-spare', 16)), right: settled(plain('yours', 19))}
     assert 'z-spare' in selection(setup, monkeypatch, inventories).values()
 
 
-def test_no_game_waits_for_a_missing_species_only_a_trained_copy_offers(setup, monkeypatch):
+def test_no_game_waits_for_a_missing_species_only_a_trained_or_covered_copy_offers(setup, monkeypatch):
     c, (left, right) = setup.coordinator, (setup.data['left_id'], setup.data['right_id'])
     asked = {}
     monkeypatch.setattr(c, '_request', lambda aid, operation, data: asked.update({aid: data['supply']}))
-    c._refresh_collection_demand([(left, inventory(offer('raised', 1, trained=True), offer('spare', 2))), (right, inventory(offer('own', 19)))])
+    c._refresh_collection_demand([(left, inventory(offer('raised', 1, trained=True), offer('spare', 2), offer('double', 3, covered=True))), (right, inventory(offer('own', 19)))])
     assert asked[right] == [2]
 
 

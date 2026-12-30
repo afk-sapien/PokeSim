@@ -271,7 +271,7 @@ def install_auto_settings(app, manager, rights):
         aid = validate_id(adventure_id)
         data = await json_body(request)
         if not data or set(data) - set(trade_settings.SWITCHES):
-            raise HTTPException(400, 'Send enabled, open_to_offers or across_owners')
+            raise HTTPException(400, f"Send one of {', '.join(trade_settings.SWITCHES)}")
 
         def write():
             if manager.builder.viewer_only(aid):

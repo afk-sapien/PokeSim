@@ -398,13 +398,23 @@ test('the popup has one lock toggle that reflects the saved setting', async () =
   }
 })
 
-test('shiny Pokémon are never traded, the best one is never released and eggs have no lock', async () => {
-  const view = pc([], '?box=party', [mon(undefined, undefined, 20, {slot: 1, trade_key: 'k', shiny: true}), mon(undefined, undefined, 1, {slot: 2, trade_key: 'e', egg: true})])
+test('a shiny can be locked and says that only an extra one is traded', async () => {
+  for (const [setting, label] of [['auto', 'Only extras trade'], ['keep', 'Locked']]) {
+    const view = pc([], '?box=party', [mon(undefined, undefined, 20, {slot: 1, trade_key: 'k', trade_setting: setting, shiny: true})])
+    await view.ready()
+    view.element('#pc-grid').onclick({target: {closest: () => ({dataset: {mon: '0'}})}})
+    const html = view.element('#pc-detail-body').innerHTML
+    assert.match(html, new RegExp(`class="lock-toggle"[^>]*data-locked="${setting === 'keep'}"[^]*<span>${label}</span>`))
+    assert.match(html, /title="Gen 2 shiny DVs\. The best shiny of each species always stays\."/)
+  }
+})
+
+test('perfect Pokémon are never traded and have no lock', async () => {
+  const view = pc([], '?box=party', [mon(undefined, undefined, 20, {slot: 1, trade_key: 'k', perfect_dvs: true})])
   await view.ready()
   view.element('#pc-grid').onclick({target: {closest: () => ({dataset: {mon: '0'}})}})
   const html = view.element('#pc-detail-body').innerHTML
   assert.equal(html.match(/<\/svg>No auto trades<\/span>/g).length, 1)
-  assert.match(html, /title="Gen 2 shiny DVs\. Never traded automatically\. The best shiny of each species is never released\."/)
   assert.doesNotMatch(html, /lock-toggle|Protected/)
 })
 

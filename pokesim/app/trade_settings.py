@@ -24,6 +24,7 @@ def _clean(entry):
     entry = entry if isinstance(entry, dict) else {}
     # Trading with other people is on only when the owner turned it on.
     return {'enabled': entry.get('enabled', True) is not False,
+            'extra_shinies': entry.get('extra_shinies', True) is not False,
             'open_to_offers': entry.get('open_to_offers') is True,
             'across_owners': entry.get('across_owners') is True}
 
@@ -37,7 +38,8 @@ def many(registry, ids):
     return {aid: _clean(stored.get(validate_id(aid))) for aid in ids}
 
 
-SWITCHES = {'enabled': 'Auto trading', 'open_to_offers': 'Open to offers', 'across_owners': 'Auto trading with other people'}
+SWITCHES = {'enabled': 'Auto trading', 'extra_shinies': 'Trade extra shinies', 'open_to_offers': 'Open to offers',
+            'across_owners': 'Auto trading with other people'}
 
 
 def update(registry, aid, **values):

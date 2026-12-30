@@ -89,10 +89,10 @@
   }
   function ownSetting(mon) {
     const offer = globalThis.TradeUI?.find?.(mon.key || mon.trade_key)
-    if (offer) return offer.shiny || offer.perfect_dvs ? 'protected' : offer.setting || 'auto'
-    if (mon.egg) return ''
-    if (mon.shiny || mon.perfect_dvs) return 'protected'
-    return mon.trade_setting || (mon.trade_key ? 'auto' : '')
+    if (!offer && mon.egg) return ''
+    const row = offer || mon
+    const setting = offer ? offer.setting || 'auto' : mon.trade_setting || (mon.trade_key ? 'auto' : '')
+    return row.perfect_dvs || row.shiny && setting !== 'keep' ? 'protected' : setting
   }
   const theirSetting = mon => mon.shiny || mon.perfect_dvs ? 'protected' : mon.trade_setting || ''
   function grid(target, cards, options) {
@@ -433,7 +433,7 @@
   }
   function trade(card, side) {
     const state = side === 'theirs' ? theirSetting(card) : ownSetting(card)
-    return state === 'protected' ? Grid.NO_AUTO
+    return state === 'protected' ? card.perfect_dvs ? Grid.NO_AUTO : Grid.EXTRA
       : side !== 'theirs' && state === 'keep' ? {state: 'Locked', note: 'Never traded automatically'} : false
   }
   function renderDetail() {
@@ -491,9 +491,12 @@
     $('#auto-switch-state').textContent = auto.enabled ? 'On' : 'Off'
     // Taking offers and trading with other people are the owner's choice.
     for (const other of document.querySelectorAll('.auto-switch[data-setting]')) {
-      const on = Boolean(auto[other.dataset.setting])
-      other.hidden = !auto.can_change
-      other.disabled = auto.viewer_only || autoBusy
+      // An adventure that trades nothing by itself trades no extra shiny either.
+      const extras = other.dataset.setting === 'extra_shinies'
+      const off = extras && !auto.enabled
+      const on = Boolean(auto[other.dataset.setting]) && !off
+      other.hidden = !extras && !auto.can_change
+      other.disabled = auto.viewer_only || autoBusy || off || auto.can_change === false
       other.setAttribute('aria-checked', String(on))
       other.querySelector('[data-switch-state]').textContent = on ? 'On' : 'Off'
     }
