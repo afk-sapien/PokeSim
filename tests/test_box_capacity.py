@@ -270,8 +270,8 @@ def test_one_copy_of_every_species_always_survives_a_release():
 
 
 def test_a_party_member_counts_as_the_surviving_copy():
-    s = snap(party=(mon(species=171, level=50),), stored_pokemon=((0, 171, 9, ''),),
-             box_counts=(1,) + (0,) * 11, boxed_pokemon=((171, 9),))
+    s = snap(party=(mon(species=165, level=50),), stored_pokemon=((0, 165, 9, ''),),
+             box_counts=(1,) + (0,) * 11, boxed_pokemon=((165, 9),))
     assert release_target(s) == (0, 0)
 
 
@@ -288,8 +288,8 @@ def test_equal_level_duplicates_keep_exactly_one():
 
 
 def test_an_evolution_partner_goes_after_every_plain_spare():
-    s = snap(party=(mon(),), stored_pokemon=((0, 124, 8, ''), (0, 124, 5, ''), (0, 171, 9, ''), (0, 171, 6, '')),
-             box_counts=(4,) + (0,) * 11, boxed_pokemon=((124, 8), (124, 5), (171, 9), (171, 6)))
+    s = snap(party=(mon(),), stored_pokemon=((0, 124, 8, ''), (0, 124, 5, ''), (0, 165, 9, ''), (0, 165, 6, '')),
+             box_counts=(4,) + (0,) * 11, boxed_pokemon=((124, 8), (124, 5), (165, 9), (165, 6)))
     assert release_target(s) == (0, 1)
     assert release_target(s, {124}) == (0, 3)
 

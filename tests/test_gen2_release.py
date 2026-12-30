@@ -327,7 +327,7 @@ def test_a_copy_for_trade_is_hunted_only_while_no_rated_copy_would_go_for_it(mon
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     names = {16: 'Pidgey', 19: 'Rattata', 79: 'Slowpoke'}
     policy = SimpleNamespace(data=SimpleNamespace(species={dex: {'name': name} for dex, name in names.items()},
-                                                  game='crystal'),
+                                                  game='crystal', encounters=[{'species': dex} for dex in names]),
                              demand={16: 1, 79: 1}, collection={}, trade_preferences=lambda: {})
     pidgeys = [mon(16, position=0), mon(16, position=1)]
     rattatas = [mon(19, position=2 + index) for index in range(12)]

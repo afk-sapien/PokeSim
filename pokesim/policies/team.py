@@ -116,9 +116,8 @@ def team_keys(party):
 
 def spare_copies(s, stock=()):
     """Boxed duplicates that may be given up, lowest value first, as (box, position, level)."""
-    from ..pcvalue import queue
-    return [(*row.entry.slot, row.entry.level) for row in queue(release_rated(s, stock=stock))
-            if row.status == 'spare' and not row.entry.requested]
+    from ..pcvalue import gives, queue
+    return [(*row.entry.slot, row.entry.level) for row in queue(release_rated(s, stock=stock), gives)]
 
 
 # The last release_target inputs, its answer, and what release_note tells about it.

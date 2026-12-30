@@ -83,7 +83,7 @@ def entries(party, stored, line=None):
 def spares(party, stored, inventory, demand=None):
     """The boxed records a trade may give (pcvalue.gives), lowest value first."""
     rated = pcvalue.rate(entries(party, stored), inputs(inventory, demand))
-    return [row.entry.record for row in pcvalue.queue(rated) if pcvalue.gives(row)]
+    return [row.entry.record for row in pcvalue.queue(rated, pcvalue.gives)]
 
 
 def given(rated):

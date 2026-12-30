@@ -65,7 +65,7 @@ def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare
     event = [trainee(144, (1, index), 300000 - 50000 * index, origin='legendary') for index in range(3)]
     # The party holds the most trained Charizard, which covers the boxed one.
     party, boxed = trainee(6, None, 300000), trainee(6, (1, 3), 150000)
-    # A gift spare is hard to replace, so it goes after a caught trained copy.
+    # A gift spare is hard to replace, so without a level 100 it goes last.
     gift, spare = trainee(16, (1, 4), 0, BEST, origin='gift'), trainee(16, (1, 5), 0, origin='gift')
     rows = [best, top, extra, shiny, plain, trained_shiny, *event, party, boxed, gift, spare]
     rated = {row.entry: row for row in rate(rows)}
@@ -75,7 +75,7 @@ def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare
     assert all(rated[copy].status == 'floor' for copy in event)
     assert rated[boxed].covered and not rated[extra].covered
     assert rated[spare].score > rated[extra].score
-    assert [row.entry for row in queue(rated.values())] == [boxed, extra, spare, shiny]
+    assert [row.entry for row in queue(rated.values())] == [boxed, extra, shiny, spare]
 
 
 def graded(dex, copies, **inputs):

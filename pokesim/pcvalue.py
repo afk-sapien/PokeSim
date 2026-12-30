@@ -1,10 +1,10 @@
 """One value score for every Pokémon in the PC, and one rule for making room, in all six games.
 
-When room is needed, the plain spares of no use go first, then the copies that one that stays covers, with at least
-their level and as rare (cover), then the others by score (turns), then the hard to replace ones (scarce), and last a
-covered second shiny or perfect one (hold_prized). Some never go (status floor): Keep-locked Pokémon, eggs, the party,
-the highest trained and every level 100 copy of a species, every legendary, the best and the rarest copy of a species
-(each Unown letter), and the copies a plan relies on. Copies its family or a linked adventure needs go late (status kept).
+When room is needed, the plain spares of no use go first, then the copies one that stays covers (cover), the others by
+score (turns), the hard to replace ones (scarce), a covered second shiny or perfect one (hold_prized), and last the
+scarce ones no level 100 covers (hold_scarce). Some never go (status floor): Keep-locked Pokémon, eggs, the party, the
+highest trained and every level 100 copy of a species, every legendary, the best and the rarest copy of a species (each
+Unown letter), and the copies a plan relies on. Copies a family or a linked adventure needs go late (status kept).
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
@@ -58,8 +58,8 @@ ROLE_COPIES = 2
 TRAINED_STAT_EXP = 100000
 # The reason of a copy that only its level 100 keeps, which goes only when it is covered (cover).
 LEVEL_100 = 'Level 100'
-# The reason of a second legendary, which a trade may still give (gives).
-LEGENDARY = 'Legendary'
+# The reasons of a second legendary and of a second scarce one with no better copy, which a trade may still give (gives).
+LEGENDARY, NO_BETTER = 'Legendary', 'No better copy'
 # The floors a shiny or perfect copy loses while another one covers it (hold_prized).
 LOOSE = ('Best copy', 'Trained', LEVEL_100)
 # How many times rarer than the rarest held copy a new copy must be.
@@ -183,6 +183,7 @@ class Rated:
     covered: bool = False    # A copy that stays unless one covers it (cover), and one does.
     idle: bool = False    # Any copy, a plain spare too, that one covers.
     bar: float | None = None    # The rarity of a copy let go before (remember), None while copies are short.
+    last: bool = False    # Goes only when nothing else can (hold_scarce).
 
     @property
     def second(self):
@@ -192,7 +193,8 @@ class Rated:
     def describe(self):
         """Such as "Score 1238: Rarity 1 in 512 +450, Shiny +900"."""
         parts = ', '.join(f'{label} +{points}' for label, points in self.parts if points)
-        head = 'Another has its level and is as rare. ' if self.covered or self.second else f'{self.reason}. ' if self.reason else ''
+        head = ('Goes only when nothing else can. ' if self.last else 'Another has its level and is as rare. '
+                if self.covered or self.second else f'{self.reason}. ' if self.reason else '')
         return f'{head}Score {self.score}' + (f': {parts}' if parts else '')
 
 
@@ -446,15 +448,33 @@ def cover(rated, stay, need, inputs):
     free = rated[need if need > 1 else 0:]
     for row in beaten([row for row in free if coverable(row, inputs)], stay):
         row.idle, row.covered, row.status = True, row.status != 'spare', 'spare'
+    hold_scarce(rated, [row for row in stay if not row.idle])
     hold_prized(rated, need)
+
+
+def hold_scarce(rated, stay):
+    """Each ``scarce`` one of ``rated``, one species, that none of ``stay`` covers at level 100 goes last, and only while
+    a rarer one stays, or one as rare with at least its level. A new one that is a spare is still refused."""
+    for row in rated:
+        if row.status == 'floor' or not scarce(row) or any(covers(other, row) and other.entry.level == 100 for other in stay):
+            continue
+        row.last = row.rarity is not None and any(covers(other, row) or other.rarity is not None and other.rarity < row.rarity
+                                                  for other in stay)
+        if not row.last and row.entry.slot != INCOMING:
+            hold(row, NO_BETTER)
+
+
+def hold(row, reason):
+    """Make ``row`` a floor that a trade may still give when it was a spare (gives)."""
+    row.reason = reason if row.status == 'spare' else '' if row.reason == FROM_FRIEND else row.reason
+    row.status = 'floor'
 
 
 def hold_legendary(rated):
     """Make each held copy of ``rated``, one legendary, a floor. A plain new one that is a spare is still refused."""
     for row in rated:
         if row.status != 'floor' and (row.entry.slot != INCOMING or prize(row.entry)):
-            row.reason = LEGENDARY if row.status == 'spare' else '' if row.reason == FROM_FRIEND else row.reason
-            row.status = 'floor'
+            hold(row, LEGENDARY)
 
 
 def hold_prized(rated, need):
@@ -603,7 +623,7 @@ def gives(row):
     """Whether a trade may give a held Pokémon away. The only copy of a species is the owner's choice and is
     not counted here, and a covered copy is only released."""
     spare = row.status == 'spare' and not row.covered and row.reason not in LOOSE
-    return (spare or row.reason in (SUPPLY, LEGENDARY)) and not row.entry.egg and not locked(row)
+    return (spare or row.reason in (SUPPLY, LEGENDARY, NO_BETTER)) and not row.entry.egg and not locked(row)
 
 
 def worth_levels(rated, entry, stages, role, experience):
@@ -846,7 +866,7 @@ def release_bar(rows, needed, active_box=None):
 TRADE_STOCK = 4
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
 # Where a release takes a copy (step), an owner's request first.
-ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, FRIEND, PRIZED = range(10)
+ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, FRIEND, PRIZED, LAST = range(11)
 
 
 def no_use(row):
@@ -858,6 +878,8 @@ def step(row, place):
     """Where a release takes ``row``, with its ``place`` among the spares (stocked)."""
     if row.entry.requested:
         return ASKED
+    if row.last:
+        return LAST
     if row.reason == FROM_FRIEND:
         return FRIEND
     if scarce(row):
@@ -870,13 +892,12 @@ def step(row, place):
 
 
 def turns(rated):
-    """The place in the release order of a row of ``rated``. The covered copies at level 100 go the most common first,
-    and of the scarce ones the covered go first."""
+    """The place in the release order of a row of ``rated``. The covered copies at level 100 go the most common first."""
     stock = stocked(rated)
 
     def turn(row):
         found = step(row, stock(row))
-        return found, -row.rarity if found == COVERED_100 else int(found == SCARCE and not row.idle)
+        return found, -row.rarity if found == COVERED_100 else 0
     return turn
 
 
@@ -920,11 +941,11 @@ def stocked(rated):
     return place_of
 
 
-def queue(rated):
-    """Pokémon that may go, in release order."""
+def queue(rated, takes=may_go):
+    """Pokémon that may go, or those that ``takes`` picks, in release order."""
     rated = list(rated)
     turn = turns(rated)
-    return sorted(filter(may_go, rated), key=lambda row: (turn(row), _rank(row), row.entry.slot or ()))
+    return sorted(filter(takes, rated), key=lambda row: (turn(row), _rank(row), row.entry.slot or ()))
 
 
 def farewell(rated, row):

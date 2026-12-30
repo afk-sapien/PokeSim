@@ -261,6 +261,7 @@ def test_the_box_changes_for_a_spare_before_a_friends_pokemon_goes():
     from pokesim.trade import friends
     from pokesim.trade.preferences import identity
     policy, friend, spare = Policy(), mon(1, dvs=(0, 2, 2, 2, 2), trainer_id=13132), mon(0, box=1)
+    policy.data.encounters = [{'species': 16}]
     key = identity({'trainer_id': 13132, 'dvs': friend.dvs, 'dex': 16})
     policy.trade_preferences = lambda: friends.marked({}, (key,))
     units = ledger.box_units(policy, snapshot([BEST, friend, spare], PARTY))
@@ -401,6 +402,7 @@ def test_a_shiny_spare_goes_after_a_plain_spare_holding_a_dear_item():
     # The plain spare's Pearl costs more than the shiny's score, and a full party cannot take it off.
     from pokesim.gen2.release import release_rated
     policy = Policy()
+    policy.data.encounters = [{'species': 16}]
     policy.data.item_attributes[PEARL] = {'price': 1400, 'pocket': 'ITEM'}
     shiny, other = mon(1, dvs=(0, 14, 10, 10, 10)), mon(4, dvs=(0, 6, 10, 10, 10))
     pearl = mon(2, held_item=PEARL)

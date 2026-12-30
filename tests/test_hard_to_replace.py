@@ -51,6 +51,54 @@ def test_it_goes_after_every_wild_one_and_only_below_five_free_places(kind):
     assert queue(rated)[-1] is row and pcvalue.releases(rated, 9)[-1] is row
 
 
+@pytest.mark.parametrize('kind', HARD)
+@pytest.mark.parametrize('extra', [{}, {'stat_exp': ()}, {'friend': True}, {'friend': True, 'stat_exp': ()}])
+def test_without_a_level_100_it_goes_last_of_all_beside_a_better_one(kind, extra):
+    pc, double = pair(kind, 60, 60, (50, 10), **extra)
+    pc.add(44, 0, 6, dex=21, dvs=SHINY, stat_exp=())
+    shiny = pc.add(44, 0, 4, dex=21, dvs=(8, 15, 10, 10, 10), stat_exp=())
+    pc.add(100, 60, 60, dex=19)
+    friend = pc.add(3, 20, 3, dex=19, stat_exp=(), friend=True)
+    assert pc.going() == [friend, shiny, double]
+    rated = rate(pc.rows, pc.inputs)
+    row = next(row for row in rated if row.entry is double)
+    assert row.last and row.describe().startswith('Goes only when nothing else can. ')
+    # No visit takes it at five free places, and it is no reason to call a PC full.
+    assert not pcvalue.refill_takes(row, 5, rated) and pcvalue.refill_takes(row, 4, rated)
+    assert pcvalue.releases(rated, 5, kept=0) == [] and pcvalue.stocked(rated)(row)
+    assert not pcvalue.deadlocked(rate([pc.rows[0], double], pc.inputs), 0)
+
+
+@pytest.mark.parametrize('kind', HARD)
+@pytest.mark.parametrize('better', [{'locked': True}, {'friend': True}, {'dvs': SHINY}, {'role': True}])
+def test_without_a_better_plain_one_that_stays_it_never_goes(kind, better):
+    pc = Pc(hard={16: 2} if kind.get('hard') else {})
+    pc.add(60, 60, 500, stat_exp=(), **better)
+    second = pc.add(50, 50, 20, stat_exp=(), **({} if kind.get('hard') else kind))
+    row = next(row for row in rate(pc.rows, pc.inputs) if row.entry is second)
+    assert (row.status, row.reason) == ('floor', pcvalue.NO_BETTER) and second not in pc.going()
+
+
+def test_one_as_rare_is_better_only_with_at_least_its_level():
+    for level, goes in ((50, True), (49, False)):
+        pc = Pc()
+        pc.add(level, 60, 20, stat_exp=(), experience=9)
+        second = pc.add(50, 50, 20, stat_exp=(), origin='gift')
+        first = replace(pc.rows[0], origin='gift')
+        pc.rows[0] = first
+        assert (second in pc.going()) == goes
+
+
+def test_trades_and_catches_see_the_ones_that_stay_as_before():
+    pc = Pc(hard={16: 2})
+    pc.add(60, 60, 60, stat_exp=(), locked=True)
+    second = pc.add(50, 50, 20, stat_exp=())
+    rated = rate(pc.rows, pc.inputs)
+    assert not pcvalue.may_go(rated[1]) and pcvalue.gives(rated[1])
+    met = verdict(rate([*pc.rows, incoming(16, '#16', 5, dvs=pc.dvs(40, 10))], pc.inputs))
+    assert not met.keep and met.reason == pcvalue.SPARE and second in pc.rows
+
+
 @pytest.mark.parametrize('leaving', [{'locked': True}, {'friend': True}, {'requested': 'release'}, {'stock': True, 'trade': True},
                                      {'role': True}, {'dvs': SHINY}])
 def test_a_level_100_that_may_leave_or_is_shiny_covers_none(leaving):
@@ -108,8 +156,9 @@ def test_both_generations_follow_the_rule(generation, monkeypatch):
                                  box_counts=(20,) * 11 + (15,))
             # A visit under way ends at the reserve once only this kind is left.
             gifts = frozenset({BY_DEX[133]})
-            if dex == 133 and level == 100:
+            if dex == 133:
                 assert release_target(view, gifts=gifts) == (0, 1) and release_note()[2]
+                assert release_note()[0][1].startswith('Another' if level == 100 else 'Goes only')
             policy = StrategicPolicy(7)
             return policy.pc_rated(view)
         gift, legendary = 133, 144
@@ -126,4 +175,5 @@ def test_both_generations_follow_the_rule(generation, monkeypatch):
         gift, legendary = 133, 249
     going = lambda dex, level: [row.entry.slot for row in queue(rated(dex, level)) if row.covered]  # noqa: E731
     assert going(gift, 100) == [(0, 1)] and going(gift, 99) == []
+    assert [row.last for row in queue(rated(gift, 99))] == [True]
     assert going(legendary, 100) == [] == queue(rated(legendary, 100))
