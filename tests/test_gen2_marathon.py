@@ -37,6 +37,18 @@ def clock():
     return SimpleNamespace(byte=lambda name: {'wTimeOfDay': 1}.get(name, 0), memory=None)
 
 
+def plan_card(policy, goal):
+    """The title the plan card shows for the goal, and the line below it."""
+    from pokesim.gen2.policy import Policy
+    running = SimpleNamespace(data=policy.data, collection=policy.collection, goal=goal, mode='', decisions=0,
+                              starter=None, completed={}, recoveries=0, nav=SimpleNamespace(visits={}),
+                              unreachable_waits=0)
+    running.goal_record = lambda: Policy.goal_record(running)
+    details = Policy.details(running)
+    assert details['objective'] == {'key': goal.key, 'label': details['goal']['title'], 'reason': details['reason']}
+    return details['goal']['title'], details['reason']
+
+
 def step(policy, snapshot):
     """The next step of the race, which starts one when it may."""
     from pokesim.gen2.policy import Goal
@@ -131,12 +143,13 @@ def test_a_full_race_is_timed_journaled_and_recorded(data):
     goal = step(policy, away)
     assert postgame.state(policy)['activity']['kind'] == 'marathon'
     assert goal.key == 'collection_marathon' and goal.map_name == 'NEW_BARK_TOWN' and (goal.x, goal.y) == (6, 4)
-    assert 'Head to New Bark Town' in goal.label
+    assert plan_card(policy, goal) == (
+        'Johto Marathon', 'Head to New Bark Town. The clock starts at the starting line')
     frame = run_course(policy, points[:1], 1000)
     assert [event['title'] for event in marathon.take_events(policy)] == ['The Johto Marathon is on!']
     goal = step(policy, at(points[0], frame))
     assert goal.map_name == 'CHERRYGROVE_CITY'
-    assert goal.label.endswith('Cherrygrove City · Checkpoint 1 of 10 · Running for 0:00')
+    assert plan_card(policy, goal) == ('Johto Marathon', 'Cherrygrove City · Checkpoint 1 of 10 · Running for 0:00')
     shown = marathon.details(policy)
     assert shown['name'] == 'Johto Marathon' and shown['current']['started'] and shown['total_checkpoints'] == 10
     for index, point in enumerate(points[1:-1], start=1):
@@ -144,7 +157,8 @@ def test_a_full_race_is_timed_journaled_and_recorded(data):
         assert postgame.state(policy)['activity']['gains']['checkpoints'] == index
         goal = step(policy, at(point, frame))
         assert goal.map_name == data.maps[points[index + 1][0]]['constant']
-        assert f'Checkpoint {index + 1} of 10' in goal.label
+        title, line = plan_card(policy, goal)
+        assert title == 'Johto Marathon' and f'Checkpoint {index + 1} of 10' in line
     frame = run_course(policy, points[-1:], frame)
     assert postgame.state(policy)['activity'] is None
     taken = marathon.take_events(policy)

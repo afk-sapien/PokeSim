@@ -52,13 +52,15 @@ class DescribePart(Teller):
     def details(self):
         from ..collection import active_target
         from ..marathon import details as marathon_details
+        goal = self.goal
+        reason = goal.reason or goal.label if goal else 'Start the adventure'
         return {'action': self.mode, 'decisions': self.decisions, 'starter': self.starter, 'goal': self.goal_record(),
                 'milestones': dict(self.completed), 'recoveries': self.recoveries, 'visited_tiles': len(self.nav.visits),
-                'objective': {'key': self.goal.key, 'label': self.goal.label, 'reason': self.goal.label} if self.goal else {},
+                'objective': {'key': goal.key, 'label': goal.label, 'reason': reason} if goal else {},
                 'collection': {'version': self.data.game, 'dex_total': 251,
                                'phase': self.collection.get('phase', 'journey'),
                                'hunting': (active_target(self) or {}).get('species'),
                                'npc_trades': [row['index'] for row in self.collection.get('npc_trades', [])],
                                'marathon': marathon_details(self)},
                 'blocked': self.unreachable_waits >= STUCK_WAITS,
-                'reason': self.goal.label if self.goal else 'Start the adventure'}
+                'reason': reason}
