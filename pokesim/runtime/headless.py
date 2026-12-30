@@ -52,6 +52,7 @@ class HeadlessRun(runtime_trace.QueueHost):
     # A tool that saves screenshots renders every frame.
     render = False
     tracer = None
+    adventure = None
 
     def __init__(self, rom, checkpoint=None, seed=7, rng=None, trace=None, queue=None, reseed=False,
                  fair_wild_dvs=None, data_root=None, store=None):
