@@ -1236,10 +1236,12 @@ def before_turns(rungs, mem, Goal, current_time, eggs):
 
 
 def fun(rungs, Goal):
-    """Offer what is played for fun between two turns, at most once a game day each."""
+    """Offer what is played for fun between two turns, at most once a game day each, and Red once a week."""
+    from . import red
     from .contest import journey as contest
     from .tower import journey as tower
     policy, snapshot = rungs.policy, rungs.snapshot
+    rungs.offer('red', Tier.PROGRESS, values.NEW_ENTRY, red.FRAMES, lambda: red.journey(policy, snapshot, Goal))
     rungs.offer('contest', Tier.PROGRESS, values.NEW_ENTRY, CONTEST_FRAMES, lambda: contest(policy, snapshot, Goal))
     rungs.offer('tower', Tier.PROGRESS, values.SMALL, TOWER_FRAMES, lambda: tower(policy, snapshot, Goal))
 
@@ -1430,6 +1432,7 @@ RUNGS = {
     'tower': 'take the Battle Tower challenge',
     'celebi': 'meet Celebi at the Ilex Forest shrine',
     'contest': 'earn a Sun Stone in the Bug-Catching Contest',
+    'red': 'challenge Red again on Mt. Silver',
     'breed': 'breed a missing Pokémon at the Day Care',
     'explore': 'battle trainers never beaten and pick berries',
     'sight': 'visit a place or a person for the fun of it',

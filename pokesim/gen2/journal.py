@@ -20,6 +20,7 @@ TRAINER_NAMES = (
     'Medium', 'Boarder', 'Pokéfan', 'Kimono Girl', 'Twins', 'Pokéfan', 'Red', 'Blue', 'Officer', 'Rocket Grunt',
     'Mysticalman')
 RIVALS = frozenset({9, 42})
+RED = 63
 ELITE_FOUR = frozenset({11, 13, 14, 15, 16})        # Will, Bruno, Karen, Koga and the Champion, Lance
 NOTABLE_TRAINERS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 17, 18, 19, 21, 26, 35, 46, 64, 51, 55, 63}) | RIVALS
 UNNAMED = frozenset({'', '???'})                     # the cartridge names the rival ??? until the player does
@@ -51,6 +52,14 @@ def _key_items(data, snapshot):
     return [item for item, _ in pockets.get('key', ())] + [item for item, _ in pockets.get('machines', ()) if item in hms]
 
 
+def blackout(data, fought, snapshot, event):
+    """The row for a party that fainted in the battle ``fought``."""
+    foe = f' fighting a {_species(data, fought.enemy_species)}' if fought.in_battle == 1 else ''
+    red = fought.in_battle == 2 and fought.trainer_class == RED
+    return event('blackout', 'Lost to Red' if red else 'Blacked out!',
+                 f'The whole party fainted on {snapshot.map_name}{foe}.', priority=HIGH if red else LOW)
+
+
 def events(before, snapshot, history, data, event, last=None):
     """The rows for what changed between two consecutive snapshots.
 
@@ -72,10 +81,7 @@ def events(before, snapshot, history, data, event, last=None):
                     and old.hp > 0 and mon.hp == 0 and not snapshot.all_fainted):
                 out.append(event('faint', f'{_label(mon)} fainted', priority=MINIMAL, notable=False))
     if snapshot.all_fainted and not before.all_fainted:
-        fought = lost or snapshot
-        foe = f' fighting a {_species(data, fought.enemy_species)}' if fought.in_battle == 1 else ''
-        out.append(event('blackout', 'Blacked out!', f'The whole party fainted on {snapshot.map_name}{foe}.',
-                         priority=LOW))
+        out.append(blackout(data, lost or snapshot, snapshot, event))
 
     if before.in_battle == 2 and snapshot.in_battle == 0 and not (before.all_fainted or snapshot.all_fainted):
         tc = before.trainer_class
