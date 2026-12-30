@@ -111,6 +111,28 @@ def test_only_one_of_several_level_100_copies_is_a_trained_floor():
     assert len(queue(rated.values())) == 3
 
 
+def test_an_untrained_level_100_goes_only_beside_another_that_stays():
+    best = leveled(20, (0, 9), 0, BEST)
+    first, second = (leveled(100, (0, index), index, (8, 8, 8, 8, index)) for index in range(2))
+    trainee_90 = leveled(90, (0, 3), 300000, (8, 8, 8, 8, 3))
+    rated = graded(169, [(best, 1 / 5000), (first, 1 / 20), (trainee_90, 1 / 20)])
+    # The trained copy keeps its own floor, since a full PC of plain level 100 ones holds no training.
+    assert (rated[first].status, rated[first].reason) == ('floor', 'Level 100') and rated[trainee_90].status == 'floor'
+    assert not pcvalue.gives(rated[first])
+    rated = graded(169, [(best, 1 / 5000), (first, 1 / 20), (second, 1 / 20)])
+    assert rated[second].status == 'floor' and [row.entry for row in queue(rated.values())] == [first]
+    # A trained level 100 one stays for both.
+    trained_100 = leveled(100, (0, 4), 200000, (8, 8, 8, 8, 4))
+    rated = graded(169, [(best, 1 / 5000), (first, 1 / 20), (second, 1 / 20), (trained_100, 1 / 20)])
+    assert {row.entry for row in queue(rated.values())} == {first, second}
+
+
+def test_a_spare_is_not_trained_for_the_level_100_floor():
+    best, spare = leveled(20, (0, 9), 0, BEST), leveled(60, (0, 0), 0)
+    rated = rate([best, spare], Inputs(rarity=lambda _, dvs: 1 / 5000 if tuple(dvs) == BEST else 1 / 20))
+    assert not pcvalue.worth_levels(rated, spare, (169,), False, 1000000)
+
+
 def test_a_copy_on_its_way_out_does_not_let_the_last_level_100_go():
     best = leveled(20, (0, 9), 0, BEST)
     low = leveled(90, (0, 1), 300000, (8, 8, 8, 8, 1))
