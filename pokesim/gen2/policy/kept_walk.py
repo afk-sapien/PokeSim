@@ -52,7 +52,10 @@ class KeptWalk:
         self.asked, self.seen = policy.clock, read(policy, snapshot, mem, goal) if self.settled else None
 
     def walked(self, policy, snapshot):
-        self.walk = policy.decisions, (snapshot.x, snapshot.y)
+        """Note the step the walk leaves a tile on. Another press on the same tile is no new step."""
+        here = snapshot.x, snapshot.y
+        if self.walk is None or self.walk[1] != here:
+            self.walk = policy.decisions, here
 
     def goes_on(self, policy, snapshot, mem):
         """Whether this step walks on under the goal of the step before (``policy.under``)."""
@@ -60,12 +63,11 @@ class KeptWalk:
         if goal is None or not self.settled or self.walk is None:
             return False
         (decision, before), here = self.walk, (snapshot.x, snapshot.y)
-        # A battle, a menu or a talk came between, or something blocked the step.
-        if decision != policy.decisions - 1 or here == before:
+        # One step may turn on its tile, or wait where no path starts, as on ice. After two, something is in the way.
+        if policy.decisions - decision > 1 + (here != before):
             return False
-        # A release cannot be undone, so it is judged again on every step.
-        if goal.key == 'collection_release' or policy.clock - self.asked >= LONGEST:
+        if (policy.clock - self.asked >= LONGEST or here == (goal.x, goal.y) and policy.constant(snapshot) == goal.map_name
+                or self.seen != read(policy, snapshot, mem, self.goal)):
             return False
-        if here == (goal.x, goal.y) and policy.constant(snapshot) == goal.map_name:
-            return False
-        return self.seen == read(policy, snapshot, mem, self.goal)
+        # The plan does not give this goal, so it ends when nothing is left to release.
+        return goal.key != 'collection_release' or policy.release_goal(snapshot, mem, True) is not None

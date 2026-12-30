@@ -423,9 +423,12 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
 
     def _overworld(self, snapshot, memory, mem):
         # Textboxes cover the bottom six rows.
-        talking = '┌' in snapshot.tiles[12] or snapshot.script_running
+        box = '┌' in snapshot.tiles[12]
+        talking = box or snapshot.script_running
         if not talking:
             self.talk_key, self.talk_frames = None, 0
+        if self.menu or box:
+            self.kept_walk.walk = None
         # A script holds the pad while it runs and while it waits, as when a trainer walks up.
         self.nav.observe(snapshot, interrupted=movement_ignored(memory, self.data.game) is not None)
         if self.resetting_puzzle is not None and self.resetting_puzzle != snapshot.map:
@@ -447,7 +450,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         # From here on a goal is set only through the ballot. A site writes its state only when its goal is picked (rule A).
         from ..pipeline import Ballot
         self.ballot = ballot = Ballot()
-        # A release or an in-game trade cannot be undone, so the plan is asked on every step that could end in one.
+        # A release or an in-game trade cannot be undone, so the plan is asked at every press that could end in one.
         held = self.menu if gives_up(self.menu) else None
         goes_on = not may_lose(self.menu, snapshot) and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem))
         kept = self.goal if starting else self.under if goes_on else None

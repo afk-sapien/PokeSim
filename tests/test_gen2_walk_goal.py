@@ -134,7 +134,9 @@ def test_the_place_reached_asks(walk):
     assert walk.asks == 1
 
 
-def test_a_step_that_did_not_move_asks(walk):
+def test_a_second_step_that_did_not_move_asks(walk):
+    walk.step(moves=0)
+    assert walk.asks == 0
     walk.step(moves=0)
     assert walk.asks == 1
 
@@ -183,14 +185,15 @@ def test_the_step_after_a_menu_a_talk_or_a_battle_asks(walk):
     policy.menu = None
     walk.step()
     assert walk.asks == 1
-    snapshot.script_running = 255
+    tiles, snapshot.tiles = snapshot.tiles, [*snapshot.tiles[:12], '┌' + '─' * 18 + '┐', *snapshot.tiles[13:]]
     policy.unknown_yes_no = lambda snapshot: None
     walk.step(moves=0)
-    snapshot.script_running = 0
+    snapshot.tiles = tiles
     walk.step()
     assert walk.asks == 2
     snapshot.in_battle, policy.battle = 1, lambda snapshot, mem: Action('a', 8, 8)
-    walk.step(moves=0)
+    for _ in range(3):
+        walk.step(moves=0)
     snapshot.in_battle = 0
     walk.step()
     assert walk.asks == 3
@@ -355,12 +358,64 @@ def test_the_story_site_reads_no_ask_from_an_earlier_step(walk):
     assert walk.asks == 0 and policy.story_site(PLACE) == 'story'
 
 
-def test_a_release_is_judged_on_every_step(walk):
-    walk.plan = Goal('collection_release', 'Release a spare', 'SILVER_CAVE_ROOM_2', 30, 7)
-    walk.snapshot.money = 1
-    for _ in range(4):
+TRIPS = [Goal(key, key, 'SILVER_CAVE_ROOM_2', 30, 7) for key in ('collection_fetch_tm', 'collection_breed_pc')]
+
+
+@pytest.mark.parametrize('trip', TRIPS, ids=lambda goal: goal.key)
+def test_one_step_that_turns_slides_or_waits_does_not_end_a_trips_walk(walk, trip):
+    walk.plan, walk.snapshot.money = trip, 1
+    walk.step()
+    walk.step()
+    walk.asks = 0
+    walk.policy.unknown_yes_no = lambda snapshot: None
+    # On ice no path starts, though the map's regions still join the place.
+    walk.policy.joined = lambda snapshot, surf: True
+    for _ in range(3):
+        walk.step(moves=0)
         walk.step()
-    assert walk.asks == 4
+        walk.path = None
+        walk.step()
+        walk.path = ['right']
+        walk.step()
+        walk.snapshot.script_running = 255
+        walk.step(moves=0)
+        walk.snapshot.script_running = 0
+        walk.step()
+    assert walk.asks == 0 and walk.policy.goal is trip
+    # A change on such a step asks at once.
+    walk.path = None
+    walk.step()
+    walk.path, walk.snapshot.pockets = ['right'], {'items': ((1, 1),)}
+    walk.step()
+    assert walk.asks == 1
+
+
+RELEASE = Goal('collection_release', 'Make room in storage', 'SILVER_CAVE_ROOM_2', 30, 7)
+
+
+def test_a_walk_to_the_pc_for_a_release_asks_only_once_its_reason_is_gone(walk):
+    offers = [RELEASE]
+    walk.policy.release_goal = lambda snapshot, mem, releasing=False: offers[0]
+    for _ in range(6):
+        walk.step()
+        assert walk.policy.goal is RELEASE
+    # The first step with the errand is the walk under the old goal.
+    assert walk.asks == 0
+    # The owner keeps the last spare.
+    offers[0] = None
+    walk.step()
+    assert walk.asks == 1 and walk.policy.goal is PLACE
+
+
+@pytest.mark.parametrize('change', ['party', 'pockets', 'request queue', 'trade request'])
+def test_a_walk_to_the_pc_for_a_release_asks_at_once_when_the_plan_reads_a_change(walk, change):
+    walk.policy.release_goal = lambda snapshot, mem, releasing=False: RELEASE
+    walk.step()
+    walk.step()
+    assert walk.asks == 0
+    CHANGES[change](walk)
+    walk.step()
+    assert walk.asks == 1
 
 
 def test_an_errand_wins_over_a_kept_goal_as_over_a_new_one(walk):
