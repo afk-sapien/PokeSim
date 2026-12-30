@@ -60,7 +60,7 @@ class Hunt(Kind):
 
 class Training(Kind):
     kind = 'training'
-    run = frozenset({'site', 'refused', 'experience', 'gained', 'start_level', 'others', 'walk_battle'})
+    run = frozenset({'site', 'refused', 'experience', 'gained', 'start_level', 'others', 'walk_battle', 'fed'})
 
     def goal_key(self, record):
         return train_key(record['identity']), ''

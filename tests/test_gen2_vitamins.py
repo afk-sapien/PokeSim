@@ -6,7 +6,7 @@ import pytest
 from pokecore.shortcuts import Done
 
 from pokesim.events import Event
-from pokesim.gen2 import journal, menus, training, vitamins
+from pokesim.gen2 import journal, kinds, menus, training, vitamins
 from pokesim.gen2.ledger import units
 from pokesim.pcvalue import Entry, Inputs, rate
 from tests.game_data import gen2_game
@@ -32,9 +32,14 @@ def world():
                     Inputs(rarity=lambda dex, dvs: 1 / (1 + sum(dvs)), evolutions={}, owned=frozenset(range(1, 252))))
         policy = SimpleNamespace(data=data, collection={}, pc_rated=lambda snapshot: rows)
         if project:
-            policy.collection['training'] = {'identity': training.identity(party[0]), 'species': MACHAMP, 'postgame': True}
+            policy.collection['training'] = turn(party[0], postgame=True)
         return policy, snapshot
     return start
+
+
+def turn(mon, **fields):
+    return kinds.project({'identity': training.identity(mon), 'species': MACHAMP, 'target': MACHAMP, 'item': None,
+                          'terminal': True, 'level_goal': 100, **fields})
 
 
 def test_the_copy_that_leads_its_species_gets_them_once_a_turn(world):
@@ -63,7 +68,7 @@ def test_a_trained_copy_that_would_lose_its_place_to_it_keeps_it_from_getting_an
 
 def test_a_training_for_an_evolution_gives_none(world):
     policy, snapshot = world([mon()])
-    policy.collection['training']['postgame'] = False
+    policy.collection['training'] = turn(snapshot.party[0])
     assert vitamins.offer(policy, snapshot) is None
 
 
@@ -112,7 +117,7 @@ def test_the_pc_stop_for_a_trainee_stores_what_no_plan_uses(world):
     boxed = mon(box=0, position=0)
     policy, snapshot = world([mon(dvs=(1,) * 5)], [boxed], [('SACRED_ASH', 2), ('GOLD_LEAF', 3), ('X_ACCURACY', 1)])
     snapshot.active_box, items = 0, snapshot.data.items
-    policy.collection['training'] = {'identity': training.identity(boxed), 'species': MACHAMP}
+    policy.collection['training'] = turn(boxed)
     policy.goal, refused = SimpleNamespace(key='collection_train_pc'), set()
     policy.allowed = lambda task, snapshot: getattr(task, 'item', None) not in refused
     stored = []
