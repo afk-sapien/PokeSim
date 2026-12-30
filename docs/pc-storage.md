@@ -20,11 +20,20 @@ a PC value, and the cheapest go first. Its popup shows the value, the parts that
 make it up and where it stands: a spare, a copy linked adventures need, or never released. The
 next five to go carry a mark on their cards.
 
-A copy goes before every other one when a single copy that stays has at least its level
-and DVs at least as rare. A shiny, perfect, legendary, gift or locked Pokémon never goes
-this way, nor does one that a plan, a missing Pokédex entry or a linked adventure needs. A
-level 100 copy goes in no other way. The next copy caught of that species must then be twice as
-rare as the one let go.
+A single copy that stays covers another when it has at least its level and DVs at least as
+rare. A shiny covers no plain copy, and neither does one a plan uses. Releases go in this
+order:
+
+1. Spares of no use: covered, or below level 50 and more common than 1 in 100.
+2. Covered copies below level 100 that would otherwise stay.
+3. Covered level 100 copies, the most common first.
+4. The other spares, and then the four plain ones kept for the next trades.
+5. Trained seconds and copies held for linked adventures, and last those from a friend.
+
+A shiny, perfect, legendary, gift or locked Pokémon is never covered, nor is one that a plan, a
+missing Pokédex entry or a linked adventure needs. A level 100 copy goes only when covered.
+After a covered copy went, the next one caught of its species must be at least as rare, and
+twice as rare as the rarest one held while that one is as rare.
 
 | Part | Adds |
 | --- | --- |

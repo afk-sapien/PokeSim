@@ -62,10 +62,10 @@ def tail(data, mon):
 
 
 def best_tail(policy, snapshot, species):
-    """What a better copy must beat: the rarest one held, or a rarer one let go (pcvalue.remember)."""
-    from ..pcvalue import group_key
-    gone = (policy.collection.get('let_go') or {}).get(group_key((species, 0)), 1.0)
-    return min([gone, *(tail(policy.data, mon) for mon in held(snapshot) if mon.species == species)])
+    """What a better copy must beat (pcvalue.to_beat), or 1 with none held."""
+    from ..pcvalue import group_key, to_beat
+    tails = [tail(policy.data, mon) for mon in held(snapshot) if mon.species == species]
+    return to_beat(min(tails), (policy.collection.get('let_go') or {}).get(group_key((species, 0)))) if tails else 1.0
 
 
 def ident(mon):

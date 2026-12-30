@@ -51,7 +51,7 @@ def test_the_full_red_pc_frees_its_extra_trained_copies():
 def test_a_pc_visit_frees_the_full_red_pc_to_its_refill_mark():
     # The visit Gen I starts with no slot free, as policies/team.py asks for it.
     chosen = pcvalue.releases(rate(entries(), red()), box_wanted(0, True))
-    assert len(chosen) == BOX_REFILL and all(row.reason == 'Trained' for row in chosen)
+    assert len(chosen) == BOX_REFILL and all(row.covered and row.entry.level < 100 for row in chosen)
 
 
 def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare():

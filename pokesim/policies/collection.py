@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny, to_beat
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -783,10 +783,9 @@ class Draw:
         for mon in self.individuals:
             tail = rarity(mon)
             if tail is not None:
-                self.best_tails[mon['species']] = min(self.best_tails.get(mon['species'], 100), tail * 100)
+                self.best_tails[mon['species']] = min(self.best_tails.get(mon['species'], 1), tail)
         for sid, best in self.best_tails.items():
-            # A better copy must beat a rarer one let go too (pcvalue.remember).
-            self.best_tails[sid] = min(best, (let_go or {}).get(group_key((dex(sid), 0)), 1) * 100)
+            self.best_tails[sid] = to_beat(best, (let_go or {}).get(group_key((dex(sid), 0)))) * 100
 
     @property
     def bars(self):

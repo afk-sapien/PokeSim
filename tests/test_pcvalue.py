@@ -152,10 +152,10 @@ def test_a_trained_shiny_or_requested_copy_is_no_trade_stock():
     rated = rate(rows)
     place = pcvalue.stocked(rated)
     assert [row.entry.slot for row in rated if place(row) == 1] == [(0, 0)]
-    # The level 90 one covers both trained ones.
-    assert [row.entry.dvs for row in pcvalue.releases(rated, 5)] == [PLAIN, PLAIN, PLAIN, PLAIN, SHINY]
+    # One trained copy covers the other.
+    assert [row.entry.dvs for row in pcvalue.releases(rated, 4)] == [PLAIN, PLAIN, PLAIN, SHINY]
     # A refill that leaves the stock alone leaves the shiny alone too.
-    assert [row.entry.slot for row in pcvalue.releases(rated, 5, kept=0)] == [(0, 3), (0, 1), (0, 2)]
+    assert [row.entry.slot for row in pcvalue.releases(rated, 4, kept=0)] == [(0, 3), (0, 2)]
 
 
 def test_linked_demand_counts_as_wishes():

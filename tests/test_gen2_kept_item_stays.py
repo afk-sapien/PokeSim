@@ -217,7 +217,8 @@ def rated(record, score):
     entry = SimpleNamespace(slot=(record.box, record.position), record=record, requested='', dvs=record.dvs,
                             experience=record.experience, level=record.level, egg=False, locked=False, role='',
                             stat_exp=record.stat_exp, group=record.species)
-    return SimpleNamespace(entry=entry, status='spare', reason='Spare', score=score, rarity=1, hard=0, parts=[], covered=False)
+    return SimpleNamespace(entry=entry, status='spare', reason='Spare', score=score, rarity=1, hard=0, parts=[], covered=False,
+                           idle=False)
 
 
 def test_no_release_takes_a_pokemon_holding_a_kept_item(real_data, monkeypatch):

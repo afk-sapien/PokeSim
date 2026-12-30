@@ -1,10 +1,10 @@
 """One value score for every Pokémon in the PC, and one rule for making room, in all six games.
 
-When room is needed, a copy goes first when one that stays has at least its level and is at least as rare
-(cover), and then the lowest score. Some never go (status floor): Keep-locked Pokémon, eggs, party members, the
-highest trained and every level 100 copy of each species, every trained shiny or event Pokémon, the best and the
-rarest copy of each species (each Unown letter), and the copies a running plan relies on. Copies a plan, its
-evolution family or a linked adventure needs go after every spare (status kept). Level is not scored.
+When room is needed, the plain spares of no use go first, then the copies that one that stays covers, with at least
+their level and as rare (cover), and then the others by score (turns). Some never go (status floor): Keep-locked
+Pokémon, eggs, the party, the highest trained and every level 100 copy of a species, every trained shiny or event
+Pokémon, the best and the rarest copy of a species (each Unown letter), and the copies a plan relies on. Copies its
+evolution family or a linked adventure needs go after every spare (status kept).
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
@@ -175,7 +175,8 @@ class Rated:
     reason: str = ''
     rarity: float | None = None
     hard: int = 0    # hard_to_get
-    covered: bool = False    # cover
+    covered: bool = False    # A copy that stays unless one covers it (cover), and one does.
+    idle: bool = False    # Any copy, a plain spare too, that one covers.
     bar: float | None = None    # The rarity of a copy let go before (remember), None while copies are short.
 
     def describe(self):
@@ -390,10 +391,17 @@ def trained_floors(copies):
 
 
 def staying(row):
-    """Whether ``row``, a floor for its own value, is sure to stay, so that it can cover another."""
+    """Whether ``row``, a floor for its own value, is sure to stay, so that it can cover another. A shiny covers none,
+    since a species keeps its best plain copy too."""
     entry = row.entry
-    return (row.status == 'floor' and row.reason != 'Plan role'
-            and not (entry.locked or entry.requested or entry.friend or entry.stock))
+    return (row.status == 'floor' and row.reason != 'Plan role' and not shiny(entry)
+            and not (entry.locked or entry.requested or entry.friend or entry.stock or entry.role))
+
+
+def covers(other, row):
+    """Whether ``other`` is of the species of ``row``, has at least its level and is at least as rare."""
+    return (other is not row and other.entry.group == row.entry.group and other.entry.level >= row.entry.level
+            and None not in (other.rarity, row.rarity) and other.rarity <= row.rarity)
 
 
 def coverable(row, inputs):
@@ -404,25 +412,29 @@ def coverable(row, inputs):
 
 
 def cover(rated, stay, need, inputs):
-    """Mark each copy of ``rated``, one species with the best first, that loses nothing when it goes: one of ``stay``
-    has at least its level and is at least as rare. The least valuable is asked first and no longer covers another
-    once it is marked, so whatever covers the last one covers them all. The first ``need`` are held for an evolution
-    or a linked adventure."""
-    stay = list(stay)
-    for row in reversed(rated[need if need > 1 else 0:]):
-        if coverable(row, inputs) and any(other is not row and other.entry.level >= row.entry.level
-                                          and other.rarity is not None and other.rarity <= row.rarity for other in stay):
-            row.covered, row.status = True, 'spare'
+    """Mark each copy of ``rated``, one species with the best first, that one of ``stay`` covers, so nothing is lost
+    when it goes. The least valuable is asked first, an untrained one before a trained one, and no longer covers
+    another once it is marked, so whatever covers the last one covers them all. The first ``need`` are held for an
+    evolution or a linked adventure. A copy that was a spare before is only ``idle``."""
+    for row in sorted(reversed(rated[need if need > 1 else 0:]), key=lambda row: trained(row.entry)):
+        if coverable(row, inputs) and any(covers(other, row) for other in stay):
+            row.idle, row.covered, row.status = True, row.status != 'spare', 'spare'
             stay = [other for other in stay if other is not row]
 
 
 def remember(gone, row):
-    """``gone`` (Inputs.let_go) once ``row`` leaves: the rarity a new copy of its species must then beat (verdict),
+    """``gone`` (Inputs.let_go) once ``row`` leaves: the rarity a new copy of its species must then have (to_beat),
     whatever becomes of the one that covered it. Only a covered copy counts, never an owner's request."""
     if not row.covered:
         return gone
     key = group_key(row.entry.group)
     return {**gone, key: min(row.rarity, gone.get(key, 1))}
+
+
+def to_beat(best, bar):
+    """The rarity a new copy must be RARITY_STEP times rarer than: ``best``, the rarest held, or while none is as
+    rare as ``bar``, the one let go before (remember), what lets one just as rare as that in."""
+    return best if bar is None or best is not None and best <= bar else bar * RARITY_STEP
 
 
 def shiny(entry):
@@ -536,8 +548,8 @@ def locked(row):
 
 def gives(row):
     """Whether a trade may give a held Pokémon away. The only copy of a species is the owner's choice and is
-    not counted here."""
-    return (row.status == 'spare' or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
+    not counted here, and a covered copy is only released."""
+    return (row.status == 'spare' and not row.covered or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
 
 
 def worth_levels(rated, entry, stages, role, experience):
@@ -657,11 +669,10 @@ def rarer(rows):
 
 
 def held_copies(rows):
-    """(held copies of the last row's species, the rarity of the rarest one held or let go before, or None)."""
+    """(held copies of the last row's species, the rarity a new one is measured by (to_beat), or None)."""
     candidate = rows[-1].entry
     same = [other for other in rows[:-1] if other.entry.group == candidate.group and not other.entry.egg]
-    known = [*(other.rarity for other in same), rows[-1].bar]
-    return same, min((rarity for rarity in known if rarity is not None), default=None)
+    return same, to_beat(min((other.rarity for other in same if other.rarity is not None), default=None), rows[-1].bar)
 
 
 def reserve_allows(rows, room, *, missing=False):
@@ -745,12 +756,39 @@ def release_bar(rows, needed, active_box=None):
 # The plain spares a game holds for its next trades (stocked).
 TRADE_STOCK = 4
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
-ORDER = {'spare': 2, 'kept': 3}
+# Where a release takes a copy (step), an owner's request first.
+ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, SHINY_SPARE, KEPT, FRIEND = range(9)
 
 
-def turn(row):
-    """Where a release takes ``row``: an owner's request, a covered copy, a spare, a needed copy, then a friend's."""
-    return not row.entry.requested, 1 if row.covered else 4 if row.reason == FROM_FRIEND else ORDER.get(row.status, 0)
+def no_use(row):
+    """Whether a plain spare goes before the covered copies: one covers it, or it is low and common."""
+    return row.idle or row.entry.level < 50 and (row.rarity or 1) > 1 / 100 and not shiny(row.entry)
+
+
+def step(row, place):
+    """Where a release takes ``row``, with its ``place`` among the spares (stocked)."""
+    if row.entry.requested:
+        return ASKED
+    if row.covered:
+        return COVERED_100 if row.entry.level == 100 else COVERED
+    if row.status == 'kept':
+        return FRIEND if row.reason == FROM_FRIEND else KEPT
+    return (PLAIN if no_use(row) else GOOD, STOCK, SHINY_SPARE)[place]
+
+
+def turns(rated):
+    """The place in the release order of a row of ``rated``. The covered copies at level 100 go the most common first."""
+    stock = stocked(rated)
+
+    def turn(row):
+        found = step(row, stock(row))
+        return found, -row.rarity if found == COVERED_100 else 0
+    return turn
+
+
+def waits(row, turn):
+    """Whether ``row`` goes only while the boxes are below their reserve, by its ``turn``."""
+    return turn(row)[0] >= STOCK
 
 
 def may_go(row):
@@ -759,7 +797,7 @@ def may_go(row):
     asked = row.entry.requested
     if asked and row.reason not in REFUSED:
         return row.reason != 'Only copy' or asked == LAST_COPY
-    return row.status in ORDER
+    return row.status in ('spare', 'kept')
 
 
 def stocked(rated):
@@ -778,7 +816,7 @@ def stocked(rated):
     slots = {slot for *_, slot in sorted(rows)[:TRADE_STOCK]}
 
     def place_of(row):
-        if not slots or row.status != 'spare' or row.entry.requested:
+        if not slots or row.status != 'spare' or row.covered or row.entry.requested:
             return 0
         return 1 if row.entry.slot in slots else 2 * shiny(row.entry)
     return place_of
@@ -787,8 +825,8 @@ def stocked(rated):
 def queue(rated):
     """Pokémon that may go, in release order."""
     rated = list(rated)
-    stock = stocked(rated)
-    return sorted(filter(may_go, rated), key=lambda row: (turn(row), stock(row), _rank(row), row.entry.slot or ()))
+    turn = turns(rated)
+    return sorted(filter(may_go, rated), key=lambda row: (turn(row), _rank(row), row.entry.slot or ()))
 
 
 def farewell(rated, row):
@@ -809,8 +847,7 @@ def refill_takes(row, headroom, rated):
     the trade stock goes only while the boxes are below their reserve, since one let go for the refill would only
     be caught again."""
     from .planning.ledger import box_wanted
-    return (bool(row.entry.requested) or row.status != 'kept' and not stocked(rated)(row)
-            or bool(box_wanted(headroom, False)))
+    return not waits(row, turns(rated)) or bool(box_wanted(headroom, False))
 
 
 def lowest(rated, needed, active_box=None):
@@ -818,8 +855,8 @@ def lowest(rated, needed, active_box=None):
     box change only costs frames, so the box only breaks a tie in score."""
     if needed <= 0:
         return []
-    stock = stocked(rated)
-    candidates = [((turn(row), stock(row), row.score), row.entry.slot[0], row) for row in rated if may_go(row)]
+    turn = turns(rated)
+    candidates = [((turn(row), row.score), row.entry.slot[0], row) for row in rated if may_go(row)]
     per_tier = Counter((tier, box) for tier, box, _ in candidates)
     candidates.sort(key=lambda found: (found[0], found[1] != active_box, -per_tier[found[:2]],
                                        _rank(found[2]), found[2].entry.slot))
@@ -829,16 +866,15 @@ def lowest(rated, needed, active_box=None):
 def releases(rated, needed, active_box=None, kept=None):
     """``lowest``, ordered by box for one PC visit. With ``kept`` set, kept copies and the trade stock fill only
     what is left of it after the other spares and requests (refill_takes)."""
-    chosen, stock = lowest(rated, needed, active_box), stocked(rated)
+    chosen, turn = lowest(rated, needed, active_box), turns(rated)
     if kept is not None:
-        held = [row for row in chosen if not row.entry.requested and (row.status == 'kept' or stock(row))]
+        held = [row for row in chosen if waits(row, turn)]
         free = [row for row in chosen if row not in held]
         chosen = free + held[:max(kept - len(free), 0)]
-    tier = lambda row: (turn(row), stock(row))  # noqa: E731
-    per_box = Counter((tier(row), row.entry.slot[0]) for row in chosen)
+    per_box = Counter((turn(row), row.entry.slot[0]) for row in chosen)
     # A visit can end early, so what may go first does, whatever box it is in.
-    return sorted(chosen, key=lambda row: (tier(row), row.entry.slot[0] != active_box,
-                                           -per_box[tier(row), row.entry.slot[0]], row.entry.slot))
+    return sorted(chosen, key=lambda row: (turn(row), row.entry.slot[0] != active_box,
+                                           -per_box[turn(row), row.entry.slot[0]], row.entry.slot))
 
 
 SHOWN = 5
