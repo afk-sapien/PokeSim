@@ -328,6 +328,30 @@ def test_a_room_trip_that_found_no_route_gives_way_until_its_wait_ends(key, coun
     assert p.goal.key == key
 
 
+@pytest.mark.parametrize('key, counts', [('party_box', (20,) + (0,) * 11), ('party_release', (20,) * 12)])
+def test_no_room_trip_starts_during_a_league_run(key, counts):
+    p = StrategicPolicy(7)
+    s = stuffed(map=MAPS['VICTORY_ROAD_1F'], x=7, y=16, box_counts=counts, items=((ITEMS['ULTRA_BALL'], 50),))
+    p.observed_map = s.map
+    p.collection.completed_champion = True
+    memory = bytearray(65536)
+    p.collection.project = {'method': 'rematch', 'hof_count': 1, 'key': 'league'}
+    p.step(PolicyContext(s, 0, memory))
+    assert p.goal.key == 'collect_rematch' and p.release_spare is None
+    p.collection.project = None
+    p.step(PolicyContext(replace(s, frame=s.frame + 20), 20, memory))
+    assert p.goal.key == key
+
+
+def test_a_release_visit_under_way_finishes_before_the_league_run():
+    p, s = StrategicPolicy(7), stuffed(items=((ITEMS['ULTRA_BALL'], 50),))
+    p.observed_map, p.release_spare = s.map, release_target(s)
+    p.collection.completed_champion = True
+    p.collection.project = {'method': 'rematch', 'hof_count': 1, 'key': 'league'}
+    p.step(PolicyContext(s, 0, bytearray(65536)))
+    assert p.goal.key == 'party_release'
+
+
 @pytest.mark.parametrize('stock, counts, going', [(0, 14, True), (300, 14, False), (300, 17, True)])
 def test_a_refill_leaves_the_trade_stock_alone_until_the_boxes_run_short(monkeypatch, stock, counts, going):
     monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', stock)

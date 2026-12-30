@@ -188,20 +188,38 @@ def test_a_parked_box_goal_does_not_come_straight_back():
     assert collection.held(policy, snapshot, None, Goal).key == BOX.key
 
 
-def test_a_room_trip_that_found_no_route_gives_way_until_its_wait_ends(monkeypatch):
+def room_trips(monkeypatch):
+    """(a policy with a full box and a spare to let go, its snapshot, the asks for a box and a release trip)."""
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Policy
     from pokesim.gen2.release import BOX_CAPACITY
     policy = Policy.__new__(Policy)
     policy.monitor_tables, policy.clock, policy.collection, policy.completed = Tables(), 500000, {}, {}
-    policy.data = SimpleNamespace(map_ids={'POKECENTER_2F': 2})
+    policy.data, policy.goal = SimpleNamespace(map_ids={'POKECENTER_2F': 2}), None
     policy.in_league = policy.in_transmitter_room = lambda snapshot: False
     policy.storage_target = lambda snapshot: object()
     policy.storage_goal = lambda snapshot: Goal('storage', 'PC', 'AZALEA_POKECENTER_1F', 5, 5)
     monkeypatch.setattr(collection, 'funding_run', lambda *args: None)
     snapshot = SimpleNamespace(can_catch=False, box_counts=[BOX_CAPACITY, BOX_CAPACITY - 3], party=[None] * 6, stored=[],
                                map=1, map_name='Route 32', bug_contest=False)
-    trips = (lambda: collection.holds(policy, snapshot, None, Goal), lambda: policy.release_goal(snapshot, None))
+    return policy, snapshot, (lambda: collection.holds(policy, snapshot, None, Goal), lambda: policy.release_goal(snapshot, None))
+
+
+def test_no_room_trip_starts_during_a_league_run(monkeypatch):
+    policy, snapshot, trips = room_trips(monkeypatch)
+    policy.collection['funding'] = 2
+    assert [trip() for trip in trips] == [None, None]
+    # A release under way before the run finishes first.
+    policy.collection['unequip'] = 'spare'
+    assert policy.release_goal(snapshot, None, releasing=True).key == 'collection_release'
+    policy.collection.clear()
+    assert all(trip() for trip in trips)
+    policy.goal = Goal('league_will', 'Challenge Will', 'WILLS_ROOM', 5, 5)
+    assert policy.release_goal(snapshot, None) is None
+
+
+def test_a_room_trip_that_found_no_route_gives_way_until_its_wait_ends(monkeypatch):
+    policy, snapshot, trips = room_trips(monkeypatch)
     assert [trip().key for trip in trips] == ['collection_box', 'collection_release']
     for trip in trips:
         policy.goal = trip()
