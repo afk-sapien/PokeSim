@@ -77,9 +77,11 @@ INELIGIBLE_SECONDS = 1800
 WHOLE_GAME = '*'
 # How long two games leave a species pair alone after trading it. Without it the same two species go back and forth.
 PAIR_COOLDOWN_SECONDS = 6 * 3600
-# How long both games must have been without a trade before one that brings no new Pokédex entry, and before a
-# swap that helps neither. The newest arrivals would otherwise lose their place within the hour.
+# How long two games must have been without a trade with each other before one that brings no new Pokédex entry, and
+# before a swap that helps neither.
 USEFUL_SECONDS, FRIENDLY_SECONDS = 1800, 3600
+# How long a game plays on after any trade before one of those two, whoever it is with. The trip costs play time.
+REST_SECONDS = 900
 # The spares of each game a friendly swap is picked from.
 FRIENDLY_SPARES = 20
 # Stored rows of the manual Cable Club sessions older builds had still recover, and fail with one of these.
@@ -106,6 +108,7 @@ def held_pairs(this, inventories, ready):
             ('ready', lambda: frozenset(pair) in ready),
             ('League run' if pause == LEAGUE_PAUSE else pause, lambda: pause),
             ('no offers', lambda: not all(inventories[aid].get('offers') for aid in pair)),
+            ('rest after a trade', lambda: not this.rested(*pair)),
             ('first wait', lambda: not this.idle(*pair, USEFUL_SECONDS)),
             ('second wait', lambda: not this.idle(*pair, FRIENDLY_SECONDS)))
         return next((name for name, holds in checks if holds()), 'nothing to swap')
@@ -350,13 +353,15 @@ class TradePass:
 
     def __init__(self, registry, history):
         self.history = history
-        # When each adventure last traded, and when it last tried to.
-        self.last, self.tried = {}, {}
+        # When each adventure last traded, when each two did with each other, and when each last tried to.
+        self.last, self.together, self.tried = {}, {}, {}
         for row in history:
-            for aid in row['plan']['participants']:
+            pair = frozenset(row['plan']['participants'])
+            for aid in pair:
                 self.tried[aid] = max(self.tried.get(aid, 0), row['updated_at'])
                 if _traded(row):
                     self.last[aid] = max(self.last.get(aid, 0), row['updated_at'])
+                    self.together[pair] = max(self.together.get(pair, 0), row['updated_at'])
         self.games = sorted(registry.adventures(), key=lambda game: (self.last.get(game['id'], 0), game['id']))
         self.campaigns = {game['id']: game['campaign_id'] for game in self.games}
         self.owners = {game['id']: game.get('owner_id') for game in self.games}
@@ -399,8 +404,12 @@ class TradePass:
                      or left['across_owners'] and right['across_owners']))
 
     def idle(self, left_id, right_id, seconds):
-        """Whether neither adventure took part in a trade for that long."""
-        return time.time() - max(self.last.get(left_id, 0), self.last.get(right_id, 0)) >= seconds
+        """Whether the two adventures did not trade with each other for that long, and both rested since any trade."""
+        return (time.time() - self.together.get(frozenset((left_id, right_id)), 0) >= seconds
+                and self.rested(left_id, right_id))
+
+    def rested(self, left_id, right_id):
+        return time.time() - max(self.last.get(left_id, 0), self.last.get(right_id, 0)) >= REST_SECONDS
 
     def repeats(self, left_id, right_id, give, take, theirs, mine):
         """Whether the exchange only does again what an earlier one did. A newly available Pokédex entry always

@@ -143,6 +143,19 @@ class Inputs:
     team: frozenset = frozenset()
     evolutions: dict = field(default_factory=dict)
     owned: frozenset | None = None
+    hard: dict = field(default_factory=dict)    # hard_to_get, for the trade stock
+
+
+def hard_to_get(wild, leads_to):
+    """{dex: 1 or 2} for the species this cartridge has no lasting ``wild`` source of: 1 when a wild one can become
+    it, 2 for the rest, such as a gift, a fossil, a prize or a Pokémon that stands on the map once. ``leads_to`` maps
+    a species to those it can become."""
+    reached, todo = set(wild), list(wild)
+    while todo:
+        new = set(leads_to.get(todo.pop(), ())) - reached
+        reached |= new
+        todo += new
+    return {dex: 1 if dex in reached else 2 for dex in range(1, 252) if dex not in wild}
 
 
 @dataclass
@@ -154,6 +167,7 @@ class Rated:
     status: str = 'spare'
     reason: str = ''
     rarity: float | None = None
+    hard: int = 0    # hard_to_get
 
     def describe(self):
         """Such as "Score 1238: Rarity 1 in 512 +450, Shiny +900"."""
@@ -382,8 +396,8 @@ def _rate(entries, inputs, needed):
         stock = sorted((entry for entry in copies if entry.stock and not entry.role), reverse=True,
                        key=lambda entry: (plain[entry], sum(entry.dvs), entry.experience, entry.level))
         roles = {entry for entry in copies if entry.role} | set(stock[:ROLE_COPIES])
-        rated = [Rated(entry, 0, parts(entry, inputs, entry in roles), rarity=rarity_of(entry, inputs))
-                 for entry in copies]
+        rated = [Rated(entry, 0, parts(entry, inputs, entry in roles), rarity=rarity_of(entry, inputs),
+                       hard=inputs.hard.get(entry.dex, 0)) for entry in copies]
         for row in rated:
             row.score = sum(points for _, points in row.parts)
         rated.sort(key=_rank, reverse=True)
@@ -666,6 +680,8 @@ def release_bar(rows, needed, active_box=None):
     return added.rarity
 
 
+# The plain spares a game holds for its next trades (stocked).
+TRADE_STOCK = 4
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
 ORDER = {'spare': 1, 'kept': 2}
 
@@ -684,20 +700,46 @@ def may_go(row):
     return row.status in ORDER
 
 
+def stocked(rated):
+    """The place of a row among the spares: 1 for the few plain ones a game holds for its next trades, one of each
+    species before a second, the hardest to get again first and then the newest. They go after the other spares, and
+    only when a catch needs the room. A shiny spare outlasts them (2).
+
+    A save holds no arrival time. The cartridge puts a catch at the front of its box, so the lowest place counts as
+    the newest."""
+    plain = sorted((row for row in rated if row.status == 'spare' and gives(row) and not row.entry.requested
+                    and not shiny(row.entry)), key=lambda row: row.entry.slot[::-1])
+    seen, rows = Counter(), []
+    for place, row in enumerate(plain):
+        rows.append((seen[row.entry.group], -row.hard, place, row.entry.slot))
+        seen[row.entry.group] += 1
+    slots = {slot for *_, slot in sorted(rows)[:TRADE_STOCK]}
+
+    def place_of(row):
+        if not slots or row.status != 'spare' or row.entry.requested:
+            return 0
+        return 1 if row.entry.slot in slots else 2 * shiny(row.entry)
+    return place_of
+
+
 def queue(rated):
     """Pokémon that may go, in release order."""
-    return sorted(filter(may_go, rated), key=lambda row: (turn(row), _rank(row), row.entry.slot or ()))
+    rated = list(rated)
+    stock = stocked(rated)
+    return sorted(filter(may_go, rated), key=lambda row: (turn(row), stock(row), _rank(row), row.entry.slot or ()))
 
 
 def requested(rated):
     return queue(row for row in rated if row.entry.requested)
 
 
-def refill_takes(row, headroom):
-    """Whether a PC visit with ``headroom`` free box slots lets ``row`` go next. A kept copy goes only while
-    the boxes are below their reserve, since one let go for the refill would only be caught again."""
+def refill_takes(row, headroom, rated):
+    """Whether a PC visit with ``headroom`` free box slots lets ``row`` of ``rated`` go next. A kept copy or one of
+    the trade stock goes only while the boxes are below their reserve, since one let go for the refill would only
+    be caught again."""
     from .planning.ledger import box_wanted
-    return bool(row.entry.requested) or row.status != 'kept' or bool(box_wanted(headroom, False))
+    return (bool(row.entry.requested) or row.status != 'kept' and not stocked(rated)(row)
+            or bool(box_wanted(headroom, False)))
 
 
 def lowest(rated, needed, active_box=None):
@@ -705,7 +747,8 @@ def lowest(rated, needed, active_box=None):
     box change only costs frames, so the box only breaks a tie in score."""
     if needed <= 0:
         return []
-    candidates = [((turn(row), row.score), row.entry.slot[0], row) for row in rated if may_go(row)]
+    stock = stocked(rated)
+    candidates = [((turn(row), stock(row), row.score), row.entry.slot[0], row) for row in rated if may_go(row)]
     per_tier = Counter((tier, box) for tier, box, _ in candidates)
     candidates.sort(key=lambda found: (found[0], found[1] != active_box, -per_tier[found[:2]],
                                        _rank(found[2]), found[2].entry.slot))
@@ -713,17 +756,18 @@ def lowest(rated, needed, active_box=None):
 
 
 def releases(rated, needed, active_box=None, kept=None):
-    """``lowest``, ordered by box for one PC visit. With ``kept`` set, kept copies fill only what is left of
-    it after the spares and requests (refill_takes)."""
-    chosen = lowest(rated, needed, active_box)
+    """``lowest``, ordered by box for one PC visit. With ``kept`` set, kept copies and the trade stock fill only
+    what is left of it after the other spares and requests (refill_takes)."""
+    chosen, stock = lowest(rated, needed, active_box), stocked(rated)
     if kept is not None:
-        free = [row for row in chosen if row.entry.requested or row.status != 'kept']
-        held = [row for row in chosen if not row.entry.requested and row.status == 'kept']
+        held = [row for row in chosen if not row.entry.requested and (row.status == 'kept' or stock(row))]
+        free = [row for row in chosen if row not in held]
         chosen = free + held[:max(kept - len(free), 0)]
-    per_box = Counter((turn(row), row.entry.slot[0]) for row in chosen)
+    tier = lambda row: (turn(row), stock(row))  # noqa: E731
+    per_box = Counter((tier(row), row.entry.slot[0]) for row in chosen)
     # A visit can end early, so what may go first does, whatever box it is in.
-    return sorted(chosen, key=lambda row: (turn(row), row.entry.slot[0] != active_box,
-                                           -per_box[turn(row), row.entry.slot[0]], row.entry.slot))
+    return sorted(chosen, key=lambda row: (tier(row), row.entry.slot[0] != active_box,
+                                           -per_box[tier(row), row.entry.slot[0]], row.entry.slot))
 
 
 SHOWN = 5

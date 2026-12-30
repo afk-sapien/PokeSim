@@ -108,6 +108,7 @@ GEN1 = [
     ('surf', project_of('surf'), {}, 'collect_hunt', hunts(72, 'catch', 'surf')),
     ('fish', project_of('fish'), {}, 'collect_hunt', hunts(129, 'catch', 'old rod')),
     ('safari', project_of('safari', dv_hunt=True), {}, 'collect_hunt', hunts(128, 'better', 'safari')),
+    ('safari_visit', project_of('safari_visit', map=220), {}, 'collect_hunt', NOTHING),
     ('evolve', EVOLVE, {}, 'collect_train', trains(0, BY_LEVEL['requirement'])),
     # Past its evolution's level it evolves at the next level up, not at the species' lower minimum.
     ('evolve', EVOLVE, {'level': 20}, 'collect_train', trains(0, 21)),

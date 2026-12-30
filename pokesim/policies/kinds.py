@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
 
+from ..planning import rotation
 from ..planning.goals import Abandon, Rules
 from ..planning.monitor import hold_key
 from ..planning.stance import HUNT, TRAIN
@@ -207,6 +208,32 @@ class Safari(Hunt):
     kind = 'safari'
     own_balls = False
     about = 'catch a Pokémon in the Safari Zone'
+
+
+class SafariVisit(Kind):
+    """One paid entry. The game ends it when the 30 balls or the 502 steps are used up, and one left early gives
+    nothing back."""
+    kind = 'safari_visit'
+    category = 'exploration'
+    about = 'visit the Safari Zone for whatever is worth a ball'
+    params = (MAP,)
+    run = BASE_RUN | {'entered'}
+
+    def battle_progress(self, p):
+        return True
+
+    def budget(self, p):
+        return rotation.TURN
+
+    def target(self, view, p):
+        return Goal('collect_hunt', 'Visit the Safari Zone', f'Search {c.place(p["map"])} for anything worth a ball',
+                    tuple(spot[:3] for spot in c.tiles({'method': 'safari', 'map': p['map']})), kind=HUNT)
+
+    def finished(self, view, run):
+        inside = event_set(view.s.event_flags, 'EVENT_IN_SAFARI_ZONE')
+        if inside:
+            run['entered'] = True
+        return bool(run.get('entered')) and not inside
 
 
 class Source(Kind):
@@ -653,7 +680,7 @@ class DayCare(Kind):
 
 
 RULES = {rules.kind: rules for rules in (
-    Grass(), Surf(), Fish(), Safari(), Static(), Gift(), Trade(), Fossil(), ReturnFossil(), Marathon(),
+    Grass(), Surf(), Fish(), Safari(), SafariVisit(), Static(), Gift(), Trade(), Fossil(), ReturnFossil(), Marathon(),
     Rematch(), Trainer(), Explore(), Prize(), Rod(), Amber(), Evolve(), Train(), DayCare())}
 OTHER = Kind()
 

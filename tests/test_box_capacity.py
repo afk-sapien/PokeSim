@@ -1,6 +1,8 @@
 from dataclasses import replace
 import random
 
+import pytest
+
 from pokesim.runtime.policy import PolicyContext
 from pokesim.policies.battle import Decision, choose_battle
 from pokesim.policies.progression import Goal
@@ -311,6 +313,16 @@ def test_storage_buffer_sends_the_run_to_a_pc_to_free_slots():
     assert p2.release_spare is None
 
 
+@pytest.mark.parametrize('stock, counts, going', [(0, 14, True), (300, 14, False), (300, 17, True)])
+def test_a_refill_leaves_the_trade_stock_alone_until_the_boxes_run_short(monkeypatch, stock, counts, going):
+    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', stock)
+    p, s = StrategicPolicy(7), stuffed(textbox=True, box_counts=(20,) * 11 + (counts,))
+    p.observed_map, p.release_spare = s.map, release_target(s)
+    memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
+    p.step(PolicyContext(s, 0, memory))
+    assert (p.goal.key == 'party_release') is going
+
+
 def test_a_release_visit_frees_slots_to_the_refill_mark_in_one_go():
     # Releasing one spare per visit would send every later catch back to the PC.
     from pokesim.planning.ledger import BOX_REFILL, BOX_RESERVE, box_wanted
@@ -374,7 +386,8 @@ def test_release_menu_is_only_opened_for_the_release_goal():
     here = stuffed(stored_pokemon=tuple((11, 165, 3 + i, '') for i in range(19)) + ((11, 171, 40, ''),),
                    box_counts=(0,) * 11 + (20,), textbox=True)
     assert p._release_target(here)[0] == here.active_box
-    assert p.pc.target(here, p.goal.key, None, {}, p.collection) == 0
+    # The four in front are the trade stock.
+    assert p.pc.target(here, p.goal.key, None, {}, p.collection) == 4
     p.goal = Goal('party_box', 'Switch boxes', 'Make room')
     assert p.pc.target(here, p.goal.key, None, {}, p.collection) is None
 

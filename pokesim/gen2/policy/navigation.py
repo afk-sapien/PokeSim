@@ -32,9 +32,9 @@ class NavigationPart:
 
     def idle(self, snapshot):
         """Whether the run stands on its wait tile. The emulator must not reload such a wait, since a reload
-        rewinds the phone's call timer."""
+        rewinds the phone's call timer. A text open there is no wait, and one that never closes is a stall."""
         goal = self.goal
-        return (self.waiting(snapshot) and not snapshot.in_battle
+        return (self.waiting(snapshot) and not snapshot.in_battle and not getattr(snapshot, 'script_running', False)
                 and (goal.x, goal.y) == (snapshot.x, snapshot.y))
 
     def waiting(self, snapshot):

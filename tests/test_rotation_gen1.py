@@ -65,7 +65,8 @@ def done(money=999999, party=(COMMON,), balls=50, rods=RODS):
     """A run with every entry, every credit and every event."""
     snapshot = state(map=MAPS['ROUTE_1'], money=money, hall_of_fame_count=1, owned=frozenset(range(1, 152)), party=party,
                      items=((ITEMS['POKE_BALL'], balls),) * bool(balls) + tuple((ITEMS[rod], 1) for rod in rods),
-                     event_flags=flags(*(event for event in EVENTS if event != 'EVENT_GAVE_FOSSIL_TO_LAB')))
+                     event_flags=flags(*(event for event in EVENTS
+                                         if event not in ('EVENT_GAVE_FOSSIL_TO_LAB', 'EVENT_IN_SAFARI_ZONE'))))
     c = Collection()
     c.fair_dvs = lambda: True
     c.next_marathon = math.inf
@@ -99,17 +100,23 @@ def play_turn(c, snapshot, nav):
     """The project of the run's next turn, which it plays to its end, and the game after it."""
     project = dict(begin(c, snapshot, nav))
     c.rotation.charge(TURN)
+    if project['method'] == 'safari_visit':
+        # The game ends a paid entry.
+        later(c, replace(snapshot, event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_IN_SAFARI_ZONE')))
     return project, later(c, snapshot)
 
 
 def test_the_kinds_take_turns_and_so_do_the_species_inside_them():
     c, snapshot, nav = done(party=(COMMON, TAUROS))
+    # Empty boxes, so the Safari Zone has room for the spares it is visited for.
+    snapshot = replace(snapshot, box_counts=(0,) * 12)
     kinds, subjects = [], []
-    for _ in range(12):
+    for _ in range(16):
         project, snapshot = play_turn(c, snapshot, nav)
         kinds.append(turn_kind(project))
         subjects.append(project.get('species'))
-    assert all(set(kinds[start:start + 3]) == {jobs.SHINY, jobs.TRAIN, jobs.BETTER} for start in range(0, 12, 3))
+    every = {jobs.SHINY, jobs.TRAIN, jobs.BETTER, jobs.SAFARI}
+    assert all(set(kinds[start:start + 4]) == every for start in range(0, 16, 4))
     assert all(now != then for now, then in zip(kinds, kinds[1:]))
     for kind in (jobs.SHINY, jobs.BETTER):
         assert len({species for species, each in zip(subjects, kinds) if each == kind}) == 4
@@ -288,7 +295,7 @@ def test_at_the_money_cap_with_everything_done_a_run_never_enters_the_league():
     c, snapshot, nav = done(party=(COMMON, TAUROS))
     for _ in range(6):
         project, snapshot = play_turn(c, snapshot, nav)
-        assert project.get('shiny') or project.get('dv_hunt') or project['method'] == 'train'
+        assert project.get('shiny') or project.get('dv_hunt') or project['method'] in ('train', 'safari_visit')
 
 
 def test_the_rotation_and_the_waiting_visits_survive_a_save_and_an_older_save_starts_anew():
@@ -308,7 +315,8 @@ def test_the_rotation_and_the_waiting_visits_survive_a_save_and_an_older_save_st
 
 
 def test_a_copy_below_level_80_trains_though_a_hunt_for_its_species_is_open():
-    trainee = replace(COMMON, level=50, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0))
+    # A species that lives outside the Safari Zone, whose better copies a visit brings.
+    trainee = replace(COMMON, species=sid(16), level=50, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0))
     projects = draw((trainee,))[1].values()
     assert [project['parent'] for project in projects if project['method'] == 'train'] == [trainee.species]
     assert [project for project in projects if project.get('dv_hunt') and project['species'] == trainee.species]

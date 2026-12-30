@@ -220,7 +220,7 @@ def test_a_release_visit_ends_at_the_refill_mark():
     assert policy.menu is None and 'unequip' not in policy.collection
 
 
-def test_a_refill_past_the_reserve_lets_no_kept_copy_go():
+def test_a_refill_past_the_reserve_lets_no_kept_copy_go(monkeypatch):
     from pokesim.planning.ledger import BOX_RESERVE
     policy = Policy()
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
@@ -232,9 +232,12 @@ def test_a_refill_past_the_reserve_lets_no_kept_copy_go():
     assert ledger.release_step(policy, view) == 'wait' and policy.menu is None
     view.box_counts = (BOX_CAPACITY - BOX_RESERVE + 1,) + (BOX_CAPACITY,) * 13
     assert ledger.release_step(policy, view) == 'a' and policy.menu == Release(0, 1, ledger.member(kept))
-    # A spare still goes up to the refill mark.
+    # The only spare is the stock of the next trade, and stays too.
     policy.demand, policy.menu = {}, None
     view.box_counts = (BOX_CAPACITY - BOX_RESERVE,) + (BOX_CAPACITY,) * 13
+    assert ledger.release_step(policy, view) == 'wait' and policy.menu is None
+    # One past that stock still goes up to the refill mark.
+    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 0)
     assert ledger.release_step(policy, view) == 'a' and policy.menu == Release(0, 1, ledger.member(kept))
 
 

@@ -49,7 +49,7 @@ class StorageController:
         failed. The other inputs are as in team.entries."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles, favor,
-                              team, hunt_focus(project))
+                              team, hunt_focus(project), getattr(collection, 'version', None))
 
     @staticmethod
     def plan_inputs(project, collection=None, snapshot=None):
@@ -76,7 +76,7 @@ class StorageController:
         """Every Pokémon scored as release_target scores it, for the PC tab. ``extra`` adds rows."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_rated(snapshot, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor,
-                             extra, team, hunt_focus(project))
+                             extra, team, hunt_focus(project), getattr(collection, 'version', None))
 
     @staticmethod
     def field_move_box(snapshot, goal_key):

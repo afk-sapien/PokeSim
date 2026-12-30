@@ -19,8 +19,9 @@ def inventory(*offers):
             'offers': list(offers)}
 
 
-def completed(setup, left_key='previous-left', right_key='previous-right', phase='completed', at=0):
-    left, right = setup.data['left_id'], setup.data['right_id']
+def completed(setup, left_key='previous-left', right_key='previous-right', phase='completed', at=0,
+              sides=None):
+    left, right = sides or (setup.data['left_id'], setup.data['right_id'])
     tid = identifier()
     plan = {'participants': [left, right], 'left_id': left, 'right_id': right,
             'left_key': left_key, 'right_key': right_key,
@@ -161,6 +162,26 @@ def test_two_games_swap_spares_as_friends_after_a_quiet_hour(setup, monkeypatch,
     assert (selection(setup, monkeypatch, inventories) is not None) is happens
 
 
+@pytest.mark.parametrize('ago, happens', [(800, False), (1000, True)])
+@pytest.mark.parametrize('mine', [plain('mine', 16), offer('better', 16)])
+def test_a_trade_with_another_game_only_asks_for_a_rest(setup, monkeypatch, mine, ago, happens):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    third = setup.registry.create('Third', 'rom', {}, identifier())['id']
+    completed(setup, sides=(left, third), at=time.time() - ago)
+    inventories = {left: settled(mine), right: settled(plain('yours', 19))}
+    assert (selection(setup, monkeypatch, inventories) is not None) is happens
+    if not happens:
+        assert held_pairs(*setup.coordinator.last_pass) == [('red', 'red', 'rest after a trade')]
+
+
+def test_a_pokemon_never_goes_back_in_a_friendly_swap(setup, monkeypatch):
+    completed(setup, left_key='left-gave', right_key='right-gave', at=time.time() - 7 * 3600)
+    left, right = setup.data['left_id'], setup.data['right_id']
+    # Each game now holds what the other gave.
+    inventories = {left: settled(plain('right-gave', 16)), right: settled(plain('left-gave', 19))}
+    assert selection(setup, monkeypatch, inventories) is None
+
+
 @pytest.mark.parametrize('mine', [plain('mine', 16), offer('better', 16)])
 @pytest.mark.parametrize('ago, happens', [(200, False), (400, True)])
 def test_a_try_that_failed_only_pauses_the_next_one_for_five_minutes(setup, monkeypatch, mine, ago, happens):
@@ -203,7 +224,7 @@ def test_no_game_waits_for_a_missing_species_only_a_trained_copy_offers(setup, m
 
 
 @pytest.mark.parametrize('ago, offers, reason', [
-    (100, True, 'pause after a try'), (1000, True, 'first wait'), (2000, True, 'second wait'), (4000, True, 'ready'),
+    (100, True, 'pause after a try'), (800, True, 'rest after a trade'), (1000, True, 'first wait'), (2000, True, 'second wait'), (4000, True, 'ready'),
     (4000, False, 'no offers')])
 def test_the_pass_says_why_each_pair_did_not_trade(setup, monkeypatch, ago, offers, reason):
     completed(setup, at=time.time() - ago)
