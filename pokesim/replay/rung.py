@@ -106,13 +106,16 @@ def _partners(run):
     return run
 
 
-def _open(rom, state, data_root, seed, fair_wild_dvs=None):
+def _open(rom, state, data_root, seed, fair_wild_dvs=None, visited=False):
     from pokesim.runtime.headless import HeadlessRun
     if rom.suffix == '.gbc' and fair_wild_dvs:
         raise ValueError('Fair wild DVs is only for Red, Blue and Yellow')
     # A Gen I rung plays with the rung's seed, and a Gen II rung with the random state its save holds.
     run = _partners(HeadlessRun(rom, state, seed=seed, reseed=rom.suffix != '.gbc', fair_wild_dvs=fair_wild_dvs,
                                 data_root=Path(data_root) if data_root else None))
+    if visited:
+        from .profile_simulation import first_visits_made
+        first_visits_made(run.policy, run.frame)
     return run, run.read, run.game
 
 
@@ -357,7 +360,8 @@ def run_one(args, watch=None):
     randomizer = randomize(args.randomizer, args.rom)
     from pokesim.planning.monitor import Monitor
     from .waste import SpanTrace, bounded, unresolved
-    run, read, game = _open(Path(args.rom), Path(args.state), args.data_root, args.seed, args.fair_wild_dvs)
+    run, read, game = _open(Path(args.rom), Path(args.state), args.data_root, args.seed, args.fair_wild_dvs,
+                            getattr(args, 'visited', False))
     idle(run, args.lead_in)
     seeds = GoalSeeds(Path(args.state).name, args.seed) if args.reseed_goals else None
     monitor = Monitor()
@@ -570,8 +574,10 @@ def gate_rung(args):
     state = args.ladder / args.rung / 'start.state'
     data_root = args.data_root or (gen2_data_root() if info['generation'] == 2 else None)
     watch = GateWatch(args.out, state, args.quiet, args.battle_minutes)
+    # The diploma and Professor Oak come once in a game's life, and a rung after the Champion would always start with them.
     audit = argparse.Namespace(rom=rom, state=state, frames=args.frames, out=args.out / 'run.json', data_root=data_root,
-                               seed=args.seed, reseed_goals=True, lead_in=0, randomizer=code, fair_wild_dvs=None)
+                               seed=args.seed, reseed_goals=True, lead_in=0, randomizer=code, fair_wild_dvs=None,
+                               visited=args.rung == 'post_game')
     result = run_one(audit, watch)
     summary = {'ladder': args.ladder.name, 'rung': args.rung, 'seed': args.seed, 'randomizer': code,
                'frames': result['frames'], 'errors': result['errors'], 'stall': watch.stall, **shares(result),
