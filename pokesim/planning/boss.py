@@ -273,12 +273,6 @@ def healed_event(title, full=False):
             'priority': 1, 'notable': False, 'tags': 'hospital'}
 
 
-def pp_heal_event(place):
-    return {'type': 'plan', 'title': f'PP heal at {place}',
-            'body': 'Strong attacks ran low on PP, so the party restored them at the nurse.',
-            'priority': 1, 'notable': False, 'tags': 'hospital'}
-
-
 def unready_event(title, fighters, names=None):
     slots = short_slots(fighters)
     names = names or [f'Slot {index + 1}' for index in range(len(fighters))]

@@ -183,23 +183,16 @@ def test_a_finished_boss_heal_trip_writes_one_quiet_journal_row():
     assert not Event(**rows[0]).notable
 
 
-def test_gen1_logs_a_pp_heal_once_the_nurse_restores_spent_attacks():
+def test_gen1_heal_for_spent_attacks_ends_at_the_nurse_and_logs_nothing():
     from pokesim.policies.progression import MAPS
     from pokesim.policies.strategic import StrategicPolicy
     from test_events import snap
     policy = StrategicPolicy(7)
     spent = (replace(gen1_mon(180, (0, 0, 0, 0)), max_pp=MAX_PP),)
     policy.heal.update(policy, snap(party=spent))
-    assert policy.heal.latched and policy.heal.pp
-    center = MAPS['CERULEAN_POKECENTER']
-    policy.heal.update(policy, snap(party=(gen1_mon(180, MAX_PP),), map=center))
-    rows = [row for row in policy.collection.activity_events if row['title'].startswith('PP heal')]
-    assert len(rows) == 1 and rows[0]['title'] == f'PP heal at {snap(map=center).map_name}'
-    assert rows[0]['priority'] == 1 and rows[0]['notable'] is False
-    assert not policy.heal.latched and not policy.heal.pp
-    policy.heal.update(policy, snap(party=(gen1_mon(30, MAX_PP),)))
-    policy.heal.update(policy, snap(party=(gen1_mon(180, MAX_PP),), map=center))
-    assert len([row for row in policy.collection.activity_events if row['title'].startswith('PP heal')]) == 1
+    assert policy.heal.latched
+    policy.heal.update(policy, snap(party=(gen1_mon(180, MAX_PP),), map=MAPS['CERULEAN_POKECENTER']))
+    assert not policy.heal.latched and policy.collection.activity_events == []
 
 
 def test_no_center_in_reach_goes_in_unready_and_says_so_once():
@@ -377,7 +370,7 @@ def test_only_a_league_rematch_asks_for_a_heal_in_full():
     assert row['body'].endswith('Not restored in full before the League.')
 
 
-def test_gen2_logs_a_pp_heal_at_the_center(gen2, monkeypatch):
+def test_gen2_heal_for_spent_attacks_ends_at_the_center_and_logs_nothing(gen2, monkeypatch):
     from pokesim.gen2.collection import plan_events
     from pokesim.gen2.policy import Policy
     mid = gen2.map_ids['SILVER_CAVE_POKECENTER_1F']
@@ -388,11 +381,8 @@ def test_gen2_logs_a_pp_heal_at_the_center(gen2, monkeypatch):
     spent = gen2_snapshot(gen2, 180)
     spent.party = (gen2_mon(180, (0, 0, 30, 20)),)
     assert healing(policy, spent).map_name == 'SILVER_CAVE_POKECENTER_1F'
-    assert policy.heal.pp
     assert healing(policy, replace_map(gen2_snapshot(gen2, 180), mid)) is None
-    rows = [row for row in plan_events(policy) if row['title'].startswith('PP heal')]
-    assert len(rows) == 1 and rows[0]['title'] == f"PP heal at {gen2.maps[mid]['name']}"
-    assert rows[0]['priority'] == 1 and rows[0]['notable'] is False
+    assert plan_events(policy) == []
 
 
 def test_the_league_kit_spends_half_the_spare_money():

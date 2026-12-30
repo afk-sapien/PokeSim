@@ -28,6 +28,21 @@ def test_the_team_filter_shows_hatches_day_care_growth_and_releases(page, game):
     assert {'hatch', 'day_care', 'release'} <= set(types)
 
 
+def test_an_opened_event_and_a_nurse_visit_are_left_out_and_the_results_stay(page, game):
+    url, store, emu, _ = game
+    for kind, title in [('event_return', 'Dojo rematch available'), ('event_return', 'Completed dojo rematch'),
+                        ('event_return', 'Snorlax has returned!'), ('plan', 'PP heal at Indigo Plateau Lobby'),
+                        ('plan', 'Healed before Lorelei')]:
+        store.add_event(Event(kind, title), emu.snapshot, None, None)
+    page.goto(url + '/journal')
+    page.get_by_role('button', name='Everything').click()
+    expect(page.locator('#events .event-card h3')).to_have_text(
+        ['Healed before Lorelei', 'Snorlax has returned!', 'Completed dojo rematch', 'Caught a partner'])
+    assert 'available' not in page.request.get(url + '/feed.xml?all=1').text()
+    # The checks that count events still find them.
+    assert len(store.events()) == 6
+
+
 def test_a_gen_ii_registration_reads_as_a_pokedex_entry(page, game):
     url, store, emu, _ = game
     # Gold, Silver and Crystal log a gift, trade, hatch or evolution's new entry as a catch with this title.
