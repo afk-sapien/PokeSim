@@ -12,8 +12,8 @@ KEY = 'bot-jobs-v1'
 # The most jobs listed after the one that runs, and the most kept, since some are met before their turn.
 SHOWN, KEPT = 3, 12
 
-CATCH, BETTER, SHINY, TRAIN, EVOLVE, BREED, MARATHON, EXPLORE, STORY = (
-    'catch', 'better', 'shiny', 'train', 'evolve', 'breed', 'marathon', 'explore', 'story')
+CATCH, BETTER, SHINY, TRAIN, EVOLVE, BREED, MARATHON, EXPLORE, SAFARI, STORY = (
+    'catch', 'better', 'shiny', 'train', 'evolve', 'breed', 'marathon', 'explore', 'safari', 'story')
 CATCHES = frozenset({CATCH, BETTER, SHINY})
 CHAMPION = 'Become Champion'
 # What a person can do to the bot's own turns (rotation.Rotation.steer).
@@ -108,6 +108,10 @@ def marathon():
 def explore():
     """A turn at places never seen, trainers never beaten and ripe berries."""
     return Job(EXPLORE, 'Explore')
+
+
+def safari():
+    return Job(SAFARI, 'Visit the Safari Zone')
 
 
 class Teller:

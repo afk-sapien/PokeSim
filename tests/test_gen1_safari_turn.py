@@ -1,0 +1,158 @@
+"""A finished Red, Blue or Yellow run visits the Safari Zone as a turn of its own: one paid entry, played to its end."""
+from dataclasses import replace
+from unittest.mock import Mock
+
+import pytest
+
+from pokesim.planning import jobs, rotation
+from pokesim.policies import collection, kinds
+from pokesim.policies import jobs as gen1_jobs
+from pokesim.policies.collection import DATA, Collection, Draw
+from pokesim.policies.strategic import StrategicPolicy
+from pokesim.screen import Screen
+from pokesim.strategy_data import MAPS
+from test_rotation_gen1 import anywhere, postgame
+from test_strategy import flags, menu, mon
+
+EAST = MAPS['SAFARI_ZONE_EAST']
+VISIT = {'method': 'safari_visit', 'map': EAST, 'key': '0:safari_visit:217:'}
+INSIDE = flags('EVENT_GOT_POKEDEX', 'EVENT_IN_SAFARI_ZONE')
+OUTSIDE = flags('EVENT_GOT_POKEDEX')
+
+
+def living(map_id=EAST):
+    """The species that live in an area."""
+    return sorted(int(number) for number, rows in DATA['versions']['red'].items()
+                  if any(row['method'] == 'safari' and row['map'] == map_id for row in rows))
+
+
+def run(**changes):
+    snapshot = replace(postgame((mon(level=80),)), **{'event_flags': OUTSIDE, 'box_counts': (0,) * 12, **changes})
+    c = Collection()
+    c.completed_champion = True
+    return c, snapshot
+
+
+def drawn(better=False, monkeypatch=None, demand=None, **changes):
+    c, snapshot = run(**changes)
+    c.demand = lambda: demand or {}
+    c.keeps_worst_copy = Mock(return_value=True)
+    monkeypatch.setattr(collection, 'hunt_rating', lambda *args: (better, None))
+    draw = Draw(snapshot, anywhere(), {}, Mock(return_value=()))
+    c._draw_sources(draw)
+    return draw.candidates
+
+
+def twice(species):
+    return tuple((0, one, 25, '') for one in species for _ in range(2))
+
+
+def visits(rows):
+    return {row['map']: row for row in rows if row['method'] == 'safari_visit'}
+
+
+def test_the_visit_is_offered_only_for_something_worth_catching(monkeypatch):
+    here = {one for name in ('EAST', 'NORTH', 'WEST', 'CENTER') for one in living(MAPS[f'SAFARI_ZONE_{name}'])}
+    full = twice(here)
+    assert visits(drawn(monkeypatch=monkeypatch, stored_pokemon=full)) == {}
+    # A species with one copy left has no spare to trade.
+    one = living()[0]
+    short = tuple(row for row in full if row[1] != one) + ((0, one, 25, ''),)
+    found = visits(drawn(monkeypatch=monkeypatch, stored_pokemon=short))
+    assert EAST in found and not found[EAST]['needed_capture']
+    # The boxes keep their free places.
+    assert visits(drawn(monkeypatch=monkeypatch, stored_pokemon=short, box_counts=(20,) * 11 + (19,))) == {}
+    # Another game's wish and a missing entry go first inside the kind.
+    asked = visits(drawn(monkeypatch=monkeypatch, stored_pokemon=full, demand={collection.dex(one): 1}))
+    assert asked[EAST]['needed_capture'] and collection.turn(asked[EAST]).first
+    # A better copy starts none, nor a hunt of its own there.
+    rows = drawn(better=True, monkeypatch=monkeypatch, stored_pokemon=full)
+    assert not [row for row in rows if row['method'] in ('safari', 'safari_visit') and not row.get('shiny')]
+    assert visits(drawn(monkeypatch=monkeypatch, stored_pokemon=short, money=700)) == {}
+
+
+@pytest.mark.parametrize('boxed, other, offered, switch', [
+    (15, 20, True, False), (16, 20, False, False), (16, 15, True, True), (16, 16, False, False)])
+def test_a_visit_needs_a_box_with_room_for_five_and_opens_it_before_it_pays(monkeypatch, boxed, other, offered, switch):
+    room = dict(party=(mon(level=80),) * 6, active_box=0, box_counts=(boxed, other) + (20,) * 10,
+                boxed_pokemon=((16, 5),) * boxed)
+    monkeypatch.setattr(Collection, 'lacks_spare', lambda self, s, species: True)
+    assert bool(visits(drawn(monkeypatch=monkeypatch, **room))) == offered
+    policy = StrategicPolicy(7)
+    c, snapshot = run(map=MAPS['FUCHSIA_CITY'], **room)
+    policy.collection = c
+    monkeypatch.setattr(policy, '_release_target', lambda s: None)
+    monkeypatch.setattr(policy, 'release_pending', lambda s: False)
+    for project, asked in ((dict(VISIT), switch), ({**VISIT, 'entered': True}, False), ({'method': 'train'}, False)):
+        c.project, choice = project, Mock()
+        policy._make_room(snapshot, choice)
+        assert choice.offer.called == asked
+        if asked:
+            assert choice.offer.call_args[0][0].key == 'party_box'
+            assert policy.pc.box_target(snapshot, 'party_box', project, {}) == 1
+
+
+def test_a_visit_lasts_one_paid_entry():
+    c, snapshot = run()
+    c.project = dict(VISIT)
+    rules = kinds.rules('safari_visit')
+    assert not rules.finished(kinds.View(c, snapshot), c.project)
+    assert not rules.finished(kinds.View(c, replace(snapshot, event_flags=INSIDE)), c.project)
+    # The balls or the steps ran out and the game ended the entry at the gate.
+    assert rules.finished(kinds.View(c, snapshot), c.project)
+
+
+def test_nothing_cuts_into_a_paid_entry():
+    assert collection.leaves_for_visit(VISIT)
+    assert not collection.leaves_for_visit({**VISIT, 'entered': True})
+    c, snapshot = run()
+    c.requests = Mock(side_effect=AssertionError('a request waits for the end of the entry'))
+    c.project = {**VISIT, 'entered': True}
+    assert c.pick_request(snapshot, None) is None
+
+
+@pytest.mark.parametrize('entered, boxed, leaves', [(False, 19, True), (True, 19, False), (True, 20, True)])
+def test_the_box_is_changed_only_once_no_catch_has_a_place(entered, boxed, leaves):
+    policy = StrategicPolicy(7)
+    c, snapshot = run(map=EAST, party=(mon(level=80),) * 6, active_box=0, box_counts=(boxed,) + (0,) * 11,
+                      boxed_pokemon=tuple(mon(level=5) for _ in range(boxed)))
+    policy.collection = c
+    c.project = {**VISIT, 'entered': entered}
+    choice = Mock()
+    policy._make_room(snapshot, choice)
+    assert choice.offer.called == leaves
+
+
+def test_the_turn_ends_with_its_entry_and_another_kind_comes_next():
+    turns, visit = rotation.Rotation(), collection.turn(VISIT)
+    turns.begin(visit)
+    turns.charge(rotation.TURN * 2)
+    assert visit.kind == jobs.SAFARI and not turns.over
+    assert turns.order([visit, rotation.Work(jobs.TRAIN, 7)])[0].kind == jobs.TRAIN
+    turns.steer({'op': jobs.SKIP, 'turn': visit.name, 'running': True})
+    assert turns.over
+
+
+def test_the_page_names_the_visit():
+    assert gen1_jobs.job(VISIT, set()).title == 'Visit the Safari Zone'
+
+
+@pytest.mark.parametrize('held, needed, button', [(1, False, 'a'), (2, False, 'right'), (1, True, 'right')])
+def test_a_ball_goes_to_a_species_with_no_spare(monkeypatch, held, needed, button):
+    """With a missing species in the area the balls wait for it."""
+    one = living()[0]
+    policy = StrategicPolicy(7)
+    c, snapshot = run(map=EAST, enemy_species=one, enemy_level=25, in_battle=1,
+                      stored_pokemon=tuple((0, one, 25, '') for _ in range(held)))
+    policy.collection = c
+    c.project = {**VISIT, 'entered': True, 'needed_capture': needed}
+    c.repeat_target = Mock(return_value=None)
+    monkeypatch.setattr(policy, '_keeps', lambda *args: lambda: False)
+    memory = menu({12: 'BALL', 14: 'ROCK'}, (1, 12), top=(1, 12))
+    assert policy._dispatch(snapshot, Screen(memory), 'safari', memory)[0].button == button
+
+
+def test_the_walk_goes_to_the_grass_of_the_area():
+    c, snapshot = run()
+    goal = kinds.rules('safari_visit').target(kinds.View(c, snapshot), VISIT)
+    assert goal.title == 'Visit the Safari Zone' and {spot[0] for spot in goal.targets} == {EAST}

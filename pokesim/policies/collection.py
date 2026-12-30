@@ -36,7 +36,7 @@ from .. import fair_dvs, progress_events
 from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
 from ..strategy_data import ITEMS, MAPS, MOVES, PRICES, SPECIES, WORLD, EVENTS, event_set, object_hidden
-from ..ram import MAP_NAMES
+from ..ram import BOX_CAPACITY, MAP_NAMES
 
 log = logging.getLogger(__name__)
 
@@ -245,7 +245,7 @@ def candidate(project, travel, tails, owned, wild=None, bars=None):
         value = values.NEW_ENTRY
     elif method == 'marathon':
         tier, value = Tier.RACE, values.SMALL
-    elif method in ('explore', 'trainer'):
+    elif method in ('explore', 'trainer', 'safari_visit'):
         tier, value = Tier.FILLER, values.SMALL
     elif method == 'train' and project.get('mastery_needed'):
         tier, value = Tier.UPGRADE, values.level_step(project['initial_level'], project['target_level'])
@@ -282,8 +282,29 @@ def visits(project):
 
 
 def leaves_for_visit(project):
-    """Whether a visit may interrupt ``project``. A marathon, a legendary and a League run would lose what they did."""
-    return not (visits(project) or project['method'] in ('marathon', 'rematch') or legendary_project(project))
+    """Whether a visit may interrupt ``project``. A marathon, a legendary and a League run would lose what they did,
+    and the Safari Zone its entry."""
+    return not (visits(project) or project['method'] in ('marathon', 'rematch') or legendary_project(project)
+                or project.get('entered'))
+
+
+# The catches a visit to the Safari Zone must have a place for, since no PC is inside.
+VISIT_ROOM = 5
+
+
+def open_room(s):
+    """The catches that fit without a PC: into the party and the open box."""
+    return 6 - len(s.party) + BOX_CAPACITY - len(s.boxed_pokemon)
+
+
+def next_box_room(s):
+    box = s.next_free_box
+    return BOX_CAPACITY - s.box_counts[box] if box is not None else 0
+
+
+def visit_room(s):
+    """Whether the open box, or one a PC switches to first, has room for a visit's catches."""
+    return max(open_room(s), next_box_room(s)) >= VISIT_ROOM
 
 
 # What a Pokémon that stands on the map and battles like a trainer looks like.
@@ -322,7 +343,7 @@ def takes_turn(project):
 
 
 KINDS = {'train': jobs.TRAIN, 'evolve': jobs.EVOLVE, 'marathon': jobs.MARATHON,
-         'explore': rotation.EXPLORE, 'trainer': rotation.EXPLORE}
+         'explore': rotation.EXPLORE, 'trainer': rotation.EXPLORE, 'safari_visit': jobs.SAFARI}
 
 
 def turn_kind(project):
@@ -337,7 +358,8 @@ def turn_kind(project):
 def turn(project, option=None):
     """``project`` as the rotation sees it (rotation.Work), with its candidate."""
     first = {jobs.CATCH: not project.get('partner'), jobs.TRAIN: bool(project.get('mastery_needed')),
-             jobs.EVOLVE: not project.get('upgrade_evolution') or project.get('spare') == 'rare'}
+             jobs.EVOLVE: not project.get('upgrade_evolution') or project.get('spare') == 'rare',
+             jobs.SAFARI: bool(project.get('needed_capture'))}
     kind = turn_kind(project)
     return rotation.Work(kind, project.get('parent') if kind == jobs.TRAIN else project.get('species'), project.get('map'),
                          first.get(kind, False), option.expected_frames if option else 0.0, (option, project))
@@ -1106,9 +1128,29 @@ class Collection:
         project = self.project or {}
         return snorlax_project(project) and (species, map_id) == (project.get('species'), project['map'])
 
+    def lacks_spare(self, s, species):
+        """Whether a second copy of ``species`` is wanted to trade, and the boxes take it without a release."""
+        from .. import pcvalue
+        from .team import storage_headroom
+        return (dex(species) in s.owned and held_count(s, species) < pcvalue.ROLE_COPIES
+                and not pcvalue.catch_visit(storage_headroom(s)))
+
+    def takes_spare(self, s, species):
+        """Whether a visit to the Safari Zone catches ``species`` as a spare. An entry can use up its 30 balls, so
+        while something is missing there they wait for it."""
+        project = self.project or {}
+        return (project.get('method') == 'safari_visit' and not project.get('needed_capture')
+                and self.lacks_spare(s, species))
+
+    def visit_waits_for_box(self, s):
+        """Whether the visit under way changes the box before it pays."""
+        project = self.project or {}
+        return (project.get('method') == 'safari_visit' and not project.get('entered')
+                and open_room(s) < VISIT_ROOM <= next_box_room(s))
+
     def _sought(self, project, species, map_id):
         """The species a battle with ``species`` on ``map_id`` may catch again, or None."""
-        if (dex(species) in getattr(self, 'returned_legendaries', ())
+        if (dex(species) in getattr(self, 'returned_legendaries', ()) or project.get('method') == 'safari_visit'
                 or project.get('dv_hunt') and map_id == project.get('map')):
             return species
         return project.get('species') if project.get('repeat') else None
@@ -1224,10 +1266,14 @@ class Collection:
     def request_options(self, s, nav, kind, target):
         return requests.options(self, s, nav, kind, target)
 
+    def _requests_now(self):
+        """The requests that may start now. A paid entry of the Safari Zone is played to its end first."""
+        return () if (self.project or {}).get('entered') else self.requests()
+
     def pick_request(self, s, nav):
         """The pick (``pick``) for the first request that can run, or None when the project under way goes on or
         none can. Each one before it waits with why."""
-        asked = self.requests()
+        asked = self._requests_now()
         if not asked:
             return None
         running = (self.project or {}).get('request')
@@ -2083,7 +2129,8 @@ class Collection:
         """``short`` draws only the visits."""
         s, sources, reach = draw.s, self.sources(), self._reach(draw)
         partners = () if short else self.partners_wanted(s, sources, lambda sid, source: bool(reach(sid, source)))
-        searched = set()
+        # The areas of the Safari Zone worth an entry, with whether a missing or asked for species lives there.
+        searched, areas = set(), {}
         for sid, source in self._open_sources(s, sources):
             if short and not self._visit_source(sid, source):
                 continue
@@ -2095,10 +2142,20 @@ class Collection:
                 searched.add(search_key)
                 project = self._source_project(s, sid, source)
                 refusal = self._rate_repeat(draw, project, sid in partners) or self._target_refusal(draw, project)
-                if refusal is not None:
-                    draw.skip(project, refusal)
-                else:
-                    self._add(draw, project)
+                self._draw_source(draw, project, refusal, areas)
+        for area, needed in areas.items() if visit_room(s) else ():
+            self._add(draw, {'method': 'safari_visit', 'map': area, 'needed_capture': needed})
+
+    def _draw_source(self, draw, project, refusal, areas):
+        """Offers one hunt, or notes in ``areas`` that a visit to the Safari Zone may bring its species."""
+        safari = project['method'] == 'safari'
+        # A better copy alone starts no visit. One that comes by is caught.
+        if safari and (project['needed_capture'] and refusal is None or self.lacks_spare(draw.s, project['species'])):
+            areas[project['map']] = areas.get(project['map'], False) or project['needed_capture']
+        if refusal is not None:
+            draw.skip(project, refusal)
+        elif not safari or project['needed_capture'] or project.get('partner'):
+            self._add(draw, project)
 
     def _visit_source(self, sid, source):
         """Whether the project ``source`` becomes is a visit (visits)."""

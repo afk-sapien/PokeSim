@@ -10,11 +10,13 @@ from dataclasses import dataclass, field
 from functools import cache
 from random import Random
 
-from .jobs import BETTER, BREED, CATCH, EVOLVE, EXPLORE, LEAD, MARATHON, SHINY, TRAIN
+from .jobs import BETTER, BREED, CATCH, EVOLVE, EXPLORE, LEAD, MARATHON, SAFARI, SHINY, TRAIN
 
 # In the order they start in.
-KINDS = (CATCH, SHINY, TRAIN, BETTER, EVOLVE, BREED, MARATHON, EXPLORE)
-# Game frames of a turn. A marathon has its own end. A hunt's turn is shorter, so that with one other kind on offer
+KINDS = (CATCH, SHINY, TRAIN, BETTER, EVOLVE, BREED, MARATHON, EXPLORE, SAFARI)
+# Their turn is one race or one paid entry, however long that takes.
+WHOLE = frozenset((MARATHON, SAFARI))
+# Game frames of any other turn. A hunt's turn is shorter, so that with one other kind on offer
 # the hunts together stay under 60% of the time and that kind under 40%.
 TURN, HUNT_TURN = 36 * 3600, 27 * 3600
 HUNTS = frozenset((CATCH, SHINY, BETTER))
@@ -79,7 +81,7 @@ class Rotation:
         return sorted(found, key=order)
 
     def _goes_on(self, kind):
-        return kind == self.kind and kind != MARATHON and not self.over
+        return kind == self.kind and kind not in WHOLE and not self.over
 
     def wait(self, kind, subject, first=False):
         """Orders the species of one kind, the next one lowest."""
@@ -141,4 +143,4 @@ class Rotation:
     @property
     def over(self):
         length = HUNT_TURN if self.kind in HUNTS else TURN
-        return self.kind is not None and (self.stopped or self.kind != MARATHON and self.spent >= length)
+        return self.kind is not None and (self.stopped or self.kind not in WHOLE and self.spent >= length)

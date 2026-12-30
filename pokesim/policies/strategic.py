@@ -746,6 +746,10 @@ class StrategicPolicy(Teller, Policy):
                                   ((self.pc.destination, 13, 4),), 'up', True),
                              choice.errand_candidate('party_upgrade', 'party'), site='swap')
 
+    def _box_change_due(self, s):
+        return s.next_free_box is not None and (s.box_full or s.switch_box is not None
+                                                or self.collection.visit_waits_for_box(s))
+
     def _make_room(self, s, choice):
         """A PC visit that releases a spare or switches the box."""
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
@@ -759,18 +763,19 @@ class StrategicPolicy(Teller, Policy):
             release = None
         if release is None:
             self.release_spare = None
-        if owned_box or s.map in LEAGUE_ROOMS:
+        # A paid entry of the Safari Zone goes on while a catch still has a place.
+        entered = (self.collection.project or {}).get('entered') and s.can_catch
+        if owned_box or entered or s.map in LEAGUE_ROOMS:
             return
         if release and not self._room_parked('party_release'):
             self.goal = choice.offer(Goal('party_release', 'Make room in storage',
                                           'Let a spare duplicate go so there is room for new catches',
                                           CENTERS, 'up', True), choice.errand_candidate('party_release', 'party'),
                                      site='release', commit=partial(self._commit_release, release))
-        elif ((s.box_full and s.next_free_box is not None or s.switch_box is not None)
-              and not self._room_parked('party_box')):
+        elif self._box_change_due(s) and not self._room_parked('party_box'):
             self.goal = choice.offer(Goal('party_box', 'Make room for new catches',
                                           f'Box {s.active_box + 1} is '
-                                          f'{"full" if s.box_full else "down to its last slot"}. Visit a PC and '
+                                          f'{"full" if s.box_full else "nearly full"}. Visit a PC and '
                                           f'switch to Box {s.next_free_box + 1}', CENTERS, 'up', True),
                                      choice.errand_candidate('party_box', 'party'), site='box',
                                      commit=self._end_swap)
@@ -919,6 +924,7 @@ class StrategicPolicy(Teller, Policy):
             self.catch_watch.target_kept(s)
         own_rule = s.enemy_shiny or missing
         if s.can_catch and (own_rule and self._reserve(s, s.enemy_species, mem)() or targeted
+                            or self.collection.takes_spare(s, s.enemy_species)
                             or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))):
             self.reason = "Use Safari Balls in the Safari Zone"
             return tap("left") if scr.top_x != 1 else self._select(scr, 0)
@@ -1181,7 +1187,7 @@ class StrategicPolicy(Teller, Policy):
     def _offer_upgrade(self, s, choice):
         swap = choice.errand_candidate('party_upgrade', 'party')
         # A box change waiting for this PC visit goes first, or the two trade places at the Center's door.
-        if (not s.box_full and s.switch_box is None and not self.heal.latched and not choice.owns_party
+        if (not s.box_full and not self._box_change_due(s) and not self.heal.latched and not choice.owns_party
                 and choice.wins(swap)
                 and 'Pokecenter' in WORLD.get(s.map, {}).get('name', '') and WORLD[s.map]['width'] == 14):
             weakest = reserve_to_deposit(s)

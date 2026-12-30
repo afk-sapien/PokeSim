@@ -12,7 +12,7 @@ from pokesim.policies.collection import Collection
 from pokesim.policies.director import category
 from test_collection import sid
 
-METHODS = ('grass', 'surf', 'fish', 'safari', 'static', 'gift', 'trade', 'fossil', 'return_fossil', 'marathon',
+METHODS = ('grass', 'surf', 'fish', 'safari', 'safari_visit', 'static', 'gift', 'trade', 'fossil', 'return_fossil', 'marathon',
            'rematch', 'trainer', 'explore', 'prize', 'rod', 'amber', 'evolve', 'train', 'day_care')
 
 # One project of each kind, as the offers draw builds it, with a run field each kind writes.
@@ -22,6 +22,7 @@ PROJECTS = [
     {'method': 'surf', 'species': sid(72), 'map': 33, 'key': 'tentacool', 'closest_distance': 4},
     {'method': 'fish', 'species': sid(129), 'map': 0, 'rod': 'OLD_ROD', 'key': 'magikarp', 'progress_mark': 7},
     {'method': 'safari', 'species': sid(128), 'map': 220, 'key': 'tauros', 'support_trip': 'restock'},
+    {'method': 'safari_visit', 'map': 220, 'needed_capture': False, 'key': 'visit', 'entered': True},
     {'method': 'static', 'species': sid(144), 'map': 159, 'fragment': 'ARTICUNO', 'legendary': True,
      'key': 'legendary:articuno', 'initial_held': 0},
     {'method': 'gift', 'species': sid(133), 'map': 128, 'fragment': 'EEVEE_POKEBALL', 'key': 'eevee',
@@ -55,6 +56,7 @@ SAVED = [
     (f'{sid(72)}:surf:33:', 'collection'),
     (f'{sid(129)}:fish:0:', 'collection'),
     (f'{sid(128)}:safari:220:', 'collection'),
+    ('0:safari_visit:220:', 'exploration'),
     (f'legendary:{sid(144)}:159', 'legendary'),
     (f'{sid(133)}:gift:128:EEVEE_POKEBALL', 'collection'),
     (f'{sid(122)}:trade:30:None', 'collection'),
