@@ -145,7 +145,7 @@ def test_an_owed_prize_with_nothing_to_put_away_stands_the_challenge_down(crysta
     policy = policy_for(crystal, monkeypatch, Cartridge(crystal, state=3, reward=prize))
     team = [mon(1), mon(2), mon(3)]
     prepared(policy, team, monkeypatch)
-    goal = tower.journey(policy, view(crystal, kept(crystal), party=team), Goal)
+    goal = tower.journey(policy, view(crystal, kept(crystal, {prize}), party=team), Goal)
     assert goal is None or goal.key not in ('collection_tidy', 'tower_enter')
     assert standing_down(policy, tower.ROOM_KEY)
     assert 'tower' not in policy.collection or policy.collection['tower'].get('abandoned')

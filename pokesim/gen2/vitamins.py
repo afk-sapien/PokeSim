@@ -21,7 +21,9 @@ def offer(policy, snapshot):
     from .menus import Vitamins
     from .training import identity, trainee_index
     project = policy.collection.get('training')
-    if not project or not project.get('postgame') or project.get('fed'):
+    # The project stays open while other work goes first.
+    if (not project or not project.get('postgame') or project.get('fed')
+            or policy.goal is None or policy.goal.key != 'collection_train'):
         return None
     slot = trainee_index(policy, snapshot)
     if slot is None:

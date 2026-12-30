@@ -30,7 +30,8 @@ def world():
         rows = rate([Entry(None if one.box is None else (one.box, i), (one.species, 0), one.name, one.level, one.experience,
                            one.dvs, one.stat_exp, record=one) for i, one in enumerate((*party, *stored))],
                     Inputs(rarity=lambda dex, dvs: 1 / (1 + sum(dvs)), evolutions={}, owned=frozenset(range(1, 252))))
-        policy = SimpleNamespace(data=data, collection={}, pc_rated=lambda snapshot: rows)
+        policy = SimpleNamespace(data=data, collection={}, pc_rated=lambda snapshot: rows,
+                                 goal=SimpleNamespace(key='collection_train'))
         if project:
             policy.collection['training'] = turn(party[0], postgame=True)
         return policy, snapshot
@@ -44,6 +45,9 @@ def turn(mon, **fields):
 
 def test_the_copy_that_leads_its_species_gets_them_once_a_turn(world):
     policy, snapshot = world([mon()])
+    walk, policy.goal = policy.goal, SimpleNamespace(key='gift_hm05')
+    assert vitamins.offer(policy, snapshot) is None, 'other work goes first'
+    policy.goal = walk
     task = vitamins.offer(policy, snapshot)
     assert (type(task), task.slot) == (menus.Vitamins, 0)
     assert vitamins.offer(policy, snapshot) is None
