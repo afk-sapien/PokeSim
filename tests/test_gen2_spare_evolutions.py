@@ -36,7 +36,7 @@ def test_a_spare_evolves_though_its_entry_is_owned(data):
     assert (PIDGEY, training.identity(copy)) in evolving(policy, state)
 
 
-def test_a_better_copy_that_took_the_last_place_lets_the_old_one_go_before_any_spare_evolves(data):
+def test_a_better_copy_that_took_the_last_place_lets_the_old_one_go_before_any_spare_evolves(data, monkeypatch):
     from pokesim.gen2.release import last_place
     old, new = two(level=15, dvs=(5,) * 5)
     policy, state = held(data, old, new)
@@ -47,8 +47,8 @@ def test_a_better_copy_that_took_the_last_place_lets_the_old_one_go_before_any_s
     state.party, state.box_counts = state.party * 6, (20,) * 14
     assert last_place(policy, state) and not evolving(policy, state)
     # With nothing to release, a spare evolution may be what lets a copy go.
-    policy.pc_rated = lambda snapshot: [row for row in before if not pcvalue.may_go(row)]
-    assert not any(map(pcvalue.may_go, policy.pc_rated(state))) and evolving(policy, state)
+    monkeypatch.setattr(training, 'may_go', lambda row: False)
+    assert evolving(policy, state)
 
 
 @pytest.mark.parametrize('changes', [{'locked': True}, {'role': True}, {'friend': True}, {'requested': 'release'}])
