@@ -45,7 +45,7 @@ def test_a_policy_recovery_does_not_make_the_same_tile_look_like_progress(data):
     from pokesim.gen2.policy import Policy
     policy = Policy(data, seed=1, starter='cyndaquil')
     snapshot = snapshot_at(data, 'ROUTE_29')
-    emu = SimpleNamespace(policy=policy, history={'maps': [snapshot.map]}, explored=set(), progress_key=None,
+    emu = SimpleNamespace(policy=policy, history={'maps': [snapshot.map]}, explored=set(), progress_keys=[],
                           progress_frame=0, stuck_frame=0, frame=100, failure_streak=0,
                           play_clock=SimpleNamespace(exempt=0))
     Emulator._watch_progress(emu, snapshot)
@@ -57,3 +57,21 @@ def test_a_policy_recovery_does_not_make_the_same_tile_look_like_progress(data):
         Emulator._watch_progress(emu, snapshot)
     assert emu.failure_streak == 3
     assert emu.progress_frame == 100
+
+
+def test_two_party_members_that_trade_places_at_a_pc_are_no_progress(data):
+    from pokesim.gen2.emulator import Emulator
+    snapshot = snapshot_at(data, 'ROUTE_29')
+    first, second = (SimpleNamespace(species=species, level=30, experience=27000, egg=False, friendship=70)
+                     for species in (16, 19))
+    emu = SimpleNamespace(history={'maps': [snapshot.map]}, explored=set(), progress_keys=[], progress_frame=0,
+                          stuck_frame=0, frame=0, failure_streak=0, play_clock=SimpleNamespace(exempt=0))
+    for party in [(first,), (first, second), (second,)] * 4:
+        emu.frame += 100
+        snapshot.party = party
+        Emulator._watch_progress(emu, snapshot)
+    assert emu.progress_frame == 300
+    first.experience += 1
+    snapshot.party = (first,)
+    Emulator._watch_progress(emu, snapshot)
+    assert emu.progress_frame == 1200

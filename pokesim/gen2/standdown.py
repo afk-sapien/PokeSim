@@ -172,6 +172,11 @@ def pc_key(team):
     return 'pc:' + json.dumps(list(team))
 
 
+def visits_key(label):
+    """The count of PC visits that put together the team of the trip ``label`` names, whichever team it asks for."""
+    return f'team visits:{label}'
+
+
 def stand_down(policy, key, backoff=BACKOFF, failure=None):
     """Set ``key`` aside and return the clock frame it may be tried again at. ``failure`` is a kind from
     planning/decide.py."""
@@ -257,7 +262,7 @@ def stalled_objectives(policy, source=None, snapshot=None):
         keys.add(search)
     team = state.get('activity_team') if goal is not None and goal.key == 'collection_activity_team' else None
     if team:
-        keys.add(team_key(team))
+        keys.update((team_key(team), visits_key(goal.label)))
     return {'keys': sorted(keys), 'team': team}
 
 
