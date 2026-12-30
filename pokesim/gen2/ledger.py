@@ -736,6 +736,7 @@ def supplies(policy, snapshot):
         revives = inventory.get(data.items['REVIVE'], 0)
         if revives < REVIVE_LOW:
             rows.append(('revives', ('REVIVE',), REVIVE_FULL - revives))
+    rows += red_again_kit(policy, snapshot)
     if cure_wanted(policy, snapshot):
         rows.append(('cures', CURE_NAMES, CURE_STOCK))
     if not stocking and not (legendary and ultras < ULTRA_STOCK) and early_refill(policy, snapshot):
@@ -783,10 +784,21 @@ def funding_short(policy, snapshot):
     return 'balls' if snapshot.money < held_money(data, snapshot, 'balls') + price(data, best) * HUNT_BALLS else None
 
 
-def red_short(policy, snapshot):
-    """Whether the potions run low before Red and the money past the reservations cannot restock them."""
-    data = policy.data
+def red_potions(data, snapshot):
+    """The potions the bag is short of before Red, or 0 while it holds enough."""
     inventory = dict(snapshot.items)
     count = sum(inventory.get(data.items[name], 0) for name in POTIONS)
-    return (count < POTION_LOW
-            and snapshot.money < held_money(data, snapshot) + price(data, POTIONS[-1]) * (POTION_FULL - count))
+    return POTION_FULL - count if count < POTION_LOW else 0
+
+
+def red_again_kit(policy, snapshot):
+    """The shop's row of potions for another battle with Red (red.py), which counts on the cheapest ones."""
+    asked = 'red' in policy.completed and getattr(policy.goal, 'key', None) == 'red'
+    short = red_potions(policy.data, snapshot) if asked else 0
+    return [('potions', POTIONS[-1:], short)] if short else []
+
+
+def red_short(policy, snapshot):
+    """Whether the potions run low before Red and the money past the reservations cannot restock them."""
+    data, short = policy.data, red_potions(policy.data, snapshot)
+    return bool(short) and snapshot.money < held_money(data, snapshot) + price(data, POTIONS[-1]) * short

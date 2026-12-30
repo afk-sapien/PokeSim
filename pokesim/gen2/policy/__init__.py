@@ -345,6 +345,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.backing_out = False
         self.shiny_missed = None
         lost = self.last_battle.observe(snapshot)
+        from .. import red
+        red.observe(self, snapshot, lost)
         if getattr(snapshot, 'all_fainted', False):
             self.note_boss_loss(snapshot, lost)
         if not snapshot.in_battle:
