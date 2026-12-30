@@ -54,3 +54,7 @@ A visit takes the cheapest Pokémon box by box. Values within 50 of each other
 count as equal, so a visit stays in one box instead of saving the game at every
 box change. When the boxes are full and every stored Pokémon is protected, the PC page and the journal
 say the PC is full.
+
+The last free place is kept, so the PC can always swap. Gifts, eggs, rewards and most hunts wait for more
+room, and only a shiny met by chance or a catch that a release can follow takes it. If no place is left, a level
+100 party member waits at the Day Care until there is room again.
