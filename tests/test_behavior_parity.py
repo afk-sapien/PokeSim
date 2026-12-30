@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim import rewards
+from pokesim.planning.rotation import Rotation
 from pokesim.play_clock import PlayClock
 from pokesim.policies.collection import Collection
 from pokesim.runtime.supervision import Supervisor
@@ -117,7 +118,8 @@ def saves(steps, fresh):
 def gen1_ladder(fresh=True):
     from pokesim.emulator import Emulator
     steps = []
-    policy = SimpleNamespace(collection=SimpleNamespace(project={'method': 'grass'}, abandon=lambda reason: True),
+    policy = SimpleNamespace(collection=SimpleNamespace(project={'method': 'grass'}, rotation=Rotation(),
+                                                        abandon=lambda reason: True),
                              goal=SimpleNamespace(title='Catch a better Pidgey'), on_restore=lambda: None)
     emu = SimpleNamespace(policy=policy, supervisor=Supervisor(), reloads=0, input_epoch=0, loop_guard=None, frame=10 ** 6,
                           play_clock=PlayClock(), adventure_seed=7,

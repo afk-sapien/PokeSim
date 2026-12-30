@@ -3276,19 +3276,25 @@ def test_phone_waits_and_full_phone_lists_stand_down_instead_of_looping(real_dat
 
 
 def test_a_short_turn_at_another_item_step_keeps_the_first_steps_count():
-    from pokesim.gen2.item_sources import GAP, REGISTER_DECISIONS, _limited
-    policy = SimpleNamespace(collection={}, decisions=0)
-    limited = False
-    for decision in range(REGISTER_DECISIONS + 3):
-        policy.decisions = decision
-        if decision == 3000:
-            _limited(policy, 'pickup:MOON_STONE', 8000)
-            continue
-        limited = _limited(policy, 'register:LEAF_STONE', REGISTER_DECISIONS) or limited
-    assert limited, 'one decision away, far under the gap, started the count over'
-    policy.decisions += GAP + 1
-    _limited(policy, 'register:LEAF_STONE', REGISTER_DECISIONS)
-    assert list(policy.collection['item_sources']) == ['register:LEAF_STONE']
+    from pokesim.gen2.item_sources import AWAY, LIMIT, limited
+    from pokesim.gen2.standdown import monitor
+    policy, spent = SimpleNamespace(collection={}, clock=0, monitor_tables={}), 0
+    while not limited(policy, 'register:LEAF_STONE') and spent < 2 * LIMIT:
+        policy.clock += 600
+        if policy.clock == 60000:
+            limited(policy, 'pickup:MOON_STONE')
+            # Work in between does not count and starts nothing over.
+            policy.clock += 20000
+        spent += 600
+    assert spent == LIMIT + 600
+    limited(policy, 'register:LEAF_STONE')
+    policy.clock += 600
+    limited(policy, 'register:LEAF_STONE')
+    assert monitor(policy).spent('register:LEAF_STONE') == 600
+    policy.clock += AWAY + 1
+    limited(policy, 'register:LEAF_STONE')
+    assert monitor(policy).spent('register:LEAF_STONE') == 0
+    assert list(policy.collection['limited']) == ['register:LEAF_STONE']
 
 
 def test_a_phone_wait_keeps_its_budget_through_other_work_and_stands_down_for_no_call(real_data):
