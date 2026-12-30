@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny, unfinished
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -28,7 +28,7 @@ from ..planning.arbiter import Candidate, Tier
 from ..planning import cost
 from ..planning.cost import FRAMES_PER_TILE
 from ..planning.conditions import Can, Count, Item, Requirements, feasible
-from ..planning.ledger import MONEY, Need
+from ..planning.ledger import MONEY, Need, box_wanted
 from ..planning.monitor import ProgressEvent
 from ..planning.goals import Abandon, GoalRun
 from . import kinds, training, marathon, league_rotation, requests
@@ -771,6 +771,7 @@ class Draw:
         self.rated = rated
         self.bag = dict(s.items)
         self.individuals = [dict(asdict(mon), box=None) for mon in s.party] + s.storage_entries()
+        self.counts = Counter(mon['species'] for mon in self.individuals)
         self.distance_to = nav.distance_lookup((s.map, s.x, s.y), s.frame)
         self.candidates, self.travel, self.labels = [], {}, {}
         # hunt_rating and keeps_worst_copy, by species.
@@ -778,6 +779,8 @@ class Draw:
         self.leaves = {}
         # The sources that lack only money or the balls it buys.
         self.unfunded = []
+        # The levels of the best copies that can train toward 100 beside one that is there, by species.
+        self.leads = {}
         # Percent, by species.
         self.best_tails = {}
         for mon in self.individuals:
@@ -2377,28 +2380,41 @@ class Collection:
         """(copy, its teach_plan or True, how the project names it) for the best copy of each species that can
         train here and has no evolution left to make."""
         from ..trade.preferences import identity
-        s, individuals, preferences = draw.s, draw.individuals, self.trade_preferences()
-        counts = Counter(mon['species'] for mon in individuals)
-        ready = self._ready(draw)
+        individuals, ready = draw.individuals, self._ready(draw)
         best, leading = {}, {}
         for i in sorted(ready, key=lambda i: copy_order(individuals[i], i)):
             sid = individuals[i]['species']
             best[sid] = max(best.get(sid, -1), potential_power(individuals[i]) or -1)
             # Copies with one identity tie on potential, so only the first trains and the pick never alternates.
             leading.setdefault(identity(individuals[i]), i)
+        leads = self._unfinished(draw, ready)
         for i, plan in ready.items():
             mon = individuals[i]
             sid, key = mon['species'], identity(mon)
-            leads = not key or leading[key] == i
-            spare = (counts[sid] > self.demand().get(dex(sid), 0)
-                     and preferences.get(key, {}).get('state') != 'offered')
-            if ((potential_power(mon) or -1) >= best[sid] and leads and spare
-                    and not self._evolves_first(s, sid) and not self.asked_for(mon)):
-                family = training_family(sid)
-                reference = {'trainee_key': key, 'family': family, 'trainee_nick': mon.get('nick', ''),
-                             'scoped_partner': True}
-                if (len(self.partner_matches(s, reference)) if key else sum(counts[other] for other in family)) == 1:
-                    yield mon, plan, reference
+            first = (potential_power(mon) or -1) >= best[sid] and (not key or leading[key] == i)
+            if (leads[sid] == i if sid in leads else first) and (reference := self._reference(draw, mon)):
+                yield mon, plan, reference
+
+    def _unfinished(self, draw, ready):
+        """{species: the place in ``draw.individuals`` of its best copy} for each that can train now beside a copy at
+        level 100."""
+        waiting = {id(row) for row in unfinished(draw.rated())}
+        leads = {mon['species']: i for i, (mon, row) in enumerate(zip(draw.individuals, draw.rated()))
+                 if id(row) in waiting and ready.get(i, 'wait') != 'wait' and self._reference(draw, mon)}
+        draw.leads = {sid: draw.individuals[i]['level'] for sid, i in leads.items()}
+        return leads
+
+    def _reference(self, draw, mon):
+        """How a training project names ``mon``, or None when that one may not train."""
+        from ..trade.preferences import identity
+        sid, key, counts = mon['species'], identity(mon), draw.counts
+        if (counts[sid] <= self.demand().get(dex(sid), 0) or self.trade_preferences().get(key, {}).get('state') == 'offered'
+                or self._evolves_first(draw.s, sid) or self.asked_for(mon)):
+            return None
+        family = training_family(sid)
+        reference = {'trainee_key': key, 'family': family, 'trainee_nick': mon.get('nick', ''), 'scoped_partner': True}
+        alike = len(self.partner_matches(draw.s, reference)) if key else sum(counts[other] for other in family)
+        return reference if alike == 1 else None
 
     def _ready(self, draw):
         """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``."""
@@ -2473,7 +2489,7 @@ class Collection:
             unpaid += [{**project, 'dv_hunt': dex(project['species']) in s.owned} for project in draw.unfunded]
         unpaid = [{**project, 'key': kinds.rules(project['method']).key(project)} for project in unpaid]
         works += [turn(project, option) for option, project in self._priced(draw, unpaid)]
-        works = self.rotation.order(works)
+        works = self.rotation.order(self._ranked(draw, works))
         # A hunt with no end of its own and spare training do not keep the adventure unfinished.
         owed = bool(short) or any(work.first > bool(work.item[1].get('spare')) for work in works)
         self.finished = not owed and self.nothing_missing(s)
@@ -2488,6 +2504,15 @@ class Collection:
                 if option.key not in projects:
                     draw.skipped.setdefault(option.key, (project, refused.get(option.key, OTHER_PLACE), option))
         return [option for option, _ in order], projects, draw.travel, draw.labels
+
+    @staticmethod
+    def _ranked(draw, works):
+        """``works`` with the rank of each species whose best copy has training on offer (rotation.finish_rank)."""
+        from .team import storage_headroom
+        short = bool(hasattr(draw.s, 'box_counts') and box_wanted(storage_headroom(draw.s), False))
+        training = {work.subject for work in works if work.kind == jobs.TRAIN}
+        return [replace(work, rank=rotation.finish_rank(work.kind, draw.leads.get(work.subject), short))
+                if work.subject in training else work for work in works]
 
     def _visits_ready(self, draw):
         """The visits ``draw`` found, each with its candidate, the one that waited longest first."""
