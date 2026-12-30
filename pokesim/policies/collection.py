@@ -384,8 +384,10 @@ def turn(project, option=None):
              jobs.EVOLVE: not project.get('upgrade_evolution') or project.get('spare') == 'rare',
              jobs.SAFARI: bool(project.get('needed_capture'))}
     kind = turn_kind(project)
+    # What Collection._hunt_refusal kept of the hunt's price.
+    odds = {'odds': project.get('hunt_F', 1.0), 'rare': project.get('hunt_chance', 1) < rotation.RARE} if kind == jobs.BETTER else {}
     return rotation.Work(kind, project.get('parent') if kind == jobs.TRAIN else project.get('species'), project.get('map'),
-                         first.get(kind, False), option.expected_frames if option else 0.0, (option, project))
+                         first.get(kind, False), option.expected_frames if option else 0.0, (option, project), **odds)
 
 
 PERFECT_WILD = (15, 15, 15, 15, 15)

@@ -88,6 +88,25 @@ def test_a_better_copy_is_hunted_only_of_a_species_whose_best_can_improve(data, 
     assert postgame.quality(policy, state, 'day') is None
 
 
+def test_the_likelier_better_copy_is_hunted_first_and_a_rare_one_every_fifth_turn(data, monkeypatch):
+    from pokesim.gen2 import postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {
+        species: [dict(row(5, species), chance=chance)] for species, chance in ((16, 90), (19, 5), (21, 30))})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    policy, hunted = expedition(data), []
+    # The best Pidgey is so good that only one copy in some thousand beats it.
+    state = snapshot([lead()], [mon(16, dvs=(15, 15, 15, 15, 14)), mon(19, position=1), mon(21, position=2)])
+    for _ in range(5):
+        activity = postgame.quality(policy, state, 'day')
+        policy.collection['postgame'] = {'activity': activity, 'finished': 0}
+        goal = SimpleNamespace(key='collection_hunt', map_name='ROUTE_29', trip=None, species=activity['species'])
+        policy.turns.rotation.begin(policy.turns.work(policy, state, postgame.BETTER, 'postgame', goal))
+        policy.turns.rotation.stopped = True
+        hunted.append(activity['species'])
+    assert hunted == [21, 19, 21, 19, 16]
+    assert policy.turns.rotation.likely == 0
+
+
 def test_a_search_that_spared_its_cap_is_done(data, monkeypatch):
     """invariants.spare marks the search's record capped."""
     from pokesim.gen2 import postgame

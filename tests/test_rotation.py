@@ -52,6 +52,28 @@ def test_a_missing_entry_goes_first_inside_its_kind_but_not_twice_in_a_row():
     assert [work.subject for work in alone] == [9, 3, 9, 3]
 
 
+def test_the_likelier_better_copy_comes_more_often_and_a_rare_one_every_fifth_time():
+    likely = [Work(BETTER, 1, odds=0.3), Work(BETTER, 2, odds=0.1), Work(BETTER, 3, odds=0.05)]
+    works = [*likely, Work(BETTER, 8, odds=0.01, rare=True), Work(BETTER, 9, odds=0.002, rare=True), *TRAINING]
+    rotation, subjects = Rotation(), []
+    for _ in range(100):
+        # The count of the turns since a rare one is in the save.
+        rotation = Rotation(json.loads(json.dumps(rotation.to_dict())))
+        subjects += [work.subject for work in play(rotation, works, 1) if work.kind == BETTER]
+    assert len(subjects) == 50 and subjects[0] == 1
+    assert [place for place, subject in enumerate(subjects) if subject in (8, 9)] == list(range(4, 50, 5))
+    had = Counter(subjects)
+    assert had[1] > had[2] > had[3] > 0 and had[8] > 0 and had[9] > 0
+    assert all(now != then for now, then in zip(subjects, subjects[1:]))
+    # With only rare ones left they take every turn.
+    assert {work.subject for work in play(Rotation(), works[3:5], 4)} == {8, 9}
+
+
+def test_the_places_of_one_better_copy_still_take_turns():
+    works = [Work(BETTER, 1, 'cave', odds=0.3), Work(BETTER, 1, 'forest', odds=0.01)]
+    assert {work.place for work in play(Rotation(), works, 2)} == {'cave', 'forest'}
+
+
 def finishing(works, leads, short=False):
     """``works`` with the species of ``leads``, {subject: level}, whose best copy trains beside one at level 100."""
     return [replace(work, rank=finish_rank(work.kind, leads.get(work.subject), short)) for work in works]

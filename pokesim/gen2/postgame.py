@@ -6,10 +6,10 @@ from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 
 from ..investment import MIN_UPGRADE
-from ..pcvalue import unfinished
+from ..pcvalue import RARITY_STEP, unfinished
 from ..planning.jobs import BETTER, MARATHON, SHINY, TRAIN
 from ..planning.ledger import box_wanted
-from ..planning.rotation import finish_rank
+from ..planning.rotation import RARE, finish_rank
 from .standdown import (forget, hunt_key, kind_key, search_expected, stand_down, standing_down, train_key)
 from . import kinds
 from .ledger import HUNT_BALLS, hunt_balls
@@ -69,6 +69,11 @@ def best_tail(policy, snapshot, species):
     from ..pcvalue import group_key, to_beat
     tails = [tail(policy.data, mon) for mon in held(snapshot) if mon.species == species]
     return to_beat(min(tails), (policy.collection.get('let_go') or {}).get(group_key((species, 0)))) if tails else 1.0
+
+
+def kept_chance(tail):
+    """The chance that a wild copy is kept over ``tail`` (best_tail)."""
+    return tail / RARITY_STEP
 
 
 def ident(mon):
@@ -240,14 +245,17 @@ def reachable(policy, snapshot, rows):
 
 
 def nearest(policy, snapshot, kind, found):
-    """(species, row) of the hunt in ``found``, {species: rows}, whose species waited longest for a turn of ``kind``,
-    then the one met most often, or None."""
+    """(species, row) of the hunt in ``found``, {species: rows}, whose species is next for a turn of ``kind``
+    (Rotation.wait), then the one met most often, or None."""
     leads = unfinished_leads(policy, snapshot)
+    met = {species: max(row['chance'] for row in rows) for species, rows in found.items()}
 
     def wait(species):
         lead = leads.get(species)
-        return policy.turns.rotation.wait(kind, family(species), rank=finish_rank(kind, lead and lead.level, False))
-    ranked = sorted(found, key=lambda species: (wait(species), -max(row['chance'] for row in found[species]), species))
+        kept = kept_chance(best_tail(policy, snapshot, species)) if kind == BETTER else None
+        odds = {} if kept is None else {'odds': kept * met[species], 'rare': kept < RARE}
+        return policy.turns.rotation.wait(kind, family(species), rank=finish_rank(kind, lead and lead.level, False), **odds)
+    ranked = sorted(found, key=lambda species: (wait(species), -met[species], species))
     for species in ranked[:6]:
         row = reachable(policy, snapshot, found[species])
         if row:
