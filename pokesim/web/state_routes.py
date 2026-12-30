@@ -143,7 +143,7 @@ def install_events(app, game):
     @app.get("/api/events")
     def events(limit: int = Query(50, ge=1, le=500), all: int = 0, types: str | None = None, before: int | None = None,
                min_priority: int | None = None):
-        rows = store.events(limit=min(limit, 500), notable_only=not all and not min_priority,
+        rows = store.events(limit=min(limit, 500), on_page=True, notable_only=not all and not min_priority,
                             types=types.split(",") if types else None, before=before, min_priority=min_priority)
         return [species_art(row, journal_species) for row in rows]
 
@@ -195,7 +195,7 @@ def install_journal(app, game):
 
     @app.get("/feed.xml")
     def feed(types: str | None = None, all: int = 0, limit: int = Query(50, ge=1, le=200), min_priority: int | None = None):
-        evs = store.events(limit=min(limit, 200), notable_only=not all and not min_priority,
+        evs = store.events(limit=min(limit, 200), on_page=True, notable_only=not all and not min_priority,
                            types=types.split(",") if types else None, min_priority=min_priority)
         # A watcher's links stay under their view link, which is all they can open.
         public_base = config.PUBLIC_URL.rstrip('/').removesuffix(game.base_path) + base()

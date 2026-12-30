@@ -10,16 +10,13 @@ from typing import ClassVar
 
 from pokecore.gen1 import W_FACING
 
-from ..planning import boss
 from ..planning.errand import Errand
-from ..planning.ledger import PP
 from ..planning.stance import TRAIN
 from ..ground_items import goal_ball
 from ..progress_events import Choice
 from ..runtime.supervision import CHAT_REST, DETOUR_REST, LOOK_AROUND, PARTNER_TRAINING
 from ..strategy_data import WORLD
 from .battle import needs_healing
-from .ledger import battle_room
 from .menus import tap
 from .navigation import DIRS, FACING
 from .pickups import Pickups, ground_item
@@ -37,12 +34,11 @@ DEVELOPMENT_STALL = 2400
 class Heal(Errand):
     """The walk to a Pokémon Center while the party needs one.
 
-    ``latched`` holds the heal until the party is whole again. ``pp`` says it is for spent PP, for the journal.
-    ``before_boss`` says the boss check asked for it, until a later check says otherwise. ``center`` is the
-    tile before the nurse, kept while reachable so the trip does not switch halfway."""
+    ``latched`` holds the heal until the party is whole again. ``before_boss`` says the boss check asked for it,
+    until a later check says otherwise. ``center`` is the tile before the nurse, kept while reachable so the trip
+    does not switch halfway."""
     key: ClassVar[str] = 'heal'
     latched: bool = False
-    pp: bool = False
     before_boss: bool = False
     center: tuple | None = None
 
@@ -50,13 +46,8 @@ class Heal(Errand):
         party = snapshot.party
         # A status the bag cures is cured in the field, so it holds no heal.
         if needs_healing(party, snapshot.items):
-            if not self.latched:
-                self.pp = battle_room(party)[PP] == 0
             self.latched = True
         if all(p.hp == p.max_hp and not p.status for p in party) and not needs_healing(party):
-            if self.latched and self.pp:
-                policy.collection.activity_events.append(boss.pp_heal_event(snapshot.map_name))
-            self.pp = False
             self.latched = False
             policy.escape_attempted = False
         if self.before_boss:

@@ -115,17 +115,14 @@ def worth_trip(policy, snapshot, key, hops, crossing=(), *, current=False, exit_
 class Heal(Errand):
     """The walk to a Pokémon Center's nurse while the party needs one.
 
-    ``map`` is the center the walk goes to, kept so equal walks do not flip it. ``pp`` says the heal is for
-    spent PP. Both are written as the heal is offered, not when it is picked, so the boss check and a
-    survey read the center the walk takes."""
+    ``map`` is the center the walk goes to, kept so equal walks do not flip it. It is written as
+    the heal is offered, not when it is picked, so the boss check and a survey read the center the walk takes."""
     key: ClassVar[str] = 'heal'
     map: int | None = None
-    pp: bool = False
 
     def offer(self, policy, snapshot):
         from ..planning import boss
-        from ..planning.ledger import PP
-        from .ledger import battle_room, cured, walk_spent
+        from .ledger import cured, walk_spent
         from .policy import Goal
         from .training import heal_trip, training_spent
         if policy.heal_blocked(snapshot):
@@ -139,13 +136,7 @@ class Heal(Errand):
         party = cured(data, snapshot)
         training = training_spent(policy, party)
         spent = bool(healthy) and (walk_spent(data, party) if training is None else training)
-        surveying = getattr(policy, 'ladder_survey', False)
         if not healthy or not spent and policy.boss_ready(snapshot, False) != boss.HEAL:
-            if not surveying:
-                if self.pp and self.map == snapshot.map:
-                    from .collection import plan_events
-                    plan_events(policy).append(boss.pp_heal_event(data.maps[snapshot.map]['name']))
-                self.pp = False
             self.map = None
             return None, None
         center = policy.center(snapshot)
@@ -153,10 +144,8 @@ class Heal(Errand):
             self.map = None
             return None, None
         mid, nurse = center
-        if self.map is None and not surveying:
-            self.pp = spent and battle_room(data, snapshot)[PP] == 0
-            if training:
-                heal_trip(policy, party)
+        if self.map is None and training and not getattr(policy, 'ladder_survey', False):
+            heal_trip(policy, party)
         self.map = mid
         return Goal('heal', 'Restore the team at a Pokémon Center', data.maps[mid]['constant'],
                     nurse['x'], nurse['y'] + 2, 'up'), None

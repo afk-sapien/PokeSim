@@ -9,7 +9,7 @@ from pokecore.gen1 import W_COMPLETED_IN_GAME_TRADE_FLAGS
 from pokecore.resets import Flag, update_flags
 
 from . import config, return_claims
-from .events import Event
+from .events import MINIMAL, Event
 from .state import claims as ledger, kv
 from .store import kept
 from .game_data import current_variant
@@ -214,7 +214,7 @@ def observe(store, snapshot, memory, keeps=None):
                     changed |= write(memory, bit, False)
                 events.append(Event('event_return', f'{spec.name} has returned!' if spec.encounter
                                     else f'{spec.name} available',
-                                    'A walking milestone unlocked another visit.', priority=3))
+                                    'A walking milestone unlocked another visit.', priority=3 if spec.encounter else MINIMAL))
         if safe:
             if db.total_changes != writes:
                 # A claim was marked above, so read the claims as they stand now.

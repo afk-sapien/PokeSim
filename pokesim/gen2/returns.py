@@ -9,7 +9,7 @@ the kv values under KEY and EVENTS only the walking clocks.
 import math
 
 from .. import config, return_claims
-from ..events import Event
+from ..events import MINIMAL, Event
 from ..state import claims as ledger, kv
 from ..store import kept
 from pokecore.gen2.ram import Memory
@@ -388,7 +388,7 @@ def _offer(db, found, clocks, events, snapshot, memory, ok, offer, total, every,
         clock.update(cycle=clock['cycle'] + 1, baseline=population(snapshot, dexes))
         return_claims.mark(db, key, ledger.DELIVERED, now, dexes[0])
         events.append(Event('event_return', f'{name} available',
-                            'A walking milestone unlocked another visit.', priority=3))
+                            'A walking milestone unlocked another visit.', priority=MINIMAL))
         return _set(memory, data, bit, False)
     if state in (ledger.CONSUMED, ledger.DECLINED) and clock['cycle'] and not done:
         # An older checkpoint cannot reopen a gift or trade that was already completed.
