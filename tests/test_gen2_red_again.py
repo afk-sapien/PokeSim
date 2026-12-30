@@ -5,11 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2 import collection, contest, ledger, red, tower
+from pokesim.gen2 import collection, contest, kanto, ledger, red, tower
 from pokesim.gen2.journal import events
 from pokesim.gen2.policy import Goal, Policy
 from pokesim.planning.jobs import TRAIN
 from pokesim.planning.losses import LastBattle
+from pokesim.planning.monitor import Monitor
 from pokesim.planning.stance import TRAVEL
 from test_gen2_journal import DATA, mon as journal_mon, snap
 from test_gen2_less_waiting import lead, snapshot
@@ -51,6 +52,8 @@ def fight(peak, lost=False):
     """The steps of a battle with Red, and of the blackout that ends a lost one."""
     peak.state.in_battle, peak.state.trainer_class = 2, 63
     peak.state.enemy_species, peak.state.enemy_level = 25, 81
+    # As every step outside a battle leaves it.
+    peak.policy.battle_began = None
     red.observe(peak.policy, peak.state, None)
     battle = LastBattle()
     battle.observe(peak.state)
@@ -79,6 +82,30 @@ def test_red_rests_a_week_after_a_battle_and_four_after_a_loss(peak):
     assert peak.goal() is None
     peak.policy.clock += 1
     assert peak.goal()
+
+
+def test_the_story_fights_on_after_a_loss_and_the_week_starts_with_the_first_win(peak):
+    del peak.policy.completed['red']
+    peak.state.event = lambda name: name not in {THERE, 'EVENT_TRAINERS_IN_CERULEAN_GYM', 'EVENT_VIRIDIAN_GYM_BLUE'}
+    story = lambda: kanto.journey(peak.policy, peak.state, SimpleNamespace(byte=lambda name: 10), Goal)  # noqa: E731
+    assert (story().key, story().label) == ('red', 'Challenge Red on Mt. Silver')
+    fight(peak, lost=True)
+    assert (story().key, story().label) == ('red', 'Challenge Red on Mt. Silver')
+    peak.policy.clock += 27 * DAY
+    fight(peak)
+    peak.policy.completed['red'] = 1
+    peak.policy.clock += 7 * DAY - 1
+    assert peak.goal() is None
+    peak.policy.clock += 1
+    assert peak.goal()
+
+
+def test_a_first_win_soon_after_a_loss_starts_the_week_anew(peak):
+    fight(peak, lost=True)
+    peak.policy.clock += 6 * DAY
+    fight(peak)
+    since = Monitor(peak.policy.monitor_tables).since
+    assert since(red.FOUGHT) == peak.policy.clock and since(red.LOST) == peak.policy.clock - 6 * DAY
 
 
 def test_the_rest_comes_back_from_a_save(peak):

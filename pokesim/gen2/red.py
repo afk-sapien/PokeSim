@@ -23,7 +23,7 @@ def observe(policy, snapshot, lost):
     """Called on every step. ``lost`` is the battle a blackout just lost, or None. The rest starts with the battle, so a
     reload cannot bring Red back early."""
     red = CLASSES['red']
-    if snapshot.in_battle == 2 and snapshot.trainer_class == red and not standing_down(policy, FOUGHT, REST):
+    if snapshot.in_battle == 2 and snapshot.trainer_class == red and policy.battle_began is None:
         stand_down(policy, FOUGHT, REST)
     if lost is not None and lost.trainer_class == red:
         stand_down(policy, LOST, LOST_REST)
