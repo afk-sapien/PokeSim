@@ -1,0 +1,267 @@
+"""A copy goes first when one single copy that stays has at least its level and is at least as rare (pcvalue.cover)."""
+import json
+import random
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from pokesim import pcvalue
+from pokesim.pcvalue import Entry, Inputs, incoming, queue, rate
+from shortcut_fakes import Recorder
+from test_release_origins import snapshot as gen1_snapshot
+from test_release_origins import stored
+
+SHINY = (10, 10, 10, 10, 10)
+PERFECT = (15,) * 5
+TRAINED = (30000,) * 5
+
+
+class Pc:
+    """Copies written as level, DV sum and "one in N", the way the plan's review writes them."""
+    def __init__(self, **inputs):
+        self.shares, self.rows = {}, []
+        self.inputs = Inputs(rarity=lambda dex, dvs: self.shares.get(tuple(dvs)), **inputs)
+
+    def dvs(self, total, one_in):
+        found = next(dvs for first in range(16) for second in range(16) for third in range(16) for fourth in range(16)
+                     if 0 <= total - (first + second + third + fourth) <= 15
+                     and (dvs := (first, second, third, fourth, total - (first + second + third + fourth))) not in self.shares)
+        self.shares[found] = 1 / one_in
+        return found
+
+    def add(self, level, total, one_in, dex=16, dvs=None, stat_exp=TRAINED, **fields):
+        if dvs is None:
+            dvs = self.dvs(total, one_in)
+        self.shares[dvs] = 1 / one_in
+        place = len(self.rows)
+        self.rows.append(Entry((place // 20, place % 20), (dex, 0), f'#{dex}', level, dvs=dvs, stat_exp=stat_exp, **fields))
+        return self.rows[-1]
+
+    def going(self, **inputs):
+        """What a full PC lets go, one at a time with a new rating after each."""
+        left, gone = list(self.rows), []
+        while (line := pcvalue.lowest(rate(left, replace(self.inputs, **inputs)), 1)):
+            gone.append(line[0].entry)
+            left.remove(line[0].entry)
+        return gone
+
+
+def test_a_pointless_level_100_double_goes_and_the_rarer_low_copy_stays():
+    pc = Pc()
+    pc.add(30, 50, 4, dvs=SHINY)
+    pc.add(12, 71, 3121, stat_exp=())
+    pc.add(100, 60, 50, dex=19)
+    double = pc.add(100, 55, 20, dex=19)
+    spare = pc.add(5, 20, 2, dex=21, stat_exp=())
+    pc.add(4, 60, 90, dex=21, stat_exp=())
+    assert pc.going() == [double, spare]
+
+
+def test_a_covered_copy_goes_before_a_spare_that_is_worth_less():
+    pc = Pc()
+    pc.add(4, 60, 90, dex=21, stat_exp=())
+    spare = pc.add(5, 20, 2, dex=21, stat_exp=())
+    pc.add(100, 60, 50, dex=19)
+    double = pc.add(100, 55, 40, dex=19)
+    rated = rate(pc.rows, pc.inputs)
+    assert [row.entry for row in queue(rated)] == [double, spare]
+    assert [row.entry for row in pcvalue.releases(rated, 2)] == [double, spare]
+    # It is not caught again, so a refill above the reserve takes it too.
+    assert pcvalue.refill_takes(next(row for row in rated if row.entry is double), 6, rated)
+
+
+# A linked game asks for a second Pidgey, or Pidgeotto and Pidgeot both miss from the Pokédex.
+@pytest.mark.parametrize('wanted', [{'demand': {16: 1}}, {'evolutions': {16: (17,), 17: (18,)}, 'owned': frozenset({16})}])
+def test_a_copy_held_for_a_linked_game_or_a_missing_entry_stays(wanted):
+    pc = Pc()
+    pc.add(100, 60, 50)
+    held = pc.add(100, 55, 20)
+    assert pc.going() == [held]
+    assert not any(row.covered for row in rate(pc.rows, replace(pc.inputs, **wanted)))
+    third = pc.add(100, 50, 10)
+    assert [row.entry for row in rate(pc.rows, replace(pc.inputs, **wanted)) if row.covered] == [third]
+
+
+def test_two_level_100_copies_do_not_both_go_beside_a_low_keeper():
+    pc = Pc()
+    pc.add(20, 66, 200, stat_exp=())
+    rarer, common = pc.add(100, 60, 60), pc.add(100, 58, 58)
+    rated = rate(pc.rows, pc.inputs)
+    assert [row.entry for row in pcvalue.lowest(rated, 2)] == [common] and pc.going() == [common]
+    # The more trained one is no reason to let the rarer one go.
+    pc.rows[2] = replace(common, stat_exp=(60000,) * 5)
+    assert pc.going() == [pc.rows[2]] and rarer in pc.rows
+
+
+def test_equal_twins_do_not_cover_each_other_away():
+    pc = Pc()
+    first = pc.add(100, 60, 60)
+    pc.rows.append(replace(first, slot=(1, 0)))
+    pc.rows.append(replace(first, slot=(1, 1)))
+    assert len(pcvalue.lowest(rate(pc.rows, pc.inputs), 3)) == len(pc.going()) == 2
+
+
+@pytest.mark.parametrize('leaving', [{'locked': True}, {'friend': True}, {'requested': 'release'},
+                                     {'stock': True, 'trade': True}, {'role': True}])
+def test_a_copy_that_may_leave_is_not_the_one_that_stays(leaving):
+    pc = Pc()
+    pc.add(20, 66, 200, stat_exp=())
+    copy = pc.add(100, 60, 60)
+    pc.add(100, 61, 70, **leaving)
+    assert copy not in pc.going()
+
+
+@pytest.mark.parametrize('kind', [
+    {'origin': 'legendary'}, {'origin': 'gift'}, {'origin': 'reward'}, {'dvs': SHINY}, {'dvs': PERFECT},
+    {'locked': True}, {'role': True}, {'stock': True}, {'stock': True, 'trade': True}])
+@pytest.mark.parametrize('stat_exp', [TRAINED, ()])
+def test_a_protected_level_100_is_never_covered(kind, stat_exp):
+    pc = Pc()
+    pc.add(100, 60, 500)
+    pc.add(100, 55, 20, **{'stat_exp': stat_exp, **kind})
+    assert not any(row.covered for row in rate(pc.rows, pc.inputs)) and pc.going() == []
+
+
+def test_only_a_species_no_wild_one_becomes_is_protected():
+    pc = Pc()
+    pc.add(100, 60, 50)
+    double = pc.add(100, 55, 20)
+    assert pc.going(hard={16: 1}) == [double] and pc.going(hard={16: 2}) == []
+
+
+def test_rarity_decides_and_not_the_dv_sum_and_the_level_must_match():
+    pc = Pc()
+    pc.add(100, 49, 50)
+    higher_sum = pc.add(100, 70, 49)
+    assert pc.going() == [higher_sum]
+    pc = Pc()
+    pc.add(90, 60, 50)
+    pc.add(100, 55, 20)
+    assert pc.going() == []
+
+
+def test_a_plan_protects_its_copy_and_does_not_make_it_the_best():
+    pc = Pc()
+    best, mine = pc.add(50, 60, 500), pc.add(60, 40, 4, role=True)
+    rated = {row.entry: row for row in rate(pc.rows, pc.inputs)}
+    assert rated[best].reason == 'Best copy' and rated[mine].reason == 'Plan role'
+    assert all(row.status == 'floor' for row in rated.values())
+
+
+def again(pc, gone, left, memory):
+    """The copy let go, met wild, hatched and offered in a trade."""
+    rated = rate(left, replace(pc.inputs, let_go=memory))
+    for level in (5, gone.level):
+        for stat_exp in ((), gone.stat_exp):
+            new = incoming(gone.dex, gone.name, level, dvs=gone.dvs, stat_exp=stat_exp)
+            assert not pcvalue.worth(rated.adding((new,))).keep and not pcvalue.verdict(rate([*left, new], rated.inputs)).keep
+
+
+@pytest.mark.parametrize('seed', range(40))
+def test_no_covered_copy_goes_in_a_circle(seed):
+    rng, pc = random.Random(seed), Pc(demand={19: seed % 3})
+    for _ in range(rng.randrange(6, 30)):
+        pc.add(rng.choice((5, 40, 70, 100, 100)), rng.randrange(20, 60), rng.choice((2, 5, 20, 21, 60, 300)),
+               dex=rng.choice((16, 19, 21)), stat_exp=rng.choice(((), TRAINED)), origin=rng.choice(('caught', 'caught', 'gift', 'traded')),
+               role=rng.random() < 0.1, locked=rng.random() < 0.1, friend=rng.random() < 0.1)
+    left, memory = list(pc.rows), {}
+    while True:
+        rated = rate(left, replace(pc.inputs, let_go=memory))
+        row = next((row for row in queue(rated) if row.covered), None)
+        if row is None:
+            break
+        assert any(other is not row and other.entry.group == row.entry.group and not pcvalue.may_go(other)
+                   and other.entry.level >= row.entry.level and other.rarity <= row.rarity for other in rated)
+        memory = pcvalue.remember(memory, row)
+        left.remove(row.entry)
+        again(pc, row.entry, left, memory)
+
+
+def test_the_bar_of_a_copy_let_go_outlives_the_one_that_covered_it():
+    pc = Pc()
+    top = pc.add(100, 60, 60)
+    pc.add(100, 55, 50)
+    low = pc.add(5, 20, 2, stat_exp=())
+    memory = pcvalue.remember({}, rate(pc.rows, pc.inputs)[1])
+    assert memory == {'16:0': 1 / 50}
+    table = replace(pc.inputs, let_go=memory)
+    assert top not in (left := [low])
+    met = lambda one_in, **fields: pcvalue.worth(rate(  # noqa: E731
+        [*left, incoming(16, '#16', 5, dvs=pc.dvs(40, one_in), **fields)], table)).keep
+    assert not met(50) and not met(99) and met(100)
+    # A trained arrival keeps to the same bar.
+    assert not met(60, stat_exp=TRAINED)
+    # Another species, a short one and one with no copy left are not held back.
+    assert pcvalue.worth(rate([incoming(16, '#16', 5, dvs=pc.dvs(40, 3))], table)).keep
+    assert pcvalue.worth(rate([*left, incoming(16, '#16', 5, dvs=pc.dvs(40, 3))], replace(table, demand={16: 1}))).keep
+
+
+def test_only_the_bots_own_covered_release_is_remembered():
+    pc = Pc()
+    pc.add(20, 60, 60, stat_exp=())
+    pc.add(50, 55, 50, stat_exp=())
+    pc.add(10, 30, 3, requested='release')
+    assert [pcvalue.remember({}, row) for row in rate(pc.rows, pc.inputs)] == [{}] * 3
+
+
+def test_a_rating_reused_after_a_release_equals_a_fresh_one():
+    pc = Pc()
+    for one_in in (60, 50, 2):
+        pc.add(100, 50, one_in)
+        pc.add(100, 50, one_in, dex=19)
+    after = replace(pc.inputs, let_go={'16:0': 1 / 50})
+    assert list(rate(pc.rows, after, rate(pc.rows, pc.inputs))) == list(rate(pc.rows, after))
+
+
+def test_a_catch_is_not_refused_for_a_covered_release():
+    pc = Pc()
+    pc.add(100, 60, 500)
+    pc.add(100, 55, 400)
+    pc.add(5, 20, 2, dex=19, stat_exp=())
+    new = incoming(19, '#19', 5, dvs=pc.dvs(40, 20))
+    assert pcvalue.verdict(rate([*pc.rows, new], pc.inputs), needed=1).keep
+
+
+def test_a_gen1_release_leaves_its_rarity_in_the_save():
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.trade.worth import Receiver, shipped
+    policy = StrategicPolicy(7)
+    copies = [stored(0, level=100, dvs=(14, 15, 15, 15, 14)), stored(1, level=100, dvs=(9, 9, 9, 9, 9))]
+    s = gen1_snapshot(copies, box_counts=(20,) * 12)
+    assert policy._release_target(s) == (0, 1)
+    Recorder.on(policy)
+    policy._request(s, ('release', 1), 'Make room')
+    gone = policy.collection.let_go
+    assert list(gone) == ['16:0']
+    state = json.loads(json.dumps(policy.state_dict()))
+    again = StrategicPolicy(7)
+    again.load_state_dict(state)
+    assert again.collection.let_go == gone == again.pc_rated(s).inputs.let_go
+    # The trade score reads the same bar, and a save from an older version has none.
+    assert Receiver({'pc': json.loads(json.dumps(shipped(again.pc_rated(s), lambda dex: None)))}).inputs.let_go == gone
+    del state['collection']['let_go']
+    again.load_state_dict(state)
+    assert again.collection.let_go == {}
+
+
+def test_a_gen2_release_leaves_its_rarity_in_the_save(monkeypatch):
+    from pokesim.gen2.menus import Release
+    from pokesim.gen2.postgame import best_tail
+    from pokesim.gen2.release import note_let_go, release_rated
+    from test_gen2_storage_ledger import PARTY, Policy, mon, snapshot
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    policy = Policy()
+    policy.data.encounters = [{'species': 16}]
+    best, double = mon(0, level=100, dvs=(14, 15, 15, 15, 14)), mon(1, level=100, dvs=(9, 9, 9, 9, 9))
+    view = snapshot([best, double], PARTY)
+    assert [row.entry.slot for row in queue(release_rated(policy, view)) if row.covered] == [(0, 1)]
+    menu = Release(0, 1, [16, 4321, [9] * 5])
+    view.tiles = ['Which PKMN?']
+    note_let_go(policy, view, menu)
+    assert 'let_go' not in policy.collection
+    view.tiles = ['Release  ?']
+    note_let_go(policy, view, menu)
+    gone = policy.collection['let_go']
+    assert list(gone) == ['16:0'] and release_rated(policy, view).inputs.let_go == gone
+    assert best_tail(policy, SimpleNamespace(party=(), stored=()), 16) == gone['16:0']

@@ -76,8 +76,8 @@ def test_valuable_copies_go_last_and_eggs_keep_and_partners_stay():
     preferences = {identity({'trainer_id': 888, 'dvs': (6, 6, 6, 6, 6), 'dex': 16}): {'state': 'locked'}}
     order = spares(snapshot([best, shiny, trained, egg, partner, locked, plain]), preferences=preferences,
                    partners=plan_partners(collection))
-    # The trained copy's training puts it after the plain spare despite its DVs.
-    assert order == [plain, trained]
+    # The best copy covers both, so training holds neither and the commoner one goes first.
+    assert order == [trained, plain]
 
 
 def test_a_lookalike_of_a_partner_from_another_family_is_a_spare():
@@ -115,7 +115,7 @@ def test_the_last_copy_and_party_members_are_never_offered():
 @pytest.mark.parametrize('species', [144, 249])
 def test_a_trained_lv_100_copy_stays_and_a_duplicate_legendary_still_goes(species):
     copies = [mon(species, position=index, dvs=even(2 * index + 2), level=50) for index in range(2)]
-    veteran = [strong(16, position=2), mon(16, position=3, level=100, stat_exp=(40000,) * 5)]
+    veteran = [mon(16, position=2, dvs=(15,) * 5, level=99), mon(16, position=3, level=100, stat_exp=(40000,) * 5)]
     assert spares(snapshot([*copies, *veteran])) == [copies[0]]
 
 
@@ -198,7 +198,8 @@ def test_a_pokemon_from_an_unlinked_trainer_goes_after_the_players_own():
 def test_a_league_reward_scores_as_a_catch_not_a_trade():
     from pokesim.rewards import mark
     from pokesim.trade.partners import owners
-    best = strong(155)
+    # A lower level, so it covers neither.
+    best = mon(155, dvs=(15,) * 5, level=5)
     reward = mon(155, position=1, dvs=(3, 3, 3, 3, 3), trainer_id=999)
     traded = mon(155, position=2, dvs=(2, 2, 2, 2, 2), trainer_id=998)
     marks = frozenset({mark(999, reward.dvs)})

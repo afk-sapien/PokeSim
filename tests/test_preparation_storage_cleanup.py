@@ -10,7 +10,7 @@ from shortcut_fakes import record_all
 
 def full_storage(snap, candidate):
     copies = (replace(candidate, level=1), stored(1, trainer_id=102, level=2),
-              stored(2, trainer_id=103, level=3))
+              stored(2, trainer_id=103, level=3, dvs=(0,) * 5))
     return replace(snapshot(copies, party=storage_party()), map=snap.map, x=snap.x, y=snap.y,
                    textbox=True, box_counts=(20,) * 12, boxed_pokemon=((153, 20),) * 20)
 

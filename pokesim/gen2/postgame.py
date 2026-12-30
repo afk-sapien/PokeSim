@@ -61,8 +61,11 @@ def tail(data, mon):
     return 1.0 if odds is None else odds
 
 
-def best_tail(data, snapshot, species):
-    return min((tail(data, mon) for mon in held(snapshot) if mon.species == species), default=1.0)
+def best_tail(policy, snapshot, species):
+    """What a better copy must beat: the rarest one held, or a rarer one let go (pcvalue.remember)."""
+    from ..pcvalue import group_key
+    gone = (policy.collection.get('let_go') or {}).get(group_key((species, 0)), 1.0)
+    return min([gone, *(tail(policy.data, mon) for mon in held(snapshot) if mon.species == species)])
 
 
 def ident(mon):
@@ -251,7 +254,7 @@ def quality(policy, snapshot, current_time):
     from .release import keeps_another
     rows = huntable(policy, snapshot, current_time)
     found = {species: rows[species] for species in {mon.species for mon in held(snapshot)} & rows.keys()
-             if best_tail(policy.data, snapshot, species) > PERFECT
+             if best_tail(policy, snapshot, species) > PERFECT
              and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
              and keeps_another(policy, snapshot, species, dvs=(15,) * 5)}
     pick = nearest(policy, snapshot, BETTER, found)
@@ -263,7 +266,7 @@ def quality(policy, snapshot, current_time):
         expected = search_expected(row.get('chance', 10), len(route) if route is not None else 0)
         return {'kind': 'quality', 'species': species, 'row': dict(row, started=policy.decisions),
                 'started': policy.decisions, 'seen': seen, 'caught': 0, 'expected': expected,
-                'tail': best_tail(policy.data, snapshot, species)}
+                'tail': best_tail(policy, snapshot, species)}
     return None
 
 

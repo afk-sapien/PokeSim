@@ -82,10 +82,10 @@ def test_a_plan_role_is_a_floor_that_only_a_request_takes():
     plain, trainee, stock, spare = (mon(133, (0, 0), level=60), mon(133, (0, 1), role=True),
                                     mon(133, (0, 2), level=30, stock=True), mon(133, (0, 3), level=40, dvs=(2,) * 5))
     rated = {row.entry: row for row in rate([plain, trainee, stock, spare])}
-    # Both roles outrank the plain copy, so one is the best copy and the other a plan's.
-    assert rated[trainee].status == rated[stock].status == 'floor'
-    assert {rated[trainee].reason, rated[stock].reason} == {'Best copy', 'Plan role'}
-    assert [row.entry for row in queue(rated.values())] == [spare, plain]
+    # A role protects its copy and gives it no points, so the plain one is still the best.
+    assert rated[trainee].status == rated[stock].status == 'floor' and rated[plain].reason == 'Best copy'
+    assert rated[trainee].reason == rated[stock].reason == 'Plan role'
+    assert [row.entry for row in queue(rated.values())] == [spare]
     asked = rate([plain, mon(133, (0, 4), level=30, role=True), Entry(**{**vars(trainee), 'requested': 'release'})])
     assert [row.entry.slot for row in queue(asked)][0] == (0, 1)
 
@@ -95,7 +95,6 @@ def test_stock_above_the_cap_stays_a_spare():
     rated = rate(rows)
     floors = [row for row in rated if row.status == 'floor']
     assert len(floors) == ROLE_COPIES and len(queue(rated)) == len(rows) - ROLE_COPIES
-    assert sum(any(label == 'Plan role' for label, _ in row.parts) for row in rated) == ROLE_COPIES
 
 
 def test_requests_lead_the_visit_order():
@@ -153,9 +152,10 @@ def test_a_trained_shiny_or_requested_copy_is_no_trade_stock():
     rated = rate(rows)
     place = pcvalue.stocked(rated)
     assert [row.entry.slot for row in rated if place(row) == 1] == [(0, 0)]
-    assert [row.entry.dvs for row in pcvalue.releases(rated, 3)][1:] == [PLAIN, SHINY]
+    # The level 90 one covers both trained ones.
+    assert [row.entry.dvs for row in pcvalue.releases(rated, 5)] == [PLAIN, PLAIN, PLAIN, PLAIN, SHINY]
     # A refill that leaves the stock alone leaves the shiny alone too.
-    assert [row.entry.slot for row in pcvalue.releases(rated, 3, kept=0)] == [(0, 3)]
+    assert [row.entry.slot for row in pcvalue.releases(rated, 5, kept=0)] == [(0, 3), (0, 1), (0, 2)]
 
 
 def test_linked_demand_counts_as_wishes():
@@ -654,7 +654,7 @@ def test_a_catch_is_refused_when_its_visit_would_release_it_or_a_rarer_copy():
     visit = lambda held, needed=0: pcvalue.verdict(rate([*held, better]), needed=needed)  # noqa: E731
     assert visit(alone, 1).keep
     # A rarer Pidgey is the only spare a visit for two can take beside the old Rattata.
-    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=rare)]
+    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), 30, dvs=rare)]
     held = [*pidgeys, mon(19, (0, 2), dvs=common)]
     assert visit(held, 1).keep
     refused = visit(held, 2)
@@ -667,7 +667,7 @@ def test_a_catch_is_refused_when_its_visit_would_release_it_or_a_rarer_copy():
 def test_a_trades_give_is_kept_whatever_rarer_copy_its_visit_releases():
     # A ready trade's give is handed over at once, so the release its visit adds pays for what the trade brings.
     rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
-    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=rare)]
+    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), 30, dvs=rare)]
     held = [*pidgeys, mon(19, (0, 2), dvs=common)]
     plain = mon(19, (9, 0), 5, dvs=(0, 0, 0, 0, 0))
     assert not pcvalue.verdict(rate([*held, plain]), needed=2).keep
@@ -679,7 +679,7 @@ def test_a_trades_give_is_kept_whatever_rarer_copy_its_visit_releases():
 
 def test_the_release_bar_is_the_rarest_copy_the_catch_visit_would_take():
     rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
-    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=rare)]
+    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), 30, dvs=rare)]
     rows = rate([*pidgeys, mon(19, (0, 2), dvs=common), mon(19, (9, 0), 5, dvs=(0, 12, 12, 12, 12))])
     assert pcvalue.release_bar(rows, 0) is None
     # A visit for one takes the old Rattata, and one for two the rarer Pidgey too.
@@ -692,7 +692,7 @@ def added_release_pc():
     kept for trade and commoner than the new one, as the second: the one release the catch adds."""
     tails = {(1,) * 5: 0.01, (3,) * 5: 0.5, (5,) * 5: 0.05, (6,) * 5: 0.001}
     inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 0.9), demand={19: 1})
-    held = [mon(16, (0, 0), dvs=(6,) * 5), mon(16, (0, 1), dvs=(1,) * 5), mon(19, (0, 2), dvs=(3,) * 5)]
+    held = [mon(16, (0, 0), dvs=(6,) * 5), mon(16, (0, 1), 30, dvs=(1,) * 5), mon(19, (0, 2), dvs=(3,) * 5)]
     rows = rate([*held, mon(19, (9, 0), 5, dvs=(5,) * 5)], inputs)
     assert [row.entry.slot for row in pcvalue.releases(rows, 2)] == [(0, 1), (0, 2)]
     assert rows[1].rarity < rows[-1].rarity < rows[2].rarity
@@ -758,7 +758,7 @@ def test_the_last_slot_takes_an_upgrade_even_when_every_boxed_copy_is_the_only_o
     assert pcvalue.worth(rows, headroom=reserve, room=reserve).keep
     assert [row.entry for row in pcvalue.releases(rows, 1)] == [ONLY_COPIES[0]]
     assert not pcvalue.worth(rate([*ONLY_COPIES, mon(16, (-1, 0), dvs=RARER)], TABLE), room=reserve).keep
-    trained = Entry(**{**vars(ONLY_COPIES[0]), 'stat_exp': (30000,) * 5})
+    trained = Entry(**{**vars(ONLY_COPIES[0]), 'level': 30, 'stat_exp': (30000,) * 5})
     assert not pcvalue.worth(rate([trained, *ONLY_COPIES[1:], mon(16, (-1, 0), dvs=RAREST)], TABLE), room=reserve).keep
 
 

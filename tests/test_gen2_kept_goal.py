@@ -18,7 +18,7 @@ from tests.test_gen2_robustness import screen_memory
 from tests.test_gen2_train_with_party import sleeper_walk
 
 HEAL = Goal('heal', 'Restore the team at a Pokémon Center', 'VIOLET_POKECENTER_1F', 3, 3, 'up')
-SPARE = dict(species=141, trainer_id=4321, dvs=(3, 4, 5, 6, 7))
+SPARE = dict(species=141, trainer_id=4321, dvs=(3, 4, 5, 6, 7), level=20, experience=8000, stat_exp=(0,) * 5, held_item=0)
 MAP = [' ' * 20] * 18
 QUESTION = [*[' ' * 20] * 7, *['              ┌────┐', '              │▶YES│', '              │ NO │', '              └────┘'],
             ' ' * 20, '┌──────────────────┐', '│Release   ?       │', *['│                  │'] * 3, '└──────────────────┘']

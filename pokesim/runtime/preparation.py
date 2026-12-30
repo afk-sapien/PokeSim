@@ -479,6 +479,7 @@ class Preparation:
             self.storage_cleanup.trade_preferences = self._storage_preferences
             self.storage_cleanup.trade_partners = self.emu.store.trade_partners
             self.storage_cleanup.spoken_for = self._spoken_for
+            self.storage_cleanup.collection.let_go = self.emu.policy.collection.let_go
         self.storage_cleanup.sp = ctx.sp
         if self.storage_cleanup._release_target(snap) is None:
             raise ValueError('Every PC box is full and no unprotected spare duplicate can make room for this trade')
@@ -496,8 +497,9 @@ class Preparation:
         self.storage_cleanup.menu_context = 'pc'
         self.storage_cleanup.mem, self.storage_cleanup.sp = ctx.mem, ctx.sp
         actions = list(self.storage_cleanup._dispatch(snap, screen, kind, ctx.mem))
-        # The journal quotes the adventure's own policy.
+        # The journal quotes the adventure's own policy, and only that one is saved.
         self.emu.policy.released_note = self.storage_cleanup.released_note
+        self.emu.policy.collection.let_go = self.storage_cleanup.collection.let_go
         return actions
 
     def _storage_preferences(self):

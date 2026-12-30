@@ -23,6 +23,7 @@ def participant(tmp_path, monkeypatch):
     memory = bytearray(65536)
     emu = SimpleNamespace(store=store, paused=False, manual_mode=False, frame=snap.frame,
                           input_epoch=0, preparation=None, policy=Mock(), pb=SimpleNamespace(memory=memory))
+    emu.policy.collection.let_go = {}
     monkeypatch.setattr(preparation, 'read_snapshot', lambda *args: snap)
     yield emu, snap, candidate
     store.close()

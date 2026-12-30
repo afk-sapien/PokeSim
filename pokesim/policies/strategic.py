@@ -54,7 +54,7 @@ from ..planning.stance import FLEE_TRIES, STORY
 from .awareness import ActionWatch
 from .team import (held_requests, next_opponent, potential, readiness, release_note, requested_slots,
                    reserve_to_deposit, storage_headroom, team_keys)
-from ..pcvalue import VisitTeam
+from ..pcvalue import VisitTeam, remember
 from ..screen import Screen, W_PLAYER_MON_NUMBER
 from ..ram import W_TILEMAP
 from pokecore.gen1 import (BIT_SPINNING, BIT_STRENGTH_ACTIVE, JOY_DPAD, W_FACING, W_JOY_IGNORE, W_MOVE_NUM,
@@ -361,7 +361,7 @@ class StrategicPolicy(Teller, Policy):
         self.visit_team = VisitTeam()
         # The spare the run lets go next as (box, position). Trading never offers it.
         self.release_spare = None
-        # Its (species, PC value text) for the journal, and whether the PC is full with nothing that may go.
+        # Its (species, PC value text, rated row) for the journal, and whether the PC is full with nothing that may go.
         self.release_note, self.pc_deadlock, self.release_stocked = None, False, False
         # The story step that waits on bag room while the team trains in its place, for the journal.
         self.story_waits = None
@@ -1782,6 +1782,9 @@ class StrategicPolicy(Teller, Policy):
             machine, key = ReleasePokemon(*args, allow_release=True), ('release', s.active_box, *args)
             self.release_start = (s.active_box, self._box_count(s))
             self.released_note = self.release_note if self._release_target(s) == (s.active_box, *args) else None
+            if self.released_note:
+                # The bar the release leaves goes into the save, so a rollback takes both back.
+                self.collection.let_go = remember(self.collection.let_go, self.released_note[2])
         else:
             raise ValueError(f'Unsupported menu request: {operation}')
         return self._start_shortcut(s, machine, key, purpose)
@@ -1811,7 +1814,8 @@ class StrategicPolicy(Teller, Policy):
     def catch_rating(self, snapshot):
         """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""
         party = tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in snapshot.party)
-        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key)
+        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key,
+                self.collection.let_go)
 
         def rated(extra):
             if self.caught_rated is None or self.caught_rated[0] != held:

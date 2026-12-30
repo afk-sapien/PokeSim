@@ -45,8 +45,8 @@ def test_a_trade_may_release_a_spare_holding_an_item_but_never_an_egg_or_a_last_
     plain = mon(SNORLAX, box=6, position=0, dvs=(0, 10, 10, 8, 8))
     trained = mon(SNORLAX, box=6, position=1, dvs=(0, 2, 2, 2, 2), stat_exp=(30000,) * 5)
     roomy = full([*snapshot.stored, plain, trained], party=snapshot.party)
-    # The trained copy and the rarest copy stay, and the rest go commonest first.
-    assert [(m.box, m.position) for m in spares(roomy)] == [(11, 1), (4, 3), (6, 0)]
+    # The rarest copy covers the rest, the trained one too, and they go commonest first.
+    assert [(m.box, m.position) for m in spares(roomy)] == [(6, 1), (11, 1), (4, 3), (6, 0)]
 
 
 def test_a_shiny_and_the_rarest_copy_stay_while_a_plain_one_goes():

@@ -316,7 +316,7 @@
   "validate_adventure_settings": [33],
   "validate_pair": [29],
   "validate_runtime": [16],
-  "verdict": [21],
+  "verdict": [16],
   "verify": [41, 20, 19],
   "verify_restarts": [21],
   "walk": [20],

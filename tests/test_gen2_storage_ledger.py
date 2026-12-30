@@ -66,15 +66,17 @@ def roomy(view):
 
 def worth(policy, view, position):
     """The worth box_units gives before the item and box change: the place in the PC visit when a refill takes it,
-    otherwise after the visit by score."""
+    otherwise after the visit by score. A copy that nothing covers comes after every covered one."""
     from pokesim.gen2.release import release_rated
-    from pokesim.pcvalue import releases, requested
+    from pokesim.pcvalue import releases, requested, turn
     from pokesim.planning.ledger import box_wanted
     rated = release_rated(policy, view)
     needed = max(box_wanted(ledger.headroom(view), True), len(requested(rated)), 1)
     visit = [row.entry.slot[1] for row in releases(rated, needed, view.active_box,
                                                    kept=box_wanted(ledger.headroom(view), False))]
-    return visit.index(position) if position in visit else len(visit) + score(policy, view, position)
+    later = turn(next(row for row in rated if row.entry.slot and row.entry.slot[1] == position))[1] - 1
+    return (visit.index(position) + later * (ledger.BOX_CHANGE + 1) if position in visit
+            else len(visit) + score(policy, view, position) + later * ledger.KEPT)
 
 
 def test_spares_are_worth_their_score_and_the_item_they_would_lose():

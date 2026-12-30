@@ -22,12 +22,13 @@ class MenuPart:
                 if self.menu is not menu:
                     return None
         # A release or trade gives a Pokémon up for good, so it is checked before every press, the confirming one too.
-        from ..release import may_release
+        from ..release import may_release, note_let_go
         if (isinstance(menu, Release) and menu.giving_up(snapshot)
                 and not may_release(self, snapshot, menu.box, menu.position)):
             self.block(menu, getattr(snapshot, 'active_box', None))
             menu.back_out()
             self.refused('A release chose a Pokémon the PC values keep')
+        note_let_go(self, snapshot, menu)
         from ..npc_trades import Trade, kept_back
         if isinstance(menu, Trade) and kept_back(self, snapshot, menu):
             menu.back_out()

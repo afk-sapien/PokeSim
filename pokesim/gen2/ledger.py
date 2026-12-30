@@ -296,7 +296,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
         if row.entry.requested:
             worth = 0
         elif row.entry.slot in visit:
-            # A box change must not put a needed copy or a friend's before a spare.
+            # A box change must not put a spare before a covered copy, or a needed one or a friend's before a spare.
             worth = visit[row.entry.slot] + later * (BOX_CHANGE + 1)
         else:
             worth = len(visit) + row.score + later * KEPT

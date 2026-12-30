@@ -156,7 +156,7 @@ def test_a_full_pc_keeps_the_copy_a_ready_trade_will_give_until_the_trade_is_tak
     for project in ({}, dict(trade, species=sid(GIVEN))):
         assert StorageController.release_target(snapshot, project, {}, c) is None
         row = next(row for row in StorageController.rated(snapshot, project, {}, c) if row.entry.slot == (1, 0))
-        assert row.status == 'floor' and 'Plan role' in dict(row.parts)
+        assert (row.status, row.reason) == ('floor', 'Plan role')
 
 
 def test_once_a_copy_may_go_the_draw_takes_the_trade_and_no_longer_asks_for_a_catch():

@@ -748,7 +748,7 @@ def test_the_trade_pass_fails_a_rating_that_raises(tmp_path, monkeypatch):
     from pokesim.trade import worth
     monkeypatch.setattr(worth, 'experience', lambda mon: mon.get('experience', 0))
     workers, outcome = pass_trades(tmp_path, monkeypatch)
-    assert outcome['failed'].startswith('TypeError: ') and "unhashable type: 'dict'" in outcome['failed']
+    assert outcome['failed'].startswith('TypeError: ') and "'dict'" in outcome['failed']
     assert not workers.running
 
 

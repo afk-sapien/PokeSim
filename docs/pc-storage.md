@@ -20,9 +20,14 @@ a PC value, and the cheapest go first. Its popup shows the value, the parts that
 make it up and where it stands: a spare, a copy linked adventures need, or never released. The
 next five to go carry a mark on their cards.
 
+A copy goes before every other one when a single copy that stays has at least its level
+and DVs at least as rare. A shiny, perfect, legendary, gift or locked Pokémon never goes
+this way, nor does one that a plan, a missing Pokédex entry or a linked adventure needs. A
+level 100 copy goes in no other way. The next copy caught of that species must then be twice as
+rare as the one let go.
+
 | Part | Adds |
 | --- | --- |
-| A plan role: breeding, training, team or an offered trade | 400 |
 | Shiny | 300 |
 | Perfect DVs | 250 |
 | Legendary or one-time event Pokémon | 200 |

@@ -41,6 +41,7 @@ class StoragePart:
                 frozenset(getattr(snapshot, 'owned', ()) or ()), hunt_focus(self.collection),
                 tuple(sorted(map(str, plan_partners(self.collection, families(self))))), self.release_owners(),
                 tuple(sorted((key, (value or {}).get('state')) for key, value in preferences.items())),
+                tuple(sorted((self.collection.get('let_go') or {}).items())),
                 frozenset(self.league_marks()) if hasattr(self, 'league_marks') else frozenset(),
                 tuple(sorted(self.release_requests().items())) if hasattr(self, 'release_requests') else (),
                 self.pc_favor() if hasattr(self, 'pc_favor') else None)
