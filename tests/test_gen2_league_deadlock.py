@@ -216,6 +216,7 @@ def test_a_transformed_battler_takes_the_foes_species_moves_and_pp():
     fighting = transformed(battlers(transformed=True).player, own)
     assert (fighting.species, fighting.moves, fighting.pp) == (GYARADOS, (SURF, 0, 0, 0), (5, 0, 0, 0))
     assert fighting.stats == (own.stats[0], 150, 150, 150, 150, 150) and fighting.level == 100
+    assert fighting.dvs == (0,) * 5 != own.dvs
 
 
 def guarded(hopeless_now):
