@@ -77,12 +77,12 @@ def allowed(policy, snapshot, trade, hunting=False):
 def hunt_partners(policy, snapshot, value):
     """The species the returned trades hunt, as no held copy is a spare. A catch that is none either sets the hunt
     aside for a while."""
-    from .collection import held_counts
+    from .collection import encounter_species, held_counts
     from .standdown import hunt_key, stand_down, standing_down
     before, policy.partners = getattr(policy, 'partners', {}), {}
     for trade in trades(policy.data.game):
         if (value >> trade.index & 1 or allowed(policy, snapshot, trade, hunting=True) != ()
-                or not wild(policy.data, trade.request)):
+                or trade.request not in encounter_species(policy)):
             continue
         key, held = hunt_key(trade.request), held_counts(policy, snapshot)[trade.request]
         if held > before.get(trade.request, held):
