@@ -600,13 +600,22 @@ RELEASE_QUESTION = re.compile(r'\bRelease\W*$')
 TRADE_QUESTION = re.compile(r'\btrade it for my\b')
 
 
+def asks_release(snapshot):
+    return any(RELEASE_QUESTION.search(row) for row in snapshot.tiles)
+
+
+def may_lose(menu, snapshot):
+    """Whether the next press of ``menu`` can give its Pokémon up for good. Only YES at its question ends a release."""
+    return gives_up(menu) and menu.giving_up(snapshot) and (not isinstance(menu, Release) or asks_release(snapshot))
+
+
 def asks_to_give_up(menu, snapshot):
     """Whether the screen asks to release or trade away a Pokémon and ``menu`` is not the task that asked.
 
     A load, a resume or a person can leave such a question open with no task, and A at it answers YES.
     """
     from .npc_trades import Trade
-    if any(RELEASE_QUESTION.search(row) for row in snapshot.tiles):
+    if asks_release(snapshot):
         return not isinstance(menu, Release)
     return (TRADE_QUESTION.search(re.sub(r'\W+', ' ', ' '.join(snapshot.tiles))) is not None
             and not isinstance(menu, Trade))

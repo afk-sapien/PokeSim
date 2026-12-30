@@ -23,7 +23,7 @@ from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
                      Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, asks_to_give_up,
-                     choose, drop_menu, gives_up, restore)
+                     choose, drop_menu, gives_up, may_lose, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .describe import DescribePart
@@ -447,10 +447,9 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         # From here on a goal is set only through the ballot. A site writes its state only when its goal is picked (rule A).
         from ..pipeline import Ballot
         self.ballot = ballot = Ballot()
-        # A release or an in-game trade cannot be undone, so until it is done the plan is asked on every step.
+        # A release or an in-game trade cannot be undone, so the plan is asked on every step that could end in one.
         held = self.menu if gives_up(self.menu) else None
-        giving_up = held is not None and held.giving_up(snapshot)
-        goes_on = not giving_up and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem))
+        goes_on = not may_lose(self.menu, snapshot) and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem))
         kept = self.goal if starting else self.under if goes_on else None
         offered = self.goal_offer if starting else self.pick_offer
         if kept is None:
