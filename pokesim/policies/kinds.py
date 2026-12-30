@@ -217,7 +217,7 @@ class SafariVisit(Kind):
     category = 'exploration'
     about = 'visit the Safari Zone for whatever is worth a ball'
     params = (MAP,)
-    run = BASE_RUN | {'entered'}
+    run = BASE_RUN | {'entered', 'plain'}
 
     def battle_progress(self, p):
         return True

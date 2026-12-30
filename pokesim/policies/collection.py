@@ -311,6 +311,8 @@ def leaves_for_visit(project):
 
 # The most one entry to the Safari Zone catches. No PC is inside, so a visit opens the box with that room, or the most.
 VISIT_ROOM = 5
+# About a dozen battles of the 502 steps.
+LAST_STEPS = 100
 
 
 def open_room(s):
@@ -328,6 +330,12 @@ def visit_room(s):
     from .. import pcvalue
     from .team import storage_headroom
     return not pcvalue.catch_visit(storage_headroom(s))
+
+
+def plain_caught(project, s):
+    """Whether the visit ``project`` has caught the one it threw at without a use for it (takes_plain)."""
+    species, before = project.get('plain') or (None, 0)
+    return species is not None and held_count(s, species) > before
 
 
 # What a Pokémon that stands on the map and battles like a trainer looks like.
@@ -896,6 +904,8 @@ class Collection:
         # (The clock of the last visit, how many counted) of each place seen for fun, by its key in the table
         # (policies/sights.py), and the clock of the next look for one.
         self.sights, self.look_for_sight = {}, 0
+        # The species of the last visit's plain catch (takes_plain).
+        self.last_plain = None
         # Species left for a new move, member or ball, by throw_signature.
         self.deferred_catches = {}
         # The partners other adventures ask for. Never saved.
@@ -1220,12 +1230,21 @@ class Collection:
         return (dex(species) in s.owned and held_count(s, species) < pcvalue.ROLE_COPIES
                 and not pcvalue.catch_visit(storage_headroom(s)))
 
-    def takes_spare(self, s, species):
-        """Whether a visit to the Safari Zone catches ``species`` as a spare. An entry can use up its 30 balls, so
-        while something is missing there they wait for it."""
+    def takes_plain(self, s, species, steps):
+        """Whether a visit to the Safari Zone catches ``species`` though the PC would let it go again: one Pokémon a
+        visit, not of the last one's species. An entry can use up its 30 balls, so while something is missing there
+        they wait for it. A visit with no place left ends, so the last one waits for the end of its ``steps``."""
         project = self.project or {}
-        return (project.get('method') == 'safari_visit' and not project.get('needed_capture')
-                and self.lacks_spare(s, species))
+        if (project.get('method') != 'safari_visit' or project.get('needed_capture') or species == self.last_plain
+                or plain_caught(project, s) or not visit_room(s) or open_room(s) < 2 and steps > LAST_STEPS):
+            return False
+        project['plain'] = [species, held_count(s, species)]
+        return True
+
+    def _keep_plain(self, project, s):
+        """Note the plain catch of a visit that ends."""
+        if plain_caught(project, s):
+            self.last_plain = project['plain'][0]
 
     def visit_waits_for_box(self, s):
         """Whether the visit under way changes the box before it pays."""
@@ -1417,7 +1436,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go','sights','trade_holds')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go','sights','last_plain','trade_holds')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1743,6 +1762,7 @@ class Collection:
         if ending is not None:
             self.abandon(ending, stand_down=not trains_on(project, ending))
         elif finished or self._out_of_time(project, s):
+            self._keep_plain(project, s)
             self._end_project(project, bool(finished))
         elif takes_turn(project) and not suspended:
             self.rotation.charge(delta)

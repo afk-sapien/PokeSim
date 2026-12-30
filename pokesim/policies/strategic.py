@@ -59,8 +59,8 @@ from ..pcvalue import VisitTeam, remember
 from ..screen import Screen, W_PLAYER_MON_NUMBER
 from ..ram import W_TILEMAP
 from pokecore.gen1 import (BIT_SPINNING, BIT_STRENGTH_ACTIVE, JOY_DPAD, W_FACING, W_JOY_IGNORE, W_MOVE_NUM,
-                           W_MOVEMENT_FLAGS, W_PLAYER_SELECTED_MOVE, W_STATUS_FLAGS1, W_WALK_BIKE_SURF_STATE,
-                           W_WALK_COUNTER, W_WHICH_POKEMON, movement_ignored)
+                           W_MOVEMENT_FLAGS, W_PLAYER_SELECTED_MOVE, W_SAFARI_STEPS, W_STATUS_FLAGS1,
+                           W_WALK_BIKE_SURF_STATE, W_WALK_COUNTER, W_WHICH_POKEMON, movement_ignored)
 from ..strategy_data import ITEMS, MAPS, MOVES, SPECIES, WORLD, event_set
 from ..pc_list import guarded
 from ..shortcuts import ShortcutRunner, gen1_ui
@@ -937,8 +937,9 @@ class StrategicPolicy(Teller, Policy):
             self.catch_watch.target_kept(s)
         own_rule = s.enemy_shiny or missing
         if s.can_catch and (own_rule and self._reserve(s, s.enemy_species, mem)() or targeted
-                            or self.collection.takes_spare(s, s.enemy_species)
-                            or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))):
+                            or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))
+                            or self.collection.takes_plain(s, s.enemy_species,
+                                                           mem[W_SAFARI_STEPS] * 256 + mem[W_SAFARI_STEPS + 1])):
             self.reason = "Use Safari Balls in the Safari Zone"
             return tap("left") if scr.top_x != 1 else self._select(scr, 0)
         self.reason = ('Leave the encounter because the party and active box are full' if not s.can_catch
