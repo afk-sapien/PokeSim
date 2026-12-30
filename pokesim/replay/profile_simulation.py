@@ -98,7 +98,8 @@ def first_visits_made(policy, clock):
         policy.collection.sights = {row.key: [clock, 1] for row in ROWS if row.first}
 
 
-def run(args):
+def run(args, prepare):
+    """``prepare`` gets the emulator right before it plays."""
     fixture = args.fixture.resolve()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -195,8 +196,7 @@ def run(args):
         def profiled_run(emu):
             start_wall, start_cpu = time.perf_counter(), time.thread_time()
             start_frame = emu.frame
-            if args.visited:
-                first_visits_made(emu.policy, emu.store.clock())
+            prepare(emu)
             if work:
                 work.frames = lambda: emu.executed_frames
                 with emu.store.reading() as db:
@@ -289,7 +289,7 @@ def main(argv=None, prog=None):
             parser.error('The run output must be separate from the immutable fixture')
         if args.frames < 1:
             parser.error('Frames must be positive')
-        run(args)
+        run(args, (lambda emu: first_visits_made(emu.policy, emu.store.clock())) if args.visited else lambda emu: None)
 
 
 if __name__ == '__main__':
