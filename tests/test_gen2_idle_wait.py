@@ -184,7 +184,8 @@ def test_an_older_save_keeps_its_tower_and_team_back_off():
     assert not standing_down(policy, team_key(['a', 'b']))
 
     def mon(species, level, strength):
-        return SimpleNamespace(species=species, level=level, stats=(strength,) * 6, egg=False)
+        return SimpleNamespace(species=species, level=level, stats=(strength,) * 6, egg=False, trainer_id=1,
+                               dvs=(0, level, 1, 1, 1))
     snapshot = SimpleNamespace(party=(mon(25, 100, 400), mon(26, 100, 420), mon(81, 100, 380)),
                                stored=(mon(16, 50, 150), mon(17, 50, 160), mon(18, 50, 170)))
     assert tower.select_team(snapshot)[0] == 100
