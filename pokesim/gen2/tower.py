@@ -326,7 +326,9 @@ def challenge(policy, snapshot, Goal):
         if name == 'OLIVINE_POKECENTER_1F':
             state['preparation_center'] = True
         else:
-            goal = assemble(policy, snapshot, state['original'], Goal, 'Prepare the adventure team for travel to Olivine')
+            # A catch on the way comes along, as Olivine has a PC.
+            goal = assemble(policy, snapshot, state['original'], Goal, 'Prepare the adventure team for travel to Olivine',
+                            extras=True)
             if goal:
                 return goal
             # TRAVEL runs from plain wild battles. The lead is often a slow staller, and long fights would send

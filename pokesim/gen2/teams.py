@@ -35,6 +35,16 @@ def assembled(snapshot, wanted):
     return Counter(keys(snapshot.party, wanted)) == Counter(wanted)
 
 
+def members(party, wanted):
+    """The Pokémon of ``party`` that are on the ``wanted`` team."""
+    need, found = Counter(wanted), []
+    for mon, value in zip(party, keys(party, wanted)):
+        if need[value] > 0:
+            need[value] -= 1
+            found.append(mon)
+    return tuple(found)
+
+
 def reachable(snapshot, wanted):
     """Whether every wanted copy is in the party or the PC."""
     return not Counter(wanted) - Counter(keys([*snapshot.party, *snapshot.stored], wanted))
@@ -76,15 +86,15 @@ def changes(snapshot, wanted):
     return extra, missing
 
 
-def assemble(policy, snapshot, wanted, Goal, label, trip=None):
+def assemble(policy, snapshot, wanted, Goal, label, trip=None, extras=False):
     """A goal at a PC until the party is the wanted team, then None. ``trip`` is the trip the team is for, if any
-    (policy/state.py Goal.trip).
+    (policy/state.py Goal.trip). With ``extras`` others may stay in the party beside the team.
 
     None also means the team stood down, so callers that must know check ``assembled``.
     """
     wanted = list(wanted)
     collection = policy.collection
-    if assembled(snapshot, wanted):
+    if assembled(snapshot, wanted) or extras and len(members(snapshot.party, wanted)) == len(wanted):
         collection.pop('activity_team', None)
         forget(policy, pc_key(wanted))
         forget(policy, visits_key(label))
