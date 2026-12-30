@@ -1,10 +1,10 @@
 """One value score for every Pokémon in the PC, and one rule for making room, in all six games.
 
 When room is needed, the lowest score goes first. Some never go (status floor): Keep-locked Pokémon,
-eggs, party members, the most trained copy of each species, every trained shiny or event Pokémon, the
-best and the rarest copy of each species (each Unown letter), and the copies a running plan relies on.
-Copies a plan, its evolution family or a linked adventure needs go after every spare (status kept).
-Level is not scored, since any copy can be trained.
+eggs, party members, the trained copy of each species with the highest level, one level 100 copy, every
+trained shiny or event Pokémon, the best and the rarest copy of each species (each Unown letter), and the
+copies a running plan relies on. Copies a plan, its evolution family or a linked adventure needs go after
+every spare (status kept). Level is not scored, since any copy can be trained.
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
@@ -57,6 +57,8 @@ def held_origin(dex, *, reward=False, gift=False, stranger=False):
 ROLE_COPIES = 2
 # Stat experience summed over the five stats.
 TRAINED_STAT_EXP = 100000
+# The reason of an untrained level 100 copy that never goes (level_floors).
+LEVEL_100 = 'Level 100'
 # How many times rarer than the rarest held copy a new copy must be.
 RARITY_STEP = 2
 # The commonest DVs a hunt can meet, rarity 1 for every species.
@@ -366,8 +368,23 @@ def trained(entry):
 
 
 def held_for_good(entry):
-    """Whether a trained copy keeps its Trained floor beside a more trained one."""
+    """Whether a trained copy keeps its Trained floor beside one of a higher level."""
     return entry.origin == 'legendary' or shiny(entry)
+
+
+def level_floors(copies):
+    """The trained and the level 100 ones among ``copies`` of one species that never go. One of each kind with
+    the highest level stays, and any other goes only when that one has at least its level. A copy the owner
+    released, offered or locked, or one a plan relies on, may leave the game, so it is not the one that stays
+    while there is another. A trade locks the copy it is about to send."""
+    floors = {entry for entry in copies if trained(entry) and held_for_good(entry)}
+    for kind in (trained, lambda entry: entry.level == 100):
+        ready = [entry for entry in copies if kind(entry)]
+        top = max(ready, default=None, key=lambda entry: (
+            not (entry.requested or entry.trade or entry.locked or entry.role),
+            entry.level, sum(entry.stat_exp), entry.experience))
+        floors.update(entry for entry in ready if entry is top or entry.level > top.level)
+    return floors
 
 
 def shiny(entry):
@@ -404,8 +421,7 @@ def _rate(entries, inputs, needed):
         # Another part, such as a gift's, can put a commoner copy first.
         known = [row for row in rated if row.rarity is not None]
         rarest = min(known, key=lambda row: row.rarity) if known else None
-        most_trained = max((row for row in rated if trained(row.entry)), default=None,
-                           key=lambda row: (sum(row.entry.stat_exp), row.entry.experience))
+        floors = level_floors(copies)
         need = needed(group[0])
         own = need - inputs.demand.get(group[0], 0)
         if group[0] in inputs.focus:
@@ -425,8 +441,9 @@ def _rate(entries, inputs, needed):
             elif trained(row.entry):
                 # Only one plain trained copy per species is a floor, or trained copies fill the PC and
                 # nothing more can be caught.
-                floor = row is most_trained or held_for_good(row.entry)
-                row.status, row.reason = 'floor' if floor else 'kept', 'Trained'
+                row.status, row.reason = 'floor' if row.entry in floors else 'kept', 'Trained'
+            elif row.entry in floors:
+                row.status, row.reason = 'floor', LEVEL_100
             elif index < need or row.entry in roles:
                 row.status = 'kept'
                 if row.entry not in roles:
@@ -483,7 +500,8 @@ def worth_levels(rated, entry, stages, role, experience):
     ``stages`` are the Pokédex numbers of the evolutions ahead in order, or its own with none left. At the
     last one the copy counts as level 100 with that ``experience``, or as it is without one. An only copy of
     an early stage is a floor but can be a spare once it evolves, and the levels are lost. A training turn can
-    end at any stage, so each one counts. A copy kept only as 'Trained' still goes once the spares are gone. ``role`` says
+    end at any stage, so each one counts. A copy kept only as 'Trained' still goes once the spares are gone, and
+    one that only the levels would make a floor (LEVEL_100) is no reason to spend them. ``role`` says
     whether another plan than the training relies on the copy."""
     if rated.unrated:
         return True
@@ -495,7 +513,7 @@ def worth_levels(rated, entry, stages, role, experience):
             moved = replace(moved, level=100, experience=experience)
         # Last, so a full tie goes to the copy that is there already.
         row = _rate([*peers, moved], rated.inputs, needed)[-1]
-        if row.status == 'spare' or row.status == 'kept' and row.reason == 'Trained':
+        if row.status == 'spare' or (row.status, row.reason) in (('kept', 'Trained'), ('floor', LEVEL_100)):
             return False
     return True
 
@@ -727,6 +745,15 @@ def queue(rated):
     rated = list(rated)
     stock = stocked(rated)
     return sorted(filter(may_go, rated), key=lambda row: (turn(row), stock(row), _rank(row), row.entry.slot or ()))
+
+
+def farewell(rated, row):
+    """What the release event says of ``row``: its value, its level and the best level that stays."""
+    entry = row.entry
+    stay = max((other.entry.level for other in rated if other is not row and other.entry.group == entry.group
+                and not other.entry.egg and not other.entry.trade and not may_go(other)), default=None)
+    left = 'no other is sure to stay' if stay is None else f'one at Lv {stay} stays'
+    return f'{row.describe()}. It was Lv {entry.level} and {left}'
 
 
 def requested(rated):

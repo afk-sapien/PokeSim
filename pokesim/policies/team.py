@@ -265,7 +265,7 @@ def held_requests(s, requested):
 def _release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards, requested, roles, favor, team=frozenset(),
                     focus=frozenset(), version=None):
     from ..planning.ledger import box_wanted
-    from ..pcvalue import deadlocked, releases, requested as asked, stocked
+    from ..pcvalue import deadlocked, farewell, releases, requested as asked, stocked
     every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor, team=team,
                           focus=focus, version=version)
     rated = [row for row in every if row.entry.slot not in reserved]
@@ -274,7 +274,7 @@ def _release_target(s, stock, reserved, partners, gifts, preferences, demand, re
                       getattr(s, 'active_box', None))
     row = chosen[0] if chosen else None
     return (row.entry.slot if row else None,
-            ((row.entry.record['species'], row.describe()) if row else None,
+            ((row.entry.record['species'], farewell(every, row)) if row else None,
              deadlocked(every, storage_headroom(s)), bool(row and stocked(every)(row))))
 
 

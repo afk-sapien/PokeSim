@@ -1,7 +1,7 @@
 """An open menu or a talk keeps the journey goal it began under, except where a Pokémon could be lost.
 
-A release or an in-game trade cannot be undone, so those ask the plan on every step until the Pokémon is
-gone, the step that presses YES included.
+A release or an in-game trade cannot be undone, so a trade asks the plan on every step until the Pokémon is
+gone, and a release on every step of its question, the step that presses YES included.
 """
 import json
 from types import SimpleNamespace
@@ -82,6 +82,18 @@ def test_a_release_asks_the_plan_on_every_step_until_the_pokemon_is_gone(data, m
     snapshot.stored = ()
     assert [step(policy, snapshot, question).button for _ in range(2)] == ['a', 'a']
     assert len(asks) == 3
+
+
+def test_a_release_asks_no_plan_before_its_question(data, monkeypatch):
+    policy, snapshot, asks = releasing(data, monkeypatch, protect_at=100)
+    policy.pick = Goal('collection_wait', 'Wait', 'SILVER_CAVE_ROOM_2', 7, 7)
+    listed = [*[' ' * 20] * 10, *['│ RELEASE          │'], *[' ' * 20] * 7]
+    show(snapshot, listed)
+    assert [step(policy, snapshot, screen_memory(listed, data.game)).button for _ in range(3)] == ['a'] * 3
+    assert asks == [] and isinstance(policy.menu, Release)
+    show(snapshot, QUESTION)
+    step(policy, snapshot, screen_memory(QUESTION, data.game))
+    assert len(asks) == 1
 
 
 def test_a_pokemon_protected_while_the_trade_asks_is_not_handed_over(data, monkeypatch):

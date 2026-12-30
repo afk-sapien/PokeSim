@@ -124,6 +124,7 @@ def test_preparation_releases_one_safe_spare_when_every_box_is_full(monkeypatch)
     spare = mon(SNORLAX, box=11, position=1, dvs=(5, 6, 7, 8, 6), level=50, nick='ZZZ')
     snapshot = full([spare], active_box=3)
     prep, events, saved = preparation(spare)
+    prep.emu._pc_value_text = lambda snapshot, mon: f'It was Lv {mon.level} and one at Lv 60 stays'
     assert prep.make_room(snapshot) == ChangeBox(11)
     snapshot.active_box = 11
     menu = prep.make_room(snapshot)
@@ -134,6 +135,7 @@ def test_preparation_releases_one_safe_spare_when_every_box_is_full(monkeypatch)
     snapshot.stored = ()
     prep.announce(snapshot)
     assert [event.title for event in events] == ['Released ZZZ (Snorlax Lv 50) to make room for a trade']
+    assert events[0].body.endswith('for a trade. PC value: It was Lv 50 and one at Lv 60 stays.')
     assert saved['interaction_preparation']['released'][0]['species'] == SNORLAX
 
 

@@ -1044,10 +1044,10 @@ class Emulator(EmulatorBase):
     def _pc_value_text(self, snapshot, mon):
         if not hasattr(self.policy, 'pc_rated'):
             return ''
-        member = journal._member(mon)
-        row = next((row for row in self.policy.pc_rated(snapshot)
-                    if not row.entry.egg and journal._member(row.entry.record) == member), None)
-        return row.describe() if row else ''
+        from ..pcvalue import farewell
+        member, rated = journal._member(mon), self.policy.pc_rated(snapshot)
+        row = next((row for row in rated if not row.entry.egg and journal._member(row.entry.record) == member), None)
+        return farewell(rated, row) if row else ''
 
     _headroom = staticmethod(headroom)
 

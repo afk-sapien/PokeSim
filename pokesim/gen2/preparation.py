@@ -125,7 +125,7 @@ class Preparation:
         self.menu = None
         self.center = None
         self.claimed = False
-        self.released = None
+        self.released, self.value = None, ''
         # The spares the plan kept while their release was open (ledger.member). A release moves every later row
         # of its box, so no slot is kept.
         self.refused = []
@@ -171,6 +171,8 @@ class Preparation:
             raise ValueError(FULL)
         if spare.box == snapshot.active_box:
             self.released = spare
+            value = getattr(self.emu, '_pc_value_text', None)
+            self.value = value(snapshot, spare) if value else ''
         return release_task(snapshot, spare)
 
     def announce(self, snapshot):
@@ -183,6 +185,7 @@ class Preparation:
         name = self.emu.data.species.get(spare.species, {}).get('name', f'#{spare.species}')
         title = f'Released {spare.nick or name} ({name} Lv {spare.level}) to make room for a trade'
         body = f'Every PC box was full, so a spare {name} was let go to make room for a trade.'
+        body += f' PC value: {self.value}.' if self.value else ''
         released = self.state.setdefault('released', [])
         released.append({'species': spare.species, 'level': spare.level, 'nick': spare.nick, 'box': spare.box,
                          'position': spare.position, 'trainer_id': spare.trainer_id, 'dvs': list(spare.dvs)})

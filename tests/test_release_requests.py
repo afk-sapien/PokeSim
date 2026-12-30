@@ -346,3 +346,29 @@ def test_the_gen1_release_keeps_the_note_of_the_pokemon_it_took():
     # The next target's note replaces release_note, but the journal quotes the one taken.
     policy._release_target(gen1_snapshot(best_and(other), box_counts=(20,) * 12))
     assert policy.released_note == taken and policy.release_note != taken
+
+
+def test_a_release_event_tells_the_level_that_left_and_the_one_that_stays(tmp_path):
+    from pokesim.emulator import Emulator
+    from pokesim.events import Event, release_title
+    from pokesim.gen2.emulator import Emulator as Gen2Emulator
+    from pokesim.gen2.release import release_rated
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.ram import SPECIES_NAMES
+    cheap, other = stored(1, dvs=(1,) * 5, level=12), stored(2, dvs=(3,) * 5, level=99)
+    s = gen1_snapshot(best_and(cheap, other), box_counts=(20,) * 12)
+    policy = StrategicPolicy(7)
+    policy._release_target(s)
+    policy._request(s, ('release', 1), 'Let a spare go')
+    rows = policy.pc_rated(s)
+    group = next(row.entry.group for row in rows if row.entry.slot == (0, 1))
+    held = max(row.entry.level for row in rows if row.status == 'floor' and row.entry.group == group)
+    gone = Event('release', release_title(SPECIES_NAMES[policy.released_note[0]]), 'Let go.')
+    Emulator._release_journal(SimpleNamespace(policy=policy, store=Store(tmp_path)), [gone], s)
+    # The level 99 spare may go next, so it does not count.
+    assert gone.body.endswith(f'. It was Lv 12 and one at Lv {held} stays.')
+
+    spare = mon(1, level=33)
+    gen2 = SimpleNamespace(policy=SimpleNamespace(pc_rated=lambda view: release_rated(Policy(), view)))
+    assert Gen2Emulator._pc_value_text(gen2, snapshot([BEST, spare], PARTY), spare).endswith(
+        f'. It was Lv 33 and one at Lv {BEST.level} stays')
