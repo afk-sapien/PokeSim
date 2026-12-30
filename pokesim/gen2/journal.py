@@ -26,6 +26,12 @@ NOTABLE_TRAINERS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 17, 18, 19, 21, 26, 35, 46
 UNNAMED = frozenset({'', '???'})                     # the cartridge names the rival ??? until the player does
 
 
+def trainer_name(tc, rival):
+    if tc in RIVALS:
+        return 'the rival' if rival in UNNAMED else f'rival {rival}'
+    return TRAINER_NAMES[tc] if 0 < tc < len(TRAINER_NAMES) else f'trainer #{tc}'
+
+
 def _label(mon):
     return mon.nick if mon.nick and mon.nick.upper() != mon.name.upper() else mon.name
 
@@ -85,9 +91,7 @@ def events(before, snapshot, history, data, event, last=None):
 
     if before.in_battle == 2 and snapshot.in_battle == 0 and not (before.all_fainted or snapshot.all_fainted):
         tc = before.trainer_class
-        name = TRAINER_NAMES[tc] if 0 < tc < len(TRAINER_NAMES) else f'trainer #{tc}'
-        if tc in RIVALS:
-            name = 'the rival' if snapshot.rival_name in UNNAMED else f'rival {snapshot.rival_name}'
+        name = trainer_name(tc, snapshot.rival_name)
         priority = URGENT if tc in ELITE_FOUR else HIGH if tc in NOTABLE_TRAINERS else MINIMAL
         out.append(event('trainer', f'Defeated {name}', f'On {snapshot.map_name}.', priority=priority,
                          notable=priority > MINIMAL))

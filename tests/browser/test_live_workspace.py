@@ -282,7 +282,7 @@ def test_the_line_under_the_screen_holds_facts_and_keeps_its_height(page, game):
     line, foot = page.locator('#game-activity'), page.locator('.bezel-foot')
     expect(line).to_have_text('')
     height = foot.bounding_box()['height']
-    for change, text in (({'in_battle': 2, 'opponent': 'BROCK'}, 'Trainer battle, BROCK'),
+    for change, text in (({'in_battle': 2, 'opponent': 'Brock'}, 'Battle with Brock'),
                          ({'in_battle': 0, 'opponent': None, 'textbox': True}, ''),
                          ({'textbox': False, 'start_menu': True}, ''), ({'start_menu': False, 'paused': True}, '')):
         extra.update(change)

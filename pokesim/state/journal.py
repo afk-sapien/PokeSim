@@ -33,8 +33,9 @@ LEAGUE_GIFTS = "(title LIKE '% for League reward #%' OR title LIKE 'Received % f
 
 
 # What the journal page and the feed leave out: an opened event, whose result has its own entry, and the nurse
-# visits older versions wrote.
-ON_PAGE = "NOT (type = 'event_return' AND title LIKE '% available' OR title LIKE 'PP heal at %')"
+# visits and finished requests older versions wrote.
+ON_PAGE = ("NOT (type = 'event_return' AND title LIKE '% available' OR title LIKE 'PP heal at %'"
+           " OR type = 'plan' AND title LIKE '%: done' AND title NOT LIKE 'Hunt %')")
 
 
 def newest_highlights(db, since):

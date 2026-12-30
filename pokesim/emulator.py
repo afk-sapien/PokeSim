@@ -30,12 +30,12 @@ from .policies import make_policy
 from .policies.battle import BALLS, W_ENEMY_MON, can_leave, read_battler, shiny_refusal
 from .policies.collection import takes_turn
 from .policies.team import storage_headroom
-from .ram import SPECIES_NAMES, Snapshot, end_damaged_nicknames, read_snapshot, start_wild_battle
+from .ram import SPECIES_NAMES, W_CUR_MAP, Snapshot, end_damaged_nicknames, read_snapshot, start_wild_battle
 from .runtime.game_loop import Decider, GameLoop, gen1_options, write_gen1_options
 from .runtime.policy import BUTTONS
 from .runtime import battle_clock, capture, same_battle, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
-                               LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
+                               LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase, blank_frame)
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, NEVER_ENDED, PARK, Supervisor
@@ -63,15 +63,6 @@ BAG_WAIT_KEY = 'story_bag_wait'
 log = logging.getLogger("pokesim.emu")
 
 SHOT_SCALE = 4
-RETAKE_FRAMES = 600      # how long a journal screenshot waits for a fade or warp to end
-BLANK_SHARE = 0.98        # a frame this much one colour shows nothing worth keeping
-
-
-def blank_frame(image) -> bool:
-    """True for a frame caught mid-fade or mid-warp."""
-    pixels = image.width * image.height
-    colors = image.getcolors(pixels)
-    return bool(colors) and max(count for count, _ in colors) >= BLANK_SHARE * pixels
 
 
 def boss_attempt(policy, before, snap):
@@ -146,10 +137,6 @@ class Gen1Unstick(Unstick):
 
 class Emulator(EmulatorBase):
     generation = 1
-    # (event id, event) of entries whose screenshot caught a blank frame, and the frame after which
-    # whatever is on screen is kept.
-    _retakes = ()
-    _retake_until = 0
     STALL_NOTE = ' The saved moment is attached to this journal entry.'
     # (the frame the stall began, the frame of its last park), or None.
     parked = None
@@ -530,8 +517,10 @@ class Emulator(EmulatorBase):
         return SPECIES_NAMES.get(species)
 
     def _observe(self):
-        self._retake_shots()
         self._observe_snapshot()
+
+    def _place(self):
+        return self.pb.memory[W_CUR_MAP]
 
     def _watch_boss(self, before, snap):
         """A loss drops the progress of its boss attempt (Supervisor.watch_boss)."""
@@ -645,12 +634,12 @@ class Emulator(EmulatorBase):
         blank = blank_frame(image)
         png = self._shot_png(image)
         for ev in events:
-            eid = self._journal(ev, snap, png, push=not blank)
+            arrived = ev.type == 'map'
+            eid = self._journal(ev, snap, None if arrived else png, push=not (blank or arrived))
             log.info("event #%d %s p%d: %s", eid, ev.type, ev.priority, ev.title)
-            if blank:
+            if blank or arrived:
                 # Badges, warps and catches often land during a fade, so take the picture and push it later.
-                self._retakes = (*self._retakes, (eid, ev))
-                self._retake_until = self.frame + RETAKE_FRAMES
+                self._picture_later(eid, ev, snap.map if arrived else None)
 
     def _event(self, event, snapshot):
         self._handle_events([event], snapshot)
@@ -658,23 +647,6 @@ class Emulator(EmulatorBase):
     def _note_achievement(self, event, eid):
         if achieved(event.type, event.title):
             self.last_achievement = {'id': eid, 'title': event.title, 'ts': time.time()}
-
-    def _retake_shots(self):
-        if not self._retakes:
-            return
-        image = self._image()
-        blank = blank_frame(image)
-        if blank and self.frame < self._retake_until:
-            return
-        png = self._shot_png(image)
-        retakes, self._retakes = self._retakes, ()
-        for eid, ev in retakes:
-            if not blank:
-                try:
-                    self.store.replace_shot(eid, png)
-                except OSError:
-                    log.exception("cannot retake the screenshot for event #%d", eid)
-            self._push(eid, ev, png)
 
     def _enforce_options(self):
         """Stray menu presses can set the text speed to SLOW."""

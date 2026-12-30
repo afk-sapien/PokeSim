@@ -99,8 +99,14 @@ def test_a_wild_blackout_after_a_won_trainer_battle_names_the_wild_foe():
 
 def test_trainer_wins_by_rank():
     win = lambda tc, **kw: run(snap(in_battle=2, trainer_class=tc, **kw), snap(**kw))
+    from pokesim.gen2.views import state_view
+    for tc in range(1, 70):
+        shown = {'opponent': tc, 'rival_name': '???', 'party': [], 'daycare': {'parents': []}, 'storage': {'pokemon': []}}
+        fight = SimpleNamespace(party=[], daycare=[], stored=[], to_dict=lambda egg_view: shown)
+        assert win(tc)[0].title == f'Defeated {state_view(fight)["opponent"]}'
     [karen] = win(14)
     assert (karen.title, karen.priority, category(karen)) == ('Defeated Karen', 5, 'league')
+    assert win(journal.RED)[0].title == 'Defeated Red'
     [falkner] = win(1)
     assert (falkner.title, falkner.priority, category(falkner)) == ('Defeated Falkner', 4, 'trainers')
     [rival] = win(9, rival_name='SILVER')

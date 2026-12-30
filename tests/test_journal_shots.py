@@ -1,10 +1,13 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
 from PIL import Image, ImageDraw
 
-from pokesim.emulator import RETAKE_FRAMES, Emulator, blank_frame
+from pokesim.emulator import Emulator
 from pokesim.events import Event
+from pokesim.gen2.emulator import Emulator as Gen2Emulator
+from pokesim.runtime.emulator import FADE_PALETTE, RETAKE_FRAMES, blank_frame
 from pokesim.runtime.supervision import Supervisor
 from pokesim.store import Store
 from test_events import snap
@@ -76,7 +79,7 @@ def test_a_blank_screenshot_is_retaken_and_pushed_when_the_fade_ends(tmp_path):
 def test_a_screen_that_stays_blank_is_kept_and_pushed_at_the_deadline(tmp_path):
     screen = [solid((0, 0, 0))]
     emu = game(tmp_path, screen)
-    emu._handle_events([Event('map', 'Rock Tunnel', 'A dark cave', priority=2)], snap())
+    emu._handle_events([Event('badge', 'Rock Tunnel', 'A dark cave', priority=2)], snap())
     emu.frame += RETAKE_FRAMES - 1
     emu._retake_shots()
     assert emu.ntfy.sent == []
@@ -92,11 +95,70 @@ def test_a_clear_screen_is_kept_and_pushed_at_once(tmp_path):
     assert emu._retakes == ()
 
 
-def test_observing_retakes_before_reading_the_game(monkeypatch):
-    emu = Emulator.__new__(Emulator)
-    emu._retake_shots = Mock(side_effect=RuntimeError('stop here'))
-    try:
-        emu._observe()
-    except RuntimeError:
-        pass
-    emu._retake_shots.assert_called_once()
+def arrival(tmp_path, generation, screen):
+    """A game of ``generation`` that just arrived at the map of ``snap()``."""
+    if generation == 1:
+        emu = game(tmp_path, screen)
+    else:
+        emu = Gen2Emulator.__new__(Gen2Emulator)
+        emu.store, emu.ntfy, emu.frame = Store(tmp_path), Ntfy(), 1000
+        emu._state_bytes, emu._manifest = lambda: b'state', lambda: None
+    emu.pb = SimpleNamespace(memory={FADE_PALETTE: 0}, screen=SimpleNamespace(image=screen[0]))
+    emu.place = snap().map
+    emu._place = lambda: emu.place
+    emu._event(Event('map', 'Arrived at Route 1', priority=2), snap())
+    return emu
+
+
+def pass_frames(emu, screen, image, palette, frames):
+    screen[0] = emu.pb.screen.image = image
+    emu.pb.memory[FADE_PALETTE] = palette
+    for _ in range(0, frames, 4):
+        emu.frame += 4
+        emu._retake_shots()
+    [entry] = emu.store.events()
+    return entry
+
+
+@pytest.mark.parametrize('generation', (1, 2))
+def test_an_arrival_is_pictured_once_the_fade_is_over(tmp_path, generation):
+    screen = [solid((255, 255, 255))]
+    emu = arrival(tmp_path, generation, screen)
+    [arrived] = emu.store.events()
+    assert arrived['shot'] is None
+    assert pass_frames(emu, screen, scene(), 0x90, 40)['shot'] is None      # half faded
+    assert pass_frames(emu, screen, scene(), 0xE4, 4)['shot'] is None       # Yellow draws it a frame later
+    entry = pass_frames(emu, screen, scene(), 0xE4, 4)
+    assert not blank_frame(Image.open(emu.store.shots / entry['shot']).convert('RGB'))
+    assert (entry['ts'], entry['map']) == (arrived['ts'], arrived['map'])
+    assert [title for title, _ in emu.ntfy.sent] == ['Arrived at Route 1'] and emu._retakes == ()
+
+
+@pytest.mark.parametrize('generation', (1, 2))
+def test_an_arrival_never_shows_another_place_or_a_white_screen(tmp_path, generation):
+    screen = [scene()]
+    emu = arrival(tmp_path / 'left', generation, screen)
+    # Gen I still shows the old place for a few frames after the map changed.
+    assert pass_frames(emu, screen, scene(), 0xE4, 8)['shot'] is None
+    emu.place += 1
+    assert pass_frames(emu, screen, scene(), 0xE4, 60)['shot'] is None and emu._retakes == ()
+    emu = arrival(tmp_path / 'white', generation, screen)
+    assert pass_frames(emu, screen, solid((255, 255, 255)), 0xE4, RETAKE_FRAMES)['shot'] is None
+    # A dark cave never reaches the full palette.
+    emu = arrival(tmp_path / 'cave', generation, screen)
+    assert pass_frames(emu, screen, scene(), 0xFE, 160)['shot']
+
+
+def test_ticking_retakes_before_reading_the_game():
+    emu, calls = Emulator.__new__(Emulator), []
+    emu.audio = SimpleNamespace(active=lambda: False)
+    emu.pb = SimpleNamespace(tick=lambda n, render, sound: calls.append(('tick', render)))
+    emu.play_clock = Mock()
+    emu.speed, emu.frame, emu.executed_frames, emu.manual_mode = 0, 0, 0, False
+    emu._due_to_publish, emu._sync_audio, emu._pace = lambda now: False, lambda on: None, lambda k: None
+    emu._retakes = ((1, None, None, 0),)
+    emu._retake_shots, emu._observe = lambda: calls.append('retake'), lambda: calls.append('observe')
+    emu._tick(4)
+    emu.frame = 28
+    emu._tick(4)
+    assert calls == [('tick', True), 'retake', ('tick', True), 'retake', 'observe']
