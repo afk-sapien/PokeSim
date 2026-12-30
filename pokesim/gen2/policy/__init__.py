@@ -382,7 +382,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         return None
 
     def _facility(self, snapshot, mem):
-        """The answer of the Bug-Catching Contest or the Battle Tower, while one runs."""
+        """The answer of the Bug-Catching Contest, the Battle Tower or a place visited for fun, while one runs."""
         from ..contest import control as contest_control
         contest_button = contest_control(self, snapshot, mem)
         if contest_button:
@@ -393,6 +393,10 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         if tower_button:
             self.mode = 'Choose the Battle Tower challenge'
             return Action(tower_button, 6, 26)
+        from ..sights import control as look
+        button = look(self, snapshot, mem)
+        if button:
+            return Action(None, 0, 12) if button == 'wait' else Action(button, 6, 26)
         return None
 
     def _stray_menu(self, snapshot):

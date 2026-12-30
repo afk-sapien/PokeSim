@@ -36,11 +36,16 @@ def _people(data, memory):
     return tuple(found)
 
 
+def roomy(snapshot):
+    """Whether the Items pocket has places to spare for a berry or a gift."""
+    return len(snapshot.pockets['items']) <= POCKET - SPARE
+
+
 def open_people(policy, snapshot, mem):
     """{map name: [(script, label)]} of the trainers left to beat and the trees with a berry today."""
     data = policy.data
     people = facts(policy).answer('people to meet', (), lambda: _people(data, mem.memory))
-    ripe = len(snapshot.pockets['items']) <= POCKET - SPARE
+    ripe = roomy(snapshot)
     picked = picked_trees(mem)
     found = {}
     for place, script, hidden, beaten, tree in people:
