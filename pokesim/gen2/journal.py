@@ -146,6 +146,14 @@ def party_events(before, snapshot, data, event):
     return out
 
 
+def savings(menu, before, snapshot, event):
+    """The row for money Mom handed over."""
+    from .bank import Savings
+    if not isinstance(menu, Savings) or before is None or snapshot.money <= before.money:
+        return []
+    return [event('money', f'Picked up ${snapshot.money - before.money:,} of savings from Mom', priority=LOW)]
+
+
 def _member(mon):
     return [mon.species, mon.trainer_id, list(mon.dvs)]
 

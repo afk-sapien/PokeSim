@@ -274,10 +274,9 @@ def needs(policy, snapshot):
 
 
 def shortfall(policy, snapshot):
-    """Whether a needed extra item waits only for money, which a League run then earns."""
-    data = policy.data
-    return any(not standing_down(policy, store_key(item)) and snapshot.money < price(data, item)
-               for item in needs(policy, snapshot))
+    """The price of a needed extra item that waits only for money, or 0."""
+    prices = (price(policy.data, item) for item in needs(policy, snapshot) if not standing_down(policy, store_key(item)))
+    return next((cost for cost in prices if snapshot.money < cost), 0)
 
 
 def store_key(item):
