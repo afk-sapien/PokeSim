@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from pokesim.planning import cost, jobs
+from pokesim.planning import cost, jobs, rotation
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.monitor import STAND_DOWNS
 from pokesim.planning.rotation import TURN
@@ -333,7 +333,8 @@ def coming(kind, party, free=240, waited=128):
     """The species of the next turns of ``kind`` with ``free`` box slots. ``waited`` is the one with no turn so far."""
     c, snapshot, nav = done(party=party)
     c.milestones = {'level_100': [number for number in range(1, 152) if number != 128]}
-    c.rotation.turns = 2
+    # A copy rarer than one in 1,000 is due, as the best one here asks for.
+    c.rotation.turns, c.rotation.likely = 2, rotation.RARE_AFTER
     c.rotation.last = {f'{kind}:{species}': 1 for species in SPECIES if species != sid(waited)}
     full = (240 - free) // 20
     counts = (20,) * full + ((240 - free) % 20,) * (full < 12) + (0,) * (11 - full)
@@ -392,6 +393,14 @@ def test_a_hunt_without_a_rating_runs_only_when_no_copy_is_held_and_ratings_can_
     assert [option.key for option in weighed([hunt('hunt', 16)], {})[0]] == ['hunt']
     monkeypatch.setattr(collection, 'rating_problem', lambda: 'no cartridge')
     assert weighed([hunt('hunt', 16)], {})[::2] == ([], {'hunt': UNRATED})
+
+
+def test_the_likelier_better_copy_is_hunted_first_and_one_rarer_than_one_in_1000_last():
+    # The rare one is the nearest, and a species with no copy left is found at once.
+    hunts_ = [hunt('rare', 19), hunt('likely', 16), hunt('some', 21)]
+    options, projects, _ = weighed(hunts_, {sid(19): 0.1, sid(16): 20, sid(21): 1})
+    assert [option.key for option in options] == ['likely', 'some', 'rare']
+    assert [collection.turn(projects[key]).rare for key in ('likely', 'some', 'rare')] == [False, False, True]
 
 
 def test_two_sources_under_one_key_are_each_judged_by_their_own_odds(monkeypatch):

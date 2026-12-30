@@ -6,7 +6,7 @@ with another species when it is done with one. Both generations use it.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from random import Random
 
@@ -20,6 +20,8 @@ WHOLE = frozenset((MARATHON, SAFARI))
 # the hunts together stay under 60% of the time and that kind under 40%.
 TURN, HUNT_TURN = 36 * 3600, 27 * 3600
 HUNTS = frozenset((CATCH, SHINY, BETTER))
+# A better copy rarer than this is hunted only after so many turns for likelier ones.
+RARE, RARE_AFTER = 1 / 1000, 4
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,9 @@ class Work:
     item: object = field(default=None, compare=False)
     # What finish_rank says, the lowest first.
     rank: int = 0
+    # How likely a turn finds a better copy, next to the other species of the kind, and whether one is rarer than RARE.
+    odds: float = 1.0
+    rare: bool = False
 
     @property
     def name(self):
@@ -73,10 +78,12 @@ class Rotation:
         self.stopped = data.get('stopped', False)
         # The names of the works a person moved up, the next one first.
         self.wanted = list(data.get('wanted', ()))
+        # The turns for a better copy since the last one for a rare one.
+        self.likely = data.get('likely', 0)
 
     def to_dict(self):
         return {'turns': self.turns, 'last': dict(self.last), 'round': self.round, 'before': self.before,
-                'kind': self.kind, 'spent': self.spent,
+                'kind': self.kind, 'spent': self.spent, 'likely': self.likely,
                 'stopped': self.stopped, 'wanted': list(self.wanted)}
 
     def _had(self, name):
@@ -97,25 +104,31 @@ class Rotation:
     def _goes_on(self, kind):
         return kind == self.kind and kind not in WHOLE and not self.over
 
-    def wait(self, kind, subject, first=False, rank=0):
-        """Orders the species of one kind, the next one lowest. One a person moved up goes before any ``rank``."""
+    def wait(self, kind, subject, first=False, rank=0, odds=1.0, rare=False):
+        """Orders the species of one kind, the next one lowest. One a person moved up goes before any ``rank``. The
+        turns a species waited count by its ``odds``, so a likelier one comes more often."""
         name = f'{kind}:{subject}'
         had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
-        return self._wish(name), rank, had == self.turns > 0, not first, had
+        last = self._had(kind) if kind == BETTER else self.turns
+        return (self._wish(name), rank, had == last > 0, not first, rare == (self.likely < RARE_AFTER),
+                odds * (had - self.turns - 1))
 
     def place(self, name):
         """Orders the places, the one that waited longest lowest."""
         return self._had(f'place:{name}')
 
     def _within(self, work):
-        return (self.wait(work.kind, work.subject, work.first, work.rank), self.place(work.place), work.cost,
-                str(work.subject), str(work.place))
+        return (self.wait(work.kind, work.subject, work.first, work.rank, work.odds, work.rare), self.place(work.place),
+                work.cost, str(work.subject), str(work.place))
 
     def order(self, works):
         """The coming turns, with one for each species of a kind. The first is the next turn."""
-        rows = {}
-        for work in sorted(works, key=self._within):
+        rows, odds = {}, {}
+        for work in works:
+            odds[work.name] = max(work.odds, odds.get(work.name, 0))
+        # A species waits by the odds of its best place, so its places still take turns.
+        for work in sorted(works, key=lambda work: self._within(replace(work, odds=odds[work.name]))):
             rows.setdefault(work.kind, {}).setdefault(work.subject, work)
         queues = {kind: list(found.values()) for kind, found in rows.items()}
         # Each turn changes which comes after it, so they are played ahead.
@@ -136,6 +149,8 @@ class Rotation:
                 self.round, self.before = self.round + 1, self.turns
             self.turns += 1
             self.kind, self.spent, self.stopped = work.kind, 0, False
+            if work.kind == BETTER:
+                self.likely = 0 if work.rare else self.likely + 1
         self.wanted = [name for name in self.wanted if name != work.name]
         self.last.update({name: self.turns for name in (work.kind, work.name, f'place:{work.place}')})
 
