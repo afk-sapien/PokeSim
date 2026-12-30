@@ -381,6 +381,16 @@ def a_trade_shows_nothing(emu, store, page):
     assert shown(emu, store) == page
 
 
+@pytest.mark.parametrize('champion, ahead', [(True, None), (False, {'id': 'milestone', 'title': 'Become Champion'})])
+def test_the_next_line_names_only_a_story_step_still_ahead(red, champion, ahead):
+    from pokesim.policies.progression import Goal
+    policy, goal, clear = red[0].policy, Goal('hunt', 'Hunt', ''), Mock()
+    policy.next_goal = goal.to_dict()
+    policy.journey = [{'title': 'Become Champion', 'done': champion}]
+    policy._run_goal(red[0].snapshot, SimpleNamespace(goal=goal, errand=False, running=None, commit=clear, decision=clear))
+    assert policy.next_goal == ahead
+
+
 def test_a_gen1_trade_names_no_trainee(red):
     decide_red(red[0], dict(TRAIN))
     a_trade_shows_nothing(*red, trains(0, 30))

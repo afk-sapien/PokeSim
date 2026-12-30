@@ -1356,8 +1356,8 @@ class StrategicPolicy(Teller, Policy):
         self.committing = None
         self.pipeline_pick = choice.decision.record()
         if self.next_goal and self.next_goal['id'] == goal.key:
-            next_badge = next((row['title'] for row in self.journey if not row['done']), 'Celebrate the Champion victory')
-            self.next_goal = {'id': 'milestone', 'title': next_badge}
+            ahead = next((row['title'] for row in self.journey if not row['done']), None)
+            self.next_goal = ahead and {'id': 'milestone', 'title': ahead}
         self.reason = goal.reason
         if self.progress_goal != goal.key or self.progress_targets != frozenset(goal.targets):
             # A goal that keeps its key but moves its targets starts over too, as the Fighting Dojo gift does
