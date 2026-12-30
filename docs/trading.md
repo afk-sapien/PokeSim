@@ -80,8 +80,11 @@ Automatic trading also follows fixed rules that no setting changes:
 6. A Pokémon never goes back to a game it left, unless it brings a new Pokédex entry.
 
 A trade that helps at least one of the two games comes first. One that brings no new
-Pokédex entry waits until both games have not traded for 30 minutes. When no trade
-helps and both have not traded for an hour, they swap two spare Pokémon as friends.
+Pokédex entry waits until the two games have not traded with each other for 30 minutes.
+When no trade helps and they have not traded with each other for an hour, they swap two
+spare Pokémon as friends. After any trade a game plays on for at least 15 minutes before
+either of these, whoever it is with. While its boxes have room for the next catches, a game
+holds up to four plain spares for its next trades.
 A Gold, Silver or Crystal game with no other spare may give a trained one below level
 100, when a copy with a higher level and no worse DVs stays.
 

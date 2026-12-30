@@ -105,6 +105,39 @@ def test_requests_lead_the_visit_order():
     assert chosen[0].entry.slot == (2, 1)
 
 
+def stock_rows():
+    """Six spares of one species and one of another, beside the copies that stay."""
+    return [mon(16, (0, 0), level=90), *(mon(16, (0, 1 + index), level=20 + index) for index in range(6)),
+            mon(19, (1, 0), level=90), mon(19, (1, 1), level=5)]
+
+
+def test_the_trade_stock_is_four_spares_of_different_species_where_possible_and_goes_last():
+    rated = rate(stock_rows())
+    stock = {row.entry.slot for row in filter(pcvalue.stocked(rated), rated)}
+    assert stock == {(1, 1), (0, 6), (0, 5), (0, 4)}
+    assert {row.entry.slot for row in pcvalue.lowest(rated, 3)} == {(0, 1), (0, 2), (0, 3)}
+    assert {row.entry.slot for row in pcvalue.queue(rated)[-4:]} == stock
+
+
+def test_the_trade_stock_goes_only_when_a_catch_needs_the_room():
+    rated = rate(stock_rows())
+    last = next(row for row in rated if row.entry.slot == (1, 1))
+    assert not pcvalue.refill_takes(last, 5, rated) and pcvalue.refill_takes(last, 4, rated)
+    assert len(pcvalue.releases(rated, 7, kept=0)) == 3
+    assert len(pcvalue.releases(rated, 7, kept=5)) == 5
+
+
+def test_a_trained_shiny_or_requested_copy_is_no_trade_stock():
+    rows = [mon(16, (0, 0), level=90), replace(mon(16, (0, 1)), stat_exp=RAISED), replace(mon(16, (0, 2)), stat_exp=RAISED),
+            replace(mon(16, (0, 3)), requested='release'), mon(16, (0, 4), dvs=SHINY), mon(16, (0, 5), dvs=SHINY)]
+    rated = rate(rows)
+    place = pcvalue.stocked(rated)
+    assert [row.entry.slot for row in rated if place(row) == 1] == [(0, 0)]
+    assert [row.entry.dvs for row in pcvalue.releases(rated, 3)][1:] == [PLAIN, SHINY]
+    # A refill that leaves the stock alone leaves the shiny alone too.
+    assert [row.entry.slot for row in pcvalue.releases(rated, 3, kept=0)] == [(0, 3)]
+
+
 def test_linked_demand_counts_as_wishes():
     rows = [mon(16, (0, 0), level=90), mon(16, (0, 1))]
     plain = rate(rows)[1].score

@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, gives, shiny
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -60,8 +60,6 @@ HUNT_LIMIT = queue.HOUR
 VISIT_LOOK = 5 * 3600
 # The coming turns the Queue page shows. Nothing takes the Pokémon one of them raises.
 NEXT_TURNS = 3
-# The plain spares that stay for trades.
-TRADE_STOCK = 4
 # The least the Day Care asks to give a copy back.
 DAY_CARE_FEE = 100
 # Fewest uses a trainee's attacking moves must hold between heals.

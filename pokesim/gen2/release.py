@@ -257,7 +257,7 @@ def refill_takes(policy, snapshot, box, position):
     from ..pcvalue import refill_takes as takes
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     row = next((row for row in rated if row.entry.slot == (box, position)), None)
-    return row is None or takes(row, headroom(snapshot))
+    return row is None or takes(row, headroom(snapshot), rated)
 
 
 def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):

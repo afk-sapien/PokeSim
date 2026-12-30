@@ -1,6 +1,8 @@
 from dataclasses import replace
 import random
 
+import pytest
+
 from pokesim.runtime.policy import PolicyContext
 from pokesim.policies.battle import Decision, choose_battle
 from pokesim.policies.progression import Goal
@@ -309,6 +311,16 @@ def test_storage_buffer_sends_the_run_to_a_pc_to_free_slots():
     p2.step(PolicyContext(roomy, 0, memory))
     assert p2.goal.key != 'party_release'
     assert p2.release_spare is None
+
+
+@pytest.mark.parametrize('stock, counts, going', [(0, 14, True), (300, 14, False), (300, 17, True)])
+def test_a_refill_leaves_the_trade_stock_alone_until_the_boxes_run_short(monkeypatch, stock, counts, going):
+    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', stock)
+    p, s = StrategicPolicy(7), stuffed(textbox=True, box_counts=(20,) * 11 + (counts,))
+    p.observed_map, p.release_spare = s.map, release_target(s)
+    memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
+    p.step(PolicyContext(s, 0, memory))
+    assert (p.goal.key == 'party_release') is going
 
 
 def test_a_release_visit_frees_slots_to_the_refill_mark_in_one_go():

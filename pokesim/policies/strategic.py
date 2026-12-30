@@ -754,6 +754,9 @@ class StrategicPolicy(Teller, Policy):
         self.pc_deadlock = False
         release = (self._release_target(s) if box_wanted(storage_headroom(s), self.release_spare is not None)
                    or self.release_pending(s) else None)
+        if release and not box_wanted(storage_headroom(s), False) and self._stocked(s, release):
+            # The rest of a refill would only take what the next trades need.
+            release = None
         if release is None:
             self.release_spare = None
         if owned_box or s.map in LEAGUE_ROOMS:
@@ -1790,6 +1793,11 @@ class StrategicPolicy(Teller, Policy):
                                         self.pc.avoid, self.pc.partners, *self.release_inputs(), team=self.pc.team)
         self.release_note, self.pc_deadlock = release_note()
         return target
+
+    def _stocked(self, snapshot, slot):
+        from ..pcvalue import stocked
+        rated = self.pc_rated(snapshot)
+        return any(row.entry.slot == slot for row in filter(stocked(rated), rated))
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
         """Every Pokémon scored as the next release scores it. Extra League reward ``marks`` rate a gift before
