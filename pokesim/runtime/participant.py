@@ -414,7 +414,7 @@ class Participant:
         sp = stack_pointer(getattr(self.emu, 'pb', None))
         candidates = []
         blocked = SEALED if sealed(snapshot, with_queued_kept(self.store.trade_preferences(), snapshot, policy),
-                                   self.store.trade_partners(), sp) else ''
+                                   policy, sp) else ''
         pause = _pause(status)
         available = not pause and not blocked
         records = {(row.get('box'), row.get('position'), row.get('species')): row
