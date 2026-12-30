@@ -817,6 +817,8 @@ def test_a_missing_entry_takes_the_reserved_slot_only_when_a_release_can_follow(
     rows = rate([*ONLY_COPIES, mon(99, (-1, 0))], TABLE)
     assert not pcvalue.reserve_allows(rows, reserve, missing=True)
     assert pcvalue.reserve_allows(rows, reserve + 1, missing=True)
+    # A shiny met by chance is always kept.
+    assert pcvalue.reserve_allows(rate([*ONLY_COPIES, mon(99, (-1, 0), dvs=SHINY)], TABLE), reserve)
     assert pcvalue.boxes_full(True, reserve) and not pcvalue.boxes_full(True, reserve + 1)
     spare = rate([*ONLY_COPIES, mon(16, (0, 40), dvs=(0, 2, 2, 2, 2)), mon(99, (-1, 0))], TABLE)
     assert pcvalue.reserve_allows(spare, reserve, missing=True)

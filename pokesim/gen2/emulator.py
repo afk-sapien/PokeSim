@@ -1032,7 +1032,7 @@ class Emulator(EmulatorBase):
         shared = dict(held=held, waiting=self.waiting, loop=None if held else Emulator._looping(self))
 
         def full():
-            return boxes_full(getattr(self.policy, 'boxes_full', False), room(snapshot) if snapshot else None)
+            return boxes_full(getattr(self.policy, 'boxes_full', False), room(self.policy, snapshot) if snapshot else None)
         # The party slot in training and the level it trains to, for the Stats page.
         trainee, goal = trained(paged(self, self.store), snapshot.party if snapshot else ())
         return {**self._shared_status(), 'generation': 2,

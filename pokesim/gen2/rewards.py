@@ -37,7 +37,10 @@ class Gen2(Side):
     def mew_received(self, emu):
         return emu.store.get(MYTHICAL)
 
-    def space(self, before):
+    def space(self, emu, before):
+        from .release import last_place
+        if last_place(emu.policy, before):
+            return None
         return next(((box, count) for box, count in enumerate(before.box_counts) if count < 20), None)
 
     def clone(self, emu):

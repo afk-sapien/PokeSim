@@ -75,8 +75,9 @@ class Side:
         """The marker the first Mew gift left, or None."""
         raise NotImplementedError
 
-    def space(self, before):
-        """The (box, position) the next gift fills, or None when every box is full."""
+    def space(self, emu, before):
+        """The (box, position) the next gift fills, or None when every box is full or only the last free place is
+        left. The claim waits for a release then."""
         raise NotImplementedError
 
     def clone(self, emu):
@@ -138,7 +139,10 @@ class Gen1(Side):
         from ..trade.gifts import EVENT_KEY
         return emu.store.read(EVENT_KEY)
 
-    def space(self, before):
+    def space(self, emu, before):
+        from ..policies.collection import last_place
+        if last_place(before):
+            return None
         return next(((box, count + 1) for box, count in enumerate(before.box_counts, 1) if count < 20), None)
 
     def clone(self, emu):
@@ -295,7 +299,7 @@ def deliver_with(emu, side, *, league_rewards=False, mew_event=False):
         with emu.store.transaction() as db:
             side.deliver_mew(db, emu, mew['key'], frame=frame(emu.store), seed=mew['seed'], reasons='Already held')
         return None
-    space = side.space(before)
+    space = side.space(emu, before)
     if space is None:
         return None
     championships = rewards.championship_count(value)

@@ -199,7 +199,7 @@ def offer(collection, snapshot, nav, request):
 
 def hunt(collection, s, nav, request):
     target = request.target
-    if hasattr(s, 'box_counts') and c.catch_room(s) <= 0:
+    if c.full(s, lambda: collection.pc_rated(s)):
         return FULL_PC
     places = Places(collection, s, nav).of(target['species'], success(target))
     if target.get('place'):
