@@ -1,6 +1,8 @@
 """The places Gold, Silver and Crystal visit for the sight of them after Red (planning/sights.py)."""
 from __future__ import annotations
 
+import math
+
 from pokecore.gen2.state import clock_hour
 
 from ..planning import sights, values
@@ -130,20 +132,19 @@ def ready(snapshot, mem, row):
             and (row.key != 'sandstorm' or first.friendship >= HAPPY))
 
 
-def offer(rungs, mem, Goal):
+def offer(rungs, mem, Goal, rested=True):
     """Offer the visit under way, or the next one when nothing else waits, since it is only for the fun of it. No page
-    lists one."""
+    lists one. Without ``rested`` a place comes before its rest is over."""
     from .collection import ERRAND_FRAMES
     policy, snapshot = rungs.policy, rungs.snapshot
+    rows = sights.due(ROWS, _kept(policy), policy.clock if rested else math.inf)
     if policy.collection.get('sight'):
-        starts = False
-    elif rungs.active() or _busy(policy, snapshot) or not sights.due(ROWS, _kept(policy), policy.clock):
+        rows = None
+    elif rungs.active() or _busy(policy, snapshot) or not rows:
         return
-    else:
-        starts = True
     if not rungs.survey:
         rungs.offer('sight', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES,
-                    lambda: (_start if starts else _go_on)(policy, snapshot, mem, Goal))
+                    lambda: _start(policy, snapshot, mem, Goal, rows) if rows else _go_on(policy, snapshot, mem, Goal))
 
 
 def go_on(rungs, mem, Goal):
@@ -187,11 +188,11 @@ def _busy(policy, snapshot):
             or bool(state.get('contest') or state.get('tower')))
 
 
-def _start(policy, snapshot, mem, Goal):
-    """The walk to the first place that is open and has a way there, or None."""
+def _start(policy, snapshot, mem, Goal, rows):
+    """The walk to the first place of ``rows`` that is open and has a way there, or None."""
     state, kept = policy.collection, _kept(policy)
     latest = BY_KEY.get(max(kept, key=lambda key: kept[key][0], default=None))
-    for row in sights.due(ROWS, kept, policy.clock):
+    for row in rows:
         # Two people of one place never come in a row.
         if latest is not None and row.stops[0].map == latest.stops[0].map or not ready(snapshot, mem, row):
             continue

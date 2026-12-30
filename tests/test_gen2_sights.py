@@ -8,8 +8,9 @@ from pokesim.gen2 import collection, explore, postgame, sights
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.policy.state import Saved
 from pokesim.gen2.turns import LOOK as LOOK_AGAIN
-from pokesim.planning.jobs import CATCH
+from pokesim.planning.jobs import CATCH, MARATHON
 from pokesim.planning.sights import DAY, LIMIT, LOOK, PICTURE, SETTLE
+from pokesim.policies.marathon import INTERVAL
 from test_gen2_requests import hunt, queue
 from test_gen2_turns import ALL, Run
 
@@ -77,6 +78,64 @@ def test_the_diploma_comes_first_then_oak_and_then_one_place_a_day(run):
     assert run.decide() == 'sight'
     assert run.policy.goal.label == sights.BY_KEY[run.policy.collection['sight']['sight']].title
     assert run.policy.collection['sight']['sight'] not in ('diploma', 'oak')
+
+
+@pytest.fixture
+def left_over(run, monkeypatch):
+    """A run with no work left whose places and race all rest."""
+    policy, now = run.policy, run.policy.clock
+    policy.completed['champion'] = 1
+    # Every place was seen today and the race was run six hours ago, so all of them rest.
+    seen = {row.key: [now - 100 - place, 1] for place, row in enumerate(sights.ROWS)}
+    # One place has had no way there for days, which must not keep the race waiting.
+    seen['oak'] = [1, 1]
+    policy.collection.update(sights=dict(seen), marathon={'records': {}, 'next': now + INTERVAL // 2, 'clock': 'play'})
+    monkeypatch.setattr(collection, 'league_verdict', lambda *args: None)
+    monkeypatch.setattr(collection, 'league_funding', lambda policy, snapshot, Goal: Goal('funds_will', 'Meet Will', 'WILLS_ROOM', 1, 1))
+    run.open = {}
+
+    def race(policy, snapshot, mem, Goal, time, kind, start=True):
+        if kind != 'marathon' or policy.clock < policy.collection['marathon']['next']:
+            return None
+        policy.collection['postgame'] = {**postgame.state(policy), 'activity': {'kind': 'marathon', 'checkpoint': 0}}
+        return run.goal('postgame_marathon')
+    monkeypatch.setattr(postgame, 'journey', race)
+    return run
+
+
+def test_with_no_work_left_visits_and_marathons_take_turns_and_a_finished_team_never_meets_the_league(left_over):
+    run, had = left_over, []
+    for _ in range(6):
+        had.append(run.decide(LOOK_AGAIN))
+        # The race or the visit is over.
+        if had[-1] == MARATHON:
+            run.policy.collection['marathon'] = {'records': {}, 'next': run.policy.clock + INTERVAL, 'clock': 'play'}
+        run.policy.collection.update(postgame=None, sight=None)
+        run.policy.turns.end(run.policy)
+    assert had == [MARATHON, 'sight'] * 3
+
+
+def test_with_no_work_left_the_league_runs_only_to_train_the_one_that_leads_and_once_a_day_also_after_a_reload(left_over):
+    run, policy = left_over, left_over.policy
+    run.state.party[0].level = 99
+    before = dict(policy.collection)
+    assert run.decide() == 'funding' and policy.goal.key == 'funds_will'
+    assert policy.collection['funding'] == run.state.hall_of_fame_count + 1
+    # The reload brings the collection of the older save back, and the monitor's tables stay.
+    policy.collection = dict(before)
+    assert run.decide() == MARATHON
+    # A day later, with the places and the race at rest again.
+    policy.clock += DAY
+    policy.collection = {**before, 'sights': {key: [policy.clock, 1] for key in before['sights']},
+                         'marathon': {**before['marathon'], 'next': policy.clock + DAY}}
+    policy.turns.end(policy)
+    assert run.decide() == 'funding'
+
+
+def test_a_trade_that_can_run_goes_before_visits_marathons_and_the_league(left_over):
+    left_over.state.party[0].level = 99
+    left_over.due = {'npc_trades'}
+    assert left_over.decide() == 'npc_trades'
 
 
 def test_a_turn_goes_on_after_a_visit_and_the_queue_never_names_one(run, monkeypatch):
