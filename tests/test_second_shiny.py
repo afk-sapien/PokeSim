@@ -41,21 +41,22 @@ def test_it_goes_only_below_five_free_places():
     assert pcvalue.stocked(rated)(row)
 
 
-def gen1(copies, free):
+def gen1(copies, free, stat_exp=(0,) * 5):
     from pokesim.policies.strategic import StrategicPolicy
     counts = (20,) * 11 + (20 - free,)
-    view = gen1_snapshot([stored(index, level=level, dvs=dvs) for index, (level, dvs) in enumerate(copies)], box_counts=counts)
+    view = gen1_snapshot([stored(index, level=level, dvs=dvs, stat_exp=stat_exp) for index, (level, dvs) in enumerate(copies)],
+                         box_counts=counts)
     policy = StrategicPolicy(7)
     return policy.pc_rated(view), policy, view
 
 
-def gen2(copies, free, monkeypatch):
+def gen2(copies, free, monkeypatch, stat_exp=(0,) * 5):
     from pokesim.gen2.release import release_rated
     from test_gen2_storage_ledger import PARTY, Policy, mon, snapshot
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     policy = Policy()
     policy.data.encounters = [{'species': 16}]
-    view = snapshot([mon(index, level=level, dvs=dvs) for index, (level, dvs) in enumerate(copies)], PARTY)
+    view = snapshot([mon(index, level=level, dvs=dvs, stat_exp=stat_exp) for index, (level, dvs) in enumerate(copies)], PARTY)
     view.box_counts = (20,) * 13 + (20 - free,)
     return release_rated(policy, view), policy, view
 
@@ -134,10 +135,35 @@ def test_a_shiny_that_may_leave_covers_no_other(leaving):
 
 
 @pytest.mark.parametrize('kind', [{'locked': True}, {'friend': True}, {'stock': True}, {'stock': True, 'trade': True},
-                                  {'role': True}, {'stat_exp': TRAINED}, {'second': (100, 4)}])
-def test_a_shiny_that_is_locked_trained_level_100_or_a_plans_stays(kind):
+                                  {'role': True}])
+def test_a_shiny_that_is_locked_or_a_plans_stays(kind):
     pc, _ = pair(100, 6, **kind)
     assert pc.going() == []
+
+
+@pytest.mark.parametrize('level, one_in, goes', [(100, 6, 1), (100, 5, 1), (100, 3, 0), (99, 6, None), (99, 3, 0)])
+@pytest.mark.parametrize('stat_exp', [TRAINED, ()])
+def test_a_trained_or_level_100_second_shiny_follows_the_same_rule(level, one_in, goes, stat_exp):
+    pc, _ = pair(level, one_in, (100, 4), stat_exp=stat_exp)
+    assert pc.going() == ([] if goes is None else [pc.rows[goes]])
+    # No trade offers the one at level 100, whether it may go or not.
+    assert not pcvalue.gives(rate(pc.rows, pc.inputs)[1])
+
+
+def test_of_two_equal_shinies_the_trained_one_stays():
+    pc, trained = pair(100, 4, (100, 4), stat_exp=TRAINED)
+    assert pc.going() == [pc.rows[0]] and trained in pc.rows
+    assert not any(map(pcvalue.gives, rate(pc.rows, pc.inputs)))
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_both_generations_let_a_trained_second_shiny_go(generation, monkeypatch):
+    def rated(*dvs):
+        copies = [(100, one) for one in dvs]
+        return (gen1(copies, 4, TRAINED) if generation == 1 else gen2(copies, 4, monkeypatch, TRAINED))[0]
+    common, rare = sorted(SHINIES, key=lambda dvs: rated(dvs)[-1].rarity)[::-7]
+    assert [row.entry.slot[1] for row in queue(rated(rare, common))] == [1]
+    assert queue(rated(rare)) == []
 
 
 def test_the_party_and_a_member_put_down_at_this_visit_stay():

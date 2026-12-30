@@ -34,9 +34,9 @@ order:
 
 The best shiny of each species is never released. A second one goes only below 5 free
 places, and only while another shiny of its species stays that has at least its level and
-is at least as rare. A shiny that is trained, level 100, locked, from a friend or in a plan
-always stays. Perfect Pokémon follow the same rule among themselves, but a trained second
-one may go. The release event names the level of the one that left and of the one that stays.
+is at least as rare, even when it is trained or level 100. A shiny that is locked, from a
+friend or in a plan always stays. Perfect Pokémon follow the same rule among themselves. The
+release event names the level of the one that left and of the one that stays.
 
 A legendary, gift or locked Pokémon is never covered by a plain one, nor is one that a plan, a
 missing Pokédex entry or a linked adventure needs. A level 100 copy goes only when covered.

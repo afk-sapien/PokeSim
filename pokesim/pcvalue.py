@@ -3,8 +3,8 @@
 When room is needed, the plain spares of no use go first, then the copies that one that stays covers, with at least
 their level and as rare (cover), then the others by score (turns), and last a covered second shiny or perfect one
 (hold_prized). Some never go (status floor): Keep-locked Pokémon, eggs, the party, the highest trained and every level
-100 copy of a species, every trained shiny or event Pokémon, the best and the rarest copy of a species (each Unown
-letter), and the copies a plan relies on. Copies its family or a linked adventure needs go late (status kept).
+100 copy of a species, every trained event Pokémon, the best and the rarest copy of a species (each Unown letter), and
+the copies a plan relies on. Copies its family or a linked adventure needs go late (status kept).
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
@@ -58,6 +58,8 @@ ROLE_COPIES = 2
 TRAINED_STAT_EXP = 100000
 # The reason of a copy that only its level 100 keeps, which goes only when it is covered (cover).
 LEVEL_100 = 'Level 100'
+# The floors a shiny or perfect copy loses while another one covers it (hold_prized).
+LOOSE = ('Best copy', 'Trained', LEVEL_100)
 # How many times rarer than the rarest held copy a new copy must be.
 RARITY_STEP = 2
 # The commonest DVs a hunt can meet, rarity 1 for every species.
@@ -443,7 +445,7 @@ def hold_prized(rated, need):
     free = rated[need if need > 1 else 0:]
     for kind, label in (('shiny', 'Shiny'), ('perfect', 'Perfect DVs')):
         rows = [row for row in rated if prize(row.entry) == kind]
-        loose = [row for row in rows if row.status != 'floor']
+        loose = [row for row in rows if row.status != 'floor' or row.reason in LOOSE]
         going = list(beaten([row for row in loose if row in free and not claimed(row.entry)],
                             [row for row in rows if not claimed(row.entry)]))
         for row in loose:
@@ -582,7 +584,8 @@ def locked(row):
 def gives(row):
     """Whether a trade may give a held Pokémon away. The only copy of a species is the owner's choice and is
     not counted here, and a covered copy is only released."""
-    return (row.status == 'spare' and not row.covered or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
+    spare = row.status == 'spare' and not row.covered and row.reason not in LOOSE
+    return (spare or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
 
 
 def worth_levels(rated, entry, stages, role, experience):

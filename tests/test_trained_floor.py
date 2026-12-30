@@ -1,6 +1,6 @@
-"""Only the trained copy of a species with the highest level, and a trained shiny or event Pokémon, is a Trained
-floor. Another trained copy goes first when it is covered (test_covered_release.py) and else after every spare, so a
-PC full of them is not a deadlock."""
+"""Only the trained copy of a species with the highest level, and a trained shiny that nothing covers or an event
+Pokémon, is a Trained floor. Another trained copy goes first when it is covered (test_covered_release.py) and else
+after every spare, so a PC full of them is not a deadlock."""
 from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
@@ -58,7 +58,7 @@ def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare
     # The extra one is a little rarer than the top one, so nothing covers it.
     best, top, extra = (replace(trainee(141, (0, 0), 0, BEST), level=40), trainee(141, (0, 1), 300000),
                         trainee(141, (0, 2), 150000, (8, 8, 8, 8, 9)))
-    # A shiny best copy, a plain trained copy and a trained shiny less trained than it.
+    # A shiny best copy, a plain trained copy and a trained shiny that covers the first one.
     shiny, plain, trained_shiny = (trainee(25, (0, 3), 0, SHINY, 200000), replace(trainee(25, (0, 4), 300000), level=60),
                                    trainee(25, (0, 5), 150000, SHINY))
     # Every copy an event Pokémon, so each one's training keeps it.
@@ -75,7 +75,7 @@ def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare
     assert all(rated[copy].status == 'floor' for copy in event)
     assert rated[boxed].covered and not rated[extra].covered
     assert rated[spare].score > rated[extra].score
-    assert [row.entry for row in queue(rated.values())] == [boxed, spare, extra]
+    assert [row.entry for row in queue(rated.values())] == [boxed, spare, extra, shiny]
 
 
 def graded(dex, copies, **inputs):
@@ -97,7 +97,8 @@ def test_a_level_100_stays_beside_a_rarer_level_71_and_trained_shinies():
     rated = graded(169, [(top, 1 / 127), (rare, 1 / 10923), *((copy, 1 / 8192) for copy in shinies)])
     assert rated[rare].reason == 'Rarest copy'
     assert (rated[top].status, rated[top].reason) == ('floor', 'Trained')
-    assert queue(rated.values()) == []
+    # The shiny at 93 covers the one at 70.
+    assert [row.entry for row in queue(rated.values())] == [shinies[0]]
 
 
 def test_a_level_100_stays_beside_a_more_trained_level_90():
