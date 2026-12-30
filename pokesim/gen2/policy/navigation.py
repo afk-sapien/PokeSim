@@ -83,11 +83,11 @@ class NavigationPart:
         """Path to a tile, or None when it cannot be reached right now. On the current map regions.route answers []
         for "same region, use local nav", which must not be read as "already there"."""
         same_map = snapshot.map == mid
-        path = self.nav.local(snapshot, [point], self.memory, surf=can_surf(snapshot)) if same_map else None
+        surf = can_surf(snapshot)
+        path = self.nav.local(snapshot, [point], self.memory, surf=surf) if same_map else None
         if path is not None:
             return path
-        route = self.nav.regions.route(snapshot, mid, [point], cut=bool(snapshot.badges & 2),
-                                       surf=bool(snapshot.badges & 8))
+        route = self.nav.regions.route(snapshot, mid, [point], cut=can_cut(snapshot), surf=surf)
         if same_map and route == []:
             return None
         return route

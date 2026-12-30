@@ -2725,6 +2725,19 @@ def test_a_person_across_the_water_is_met_on_the_same_free_side_in_and_out_of_vi
     assert policy.nav.local(near, [(2, 0)], surf=True) is not None
 
 
+def test_a_place_across_the_water_is_out_of_reach_until_the_party_can_surf(real_data):
+    # The badge alone crosses no water, and a trip to a trainer there never ended.
+    from pokesim.gen2.policy import Policy
+    from test_gen2_field_cure import snapshot
+    policy = Policy(real_data, seed=1, starter='cyndaquil')
+    ashore = snapshot(real_data, 'ROUTE_32_POKECENTER_1F', [], status=0)
+    lead = replace(ashore.party[0], moves=(57, 15, 70, 98))
+    surfing = replace(ashore, party=(lead, *ashore.party[1:]))
+    cave = real_data.map_ids['UNION_CAVE_B1F'], (16, 30)
+    assert policy.reachable_path(surfing, *cave) is not None
+    assert policy.reachable_path(ashore, *cave) is None
+
+
 def test_person_goal_fails_over_when_the_nearest_side_is_blocked_and_keeps_open_sides():
     policy, snapshot = _person_fixture([])
     nearest = policy.person(snapshot, 'amphy', 'Help', 'ROOM', 'Jasmine')
