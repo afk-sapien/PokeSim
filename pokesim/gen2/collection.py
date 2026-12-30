@@ -409,7 +409,7 @@ def own_wanted(policy, snapshot, species):
 
 def own_rule(policy, snapshot, species):
     """Whether a copy of ``species`` is wanted for a reason its DVs cannot change."""
-    return (species not in snapshot.owned or species in getattr(policy, 'partners', ())
+    return (species not in snapshot.owned
             or species == UNOWN and bool(unown_missing(policy, snapshot))
             or species in ITEM_CARRIERS and species in item_hunts(policy, snapshot))
 
