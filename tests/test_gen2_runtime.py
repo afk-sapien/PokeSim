@@ -2080,7 +2080,7 @@ def test_pokedex_hunt_asks_each_species_once_and_skips_a_table_nobody_is_hunted_
     monkeypatch.setattr(collection, 'usable', lambda *args: pytest.fail('a row was walked'))
     policy = SimpleNamespace(data=SimpleNamespace(encounters=rows), collection={}, no_room=lambda snapshot: False,
                              monitor_tables={})
-    assert collection.pokedex_hunt(policy, SimpleNamespace(items=()), None, 'day') is None
+    assert collection.pokedex_hunt(policy, SimpleNamespace(items=(), owned=()), None, 'day') is None
     assert sorted(asked) == [16, 19]
 
 

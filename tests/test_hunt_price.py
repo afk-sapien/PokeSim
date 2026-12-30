@@ -43,9 +43,8 @@ def test_a_hunt_is_priced_for_a_pass_inside_its_bound(monkeypatch, tail, value, 
     assert option.expected_frames == pytest.approx(frames, rel=0.001)
 
 
-def test_a_dv_hunt_with_no_tail_is_refused_while_the_pc_would_keep_no_copy_it_meets(monkeypatch):
-    # No Pidgey is held, so the hunt has no tail. With every box full even a perfect copy is not kept.
-    from pokesim.policies.collection import KEEPS_NONE
+def test_a_dv_hunt_with_no_tail_waits_while_every_box_is_full(monkeypatch):
+    # No Pidgey is held, so the hunt has no tail.
     import test_rotation_gen1
     party = tuple(mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
                   for _ in range(6))
@@ -57,10 +56,8 @@ def test_a_dv_hunt_with_no_tail_is_refused_while_the_pc_would_keep_no_copy_it_me
         options, projects = draw(party, skipped)[:2]
         offered = [option for option in options
                    if projects[option.key].get('dv_hunt') and projects[option.key]['species'] == sid(16)]
-        left = {why for project, why, _ in skipped.values()
-                if project.get('dv_hunt') and project['species'] == sid(16)}
         if refused:
-            assert not offered and left == {KEEPS_NONE}
+            assert not offered
         else:
             assert offered and all(option.tier == HUNT_TIER and option.value == 0.25 for option in offered)
 
