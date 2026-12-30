@@ -441,7 +441,7 @@ class EmulatorBase(trace.QueueHost):
 
     def _picture_ready(self, place, since):
         """Whether the screen shows ``place`` after its fade. The cartridge is only read."""
-        if place != self._place():
+        if place != self._loaded_map():
             return False
         # Yellow's screen follows the register a frame later, so it must hold for two looks.
         before, self._palette = self._palette, self.pb.memory[FADE_PALETTE]
@@ -457,7 +457,7 @@ class EmulatorBase(trace.QueueHost):
     def _retaken(self, blank, eid, event, place, since):
         """Whether the entry waits no more. An arrival left before its fade ended stays without a picture."""
         ready = not blank and (place is None or self._picture_ready(place, since))
-        if not ready and self.frame < self._retake_until and (place is None or place == self._place()):
+        if not ready and self.frame < self._retake_until and (place is None or place == self._loaded_map()):
             return False
         png = self._shot_png() if ready or place is None else None
         if ready:

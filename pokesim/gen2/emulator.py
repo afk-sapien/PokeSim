@@ -599,7 +599,7 @@ class Emulator(EmulatorBase):
     def _image(self):
         return self.pb.screen.image
 
-    def _place(self):
+    def _loaded_map(self):
         from pokecore.gen2.ram import Memory
         memory = Memory(self.pb.memory, self.data)
         return memory.byte('wMapGroup') * 256 + memory.byte('wMapNumber')
