@@ -1159,12 +1159,22 @@ def _alone(policy, goal, source, tier, value, frames):
     return goal
 
 
+def offer_savings(rungs, Goal):
+    """Offer the visit to Mom while the money is short, or to close the one under way."""
+    from .gamecorner import coins_short
+    policy, snapshot = rungs.policy, rungs.snapshot
+    wallet = money_short(policy, snapshot)[0] or coins_short(policy.data, snapshot)
+    if policy.collection.get('mom') or bank.savings(policy, snapshot, wallet):
+        rungs.offer(bank.RUNG, Tier.UPKEEP, values.NEW_ENTRY, ERRAND_FRAMES,
+                    lambda: bank.journey(policy, snapshot, Goal, wallet))
+
+
 def short_work(rungs, mem, Goal, eggs):
     """Offer what goes before a turn: the enablers, the visits and the errands of a later catch."""
     from .breeding import hatching, journey as breed, lodge
     from .celebi import journey as celebi
     from .champion_shop import journey as champion_shop
-    from .gamecorner import coins_short, journey as prizes
+    from .gamecorner import journey as prizes
     from .item_sources import phones, pickups
     from .npc_trades import journey as npc_trades
     from .quests import gifts, legends, stones, trade_items
@@ -1185,8 +1195,7 @@ def short_work(rungs, mem, Goal, eggs):
            'Learn about Headbutt encounters')
     lesson('rock_smash_tutor', 'EVENT_GOT_TM08_ROCK_SMASH', 'ROUTE_36', 'Route36RockSmashGuyScript',
            'Learn about Rock Smash encounters')
-    offer(bank.RUNG, ERRAND_FRAMES, lambda: bank.journey(
-        policy, snapshot, Goal, money_short(policy, snapshot)[0] or coins_short(policy.data, snapshot)), UPKEEP)
+    offer_savings(rungs, Goal)
     offer('funding', LEAGUE_FRAMES, lambda: start_funding(policy, snapshot, Goal), UPKEEP)
     offer('pickups', ERRAND_FRAMES, lambda: pickups(policy, snapshot, mem, Goal))
     offer('gifts', ERRAND_FRAMES, lambda: gifts(policy, snapshot, Goal))
