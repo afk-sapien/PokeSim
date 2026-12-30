@@ -106,11 +106,27 @@ def tail(forms, dvs):
     return (COMBOS - bisect_left(scores, score(forms, dvs) - low)) / COMBOS
 
 
-@lru_cache(maxsize=512)
-def _roll_within(key, share):
+def _at_least(key):
+    """(the score of each of the 65536 sets, how many sets score at least as well)."""
     rest, attack = _combos()
     best = numpy.max([constant + 2 * (rest + weight * attack) for constant, weight in key], axis=0).astype(numpy.int64)
-    at_least = COMBOS - numpy.searchsorted(numpy.sort(best), best)
+    return best, COMBOS - numpy.searchsorted(numpy.sort(best), best)
+
+
+@lru_cache(maxsize=512)
+def _chance_within(key, letter, shares):
+    values = numpy.arange(COMBOS)
+    letters = letter((values >> 8, values & 255))
+    limits = numpy.full(letters.max() + 1, -1.0)
+    for name, share in shares:
+        limits[name] = share * COMBOS
+    met = limits[letters] >= 0
+    return float((_at_least(key)[1][met] <= limits[letters][met]).mean()) if met.any() else 0.0
+
+
+@lru_cache(maxsize=512)
+def _roll_within(key, share):
+    best, at_least = _at_least(key)
     values = numpy.arange(COMBOS)
     shiny = (values >> 12 & 2 > 0) & (values >> 8 & 15 == 10) & (values >> 4 & 15 == 10) & (values & 15 == 10)
     plain = numpy.flatnonzero(~shiny)
@@ -205,3 +221,8 @@ class Families:
 
     def roll_within(self, key, share):
         return roll_within(self.forms(key) or GENERIC, share)
+
+    def chance_within(self, key, letter, shares):
+        """The chance that a copy is at most as common as ``shares``, {letter: rarity}, asks of its own letter, with
+        ``letter`` the function that reads it from the two DV bytes. Only the letters of ``shares`` are met."""
+        return _chance_within(shape(self.forms(key) or GENERIC), letter, tuple(sorted(shares.items())))

@@ -64,11 +64,27 @@ def tail(data, mon):
     return 1.0 if odds is None else odds
 
 
+def bars(policy, species, copies):
+    """{group: what a better copy of it must beat (pcvalue.to_beat)} for the DVs of the ``copies`` of ``species`` held."""
+    from ..pcvalue import group, group_key, to_beat
+    from .release import rarity
+    best, gone = {}, policy.collection.get('let_go') or {}
+    for dvs in copies:
+        odds, key = rarity(policy.data)(species, tuple(dvs)), group(species, dvs)
+        best[key] = min(best.get(key, 1.0), 1.0 if odds is None else odds)
+    return {key: to_beat(rarest, gone.get(group_key(key))) for key, rarest in best.items()}
+
+
 def best_tail(policy, snapshot, species):
-    """What a better copy must beat (pcvalue.to_beat), or 1 with none held."""
-    from ..pcvalue import group_key, to_beat
-    tails = [tail(policy.data, mon) for mon in held(snapshot) if mon.species == species]
-    return to_beat(min(tails), (policy.collection.get('let_go') or {}).get(group_key((species, 0)))) if tails else 1.0
+    """What a better copy must beat (bars), or 1 with none held. Any letter of Unown is met, each with its own bar, so
+    there it is the one bar that would keep as many."""
+    from ..pcvalue import UNOWN, unown_letter
+    from .release import families
+    found = bars(policy, species, [mon.dvs for mon in held(snapshot) if mon.species == species])
+    if species != UNOWN or not found:
+        return found.get((species, 0), 1.0)
+    return RARITY_STEP * families(policy.data).chance_within(
+        species, unown_letter, {letter: bar / RARITY_STEP for (_, letter), bar in found.items()})
 
 
 def kept_chance(tail):

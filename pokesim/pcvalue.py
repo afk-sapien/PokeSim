@@ -116,14 +116,18 @@ UNOWN = 201
 
 
 def group(dex, dvs):
-    """(dex, Unown letter), the letter from the DVs, 1 for A to 26 for Z (pret GetUnownLetter), or 0 for any
-    other species and an Unown without DVs."""
+    """(dex, Unown letter), or 0 for the letter of any other species and an Unown without DVs."""
     if dex != UNOWN or len(dvs) != 5:
         return (dex, 0)
     attack, defense, speed, special = dvs[1:]
-    first, second = attack << 4 | defense, speed << 4 | special
+    return (UNOWN, unown_letter((attack << 4 | defense, speed << 4 | special)))
+
+
+def unown_letter(dvs):
+    """Letter number, 1 for A to 26 for Z, from the two DV bytes (pret GetUnownLetter)."""
+    first, second = dvs[0], dvs[1]
     value = ((first & 0x60) << 1) | ((first & 0x06) << 3) | ((second & 0x60) >> 3) | ((second & 0x06) >> 1)
-    return (UNOWN, value // 10 + 1)
+    return value // 10 + 1
 
 
 INCOMING = (-1, 0)  # the slot of a copy not held yet (incoming)
