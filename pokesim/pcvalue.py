@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
-from pokecore.dvs import is_shiny
+from pokecore.dvs import is_perfect, is_shiny
 
 from .rarity import RatingUnavailable, generic
 
@@ -59,6 +59,8 @@ ROLE_COPIES = 2
 TRAINED_STAT_EXP = 100000
 # How many times rarer than the rarest held copy a new copy must be.
 RARITY_STEP = 2
+# DVs any shiny may have.
+SHINY_DVS = (10,) * 5
 # The commonest DVs a hunt can meet, rarity 1 for every species.
 WORST_WILD = (0, 0, 0, 0, 0)
 LAST_COPY = 'last copy'
@@ -71,6 +73,8 @@ HUNT_BEST, FAMILY = 'Hunt best', 'Family'
 SUPPLY = 'For trade'
 # Goes only when the boxes need room and nothing else may go, so ten of these never stop a game from catching.
 FROM_FRIEND = 'From a friend'
+# The plain copy beside a better one that a short PC gives up (let_go).
+RAREST, LET_GO = 'Rarest copy', 'Rarest copy, let go for room'
 STORY_FIRST = 'Story first'
 PUSHES_OUT, SPARE, UPGRADE_ONLY = 'Pushes out a rarer copy', 'Spare', 'Upgrade slot only'
 # The most wild battles a trainee's next level may take at a map's top encounter level. A small gain in
@@ -117,6 +121,11 @@ def group(dex, dvs):
     return (UNOWN, value // 10 + 1)
 
 
+def group_key(group):
+    """``group`` as a key a save can hold."""
+    return f'{group[0]}:{group[1]}'
+
+
 INCOMING = (-1, 0)  # the slot of a copy not held yet (incoming)
 
 
@@ -144,6 +153,8 @@ class Inputs:
     evolutions: dict = field(default_factory=dict)
     owned: frozenset | None = None
     hard: dict = field(default_factory=dict)    # hard_to_get, for the trade stock
+    # The rarity of the rarest copy a short PC let go, by group_key (let_go).
+    let_go: dict = field(default_factory=dict)
 
 
 def hard_to_get(wild, leads_to):
@@ -305,6 +316,7 @@ class Rating(list):
         return {group: before[group] for group, copies in now.items()
                 if len(copies) == len(before[group]) and group[0] not in team and needed(group[0]) == self.needed(group[0])
                 and wants(inputs, group[0]) == wants(self.inputs, group[0])
+                and inputs.let_go.get(group_key(group)) == self.inputs.let_go.get(group_key(group))
                 and all(entry.record is row.entry.record and entry == row.entry
                         for entry, row in zip(copies, before[group]))}
 
@@ -385,6 +397,16 @@ def stays(entry, inputs):
     return 'Team member' if team else ''
 
 
+def rarest_beside(rated, gone):
+    """The rarest of ``rated``, best first, when it is rarer than the best one, or None. Another part, such as a gift's,
+    can put a commoner copy first. One no rarer than ``gone``, what a short PC let go, would only be let go again."""
+    known = [row for row in rated if row.rarity is not None]
+    rarest = min(known, key=lambda row: row.rarity, default=None)
+    if rarest is None or rarest.rarity >= gone or rarest.rarity >= (rated[0].rarity or math.inf):
+        return None
+    return rarest
+
+
 def _rate(entries, inputs, needed):
     groups = defaultdict(list)
     for entry in entries:
@@ -401,9 +423,8 @@ def _rate(entries, inputs, needed):
         for row in rated:
             row.score = sum(points for _, points in row.parts)
         rated.sort(key=_rank, reverse=True)
-        # Another part, such as a gift's, can put a commoner copy first.
-        known = [row for row in rated if row.rarity is not None]
-        rarest = min(known, key=lambda row: row.rarity) if known else None
+        gone = inputs.let_go.get(group_key(group), math.inf)
+        rarest = rarest_beside(rated, gone)
         most_trained = max((row for row in rated if trained(row.entry)), default=None,
                            key=lambda row: (sum(row.entry.stat_exp), row.entry.experience))
         need = needed(group[0])
@@ -420,8 +441,8 @@ def _rate(entries, inputs, needed):
             elif row.entry.role or (row.entry in roles and not row.entry.trade):
                 # A trade's stock holds no floor, but the one copy the trade will hand over does.
                 row.status, row.reason = 'floor', 'Plan role'
-            elif row is rarest and (rated[0].rarity is None or row.rarity < rated[0].rarity):
-                row.status, row.reason = 'floor', 'Rarest copy'
+            elif row is rarest:
+                row.status, row.reason = 'floor', RAREST
             elif trained(row.entry):
                 # Only one plain trained copy per species is a floor, or trained copies fill the PC and
                 # nothing more can be caught.
@@ -440,6 +461,8 @@ def _rate(entries, inputs, needed):
                 row.status, row.reason = 'floor', reason
             elif row.entry.friend and row.status != 'floor':
                 row.status, row.reason = 'kept', FROM_FRIEND
+            elif row.status == 'spare' and row.rarity == gone:
+                row.reason = LET_GO
             rows[row.entry] = row
     for entry in entries:
         if entry.egg:
@@ -461,7 +484,7 @@ class Worth:
 
 
 # Floors a new copy earns only by being better than what is held.
-BETTER = ('Best copy', 'Rarest copy', HUNT_BEST)
+BETTER = ('Best copy', RAREST, HUNT_BEST)
 # The reasons that write an improve row (progress_events). A new entry writes its own dex row.
 IMPROVES = frozenset({'Rarer', 'Shiny', FAMILY, 'Needed'})
 
@@ -593,17 +616,21 @@ def rarer(rows):
 
 
 def held_copies(rows):
-    """(held copies of the last row's species, the rarest one's rarity or None)."""
+    """(held copies of the last row's species, the rarity a new one has to beat or None). A copy a short PC let go
+    still counts, or the same kind would be caught and let go again for ever."""
     candidate = rows[-1].entry
     same = [other for other in rows[:-1] if other.entry.group == candidate.group and not other.entry.egg]
-    return same, min((other.rarity for other in same if other.rarity is not None), default=None)
+    known = [other.rarity for other in same if other.rarity is not None]
+    if known and isinstance(rows, Rating):
+        known.append(rows.inputs.let_go.get(group_key(candidate.group), math.inf))
+    return same, min(known, default=None)
 
 
 def reserve_allows(rows, room, *, missing=False):
     """Whether a catch may take a slot when ``room``, the free party and box slots, is down to
-    UPGRADE_RESERVE. A missing entry or a plan role may only when a release can follow it, so the slot comes
-    back. None for ``room`` allows every catch."""
-    if room is None or room > UPGRADE_RESERVE or upgrade(rows):
+    UPGRADE_RESERVE. A shiny always may. A missing entry or a plan role may only when a release can follow it, so the
+    slot comes back. None for ``room`` allows every catch."""
+    if room is None or room > UPGRADE_RESERVE or upgrade(rows) or room > 0 and shiny(rows[-1].entry):
         return True
     return (missing or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
 
@@ -698,6 +725,51 @@ def may_go(row):
     if asked and row.reason not in REFUSED:
         return row.reason != 'Only copy' or asked == LAST_COPY
     return row.status in ORDER
+
+
+def short(rated, free):
+    """Whether the PC is short: with every Pokémon gone that may go, its ``free`` box places would only just be the
+    reserve. One it lets go for that reason does not count as room."""
+    from .planning.ledger import BOX_RESERVE
+    return free + sum(row.reason != LET_GO for row in rated if may_go(row)) <= BOX_RESERVE
+
+
+def roomy(last, free, held):
+    """Whether ``last``, an older rating or None, settles that the PC is not short: enough that may go is still ``held``,
+    a test by row."""
+    last = list(filter(held, last or ()))
+    return bool(last) and not short(last, free)
+
+
+def shiny_replaces(rated, dex):
+    """Whether a boxed plain copy of ``dex`` may go once a shiny one is held, so the shiny takes no more room."""
+    rows = rated.adding([incoming(dex, '', 5, dvs=SHINY_DVS)])
+    return any((may_go(row) or opens(row)) and row.entry.slot != INCOMING for row in rows if row.entry.dex == dex)
+
+
+def opens(row):
+    """Whether a short PC may give up this plain copy, which only a rarer or shiny one stands beside."""
+    entry = row.entry
+    return (row.reason == RAREST and not (shiny(entry) or is_perfect({'dvs': list(entry.dvs)}) or trained(entry)
+                                          or entry.level >= 100 or entry.friend or entry.stock or entry.requested)
+            and not locked(row) and not row.hard)
+
+
+def let_go(rated, free, gone):
+    """``gone`` (Inputs.let_go) with the next plain copy a short PC gives up, or None. It is the one that gains least
+    over the copies that stay, and it opens only once nothing else may go. From then on it is a spare: a trade may
+    have it, and the release takes it when the boxes are below their reserve."""
+    if not short(rated, free) or any(map(may_go, rated)):
+        return None
+    stays = defaultdict(list)
+    for row in rated:
+        stays[row.entry.group].append(row)
+
+    def gain(row):
+        others = [other.rarity for other in stays[row.entry.group] if other is not row and other.rarity]
+        return min(others, default=math.inf) / row.rarity
+    row = min(filter(opens, rated), key=lambda row: (gain(row), row.entry.slot), default=None)
+    return None if row is None else {**gone, group_key(row.entry.group): row.rarity}
 
 
 def stocked(rated):

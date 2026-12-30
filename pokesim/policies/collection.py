@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, shiny
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny, shiny_replaces, short
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -28,7 +28,7 @@ from ..planning.arbiter import Candidate, Tier
 from ..planning import cost
 from ..planning.cost import FRAMES_PER_TILE
 from ..planning.conditions import Can, Count, Item, Requirements, feasible
-from ..planning.ledger import MONEY, Need
+from ..planning.ledger import BOX_RESERVE, MONEY, Need
 from ..planning.monitor import ProgressEvent
 from ..planning.goals import Abandon, GoalRun
 from . import kinds, training, marathon, league_rotation, requests
@@ -766,7 +766,7 @@ PLATEAU_MAPS = frozenset(MAPS[name] for name in ('INDIGO_PLATEAU', 'INDIGO_PLATE
 
 
 class Draw:
-    def __init__(self, s, nav, skipped, rated):
+    def __init__(self, s, nav, skipped, rated, let_go=None):
         self.s, self.nav, self.skipped = s, nav, skipped
         self.rated = rated
         self.bag = dict(s.items)
@@ -784,6 +784,16 @@ class Draw:
             tail = rarity(mon)
             if tail is not None:
                 self.best_tails[mon['species']] = min(self.best_tails.get(mon['species'], 100), tail * 100)
+        for sid, best in self.best_tails.items():
+            # A better copy must beat the one a short PC let go too (pcvalue.held_copies).
+            self.best_tails[sid] = min(best, (let_go or {}).get(group_key((dex(sid), 0)), 1) * 100)
+
+    @property
+    def short(self):
+        from .team import storage_headroom
+        free = storage_headroom(self.s)
+        # No counts means the boxes were not read.
+        return bool(self.s.box_counts) and free <= BOX_RESERVE and short(self.rated(), free)
 
     @property
     def bars(self):
@@ -835,6 +845,8 @@ class Collection:
         self.dojo_choice = 106
         # The spare last begun, by identity. It stays in the party between its turns.
         self.begun_spare = None
+        # pcvalue.Inputs.let_go. Replaced, never edited.
+        self.let_go = {}
         self.trade_preferences = lambda: {}
         # By identity. A copy with one never goes to the Day Care.
         self.release_requests = lambda: {}
@@ -924,9 +936,12 @@ class Collection:
         return None if rated and option.value > 0 else UNRATED
 
     def _shiny_hunts(self, draw):
-        """A shiny hunt for each species held without one, at every place where one can appear."""
+        """A shiny hunt for each species held without one, at every place where one can appear. While the PC is short,
+        only for those whose plain copy may then go."""
         s, reach, fair = draw.s, self._reach(draw), self.fair_dvs()
         have = {mon['species'] for mon in draw.individuals if is_shiny(mon)}
+        if draw.short:
+            have |= {sid for sid in SPECIES if not shiny_replaces(draw.rated(), dex(sid))}
         for sid, source in self._open_sources(s, self.sources()):
             method = source['method']
             if (method in REPEATABLE and dex(sid) in s.owned and sid not in have
@@ -1060,7 +1075,7 @@ class Collection:
     def demand_rated(self, s, extra=()):
         """The PC rated without plans or trade settings, for a Collection with no policy."""
         from .team import release_rated
-        return release_rated(s, demand=self.demand(), extra=extra)
+        return release_rated(s, demand=self.demand(), extra=extra, let_go=self.let_go)
 
     def raised_kept(self, s, rated):
         """A test, by place in the party and then the boxes, of whether the PC would keep a copy after its
@@ -1331,7 +1346,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1430,6 +1445,7 @@ class Collection:
         self.met = self.weighed_requests = self.levels_noted = None
         self.paused = data.get('paused')
         self.begun_spare = data.get('begun_spare')
+        self.let_go = data.get('let_go', {})
         self.paused_weighed = None
         self.next_marathon = data.get('next_marathon', 0)
         self.marathon_records = data.get('marathon_records', {})
@@ -2053,7 +2069,7 @@ class Collection:
         ``skipped``, a dict, gets each project left out for now, by key, as ``(project, Failure, Candidate or
         None)``. A source the game will not offer again is left out of it too.
         """
-        draw = Draw(s, nav, skipped, cache(partial(self.pc_rated, s)))
+        draw = Draw(s, nav, skipped, cache(partial(self.pc_rated, s)), self.let_go)
         passage = self.passage(s, draw.distance_to)
         if passage is not None:
             return passage
@@ -2076,7 +2092,7 @@ class Collection:
                 or self.day_care_errand is not None):
             return None
         self.look_again = self.clock + VISIT_LOOK
-        draw = Draw(s, nav, None, cache(partial(self.pc_rated, s)))
+        draw = Draw(s, nav, None, cache(partial(self.pc_rated, s)), self.let_go)
         if self.passage(s, draw.distance_to) is not None:
             return None
         self._draw_sources(draw, short=True)
@@ -2401,10 +2417,13 @@ class Collection:
                     yield mon, plan, reference
 
     def _ready(self, draw):
-        """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``."""
+        """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``. A trained copy
+        stays for good, so a short PC trains no plain one beside a shiny."""
         exchange, ready = partner_exchange_possible(draw.s), {}
+        shinies = {mon['species'] for mon in draw.individuals if is_shiny(mon)} if draw.short else ()
         for i, mon in enumerate(draw.individuals):
-            if mon['level'] < 100 and (exchange or mon['box'] is None):
+            if (mon['level'] < 100 and (exchange or mon['box'] is None)
+                    and (mon['species'] not in shinies or is_shiny(mon))):
                 plan = True if can_train(mon) else self.teach_plan(draw.s, mon)
                 if plan is not None:
                     ready[i] = plan

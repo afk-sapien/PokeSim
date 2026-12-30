@@ -14,7 +14,7 @@ from ...runtime import policy as protocol
 from ...runtime.policy import Action
 from .. import requests
 from ..navigation import Navigator, can_surf
-from ..release import free_box
+from ..release import free_box, open_plain_copy
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.screens import close_pc
 from pokecore.shortcuts import current_screen
@@ -460,6 +460,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
             self.goal = journey_goal = ballot.resume(offered)
         else:
             self.goal = journey_goal = ballot.offer(kept, 'current', self.story_candidate(kept, 'current'))
+        open_plain_copy(self, snapshot)
         release = self.release_goal(snapshot, mem, releasing)
         if release:
             self.goal = journey_goal = ballot.errand(release, 'release')

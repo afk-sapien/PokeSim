@@ -1,11 +1,13 @@
 """A turn off the beaten track in Gold, Silver and Crystal: trainers never beaten and berry trees that are ripe."""
+from ..planning.monitor import Backoff
+from ..planning.rotation import TURN
 from .facts import facts
-from .item_sources import _limited
-from .standdown import stand_down, standing_down
+from .item_sources import limited
+from .standdown import STAND_DOWN, explore_key as key, stand_down, standing_down
 from .tower import picked_trees
 
-# Decisions on one trainer or tree before it stands down.
-DECISIONS = 8000
+# One given up waits about a game day, while the other trainers and trees have their turns.
+WAIT = Backoff(5 * STAND_DOWN)
 # Kinds of item the Items pocket holds, and how many a berry leaves free for the bot's other work.
 POCKET, SPARE = 20, 4
 # The nearest maps whose people are asked for a way.
@@ -13,10 +15,6 @@ MAPS = 6
 TREE = 0x9b    # the script command fruittree, followed by the number of the tree
 # The ferry sails only on some days.
 FERRY = 'FAST_SHIP'
-
-
-def key(script):
-    return f'explore:{script}'
 
 
 def _people(data, memory):
@@ -45,7 +43,7 @@ def open_people(policy, snapshot, mem):
     picked = picked_trees(mem)
     found = {}
     for place, script, hidden, beaten, tree in people:
-        if (hidden in data.events and snapshot.event(hidden) or standing_down(policy, key(script))
+        if (hidden in data.events and snapshot.event(hidden) or standing_down(policy, key(script), WAIT)
                 or (snapshot.event(beaten) if beaten else not ripe or picked >> tree & 1)):
             continue
         found.setdefault(place, []).append((script, 'Battle a trainer never beaten' if beaten else 'Pick a berry'))
@@ -60,7 +58,7 @@ def journey(policy, snapshot, mem, Goal):
         label = dict(found.get(running[0], ())).get(running[1])
         if label is None:
             state['explore'] = running = None
-        elif _limited(policy, key(running[1]), DECISIONS):
+        elif limited(policy, key(running[1]), TURN):
             stand_down(policy, key(running[1]))
             state['explore'] = running = None
         else:

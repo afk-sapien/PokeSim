@@ -490,6 +490,8 @@ def test_a_trade_preparation_backs_a_leftover_release_out_first(data, monkeypatc
 def test_a_trade_preparation_that_fails_hands_its_open_release_back_closing(data, monkeypatch):
     policy, snapshot, question = open_release(data, monkeypatch, protected=False)
     emu = preparing(data, monkeypatch, policy, snapshot, question)
+    # The stored Pokémon here are too bare to rate.
+    monkeypatch.setattr('pokesim.gen2.policy.open_plain_copy', lambda *args: None)
     preparation, preparation.claimed = emu.preparation, True
     preparation.menu, policy.menu = policy.menu, None
     # Past the preparation's deadline.

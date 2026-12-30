@@ -241,6 +241,27 @@ def test_a_refill_past_the_reserve_lets_no_kept_copy_go(monkeypatch):
     assert ledger.release_step(policy, view) == 'a' and policy.menu == Release(0, 1, ledger.member(kept))
 
 
+def test_a_short_pc_lets_the_plain_copy_beside_a_shiny_go_once_the_reserve_is_used():
+    from pokesim.gen2.release import open_plain_copy, release_rated
+    from pokesim.planning.ledger import BOX_RESERVE
+    policy = Policy()
+    policy.data.encounters = [{'species': 16}]
+    policy.storage_target = lambda view: ledger.storage_unit(policy, view)
+    policy.pc_rated = lambda view, extra=(): release_rated(policy, view, extra=extra)
+    shiny, plain = mon(0, dvs=(10, 10, 10, 10, 10)), mon(1, dvs=(14, 15, 15, 15, 14))
+    view = snapshot([shiny, plain], PARTY)
+    view.box_counts = (BOX_CAPACITY - BOX_RESERVE - 1,) + (BOX_CAPACITY,) * 13
+    open_plain_copy(policy, view)
+    assert 'let_go' not in policy.collection
+    view.box_counts = (BOX_CAPACITY - BOX_RESERVE,) + (BOX_CAPACITY,) * 13
+    open_plain_copy(policy, view)
+    # At the reserve a trade may have it, and no visit takes it yet.
+    assert list(policy.collection['let_go']) == ['16:0']
+    assert ledger.release_step(policy, view) == 'wait' and policy.menu is None
+    view.box_counts = (BOX_CAPACITY - BOX_RESERVE + 1,) + (BOX_CAPACITY,) * 13
+    assert ledger.release_step(policy, view) == 'a' and policy.menu == Release(0, 1, ledger.member(plain))
+
+
 def test_a_visit_takes_a_spare_in_another_box_before_a_copy_kept_in_the_open_one():
     from pokesim.gen2.release import release_rated
     from pokesim.planning.ledger import BOX_RESERVE

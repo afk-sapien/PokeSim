@@ -158,6 +158,94 @@ def test_a_trained_shiny_or_requested_copy_is_no_trade_stock():
     assert [row.entry.slot for row in pcvalue.releases(rated, 3, kept=0)] == [(0, 3)]
 
 
+BARE_SHINY = Inputs(rarity=lambda dex, dvs: {**TAILS, SHINY: 0.25, (15,) * 5: 0.01}.get(tuple(dvs)))
+
+
+def beside_shinies(*plain):
+    """A boxed shiny of each species of ``plain``, the best copy, with the plain one beside it."""
+    return [*(mon(entry.dex, (5, index), dvs=SHINY, level=100) for index, entry in enumerate(plain)), *plain]
+
+
+def opened(rows, free=4, gone=None):
+    """(the slot let go next or None, the memory after it) of a PC rated with ``gone`` remembered."""
+    gone = gone or {}
+    rated = rate(rows, replace(BARE_SHINY, let_go=gone))
+    after = pcvalue.let_go(rated, free, gone)
+    if after is None:
+        return None, gone
+    return next(row.entry.slot for row in rate(rows, replace(BARE_SHINY, let_go=after)) if pcvalue.may_go(row)), after
+
+
+def test_a_short_pc_opens_its_least_rare_plain_copy_beside_a_shiny_one_at_a_time():
+    # 0.25 for the shiny that stays, so 0.2 gains less over it than 0.15.
+    rows = beside_shinies(mon(16, (0, 0), dvs=RAREST), mon(19, (0, 1), dvs=RARER))
+    assert not queue(rate(rows, BARE_SHINY))
+    first, gone = opened(rows)
+    assert first == (0, 1)
+    # That one is a spare now, so no second one opens beside it.
+    assert opened(rows, gone=gone) == (None, gone)
+    left = [row for row in rows if row.slot != first]
+    assert opened(left, gone=gone)[0] == (0, 0)
+    rated = rate(rows, replace(BARE_SHINY, let_go=gone))
+    assert next(row for row in rated if pcvalue.may_go(row)).describe().startswith(pcvalue.LET_GO)
+
+
+def test_no_rarest_copy_opens_while_a_spare_is_left_or_the_pc_has_room():
+    rows = beside_shinies(mon(16, (0, 0), dvs=RAREST))
+    assert opened(rows, free=5)[0] == (0, 0) and opened(rows, free=6)[0] is None
+    assert opened([*rows, mon(16, (0, 1), dvs=(0, 2, 2, 2, 2))])[0] is None
+
+
+@pytest.mark.parametrize('change', [
+    {'dvs': (15,) * 5}, {'level': 100}, {'stat_exp': RAISED}, {'friend': True}, {'locked': True}, {'role': True},
+    {'stock': True}])
+def test_a_protected_plain_copy_never_opens(change):
+    assert opened(beside_shinies(replace(mon(16, (0, 0), dvs=RAREST), **change)))[0] is None
+
+
+def test_a_species_without_a_wild_source_never_opens():
+    rows = beside_shinies(mon(143, (0, 0), dvs=RAREST))
+    assert pcvalue.let_go(rate(rows, replace(BARE_SHINY, hard={143: 2})), 4, {}) is None
+    assert pcvalue.let_go(rate(rows, BARE_SHINY), 4, {}) is not None
+
+
+def test_a_species_only_takes_a_copy_twice_as_rare_as_the_one_let_go():
+    rows = beside_shinies(mon(16, (0, 0), dvs=RARER))
+    slot, gone = opened(rows)
+    left = [row for row in rows if row.slot != slot]
+    table = replace(BARE_SHINY, let_go=gone)
+    again, rarer = mon(16, (-1, 0), dvs=RARER), mon(16, (-1, 0), dvs=RAREST)
+    assert judge(again, left, BARE_SHINY).reason in ('Rarer', 'Not rare enough')
+    assert not judge(again, left, table).keep and not judge(rarer, left, table).keep
+    assert judge(mon(16, (-1, 0), dvs=(15,) * 5), left, table).keep
+    # A species with no copy left is caught whatever was let go, and another species is not touched.
+    assert judge(again, [], table).keep
+    assert judge(mon(19, (-1, 0), dvs=RAREST), [mon(19, (0, 3), dvs=HELD)], table).keep
+
+
+def test_a_shiny_needs_no_place_only_when_the_plain_copy_of_its_species_may_then_go():
+    trained_one = replace(mon(19, (0, 1), dvs=RARER), stat_exp=RAISED)
+    rated = rate([mon(16, (0, 0), dvs=RARER), trained_one, mon(21, (0, 2), dvs=RARER, level=100),
+                  mon(143, (0, 3), dvs=RARER)], replace(BARE_SHINY, hard={143: 2}))
+    assert [dex for dex in (16, 19, 21, 143, 25) if pcvalue.shiny_replaces(rated, dex)] == [16]
+
+
+def test_the_last_place_takes_a_shiny_though_nothing_may_go():
+    rows = rate([*ONLY_COPIES, mon(16, (-1, 0), dvs=SHINY)], Inputs())
+    assert not any(map(pcvalue.may_go, rate(ONLY_COPIES)))
+    trained_only = [replace(row, stat_exp=RAISED) for row in ONLY_COPIES]
+    held = rate([*trained_only, mon(16, (-1, 0), dvs=SHINY)])
+    assert pcvalue.reserve_allows(rows, 1) and pcvalue.reserve_allows(held, 1)
+    assert not pcvalue.reserve_allows(held, 0)
+
+
+def test_a_rating_reused_after_a_copy_was_let_go_equals_a_fresh_one():
+    rows = beside_shinies(mon(16, (0, 0), dvs=RAREST), mon(19, (0, 1), dvs=RARER))
+    _, gone = opened(rows)
+    after = replace(BARE_SHINY, let_go=gone)
+    assert list(rate(rows, after, rate(rows, BARE_SHINY))) == list(rate(rows, after))
+
+
 def test_linked_demand_counts_as_wishes():
     rows = [mon(16, (0, 0), level=90), mon(16, (0, 1))]
     plain = rate(rows)[1].score

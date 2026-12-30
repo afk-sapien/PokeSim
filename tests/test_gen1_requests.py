@@ -375,6 +375,14 @@ def test_shiny_and_perfect_need_the_setting_or_a_rod():
     assert not any(fair['success'].values()) and not any(place['blocked'] for place in fair['places'])
 
 
+def test_a_short_pc_still_hunts_the_shiny_a_person_asked_for():
+    c, s, nav = postgame()
+    c.fair_dvs = lambda: True
+    asked = ask(c, hunt(success=q.SHINY))
+    draw(c, replace(s, box_counts=(20,) * 11 + (15,)), nav)
+    assert asked.running == 'h' and c.project['shiny']
+
+
 class Odds:
     """A tenth of the encounters on Route 1 and a hundredth elsewhere."""
 

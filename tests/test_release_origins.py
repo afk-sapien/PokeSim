@@ -1,6 +1,8 @@
 """Linked adventures are learned two ways: the original trainer of each Pokémon that arrives in a completed
 exchange, and the trainer ids the coordinator passes with its collection requests."""
+import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -198,6 +200,43 @@ def test_the_strategic_policy_passes_the_stored_partners_to_the_release():
     assert policy._release_target(s) == (0, 2)
     policy.trade_partners = lambda: frozenset({SILVER})
     assert policy._release_target(s) == (0, 1)
+
+
+def test_a_short_gen1_pc_offers_its_plain_copy_beside_a_shiny_and_then_releases_it_once():
+    from pokesim.policies.collection import Draw
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.trade.worth import given
+    policy = StrategicPolicy(7)
+    copies = [stored(0, level=100, dvs=(10,) * 5), stored(1, dvs=(14, 15, 15, 15, 14))]
+    room = lambda free: snapshot(copies, box_counts=(20,) * 11 + (20 - free,))  # noqa: E731
+    policy._open_plain_copy(room(6))
+    assert policy.collection.let_go == {} and not given(policy.pc_rated(room(6)))
+    policy._open_plain_copy(room(5))
+    assert given(policy.pc_rated(room(5))) == {(1, 2)}
+    assert policy._release_target(room(4)) == (0, 1)
+    # A save holds it, and a hunt then has to beat the copy let go.
+    again = StrategicPolicy(7)
+    again.load_state_dict(json.loads(json.dumps(policy.state_dict())))
+    assert again.collection.let_go == policy.collection.let_go
+    del copies[1]
+    nav = SimpleNamespace(distance_lookup=lambda where, frame: None)
+    tails = [Draw(room(5), nav, None, None, gone).best_tails[BY_DEX[16]] for gone in ({}, again.collection.let_go)]
+    assert tails[1] == again.collection.let_go['16:0'] * 100 < tails[0]
+
+
+def test_an_older_rating_settles_that_a_gen1_pc_is_not_short_while_its_spare_is_held(monkeypatch):
+    from pokesim.policies.strategic import StrategicPolicy
+    policy = StrategicPolicy(7)
+    copies = [stored(0, level=100, dvs=(10,) * 5), stored(1, dvs=(14, 15, 15, 15, 14)), stored(2, dvs=(2,) * 5)]
+    room = lambda free: snapshot(copies, box_counts=(20,) * 11 + (20 - free,))  # noqa: E731
+    policy.pc_rated(room(6))
+    asked, real = [], policy.pc_rated
+    monkeypatch.setattr(policy, 'pc_rated', lambda s, **changes: asked.append(1) or real(s, **changes))
+    policy._open_plain_copy(room(5))
+    assert not asked and policy.collection.let_go == {}
+    del copies[2]
+    policy._open_plain_copy(room(5))
+    assert asked == [1] and list(policy.collection.let_go) == ['16:0']
 
 
 def test_a_gen1_trade_rates_the_offer_as_the_copy_the_pc_will_hold():

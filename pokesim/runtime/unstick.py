@@ -10,6 +10,7 @@ import time
 
 from .. import invariants, progress_events, seeds
 from ..events import HIGH, Event
+from ..planning.rotation import TURN
 from . import capture, same_battle, trace
 from .emulator import EmulatorBase
 from .reload import FRAMES_PER_SECOND
@@ -64,6 +65,9 @@ class Unstick:
 
     def before_load(self):
         """Read what the reload is about to take away."""
+
+    def turn(self):
+        """The rotation (planning/rotation.py) while the run works on the turn under way, else None."""
 
     def loaded(self, at_entry, repeats):
         """Carry over what the reload took away. True when that called the League run off, so the owner is not
@@ -163,7 +167,8 @@ class Unstick:
         game, rung = self.game, self.rung
         log.warning('%s for %.1f game minutes, reloading %s', self.why,
                     max(0, game.frame - self.since) / FRAMES_PER_SECOND / 60, self.target.name)
-        clock = game.play_clock.frames
+        clock, counts = game.play_clock.frames, rung.battle is None and self.entry is None
+        turn = self.turn() if counts else None
         with trace.reason(game, 'reload'):
             restored = self.restore([self.target] + [path for path in reversed(self.saves) if path != self.target])
         called_off = False
@@ -171,7 +176,10 @@ class Unstick:
             at_entry = self.entry is not None and restored == self.entry
             game.supervisor.loaded(rung, at_entry)
             same_battle.of(game).loading()
-            counts = rung.battle is None and self.entry is None
+            again = self.turn() if turn is not None else None
+            if again is not None and again.turns == turn.turns:
+                # The save gives back the time the turn spent, and the run would stall in it for ever.
+                again.charge(TURN)
             called_off = self.loaded(at_entry, game.supervisor.reloaded(restored.name, self.target.name) if counts else 0)
         if report and not called_off:
             self.report()

@@ -61,8 +61,11 @@ def tail(data, mon):
     return 1.0 if odds is None else odds
 
 
-def best_tail(data, snapshot, species):
-    return min((tail(data, mon) for mon in held(snapshot) if mon.species == species), default=1.0)
+def best_tail(policy, snapshot, species):
+    """What a better copy has to beat: the rarest one held, or a rarer one a short PC let go (pcvalue.held_copies)."""
+    from ..pcvalue import group_key
+    gone = (policy.collection.get('let_go') or {}).get(group_key((species, 0)), 1.0)
+    return min([gone, *(tail(policy.data, mon) for mon in held(snapshot) if mon.species == species)])
 
 
 def ident(mon):
@@ -251,7 +254,7 @@ def quality(policy, snapshot, current_time):
     from .release import keeps_another
     rows = huntable(policy, snapshot, current_time)
     found = {species: rows[species] for species in {mon.species for mon in held(snapshot)} & rows.keys()
-             if best_tail(policy.data, snapshot, species) > PERFECT
+             if best_tail(policy, snapshot, species) > PERFECT
              and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
              and keeps_another(policy, snapshot, species, dvs=(15,) * 5)}
     pick = nearest(policy, snapshot, BETTER, found)
@@ -263,15 +266,20 @@ def quality(policy, snapshot, current_time):
         expected = search_expected(row.get('chance', 10), len(route) if route is not None else 0)
         return {'kind': 'quality', 'species': species, 'row': dict(row, started=policy.decisions),
                 'started': policy.decisions, 'seen': seen, 'caught': 0, 'expected': expected,
-                'tail': best_tail(policy.data, snapshot, species)}
+                'tail': best_tail(policy, snapshot, species)}
     return None
 
 
 def shiny(policy, snapshot, current_time):
-    """A hunt for a shiny of a species held without one, or None."""
+    """A hunt for a shiny of a species held without one, or None. While the PC is short, only for one whose plain copy
+    may then go."""
     from .places import blocked
+    from .release import pc_short
+    from ..pcvalue import shiny_replaces
     kept, found = held(snapshot), {}
     plain = {mon.species for mon in kept} - {mon.species for mon in kept if mon.shiny}
+    if pc_short(policy, snapshot):
+        plain = {species for species in plain if shiny_replaces(policy.pc_rated(snapshot), species)}
     for species, open_rows in huntable(policy, snapshot, current_time).items():
         rows = [row for row in open_rows if not standing_down(policy, f'shiny:{row["map"]}')]
         if species in plain and rows and 'shiny' not in blocked(policy, species):
@@ -311,7 +319,10 @@ def resting(policy, mon):
 
 def trainee(policy, snapshot):
     """Train the best copy of a species toward level 100, for as long as its turn lasts. A species with no copy at
-    level 100 goes first, then the one that waited longest for a turn."""
+    level 100 goes first, then the one that waited longest for a turn. A trained copy stays for good, so a short PC
+    trains no plain one beside a shiny."""
+    from .release import pc_short
+    short = pc_short(policy, snapshot)
     data, wait = policy.data, policy.turns.rotation.wait
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
     groups = {}
@@ -319,7 +330,7 @@ def trainee(policy, snapshot):
         groups.setdefault(mon.species, []).append(mon)
     choices = []
     for species, copies in groups.items():
-        best = pick_trainee(copies, lambda mon: potential(data, mon), sealed,
+        best = pick_trainee(short and [mon for mon in copies if mon.shiny] or copies, lambda mon: potential(data, mon), sealed,
                             lambda mon: resting(policy, mon))
         if best is None:
             continue

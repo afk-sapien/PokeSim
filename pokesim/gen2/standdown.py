@@ -153,6 +153,11 @@ def kind_key(kind):
     return f'kind:{kind}'
 
 
+def explore_key(script):
+    """A trainer or berry tree the exploring turn goes to."""
+    return f'explore:{script}'
+
+
 def setup_key(key):
     """The count of setup steps started for the trip under candidate ``key`` since that trip last started."""
     return f'setup:{key}'
@@ -214,6 +219,12 @@ def stalled_alone(policy, source, snapshot):
     return stall_key(policy, source, snapshot)
 
 
+def explored(policy):
+    """The key of the trainer or tree the goal walks to, in a set."""
+    walks = policy.goal is not None and policy.goal.key == 'collection_explore' and policy.collection.get('explore')
+    return {explore_key(walks[1])} if walks else set()
+
+
 def stalled_objectives(policy, source=None, snapshot=None):
     """{'keys': the objectives in progress, 'team': the activity team or None}, which a reload stands down.
 
@@ -225,7 +236,7 @@ def stalled_objectives(policy, source=None, snapshot=None):
     alone = stalled_alone(policy, source, snapshot)
     if alone:
         return {'keys': [alone], 'team': None}
-    keys = set()
+    keys = explored(policy)
     target = state.get('target')
     if target and source in (None, 'hunt'):
         keys.add(hunt_key(target['species']))
@@ -266,6 +277,8 @@ def carry_over(policy, stalled, failure=None):
     activity = (state.get('postgame') or {}).get('activity')
     if stall_key(policy) in stalled['keys'] or activity and kind_key(activity['kind']) in stalled['keys']:
         finish(policy)
+    if any(key.startswith(explore_key('')) for key in stalled['keys']):
+        state['explore'] = None
     if stalled['team']:
         state.pop('activity_team', None)
         forget(policy, pc_key(stalled['team']))
