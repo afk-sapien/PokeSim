@@ -1196,9 +1196,9 @@ def short_work(rungs, mem, Goal, eggs):
     offer('phones', ERRAND_FRAMES, lambda: phones(policy, snapshot, mem, Goal))
     offer('store', ERRAND_FRAMES, lambda: store(policy, snapshot, Goal))
     offer('champion_shop', ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
-    offer('hatching', ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
-    # After the eggs, whose PC visit would otherwise need a box change first.
-    offer('lodger', ERRAND_FRAMES, lambda: None if policy.collection.get('breeding') or eggs else lodge(policy, snapshot, Goal))
+    # The eggs go before a lodger, or their PC visit needs a box change first.
+    offer('hatching', ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal)
+          or (None if policy.collection.get('breeding') or eggs else lodge(policy, snapshot, Goal)))
     offer('peer_store', ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
 
 
@@ -1433,8 +1433,7 @@ RUNGS = {
     'phones': 'collect a stone a phone contact holds',
     'store': 'buy extra Goldenrod Dept. Store stock',
     'champion_shop': 'buy limited TMs and Champion supplies',
-    'hatching': 'hatch the eggs the party carries',
-    'lodger': 'fetch a Pokémon from the Day Care, or leave one there while the PC is full',
+    'hatching': 'hatch the eggs the party carries, or fetch a Pokémon from the Day Care',
     'peer_store': 'box a Pokémon a peer adventure can take',
     'training': 'raise a collected partner',
     'legends': 'meet a legendary Pokémon',
