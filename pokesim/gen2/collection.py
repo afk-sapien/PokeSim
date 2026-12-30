@@ -169,13 +169,6 @@ UNOWN_SETS = (range(1, 12), range(12, 19), range(19, 24), range(24, 27))
 LAPRAS, FRIDAY = 131, 5
 
 
-def unown_letter(dvs):
-    """Letter number, 1 for A to 26 for Z, from the two DV bytes (pret GetUnownLetter)."""
-    first, second = dvs[0], dvs[1]
-    value = ((first & 0x60) << 1) | ((first & 0x06) << 3) | ((second & 0x60) >> 3) | ((second & 0x06) >> 1)
-    return value // 10 + 1
-
-
 def unown_letters(policy):
     """The Unown letters the solved puzzles let appear."""
     unlocked = Memory(policy.memory, policy.data).byte('wUnlockedUnowns')

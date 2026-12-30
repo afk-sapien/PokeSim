@@ -212,7 +212,8 @@ class BattlePart:
     def _missing_carrier(self, snapshot, species):
         """Whether the foe is caught for what it alone brings: a trade item it holds, a missing Unown letter, or the
         spare a returned trade takes (npc_trades.hunt_partners)."""
-        from ..collection import item_hunts, unown_letter, unown_missing
+        from ...pcvalue import unown_letter
+        from ..collection import item_hunts, unown_missing
         if species in getattr(self, 'partners', ()):
             return True
         if snapshot.in_battle == 1:

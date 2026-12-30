@@ -549,5 +549,4 @@ def test_a_gen2_release_leaves_its_rarity_in_the_save(monkeypatch):
     assert list(gone) == ['16:0'] and release_rated(policy, view).inputs.let_go == gone
     # A hunt looks for one as rare once none is left, for a rarer one while one is, and for any without a copy.
     tail = lambda *stored: best_tail(policy, SimpleNamespace(party=(), stored=stored), 16)  # noqa: E731
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, copy: 1 / 9000 if copy is best else 1 / 2)
-    assert tail(mon(2)) == 2 * gone['16:0'] and tail(best, mon(2)) == 1 / 9000 and tail() == 1
+    assert tail(mon(2)) == 2 * gone['16:0'] and tail(best, mon(2)) == 6 / 65536 and tail() == 1

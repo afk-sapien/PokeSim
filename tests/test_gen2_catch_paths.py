@@ -25,9 +25,10 @@ def letter_dvs(letter):
 
 
 def test_unown_letters_follow_the_cartridge_formula():
-    assert collection.unown_letter((0, 0)) == 1
-    assert collection.unown_letter((0xFF, 0xFF)) == 26
-    assert [collection.unown_letter(letter_dvs(letter)) for letter in range(1, 27)] == list(range(1, 27))
+    from pokesim.pcvalue import unown_letter
+    assert unown_letter((0, 0)) == 1
+    assert unown_letter((0xFF, 0xFF)) == 26
+    assert [unown_letter(letter_dvs(letter)) for letter in range(1, 27)] == list(range(1, 27))
 
 
 def test_unown_is_wanted_while_an_unlocked_letter_is_missing():

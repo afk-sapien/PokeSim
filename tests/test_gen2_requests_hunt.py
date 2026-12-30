@@ -322,7 +322,7 @@ def test_an_unown_is_shiny_only_as_i_or_v_and_four_stars_only_as_z(gold, reachab
 
 def test_the_dv_facts_behind_the_unown_rule():
     from pokecore.gen1_battle_power import dv_rating
-    from pokesim.gen2.collection import unown_letter
+    from pokesim.pcvalue import unown_letter
     # The two DV bytes of a shiny: any of these attacks over a defense, speed and special of 10.
     shinies = {unown_letter((attack << 4 | 10, 0xAA)) for attack in (2, 3, 6, 7, 10, 11, 14, 15)}
     assert shinies == {places.LETTER_I, places.LETTER_V}
