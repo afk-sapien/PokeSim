@@ -407,6 +407,32 @@ def test_fishing_and_tree_encounters_are_versioned_reference_data(real_data):
                for row in real_data.encounters)
 
 
+def test_no_headbutt_hunt_goes_to_a_town_whose_trees_hold_nothing(real_data):
+    """A Gold game tried one tree in Mahogany Town 78 times and nothing ever came out."""
+    trees = {real_data.maps[row['map']]['constant'] for row in real_data.encounters if row['method'] == 'headbutt'}
+    assert not trees & {'MAHOGANY_TOWN', 'NEW_BARK_TOWN', 'VIOLET_CITY', 'ECRUTEAK_CITY', 'BLACKTHORN_CITY'}
+    assert {'ILEX_FOREST', 'AZALEA_TOWN', 'ROUTE_29'} <= trees
+
+
+def test_every_headbutt_row_names_a_map_whose_tree_set_the_cartridge_reads(real_data):
+    from pathlib import Path
+    rom = Path(os.environ.get('GEN2_CARTRIDGE_DIR', '')) / f'{real_data.game}.gbc'
+    if not os.environ.get('GEN2_CARTRIDGE_DIR') or not rom.exists():
+        pytest.skip('Set GEN2_CARTRIDGE_DIR to compare the rows with a real cartridge')
+    raw = rom.read_bytes()
+
+    def at(name):
+        bank, address = real_data.symbols[name]
+        return bank * 0x4000 + address - 0x4000
+    # GetTreeMons starts with cp NUM_TREEMON_SETS, and set 0 is refused too.
+    sets, place, read = raw[at('GetTreeMons') + 1], at('TreeMonMaps'), set()
+    while raw[place] != 0xFF:
+        if 0 < raw[place + 2] < sets:
+            read.add(raw[place] << 8 | raw[place + 1])
+        place += 3
+    assert {row['map'] for row in real_data.encounters if row['method'] == 'headbutt'} == read
+
+
 def test_menu_labels_ignore_background_beside_dialogue_and_pack():
     from pokesim.gen2.menus import choose
     assert choose(('  ザザザ│▶Weak person │', 'ぷザザ  │ Anybody     │'), 'Anybody', exact=True) == 'down'
