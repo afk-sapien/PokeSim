@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.randomized import ENV
-from pokesim.replay.rung import _goal_events, describe, randomize, row
+from pokesim.replay.rung import RedWins, _goal_events, describe, randomize, row
 from pokesim.replay.audit import ALL_TARGETS, load, report
 
 
@@ -365,6 +365,30 @@ def _audit(monkeypatch, out, steps, completed=None, held=None, seeds=None):
                                  fair_wild_dvs=False, lead_in=0, reseed_goals=seeds is not None,
                                  frames=100 * len(steps), out=out))
     return json.loads(out.read_text(encoding='utf-8'))
+
+
+def _red(fights):
+    """What RedWins says of ``fights``, each (frame, purse before, purse after)."""
+    from pokesim.gen2.readiness import CLASSES
+    wins = RedWins()
+    return [[event.kind for event in wins.found('red', SimpleNamespace(in_battle=2, trainer_class=CLASSES['red'], money=before),
+                                                SimpleNamespace(in_battle=0, trainer_class=0, money=after), frame)]
+            for frame, before, after in fights]
+
+
+def test_a_won_battle_with_red_counts_once_a_week():
+    from pokesim.gen2.red import WEEK
+    assert _red([(100, 1000, 8700), (WEEK + 99, 1000, 8700), (WEEK + 100, 1000, 8700)]) == [['red'], [], ['red']]
+
+
+def test_a_lost_battle_with_red_stays_wasted_and_a_win_after_it_counts():
+    assert _red([(100, 1000, 500), (200, 500, 8200)]) == [[], ['red']]
+
+
+@pytest.mark.parametrize('key, battle, trainer', [('red', 0, 63), ('red', 1, 63), ('red', 2, 9), ('buy_balls', 2, 63)])
+def test_a_climb_that_never_reaches_red_stays_wasted(key, battle, trainer):
+    before = SimpleNamespace(in_battle=battle, trainer_class=trainer, money=1000)
+    assert RedWins().found(key, before, SimpleNamespace(in_battle=0, trainer_class=0, money=8700), 100) == []
 
 
 def test_identical_play_scores_identical_with_or_without_a_held_label(monkeypatch, tmp_path):
