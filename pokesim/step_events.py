@@ -132,6 +132,11 @@ def eligible(default, row, snapshot, memory):
     return any(read(memory, bit) for bit in default.done)
 
 
+def opened_event(spec):
+    title, priority = (f'{spec.name} has returned!', 3) if spec.encounter else (f'{spec.name} available', MINIMAL)
+    return Event('event_return', title, 'A walking milestone unlocked another visit.', priority=priority)
+
+
 def observe(store, snapshot, memory, keeps=None):
     """Returns (events, whether game memory changed).
 
@@ -212,9 +217,7 @@ def observe(store, snapshot, memory, keeps=None):
                 return_claims.mark(db, spec.key, ledger.DELIVERED, now, spec.dex)
                 for bit in spec.bits:
                     changed |= write(memory, bit, False)
-                events.append(Event('event_return', f'{spec.name} has returned!' if spec.encounter
-                                    else f'{spec.name} available',
-                                    'A walking milestone unlocked another visit.', priority=3 if spec.encounter else MINIMAL))
+                events.append(opened_event(spec))
         if safe:
             if db.total_changes != writes:
                 # A claim was marked above, so read the claims as they stand now.
