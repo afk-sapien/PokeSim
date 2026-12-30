@@ -212,7 +212,7 @@ test('perfect partners carry an accessible badge in box and all-partner views', 
   const view = pc([mon(1, 1, 20, {perfect_dvs:true, dv_stars:4, dv_total:75, dv_percent:100}), mon(1, 2, 21)], '?box=1')
   await view.ready()
   assert.match(view.element('#pc-grid').innerHTML, /pc-mon perfect-entry/)
-  assert.match(view.element('#pc-grid').innerHTML, /perfect DVs, preserved for the collection/)
+  assert.match(view.element('#pc-grid').innerHTML, /perfect DVs, never traded automatically/)
   assert.match(view.element('#pc-grid').innerHTML, /Perfect DV/)
   view.element('#pc-all-view').onclick()
   assert.match(view.element('#pc-grid').innerHTML, /pc-mon perfect-entry/)
@@ -398,12 +398,14 @@ test('the popup has one lock toggle that reflects the saved setting', async () =
   }
 })
 
-test('shiny Pokémon are protected and eggs have no lock', async () => {
+test('shiny Pokémon are never traded, the best one is never released and eggs have no lock', async () => {
   const view = pc([], '?box=party', [mon(undefined, undefined, 20, {slot: 1, trade_key: 'k', shiny: true}), mon(undefined, undefined, 1, {slot: 2, trade_key: 'e', egg: true})])
   await view.ready()
   view.element('#pc-grid').onclick({target: {closest: () => ({dataset: {mon: '0'}})}})
-  assert.match(view.element('#pc-detail-body').innerHTML, /Protected/)
-  assert.doesNotMatch(view.element('#pc-detail-body').innerHTML, /lock-toggle/)
+  const html = view.element('#pc-detail-body').innerHTML
+  assert.match(html, /<\/svg>Never traded<\/span>/)
+  assert.match(html, /title="Gen 2 shiny DVs\. Never traded automatically\. The best shiny of each species is never released\."/)
+  assert.doesNotMatch(html, /lock-toggle|Protected/)
 })
 
 test('the lock saves through the trade setting and a refused change goes back', async () => {
