@@ -84,7 +84,7 @@ Pokédex entry waits until the two games have not traded with each other for 30 
 When no trade helps and they have not traded with each other for an hour, they swap two
 spare Pokémon as friends. After any trade a game plays on for at least 15 minutes before
 either of these, whoever it is with. While its boxes have room for the next catches, a game
-holds up to four plain spares for its next trades.
+holds up to four plain spares for its next trades, the species hardest to get again first.
 A Gold, Silver or Crystal game with no other spare may give a trained one below level
 100, when a copy with a higher level and no worse DVs stays.
 

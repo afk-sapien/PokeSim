@@ -386,7 +386,8 @@ def test_release_menu_is_only_opened_for_the_release_goal():
     here = stuffed(stored_pokemon=tuple((11, 165, 3 + i, '') for i in range(19)) + ((11, 171, 40, ''),),
                    box_counts=(0,) * 11 + (20,), textbox=True)
     assert p._release_target(here)[0] == here.active_box
-    assert p.pc.target(here, p.goal.key, None, {}, p.collection) == 0
+    # The four in front are the trade stock.
+    assert p.pc.target(here, p.goal.key, None, {}, p.collection) == 4
     p.goal = Goal('party_box', 'Switch boxes', 'Make room')
     assert p.pc.target(here, p.goal.key, None, {}, p.collection) is None
 

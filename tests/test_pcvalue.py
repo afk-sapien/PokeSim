@@ -114,9 +114,29 @@ def stock_rows():
 def test_the_trade_stock_is_four_spares_of_different_species_where_possible_and_goes_last():
     rated = rate(stock_rows())
     stock = {row.entry.slot for row in filter(pcvalue.stocked(rated), rated)}
-    assert stock == {(1, 1), (0, 6), (0, 5), (0, 4)}
-    assert {row.entry.slot for row in pcvalue.lowest(rated, 3)} == {(0, 1), (0, 2), (0, 3)}
+    # The cartridge puts a catch at the front of its box, so the lowest places are the newest.
+    assert stock == {(1, 1), (0, 1), (0, 2), (0, 3)}
+    assert {row.entry.slot for row in pcvalue.lowest(rated, 3)} == {(0, 4), (0, 5), (0, 6)}
     assert {row.entry.slot for row in pcvalue.queue(rated)[-4:]} == stock
+
+
+def test_the_trade_stock_holds_the_species_hardest_to_get_again():
+    # Pidgey is wild and Pidgeotto only evolves from it. Snorlax and Eevee are neither, and Rattata is the newest.
+    hard = pcvalue.hard_to_get({16, 19, 21, 23}, {16: (17,), 17: (18,), 133: (134,)})
+    assert [hard.get(dex, 0) for dex in (16, 17, 18, 133, 134, 143)] == [0, 1, 1, 2, 2, 2]
+    rows = [mon(dex, (box, place), level=90 if box else 20) for place, dex in enumerate((19, 21, 23, 16, 17, 143, 133))
+            for box in (0, 1)]
+    rated = rate(rows, Inputs(hard=hard))
+    place = pcvalue.stocked(rated)
+    assert {row.entry.dex for row in rated if place(row) == 1} == {143, 133, 17, 19}
+
+
+@pytest.mark.parametrize('version', ['red', 'blue'])
+def test_a_gen1_snorlax_fossil_or_prize_is_harder_to_get_than_an_evolved_wild_one(version):
+    from pokesim.policies.team import hard_to_get
+    hard = hard_to_get(version)
+    # Snorlax, Omanyte, Porygon, Eevee and its Vaporeon, then Pidgeot, then Pidgey.
+    assert [hard.get(dex, 0) for dex in (143, 138, 137, 133, 134, 18, 16)] == [2, 2, 2, 2, 2, 1, 0]
 
 
 def test_the_trade_stock_goes_only_when_a_catch_needs_the_room():

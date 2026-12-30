@@ -143,6 +143,19 @@ class Inputs:
     team: frozenset = frozenset()
     evolutions: dict = field(default_factory=dict)
     owned: frozenset | None = None
+    hard: dict = field(default_factory=dict)    # hard_to_get, for the trade stock
+
+
+def hard_to_get(wild, leads_to):
+    """{dex: 1 or 2} for the species this cartridge has no lasting ``wild`` source of: 1 when a wild one can become
+    it, 2 for the rest, such as a gift, a fossil, a prize or a Pokémon that stands on the map once. ``leads_to`` maps
+    a species to those it can become."""
+    reached, todo = set(wild), list(wild)
+    while todo:
+        new = set(leads_to.get(todo.pop(), ())) - reached
+        reached |= new
+        todo += new
+    return {dex: 1 if dex in reached else 2 for dex in range(1, 252) if dex not in wild}
 
 
 @dataclass
@@ -154,6 +167,7 @@ class Rated:
     status: str = 'spare'
     reason: str = ''
     rarity: float | None = None
+    hard: int = 0    # hard_to_get
 
     def describe(self):
         """Such as "Score 1238: Rarity 1 in 512 +450, Shiny +900"."""
@@ -382,8 +396,8 @@ def _rate(entries, inputs, needed):
         stock = sorted((entry for entry in copies if entry.stock and not entry.role), reverse=True,
                        key=lambda entry: (plain[entry], sum(entry.dvs), entry.experience, entry.level))
         roles = {entry for entry in copies if entry.role} | set(stock[:ROLE_COPIES])
-        rated = [Rated(entry, 0, parts(entry, inputs, entry in roles), rarity=rarity_of(entry, inputs))
-                 for entry in copies]
+        rated = [Rated(entry, 0, parts(entry, inputs, entry in roles), rarity=rarity_of(entry, inputs),
+                       hard=inputs.hard.get(entry.dex, 0)) for entry in copies]
         for row in rated:
             row.score = sum(points for _, points in row.parts)
         rated.sort(key=_rank, reverse=True)
@@ -687,14 +701,17 @@ def may_go(row):
 
 
 def stocked(rated):
-    """The place of a row among the spares: 1 for the few plain ones a game holds for its next trades, the best rated
-    and one of each species before a second. They go after the other spares, and only when a catch needs the room.
-    A shiny spare outlasts them (2)."""
+    """The place of a row among the spares: 1 for the few plain ones a game holds for its next trades, one of each
+    species before a second, the hardest to get again first and then the newest. They go after the other spares, and
+    only when a catch needs the room. A shiny spare outlasts them (2).
+
+    A save holds no arrival time. The cartridge puts a catch at the front of its box, so the lowest place counts as
+    the newest."""
     plain = sorted((row for row in rated if row.status == 'spare' and gives(row) and not row.entry.requested
-                    and not shiny(row.entry)), key=_rank, reverse=True)
+                    and not shiny(row.entry)), key=lambda row: row.entry.slot[::-1])
     seen, rows = Counter(), []
     for place, row in enumerate(plain):
-        rows.append((seen[row.entry.group], place, row.entry.slot))
+        rows.append((seen[row.entry.group], -row.hard, place, row.entry.slot))
         seen[row.entry.group] += 1
     slots = {slot for *_, slot in sorted(rows)[:TRADE_STOCK]}
 

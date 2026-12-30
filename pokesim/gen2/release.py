@@ -185,6 +185,24 @@ def evolutions(data):
     return cached
 
 
+def hard(data):
+    """pcvalue.hard_to_get for the cartridge. An egg brings an earlier stage back, so any wild member of a family
+    leads to the rest."""
+    cached = getattr(data, '_hard', None)
+    if cached is None:
+        from ..pcvalue import hard_to_get
+        from .dex_sources import SOURCES
+        wild = {row['species'] for row in getattr(data, 'encounters', None) or ()}
+        wild |= {dex for dex, source in SOURCES if source.kind in ('wild', 'contest')}
+        family = {}
+        for dex, later in evolutions(data).items():
+            for child in later:
+                family.setdefault(dex, set()).add(child)
+                family.setdefault(child, set()).add(dex)
+        cached = data._hard = hard_to_get(wild, family)
+    return cached
+
+
 def hunt_focus(collection):
     """The species an open quality hunt works on. Its best copy is locked until the hunt ends."""
     activity = ((collection or {}).get('postgame') or {}).get('activity') if isinstance(collection, dict) else None
@@ -197,7 +215,7 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None, last=None):
+          evolutions=None, last=None, hard=None):
     """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
@@ -210,7 +228,8 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     owned = getattr(snapshot, 'owned', None)
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
-                             evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned)), last)
+                             evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned),
+                             hard=hard or {}), last)
 
 
 def team_keys(party):
@@ -238,7 +257,7 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
                  plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
                  focus=hunt_focus(policy.collection), favor=favor, extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
-                 last=last)
+                 last=last, hard=hard(policy.data))
 
 
 def may_release(policy, snapshot, box, position):

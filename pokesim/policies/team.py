@@ -1,5 +1,6 @@
 """Opponent preparation and party development using observable team capabilities."""
 from dataclasses import asdict, replace
+from functools import lru_cache
 
 from .battle import HEALING, damage, effectiveness, ranked_moves
 from ..game_data import current_variant
@@ -72,6 +73,16 @@ def evolutions():
 _EVOLUTIONS = {}
 
 
+@lru_cache(maxsize=None)
+def hard_to_get(version):
+    """pcvalue.hard_to_get for the cartridge ``version``."""
+    from ..pcvalue import hard_to_get as graded
+    from .collection import DATA, REPEATABLE
+    rows = DATA['versions'].get(version, {})
+    return graded({SPECIES[int(sid)]['dex'] for sid, sources in rows.items()
+                   if any(source['method'] in REPEATABLE for source in sources)}, evolutions())
+
+
 def hunt_focus(project):
     """The Pokédex number an open DV hunt works on. Its best copy is locked until the hunt ends."""
     project = project or {}
@@ -81,11 +92,11 @@ def hunt_focus(project):
 
 def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts=frozenset(),
                   rewards=frozenset(), requested=None, demand=None, favor=None, extra=(), team=frozenset(),
-                  focus=frozenset()):
+                  focus=frozenset(), version=None):
     """Every Pokémon scored with pcvalue.rate. ``demand`` maps a Pokédex number to the linked adventures
     missing it, which keeps that many copies. ``favor`` is the Favor shiny or Favor DVs setting, ``extra``
-    adds rows such as an incoming trade, ``team`` and ``focus`` are as in pcvalue.Inputs and the rest are as
-    in ``entries``."""
+    adds rows such as an incoming trade, ``team`` and ``focus`` are as in pcvalue.Inputs, ``version`` is as in
+    hard_to_get and the rest are as in ``entries``."""
     from collections import Counter
     from ..investment import dex_rarity
     from ..pcvalue import Inputs, rate
@@ -93,7 +104,8 @@ def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(),
     return rate([*entries(s, preferences, roles, stock, partners, gifts, rewards, requested), *extra],
                 Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}), favor=favor, rarity=dex_rarity,
                        team=frozenset(team), focus=frozenset(focus), evolutions=evolutions(),
-                       owned=None if owned is None else frozenset(owned)))
+                       owned=None if owned is None else frozenset(owned),
+                       hard=hard_to_get(version or current_variant())))
 
 
 def team_keys(party):
@@ -116,7 +128,7 @@ _RELEASE = [None, None, None]
 
 def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozenset(), preferences=None,
                    demand=None, rewards=frozenset(), requested=None, roles=(), favor=None, team=frozenset(),
-                   focus=frozenset()):
+                   focus=frozenset(), version=None):
     """The next Pokémon to release as (box, position), or None. Only a stored spare may go. The party, a plan's
     trainee or partner and a ``team`` member deposited at this visit never do.
 
@@ -132,14 +144,14 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
            getattr(s, 'active_box', None), tuple(getattr(s, 'box_counts', ()) or ()),
            tuple(sorted((key, (value or {}).get('state')) for key, value in (preferences or {}).items())),
            freeze(demand), frozenset(rewards), freeze(requested), frozenset(roles), favor, frozenset(team),
-           frozenset(focus), frozenset(getattr(s, 'owned', ()) or ()))
+           frozenset(focus), frozenset(getattr(s, 'owned', ()) or ()), version)
     try:
         hash(key)
     except TypeError:
         key = object()
     if _RELEASE[0] != key:
         _RELEASE[:] = [key, *_release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards,
-                                             requested, roles, favor, team, focus)]
+                                             requested, roles, favor, team, focus, version)]
     return _RELEASE[1]
 
 
@@ -253,11 +265,11 @@ def held_requests(s, requested):
 
 
 def _release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards, requested, roles, favor, team=frozenset(),
-                    focus=frozenset()):
+                    focus=frozenset(), version=None):
     from ..planning.ledger import box_wanted
     from ..pcvalue import deadlocked, releases, requested as asked
     every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor, team=team,
-                          focus=focus)
+                          focus=focus, version=version)
     rated = [row for row in every if row.entry.slot not in reserved]
     # The visit takes every owner request.
     chosen = releases(rated, max(box_wanted(storage_headroom(s), True), len(asked(rated)), 1),

@@ -446,10 +446,11 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
 
 
 SPREAD = [even(3), even(6), even(9), even(11), even(13)]
-# Case: (whether a needed Pidgey is hunted, its PC). Of all 65,536 DV rolls the battle keeps 0.2% with rare
+# Case: (whether a needed Pidgey is hunted, its PC). Of all 65,536 DV rolls the battle keeps under 1% with rare
 # spares, none in the last slot, 90% with plain spares and every one with room.
 PREREQUISITE_CASES = {
-    'rare spares': (False, lambda: snapshot([mon(19, position=i, dvs=SPREAD[i % 5]) for i in range(12)])),
+    # The rare ones stand in front, where the trade stock is, so the visit would come to them last.
+    'rare spares': (False, lambda: snapshot([mon(19, position=i, dvs=SPREAD[4 - i // 3]) for i in range(12)])),
     'last slot': (False, lambda: snapshot([mon(19)], [mon(19, box=None, position=i, moves=(33,)) for i in range(6)],
                                           boxes=(20,) * 13 + (19,))),
     'plain spares': (True, lambda: snapshot([mon(19, position=i, dvs=even(6)) for i in range(12)])),
