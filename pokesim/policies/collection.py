@@ -594,6 +594,8 @@ NEED_WORDS = {Can('catch'): 'room to keep a catch', SPARE_BALL: throws.spare_wor
               **{Item(ITEMS[rod]): 'the ' + rod.replace('_', ' ').title() for rod in RODS}}
 NO_STEP = decide.Failure(decide.NOT_NOW, 'it cannot start from here yet')
 NO_PARTNER = decide.Failure(decide.NOT_NOW, 'no Pokémon to trade for it yet')
+# The stand-down of a returned trade's hunt for the species it asks for.
+PARTNER_KEY = 'partner:%d'
 TOO_STRONG = decide.Failure(decide.NOT_NOW, 'the wild Pokémon there are too strong for the party')
 DEFERRED = decide.Failure(decide.NOT_NOW, 'it waits for a new move, party member or ball to catch it')
 NO_WAKE_BALLS = decide.Failure(decide.NOT_NOW, f'it needs {WAKE_BALLS} Poké Balls, or the money for them')
@@ -1847,6 +1849,9 @@ class Collection:
         self.history = (self.history + [f'{done}: {project.rules.label(project)}'])[-6:]
         self.director.finish(project, self.clock, finished, reason, made_progress(project))
         self.project = None
+        if finished and project.get('partner'):
+            # A catch that is no spare leaves its returned trade waiting, and the next one may be none either.
+            self.director.monitor.stand_down(PARTNER_KEY % project['species'], self.clock, progressed=True)
         if finished and project['method'] == 'sight':
             self.sights = places.note(self.sights, sights.BY_KEY[project['sight']], self.clock, counted=True)
         if finished and project['method'] == 'marathon' and project.get('request'):
@@ -2225,7 +2230,7 @@ class Collection:
     def _draw_sources(self, draw, short=False):
         """``short`` draws only the visits."""
         s, sources, reach = draw.s, self.sources(), self._reach(draw)
-        partners = () if short else self.partners_wanted(s, sources, lambda sid, source: bool(reach(sid, source)))
+        partners = () if short else self.partners_wanted(draw, sources, lambda sid, source: bool(reach(sid, source)))
         # The areas of the Safari Zone worth an entry, with whether a missing or asked for species lives there.
         searched, areas = set(), {}
         for sid, source in self._open_sources(s, sources):
@@ -2294,18 +2299,19 @@ class Collection:
             return DEFERRED
         return None
 
-    def _trade_give(self, draw, sid, source):
+    def _trade_give(self, draw, sid, source, room=True):
         """The copy the in-game trade ``source`` takes now, or None. For a species already owned it is the first a
-        release would let go (pcvalue.spares), and the trade waits without one."""
+        release would let go (pcvalue.spares), and the trade waits without one. With ``room`` False a copy that waits
+        for the boxes to fill or for a place to come out counts too."""
         s, give = draw.s, source['give']
         if dex(sid) not in s.owned:
-            return self.trade_candidate(s, source)
+            return self.trade_candidate(s, source, room)
         if draw.counts[give] < 2:
             return None
         from ..trade.preferences import identity
         from .team import storage_headroom
-        found = (self.trade_candidate(s, dict(source, give_key=identity(mon)))
-                 for mon in spares(draw.rated(), dex(give), storage_headroom(s), s.active_box))
+        found = (self.trade_candidate(s, dict(source, give_key=identity(mon)), room)
+                 for mon in spares(draw.rated(), dex(give), storage_headroom(s) if room else 0, s.active_box))
         return next(filter(None, found), None)
 
     def _source_project(self, draw, sid, source):
@@ -2772,13 +2778,14 @@ class Collection:
                                   for move in mon.moves)]
         return min(candidates, key=lambda i: s.party[i].level * 10 + potential(s.party[i].species)) if candidates else None
 
-    def partners_wanted(self, s, sources, reachable):
-        """The species each in-game trade for a missing entry asks for while no held copy may go. A held copy may be
-        too strong, rare or trained to give, so this asks the trade's own test, not whether a copy is held."""
+    def partners_wanted(self, draw, sources, reachable):
+        """The species each wanted in-game trade asks for while no held copy may go. A held copy may be too strong,
+        rare or trained to give, so this asks the trade's own test, not whether a copy is held."""
         return {source['give'] for sid, rows in sources.items() for source in rows
-                if source['method'] == 'trade' and dex(sid) not in s.owned
-                and self.available(s, source) and reachable(sid, source)
-                and self.trade_candidate(s, source, room=False) is None}
+                if source['method'] == 'trade' and (dex(sid) not in draw.s.owned or self.returned_event(sid, source)
+                                                    and not self.director.waiting(PARTNER_KEY % source['give'], self.clock))
+                and self.available(draw.s, source) and reachable(sid, source)
+                and self._trade_give(draw, sid, source, room=False) is None}
 
     def trade_gives(self, s):
         """The trade keys of the held copies the in-game trades for a missing entry would hand over. Each holds a
