@@ -377,7 +377,7 @@ async function refreshState() {
     }
     if (!game) return
     set('#live-heading', 'textContent', game.map_name)
-    set('#game-activity', 'textContent', paused && !manualMode && game.enemy_shiny ? '★ Shiny encounter paused. Take control to choose what happens next.' : !game.in_battle ? '' : game.opponent ? `Trainer battle, ${game.opponent}` : `Wild encounter${game.enemy_shiny ? ', ★ Shiny' : ''}, ${game.enemy || 'Pokémon'}, Lv. ${game.enemy_level}`)
+    set('#game-activity', 'textContent', paused && !manualMode && game.enemy_shiny ? '★ Shiny encounter paused. Take control to choose what happens next.' : !game.in_battle ? '' : game.opponent ? `Battle with ${game.opponent}` : `Wild encounter${game.enemy_shiny ? ', ★ Shiny' : ''}, ${game.enemy || 'Pokémon'}, Lv. ${game.enemy_level}`)
     const clock = state.play_clock
     const time = clock?.display || game.playtime
     set('#playtime', 'textContent', time.split(':').slice(0, 2).map((v) => v.padStart(2, '0')).join(':') + (clock?.lower_bound ? '+' : ''))

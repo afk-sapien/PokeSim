@@ -2,10 +2,16 @@ import hashlib
 import json
 import os
 import sqlite3
+from types import SimpleNamespace
+
+import pytest
 
 from pokesim.audio import AudioFeed
 from pokesim.emulator import Emulator
-from pokesim.replay.profile_simulation import capture, listen
+from pokesim.gen2 import sights as gen2_sights
+from pokesim.planning.sights import DAY, due
+from pokesim.policies import sights as gen1_sights
+from pokesim.replay.profile_simulation import capture, first_visits_made, listen
 
 
 def test_capture_takes_the_newest_autosave_in_the_order_the_runtime_resumes(tmp_path):
@@ -27,6 +33,18 @@ def test_capture_takes_the_newest_autosave_in_the_order_the_runtime_resumes(tmp_
     assert fixture['checkpoint'] == 'auto-v1-link-2.state'
     copied = sorted(path.name for path in (tmp_path / 'fixture' / 'adventure' / 'states').iterdir())
     assert copied == ['auto-v1-link-2.json', 'auto-v1-link-2.state']
+
+
+@pytest.mark.parametrize('module, rows, collection, kept', [
+    (gen1_sights, gen1_sights.ROWS, SimpleNamespace(sights={}), lambda collection: collection.sights),
+    (gen2_sights, gen2_sights.ROWS, {}, lambda collection: collection['sights'])])
+def test_an_ordinary_hour_has_no_visit_and_the_next_comes_a_day_later(monkeypatch, module, rows, collection, kept):
+    monkeypatch.setattr(module, 'ROWS', rows)
+    now = 100 * DAY
+    assert due(rows, {}, now)[0].first
+    first_visits_made(SimpleNamespace(collection=collection), now)
+    assert not due(rows, kept(collection), now + DAY - 1)
+    assert not due(rows, kept(collection), now + DAY)[0].first
 
 
 def test_audio_mode_reads_the_feed_as_the_page_does():

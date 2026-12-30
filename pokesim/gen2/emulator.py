@@ -589,9 +589,20 @@ class Emulator(EmulatorBase):
         invariants.reported(self, snapshot, lambda event: self._event(event, snapshot))
 
     def _event(self, event, snapshot):
-        shot = self._shot_png()
+        arrived = event.type == 'map'
+        shot = None if arrived else self._shot_png()
         # Timeline-only entries such as faints and first sightings keep a picture but no save.
-        self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None)
+        eid = self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None, push=not arrived)
+        if arrived:
+            self._picture_later(eid, event, snapshot.map)
+
+    def _image(self):
+        return self.pb.screen.image
+
+    def _place(self):
+        from pokecore.gen2.ram import Memory
+        memory = Memory(self.pb.memory, self.data)
+        return memory.byte('wMapGroup') * 256 + memory.byte('wMapNumber')
 
     def _note_achievement(self, event, eid):
         if achieved(event.type, event.title):

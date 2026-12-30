@@ -204,6 +204,9 @@ class Requests:
     def _end(self, wanted, how):
         row = self.queue.find(wanted)[1]
         self._take(record.end(self.queue, wanted, how, self._clock or 0))
+        if how == record.DONE and row.kind != record.HUNT:
+            # The level, the evolution or the race has its own entry (state/journal.py ON_PAGE hides the old ones).
+            return
         title = f'{row.label}: done' if how == record.DONE else f'{row.label}: stopped at its limit'
         self.events.append({'type': 'plan', 'title': title, 'body': 'From the request queue.', 'priority': 2,
                             'tags': 'pushpin'})

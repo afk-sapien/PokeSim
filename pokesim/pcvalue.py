@@ -1078,6 +1078,20 @@ def spares(rated, dex, headroom, active_box=None):
             and not stays(row.entry, rated.inputs)]
 
 
+# The PlayClock frames the copy caught for a returned in-game trade is held for it, a game hour. The trade is one trip,
+# and a person out of reach must not keep a place in the PC for good.
+TRADE_HOLD = 216000
+
+
+def trade_hold(rated, dex, active_box=None):
+    """The copy of ``dex`` a catch for a returned in-game trade leaves over, or None. It is the first a release would take,
+    or else a plain one in the party that another copy covers. Held with a plan role, no release takes it."""
+    party = (row.entry.record for row in rated if row.entry.dex == dex and row.entry.slot is None and not row.entry.egg
+             and not claimed(row.entry) and not prize(row.entry)
+             and any(covers(other, row) and not claimed(other.entry) for other in rated))
+    return next(iter(spares(rated, dex, 0, active_box)), None) or next(party, None)
+
+
 SHOWN = 5
 
 

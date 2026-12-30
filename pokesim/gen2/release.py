@@ -96,6 +96,9 @@ def _pair(value):
 # back. Its species is under the key plus SPECIES.
 NPC_TRADE_CLAIM, STONE_SHOW_CLAIM, BREED_CLAIM = CLAIMS = ('npc_trade_withdraw', 'stone_show_withdraw', 'breed_withdraw')
 SPECIES = '_species'
+# The collection key of {trade index: [[trainer, DVs], species, clock], or None once the hold ran out}, the copy caught
+# for each returned NPC trade still open (pcvalue.TRADE_HOLD).
+TRADE_HOLDS = 'npc_trade_holds'
 
 
 def claim(collection, key, mon):
@@ -140,7 +143,7 @@ def claimed(collection, mon):
 def plan_partners(collection, queued=()):
     """Identities a running plan relies on, a mix of partner tuples and the string keys of assembled teams.
     ``queued`` are the family keys the request queue asks for (requests.families)."""
-    keys = {*claims(collection), *queued}
+    keys = {*claims(collection), *queued, *(partner(*hold[:2]) for hold in (collection.get(TRADE_HOLDS) or {}).values() if hold)}
     breeding = collection.get('breeding') or {}
     keys.update(map(partner, breeding.get('parents', ()), breeding.get('species') or (None, None)))
     for project in (collection.get('training'), (collection.get('tower') or {}).get('previous_training'),

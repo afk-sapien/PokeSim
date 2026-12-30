@@ -545,6 +545,17 @@ def test_the_gate_fails_when_a_deep_save_does_or_repeats_more_work_than_its_limi
     assert code == 1 and 'red work: no counts' in out
 
 
+@pytest.mark.parametrize('name, visited', [('gold', True), ('gold-first', False)])
+def test_a_deep_save_is_counted_with_its_first_visits_made_or_still_ahead(tmp_path, monkeypatch, name, visited):
+    ran = []
+    monkeypatch.setattr(stage_ladder.subprocess, 'run',
+                        lambda command, **_: ran.append(command) or SimpleNamespace(returncode=1))
+    args = SimpleNamespace(nice=0, root=tmp_path / 'ladders', data_root=None)
+    assert stage_ladder._count_work(args, {}, tmp_path / name, name, 100) is None
+    assert ran[0][ran[0].index('--fixture') + 1] == str(tmp_path / 'speed-fixtures' / 'gold-deep')
+    assert ('--visited' in ran[0]) == visited
+
+
 def _whole_report(commit='a' * 8, **changes):
     runs = [{'seed': seed, 'frames': 108017, 'errors': 0, 'stall': None, 'waste': 1.5, 'restock': 0.0, 'heal': 2.0, 'pc': 0.0,
              'story': ['fog']} for seed in stage_ladder.GATE_SEEDS]

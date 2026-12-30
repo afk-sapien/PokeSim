@@ -204,5 +204,5 @@ def test_a_count_below_half_its_limit_fails_and_fewer_repeats_never_do():
 
 def test_the_tracked_limits_name_every_piece_on_the_three_deep_saves():
     games = json.loads(LIMITS.read_text(encoding='utf-8'))['games']
-    assert set(games) == {'red', 'gold', 'crystal'}
+    assert set(games) == {game + hour for game in ('red', 'gold', 'crystal') for hour in ('', '-first')}
     assert all(set(pieces) == set(PIECES) for pieces in games.values())

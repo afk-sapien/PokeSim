@@ -12,7 +12,7 @@ from typing import Callable
 from .progress_events import mon_identity
 from .runtime.ledger import pokemon_key
 from .ram import (BADGES, DEX_NAMES, HALL_OF_FAME_MAP, ITEM_NAMES, KEY_ITEM_IDS, LEADERS, NOTABLE_TRAINERS,
-                  SPECIES_NAMES, TRAINER_NAMES, Snapshot)
+                  SPECIES_NAMES, Snapshot, trainer_name)
 
 EVOLUTION_PAIRS = {(int(parent), row['species'])
                    for parent, rows in load('collection.json')['evolutions'].items()
@@ -253,9 +253,7 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
 
     if prev.in_battle == 2 and cur.in_battle == 0 and not cur.all_fainted and prev.trainer_class is not None:
         tc = prev.trainer_class
-        name = TRAINER_NAMES.get(tc, f"trainer #{tc}")
-        if name.startswith("Rival"):
-            name = f"rival {cur.rival_name}" if cur.rival_name else "the rival"
+        name = trainer_name(tc, cur.rival_name)
         prio = URGENT if tc in ELITE_FOUR else HIGH if tc in NOTABLE_TRAINERS else MINIMAL
         events.append(Event("trainer", f"Defeated {name}", f"On {cur.map_name}.", priority=prio, tags="crossed_swords"))
 

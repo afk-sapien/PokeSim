@@ -72,6 +72,8 @@ The gate also plays one game hour of each deep fixture named in tools/ladder/wor
 speed-fixtures beside ROOT, and counts the large pieces of work it did and how many of them repeated the one
 before (pokesim/replay/work_count.py). A count more than 3% above its limit fails the gate, a smaller rise is
 printed, and work done below half its limit fails too. ``--ladder`` and ``--write-baseline`` leave this out.
+The visits for the diploma and to Oak happen once in a game, right after its Pokédex is full, and take much work.
+A game's own limits are for an hour with both behind it, and those under its name with ``-first`` for that one.
 
 Red, Blue and Yellow pick their game data from the cartridge, so no POKESIM_GEN1_VARIANT is needed.
 Gold, Silver and Crystal need --data-root or GEN2_DATA_DIR. Ladder folders hold private game data and
@@ -135,6 +137,8 @@ GATE_BASELINE_AGE = 10
 PLAY_CODE = ('pokesim', 'packages')
 # A pull request that saves work lowers its limits. Raising one needs a named reason and a reviewer's yes.
 WORK_LIMITS = ROOT / 'tools' / 'ladder' / 'work-limits.json'
+# A name in it that ends so counts the hour of a deep save that makes its first visits.
+FIRST_HOUR = '-first'
 
 
 def private(path):
@@ -574,11 +578,14 @@ def _play(args, env, folder, ladder, rung, seed, python=sys.executable, script=P
     return {'ladder': ladder.name, 'rung': rung, 'seed': seed, 'failed': f'exit {code}, see {folder / "log.txt"}'}
 
 
-def _count_work(args, env, folder, game, frames):
+def _count_work(args, env, folder, name, frames):
     folder.mkdir(parents=True, exist_ok=True)
+    game = name.removesuffix(FIRST_HOUR)
     command = ['nice', '-n', str(args.nice), sys.executable, '-m', 'pokesim.replay', 'profile-simulation', 'run',
                '--fixture', str(args.root.parent / 'speed-fixtures' / f'{game}-deep'), '--output', str(folder / 'run'),
                '--frames', str(frames), '--profiler', 'work']
+    if game == name:
+        command.append('--visited')
     data_root = args.data_root or env.get('GEN2_DATA_DIR')
     if data_root:
         command += ['--gen2-data', str(data_root)]

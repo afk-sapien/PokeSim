@@ -56,13 +56,31 @@ SNAPSHOT_EVERY = 30       # frames between observations
 CHUNK = 4                 # frames per render and pacing step while nobody listens
 WATCH_GRACE = 2.0         # seconds a frame request keeps the stream considered live
 MAX_SPEED = 16.0
+RETAKE_FRAMES = 600       # how long a journal picture waits for a fade or warp to end
+BLANK_SHARE = 0.98        # a frame this much one colour shows nothing worth keeping
+# The background palette register, which every fade of the six cartridges steps to and from FULL_PALETTE.
+FADE_PALETTE, FULL_PALETTE = 0xFF47, 0xE4
+OLD_PLACE_FRAMES = 30     # Gen I shows the old place this long after the map changed
+FADED_FRAMES = 120        # every fade is over by now, and a dark cave never reaches FULL_PALETTE
 # A save without the latest completed trade or custom reward would undo it, so it never loads.
 BARRIERS = (('trade_barrier', 'trade_id'), ('custom-reward-barrier-v1', 'reward_id'))
+
+
+def blank_frame(image) -> bool:
+    """True for a frame caught mid-fade or mid-warp."""
+    pixels = image.width * image.height
+    colors = image.getcolors(pixels)
+    return bool(colors) and max(count for count, _ in colors) >= BLANK_SHARE * pixels
 
 
 class EmulatorBase(trace.QueueHost):
     generation = 0
     stopping = False
+    # (event id, event, place, frame) of entries that wait for a picture, and the frame after which they wait no
+    # more. The place is the map of an arrival, else None.
+    _retakes = ()
+    _retake_until = 0
+    _palette = None
     # How many restarts and rewinds have replaced the game. The page passes the count it saw, so a
     # retry queued behind one that ran never replaces the game a second time.
     replacements = 0
@@ -230,7 +248,7 @@ class EmulatorBase(trace.QueueHost):
             observing = (self.frame + k) // SNAPSHOT_EVERY != self.frame // SNAPSHOT_EVERY
             publishing = self._due_to_publish(time.monotonic())
             # The policy reads the tilemap, not the picture. Observation frames are rendered for the journal.
-            self.pb.tick(k, render=observing or publishing, sound=audible)
+            self.pb.tick(k, render=observing or publishing or bool(self._retakes), sound=audible)
             if audible:
                 self.audio.publish(self.pb.sound.raw_buffer[:self.pb.sound.raw_buffer_head])
             elif listening:
@@ -245,6 +263,7 @@ class EmulatorBase(trace.QueueHost):
             if publishing:
                 self._last_publish = time.monotonic()
                 self._publish_frame()
+            self._retake_shots()
             if observing:
                 self._observe()
             self._pace(k)
@@ -415,6 +434,39 @@ class EmulatorBase(trace.QueueHost):
         if push:
             self._push(eid, event, shot)
         return eid
+
+    def _picture_later(self, eid, event, place=None):
+        self._retakes = (*self._retakes, (eid, event, place, self.frame))
+        self._retake_until, self._palette = self.frame + RETAKE_FRAMES, None
+
+    def _picture_ready(self, place, since):
+        """Whether the screen shows ``place`` after its fade. The cartridge is only read."""
+        if place != self._place():
+            return False
+        # Yellow's screen follows the register a frame later, so it must hold for two looks.
+        before, self._palette = self._palette, self.pb.memory[FADE_PALETTE]
+        age = self.frame - since
+        return age >= FADED_FRAMES or age >= OLD_PLACE_FRAMES and before == self._palette == FULL_PALETTE
+
+    def _retake_shots(self):
+        if not self._retakes:
+            return
+        blank = blank_frame(self._image())
+        self._retakes = tuple(row for row in self._retakes if not self._retaken(blank, *row))
+
+    def _retaken(self, blank, eid, event, place, since):
+        """Whether the entry waits no more. An arrival left before its fade ended stays without a picture."""
+        ready = not blank and (place is None or self._picture_ready(place, since))
+        if not ready and self.frame < self._retake_until and (place is None or place == self._place()):
+            return False
+        png = self._shot_png() if ready or place is None else None
+        if ready:
+            try:
+                self.store.replace_shot(eid, png)
+            except OSError:
+                log.exception("cannot retake the screenshot for event #%d", eid)
+        self._push(eid, event, png)
+        return True
 
     def _push(self, eid, event, shot):
         if event.notable and self.ntfy and self.ntfy.wants(event):
