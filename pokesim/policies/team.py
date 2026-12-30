@@ -92,11 +92,11 @@ def hunt_focus(project):
 
 def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts=frozenset(),
                   rewards=frozenset(), requested=None, demand=None, favor=None, extra=(), team=frozenset(),
-                  focus=frozenset(), version=None, let_go=None):
+                  focus=frozenset(), version=None, let_go=None, last=None):
     """Every Pokémon scored with pcvalue.rate. ``demand`` maps a Pokédex number to the linked adventures
     missing it, which keeps that many copies. ``favor`` is the Favor shiny or Favor DVs setting, ``extra``
     adds rows such as an incoming trade, ``team``, ``focus`` and ``let_go`` are as in pcvalue.Inputs, ``version``
-    is as in hard_to_get and the rest are as in ``entries``."""
+    is as in hard_to_get, ``last`` as in pcvalue.rate and the rest are as in ``entries``."""
     from collections import Counter
     from ..investment import dex_rarity
     from ..pcvalue import Inputs, rate
@@ -105,7 +105,7 @@ def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(),
                 Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}), favor=favor, rarity=dex_rarity,
                        team=frozenset(team), focus=frozenset(focus), evolutions=evolutions(),
                        owned=None if owned is None else frozenset(owned),
-                       hard=hard_to_get(version or current_variant()), let_go=let_go or {}))
+                       hard=hard_to_get(version or current_variant()), let_go=let_go or {}), last)
 
 
 def team_keys(party):

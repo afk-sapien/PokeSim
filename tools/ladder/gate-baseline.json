@@ -1,7 +1,7 @@
 {
- "commit": "17be8dfb",
+ "commit": "f72d0ce4",
  "attempt": 1,
- "taken": "2026-12-29",
+ "taken": "2026-12-30",
  "frames": 108000,
  "seeds": [
   7,
@@ -71,8 +71,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 4.13,
-   "restock": 5.37,
+   "waste": 4.09,
+   "restock": 5.98,
    "milestones": 0.0,
    "story": []
   },
@@ -199,8 +199,10 @@
    "errors": 0.0,
    "waste": 3.69,
    "restock": 0.0,
-   "milestones": 0.0,
-   "story": []
+   "milestones": 0.33,
+   "story": [
+    "flash"
+   ]
   },
   "gold/new_game": {
    "stall": null,
@@ -303,7 +305,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 17.19,
+   "waste": 24.99,
    "restock": 5.05,
    "milestones": 0.0,
    "story": []
@@ -312,7 +314,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.35,
+   "waste": 3.75,
    "restock": 3.1,
    "milestones": 0.0,
    "story": []
@@ -421,8 +423,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.35,
-   "restock": 3.61,
+   "waste": 3.22,
+   "restock": 3.63,
    "milestones": 0.0,
    "story": []
   },
@@ -431,7 +433,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 3.26,
-   "restock": 8.96,
+   "restock": 7.41,
    "milestones": 0.0,
    "story": []
   },
@@ -515,7 +517,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 12.58,
+   "restock": 11.79,
    "milestones": 0.0,
    "story": []
   },
@@ -578,7 +580,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 4.47,
+   "waste": 3.48,
    "restock": 4.99,
    "milestones": 0.0,
    "story": []
@@ -587,7 +589,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.97,
+   "waste": 2.29,
    "restock": 3.14,
    "milestones": 1.0,
    "story": [
@@ -660,8 +662,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.29,
-   "restock": 5.36,
+   "waste": 0.3,
+   "restock": 7.96,
    "milestones": 0.0,
    "story": []
   },
@@ -669,7 +671,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 10.23,
+   "waste": 13.34,
    "restock": 0.0,
    "milestones": 0.0,
    "story": []

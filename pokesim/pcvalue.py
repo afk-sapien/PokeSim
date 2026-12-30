@@ -340,8 +340,13 @@ class Rating(list):
         return {group: before[group] for group, copies in now.items()
                 if len(copies) == len(before[group]) and group[0] not in team and needed(group[0]) == self.needed(group[0])
                 and wants(inputs, group) == wants(self.inputs, group)
-                and all(entry.record is row.entry.record and entry == row.entry
+                and all(same_record(entry.record, row.entry.record) and entry == row.entry
                         for entry, row in zip(copies, before[group]))}
+
+
+def same_record(record, other):
+    """Whether one stands for the other. Generation I builds its records anew for each rating, so equal ones do."""
+    return record is other or isinstance(record, dict) and record == other
 
 
 def rate(entries, inputs=Inputs(), last=None):
@@ -1019,6 +1024,13 @@ def releases(rated, needed, active_box=None, kept=None):
     # A visit can end early, so what may go first does, whatever box it is in.
     return sorted(chosen, key=lambda row: (turn(row), row.entry.slot[0] != active_box,
                                            -per_box[turn(row), row.entry.slot[0]], row.entry.slot))
+
+
+def spares(rated, dex, headroom, active_box=None):
+    """The copies of ``dex`` a PC visit could let go with ``headroom`` free box slots, the first to go first. A returned
+    in-game trade takes no other."""
+    return [row.entry.record for row in lowest(rated, len(rated), active_box)
+            if row.entry.dex == dex and refill_takes(row, headroom, rated)]
 
 
 SHOWN = 5

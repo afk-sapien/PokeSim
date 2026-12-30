@@ -428,9 +428,16 @@ def generate(source, symbols, game):
             'collisions': collisions, 'permissions': permissions, 'encounters': encounters, 'matchups': matchups, 'item_attributes': attributes}
 
 
+# The source lists tree Pokémon for these towns, but Gold and Silver never read their set (pret GetTreeMons).
+BARE_TREES = ('NEW_BARK_TOWN', 'VIOLET_CITY', 'ECRUTEAK_CITY', 'MAHOGANY_TOWN', 'BLACKTHORN_CITY')
+
+
 class GameData(GameTables):
     def __init__(self, raw):
         super().__init__(raw)
+        # Here and not in tree_encounters, since the tables on disk hold these rows.
+        bare = {self.map_ids.get(name) for name in BARE_TREES}
+        self.encounters = [row for row in self.encounters if row['method'] != 'headbutt' or row['map'] not in bare]
         # The generated names come from constants without apostrophes.
         self.maps = {key: {**value, 'name': place_name(value['name'])} if 'name' in value else value
                      for key, value in self.maps.items()}

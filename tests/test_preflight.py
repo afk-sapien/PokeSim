@@ -177,6 +177,9 @@ def test_the_ladder_gate_and_the_replays_wait_for_the_memory_they_need(tmp_path,
     assert waits == ['2000', '4000', None, '', '', '']
 
 
+HOLDS_MAIN = preflight.holds_main
+
+
 @pytest.fixture
 def fake_run(tmp_path, monkeypatch):
     """Runs main with the gate, the replays and gh replaced. Returns (exit code, statuses posted, report)."""
@@ -188,6 +191,7 @@ def fake_run(tmp_path, monkeypatch):
     monkeypatch.delenv('POKESIM_SCENARIOS', raising=False)
     monkeypatch.setattr(preflight, 'head', lambda: 'a' * 40)
     monkeypatch.setattr(preflight, 'pushed', lambda sha: True)
+    monkeypatch.setattr(preflight, 'holds_main', lambda sha: True)
     monkeypatch.setattr(preflight, 'environment', lambda roms: {})
     monkeypatch.setattr(stage_ladder, 'baseline_age', lambda path: 0)
     monkeypatch.setattr(preflight, 'post', lambda sha, state, description: posted.append((state, description)))
@@ -347,6 +351,27 @@ def test_an_unpushed_commit_is_refused_before_anything_runs(fake_run, monkeypatc
     monkeypatch.setattr(preflight, 'pushed', lambda sha: False)
     with pytest.raises(SystemExit, match='is not on GitHub'):
         preflight.main(['roms'])
+
+
+def test_a_commit_without_the_newest_main_is_refused_before_anything_runs(fake_run, tmp_path, monkeypatch):
+    def git(folder, *command):
+        done = subprocess.run(['git', '-C', str(folder), '-c', 'user.name=t', '-c', 'user.email=t@t', *command],
+                              check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    origin, clone = tmp_path / 'origin', tmp_path / 'clone'
+    origin.mkdir()
+    git(origin, 'init', '--quiet', '--initial-branch=main')
+    git(origin, 'commit', '--quiet', '--allow-empty', '-m', 'one')
+    git(tmp_path, 'clone', '--quiet', str(origin), str(clone))
+    held = git(clone, 'rev-parse', 'HEAD')
+    assert HOLDS_MAIN(held, clone)
+    git(origin, 'commit', '--quiet', '--allow-empty', '-m', 'two')
+    assert not HOLDS_MAIN(held, clone)
+    monkeypatch.setattr(preflight, 'holds_main', lambda sha: False)
+    with pytest.raises(SystemExit, match='does not hold the newest main'):
+        preflight.main(['roms'])
+    assert not fake_run.posted
 
 
 HEAD = 'b' * 40

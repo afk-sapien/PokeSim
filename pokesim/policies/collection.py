@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny, to_beat, unfinished
+from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny, spares, to_beat, unfinished
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -2204,7 +2204,7 @@ class Collection:
                 draw.skip(dict(source, species=sid), refusal)
             elif search_key not in searched:
                 searched.add(search_key)
-                project = self._source_project(s, sid, source)
+                project = self._source_project(draw, sid, source)
                 refusal = self._rate_repeat(draw, project, sid in partners) or self._target_refusal(draw, project)
                 self._draw_source(draw, project, refusal, areas)
         for area, needed in areas.items() if visit_room(s) else ():
@@ -2249,7 +2249,7 @@ class Collection:
             if found.shortfall is not None or set(found.missing) == {HUNT_BALLS}:
                 draw.unfunded.append(dict(source, species=sid))
             return needs(found)
-        if mode == 'trade' and self.trade_candidate(s, source) is None:
+        if mode == 'trade' and self._trade_give(draw, sid, source) is None:
             return NO_PARTNER
         short = wake_balls_short(s) if snorlax_project(source) else 0
         if short and s.money - cash_reserve(s) < short * PRICES[ITEMS['ULTRA_BALL']]:
@@ -2261,18 +2261,32 @@ class Collection:
             return DEFERRED
         return None
 
-    def _source_project(self, s, sid, source):
-        project, number, mode = dict(source, species=sid), dex(sid), source['method']
+    def _trade_give(self, draw, sid, source):
+        """The copy the in-game trade ``source`` takes now, or None. For a species already owned it is the first a
+        release would let go (pcvalue.spares), and the trade waits without one."""
+        s, give = draw.s, source['give']
+        if dex(sid) not in s.owned:
+            return self.trade_candidate(s, source)
+        if draw.counts[give] < 2:
+            return None
+        from ..trade.preferences import identity
+        from .team import storage_headroom
+        found = (self.trade_candidate(s, dict(source, give_key=identity(mon)))
+                 for mon in spares(draw.rated(), dex(give), storage_headroom(s), s.active_box))
+        return next(filter(None, found), None)
+
+    def _source_project(self, draw, sid, source):
+        s, project, number, mode = draw.s, dict(source, species=sid), dex(sid), source['method']
         again = dict(repeat=True, initial_count=held_count(s, sid), catch_goal=1)
         event_key = self.returned_event(sid, source)
+        if mode == 'trade':
+            from ..trade.preferences import identity
+            offered = self._trade_give(draw, sid, source)
+            project.update(parent=source['give'], box=offered.get('box'), give_key=identity(offered))
         if event_key:
             project.update(again, event_return=event_key, needed_capture=number not in s.owned)
         elif (mode == 'fossil' or source is SECOND_SNORLAX) and number in s.owned:
             project.update(again)
-        elif mode == 'trade':
-            from ..trade.preferences import identity
-            offered = self.trade_candidate(s, source)
-            project.update(parent=source['give'], box=offered.get('box'), give_key=identity(offered))
         if legendary_project(project):
             project['legendary'] = True
             if number in getattr(self, 'returned_legendaries', ()):
@@ -2726,27 +2740,25 @@ class Collection:
         return min(candidates, key=lambda i: s.party[i].level * 10 + potential(s.party[i].species)) if candidates else None
 
     def partners_wanted(self, s, sources, reachable):
-        """The species each wanted in-game trade asks for while no held copy may go. A held copy may be too
-        strong, rare or trained to give, so this asks the trade's own test, not whether a copy is held."""
+        """The species each in-game trade for a missing entry asks for while no held copy may go. A held copy may be
+        too strong, rare or trained to give, so this asks the trade's own test, not whether a copy is held."""
         return {source['give'] for sid, rows in sources.items() for source in rows
-                if source['method'] == 'trade' and (dex(sid) not in s.owned or self.returned_event(sid, source))
+                if source['method'] == 'trade' and dex(sid) not in s.owned
                 and self.available(s, source) and reachable(sid, source)
                 and self.trade_candidate(s, source, room=False) is None}
 
     def trade_gives(self, s):
-        """The trade keys of the held copies the wanted in-game trades would hand over. Each holds a plan role
-        in the PC, so a room-making release never lets go of a partner caught for its trade. A copy counts
-        without room to bring it out, since a release on a full PC makes that room."""
+        """The trade keys of the held copies the in-game trades for a missing entry would hand over. Each holds a
+        plan role in the PC, so a room-making release never lets go of a partner caught for its trade. A copy
+        counts without room to bring it out, since a release on a full PC makes that room."""
         from ..trade.preferences import identity
         key = (tuple(s.party), getattr(s, 'stored_details', None), getattr(s, 'stored_pokemon', None),
                getattr(s, 'boxed_pokemon', None), tuple(s.box_counts or ()), getattr(s, 'active_box', None),
-               frozenset(s.owned), tuple(sorted(getattr(self, 'returned_events', {}))),
-               self.asked_keys(),
+               frozenset(s.owned), self.asked_keys(),
                tuple(sorted((k, (v or {}).get('state')) for k, v in self.trade_preferences().items())))
         if self._gives[0] != key:
             gives = {identity(mon) for sid, rows in self.sources().items() for source in rows
-                     if source['method'] == 'trade' and (dex(sid) not in s.owned or self.returned_event(sid, source))
-                     and self.available(s, source)
+                     if source['method'] == 'trade' and dex(sid) not in s.owned and self.available(s, source)
                      for mon in [self.trade_candidate(s, source, room=False)] if mon and mon.get('trainer_id') is not None}
             self._gives = (key, frozenset(gives))
         return self._gives[1]
