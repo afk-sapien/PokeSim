@@ -631,14 +631,16 @@ def static_lead(policy, snapshot, species, Goal, trip=None):
     # False Swipe chips a sleeping legendary to 1 HP with no risk.
     swipers = [row for row in snapshot.party + snapshot.stored if not row.egg and row is not mon
                and any(pp and data.moves.get(move, {}).get('effect') == 'EFFECT_FALSE_SWIPE' for move, pp in zip(row.moves, row.pp))]
-    swiper = None if any(row.box is None for row in swipers) else max(swipers, key=lambda row: row.level, default=None)
-    joining = [row for row in (mon, swiper) if row is not None and row.box is not None]
+    swiper = max(swipers, key=lambda row: (row.box is None, row.level), default=None)
+    pair = [row for row in (mon, swiper) if row is not None]
+    joining = [row for row in pair if row.box is not None]
     if joining:
-        # The rank reads the party alone, as in prepare_lead, and again after each removal.
+        # The rank reads the party alone, as in prepare_lead, and again after each removal. One of the pair that is
+        # already out stays, or its place goes to the other and the two fetch each other for ever.
         from .breeding import put_away_rank
         team, owned = list(snapshot.party), fetched(snapshot)
         while len(team) + len(joining) > 6:
-            team.remove(min((row for row in team[1:] if row is not mon), key=lambda row: (
+            team.remove(min((row for row in team[1:] if all(row is not one for one in pair)), key=lambda row: (
                 put_away_rank(policy, snapshot, team, row, owned), row.egg,
                 row.held_item == data.items['EXP_SHARE'], row.level)))
         return assemble(policy, snapshot, [key(row) for row in team + joining], Goal,

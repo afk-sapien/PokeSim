@@ -172,7 +172,7 @@ def live_gold(plan, tmp_path, monkeypatch):
     from pokesim.planning.losses import LastBattle
     emu.last_battle = LastBattle()
     emu.previous = emu.invalid_frame = emu.screen_key = emu.battle_frame = None
-    emu.preparation, emu.manual_mode, emu.explored, emu.progress_key = True, False, set(), None
+    emu.preparation, emu.manual_mode, emu.explored, emu.progress_keys = True, False, set(), []
     emu._read = lambda observe=False: gen2(emu.frame // MINUTE, tape)
     save = emu.store.write_checkpoint(b'state', {**checkpoint_metadata(), 'generation': 2, 'rom_sha1': 'rom', 'frame': 0,
                                                  'policy_state': {}, 'run_memory': {}, 'gen2_history': emu.history})
