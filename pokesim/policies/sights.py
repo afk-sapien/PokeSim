@@ -67,8 +67,10 @@ BY_KEY = {row.key: row for row in ROWS}
 
 
 def ready(s, row):
-    """Whether the game gives what ``row`` needs. A place with no way to it is left out by the search for one."""
+    """Whether the game gives what ``row`` needs. A place with no way to it is left out by the search for one, and a
+    paid entry of the Safari Zone is played to its end first."""
     return (len(s.owned) >= row.owned and s.money >= row.money and not (row.room and len(s.items) >= BAG_SLOTS)
+            and not event_set(s.event_flags, 'EVENT_IN_SAFARI_ZONE')
             and not (row.flag and event_set(s.event_flags, row.flag))
             and (WAKE not in row.stops or any(mon.hp and stays_in_party(s, mon) for mon in s.party)))
 

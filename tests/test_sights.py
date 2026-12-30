@@ -147,6 +147,17 @@ def test_no_visit_cuts_into_a_race_a_league_run_a_paid_entry_a_request_or_anothe
     assert c._pick_sight(snapshot, nav) is None
 
 
+@pytest.mark.parametrize('project', [
+    None, {'method': 'safari', 'species': sid(128), 'map': MAPS['SAFARI_ZONE_WEST'], 'key': 'safari:tauros'}])
+def test_no_visit_leaves_the_safari_zone_whatever_the_bot_does_there(project):
+    c, snapshot, nav = finished()
+    c.project = project
+    inside = replace(snapshot, event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_IN_SAFARI_ZONE'))
+    assert c._pick_sight(inside, nav) is None
+    c.look_for_sight = 0
+    assert c._pick_sight(snapshot, nav)
+
+
 def test_no_visit_starts_in_a_battle_or_before_a_persons_request():
     c, snapshot, nav = finished()
     assert c._pick_sight(replace(snapshot, in_battle=1), nav) is None
