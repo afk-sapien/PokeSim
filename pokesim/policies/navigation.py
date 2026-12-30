@@ -758,9 +758,10 @@ class Navigator:
         if pos[0] not in CYCLING_ROAD:
             return ways
         # Route 17 pushes a player who presses nothing down the hill. That undoes each short northbound press
-        # and adds a tile or two to each step across, so those come first, best on the flat road above it.
-        return iter(sorted((way for way in ways if way[0] != 'up' or pos[0] != CYCLING_HILL),
-                           key=lambda way: way[0] == 'down'))
+        # and adds a tile or two to each step across, so those come first, best on the flat road above it. Up is
+        # only for a dead end, where a held press climbs out.
+        ways = sorted(ways, key=lambda way: way[0] == 'down')
+        return iter([way for way in ways if way[0] != 'up' or pos[0] != CYCLING_HILL] or ways)
 
     def _walked(self, pos):
         """The steps seen from ``pos``. The guard of the Safari Zone walks the player in, out and back, so a step
