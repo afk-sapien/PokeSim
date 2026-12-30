@@ -30,18 +30,20 @@ def peak(real_data, monkeypatch):
     policy.matchup = lambda snapshot: lambda key: peak.score
     policy.person = lambda snapshot, key, label, name, script: Goal(key, label, name, 9, 11, 'up')
     monkeypatch.setattr(collection, 'start_funding', lambda policy, snapshot, Goal: (
-        policy.collection.update(funding=4) if snapshot.money < 3000 else None))
+        policy.collection.update(funding=4) if snapshot.money < peak.floor else None))
     fields = vars(snapshot([lead()])) | {'map': real_data.map_ids['PALLET_TOWN'], 'in_battle': 0, 'trainer_class': 0,
                                          'enemy_species': 0, 'enemy_level': 0, 'all_fainted': False}
     state = make_dataclass('State', fields)(**fields)
-    peak = SimpleNamespace(policy=policy, state=state, away=set(), score=100, data=real_data)
+    peak = SimpleNamespace(policy=policy, state=state, away=set(), score=100, floor=3000, data=real_data)
     state.event = lambda name: name != THERE or THERE in peak.away
 
-    def hold(potions, money):
-        state.items, state.money = ((real_data.items['HYPER_POTION'], potions),) if potions else (), money
+    def hold(potions, money, revives=0):
+        state.items = tuple((real_data.items[name], count) for name, count in
+                            (('HYPER_POTION', potions), ('REVIVE', revives)) if count)
+        state.money = money
     peak.hold = hold
     peak.goal = lambda: red.journey(policy, state, Goal)
-    hold(12, 20000)
+    hold(5, 20000, revives=2)
     return peak
 
 
@@ -98,26 +100,34 @@ def test_a_team_that_is_not_ready_stays_away(peak):
     assert peak.goal() is None
 
 
-@pytest.mark.parametrize('potions, money, goes', [
-    (0, 14399, False), (0, 14400 + 5999, False), (0, 14400 + 6000, True), (8, 5999, False), (8, 6000, True), (7, 6000, False),
-    (7, 6000 + 5 * 1200, True)])
-def test_the_medicine_and_a_loss_must_leave_the_purse_clear_of_a_league_run(peak, potions, money, goes):
-    peak.hold(potions, money)
+@pytest.mark.parametrize('potions, revives, money, goes', [
+    (0, 0, 18399, False), (0, 0, 18400, True), (5, 2, 9399, False), (5, 2, 9400, True)])
+def test_the_purse_must_hold_twice_the_kit(peak, potions, revives, money, goes):
+    peak.hold(potions, money, revives)
     assert bool(peak.goal()) == goes
+
+
+def test_a_loss_must_leave_the_purse_clear_of_a_league_run(peak):
+    peak.hold(0, 20000)
+    peak.floor = 5500
+    assert peak.goal()
+    peak.floor = 5501
+    assert peak.goal() is None
     assert 'funding' not in peak.policy.collection
 
 
 def test_the_shop_buys_medicine_only_for_the_walk_to_red(peak, monkeypatch):
     monkeypatch.setattr(ledger, 'early_refill', lambda *args: False)
     monkeypatch.setattr(ledger, 'cure_wanted', lambda *args: False)
-    potions = lambda: [row for row in ledger.supplies(peak.policy, peak.state) if row[0] == 'potions']  # noqa: E731
-    peak.hold(5, 20000)
+    kit = lambda: [(row[0], row[2]) for row in ledger.supplies(peak.policy, peak.state)  # noqa: E731
+                   if row[0] in {'potions', 'revives'}]
+    peak.hold(1, 20000)
     peak.policy.goal = Goal('collection_train', 'Train', 'SILVER_CAVE_ROOM_1', 9, 31)
-    assert not potions()
+    assert not kit()
     peak.policy.goal = peak.goal()
-    assert potions() == [('potions', ('HYPER_POTION',), 7)]
-    peak.hold(8, 20000)
-    assert not potions()
+    assert kit() == [('potions', 4), ('revives', 2)]
+    peak.hold(5, 20000, revives=2)
+    assert not kit()
 
 
 @pytest.fixture

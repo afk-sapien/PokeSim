@@ -697,7 +697,8 @@ def supplies(policy, snapshot):
     from .quests import ULTRA_STOCK, static_wanted
     data = policy.data
     collection = policy.collection
-    unique = policy.goal is not None and policy.goal.key in {'sudowoodo', 'snorlax', 'collection_lapras'}
+    goal = getattr(policy.goal, 'key', None)
+    unique = goal in {'sudowoodo', 'snorlax', 'collection_lapras'}
     # The phase is the ladder rung this decision picked.
     meeting = collection.get('phase') in {'legends', 'returned'}
     stocking = meeting or unique
@@ -720,13 +721,9 @@ def supplies(policy, snapshot):
                                                                    or snapshot.badges == 65535):
         inventory = dict(snapshot.items)
         count = sum(inventory.get(data.items[name], 0) for name in POTIONS)
-        if (policy.goal is not None and policy.goal.key in LEAGUE_GOALS
-                or snapshot.badges & 0xFF == 0xFF and not snapshot.hall_of_fame_count):
+        if goal in LEAGUE_GOALS or snapshot.badges & 0xFF == 0xFF and not snapshot.hall_of_fame_count:
             # The kit keeps money for a second League run, between tries too.
-            revives = sum(inventory.get(data.items[name], 0) for name in ('REVIVE', 'MAX_REVIVE'))
-            restores, extra = boss.kit(count, revives, snapshot.money - held_money(data, snapshot),
-                                       price(data, 'HYPER_POTION'), price(data, 'REVIVE'))
-            kit = [row for row in (('potions', ('HYPER_POTION',), restores), ('revives', ('REVIVE',), extra)) if row[2]]
+            kit = boss_kit(data, snapshot)
             if snapshot.hall_of_fame_count:
                 return rows + kit
             # Before the first Hall of Fame a legendary waits for the League, so the kit ranks ahead of Ultra Balls.
@@ -736,12 +733,28 @@ def supplies(policy, snapshot):
         revives = inventory.get(data.items['REVIVE'], 0)
         if revives < REVIVE_LOW:
             rows.append(('revives', ('REVIVE',), REVIVE_FULL - revives))
-    rows += red_again_kit(policy, snapshot)
+    elif goal == 'red':
+        rows += boss_kit(data, snapshot)
     if cure_wanted(policy, snapshot):
         rows.append(('cures', CURE_NAMES, CURE_STOCK))
     if not stocking and not (legendary and ultras < ULTRA_STOCK) and early_refill(policy, snapshot):
         rows.append(('early_balls', ball_names(snapshot), BALL_REFILL))
     return rows
+
+
+def kit_state(data, snapshot):
+    """What the rules of the League kit (boss.kit, boss.kit_floor) read: the restores and Revives held and their prices."""
+    held = dict(snapshot.items)
+    return (sum(held.get(data.items[name], 0) for name in POTIONS),
+            sum(held.get(data.items[name], 0) for name in ('REVIVE', 'MAX_REVIVE')),
+            price(data, 'HYPER_POTION'), price(data, 'REVIVE'))
+
+
+def boss_kit(data, snapshot):
+    """The shop's rows for the League kit, which a later battle with Red takes too (red.py)."""
+    count, revives, *prices = kit_state(data, snapshot)
+    restores, extra = boss.kit(count, revives, snapshot.money - held_money(data, snapshot), *prices)
+    return [row for row in (('potions', ('HYPER_POTION',), restores), ('revives', ('REVIVE',), extra)) if row[2]]
 
 
 def early_refill(policy, snapshot):
@@ -784,21 +797,10 @@ def funding_short(policy, snapshot):
     return 'balls' if snapshot.money < held_money(data, snapshot, 'balls') + price(data, best) * HUNT_BALLS else None
 
 
-def red_potions(data, snapshot):
-    """The potions the bag is short of before Red, or 0 while it holds enough."""
-    inventory = dict(snapshot.items)
-    count = sum(inventory.get(data.items[name], 0) for name in POTIONS)
-    return POTION_FULL - count if count < POTION_LOW else 0
-
-
-def red_again_kit(policy, snapshot):
-    """The shop's row of potions for another battle with Red (red.py), which counts on the cheapest ones."""
-    asked = 'red' in policy.completed and getattr(policy.goal, 'key', None) == 'red'
-    short = red_potions(policy.data, snapshot) if asked else 0
-    return [('potions', POTIONS[-1:], short)] if short else []
-
-
 def red_short(policy, snapshot):
     """Whether the potions run low before Red and the money past the reservations cannot restock them."""
-    data, short = policy.data, red_potions(policy.data, snapshot)
-    return bool(short) and snapshot.money < held_money(data, snapshot) + price(data, POTIONS[-1]) * short
+    data = policy.data
+    inventory = dict(snapshot.items)
+    count = sum(inventory.get(data.items[name], 0) for name in POTIONS)
+    return (count < POTION_LOW
+            and snapshot.money < held_money(data, snapshot) + price(data, POTIONS[-1]) * (POTION_FULL - count))

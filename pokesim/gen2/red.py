@@ -3,10 +3,11 @@ win (kanto.journey)."""
 from dataclasses import replace
 
 from .. import story
+from ..planning.boss import kit_floor
 from ..planning.monitor import Backoff
 from ..planning.readiness import matched
 from ..planning.stance import TRAVEL
-from .ledger import price, red_potions
+from .ledger import boss_kit, held_money, kit_state, price
 from .readiness import CLASSES
 from .standdown import stand_down, standing_down
 
@@ -29,12 +30,14 @@ def observe(policy, snapshot, lost):
 
 
 def affordable(policy, snapshot, Goal):
-    """Whether the purse buys the potions and, halved by a loss, still asks for no League run."""
+    """Whether the purse buys the whole League kit, and what a loss would leave of the rest asks for no League run."""
     from .collection import draft, start_funding
-    left = snapshot.money - red_potions(policy.data, snapshot) * price(policy.data, 'HYPER_POTION')
-    if left < 0:
+    data = policy.data
+    if snapshot.money - held_money(data, snapshot) < kit_floor(*kit_state(data, snapshot)):
         return False
-    _, writes = draft(policy, lambda: start_funding(policy, replace(snapshot, money=left // 2), Goal))
+    spent = sum(price(data, names[0]) * units for _, names, units in boss_kit(data, snapshot))
+    poorer = replace(snapshot, money=(snapshot.money - spent) // 2)
+    _, writes = draft(policy, lambda: start_funding(policy, poorer, Goal))
     return ('collection', 'funding') not in writes
 
 
