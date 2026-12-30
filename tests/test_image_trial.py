@@ -23,10 +23,10 @@ pytestmark = pytest.mark.linux_host
 LINE ='2026-11-11 10:05:00,000 {level} pokesim.app.{name}: {message}'
 
 
-def trial_log(*extra, gen1=3, gen2=3, failed=0, summary=True):
+def trial_log(*extra, passes=30, gen1=3, gen2=3, failed=0, rest1=0, rest2=0, summary=True):
     lines = [LINE.format(level='INFO', name='manager', message='Started 6 adventures')]
     if summary:
-        lines.append(LINE.format(level='INFO', name='coordinator', message=SUMMARY % (5, 30, failed, gen1, gen2)))
+        lines.append(LINE.format(level='INFO', name='coordinator', message=SUMMARY % (5, passes, failed, gen1, gen2, rest1, rest2)))
     return '\n'.join([*lines, *extra]) + '\n'
 
 
@@ -39,8 +39,25 @@ def trial_probes(wanted=6, running=6, health=0, restarts=0):
 
 
 def test_the_summary_pattern_reads_the_coordinators_line():
-    totals = image_trial.summaries(SUMMARY % (5, 30, 1, 12, 9) + '\n' + SUMMARY % (5, 29, 0, 3, 4))
-    assert totals == {'lines': 2, 'passes': 59, 'failed': 1, 'gen1': 15, 'gen2': 13}
+    totals = image_trial.summaries(SUMMARY % (5, 30, 1, 12, 9, 6, 0) + '\n' + SUMMARY % (5, 29, 0, 3, 4, 1, 2))
+    assert totals == {'lines': 2, 'passes': 59, 'failed': 1, 'gen1': 15, 'gen2': 13, 'gen1_rest': 7, 'gen2_rest': 2}
+
+
+@pytest.mark.parametrize('first, last, problems', [
+    # Red and Yellow traded in minute 1 and rested, so 2 of 19 passes rated their offers.
+    ({'gen1': 2, 'gen2': 19, 'rest1': 17}, {}, []),
+    # The rest is over after the first summary, and the one the stop writes covers it.
+    ({'gen1': 2, 'gen2': 19}, {'gen1': 9, 'gen2': 9}, []),
+    # A pause after a failed try is no rest.
+    ({'gen1': 2, 'gen2': 19}, {'gen1': 0, 'gen2': 9},
+     ['2 passes rated Red, Blue or Yellow offers and 0 found a rest after a trade, under 3']),
+    ({'gen1': 0, 'gen2': 0}, {'gen1': 0, 'gen2': 0},
+     [f'0 passes rated {games} offers and 0 found a rest after a trade, under 3'
+      for games in ('Red, Blue or Yellow', 'Gold, Silver or Crystal')])])
+def test_a_trial_counts_every_pass_until_the_stop_and_a_rest_after_a_trade(first, last, problems):
+    log = trial_log(passes=19, **first)
+    ended = log + trial_log(LINE.format(level='ERROR', name='loops', message='PokeSim is shutting down'), **last) if last else ''
+    assert image_trial.judge(trial_probes(), log, 6, image_trial.MIN_SECONDS, ended)[0] == problems
 
 
 def test_a_clean_trial_passes_even_while_the_boot_starts_nothing():
@@ -59,7 +76,7 @@ def test_a_clean_trial_passes_even_while_the_boot_starts_nothing():
         'restart 1 in a row')), image_trial.MIN_SECONDS, '1 adventure restart or unhealthy lines'),
     (trial_probes(), trial_log(failed=1), image_trial.MIN_SECONDS, '1 trade scheduler passes failed'),
     (trial_probes(), trial_log(gen2=2), image_trial.MIN_SECONDS,
-     '2 passes rated Gold, Silver or Crystal offers, under 3'),
+     '2 passes rated Gold, Silver or Crystal offers and 0 found a rest after a trade, under 3'),
     (trial_probes(), trial_log(summary=False), image_trial.MIN_SECONDS, 'no trade summary line'),
     (trial_probes(running=5), trial_log(), image_trial.MIN_SECONDS, '6 probes saw under 6 adventures running, lowest 5'),
     (trial_probes(health=1), trial_log(), image_trial.MIN_SECONDS, 'the health check failed at 6 probes'),
@@ -309,9 +326,16 @@ def test_a_changed_compose_file_is_the_one_the_trial_runs_and_names(tmp_path, re
         return {'url': 'https://app.example', 'wanted': 7}
 
     monkeypatch.setattr(image_trial, 'extract', extract)
-    monkeypatch.setattr(image_trial.subprocess, 'run',
-                        lambda command, **kwargs: SimpleNamespace(stdout='', returncode=0))
-    changed = tmp_path / 'changed.yaml'
+    changed, steps = tmp_path / 'changed.yaml', []
+
+    def docker(command, **kwargs):
+        step = next((word for word in ('stop', 'logs', 'down') if word in command), None)
+        steps.append(step)
+        if step == 'logs' and 'stop' in steps[-3:]:
+            kwargs['stdout'].write(trial_log())
+        return SimpleNamespace(stdout='f00d' if 'pokesim' in command else '', returncode=0)
+
+    monkeypatch.setattr(image_trial.subprocess, 'run', docker)
     for given, text in ((None, b'old'), (changed, b'with a pages mount')):
         changed.write_bytes(b'with a pages mount')
         shutil.rmtree(work, ignore_errors=True)
@@ -320,3 +344,5 @@ def test_a_changed_compose_file_is_the_one_the_trial_runs_and_names(tmp_path, re
         assert (work / 'trial' / 'compose.yaml').read_bytes() == text
         report = json.loads((reports / f'{SHA}.json').read_text(encoding='utf-8'))
         assert report['compose_sha256'] == hashlib.sha256(text).hexdigest()
+        # The summary the app writes as it stops counts too.
+        assert steps[-4:] == ['logs', 'stop', 'logs', 'down'] and report['trades']['lines'] == 1

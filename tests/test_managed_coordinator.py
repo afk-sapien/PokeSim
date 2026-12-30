@@ -1511,10 +1511,14 @@ def test_the_scheduler_logs_a_count_of_its_passes_every_five_minutes(setup, capl
     # The two Red games rated each other's offers in the first pass. The failed pass counts apart.
     line, = summaries()
     assert line == ('Automatic trading over 5 minutes: 2 passes, 1 failed, 1 rated Red, Blue or Yellow offers, '
-                    '0 rated Gold, Silver or Crystal offers')
+                    '0 rated Gold, Silver or Crystal offers, 1 and 0 rated none while such a game rested after a trade')
     assert not any(aid in line for aid in setup.peers)
     c._schedule()
     assert len(summaries()) == 1
+    # The stop writes the rest of the time.
+    c.start_scheduler()
+    c.close()
+    assert summaries()[1].startswith('Automatic trading over 0 minutes: 1 passes, 0 failed, ')
 
 
 def test_finished_trade_visits_are_read_once_and_each_new_trade_adds_its_own(setup):
