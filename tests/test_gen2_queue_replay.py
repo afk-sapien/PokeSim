@@ -4,18 +4,20 @@ import os
 
 import pytest
 
-from test_goal_catalogue import REPLAY_FRAMES, post_game
+from test_goal_catalogue import post_game
 from tests.test_gen2_requests import hunt, key_of, train
 
-# Enough for a training of two levels from a level under 20.
-TRAINING_FRAMES = 60000
+# These saves lack Flash and a Bicycle, which the bot fetches before it starts a request, about 30,000 and 60,000
+# frames in. Enough for both requests of the script, and for a training of two levels from a level under 20.
+REPLAY_FRAMES = 45000
+TRAINING_FRAMES = 120000
 
-# The policy steps at which a person asks for each change.
+# The policy steps at which a person asks for each change. The first request runs from about step 945.
 EDITS = {
     40: {'op': 'add', 'request': hunt('a', 129)},
-    60: {'op': 'add', 'request': hunt('b', 16, 'dvs', rating=2)},
-    80: {'op': 'move', 'id': 'b', 'place': 0},
-    400: {'op': 'cancel', 'id': 'a'},
+    1000: {'op': 'add', 'request': hunt('b', 16, 'dvs', rating=2)},
+    1050: {'op': 'move', 'id': 'b', 'place': 0},
+    1200: {'op': 'cancel', 'id': 'a'},
 }
 
 
