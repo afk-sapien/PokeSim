@@ -1,6 +1,7 @@
-"""Only the most trained copy of a species, and a trained shiny or event Pokémon, is a Trained floor.
-Another trained copy goes after every spare, so a PC full of them is not a deadlock."""
+"""Only the trained copy of a species with the highest level, and a trained shiny or event Pokémon, is a Trained
+floor. Another trained copy goes after every spare, so a PC full of them is not a deadlock."""
 from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 
 from full_red_pc import entries
@@ -33,12 +34,12 @@ def test_the_full_red_pc_frees_its_extra_trained_copies():
     rated = rate(entries(), red())
     line = queue(rated)
     assert not pcvalue.deadlocked(rated, 0)
-    assert len(line) == 42 and Counter(row.entry.dex for row in line)[141] == 21
+    assert len(line) == 43 and Counter(row.entry.dex for row in line)[141] == 21
     assert all((row.status, row.reason) == ('kept', 'Trained') for row in line)
     assert not any(is_shiny({'dvs': list(row.entry.dvs)}) or row.entry.origin == 'legendary' for row in line)
     for dex in {row.entry.dex for row in line}:
         top = max((row for row in rated if row.entry.dex == dex and trained(row)),
-                  key=lambda row: (sum(row.entry.stat_exp), row.entry.experience))
+                  key=lambda row: (row.entry.level, sum(row.entry.stat_exp), row.entry.experience))
         assert top.status == 'floor'
     assert all(row.status == 'floor' for row in rated if row.reason in ('Only copy', 'Best copy', 'Rarest copy'))
 
@@ -69,6 +70,69 @@ def test_one_trained_copy_of_a_species_stays_and_the_others_go_after_every_spare
     assert (rated[boxed].status, rated[boxed].reason) == ('kept', 'Trained')
     assert rated[spare].score > rated[extra].score
     assert [row.entry for row in queue(rated.values())] == [spare, extra, boxed]
+
+
+def graded(dex, copies, **inputs):
+    """{copy: its rating} for ``copies`` of one species, each with the rarity it is listed with."""
+    shares = {copy.dvs: share for copy, share in copies}
+    return {row.entry: row for row in rate([copy for copy, _ in copies],
+                                           Inputs(rarity=lambda _, dvs: shares[tuple(dvs)], **inputs))}
+
+
+def leveled(level, slot, stat_exp, dvs=PLAIN, **fields):
+    return replace(trainee(169, slot, stat_exp, dvs, **fields), level=level)
+
+
+def test_a_level_100_stays_beside_a_rarer_level_71_and_trained_shinies():
+    # Live Gold and its shinies at 70 to 93.
+    top = leveled(100, (0, 0), 200000, (9, 8, 8, 8, 8))
+    rare = leveled(71, (0, 1), 0, BEST)
+    shinies = [leveled(level, (0, attack), 400000, (0, attack, 10, 10, 10)) for level, attack in ((70, 10), (93, 11))]
+    rated = graded(169, [(top, 1 / 127), (rare, 1 / 10923), *((copy, 1 / 8192) for copy in shinies)])
+    assert rated[rare].reason == 'Rarest copy'
+    assert (rated[top].status, rated[top].reason) == ('floor', 'Trained')
+    assert queue(rated.values()) == []
+
+
+def test_a_level_100_stays_beside_a_more_trained_level_90():
+    # Live Crystal.
+    top, busy = leveled(100, (0, 0), 200000, (9, 8, 8, 8, 8)), leveled(90, (0, 1), 300000, (8, 9, 8, 8, 8))
+    best = leveled(20, (0, 2), 0, BEST)
+    rated = graded(169, [(top, 1 / 22), (busy, 1 / 27), (best, 1 / 5000)])
+    assert rated[top].status == 'floor'
+    assert [row.entry for row in queue(rated.values())] == [busy]
+
+
+def test_only_one_of_several_level_100_copies_is_a_trained_floor():
+    best = leveled(20, (0, 9), 0, BEST)
+    copies = [leveled(100, (0, index), 200000 + index, (8, 8, 8, 8, index)) for index in range(4)]
+    rated = graded(169, [(best, 1 / 5000), *((copy, 1 / 20) for copy in copies)])
+    assert [copy for copy in copies if rated[copy].status == 'floor'] == [copies[3]]
+    assert len(queue(rated.values())) == 3
+
+
+def test_a_copy_on_its_way_out_does_not_let_the_last_level_100_go():
+    best = leveled(20, (0, 9), 0, BEST)
+    low = leveled(90, (0, 1), 300000, (8, 8, 8, 8, 1))
+    for leaving in ({'trade': True, 'stock': True}, {'requested': 'release'}, {'role': True}, {'locked': True}):
+        out, held = leveled(100, (0, 0), 500000, **leaving), leveled(100, (0, 2), 200000, (8, 8, 8, 8, 2))
+        rated = graded(169, [(best, 1 / 5000), (out, 1 / 20), (held, 1 / 20), (low, 1 / 20)])
+        assert rated[held].status == 'floor' and rated[low].status == 'kept', leaving
+        # An offered level 100 is not let go either while only a lower one is sure to stay.
+        rated = graded(169, [(best, 1 / 5000), (out, 1 / 20), (low, 1 / 20)])
+        assert rated[out].status == rated[low].status == 'floor', leaving
+
+
+def test_a_partner_in_the_day_care_is_no_copy_that_stays():
+    """Neither generation rates it as held, so the level 100 one in the PC keeps its floor."""
+    from pokesim.gen2.release import entries as gen2_entries
+    from pokesim.policies.team import entries as gen1_entries
+    from test_gen2_storage_ledger import mon
+    boxed, lodger = mon(0, species=169), mon(1, species=169)
+    away = SimpleNamespace(party=(), stored=(boxed,), daycare=(lodger, None))
+    assert [row.record for row in gen2_entries(away, {})] == [boxed]
+    one = replace(gen1_snapshot([stored(0, level=100)]), daycare=stored(1, level=100))
+    assert len(gen1_entries(one)) == len(one.party) + 1
 
 
 def test_the_full_notice_clears_only_when_a_slot_is_free(tmp_path):

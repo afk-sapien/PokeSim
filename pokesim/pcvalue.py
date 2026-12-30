@@ -1,10 +1,10 @@
 """One value score for every Pokémon in the PC, and one rule for making room, in all six games.
 
 When room is needed, the lowest score goes first. Some never go (status floor): Keep-locked Pokémon,
-eggs, party members, the most trained copy of each species, every trained shiny or event Pokémon, the
-best and the rarest copy of each species (each Unown letter), and the copies a running plan relies on.
-Copies a plan, its evolution family or a linked adventure needs go after every spare (status kept).
-Level is not scored, since any copy can be trained.
+eggs, party members, the trained copy of each species with the highest level, every trained shiny or
+event Pokémon, the best and the rarest copy of each species (each Unown letter), and the copies a running
+plan relies on. Copies a plan, its evolution family or a linked adventure needs go after every spare
+(status kept). Level is not scored, since any copy can be trained.
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
@@ -366,8 +366,21 @@ def trained(entry):
 
 
 def held_for_good(entry):
-    """Whether a trained copy keeps its Trained floor beside a more trained one."""
+    """Whether a trained copy keeps its Trained floor beside one of a higher level."""
     return entry.origin == 'legendary' or shiny(entry)
+
+
+def trained_floors(copies):
+    """The trained ones among ``copies`` of one species that never go. One of the highest level stays, and any
+    other goes only when that one has at least its level. A copy the owner released, offered or locked, or one a
+    plan relies on, may leave the game, so it is not the one that stays while there is another. A trade locks the
+    copy it is about to send."""
+    ready = [entry for entry in copies if trained(entry)]
+    if not ready:
+        return frozenset()
+    top = max(ready, key=lambda entry: (not (entry.requested or entry.trade or entry.locked or entry.role),
+                                        entry.level, sum(entry.stat_exp), entry.experience))
+    return frozenset(entry for entry in ready if entry is top or entry.level > top.level or held_for_good(entry))
 
 
 def shiny(entry):
@@ -404,8 +417,7 @@ def _rate(entries, inputs, needed):
         # Another part, such as a gift's, can put a commoner copy first.
         known = [row for row in rated if row.rarity is not None]
         rarest = min(known, key=lambda row: row.rarity) if known else None
-        most_trained = max((row for row in rated if trained(row.entry)), default=None,
-                           key=lambda row: (sum(row.entry.stat_exp), row.entry.experience))
+        floors = trained_floors(copies)
         need = needed(group[0])
         own = need - inputs.demand.get(group[0], 0)
         if group[0] in inputs.focus:
@@ -425,8 +437,7 @@ def _rate(entries, inputs, needed):
             elif trained(row.entry):
                 # Only one plain trained copy per species is a floor, or trained copies fill the PC and
                 # nothing more can be caught.
-                floor = row is most_trained or held_for_good(row.entry)
-                row.status, row.reason = 'floor' if floor else 'kept', 'Trained'
+                row.status, row.reason = 'floor' if row.entry in floors else 'kept', 'Trained'
             elif index < need or row.entry in roles:
                 row.status = 'kept'
                 if row.entry not in roles:
