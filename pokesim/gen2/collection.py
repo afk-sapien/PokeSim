@@ -24,7 +24,7 @@ from ..planning.monitor import SPENT, STOOD_DOWN
 from .standdown import (exhausted, forget, forget_hunt, hold_key, hunt_count, hunt_key, rung_key,
                         search_expected, setup_key, spend, stand_down, standing_down, train_key)
 from .standdown import monitor as standdown_monitor
-from . import kinds, requests
+from . import bank, kinds, requests
 from .facts import facts
 
 log = logging.getLogger(__name__)
@@ -1119,25 +1119,30 @@ def held(policy, snapshot, mem, Goal):
     return goal
 
 
-def start_funding(policy, snapshot, Goal):
-    """Start a League run for prize money when the purse is short of what wanted work needs, or None."""
-    state = policy.collection
+def money_short(policy, snapshot):
+    """(the wallet wanted work needs when the money is short of it or 0, the Day Care pair that alone waits for it)."""
     from .breeding import BREED_KEY, next_pair
     from .ledger import BREEDING_FUNDS, funding_short
-    from .. import config
-    starter_gifts = getattr(config, 'LEAGUE_REWARDS', False) and not {152, 155, 158} <= snapshot.owned
     from .quests import static_wanted, ultra_shortfall
     from .store_stock import shortfall as store_shortfall
-    pair = None
-    if not (funding_short(policy, snapshot) or starter_gifts
-            or snapshot.can_catch and ultra_shortfall(policy, snapshot) and static_wanted(policy, snapshot)
-            or store_shortfall(policy, snapshot)):
-        # A Day Care pair waits for its money. None starts before Red is beaten.
-        if ('red' not in policy.completed or snapshot.money >= BREEDING_FUNDS or state.get('breeding')
-                or getattr(snapshot, 'daycare', None) is None or standing_down(policy, BREED_KEY)
-                or (pair := next_pair(policy, snapshot)) is None):
-            return None
-    if funding_closed(policy, snapshot):
+    wallet = (funding_short(policy, snapshot)
+              or snapshot.can_catch and static_wanted(policy, snapshot) and ultra_shortfall(policy, snapshot)
+              or store_shortfall(policy, snapshot))
+    # A Day Care pair waits for its money. None starts before Red is beaten.
+    if (wallet or 'red' not in policy.completed or snapshot.money >= BREEDING_FUNDS or policy.collection.get('breeding')
+            or getattr(snapshot, 'daycare', None) is None or standing_down(policy, BREED_KEY)
+            or (pair := next_pair(policy, snapshot)) is None):
+        return wallet or 0, None
+    return BREEDING_FUNDS, pair
+
+
+def start_funding(policy, snapshot, Goal):
+    """Start a League run for prize money when the purse is short of what wanted work needs and Mom's savings do not
+    cover it, or None."""
+    from .. import config
+    state, (wallet, pair) = policy.collection, money_short(policy, snapshot)
+    starter_gifts = getattr(config, 'LEAGUE_REWARDS', False) and not {152, 155, 158} <= snapshot.owned
+    if not starter_gifts and (not wallet or bank.savings(policy, snapshot, wallet)) or funding_closed(policy, snapshot):
         return None
     state['funding'] = snapshot.hall_of_fame_count + 1
     # What the run pays for, as the Queue page names it (jobs.now).
@@ -1159,7 +1164,7 @@ def short_work(rungs, mem, Goal, eggs):
     from .breeding import hatching, journey as breed, lodge
     from .celebi import journey as celebi
     from .champion_shop import journey as champion_shop
-    from .gamecorner import journey as prizes
+    from .gamecorner import coins_short, journey as prizes
     from .item_sources import phones, pickups
     from .npc_trades import journey as npc_trades
     from .quests import gifts, legends, stones, trade_items
@@ -1180,6 +1185,8 @@ def short_work(rungs, mem, Goal, eggs):
            'Learn about Headbutt encounters')
     lesson('rock_smash_tutor', 'EVENT_GOT_TM08_ROCK_SMASH', 'ROUTE_36', 'Route36RockSmashGuyScript',
            'Learn about Rock Smash encounters')
+    offer(bank.RUNG, ERRAND_FRAMES, lambda: bank.journey(
+        policy, snapshot, Goal, money_short(policy, snapshot)[0] or coins_short(policy.data, snapshot)), UPKEEP)
     offer('funding', LEAGUE_FRAMES, lambda: start_funding(policy, snapshot, Goal), UPKEEP)
     offer('pickups', ERRAND_FRAMES, lambda: pickups(policy, snapshot, mem, Goal))
     offer('gifts', ERRAND_FRAMES, lambda: gifts(policy, snapshot, Goal))
@@ -1416,6 +1423,7 @@ RUNGS = {
     'super_rod': 'get the Super Rod',
     'headbutt_tutor': 'learn about Headbutt encounters',
     'rock_smash_tutor': 'learn about Rock Smash encounters',
+    'mom': 'pick up savings from Mom',
     'funding': 'run the League for prize money',
     'returned': 'meet a returned legendary at its home',
     'pickups': 'pick up a stone that is offered only today',
@@ -1791,42 +1799,11 @@ def give_up(policy):
 
 def arrive(policy, snapshot):
     key = policy.goal.key
-    from .gamecorner import arrive as prize
-    result = prize(policy, snapshot)
-    if result is not None:
-        return result
-    from .teams import arrive as team
-    result = team(policy, snapshot)
-    if result is not None:
-        return result
-    from .breeding import arrive as breed
-    result = breed(policy, snapshot)
-    if result is not None:
-        return result
-    from .quests import arrive as gift
-    result = gift(policy, snapshot)
-    if result is not None:
-        return result
-    from .npc_trades import arrive as npc_trade
-    result = npc_trade(policy, snapshot)
-    if result is not None:
-        return result
-    from .item_sources import arrive as item_source
-    result = item_source(policy, snapshot)
-    if result is not None:
-        return result
-    from .store_stock import arrive as store
-    result = store(policy, snapshot)
-    if result is not None:
-        return result
-    from .champion_shop import arrive as champion_shop
-    result = champion_shop(policy, snapshot)
-    if result is not None:
-        return result
-    from .training import arrive as train
-    result = train(policy, snapshot)
-    if result is not None:
-        return result
+    from . import breeding, champion_shop, gamecorner, item_sources, npc_trades, quests, store_stock, teams, training
+    for site in (gamecorner, bank, teams, breeding, quests, npc_trades, item_sources, store_stock, champion_shop, training):
+        result = site.arrive(policy, snapshot)
+        if result is not None:
+            return result
     if key == 'collection_peer_store':
         return peer_store_arrive(policy, snapshot)
     if key == 'collection_release':

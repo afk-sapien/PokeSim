@@ -13,6 +13,7 @@ from ..ledger import empty_hunt, no_ball
 from ...runtime import policy as protocol
 from ...runtime.policy import Action
 from .. import requests
+from ..bank import LABEL, Savings
 from ..navigation import Navigator, can_surf
 from ..release import free_box
 from pokecore.gen2.ram import Memory
@@ -52,7 +53,7 @@ MENU_MODES = {Buy: 'Buy supplies', Sell: 'Sell a spare item', Storage: 'Manage P
               Give: 'Give a held item', Take: 'Take a held item', Fly: 'Fly to the next destination',
               FieldMove: 'Use a field move', Radio: 'Tune the radio', Teach: 'Teach a move',
               PutAway: 'Store a spare item in the PC', StoreOne: 'Store one copy of a full stack in the PC',
-              Toss: 'Toss a spare item'}
+              Toss: 'Toss a spare item', Savings: LABEL}
 
 
 def back_out(policy):
@@ -226,10 +227,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.learning = saved.learning
         self.partner_move = saved.partner_move
         menu = saved.menu
-        kinds = {**TASKS, 'Trade': Trade}
+        kinds = {**TASKS, **{task.__name__: task for task in (Trade, Coins, Prize, Slots, Savings)}}
         self.menu = restore(kinds[menu['kind']], menu['state']) if menu and menu.get('kind') in kinds else None
-        if menu and menu.get('kind') in {'Coins', 'Prize', 'Slots'}:
-            self.menu = {'Coins': Coins, 'Prize': Prize, 'Slots': Slots}[menu['kind']](**menu['state'])
         for errand in (self.heal, self.shop):
             errand.load_state_dict(saved.errands.get(errand.key, {}))
         self.interaction = saved.interaction

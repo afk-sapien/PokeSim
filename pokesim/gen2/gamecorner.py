@@ -9,8 +9,22 @@ from .quests import room_for_gift
 from .release import last_place
 
 
+def missing(data, snapshot):
+    return [row for row in prizes(data.game) if row[0] not in snapshot.owned]
+
+
+def coins_short(data, snapshot):
+    """The wallet that buys the coins for the next prize partner when the money is short of it, or 0."""
+    choices = missing(data, snapshot)
+    if not choices or data.items['COIN_CASE'] not in dict(snapshot.items):
+        return 0
+    coins = min(9950, (choices[0][1] + 49) // 50 * 50) - snapshot.coins
+    wallet = coins * 20 + 5000
+    return wallet if coins > 0 and snapshot.money < wallet else 0
+
+
 def journey(policy, snapshot, Goal):
-    choices = [row for row in prizes(policy.data.game) if row[0] not in snapshot.owned]
+    choices = missing(policy.data, snapshot)
     if not choices:
         return None
     species, price, city = choices[0]
@@ -22,12 +36,13 @@ def journey(policy, snapshot, Goal):
         if snapshot.coins > 9949:
             return Goal('collection_slots', 'Finish earning coins for the prize partner',
                         'CELADON_GAME_CORNER', 11, 6, 'right')
-        required = min(9950, (price + 49) // 50 * 50) - snapshot.coins
-        if snapshot.money < required * 20 + 5000:
+        wallet = coins_short(policy.data, snapshot)
+        if wallet:
+            from .bank import savings
             from .collection import funding_closed
             from .quests import static_wanted
-            # A legendary waiting in its room goes before a League run for coins.
-            if not funding_closed(policy, snapshot) and not static_wanted(policy, snapshot):
+            # Mom's savings and a legendary waiting in its room go before a League run for coins.
+            if not (savings(policy, snapshot, wallet) or funding_closed(policy, snapshot) or static_wanted(policy, snapshot)):
                 policy.collection.setdefault('funding', snapshot.hall_of_fame_count + 1)
             return None
         return policy.person(snapshot, 'collection_coins', 'Buy coins for the prize partner',

@@ -88,14 +88,17 @@ def red_beaten(policy, snapshot):
 
 
 def red_funding(policy, snapshot, Goal):
-    """Win League prize money before Red when the purse cannot restock healing items. Each loss halves the
-    money."""
+    """Fetch savings or win League prize money before Red when the purse cannot restock healing items. Each loss halves
+    the money."""
+    from . import bank
     from .collection import funding_closed, funding_run, league_funding
     goal = funding_run(policy, snapshot, Goal)
     if policy.collection.get('funding') is not None:
         return goal
     from .ledger import red_short
-    if not red_short(policy, snapshot) or funding_closed(policy, snapshot):
-        return None
+    wallet = red_short(policy, snapshot)
+    goal = bank.journey(policy, snapshot, Goal, wallet)
+    if goal or not wallet or funding_closed(policy, snapshot):
+        return goal
     policy.collection['funding'] = snapshot.hall_of_fame_count + 1
     return league_funding(policy, snapshot, Goal)
