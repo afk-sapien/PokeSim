@@ -100,6 +100,19 @@ def test_a_spare_that_nothing_covers_waits_for_the_level_100_doubles(monkeypatch
     assert set(gone[:2]) == {common, beaten} and gone[2] == double and set(gone[3:]) == {high, rare}
 
 
+@pytest.mark.parametrize('level', [31, 60])
+def test_a_spare_of_a_species_no_wild_one_becomes_waits_for_the_covered_copies(level, monkeypatch):
+    monkeypatch.setattr(pcvalue, 'TRADE_STOCK', 0)
+    pc = Pc(hard={16: 2, 21: 1})
+    pc.add(100, 60, 500)
+    rare = pc.add(level, 20, 3, stat_exp=())
+    pc.add(100, 60, 500, dex=19)
+    double = pc.add(100, 55, 20, dex=19)
+    pc.add(5, 60, 90, dex=21, stat_exp=())
+    low = pc.add(4, 20, 2, dex=21, stat_exp=())
+    assert pc.going() == [low, double, rare]
+
+
 def test_a_copy_of_a_plan_covers_no_other_one():
     pc = Pc()
     pc.add(100, 60, 500, role=True)

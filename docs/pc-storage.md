@@ -24,13 +24,21 @@ A single copy that stays covers another when it has at least its level and DVs a
 rare. A shiny covers no plain copy, and neither does one a plan uses. Releases go in this
 order:
 
-1. Spares of no use: covered, or below level 50 and more common than 1 in 100.
+1. Spares of no use: covered, or below level 50 and more common than 1 in 100. A species
+   that no wild Pokémon leads to, such as a starter's, waits for step 4.
 2. Covered copies below level 100 that would otherwise stay.
 3. Covered level 100 copies, the most common first.
 4. The other spares, and then the four plain ones kept for the next trades.
-5. Trained seconds and copies held for linked adventures, and last those from a friend.
+5. Trained seconds and copies held for linked adventures, and then those from a friend.
+6. A second shiny, or a second perfect Pokémon.
 
-A shiny, perfect, legendary, gift or locked Pokémon is never covered, nor is one that a plan, a
+The best shiny of each species is never released. A second one goes only below 5 free
+places, and only while another shiny of its species stays that has at least its level and
+is at least as rare. A shiny that is trained, level 100, locked, from a friend or in a plan
+always stays. Perfect Pokémon follow the same rule among themselves, but a trained second
+one may go. The release event names the level of the one that left and of the one that stays.
+
+A legendary, gift or locked Pokémon is never covered by a plain one, nor is one that a plan, a
 missing Pokédex entry or a linked adventure needs. A level 100 copy goes only when covered.
 After a covered copy went, the next one caught of its species must be at least as rare, and
 twice as rare as the rarest one held while that one is as rare.
