@@ -103,6 +103,26 @@ def test_the_day_care_wait_trains_or_collects_instead_of_pacing_goldenrod(data, 
     assert goal.key == key and goal.map_name != 'GOLDENROD_CITY' and not patrols
 
 
+@pytest.mark.parametrize('ended', ['won', 'lost'])
+def test_an_ended_league_run_is_closed_before_anything_may_ask_for_room(data, monkeypatch, ended):
+    """No release starts during a run, so a step that asked for room before the run is closed would wait for ever."""
+    from pokesim.gen2 import breeding, celebi, collection, contest, quests, requests
+    stub_activities(monkeypatch)
+    asked = {}
+    for module, name in [(requests, 'offer'), (quests, 'gifts'), (quests, 'legends'), (celebi, 'journey'),
+                         (contest, 'journey'), (breeding, 'journey'), (breeding, 'lodge')]:
+        def ask(first, *args, name=f'{module.__name__}.{name}', **kwargs):
+            asked.setdefault(name, collection.league_run_under_way(getattr(first, 'policy', first)))
+        monkeypatch.setattr(module, name, ask)
+    monkeypatch.setattr(collection, 'league_run', lambda *args: (None, SimpleNamespace(depth=1)))
+    monkeypatch.setattr(collection, 'league_restarted', lambda *args: False)
+    for party in ([lead()], [lead(), mon(175, box=None, position=1, egg=True)]):
+        policy = expedition(data)
+        policy.collection = {'funding': 3 if ended == 'won' else 4, 'league_entered': True}
+        collection.journey(policy, snapshot(party), clock(day=2), Goal)
+    assert len(asked) == 7 and not any(asked.values())
+
+
 def test_open_work_goes_ahead_of_a_phone_wait_since_the_call_rings_during_it(data, monkeypatch):
     """A call comes about every 25 game minutes and rings on any walk with phone service."""
     if data.game != 'crystal':
