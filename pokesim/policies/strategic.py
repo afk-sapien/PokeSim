@@ -207,6 +207,8 @@ class StrategicPolicy(Teller, Policy):
     job_rules = jobs
     # The emulator's progress_events.GoalWatch.
     goal_watch = None
+    # The last pc_rated answer. The next one rates again only the species that changed. Never saved.
+    last_rated = None
 
     def __init__(self, seed=None, starter=None):
         self.seed = seed
@@ -1817,8 +1819,9 @@ class StrategicPolicy(Teller, Policy):
         it is delivered, and ``extra`` rows an incoming Pokémon."""
         partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         rewards, requested, favor = self.release_inputs()
-        return self.pc.rated(snapshot, self.collection.project, self._preferences(), self.collection, partners,
-                             frozenset(rewards) | marks, requested, favor, extra, self.pc.team)
+        self.last_rated = self.pc.rated(snapshot, self.collection.project, self._preferences(), self.collection, partners,
+                                        frozenset(rewards) | marks, requested, favor, extra, self.pc.team, self.last_rated)
+        return self.last_rated
 
     def catch_rating(self, snapshot):
         """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""

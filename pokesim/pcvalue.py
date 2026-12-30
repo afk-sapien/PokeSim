@@ -340,8 +340,13 @@ class Rating(list):
         return {group: before[group] for group, copies in now.items()
                 if len(copies) == len(before[group]) and group[0] not in team and needed(group[0]) == self.needed(group[0])
                 and wants(inputs, group) == wants(self.inputs, group)
-                and all(entry.record is row.entry.record and entry == row.entry
+                and all(same_record(entry.record, row.entry.record) and entry == row.entry
                         for entry, row in zip(copies, before[group]))}
+
+
+def same_record(record, other):
+    """Whether one stands for the other. Generation I builds its records anew for each rating, so equal ones do."""
+    return record is other or isinstance(record, dict) and record == other
 
 
 def rate(entries, inputs=Inputs(), last=None):
