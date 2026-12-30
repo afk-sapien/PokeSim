@@ -515,15 +515,15 @@ def hold_prized(rated, need):
 
 
 def give_way(rated, need, inputs):
-    """Mark each plain copy of ``rated``, one species, that may be the last_resort: a level 100 shiny stays, and neither
-    a hunt, an evolution nor a linked adventure needs the copy."""
+    """Mark each plain copy of ``rated``, one species, that may be the last_resort: a level 100 shiny stays, no hunt,
+    evolution or linked adventure needs the copy, and it is no rarer than one in 1,000."""
     dex = rated[0].entry.dex
     if (len(rated) > need and dex not in LEGENDARY_DEX and dex not in inputs.focus
             and any(prize(row.entry) == 'shiny' and row.entry.level == 100 and not claimed(row.entry)
                     and row.status == 'floor' for row in rated)):
         for row in rated:
             row.yields = (row.status == 'floor' and row.entry.slot != INCOMING and coverable(row, inputs)
-                          and not scarce(row))
+                          and not scarce(row) and row.rarity >= 1 / 1000)
 
 
 def last_resort(rows):

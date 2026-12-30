@@ -203,6 +203,14 @@ def test_the_last_resort_takes_no_protected_copy(fields, inputs):
     assert pc.going() == []
 
 
+@pytest.mark.parametrize('one_in, goes', [(1000, True), (1001, False)])
+def test_the_last_resort_takes_no_copy_rarer_than_one_in_1000(one_in, goes):
+    pc = Pc()
+    pc.add(100, 50, 4, dvs=SHINY)
+    copy = pc.add(100, 65, one_in)
+    assert pc.going() == [copy] * goes
+
+
 def test_the_last_resort_takes_no_legendary_and_never_the_shiny():
     pc = Pc()
     pc.add(100, 50, 4, dex=150, dvs=SHINY)
