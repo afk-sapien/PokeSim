@@ -100,6 +100,17 @@ A person can skip a turn or move it up. A skipped turn counts as had, so another
 
 A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request. They look for a visit or an errand once a minute during a turn. The chase of a returned roaming beast is long work and takes turns with the catches.
 
+### Places to see
+
+Once a game day a finished adventure visits a place or a person only to see it, such as the museum, the old man who shows how to catch or, in Yellow, Pikachu itself. In Red, Blue and Yellow so far.
+
+- Each place is one row of a table (`policies/sights.py`): where to go, what to answer, what it needs, the words for the live page and the journal. The row form, the choice and the course of a visit are shared by both generations (`planning/sights.py`).
+- The place not visited for the longest time comes next. The diploma for a finished Pokédex and Professor Oak's rating come first, at once and outside the one a day. The diploma comes once and is a milestone in the journal.
+- A visit waits for a request that can run and for the end of a battle, a marathon, a League run, a paid entry of the Safari Zone or another visit. Then it cuts into the turn, which goes on after it.
+- At the best moment the bot stops for four seconds and the journal gets its one line with that picture. A visit that never shows the moment does not count.
+- A visit ends after 20 game minutes at the latest. Whether it worked or not, the place rests for three game days. A place with no way to it, a full bag or too little money makes it wait.
+- The Queue page says nothing about it, as with the other visits.
+
 ### League, Battle Tower and Bug-Catching Contest
 
 A League run earns money for a named job, such as the 3,000 a Day Care pair needs, and is never training or filler. None starts for a Game Corner prize while a missing legendary waits in its room. The Battle Tower and the Bug-Catching Contest are played for fun between two turns, at most once per game day each.
