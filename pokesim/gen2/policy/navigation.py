@@ -44,6 +44,18 @@ class NavigationPart:
         return (goal is not None and goal.key in self.WAIT_GOALS and self.menu is None
                 and self.data.map_ids.get(goal.map_name) == snapshot.map)
 
+    def _sides(self, entry, grid, x, y):
+        """(x, y, facing) of each tile someone at (x, y) can be talked to from, over a counter too."""
+        for face, (dx, dy) in DIRS.items():
+            for distance in (1, 2):
+                px, py = x - dx * distance, y - dy * distance
+                if not (0 <= px < entry['width'] and 0 <= py < entry['height']):
+                    continue
+                if distance == 2 and grid[(y - dy) * entry['width'] + x - dx] not in (0x90, 0x98):
+                    continue
+                if self.nav.passable(grid[py * entry['width'] + px]):
+                    yield px, py, face
+
     def person(self, snapshot, key, label, map_name, script):
         mid = self.data.map_ids[map_name]
         entry = self.data.maps[mid]
@@ -52,20 +64,11 @@ class NavigationPart:
                            if obj['event'] not in self.data.events or not snapshot.event(obj['event'])), matches[0])
         x, y = next(((x, y) for i, x, y in snapshot.objects if i == index), (obj['x'], obj['y'])) if snapshot.map == mid else (obj['x'], obj['y'])
         grid = self.nav.collision(replace(snapshot, map=mid), self.memory if snapshot.map == mid else None)
-        choices, approaches = [], []
-        for face, (dx, dy) in DIRS.items():
-            for distance in (1, 2):
-                point = (x - dx * distance, y - dy * distance)
-                if not (0 <= point[0] < entry['width'] and 0 <= point[1] < entry['height']):
-                    continue
-                if distance == 2 and grid[(y - dy) * entry['width'] + x - dx] not in (0x90, 0x98):
-                    continue
-                if not self.nav.passable(grid[point[1] * entry['width'] + point[0]]):
-                    continue
-                approaches.append((*point, face))
-                path = self.reachable_path(snapshot, mid, point)
-                if path is not None:
-                    choices.append((len(path), point[0], point[1], face))
+        # People out of view keep their tiles, or the side chosen flips each time one comes into view.
+        taken = {spot for i, spot in self.nav.objects.get(mid, {}).items() if i != index}
+        approaches = list(self._sides(entry, grid, x, y))
+        choices = [(len(path), px, py, face) for px, py, face in approaches if (px, py) not in taken
+                   and (path := self.reachable_path(snapshot, mid, (px, py))) is not None]
         if not choices:
             # Every approach is blocked for now. One the map regions join only waits on the people in the way.
             cut, surf = bool(snapshot.badges & 2), bool(snapshot.badges & 8)
@@ -80,7 +83,7 @@ class NavigationPart:
         """Path to a tile, or None when it cannot be reached right now. On the current map regions.route answers []
         for "same region, use local nav", which must not be read as "already there"."""
         same_map = snapshot.map == mid
-        path = self.nav.local(snapshot, [point], self.memory) if same_map else None
+        path = self.nav.local(snapshot, [point], self.memory, surf=can_surf(snapshot)) if same_map else None
         if path is not None:
             return path
         route = self.nav.regions.route(snapshot, mid, [point], cut=bool(snapshot.badges & 2),
