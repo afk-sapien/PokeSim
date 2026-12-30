@@ -168,7 +168,9 @@ def test_a_visit_catches_one_the_pc_would_let_go_and_leaves_the_rest(monkeypatch
     # The last place inside waits for a better one until the steps run out, since a visit without a place ends.
     for steps, last in ((101, False), (100, True)):
         memory[W_SAFARI_STEPS + 1] = steps
-        assert throws(one, one, other, party=(mon(level=80),) * 6, boxed_pokemon=((0, 25),) * 19) == last
+        room = dict(party=(mon(level=80),) * 6, boxed_pokemon=((0, 25),) * 19)
+        assert throws(one, one, other, enemy_shiny=True, **room)
+        assert throws(one, one, other, **room) == last
     assert throws(one, one, other) and throws(one, one, other)       # a ball that missed
     assert throws(other, one, other)                                 # the first one fled
     assert not throws(one, one, other, other) and not throws(other, one, other, other)
