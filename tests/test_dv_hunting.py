@@ -164,6 +164,21 @@ def test_dv_hunts_only_catch_a_copy_that_beats_every_held_copy():
     assert enemy_dvs(mem) == (15, 1, 3, 5, 7)
 
 
+def test_a_transformed_ditto_is_judged_by_its_own_dvs():
+    from pokecore.gen1 import W_ENEMY_BATTLE_STATUS3, W_TRANSFORMED_ENEMY_DVS
+    from pokesim.policies.battle import W_ENEMY_MON, W_ENEMY_SPECIES2, enemy_dvs, read_battler
+    from pokesim.strategy_data import SPECIES
+    ditto = next(species for species, data in SPECIES.items() if data.get('name') == 'DITTO')
+    mem = bytearray(0x10000)
+    mem[W_ENEMY_MON], mem[W_ENEMY_SPECIES2], mem[W_ENEMY_BATTLE_STATUS3] = sid(10), ditto, 8
+    mem[W_ENEMY_MON + 12:W_ENEMY_MON + 14] = b'\xff\xff'
+    mem[W_TRANSFORMED_ENEMY_DVS:W_TRANSFORMED_ENEMY_DVS + 2] = b'\x13\x57'
+    assert enemy_dvs(mem) == (15, 1, 3, 5, 7)
+    # A critical hit on it still reads the copied DVs.
+    enemy = read_battler(mem, W_ENEMY_MON)
+    assert (enemy.species, enemy.dvs) == (ditto, (15,) * 5)
+
+
 def test_isolated_league_side_opens_passage_before_another_local_hunt():
     from types import SimpleNamespace
     from pokesim.strategy_data import MAPS

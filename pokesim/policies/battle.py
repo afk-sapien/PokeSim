@@ -15,8 +15,8 @@ from ..ram import PartyMon
 from ..strategy_data import ITEMS, MAPS, MATCHUPS, MOVES, PRICES, SPECIES
 
 from pokecore.gen1 import (BIT_BADLY_POISONED, BIT_CONFUSED, BIT_SEEDED, BIT_TRANSFORMED, CANNOT_MOVE, W_BATTLE_MON,
-                           W_ENEMY_BATTLE_STATUS1, W_ENEMY_BATTLE_STATUS2, W_ENEMY_MON, W_ENEMY_SPECIES2,
-                           W_ENEMY_TOXIC_COUNTER, W_PLAYER_DISABLED_MOVE)
+                           W_ENEMY_BATTLE_STATUS1, W_ENEMY_BATTLE_STATUS2, W_ENEMY_DVS, W_ENEMY_MON, W_ENEMY_SPECIES2,
+                           W_ENEMY_TOXIC_COUNTER, W_PLAYER_DISABLED_MOVE, W_TRANSFORMED_ENEMY_DVS)
 from pokecore.gen1 import W_ENEMY_BATTLE_STATUS3 as W_ENEMY_STATUS3
 
 TRANSFORMED = 1 << BIT_TRANSFORMED
@@ -67,7 +67,8 @@ CURES = {ITEMS["ANTIDOTE"]: 8, ITEMS["BURN_HEAL"]: 16, ITEMS["ICE_HEAL"]: 32,
 @dataclass(frozen=True)
 class Foe(PartyMon):
     """``form`` is the species in battle, which differs from ``species`` once Transform copied the player's.
-    ``toxic`` is the Toxic counter while Toxic is on, else None."""
+    ``dvs`` are the ones in battle, copied as well (enemy_dvs has its own). ``toxic`` is the Toxic counter while
+    Toxic is on, else None."""
     form: int = 0
     seeded: bool = False
     toxic: int | None = None
@@ -89,15 +90,20 @@ def read_battler(mem, base):
         return PartyMon(b[0], *stats)
     # Transform copies the player's species over the foe's, and species2 keeps the one that was met.
     species = mem[W_ENEMY_SPECIES2] if mem[W_ENEMY_STATUS3] & TRANSFORMED else b[0]
-    return Foe(species, *stats, dvs=enemy_dvs(mem), form=b[0], seeded=bool(mem[W_ENEMY_BATTLE_STATUS2] >> BIT_SEEDED & 1),
+    return Foe(species, *stats, dvs=_dvs(mem, W_ENEMY_DVS), form=b[0], seeded=bool(mem[W_ENEMY_BATTLE_STATUS2] >> BIT_SEEDED & 1),
                toxic=mem[W_ENEMY_TOXIC_COUNTER] if mem[W_ENEMY_STATUS3] >> BIT_BADLY_POISONED & 1 else None,
                confused=bool(mem[W_ENEMY_BATTLE_STATUS1] >> BIT_CONFUSED & 1))
 
 
 def enemy_dvs(mem):
-    """The wild Pokémon's DVs, ordered HP, Attack, Defense, Speed, Special as stored copies are."""
-    attack, defense = mem[W_ENEMY_MON + 12] >> 4, mem[W_ENEMY_MON + 12] & 15
-    speed, special = mem[W_ENEMY_MON + 13] >> 4, mem[W_ENEMY_MON + 13] & 15
+    """The DVs a catch of the wild Pokémon keeps, its own even while it is transformed."""
+    return _dvs(mem, W_TRANSFORMED_ENEMY_DVS if mem[W_ENEMY_STATUS3] & TRANSFORMED else W_ENEMY_DVS)
+
+
+def _dvs(mem, address):
+    """Ordered HP, Attack, Defense, Speed, Special as stored copies are."""
+    attack, defense = mem[address] >> 4, mem[address] & 15
+    speed, special = mem[address + 1] >> 4, mem[address + 1] & 15
     return (hp_dv(attack, defense, speed, special), attack, defense, speed, special)
 
 
