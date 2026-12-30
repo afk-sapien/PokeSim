@@ -28,6 +28,7 @@ from .play_clock import PlayClock
 from .palettes import PALETTES, recolor, validate_palette
 from .policies import make_policy
 from .policies.battle import BALLS, W_ENEMY_MON, can_leave, read_battler, shiny_refusal
+from .policies.collection import takes_turn
 from .policies.team import storage_headroom
 from .ram import SPECIES_NAMES, Snapshot, end_damaged_nicknames, read_snapshot, start_wild_battle
 from .runtime.game_loop import Decider, GameLoop, gen1_options, write_gen1_options
@@ -116,6 +117,11 @@ class Gen1Unstick(Unstick):
         if over:
             log.warning('%s and the League attempt restarted without a new Hall of Fame entry, calling it off', self.why)
         return over
+
+    def turn(self):
+        collection = getattr(self.game.policy, 'collection', None)
+        project = getattr(collection, 'project', None)
+        return collection.rotation if project and takes_turn(project) else None
 
     def restore(self, paths):
         live = self.game._state_bytes()
