@@ -17,7 +17,7 @@ from test_duplicates import snapshot
 from test_gen2_trade_listings import boxed, emu as gen2_emu  # noqa: F401  (fixture)
 from test_managed_coordinator import setup  # noqa: F401  (fixture)
 from test_preparation import participant, storage_menu, storage_step  # noqa: F401  (fixture)
-from test_preparation_storage_cleanup import full_storage
+from test_preparation_storage_cleanup import full_storage, own_policy
 from test_trade_offers import offer_request, offers  # noqa: F401  (fixture)
 
 
@@ -64,18 +64,19 @@ def test_gen2_keeps_a_queued_pokemon_out_of_every_trade(gen2_emu, tmp_path, monk
 
 def test_a_queued_pokemon_is_never_the_spare_a_trade_releases_for_room(participant):  # noqa: F811
     emu, snap, candidate = participant
-    full = full_storage(snap, candidate)
+    policy, full = own_policy(emu), full_storage(snap, candidate)
     preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
     emu.snapshot, emu.policy = full, queue_for(asdict(full.stored_details[1]))
     assert emu.preparation._storage_preferences()[identity(asdict(full.stored_details[1]))]['state'] == 'locked'
     everyone = queue_for(*map(asdict, full.stored_details))
-    assert not preparation.sealed(full, preparation.with_queued_kept({}, full, queue_for()))
-    assert preparation.sealed(full, preparation.with_queued_kept({}, full, everyone))
+    assert not preparation.sealed(full, preparation.with_queued_kept({}, full, queue_for()), policy)
+    assert preparation.sealed(full, preparation.with_queued_kept({}, full, everyone), policy)
 
 
 def test_making_room_for_a_trade_never_weakens_what_keeps_a_pokemon(participant):  # noqa: F811
     from pokecore.identity import dex_of
     emu, snap, candidate = participant
+    own_policy(emu)
     full = full_storage(snap, candidate)
     locked, picked = (identity(asdict(mon)) for mon in full.stored_details[1:3])
     emu.store.set_trade_preference(locked, {'state': 'locked'})
