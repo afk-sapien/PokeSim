@@ -397,7 +397,7 @@
 @media (max-width: 640px) {
   .pc-detail-head {
     grid-template-areas: "plate ." "plate where" "plate line" "name name" "tags tags";
-    grid-template-rows: 1fr auto auto auto auto;
+    grid-template-rows: minmax(48px, 1fr) auto auto auto auto;
     gap: 0 var(--s3);
     padding-right: var(--pad);
   }
