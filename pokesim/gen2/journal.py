@@ -20,9 +20,16 @@ TRAINER_NAMES = (
     'Medium', 'Boarder', 'Pokéfan', 'Kimono Girl', 'Twins', 'Pokéfan', 'Red', 'Blue', 'Officer', 'Rocket Grunt',
     'Mysticalman')
 RIVALS = frozenset({9, 42})
+RED = 63
 ELITE_FOUR = frozenset({11, 13, 14, 15, 16})        # Will, Bruno, Karen, Koga and the Champion, Lance
 NOTABLE_TRAINERS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 17, 18, 19, 21, 26, 35, 46, 64, 51, 55, 63}) | RIVALS
 UNNAMED = frozenset({'', '???'})                     # the cartridge names the rival ??? until the player does
+
+
+def trainer_name(tc, rival):
+    if tc in RIVALS:
+        return 'the rival' if rival in UNNAMED else f'rival {rival}'
+    return TRAINER_NAMES[tc] if 0 < tc < len(TRAINER_NAMES) else f'trainer #{tc}'
 
 
 def _label(mon):
@@ -51,6 +58,14 @@ def _key_items(data, snapshot):
     return [item for item, _ in pockets.get('key', ())] + [item for item, _ in pockets.get('machines', ()) if item in hms]
 
 
+def blackout(data, fought, snapshot, event):
+    """The row for a party that fainted in the battle ``fought``."""
+    foe = f' fighting a {_species(data, fought.enemy_species)}' if fought.in_battle == 1 else ''
+    red = fought.in_battle == 2 and fought.trainer_class == RED
+    return event('blackout', 'Lost to Red' if red else 'Blacked out!',
+                 f'The whole party fainted on {snapshot.map_name}{foe}.', priority=HIGH if red else LOW)
+
+
 def events(before, snapshot, history, data, event, last=None):
     """The rows for what changed between two consecutive snapshots.
 
@@ -72,16 +87,11 @@ def events(before, snapshot, history, data, event, last=None):
                     and old.hp > 0 and mon.hp == 0 and not snapshot.all_fainted):
                 out.append(event('faint', f'{_label(mon)} fainted', priority=MINIMAL, notable=False))
     if snapshot.all_fainted and not before.all_fainted:
-        fought = lost or snapshot
-        foe = f' fighting a {_species(data, fought.enemy_species)}' if fought.in_battle == 1 else ''
-        out.append(event('blackout', 'Blacked out!', f'The whole party fainted on {snapshot.map_name}{foe}.',
-                         priority=LOW))
+        out.append(blackout(data, lost or snapshot, snapshot, event))
 
     if before.in_battle == 2 and snapshot.in_battle == 0 and not (before.all_fainted or snapshot.all_fainted):
         tc = before.trainer_class
-        name = TRAINER_NAMES[tc] if 0 < tc < len(TRAINER_NAMES) else f'trainer #{tc}'
-        if tc in RIVALS:
-            name = 'the rival' if snapshot.rival_name in UNNAMED else f'rival {snapshot.rival_name}'
+        name = trainer_name(tc, snapshot.rival_name)
         priority = URGENT if tc in ELITE_FOUR else HIGH if tc in NOTABLE_TRAINERS else MINIMAL
         out.append(event('trainer', f'Defeated {name}', f'On {snapshot.map_name}.', priority=priority,
                          notable=priority > MINIMAL))
@@ -140,8 +150,28 @@ def party_events(before, snapshot, data, event):
     return out
 
 
+def savings(menu, before, snapshot, event):
+    """The row for money Mom handed over."""
+    from .bank import Savings
+    if not isinstance(menu, Savings) or before is None or snapshot.money <= before.money:
+        return []
+    return [event('money', f'Picked up ${snapshot.money - before.money:,} of savings from Mom', priority=LOW)]
+
+
 def _member(mon):
     return [mon.species, mon.trainer_id, list(mon.dvs)]
+
+
+def fed(menu, snapshot, event):
+    """The one row of a visit to the bag that gave vitamins, once it closes the bag."""
+    from .menus import Vitamins
+    if not isinstance(menu, Vitamins) or menu.phase != 'exit' or menu.told or not menu.given:
+        return []
+    menu.told, data = True, snapshot.data
+    counts = [f'{count} {data.item_names[data.items[name]]}' for name, count in menu.given.items()]
+    mon = snapshot.party[menu.slot]
+    return [event('item', f'{_label(mon)} got {" and ".join(filter(None, (", ".join(counts[:-1]), counts[-1])))}',
+                  'Vitamins from the bag make it stronger before it trains toward level 100.', priority=LOW, species=mon.species)]
 
 
 class Releases:

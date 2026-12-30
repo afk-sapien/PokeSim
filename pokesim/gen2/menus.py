@@ -23,6 +23,8 @@ MAX_STEPS = 600
 RADIO_MAX_STEPS = 300
 # A slot session is hundreds of rounds.
 SLOT_MAX_STEPS = 12000
+# Up to ten each of five vitamins.
+VITAMIN_MAX_STEPS = 3000
 # Screens before Continue. No menu exists there, so a task ends and leaves the screen alone.
 PRE_GAME = ('title', 'main_menu')
 
@@ -449,6 +451,48 @@ class Remedy(CoreTask):
         return UseItem(self.item, self.slot, **self.options(snapshot))
 
 
+class UseInBag(UseItem):
+    """A use that ends in the bag, where the next one starts."""
+
+    def resting(self, obs, seen):
+        return obs.screen == 'bag' or super().resting(obs, seen)
+
+
+@dataclass
+class Vitamins(CoreTask):
+    """Give a party member all the vitamins it can take in one visit to the bag (vitamins.py)."""
+    slot: int
+    member: str | None = None
+    # Copies given by item name, for the journal.
+    given: dict = field(default_factory=dict)
+    told: bool = field(default=False, kw_only=True)
+
+    leave = True
+
+    @property
+    def use(self):
+        return getattr(self, 'machine', None)
+
+    def key(self):
+        return (*super().key(), sum(self.given.values()))
+
+    def build(self, snapshot):
+        from .vitamins import following
+        mon = tracked(self, snapshot)
+        self.name = mon and following(snapshot, mon)
+        return UseInBag(snapshot.data.items[self.name], self.slot, **self.options(snapshot)) if self.name else None
+
+    def after(self, done):
+        if done.completed:
+            self.given[self.name] = self.given.get(self.name, 0) + 1
+
+    def end(self, mem):
+        if getattr(self, 'machine', None) is not None and self.result.completed:
+            self.machine, self.steps = None, 0
+            return 'wait'
+        return super().end(mem)
+
+
 @dataclass
 class Lead(CoreTask):
     slot: int
@@ -697,4 +741,5 @@ class Flee(CoreTask):
 
 
 TASKS = {cls.__name__: cls for cls in (Teach, Buy, Sell, PutAway, StoreOne, Toss, Use, Register, UseOn, Storage, Remedy, Lead, FieldMove, Fly, Give, Take,
-                                       Throw, Send, Attack, Flee, Forget, ChangeBox, Release, Learn, Radio, DayCare, ShowPartner)}
+                                       Throw, Send, Attack, Flee, Forget, ChangeBox, Release, Learn, Radio, DayCare, ShowPartner,
+                                       Vitamins)}

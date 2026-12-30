@@ -262,16 +262,16 @@ def test_gen2_league_funding_covers_the_day_care_fees_or_a_ball_floor(monkeypatc
     from pokesim.gen2 import ledger
     # The floor is the five balls a hunt needs, bought in the shop's best ball.
     policy, snapshot = money_policy(balls=[('POKE_BALL', 3)], money=5999)
-    assert ledger.funding_short(policy, snapshot) == 'balls'
+    assert ledger.funding_short(policy, snapshot) == 6000
     snapshot.money = 6000
     assert ledger.funding_short(policy, snapshot) is None
     policy, snapshot = money_policy(balls=[('MASTER_BALL', 1), ('POKE_BALL', 4)], money=0)
-    assert ledger.funding_short(policy, snapshot) == 'balls'
+    assert ledger.funding_short(policy, snapshot) == 6000
     policy, snapshot = money_policy(balls=[('POKE_BALL', 5)], money=0)
     assert ledger.funding_short(policy, snapshot) is None
     owe(monkeypatch, 700)
     snapshot.money = 1699
-    assert ledger.funding_short(policy, snapshot) == 'daycare'
+    assert ledger.funding_short(policy, snapshot) == 1700
 
 
 def test_gen2_red_funding_is_the_cost_of_restocking_the_potions():

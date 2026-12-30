@@ -5,6 +5,7 @@ from ..planning.monitor import Backoff
 from ..planning.rotation import TURN
 from .facts import facts
 from .item_sources import limited
+from .ledger import STACK
 from .standdown import STAND_DOWN, explore_key as key, stand_down, standing_down
 from .tower import picked_trees
 
@@ -19,8 +20,10 @@ FERRY = 'FAST_SHIP'
 
 
 def _people(data, memory):
-    """(map name, script, hidden event, beaten event or None, tree number or None) of each trainer and berry tree."""
+    """(map name, script, hidden event, beaten event or None, tree number or None, its berry or None) of each trainer
+    and berry tree."""
     names = {number: name for name, number in data.events.items()}
+    gives, berries = data.symbols['FruitTreeItems']
     found = []
     for entry in data.maps.values():
         for person in entry['objects']:
@@ -30,22 +33,29 @@ def _people(data, memory):
             bank, address = data.symbols[person['script']]
             first, second = memory[bank, address:address + 2]
             if trainer and (beaten := names.get(first | second << 8)):
-                found.append((entry['constant'], person['script'], person['event'], beaten, None))
+                found.append((entry['constant'], person['script'], person['event'], beaten, None, None))
             elif tree and first == command(data.game, 'fruittree'):    # The number of the tree follows it.
-                found.append((entry['constant'], person['script'], person['event'], None, second - 1))
+                berry, = memory[gives, berries + second - 1:berries + second]
+                found.append((entry['constant'], person['script'], person['event'], None, second - 1, berry))
     return tuple(found)
+
+
+def roomy(snapshot):
+    """Whether the Items pocket has places to spare for a berry or a gift."""
+    return len(snapshot.pockets['items']) <= POCKET - SPARE
 
 
 def open_people(policy, snapshot, mem):
     """{map name: [(script, label)]} of the trainers left to beat and the trees with a berry today."""
     data = policy.data
     people = facts(policy).answer('people to meet', (), lambda: _people(data, mem.memory))
-    ripe = len(snapshot.pockets['items']) <= POCKET - SPARE
+    # One more of a kind in the bag takes no new place.
+    room, more = roomy(snapshot), {item for item, count in snapshot.pockets['items'] if count < STACK}
     picked = picked_trees(mem)
     found = {}
-    for place, script, hidden, beaten, tree in people:
+    for place, script, hidden, beaten, tree, berry in people:
         if (hidden in data.events and snapshot.event(hidden) or standing_down(policy, key(script), WAIT)
-                or (snapshot.event(beaten) if beaten else not ripe or picked >> tree & 1)):
+                or (snapshot.event(beaten) if beaten else not (room or berry in more) or picked >> tree & 1)):
             continue
         found.setdefault(place, []).append((script, 'Battle a trainer never beaten' if beaten else 'Pick a berry'))
     return found

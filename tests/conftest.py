@@ -3,7 +3,8 @@ from copy import deepcopy
 import pytest
 
 from pokesim.app import watchdog
-from pokesim.gen2 import collection
+from pokesim.gen2 import collection, sights as gen2_sights
+from pokesim.policies import sights
 from pokesim.store import Store
 from tests.game_data import gen2_game
 from tests.shared_reads import SharedReads
@@ -27,6 +28,14 @@ def data(real_data):
 def roomy_disk(monkeypatch):
     """This machine's free space must not decide whether the watchdog raises a disk alert."""
     monkeypatch.setattr(watchdog, 'free_bytes', lambda root: ROOMY_DISK_BYTES)
+
+
+@pytest.fixture(autouse=True)
+def only_its_own_tests_visit_places(request, monkeypatch):
+    """A finished run would visit a place for fun before the turn a test is about."""
+    if request.module.__name__.rpartition('.')[2] not in ('test_sights', 'test_gen2_sights'):
+        monkeypatch.setattr(sights, 'ROWS', ())
+        monkeypatch.setattr(gen2_sights, 'ROWS', ())
 
 
 @pytest.fixture(autouse=True)

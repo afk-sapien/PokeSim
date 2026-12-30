@@ -377,7 +377,7 @@ async function refreshState() {
     }
     if (!game) return
     set('#live-heading', 'textContent', game.map_name)
-    set('#game-activity', 'textContent', paused && !manualMode && game.enemy_shiny ? '★ Shiny encounter paused. Take control to choose what happens next.' : !game.in_battle ? '' : game.opponent ? `Trainer battle, ${game.opponent}` : `Wild encounter${game.enemy_shiny ? ', ★ Shiny' : ''}, ${game.enemy || 'Pokémon'}, Lv. ${game.enemy_level}`)
+    set('#game-activity', 'textContent', paused && !manualMode && game.enemy_shiny ? '★ Shiny encounter paused. Take control to choose what happens next.' : !game.in_battle ? '' : game.opponent ? `Battle with ${game.opponent}` : `Wild encounter${game.enemy_shiny ? ', ★ Shiny' : ''}, ${game.enemy || 'Pokémon'}, Lv. ${game.enemy_level}`)
     const clock = state.play_clock
     const time = clock?.display || game.playtime
     set('#playtime', 'textContent', time.split(':').slice(0, 2).map((v) => v.padStart(2, '0')).join(':') + (clock?.lower_bound ? '+' : ''))
@@ -423,7 +423,7 @@ async function refreshState() {
   }
 }
 
-const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', release: 'Released', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
+const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', visit: 'Visit', release: 'Released', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
 // Gold, Silver and Crystal log every new owned entry as a catch titled "… joined the Pokédex",
 // also for a gift, a trade, a hatch or an evolution.
 const eventLabel = (event) => event.type === 'catch' && / joined the Pokédex$/.test(event.title) ? 'Pokédex entry' : EVENT_LABELS[event.type] || 'Journal'

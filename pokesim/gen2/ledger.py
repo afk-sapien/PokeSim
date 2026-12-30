@@ -33,12 +33,14 @@ PARTY_SIZE = 6
 STACK = 99
 # Items each plan uses from the bag. wanted_items adds the evolution items.
 WANTS = {
-    'training': ('EXP_SHARE', 'EVERSTONE'),
+    'training': ('EXP_SHARE', 'EVERSTONE', 'HP_UP', 'PROTEIN', 'IRON', 'CARBOS', 'CALCIUM'),
     'battle': ('FULL_RESTORE', 'MAX_POTION', 'HYPER_POTION', 'SUPER_POTION', 'POTION', 'MAX_REVIVE', 'REVIVE',
                'FULL_HEAL', 'ANTIDOTE', 'AWAKENING', 'PARLYZ_HEAL', 'BURN_HEAL', 'ICE_HEAL'),
     'champion shop': tuple(SUPPLIES),
     'battle tower': ('PRZCUREBERRY', 'LEFTOVERS'),
 }
+# Of no use to any plan, so a visit to the PC stores them (training.arrive).
+UNUSED = ('GOLD_LEAF', 'DRAGON_FANG', 'POLKADOT_BOW', 'X_ACCURACY')
 # Sold for money when the wallet runs dry, so they leave the bag last.
 VALUABLES = ('NUGGET', 'PEARL', 'BIG_PEARL', 'STARDUST', 'STAR_PIECE')
 # Added to a valuable's worth so every ordinary entry goes before any valuable.
@@ -697,7 +699,8 @@ def supplies(policy, snapshot):
     from .quests import ULTRA_STOCK, static_wanted
     data = policy.data
     collection = policy.collection
-    unique = policy.goal is not None and policy.goal.key in {'sudowoodo', 'snorlax', 'collection_lapras'}
+    goal = getattr(policy.goal, 'key', None)
+    unique = goal in {'sudowoodo', 'snorlax', 'collection_lapras'}
     # The phase is the ladder rung this decision picked.
     meeting = collection.get('phase') in {'legends', 'returned'}
     stocking = meeting or unique
@@ -720,13 +723,9 @@ def supplies(policy, snapshot):
                                                                    or snapshot.badges == 65535):
         inventory = dict(snapshot.items)
         count = sum(inventory.get(data.items[name], 0) for name in POTIONS)
-        if (policy.goal is not None and policy.goal.key in LEAGUE_GOALS
-                or snapshot.badges & 0xFF == 0xFF and not snapshot.hall_of_fame_count):
+        if goal in LEAGUE_GOALS or snapshot.badges & 0xFF == 0xFF and not snapshot.hall_of_fame_count:
             # The kit keeps money for a second League run, between tries too.
-            revives = sum(inventory.get(data.items[name], 0) for name in ('REVIVE', 'MAX_REVIVE'))
-            restores, extra = boss.kit(count, revives, snapshot.money - held_money(data, snapshot),
-                                       price(data, 'HYPER_POTION'), price(data, 'REVIVE'))
-            kit = [row for row in (('potions', ('HYPER_POTION',), restores), ('revives', ('REVIVE',), extra)) if row[2]]
+            kit = boss_kit(data, snapshot)
             if snapshot.hall_of_fame_count:
                 return rows + kit
             # Before the first Hall of Fame a legendary waits for the League, so the kit ranks ahead of Ultra Balls.
@@ -736,11 +735,28 @@ def supplies(policy, snapshot):
         revives = inventory.get(data.items['REVIVE'], 0)
         if revives < REVIVE_LOW:
             rows.append(('revives', ('REVIVE',), REVIVE_FULL - revives))
+    elif goal == 'red':
+        rows += boss_kit(data, snapshot)
     if cure_wanted(policy, snapshot):
         rows.append(('cures', CURE_NAMES, CURE_STOCK))
     if not stocking and not (legendary and ultras < ULTRA_STOCK) and early_refill(policy, snapshot):
         rows.append(('early_balls', ball_names(snapshot), BALL_REFILL))
     return rows
+
+
+def kit_state(data, snapshot):
+    """What the rules of the League kit (boss.kit, boss.kit_floor) read: the restores and Revives held and their prices."""
+    held = dict(snapshot.items)
+    return (sum(held.get(data.items[name], 0) for name in POTIONS),
+            sum(held.get(data.items[name], 0) for name in ('REVIVE', 'MAX_REVIVE')),
+            price(data, 'HYPER_POTION'), price(data, 'REVIVE'))
+
+
+def boss_kit(data, snapshot):
+    """The shop's rows for the League kit, which a later battle with Red takes too (red.py)."""
+    count, revives, *prices = kit_state(data, snapshot)
+    restores, extra = boss.kit(count, revives, snapshot.money - held_money(data, snapshot), *prices)
+    return [row for row in (('potions', ('HYPER_POTION',), restores), ('revives', ('REVIVE',), extra)) if row[2]]
 
 
 def early_refill(policy, snapshot):
@@ -771,22 +787,21 @@ def spare_throw(policy, snapshot, species):
 
 
 def funding_short(policy, snapshot):
-    """The money need a League run pays for, 'daycare' or 'balls', or None."""
+    """The wallet that pays the Day Care or the balls a hunt needs when the money is short of it, or None."""
     data = policy.data
-    needs = money_needs(data, snapshot)
-    if 'daycare' in needs and snapshot.money < held_money(data, snapshot):
-        return 'daycare'
+    if 'daycare' in money_needs(data, snapshot) and snapshot.money < (wallet := held_money(data, snapshot)):
+        return wallet
     # The Ultra Balls a due legendary trip keeps count here, or a League run would come before the trip.
     if hunt_balls(policy, snapshot, every=True) >= HUNT_BALLS:
         return None
-    best = ball_names(snapshot)[0]
-    return 'balls' if snapshot.money < held_money(data, snapshot, 'balls') + price(data, best) * HUNT_BALLS else None
+    wallet = held_money(data, snapshot, 'balls') + price(data, ball_names(snapshot)[0]) * HUNT_BALLS
+    return wallet if snapshot.money < wallet else None
 
 
 def red_short(policy, snapshot):
-    """Whether the potions run low before Red and the money past the reservations cannot restock them."""
+    """The wallet that restocks the potions before Red when they run low and the money is short of it, or 0."""
     data = policy.data
     inventory = dict(snapshot.items)
     count = sum(inventory.get(data.items[name], 0) for name in POTIONS)
-    return (count < POTION_LOW
-            and snapshot.money < held_money(data, snapshot) + price(data, POTIONS[-1]) * (POTION_FULL - count))
+    wallet = held_money(data, snapshot) + price(data, POTIONS[-1]) * (POTION_FULL - count)
+    return wallet if count < POTION_LOW and snapshot.money < wallet else 0

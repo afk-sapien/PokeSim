@@ -133,6 +133,7 @@ def test_items_player_dex_clock_daycare(version):
     memory.put('wStartDay', [2])
     memory.put('wDST', [0x80])
     clock = state.read_clock(memory, version)
+    assert state.clock_hour(memory, version) == 13
     assert clock['weekday'] == 'Tuesday' and clock['hours'] == 13 and clock['minutes'] == 5
     assert clock['time_of_day'] == 'day' and clock['start']['day'] == 2 and clock['daylight_saving']
 

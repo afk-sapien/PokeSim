@@ -589,9 +589,20 @@ class Emulator(EmulatorBase):
         invariants.reported(self, snapshot, lambda event: self._event(event, snapshot))
 
     def _event(self, event, snapshot):
-        shot = self._shot_png()
+        arrived = event.type == 'map'
+        shot = None if arrived else self._shot_png()
         # Timeline-only entries such as faints and first sightings keep a picture but no save.
-        self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None)
+        eid = self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None, push=not arrived)
+        if arrived:
+            self._picture_later(eid, event, snapshot.map)
+
+    def _image(self):
+        return self.pb.screen.image
+
+    def _loaded_map(self):
+        from pokecore.gen2.ram import Memory
+        memory = Memory(self.pb.memory, self.data)
+        return memory.byte('wMapGroup') * 256 + memory.byte('wMapNumber')
 
     def _note_achievement(self, event, eid):
         if achieved(event.type, event.title):
@@ -688,7 +699,9 @@ class Emulator(EmulatorBase):
         self._note_league_entry(before, snapshot)
         for event in journal.events(before, snapshot, self.history, self.data, Event, self.last_battle):
             self._event(event, snapshot)
-        for event in self.releases.observe(self.policy.menu, snapshot, self.data, Event, self._pc_value_text):
+        for event in (*journal.savings(self.policy.menu, before, snapshot, Event),
+                      *self.releases.observe(self.policy.menu, snapshot, self.data, Event, self._pc_value_text),
+                      *journal.fed(self.policy.menu, snapshot, Event)):
             self._event(event, snapshot)
         from ..pcvalue import full_event, full_notice
         from .release import headroom

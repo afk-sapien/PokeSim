@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import adventure_counters, progress, progress_events, stall_truth
 from .checkpoints import CheckpointStore, compress_state
-from .state import domains, schema
+from .state import domains, journal, schema
 
 log = logging.getLogger(__name__)
 
@@ -169,9 +169,10 @@ class Store:
             with self.transaction():
                 self.db.execute("UPDATE events SET shot=? WHERE id=?", (path.name, eid))
 
-    def events(self, limit=50, notable_only=False, types=None, before=None, min_priority=None) -> list[dict]:
+    def events(self, limit=50, notable_only=False, types=None, before=None, min_priority=None, on_page=False) -> list[dict]:
+        """The newest entries. ``on_page`` leaves out those no page shows (journal.ON_PAGE)."""
         q, args = "SELECT * FROM events", []
-        conds = []
+        conds = [journal.ON_PAGE] if on_page else []
         if notable_only:
             conds.append("notable=1")
         if min_priority:

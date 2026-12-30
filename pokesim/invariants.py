@@ -258,7 +258,8 @@ def menu_task(policy):
     if menu is not None:
         from .gen2.collection import hunt_key
         species = getattr(getattr(policy, 'goal', None), 'species', None)
-        return menu, policy.task_key(menu) + ((hunt_key(species),) if species is not None else ())
+        # Of a visit that gives many vitamins each one counts for itself.
+        return getattr(menu, 'use', menu), policy.task_key(menu) + ((hunt_key(species),) if species is not None else ())
     shortcut = getattr(policy, 'shortcut', None)
     machine = getattr(shortcut, 'machine', None)
     return (machine, shortcut.key) if machine is not None else (None, None)

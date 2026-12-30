@@ -13,6 +13,7 @@ from ..ledger import empty_hunt, no_ball
 from ...runtime import policy as protocol
 from ...runtime.policy import Action
 from .. import requests
+from ..bank import LABEL, Savings
 from ..navigation import Navigator, can_surf
 from ..release import free_box
 from pokecore.gen2.ram import Memory
@@ -22,7 +23,7 @@ from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
-                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, asks_to_give_up,
+                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, Vitamins, asks_to_give_up,
                      choose, drop_menu, gives_up, may_lose, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
@@ -52,7 +53,7 @@ MENU_MODES = {Buy: 'Buy supplies', Sell: 'Sell a spare item', Storage: 'Manage P
               Give: 'Give a held item', Take: 'Take a held item', Fly: 'Fly to the next destination',
               FieldMove: 'Use a field move', Radio: 'Tune the radio', Teach: 'Teach a move',
               PutAway: 'Store a spare item in the PC', StoreOne: 'Store one copy of a full stack in the PC',
-              Toss: 'Toss a spare item'}
+              Toss: 'Toss a spare item', Vitamins: 'Give vitamins to the Pokémon in training', Savings: LABEL}
 
 
 def back_out(policy):
@@ -226,10 +227,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.learning = saved.learning
         self.partner_move = saved.partner_move
         menu = saved.menu
-        kinds = {**TASKS, 'Trade': Trade}
+        kinds = {**TASKS, **{task.__name__: task for task in (Trade, Coins, Prize, Slots, Savings)}}
         self.menu = restore(kinds[menu['kind']], menu['state']) if menu and menu.get('kind') in kinds else None
-        if menu and menu.get('kind') in {'Coins', 'Prize', 'Slots'}:
-            self.menu = {'Coins': Coins, 'Prize': Prize, 'Slots': Slots}[menu['kind']](**menu['state'])
         for errand in (self.heal, self.shop):
             errand.load_state_dict(saved.errands.get(errand.key, {}))
         self.interaction = saved.interaction
@@ -345,6 +344,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.backing_out = False
         self.shiny_missed = None
         lost = self.last_battle.observe(snapshot)
+        from .. import red
+        red.observe(self, snapshot, lost)
         if getattr(snapshot, 'all_fainted', False):
             self.note_boss_loss(snapshot, lost)
         if not snapshot.in_battle:
@@ -382,7 +383,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         return None
 
     def _facility(self, snapshot, mem):
-        """The answer of the Bug-Catching Contest or the Battle Tower, while one runs."""
+        """The answer of the Bug-Catching Contest, the Battle Tower or a place visited for fun, while one runs."""
         from ..contest import control as contest_control
         contest_button = contest_control(self, snapshot, mem)
         if contest_button:
@@ -393,6 +394,10 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         if tower_button:
             self.mode = 'Choose the Battle Tower challenge'
             return Action(tower_button, 6, 26)
+        from ..sights import control as look
+        button = look(self, snapshot, mem)
+        if button:
+            return Action(None, 0, 12) if button == 'wait' else Action(button, 6, 26)
         return None
 
     def _stray_menu(self, snapshot):
@@ -529,7 +534,9 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         if self.collection.get('tower') or self.collection.get('contest'):
             return False
         from ..champion_shop import use as champion_use
-        return self._start(champion_use(self, snapshot), snapshot) or bool(self.field_cure(snapshot))
+        from ..vitamins import offer as vitamins
+        return (self._start(champion_use(self, snapshot), snapshot) or self._start(vitamins(self, snapshot), snapshot)
+                or bool(self.field_cure(snapshot)))
 
     def _wants_iron_tail(self, snapshot):
         """The lead has only Normal and Grass attacks and can learn the machine in the bag."""

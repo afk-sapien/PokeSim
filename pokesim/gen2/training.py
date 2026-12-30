@@ -13,7 +13,7 @@ from ..planning.stance import TRAIN
 from ..progress_events import Choice
 from ..stalls import ended
 from .facts import facts
-from .ledger import (LEAD_LAG, fight_room, fighter, fits, free_slot_task, kept_item, make_room, members_room, quantity,
+from .ledger import (LEAD_LAG, UNUSED, fight_room, fighter, fits, free_slot_task, kept_item, make_room, members_room, quantity,
                      room, tidy_goal)
 from .requests import give_way, reads, stones, unasked
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, kind_key, lead_key, monitor, project_scope,
@@ -780,6 +780,30 @@ def gift_tidy(policy, snapshot):
     return 'b'
 
 
+def store_unused(policy, snapshot):
+    """Start to put the next item no plan uses into the PC. False with none left that the PC takes."""
+    names = {policy.data.items.get(name) for name in UNUSED}
+    tasks = (PutAway(item, count) for item, count in snapshot.items if item in names)
+    task = next((task for task in tasks if policy.allowed(task, snapshot)), None)
+    if task is not None:
+        policy.menu = task
+    return task is not None
+
+
+def stored_slot(policy, snapshot, keep):
+    """The slot of a full party that goes into the PC to make a place. An egg only hatches in the party, so it goes back
+    last. The trainee, in ``keep``, stays too, or fetching its Exp. Share would send it to the PC."""
+    from .breeding import hatch_store, put_away_rank
+    from .field_keep import fetched
+    slot, owned, party = hatch_store(policy, snapshot), fetched(snapshot), snapshot.party
+
+    def order(i):
+        claimed, *rest = put_away_rank(policy, snapshot, party, party[i], owned)
+        return (claimed, identity(party[i]) in keep, *rest, party[i].egg,
+                party[i].held_item == policy.data.items['EXP_SHARE'], party[i].level)
+    return min(range(1, 6), key=order) if slot is None else slot
+
+
 def arrive(policy, snapshot):
     state, data = policy.collection, policy.data
     if policy.goal.key == 'collection_tidy' and state.get('tidy_for'):
@@ -815,6 +839,8 @@ def arrive(policy, snapshot):
         if mon.box is None:
             state.pop('share_holder', None)
             return 'b'
+        if store_unused(policy, snapshot):
+            return 'a'
         if len(snapshot.party) == 6:
             if snapshot.box_counts[snapshot.active_box] >= 20:
                 task = free_slot_task(policy, snapshot)
@@ -828,19 +854,7 @@ def arrive(policy, snapshot):
                     state['training'] = None
                 state.pop('share_holder', None)
                 return 'b'
-            from .breeding import hatch_store, put_away_rank
-            from .field_keep import fetched
-            # An egg only hatches in the party, so it goes back last. The trainee stays too, or fetching its Exp.
-            # Share would send it to the PC.
-            keep, owned, party = (project['identity'], wanted), fetched(snapshot), snapshot.party
-            slot = hatch_store(policy, snapshot)
-            if slot is None:
-                def order(i):
-                    claimed, *rest = put_away_rank(policy, snapshot, party, party[i], owned)
-                    return (claimed, identity(party[i]) in keep, *rest, party[i].egg,
-                            party[i].held_item == data.items['EXP_SHARE'], party[i].level)
-                slot = min(range(1, 6), key=order)
-            policy.menu = Storage('DEPOSIT', slot, 6)
+            policy.menu = Storage('DEPOSIT', stored_slot(policy, snapshot, (project['identity'], wanted)), 6)
         elif snapshot.active_box != mon.box:
             policy.menu = ChangeBox(mon.box)
         else:

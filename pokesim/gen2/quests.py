@@ -501,11 +501,11 @@ ULTRA_STOCK = 10
 
 
 def ultra_shortfall(policy, snapshot):
-    """Fewer than ULTRA_STOCK Ultra Balls and too little money to buy them."""
+    """The wallet that buys ULTRA_STOCK Ultra Balls when the pack has fewer and the money is short of it, or 0."""
     from .ledger import held_money, price
     ultras = dict(snapshot.pockets['balls']).get(policy.data.items['ULTRA_BALL'], 0)
-    return (ultras < ULTRA_STOCK
-            and snapshot.money < price(policy.data, 'ULTRA_BALL') * ULTRA_STOCK + held_money(policy.data, snapshot))
+    wallet = price(policy.data, 'ULTRA_BALL') * ULTRA_STOCK + held_money(policy.data, snapshot)
+    return wallet if ultras < ULTRA_STOCK and snapshot.money < wallet else 0
 
 
 def static_wanted(policy, snapshot):

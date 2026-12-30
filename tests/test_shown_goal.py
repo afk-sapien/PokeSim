@@ -129,6 +129,8 @@ GEN1 = [
     ('rod', project_of('rod', room='FUCHSIA_GOOD_ROD_HOUSE'), {}, 'collect_rod', NOTHING),
     ('amber', project_of('amber'), {}, 'collect_amber', NOTHING),
     ('day_care', project_of('day_care', **HELD), {}, 'collect_day_care', NOTHING),
+    ('sight', {'method': 'sight', 'sight': 'museum', 'key': 'sight:museum', 'stop': 0, 'since': 0}, {}, 'collect_sight',
+     NOTHING),
 ]
 
 
@@ -377,6 +379,16 @@ def a_trade_shows_nothing(emu, store, page):
     assert shown(emu, store) == NOTHING
     store.set('trade_hold', None)
     assert shown(emu, store) == page
+
+
+@pytest.mark.parametrize('champion, ahead', [(True, None), (False, {'id': 'milestone', 'title': 'Become Champion'})])
+def test_the_next_line_names_only_a_story_step_still_ahead(red, champion, ahead):
+    from pokesim.policies.progression import Goal
+    policy, goal, clear = red[0].policy, Goal('hunt', 'Hunt', ''), Mock()
+    policy.next_goal = goal.to_dict()
+    policy.journey = [{'title': 'Become Champion', 'done': champion}]
+    policy._run_goal(red[0].snapshot, SimpleNamespace(goal=goal, errand=False, running=None, commit=clear, decision=clear))
+    assert policy.next_goal == ahead
 
 
 def test_a_gen1_trade_names_no_trainee(red):

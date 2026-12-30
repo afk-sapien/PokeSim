@@ -189,6 +189,11 @@ def read_pokedex(memory, version):
     return {'seen': seen, 'caught': caught, 'unown': unown}
 
 
+def clock_hour(memory, version):
+    """The hour of the game clock, 0 to 23."""
+    return memory_reader(memory, version).byte('hHours')
+
+
 def read_clock(memory, version):
     """The game clock as the cartridge last computed it, plus the RTC base it was set from.
 

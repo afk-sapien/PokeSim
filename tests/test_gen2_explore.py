@@ -15,6 +15,8 @@ from test_gen2_less_waiting import expedition, lead, snapshot
 
 HOUR = 60 * 3600
 TRAINERS = {'NEAR': 0x4000, 'FAR': 0x4010, 'GONE': 0x4020}
+# What the tree gives.
+BERRY = 173
 
 
 class Rom:
@@ -22,7 +24,8 @@ class Rom:
 
     def __init__(self, picked=0):
         self.picked = picked
-        self.scripts = {0x4000: b'\x01\x00', 0x4010: b'\x02\x00', 0x4020: b'\x03\x00', 0x4030: bytes([command('gold', 'fruittree'), 10])}
+        self.scripts = {0x4000: b'\x01\x00', 0x4010: b'\x02\x00', 0x4020: b'\x03\x00', 0x4030: bytes([command('gold', 'fruittree'), 10]),
+                        0x5009: bytes([BERRY])}
 
     def __getitem__(self, place):
         return self.scripts[place[1].start]
@@ -38,7 +41,8 @@ def world(monkeypatch):
             4: {'constant': 'FAST_SHIP_B1F', 'objects': [person('NEAR')]}}
     data = SimpleNamespace(game='gold', maps=maps, events={'BEAT_NEAR': 1, 'BEAT_FAR': 2, 'BEAT_GONE': 3, 'HIDDEN': 4},
                            map_ids={entry['constant']: mid for mid, entry in maps.items()},
-                           symbols={**{name: (3, place) for name, place in TRAINERS.items()}, 'NearFruitTree': (3, 0x4030)})
+                           symbols={**{name: (3, place) for name, place in TRAINERS.items()}, 'NearFruitTree': (3, 0x4030),
+                                    'FruitTreeItems': (3, 0x5000)})
     policy, state = expedition(data), snapshot([lead()])
     run = SimpleNamespace(policy=policy, state=state, set={'HIDDEN'}, blocked=set())
     state.event, state.pockets = run.set.__contains__, {'items': []}
@@ -81,6 +85,13 @@ def test_berries_leave_room_in_the_bag(world):
     assert world.go().map_name == 'THERE'
 
 
+@pytest.mark.parametrize('held, place', [(1, 'HERE'), (98, 'HERE'), (99, 'THERE')])
+def test_a_berry_of_a_kind_in_the_bag_needs_no_room(world, held, place):
+    # The Items pocket of a Gold game held 18 or 19 of its 20 kinds for 40 hours, so no berry was ever picked.
+    world.state.pockets['items'] = [(BERRY, held), *((item, 1) for item in range(1, explore.POCKET))]
+    assert world.go().map_name == place
+
+
 def test_a_place_with_no_way_there_is_passed_over(world):
     world.blocked.update({1, 2})
     assert world.go().map_name == 'AWAY'
@@ -119,8 +130,11 @@ def cartridge(real_data):
 
 def test_every_cartridge_has_its_29_berry_trees(real_data):
     # Gold and Silver never picked a berry, since the command has another number in Crystal.
-    trees = [tree for *_, tree in explore._people(real_data, cartridge(real_data)) if tree is not None]
-    assert len(trees) == len(set(trees)) == 29
+    trees = {tree: berry for *_, tree, berry in explore._people(real_data, cartridge(real_data)) if tree is not None}
+    assert len(trees) == 29
+    assert all(real_data.item_names[berry].lower().endswith(('apricorn', 'berry')) for berry in trees.values())
+    # Violet City's tree, the ninth.
+    assert trees[8] == real_data.items['PRZCUREBERRY']
 
 
 def test_the_script_commands_have_the_numbers_of_the_cartridge(real_data):

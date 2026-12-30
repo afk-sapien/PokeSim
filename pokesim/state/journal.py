@@ -32,6 +32,12 @@ HIGHLIGHTS = f"priority >= 4 AND type IN ({', '.join(repr(kind) for kind in HIGH
 LEAGUE_GIFTS = "(title LIKE '% for League reward #%' OR title LIKE 'Received % from a custom PokeSim gift')"
 
 
+# What the journal page and the feed leave out: an opened event, whose result has its own entry, and the nurse
+# visits and finished requests older versions wrote.
+ON_PAGE = ("NOT (type = 'event_return' AND title LIKE '% available' OR title LIKE 'PP heal at %'"
+           " OR type = 'plan' AND title LIKE '%: done' AND title NOT LIKE 'Hunt %')")
+
+
 def newest_highlights(db, since):
     """(id, ts, type, title, priority, species_dex) of the newest entry of each HIGHLIGHT_TYPES type dated
     ``since`` or later, League gifts aside. ``species_dex`` is the Pokémon a trade's detail says arrived."""

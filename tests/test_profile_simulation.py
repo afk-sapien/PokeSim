@@ -2,10 +2,17 @@ import hashlib
 import json
 import os
 import sqlite3
+from types import SimpleNamespace
+
+import pytest
 
 from pokesim.audio import AudioFeed
 from pokesim.emulator import Emulator
-from pokesim.replay.profile_simulation import capture, listen
+from pokesim.gen2 import sights as gen2_sights
+from pokesim.planning.sights import DAY, due
+from pokesim.policies import sights as gen1_sights
+from pokesim.replay import rung
+from pokesim.replay.profile_simulation import capture, first_visits_made, listen
 
 
 def test_capture_takes_the_newest_autosave_in_the_order_the_runtime_resumes(tmp_path):
@@ -27,6 +34,32 @@ def test_capture_takes_the_newest_autosave_in_the_order_the_runtime_resumes(tmp_
     assert fixture['checkpoint'] == 'auto-v1-link-2.state'
     copied = sorted(path.name for path in (tmp_path / 'fixture' / 'adventure' / 'states').iterdir())
     assert copied == ['auto-v1-link-2.json', 'auto-v1-link-2.state']
+
+
+@pytest.mark.parametrize('module, rows, collection, kept', [
+    (gen1_sights, gen1_sights.ROWS, SimpleNamespace(sights={}), lambda collection: collection.sights),
+    (gen2_sights, gen2_sights.ROWS, {}, lambda collection: collection['sights'])])
+def test_an_ordinary_hour_has_no_visit_and_the_next_comes_a_day_later(monkeypatch, module, rows, collection, kept):
+    monkeypatch.setattr(module, 'ROWS', rows)
+    now = 100 * DAY
+    assert due(rows, {}, now)[0].first
+    first_visits_made(SimpleNamespace(collection=collection), now)
+    assert not due(rows, kept(collection), now + DAY - 1)
+    assert not due(rows, kept(collection), now + DAY)[0].first
+
+
+@pytest.mark.parametrize('name, visited', [('post_game', True), ('red', False), ('league_first', False)])
+def test_the_gate_plays_a_rung_after_the_champion_with_its_first_visits_made(tmp_path, monkeypatch, name, visited):
+    (tmp_path / 'ladder.json').write_text(json.dumps({'rom_sha1': 'a', 'randomizer': '', 'generation': 1}), encoding='utf-8')
+    asked = []
+    monkeypatch.setattr(rung, '_cartridges', lambda folder: {'a': tmp_path / 'rom.gb'})
+    monkeypatch.setattr(rung, 'prepare', lambda rom, code: (None, code))
+    monkeypatch.setattr(rung, 'shares', lambda result: {})
+    monkeypatch.setattr(rung, 'run_one', lambda args, watch: asked.append(args.visited) or {
+        'frames': 1, 'errors': 0, 'story': [], 'invariants': {}})
+    rung.gate_rung(SimpleNamespace(ladder=tmp_path, rung=name, roms=tmp_path, out=tmp_path / 'out', data_root=None, frames=1,
+                                   seed=7, quiet=1, battle_minutes=1))
+    assert asked == [visited]
 
 
 def test_audio_mode_reads_the_feed_as_the_page_does():

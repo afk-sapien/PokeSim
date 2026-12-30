@@ -123,6 +123,26 @@ def test_a_limit_ends_it_after_the_battle_and_is_journaled():
     assert requests.take_events() == []
 
 
+def test_only_a_hunt_is_journaled_as_done(tmp_path):
+    """The level, the evolution and the race each have their own entry. A catch has none once the species is owned."""
+    marathon = {'id': 'm', 'kind': 'marathon', 'target': {}, 'label': 'Run the marathon', 'hours': None,
+                'encounters': None}
+    requests = add(Requests(), marathon, hunt('b', 7))
+    requests.finish('m')
+    assert requests.take_events() == []
+    requests.finish('b')
+    assert [row['title'] for row in requests.take_events()] == ['Hunt 7: done']
+    from pokesim.events import Event
+    from pokesim.store import Store
+    from test_events import snap
+    store = Store(tmp_path)
+    for title in ('Run the marathon: done', 'Train Rattata to level 100: done', 'Hunt a Rattata: done',
+                  'Train Rattata to level 100: stopped at its limit'):
+        store.add_event(Event('plan', title), snap(), None, None)
+    assert [row['title'] for row in store.events(on_page=True)] == [
+        'Train Rattata to level 100: stopped at its limit', 'Hunt a Rattata: done']
+
+
 def test_a_finished_hunt_locks_what_it_caught(store):
     requests = add(Requests(store), hunt())
     requests.finish('a', '0001-aaaa-25')

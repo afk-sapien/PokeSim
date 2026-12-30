@@ -28,6 +28,10 @@ def mon_view(mon, egg_view=False):
 
 def state_view(snapshot, egg_view=False):
     view = snapshot.to_dict(egg_view=egg_view)
+    if view.get('opponent') is not None:
+        # The journal needs the Gen I tables, and this module loads without them.
+        from .journal import trainer_name
+        view['opponent'] = trainer_name(view['opponent'], view['rival_name'])
     view['party'] = [_rated(entry, mon) for mon, entry in zip(snapshot.party, view['party'])]
     daycare = view['daycare']
     daycare['parents'] = [_rated(entry, mon) if mon else None for mon, entry in zip(snapshot.daycare, daycare['parents'])]

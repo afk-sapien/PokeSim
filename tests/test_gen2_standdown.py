@@ -48,7 +48,7 @@ def test_a_rod_the_game_accepts_is_used():
 
 def full_party(stored):
     party = tuple(mon(f'p{i}', trainer_id=100 + i) for i in range(6))
-    return SimpleNamespace(party=party, stored=(stored,), active_box=0, box_counts=(20,) * 14)
+    return SimpleNamespace(party=party, stored=(stored,), items=(), active_box=0, box_counts=(20,) * 14)
 
 
 def test_training_with_full_storage_releases_a_spare_first():
