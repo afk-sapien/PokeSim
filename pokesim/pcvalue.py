@@ -2,16 +2,15 @@
 
 When room is needed, the plain spares of no use go first, then the copies one that stays covers (cover), the others by
 score (turns), the hard to replace ones (scarce), a covered second shiny or perfect one (hold_prized), and last the
-scarce ones no level 100 covers (hold_scarce). Once none of those is left, the most common plain copy beside a level 100
-shiny goes, one at a time (last_resort). Some never go (status floor): Keep-locked Pokémon, eggs, the party, the
-highest trained and every level 100 copy of a species, every legendary, the best and the rarest copy of a species (each
-Unown letter), and the copies a plan relies on. Copies a family or a linked adventure needs go late (status kept).
+scarce ones no level 100 covers (hold_scarce). With none left, a plain copy beside a level 100 shiny goes (last_resort).
+Otherwise some never go (status floor): Keep-locked Pokémon, eggs, the party, the highest trained and every level 100
+copy of a species, every legendary, the best and the rarest copy of a species (each Unown letter), and the copies a plan
+relies on. Copies a family or a linked adventure needs go late (status kept).
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
 
-The generation adapters (release.py in each generation) turn their snapshot into ``Entry`` rows, so
-this module knows nothing about either cartridge.
+Each generation's adapter turns its snapshot into ``Entry`` rows, so this module knows nothing about a cartridge.
 """
 import math
 import unicodedata
