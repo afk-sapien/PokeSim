@@ -220,7 +220,7 @@
   "patch_rom": [16],
   "perform": [17],
   "phones": [19],
-  "pick": [42, 23],
+  "pick": [40, 23],
   "pickups": [20],
   "plan": [69],
   "plan_removals": [16],

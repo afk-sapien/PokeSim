@@ -13,7 +13,7 @@ from pokesim.policies.director import category
 from test_collection import sid
 
 METHODS = ('grass', 'surf', 'fish', 'safari', 'safari_visit', 'static', 'gift', 'trade', 'fossil', 'return_fossil', 'marathon',
-           'rematch', 'trainer', 'explore', 'prize', 'rod', 'amber', 'evolve', 'train', 'day_care')
+           'rematch', 'trainer', 'explore', 'prize', 'rod', 'amber', 'evolve', 'train', 'day_care', 'sight')
 
 # One project of each kind, as the offers draw builds it, with a run field each kind writes.
 PROJECTS = [
@@ -49,6 +49,7 @@ PROJECTS = [
      'training_session': {'preparation_frames': 0, 'active_frames': 120}},
     {'method': 'day_care', 'parent': sid(132), 'family': [sid(132)], 'trainee_key': 'ditto:7', 'trainee_nick': 'DITTO',
      'scoped_partner': True, 'seat_key': None, 'mastery_needed': False, 'key': 'day_care:ditto:7'},
+    {'method': 'sight', 'sight': 'museum', 'since': 0, 'key': 'sight:museum', 'stop': 1, 'opened': True},
 ]
 # The key a save holds and the category of each project above, in the same order.
 SAVED = [
@@ -72,6 +73,7 @@ SAVED = [
     (f'{sid(26)}:evolve:0:', 'evolution'),
     (f'train:{sid(113)}:70', 'training'),
     ('day_care:ditto:7', 'training'),
+    ('sight:museum', 'exploration'),
 ]
 
 

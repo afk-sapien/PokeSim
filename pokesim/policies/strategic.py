@@ -28,6 +28,7 @@ from ..planning.jobs import Teller
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import jobs
+from . import sights
 from . import still
 from . import training
 from .requests import keeps_form, moon_stone_plan
@@ -868,6 +869,10 @@ class StrategicPolicy(Teller, Policy):
             self.battle_key = None
             self.turns = 0
             self.last_switch_turn = -5
+        if self.goal.key == 'collect_sight':
+            actions = sights.act(self, s, scr, kind, mem)
+            if actions is not None:
+                return actions
         if kind in SCREENS:
             return SCREENS[kind](self, s, scr, kind, mem)
         if s.in_battle:
@@ -1635,7 +1640,7 @@ class StrategicPolicy(Teller, Policy):
         social = None if goal.key.startswith(("collect_", "party_collection", "party_league")) else self.detour.act(self, s, mem, goal)
         if social:
             return social
-        return None if goal.key == 'collect_pickup' or self._hurried() else self.detour.chat(self, s, mem)
+        return None if goal.key in ('collect_pickup', 'collect_sight') or self._hurried() else self.detour.chat(self, s, mem)
 
     def _route(self, s, mem, goal, pos):
         """(The direction of the next step or None, the actions of a statue switch or a flight instead)."""
