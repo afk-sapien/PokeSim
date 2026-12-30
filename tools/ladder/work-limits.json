@@ -32,10 +32,10 @@
   "crystal": {
    "memory_decodes": {"count": 13840, "same": 7243},
    "snapshot_parts": {"count": 7723, "same": 1069},
-   "observations_stored": {"count": 778, "same": 49},
+   "observations_stored": {"count": 778, "same": 54},
    "goal_drafts": {"count": 1547, "same": 1348},
-   "pc_ratings": {"count": 623, "same": 76},
-   "pc_rating_calls": {"count": 156, "same": 3},
+   "pc_ratings": {"count": 749, "same": 94},
+   "pc_rating_calls": {"count": 266, "same": 7},
    "partner_ratings": {"count": 0, "same": 0},
    "stand_down_tables": {"count": 2, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
