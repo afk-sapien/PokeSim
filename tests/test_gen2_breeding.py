@@ -840,6 +840,7 @@ def test_an_egg_seen_while_other_work_is_picked_is_remembered(real_data, monkeyp
     monkeypatch.setattr('pokesim.gen2.npc_trades.requests', lambda policy, snapshot, memory: set())
     monkeypatch.setattr(collection, 'held', lambda *args: None)
     policy.completed, policy.returned = {}, set()
+    monkeypatch.setattr(collection, 'money_short', lambda policy, snapshot: (0, None))
     policy.person = lambda snapshot, key, label, map_name, script: Goal(key, label, map_name, 1, 1)
     other = Goal('other', 'Other work', 'GOLDENROD_CITY', 1, 1)
     offer, offered = collection.Rungs.offer, []
