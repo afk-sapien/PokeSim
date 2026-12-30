@@ -153,7 +153,8 @@ def test_a_trained_shiny_or_requested_copy_is_no_trade_stock():
     rated = rate(rows)
     place = pcvalue.stocked(rated)
     assert [row.entry.slot for row in rated if place(row) == 1] == [(0, 0)]
-    assert [row.entry.dvs for row in pcvalue.releases(rated, 3)][1:] == [PLAIN, SHINY]
+    # The trained second goes before the shiny.
+    assert [row.entry.dvs for row in pcvalue.releases(rated, 4)] == [PLAIN, PLAIN, PLAIN, SHINY]
     # A refill that leaves the stock alone leaves the shiny alone too.
     assert [row.entry.slot for row in pcvalue.releases(rated, 3, kept=0)] == [(0, 3)]
 
