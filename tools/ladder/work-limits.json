@@ -4,12 +4,12 @@
   "red": {
    "memory_decodes": {"count": 14938, "same": 10816},
    "snapshot_parts": {"count": 2777, "same": 12},
-   "observations_stored": {"count": 1105, "same": 207},
+   "observations_stored": {"count": 1105, "same": 215},
    "goal_drafts": {"count": 4063, "same": 4030},
    "pc_ratings": {"count": 2845, "same": 1878},
    "pc_rating_calls": {"count": 866, "same": 344},
    "partner_ratings": {"count": 13, "same": 0},
-   "stand_down_tables": {"count": 3, "same": 0},
+   "stand_down_tables": {"count": 5, "same": 0},
    "walk_lists": {"count": 8, "same": 0},
    "save_descriptions": {"count": 19, "same": 0},
    "store_parses": {"count": 326, "same": 210},
@@ -39,21 +39,21 @@
    "partner_ratings": {"count": 0, "same": 0},
    "stand_down_tables": {"count": 2, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
-   "save_descriptions": {"count": 15, "same": 0},
+   "save_descriptions": {"count": 16, "same": 0},
    "store_parses": {"count": 244, "same": 185},
    "database_commits": {"count": 495, "same": 12}
   },
   "red-first": {
    "memory_decodes": {"count": 15107, "same": 11059},
-   "snapshot_parts": {"count": 1831, "same": 10},
+   "snapshot_parts": {"count": 1916, "same": 12},
    "observations_stored": {"count": 1126, "same": 204},
-   "goal_drafts": {"count": 3191, "same": 3154},
+   "goal_drafts": {"count": 3367, "same": 3322},
    "pc_ratings": {"count": 2912, "same": 1878},
    "pc_rating_calls": {"count": 871, "same": 344},
-   "partner_ratings": {"count": 10, "same": 0},
-   "stand_down_tables": {"count": 3, "same": 0},
-   "walk_lists": {"count": 8, "same": 0},
-   "save_descriptions": {"count": 17, "same": 0},
+   "partner_ratings": {"count": 11, "same": 0},
+   "stand_down_tables": {"count": 5, "same": 0},
+   "walk_lists": {"count": 11, "same": 0},
+   "save_descriptions": {"count": 18, "same": 0},
    "store_parses": {"count": 323, "same": 201},
    "database_commits": {"count": 594, "same": 2}
   },
@@ -72,18 +72,18 @@
    "database_commits": {"count": 622, "same": 0}
   },
   "crystal-first": {
-   "memory_decodes": {"count": 13728, "same": 5859},
-   "snapshot_parts": {"count": 7620, "same": 251},
-   "observations_stored": {"count": 929, "same": 40},
-   "goal_drafts": {"count": 3264, "same": 2478},
+   "memory_decodes": {"count": 13728, "same": 7362},
+   "snapshot_parts": {"count": 7620, "same": 1035},
+   "observations_stored": {"count": 929, "same": 54},
+   "goal_drafts": {"count": 630, "same": 579},
    "pc_ratings": {"count": 808, "same": 118},
-   "pc_rating_calls": {"count": 297, "same": 8},
+   "pc_rating_calls": {"count": 134, "same": 0},
    "partner_ratings": {"count": 0, "same": 0},
    "stand_down_tables": {"count": 2, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 23, "same": 0},
    "store_parses": {"count": 386, "same": 295},
-   "database_commits": {"count": 529, "same": 10}
+   "database_commits": {"count": 529, "same": 11}
   }
  }
 }
