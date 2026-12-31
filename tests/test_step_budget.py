@@ -18,10 +18,12 @@ from pokesim.ram import PartyMon, Snapshot, StoredMon
 from pokesim.strategy_data import EVENTS, ITEMS, MAPS, SPECIES, WORLD
 from tests.game_data import gen2_game
 
-# The median and the most function calls of a step, 3% over the counts of Python 3.12, which CI runs. Later versions make
-# fewer. Limits only go down.
+# The median and the most function calls of a step, 3% over the counts of Python 3.12. Later versions make fewer. Limits
+# only go down.
 GEN1_CALLS = 6130, 235900
 GEN2_CALLS = 6430, 46300
+# Python 3.11 calls a function for each of these, and later versions run them inside the one they stand in.
+INLINED = {'<listcomp>', '<setcomp>', '<dictcomp>'}
 # No work that calls nothing, such as one long sort, may take this long on any runner.
 CEILING_MS = 1000
 STEPS = 60
@@ -32,7 +34,7 @@ def calls_so_far():
     calls = [0]
 
     def count(frame, event, arg):
-        if event in ('call', 'c_call'):
+        if event == 'c_call' or event == 'call' and frame.f_code.co_name not in INLINED:
             calls[0] += 1
     sys.setprofile(count)
     return lambda: calls[0]
@@ -69,6 +71,18 @@ def test_the_budget_counts_the_calls_of_each_step_but_the_first():
     with pytest.raises(AssertionError, match='largest step .* calls over 100'):
         budget(play(500, 10, 10, 120), (20, 100))
     assert sys.getprofile() is None
+
+
+def test_a_comprehension_counts_the_same_on_every_python():
+    clock = calls_so_far()
+    try:
+        start = clock()
+        [len(word) for word in ('a', 'b')], {len(word) for word in ('a', 'b')}, {word: len(word) for word in ('a', 'b')}
+        took = clock() - start
+    finally:
+        sys.setprofile(None)
+    # The six calls of len, and the clock itself.
+    assert took == 7
 
 
 def test_a_step_that_only_takes_long_still_fails():
