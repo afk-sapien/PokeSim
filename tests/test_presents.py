@@ -9,7 +9,7 @@ from pokesim.gen2.collection import own_wanted
 from pokesim.gen2.jobs import of
 from pokesim.gen2.release import PRESENT, holds, plan_partners
 from pokesim.pcvalue import FROM_FRIEND, TRAINED_STAT_EXP, Entry, Inputs, rate
-from pokesim.trade.presents import DAY, due, left_over, offered, travels, wanted, watched
+from pokesim.trade.presents import DAY, HELD, due, holding, left_over, offered, travels, wanted, watched
 from test_spare_for_trade import BEST, CHANSEY, PLAIN, SHINY, chansey, gen2 as game
 
 NEVER = lambda record: False  # noqa: E731
@@ -80,6 +80,16 @@ def test_an_arrival_no_gen2_trade_takes_delays_no_catch():
     rated = rate([KEPT, replace(ARRIVAL, stat_exp=(20000, 0, 0, 0, 0))])
     assert gen2.offered(policy, rated) == {} and wanted(rated, WAITED, DAY, gen2.takes)
     assert offered(rated, WAITED, DAY, NEVER) == {(1, 2): 1}
+
+
+@pytest.mark.parametrize('boxes, party, others, stays', [
+    ((20, 20), 6, [], False), ((20, 19), 6, [], True), ((20, 20), 5, [], True), ((20, 20), 6, [OTHER, replace(OTHER, slot=(0, 5))], True)])
+def test_a_held_present_goes_when_the_pc_has_no_place_and_nothing_else_may_go(boxes, party, others, stays):
+    snapshot = SimpleNamespace(box_counts=boxes, party=(None,) * party)
+    held = {**WAITED, 'tried': DAY, 'copy': 'spare'}
+    rated = rate([KEPT, replace(SPARE, role=True), *others])
+    assert holding(held, DAY + 1, snapshot, lambda: rated) == (held if stays else {**held, 'copy': None})
+    assert holding(held, DAY + HELD, SimpleNamespace(box_counts=(0,), party=()), lambda: rated)['copy'] is None
 
 
 def test_the_only_copy_never_travels():

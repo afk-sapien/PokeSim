@@ -692,7 +692,7 @@ class Sight(Kind):
 
     def target(self, view, p):
         row = sights.BY_KEY[p['sight']]
-        return sights.goal(view.s, row, places.stop_of(row, p, view.s.coins), c.CENTERS)
+        return sights.goal(view.s, row, sights.stop_of(view.s, row, p), c.CENTERS)
 
     def finished(self, view, run):
         row = sights.BY_KEY[run['sight']]

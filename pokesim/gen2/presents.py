@@ -65,7 +65,7 @@ def _wait(policy, snapshot, saved):
     """The record ``saved`` while no hunt runs. A hunt starts when a catch leaves the PC its place for a swap."""
     from .collection import held_counts
     if saved['copy']:
-        return {**saved, 'copy': None} if policy.clock - saved['tried'] >= presents.HELD else saved
+        return presents.holding(saved, policy.clock, snapshot, lambda: policy.pc_rated(snapshot))
     if (not presents.due(saved, policy.clock) or not snapshot.can_catch or shiny_full(policy, snapshot)
             or not presents.wanted(policy.pc_rated(snapshot), saved, policy.clock, takes)):
         return saved

@@ -84,6 +84,20 @@
    "save_descriptions": {"count": 23, "same": 0},
    "store_parses": {"count": 386, "same": 295},
    "database_commits": {"count": 529, "same": 11}
+  },
+  "crystal-linked": {
+   "memory_decodes": {"count": 14061, "same": 7180},
+   "snapshot_parts": {"count": 7873, "same": 1108},
+   "observations_stored": {"count": 789, "same": 48},
+   "goal_drafts": {"count": 1833, "same": 1679},
+   "pc_ratings": {"count": 728, "same": 104},
+   "pc_rating_calls": {"count": 256, "same": 0},
+   "partner_ratings": {"count": 0, "same": 0},
+   "stand_down_tables": {"count": 2, "same": 0},
+   "walk_lists": {"count": 0, "same": 0},
+   "save_descriptions": {"count": 15, "same": 0},
+   "store_parses": {"count": 247, "same": 186},
+   "database_commits": {"count": 494, "same": 12}
   }
  }
 }

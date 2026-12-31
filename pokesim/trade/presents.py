@@ -54,6 +54,15 @@ def offered(rated, saved, clock, holds, takes=anything):
     return {(row.entry.slot[0] + 1, row.entry.slot[1] + 1): place for place, row in enumerate([*rows, *held[:1]], 1)}
 
 
+def holding(saved, clock, snapshot, rate):
+    """``saved`` with its held copy let go after HELD, or once the party and every box are full and the rated PC ``rate``
+    gives lets nothing else go. A trade needs a free place too, so the copy would only be in the way."""
+    if saved['copy'] and (clock - (saved['tried'] or 0) >= HELD
+                          or pcvalue.no_place(snapshot) and not any(map(pcvalue.may_go, rate()))):
+        return {**saved, 'copy': None}
+    return saved
+
+
 def left_over(rated, dex, active_box=None):
     """The copy of ``dex`` a catch leaves to give (pcvalue.trade_hold), or None. The best and the rarest one stay."""
     record = pcvalue.trade_hold(rated, dex, active_box)

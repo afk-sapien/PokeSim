@@ -12,7 +12,9 @@ from pokesim.gen2 import sights as gen2_sights
 from pokesim.planning.sights import DAY, due
 from pokesim.policies import sights as gen1_sights
 from pokesim.replay import rung
-from pokesim.replay.profile_simulation import capture, first_visits_made, listen
+from pokesim.replay.profile_simulation import capture, first_visits_made, linked_game, listen
+from pokesim.trade import presents
+from pokesim.trade.preferences import FRIEND
 
 
 def test_capture_takes_the_newest_autosave_in_the_order_the_runtime_resumes(tmp_path):
@@ -46,6 +48,21 @@ def test_an_ordinary_hour_has_no_visit_and_the_next_comes_a_day_later(monkeypatc
     first_visits_made(SimpleNamespace(collection=collection), now)
     assert not due(rows, kept(collection), now + DAY - 1)
     assert not due(rows, kept(collection), now + DAY)[0].first
+
+
+@pytest.mark.parametrize('collection, played, read', [
+    (SimpleNamespace(), lambda policy: policy.collection, lambda collection: collection.present),
+    ({}, lambda policy: policy, lambda collection: collection['present'])])
+def test_a_linked_hour_starts_a_game_day_after_the_last_trade(collection, played, read):
+    arrived = {'old': {'state': FRIEND, 'place': 1}, 'new': {'state': FRIEND, 'place': 2}}
+    policy = SimpleNamespace(collection=collection)
+    played(policy).trade_preferences = lambda: arrived
+    now = 100 * DAY
+    linked_game(policy, now)
+    saved = read(collection)
+    assert played(policy).peers and presents.due(saved, now) and not presents.due(saved, now - 1)
+    # The first decision keeps the record.
+    assert presents.watched(saved, arrived, now) is saved
 
 
 @pytest.mark.parametrize('name, visited', [('post_game', True), ('red', False), ('league_first', False)])

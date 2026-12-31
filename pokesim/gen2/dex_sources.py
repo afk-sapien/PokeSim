@@ -64,12 +64,12 @@ SOURCES = [
     *_rows('walking_reset', [185, 143], 'Walking reset', 'The one-time encounter returns after a walk', planned=True),
     *_rows('contest', [10, 11, 12, 13, 14, 15, 46, 48, 123, 127], 'Bug-Catching Contest',
            'National Park, Tuesday, Thursday and Saturday'),
-    *_rows('swarm', [206], 'Swarm', 'Dark Cave, called in by a phone contact', planned=True),
-    *_rows('swarm', [193], 'Swarm', 'Route 35, called in by a phone contact', planned=True),
-    *_rows('swarm', [211], 'Swarm', 'Route 32 fishing, called in by a phone contact', planned=True),
-    *_rows('swarm', [209], 'Swarm', 'Route 38, called in by a phone contact', games=GS, planned=True),
-    *_rows('swarm', [183], 'Swarm', 'Mt. Mortar, called in by a phone contact', games=GS, planned=True),
-    *_rows('swarm', [223], 'Swarm', 'Route 44 fishing, called in by a phone contact', games=CRYSTAL, planned=True),
+    *_rows('swarm', [206], 'Swarm', 'Dark Cave, after a call from Anthony'),
+    *_rows('swarm', [193], 'Swarm', 'Route 35, after a call from Arnie'),
+    *_rows('swarm', [211], 'Swarm', 'Route 32 fishing, after a call from Ralph'),
+    *_rows('swarm', [209], 'Swarm', 'Route 38, after a call from Chad', games=GS),
+    *_rows('swarm', [183], 'Swarm', 'Mt. Mortar, after a call from Parry', games=GS),
+    *_rows('swarm', [223], 'Swarm', 'Route 44 fishing, after a call from Wilton', games=GS),
     *_rows('wild', [201], 'Unown hunt', 'Ruins of Alph inner chamber after the puzzles'),
     *_rows('league_reward', [152, 155, 158], 'League reward', 'A starter after a Hall of Fame entry',
            config='LEAGUE_REWARDS'),
@@ -132,7 +132,7 @@ def _static(data):
     from .npc_trades import trades
     game, table = data.game, {sid: [] for sid in data.species}
     places = {}
-    for row in data.encounters:
+    for row in data.usual:
         when = row['time'] if row['time'] != 'any' else ''
         key = (row['species'], row['map'], row['method'])
         places.setdefault(key, set()).add(when)

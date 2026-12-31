@@ -98,6 +98,28 @@ def first_visits_made(policy, clock):
         policy.collection.sights = {row.key: [clock, 1] for row in ROWS if row.first}
 
 
+def linked_game(policy, clock):
+    """Make the game one of six linked ones whose last trade was a game day before ``clock``, so a present is due."""
+    from pokesim.trade.presents import DAY, watched
+    gen2 = isinstance(policy.collection, dict)
+    played = policy if gen2 else policy.collection
+    played.peers, record = 5, watched(None, played.trade_preferences(), clock - DAY)
+    if gen2:
+        from pokesim.gen2.release import PRESENT
+        policy.collection[PRESENT] = record
+    else:
+        policy.collection.present = record
+
+
+def prepared(args):
+    """What ``run`` does to the emulator for the options of ``args``."""
+    def prepare(emu):
+        for asked, change in ((args.visited, first_visits_made), (args.linked, linked_game)):
+            if asked:
+                change(emu.policy, emu.store.clock())
+    return prepare
+
+
 def run(args, prepare):
     """``prepare`` gets the emulator right before it plays."""
     fixture = args.fixture.resolve()
@@ -276,6 +298,8 @@ def main(argv=None, prog=None):
     replay.add_argument('--gen2-data', type=Path, help="a folder whose gen2 data replaces the fixture's own")
     replay.add_argument('--visited', action='store_true',
                         help='count the visits a finished game makes first, for its diploma and to Oak, as just made')
+    replay.add_argument('--linked', action='store_true',
+                        help='play it as one of six linked games whose last trade was a game day ago')
     args = parser.parse_args(argv)
     checkout = Path(__file__).resolve().parents[2]
     if args.output.resolve().is_relative_to(checkout) and not args.output.resolve().is_relative_to(checkout / 'data'):
@@ -289,7 +313,7 @@ def main(argv=None, prog=None):
             parser.error('The run output must be separate from the immutable fixture')
         if args.frames < 1:
             parser.error('Frames must be positive')
-        run(args, (lambda emu: first_visits_made(emu.policy, emu.store.clock())) if args.visited else lambda emu: None)
+        run(args, prepared(args))
 
 
 if __name__ == '__main__':

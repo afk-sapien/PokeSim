@@ -36,6 +36,10 @@ class Stop:
     answer: int = 0
     # Whether it asks for a team member.
     member: bool = False
+    # The item it sells for the next stop, passed by while the bag holds one.
+    buys: str = ''
+    # The gift of the stop before it, put into the item storage of the PC here. A full bag would sell it.
+    stores: int = 0
 
 
 @dataclass(frozen=True)
@@ -71,7 +75,7 @@ class Sight:
 
 
 # The fields a visit writes once it is under way.
-RUN = frozenset({'stop', 'opened', 'quiet', 'seen', 'told', 'turned', 'began', 'bet', 'spins'})
+RUN = frozenset({'stop', 'opened', 'quiet', 'seen', 'told', 'turned', 'began', 'bet', 'spins', 'stored'})
 
 
 def _seen(kept, row):

@@ -74,6 +74,7 @@ before (pokesim/replay/work_count.py). A count more than 3% above its limit fail
 printed, and work done below half its limit fails too. ``--ladder`` and ``--write-baseline`` leave this out.
 The visits for the diploma and to Oak happen once in a game, right after its Pokédex is full, and take much work.
 A game's own limits are for an hour with both behind it, and those under its name with ``-first`` for that one.
+Those with ``-linked`` are for an hour as one of six linked games that made no trade for a game day.
 
 Red, Blue and Yellow pick their game data from the cartridge, so no POKESIM_GEN1_VARIANT is needed.
 Gold, Silver and Crystal need --data-root or GEN2_DATA_DIR. Ladder folders hold private game data and
@@ -139,6 +140,8 @@ PLAY_CODE = ('pokesim', 'packages')
 WORK_LIMITS = ROOT / 'tools' / 'ladder' / 'work-limits.json'
 # A name in it that ends so counts the hour of a deep save that makes its first visits.
 FIRST_HOUR = '-first'
+# One that ends so counts the hour as one of six linked games, which plan their trades as well.
+LINKED_HOUR = '-linked'
 
 
 def private(path):
@@ -580,12 +583,14 @@ def _play(args, env, folder, ladder, rung, seed, python=sys.executable, script=P
 
 def _count_work(args, env, folder, name, frames):
     folder.mkdir(parents=True, exist_ok=True)
-    game = name.removesuffix(FIRST_HOUR)
+    game = name.removesuffix(FIRST_HOUR).removesuffix(LINKED_HOUR)
     command = ['nice', '-n', str(args.nice), sys.executable, '-m', 'pokesim.replay', 'profile-simulation', 'run',
                '--fixture', str(args.root.parent / 'speed-fixtures' / f'{game}-deep'), '--output', str(folder / 'run'),
                '--frames', str(frames), '--profiler', 'work']
-    if game == name:
+    if not name.endswith(FIRST_HOUR):
         command.append('--visited')
+    if name.endswith(LINKED_HOUR):
+        command.append('--linked')
     data_root = args.data_root or env.get('GEN2_DATA_DIR')
     if data_root:
         command += ['--gen2-data', str(data_root)]
