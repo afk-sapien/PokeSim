@@ -111,7 +111,7 @@ def test_a_night_whose_wait_ends_in_a_deploy_leaves_the_tests_out_and_says_so(tm
     finally:
         deploy.kill()
     assert not [call for call in calls if ' pytest ' in call]
-    assert log[-1] == '== a deploy went first, tests not run: core pokesim' and code == 1
+    assert log[-1] == '== a deploy went first, tests not run: core pokesim' and code == 0
     assert not [line for line in log if line.startswith('== FAILED')]
 
 

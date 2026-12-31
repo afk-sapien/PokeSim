@@ -218,13 +218,13 @@ fi
 ls -1t "$LOGS"/*.log | tail -n +$((KEEP + 1)) | xargs -r rm --
 [ ${#offline[@]} -eq 0 ] || echo "== no network, tests not run: $(printf '%s\n' "${offline[@]}" | sort -u | paste -sd ' ')"
 [ -z "$no_memory" ] || echo "== too little memory, tests not run: pokesim"
-[ "$gate" != deploy ] || echo "== a deploy went first, tests not run: core pokesim"
 if [ ${#failed[@]} -gt 0 ]; then
   echo "== FAILED: ${failed[*]}"
   exit 1
 fi
-[ ${#offline[@]} -eq 0 ] && [ -z "$no_memory" ] && [ "$gate" != deploy ] || exit 1
-echo "== passed"
+[ ${#offline[@]} -eq 0 ] && [ -z "$no_memory" ] || exit 1
+# A night that gave way to a deploy is no fault, so it sends no alert.
+if [ "$gate" = deploy ]; then echo "== a deploy went first, tests not run: core pokesim"; else echo "== passed"; fi
 }
 main "$@"
 exit
