@@ -1586,6 +1586,7 @@ class Collection:
         """Set the running project aside for a request or a visit. Its counts stay on the monitor under its own keys, so it
         resumes with the frames it had left."""
         project = self.project
+        project.pop('arrived', None)
         self.paused = {'project': project, 'remaining': self._remaining,
                        'project_maps': self.project_maps, 'project_flags': self.project_flags}
         self.paused_weighed = self.weighed
@@ -1726,6 +1727,7 @@ class Collection:
             tally(self.project, 'gap', gap)
             if suspended:
                 tally(self.project, 'suspended', suspended)
+                self.project.pop('arrived', None)
 
     def _observe_project(self, s, delta, suspended, training_ready, training_active, overworld, support, settling):
         project = self.project
@@ -1738,7 +1740,8 @@ class Collection:
             reason = self._observe_training(project, s, trainee, spent, training_active and not suspended)
         else:
             trainee = self._observe_evolving(project, s) if project['method'] == 'evolve' else None
-            reason = self._observe_expedition(project, s, 0 if suspended else spent, new_flags, away)
+            idle = self._idle(project, s, 0 if suspended else spent, away)
+            reason = self._observe_expedition(project, s, idle, new_flags, away)
         # A shortcut that moves a Pokémon between the party and the boxes writes its new place before it
         # clears the old one, so for a frame the game holds it twice and the copy would count as a catch.
         # So no project is judged while a shortcut runs (``settling``).
@@ -1807,6 +1810,18 @@ class Collection:
             self._count_experience(project, s.party[trainee])
             self._note_level(project, s.party[trainee])
         return trainee
+
+    @staticmethod
+    def _idle(project, s, spent, led_away):
+        """``spent``, or 0 while a hunt still walks to where it can meet something, at first or after it was
+        ``led_away``. Its turn or its budget ends a walk that never arrives. A person's request has neither."""
+        if not project.rules.wild or project.get('request'):
+            return spent
+        if led_away or s.map != project.get('map'):
+            project.pop('arrived', None)
+        elif s.in_battle or project.get('arrived') or any(spot[:3] == (s.map, s.x, s.y) for spot in tiles(project)):
+            project['arrived'] = True
+        return spent if project.get('arrived') else 0
 
     def _observe_expedition(self, project, s, spent, new_flags, away):
         """Why the expedition ends, or None. A map first reached on a support trip (``away``) is no new route."""

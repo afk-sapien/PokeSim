@@ -159,6 +159,8 @@ class Kind(Rules):
 
 class Hunt(Kind):
     wild = True
+    # 'arrived' says that the hunt stands where it can meet something (Collection._idle).
+    run = BASE_RUN | {'arrived'}
     own_balls = True
     battle_caught = True
     params = (SPECIES, MAP)
