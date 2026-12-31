@@ -120,6 +120,42 @@ def test_a_newest_arrival_is_the_last_resort_whether_one_covers_it_or_not(best):
     assert gone == [old, new]
 
 
+def test_an_arrival_that_a_copy_that_stays_covers_goes_before_an_uncovered_one():
+    best = pidgey(0, (15, 14, 14, 14, 14))
+    high, first, second, higher = (replace(pidgey(place, (0, 1, 1, 1, place)), friend=age, level=level)
+                                   for place, age, level in ((1, 1, 30), (2, 2, 20), (3, 5, 20), (4, 6, 31)))
+    gone, left = [], [best, higher, second, first, high]
+    while (going := queue(rate(left, Inputs(no_place=True)))):
+        gone += [row.entry for row in going]
+        left.remove(gone[-1])
+    # The higher one covers the others only until it goes itself, so it does not count.
+    assert gone == [first, second, high, higher]
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+@pytest.mark.parametrize('dvs', [(10,) * 5, (15,) * 5])
+def test_a_shiny_or_perfect_arrival_stays_beside_one_that_covers_it_while_it_is_one_of_the_ten(generation, dvs):
+    from types import SimpleNamespace
+    from pokesim.gen2.release import rated as gen2_rated
+    from pokesim.policies.team import release_rated
+
+    def going(marked):
+        settings = friends.marked({}, (identity({'trainer_id': 13132, 'dvs': dvs, 'dex': 16}),) if marked else ())
+        full = {'box_counts': (20,) * 12}
+        if generation == 1:
+            s = snapshot([stored(0, dvs=dvs, level=100), stored(1, dvs=dvs, trainer_id=13132)], **full)
+            rows = release_rated(s, partners=frozenset({13132}), preferences=settings)
+        else:
+            mons = tuple(SimpleNamespace(species=16, trainer_id=trainer, dvs=dvs, level=level, experience=8000, caught=0,
+                                         stat_exp=(0,) * 5, egg=False, box=0, position=place)
+                         for place, (trainer, level) in enumerate(((4321, 100), (13132, 20))))
+            rows = gen2_rated(SimpleNamespace(party=(), stored=mons, **full), preferences=settings,
+                              owners=frozenset({4321, 13132}), player=4321)
+        rows = rate([row.entry for row in rows], replace(rows.inputs, no_place=True))
+        return [row.entry.slot for row in queue(rows)]
+    assert going(marked=False) == [(0, 1)] and going(marked=True) == []
+
+
 def test_the_plain_copy_beside_a_shiny_goes_before_an_arrival_and_an_arrival_leaves_no_easier_bar():
     shiny, plain = replace(pidgey(0, (10,) * 5), level=100), pidgey(1, (0, 9, 9, 9, 9))
     friend = Entry((0, 2), (19, 0), 'Rattata', 20, dvs=(0, 1, 1, 1, 1), friend=1)
