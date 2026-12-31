@@ -7,10 +7,12 @@ from .. import progress_events, shiny
 from ..state import kv, tracking
 from pokecore.gen2.hooks import capture_hooks, contest_hook, encounter_hook, hatch_hook
 from pokecore.gen2.ram import Memory
+from pokecore.gen2.state import current_item
 
 CAPTURES = 'capture-statistics-v1'
 MILESTONES = 'pokedex-milestones-v1'
 EGG = 0xFD
+LEVEL_BALL = 159
 
 
 def empty_goals():
@@ -81,6 +83,8 @@ class Tracker:
         self.read_from = (None, None)
         # Catches the hook saw since the start, so a battle can tell whether it ended in one.
         self.caught = 0
+        # The species a Level Ball caught, until the journal took it.
+        self.level_ball = None
         with store.transaction() as db:
             kv.add(db, CAPTURES, new_ledger(fresh))
             shiny.start(db, 2, available=True, fresh=fresh)
@@ -165,6 +169,8 @@ class Tracker:
         with self.store.hook_transaction('Gen II catch') as db:
             if not tracking.add_capture(db, fingerprint, species, time.time()):
                 return
+            if current_item(pb.memory, self.data.game) == LEVEL_BALL:
+                self.level_ball = species
             trainer = mem.word('wPlayerID') if 'wPlayerID' in self.data.symbols else None
             identity = progress_events.identity(trainer, dvs, species)
             progress_events.record(db, 'catch', frame=progress_events.frame(self.store), species=species,

@@ -194,6 +194,16 @@ def clock_hour(memory, version):
     return memory_reader(memory, version).byte('hHours')
 
 
+def kurt_works(memory, version):
+    """Whether Kurt is at work on a ball, which ends when the game's date changes."""
+    return bool(memory_reader(memory, version).byte('wDailyFlags1') & 1)
+
+
+def current_item(memory, version):
+    """The item the last menu chose, so the ball a throw used."""
+    return memory_reader(memory, version).byte('wCurItem')
+
+
 def read_clock(memory, version):
     """The game clock as the cartridge last computed it, plus the RTC base it was set from.
 

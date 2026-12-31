@@ -355,9 +355,10 @@ def test_the_check_before_a_deploy_counts_the_backup_that_fetch_copies_here(host
         monkeypatch.setattr(shutil, 'disk_usage', lambda place: SimpleNamespace(
             free=copies if Path(place) == host.copies else root))
         return host_backups.main(['room', '--before-fetch', 'host', str(host.app)])
-    enough = (200, 0) if same_drive else (100, 100)
+    # The copy and what the deploy unpacks from it are both still there at the swap, where the room is checked again.
+    enough = (300, 0) if same_drive else (100, 200)
     assert room_with(*enough) == 0
-    for short in ([(199, 0)] if same_drive else [(99, 100), (100, 99)]):
+    for short in ([(299, 0)] if same_drive else [(99, 200), (100, 199)]):
         with pytest.raises(SystemExit, match='GB needed'):
             room_with(*short)
     # fetch leaves a copy that is there, so nothing more lands.

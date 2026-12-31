@@ -9,7 +9,7 @@ from pokecore.gen2.state import clock_hour
 from ..planning import sights, values
 from ..planning.arbiter import Tier
 from ..planning.sights import Sight, Stop
-from . import gamecorner
+from . import gamecorner, kurt
 from .explore import roomy
 from .menus import choose, pick_party
 
@@ -45,6 +45,12 @@ ROWS = (
            'OAKS_LAB', 'Oak', 'OWNED', owned=249, first=True),
     _scene('hall_of_fame', 'Looking at the winning teams of the Hall of Fame', 'Looked back at the Hall of Fame teams',
            CENTER, None, 'FAMER', pages=5),
+    # Kurt takes no order before his free Lure Ball is fetched.
+    _gift('lure_ball', 'the Ball maker in Azalea Town', 'a Lure Ball', 'KURTS_HOUSE', 'Kurt1', 'KURT_GAVE_YOU_LURE_BALL'),
+    Sight('level_ball', 'Fetching a Level Ball from Kurt in Azalea Town', 'Kurt in Azalea Town made a Level Ball',
+          kurt.STOPS, shows='JUST FINISHED'),
+    Sight('apricorn', 'Bringing Kurt in Azalea Town a Red Apricorn', 'Kurt is making a Level Ball', kurt.STOPS,
+          shows='TAKE A'),
     _sibling(0, 'on Route 37', 'a Magnet', 'ROUTE_37', 'SunnyScript', 'GOT_MAGNET_FROM_SUNNY'),
     _sibling(1, 'on Route 40', 'a Sharp Beak', 'ROUTE_40', 'MonicaScript', 'GOT_SHARP_BEAK_FROM_MONICA'),
     _sibling(2, 'on Route 29', 'a Pink Bow', 'ROUTE_29', 'TuscanyScript', 'GOT_PINK_BOW_FROM_TUSCANY'),
@@ -95,7 +101,6 @@ ROWS = (
     _gift('roar', 'a man on Route 32', 'TM05, Roar', 'ROUTE_32', 'Route32RoarTMGuyScript', 'GOT_TM05_ROAR'),
     _gift('itemfinder', 'a man in Ecruteak City', 'the Itemfinder', 'ECRUTEAK_ITEMFINDER_HOUSE', 'EcruteakItemfinderGuy',
           'GOT_ITEMFINDER'),
-    _gift('lure_ball', 'the Ball maker in Azalea Town', 'a Lure Ball', 'KURTS_HOUSE', 'Kurt1', 'KURT_GAVE_YOU_LURE_BALL'),
     _gift('rare_candy', 'the chairman of the Pokémon Fan Club', 'a Rare Candy', 'POKEMON_FAN_CLUB',
           'PokemonFanClubChairmanScript', 'LISTENED_TO_FAN_CLUB_PRESIDENT', room=True),
     _gift('nugget', 'a man on Route 2', 'a Nugget', 'ROUTE_2_NUGGET_HOUSE', 'Route2NuggetHouseFisherScript',
@@ -124,6 +129,8 @@ ROWS = (
           lost='Lost every spin at the slot machines in Goldenrod City'),
 )
 BY_KEY = {row.key: row for row in ROWS}
+# The visits to Kurt, whose stops depend on what he has done.
+KURT = ('level_ball', 'apricorn')
 
 
 def flagged(snapshot, mem, row):
@@ -139,7 +146,9 @@ def ready(snapshot, mem, row):
     return (first is not None and len(snapshot.owned) >= row.owned and snapshot.money >= row.money
             and (not row.room or roomy(snapshot)) and (not row.weekdays or weekday(mem) in row.weekdays)
             and (not row.hours or clock_hour(mem.memory, mem.data.game) in row.hours) and not flagged(snapshot, mem, row)
-            and (row.key != 'sandstorm' or first.friendship >= HAPPY))
+            and (row.key != 'sandstorm' or first.friendship >= HAPPY)
+            and (row.key not in KURT or (row.key == 'level_ball') == snapshot.event(kurt.ORDERED)
+                 and kurt.stop(mem.data, snapshot, mem) is not None))
 
 
 def _playable(policy, snapshot):
@@ -194,9 +203,11 @@ def _go_on(policy, snapshot, mem, Goal):
     """The walk to the place under way, or None once the visit is over."""
     state, run = policy.collection, policy.collection['sight']
     row = BY_KEY.get(run['sight'])
+    if run['sight'] in KURT and kurt.stop(policy.data, snapshot, mem) is None:
+        run['stop'] = len(row.stops)
     over = row is None or sights.finished(row, run, policy.clock, flagged(snapshot, mem, row))
     if not over and (not row.lost or run['stop'] or _playable(policy, snapshot)):
-        return _goal(policy, snapshot, row, run, Goal)
+        return _goal(policy, snapshot, mem, row, run, Goal)
     if row is not None and over is True:
         state['sights'] = sights.note(state['sights'], row, policy.clock, counted=True)
     state['sight'] = None
@@ -222,7 +233,7 @@ def _start(policy, snapshot, mem, Goal, rows):
         if row.lost and not _playable(policy, snapshot):
             continue
         run = sights.offer(row, policy.clock)
-        goal = _goal(policy, snapshot, row, run, Goal)
+        goal = _goal(policy, snapshot, mem, row, run, Goal)
         way = policy.reachable_path(snapshot, policy.data.map_ids[goal.map_name], (goal.x, goal.y))
         if way is not None and not policy.no_route_waiting(goal):
             state['sight'], state['sights'] = run, sights.note(kept, row, policy.clock)
@@ -230,8 +241,9 @@ def _start(policy, snapshot, mem, Goal, rows):
     return None
 
 
-def _goal(policy, snapshot, row, run, Goal):
-    stop = sights.stop_of(row, run, getattr(snapshot, 'coins', 0))
+def _goal(policy, snapshot, mem, row, run, Goal):
+    stop = (kurt.stop(policy.data, snapshot, mem) if row.key in KURT
+            else sights.stop_of(row, run, getattr(snapshot, 'coins', 0)))
     if stop.map == CENTER:
         return replace(policy.storage_goal(snapshot), key=KEY, label=row.title)
     if isinstance(stop.who, tuple):
@@ -291,5 +303,8 @@ def _look(policy, snapshot, row, run, text):
     if text and 'WHOSE PC' in text and 'seen' not in run:
         # The list is drawn row by row, and B would close it.
         return choose(snapshot.tiles, 'HALL OF FAME') or 'wait'
+    # Crystal asks how many of the fruit chosen in Kurt's list, and one is what it offers.
+    if text and '▷RED APRICORN' in text:
+        return 'a'
     # A on the last page would open the talk again.
-    return choose(snapshot.tiles, 'YES', exact=True) or 'b'
+    return choose(snapshot.tiles, 'YES', exact=True) or choose(snapshot.tiles, 'RED APRICORN') or 'b'

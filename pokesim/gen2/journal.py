@@ -150,6 +150,13 @@ def party_events(before, snapshot, data, event):
     return out
 
 
+def level_ball(tracker, data, event):
+    """The row for a catch with a Level Ball. A 'catch' row would count as progress, and a notable one is sent out."""
+    species, tracker.level_ball = tracker.level_ball, None
+    return [event('caught', f'Caught {_species(data, species)} with a Level Ball', 'Kurt in Azalea Town made the ball.',
+                  priority=LOW, notable=False)] if species else []
+
+
 def savings(menu, before, snapshot, event):
     """The row for money Mom handed over."""
     from .bank import Savings

@@ -32,6 +32,8 @@ def wild(data, species, owned, balls, hp=60, in_battle=1):
 def catching(data, balls):
     policy = policy_for(data)
     policy.capture_move = lambda *args, **kwargs: None
+    # The party here is too bare for the PC's rating, which a held Level Ball asks for.
+    policy.level_ball = lambda snapshot: 'last'
     mem = plain_memory()
     reading(policy, mem)
     policy.battle(wild(data, SENTRET, {RAIKOU}, balls), mem)

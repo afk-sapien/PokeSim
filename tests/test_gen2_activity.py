@@ -237,6 +237,29 @@ def test_the_contest_pokemon_kept_counts_as_caught_once_beside_other_catches(tmp
         contest_keep_hook(ram, data)
 
 
+@pytest.mark.parametrize('ball, title', [(159, 'Caught Species 113 with a Level Ball'), (2, None)])
+def test_only_a_catch_with_a_level_ball_has_a_line_that_names_the_ball(tmp_path, ball, title):
+    from pokesim.gen2 import journal
+    from pokesim.gen2.emulator import Event
+    from pokesim.gen2.tracking import Tracker
+    from pokesim.stalls import achieved
+    store, data, pb = Store(tmp_path), fake_data(), Emulator()
+    activity.start(store, fresh=True)
+    tracker = Tracker(store, data, fresh=True)
+    for name, value in (('wWildMon', 113), ('wBattleMode', 1)):
+        pb.memory.put(name, value)
+    # wCurItem of Gold, where pokecore reads it.
+    pb.memory[0xD002] = ball
+    tracker.captured(pb)
+    rows = journal.level_ball(tracker, data, Event)
+    assert [row.title for row in rows] == ([title] if title else [])
+    # Only a notable row is sent to a phone.
+    assert all(row.priority == 2 and not row.notable and not achieved(row.type, row.title) for row in rows)
+    # A reload that plays the same catch again, or the next look, writes nothing.
+    tracker.captured(pb)
+    assert journal.level_ball(tracker, data, Event) == []
+
+
 def test_store_stock_reports_every_landed_purchase(real_data, monkeypatch):
     from pokesim.gen2.store_stock import StoreStock
     seen = []

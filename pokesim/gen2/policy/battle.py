@@ -40,6 +40,8 @@ KNOCKS_OUT_USER = 'EFFECT_SELFDESTRUCT'
 # The balls an ordinary wild catch throws, best first. The Master Ball is kept for legends and shinies.
 REGULAR_BALLS = ('ULTRA BALL', 'GREAT BALL', 'POKé BALL', 'LURE BALL', 'FAST BALL',
                  'HEAVY BALL', 'LEVEL BALL', 'LOVE BALL', 'FRIEND BALL', 'MOON BALL')
+# Up to this catch rate a Level Ball goes first, and after this many balls of a battle no longer.
+RARE, FIRST_THROWS = 60, 2
 # Status byte bits. The three sleep bits count the turns left.
 PARALYZED = 64
 ASLEEP = 7
@@ -161,7 +163,7 @@ class BattlePart:
                   and (self.foe_can_leave(battle, enemy) or self._knocks_itself_out(enemy)))
         return Turn(opponent=self.battle_target(snapshot, measured=bool(self.collection.get('tower'))),
                     species=species, partner=partner, held=shiny or asked == HELD, catch=catch, leaves=leaves,
-                    weaken=self.capture_move(snapshot) if catch and not leaves else None,
+                    weaken=self.capture_move(snapshot) if catch and not leaves and self.level_ball(snapshot) != 'first' else None,
                     roaming=self.roamer(snapshot), trapped=battle.trapped,
                     can_escape=not battle.trapped and battle.battle_type not in NO_ESCAPE)
 
@@ -324,7 +326,8 @@ class BattlePart:
 
     def _catch_switch(self, snapshot, turn, active):
         """The member that comes in to weaken a catch, LEAVE when the catch waits for another day, or None."""
-        if not turn.catch or turn.leaves or turn.trapped or turn.weaken is not None:
+        if (not turn.catch or turn.leaves or turn.trapped or turn.weaken is not None
+                or self.level_ball(snapshot) == 'first'):
             return None
         switch = self._weakener(snapshot, turn, active)
         if switch is not None or turn.partner or turn.held:
@@ -740,7 +743,31 @@ class BattlePart:
                 return choice
         return max(options)[1] if options else None
 
+    def level_ball(self, snapshot):
+        """When a held Level Ball is thrown: 'first', 'last' or 'never', for a copy the PC would let go again.
+
+        It is first at a shiny or a rare catch for the first throws of a battle while our fighter's level is above
+        twice the foe's. That makes the catch rate at least four times as high whatever the foe's HP and status, so
+        nothing weakens the foe before."""
+        from ..ledger import ONE_CHANCE
+        from ..release import catch_worth
+        species, watch = self.wild_species(snapshot), self.catch_watch
+        if (not dict(snapshot.pockets['balls']).get(self.data.items['LEVEL_BALL']) or species in ONE_CHANCE
+                or self.roamer(snapshot) or snapshot.bug_contest):
+            return 'last'
+        if not catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs).keep:
+            return 'never'
+        thrown = watch.battle['balls'] - sum(watch.balls(snapshot).values()) if watch.battle else 0
+        rare = self.wild_shiny(snapshot) or self.data.species[species]['catch_rate'] <= RARE
+        fighter = snapshot.party[self.reads.battle.player_slot]
+        return 'first' if rare and thrown < FIRST_THROWS and fighter.level // 2 > snapshot.enemy_level else 'last'
+
     def ball_labels(self, snapshot):
+        labels, place = self._shop_labels(snapshot), self.level_ball(snapshot)
+        others = tuple(label for label in labels if label != 'LEVEL BALL')
+        return ('LEVEL BALL', *others) if place == 'first' else others if place == 'never' else labels
+
+    def _shop_labels(self, snapshot):
         from ..quests import beasts_roaming, static_wanted
         from ..ledger import master_target
         master = ()
