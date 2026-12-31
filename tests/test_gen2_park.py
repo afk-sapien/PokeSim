@@ -27,7 +27,7 @@ SAVE = Path('auto-v1-1.state')
 def hunting(**extra):
     """A run hunting Zubat on Route 32 that has stopped moving."""
     loaded, events = [], []
-    policy = SimpleNamespace(collection={'target': {'species': ZUBAT}}, goal=HUNT, menu=None, picked=('hunt', HUNT.key),
+    policy = SimpleNamespace(collection={'target': {'species': ZUBAT}}, goal=HUNT, menu=None, mode='hunting', picked=('hunt', HUNT.key),
                              monitor_tables=Tables(), clock=500000, data=SimpleNamespace(map_ids={}), recoveries=0,
                              decisions=0, in_league=lambda snapshot: False, take_failure=lambda: None,
                              idle=lambda snapshot: False, waiting=lambda snapshot: False, recover=lambda level: None,
@@ -35,7 +35,7 @@ def hunting(**extra):
     store = SimpleNamespace(read=lambda key: None, autosaves=lambda: [SAVE], state_path=lambda name: None,
                             checkpoint_metadata=lambda path: {'frame': 1, 'settled': True})
     values = dict(paused=False, manual_mode=False, preparation=None, store=store, policy=policy,
-                  snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 32', in_battle=0, hall_of_fame_count=0),
+                  snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 32', x=5, y=6, in_battle=0, hall_of_fame_count=0),
                   frame=100000, last_reload_frame=0, failure_streak=0, invalid_frame=None, battle_frame=None,
                   stuck_frame=100000 - STUCK_FRAMES - 1, screen_frame=100000, progress_frame=100000,
                   supervisor=Supervisor(), play_clock=PlayClock(), progress_exempt=0, adventure_seed=7, reloads=0,
@@ -67,7 +67,7 @@ def stop_again(emu, species=GEODUDE):
      'It stopped making progress at Route 32'),
     ({'stuck_frame': 100000, 'failure_streak': 3}, decide.MENU_FAILED, 'A menu task for it kept failing at Route 32'),
 ])
-def test_a_hunt_that_stalls_is_set_aside_with_no_reload(extra, kind, body):
+def test_a_hunt_that_stalls_is_set_aside_with_no_reload(extra, kind, body, caplog):
     emu, loaded, events = hunting(**extra)
     Emulator._check_guards(emu)
     assert not loaded and emu.reloads == 0
@@ -78,6 +78,7 @@ def test_a_hunt_that_stalls_is_set_aside_with_no_reload(extra, kind, body):
     assert failure(policy, standdown.hunt_key(ZUBAT)) == kind.kind
     assert [event.title for event in events] == ['Set aside: Catch Zubat']
     assert events[0].body.startswith(body)
+    assert 'at Route 32 5, 6, setting Catch Zubat aside, step hunting' in caplog.text
     assert emu.failure_streak == 0 and emu.last_reload_frame == emu.stuck_frame == emu.frame
 
 
