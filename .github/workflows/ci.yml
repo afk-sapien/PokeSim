@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       web_only: ${{ steps.compare.outputs.web_only }}
+      # The step test counts function calls, which differ between Python versions, so its changes run on all of them.
+      step_test: ${{ steps.compare.outputs.step_test }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -42,6 +44,7 @@ jobs:
               && python3 "$RUNNER_TEMP/web_only.py" ci "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD)"; then
             echo "web_only=true" >> "$GITHUB_OUTPUT"
           fi
+          git diff --quiet HEAD^1 HEAD -- tests/test_step_budget.py || echo "step_test=true" >> "$GITHUB_OUTPUT"
   dependency-audit:
     needs: changes
     if: needs.changes.outputs.web_only != 'true'
@@ -153,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && '["3.11", "3.12", "3.14"]' || '["3.12"]') }}
+        python: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || needs.changes.outputs.step_test == 'true') && '["3.11", "3.12", "3.14"]' || '["3.12"]') }}
         # Each half runs its own test modules. The checks after the tests run once, in the first half.
         shard: ['1/2', '2/2']
     steps:

@@ -56,6 +56,7 @@ RUNS = {
     'main': ('push', 'refs/heads/main', False),
     'ready': ('pull_request', 'refs/pull/795/merge', False),
     'draft': ('pull_request', 'refs/pull/795/merge', True),
+    'step test': ('pull_request', 'refs/pull/795/merge', True),
     'feature': ('push', 'refs/heads/feature/multi-user', False),
 }
 
@@ -67,6 +68,8 @@ def holds(when, run):
     def clause(text):
         if text == '!github.event.pull_request.draft':
             return not draft
+        if text == "needs.changes.outputs.step_test == 'true'":
+            return run == 'step test'
         match = CLAUSE.match(text)
         assert match, text
         return {'event_name': event_name, 'ref': ref}[match['key']] == match['value']
@@ -136,6 +139,11 @@ def test_a_pull_request_out_of_draft_adds_only_the_intel_macos_native_tests(work
     ready = workflow_job_names(workflow, run='ready')
     assert sorted(ready) == sorted(READY[workflow])
     assert set(ready) <= set(release.REQUIRED[workflow])
+
+
+def test_a_change_of_the_step_test_runs_the_tests_on_every_python():
+    added = set(workflow_job_names('ci.yml', 'step test')) - set(FAST['ci.yml'])
+    assert added == {f'tests ({python}, {half}/2)' for python in ('3.11', '3.14') for half in (1, 2)}
 
 
 def test_a_draft_leaving_draft_starts_the_intel_macos_job():
