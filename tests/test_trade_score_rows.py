@@ -42,6 +42,10 @@ def held_equal(inventory, pc_rated, offers):
     for dex, dvs in offers:
         rows = pc_rated(extra=(pcvalue.incoming(dex, '?', 10, dvs=dvs),))
         assert kin(receiver.rated(offer(dex, dvs))) == kin(rows), (dex, dvs)
+        new = rows[-1]
+        held = [row for row in rows[:-1] if row.entry.group == new.entry.group and row.entry.level >= 10
+                and None not in (row.rarity, new.rarity) and row.rarity <= new.rarity]
+        assert receiver.gain(offer(dex, dvs)).covered is bool(held), (dex, dvs)
 
 
 def gen1_game(emu):

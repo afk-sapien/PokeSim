@@ -1,7 +1,8 @@
 """The keys (``name``) of the newest Pokémon linked adventures traded to this one, newest last.
 
-They are neither released nor traded on, so a game keeps what a friend sent. The list is written in the
-transaction that makes the exchange final. A Pokémon that drops off it follows the PC's ordinary rules.
+None is traded on, and one is released only as the PC's last resort (pcvalue.last_resort), so a game keeps what a
+friend sent. The list is written in the transaction that makes the exchange final. A Pokémon that drops off it follows
+the PC's ordinary rules.
 """
 from ..state import kv
 from .preferences import FRIEND, TWIN, identity, setting_covers, tag
@@ -31,5 +32,7 @@ def add(db, key):
 
 
 def marked(preferences, keys):
-    """``preferences`` with a mark on each of ``keys`` the owner has no setting of their own for."""
-    return {**{key: {'state': FRIEND} for key in keys if not setting_covers(preferences, key)}, **preferences}
+    """``preferences`` with a mark on each of ``keys`` the owner has no setting of their own for. Its ``place`` counts
+    from 1 for the oldest."""
+    return {**{key: {'state': FRIEND, 'place': place} for place, key in enumerate(keys, 1)
+               if not setting_covers(preferences, key)}, **preferences}

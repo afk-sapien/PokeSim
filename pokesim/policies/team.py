@@ -195,7 +195,8 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
     for index, mon in enumerate(mons):
         data = SPECIES.get(mon['species'], {})
         dex, trainer, dvs = data.get('dex', 0), mon.get('trainer_id'), tuple(mon.get('dvs') or ())
-        state = (preferences.get(identity(mon)) or {}).get('state') if preferences and trainer is not None else None
+        setting = (preferences.get(identity(mon)) or {}) if preferences and trainer is not None else {}
+        state = setting.get('state')
         kind = stock_kind(stock, mon['species'])
         sender = sent_by(trainer, player, partners)
         origin = held_origin(dex, reward=trainer is not None and len(dvs) == 5 and mark(trainer, dvs) in rewards,
@@ -208,7 +209,7 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
             state in ('locked', 'withdrawn') or bool(preferences) and legacy_lock(preferences, mon),
             trainer is not None and identity(mon) in roles, state == 'offered' or kind is not None,
             requested[named[index]] if index in named else '', mon,
-            kind == 'trade' or state == 'offered' and kind != 'plan', state == 'friend',
+            kind == 'trade' or state == 'offered' and kind != 'plan', setting.get('place', 0),
             sender == 'linked'))
     return rows
 

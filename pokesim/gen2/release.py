@@ -482,7 +482,7 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
     preferences, requested = preferences or {}, requested or {}
     locked = {key for key, value in preferences.items() if value.get('state') in ('locked', 'withdrawn')}
     offered = {key for key, value in preferences.items() if value.get('state') == 'offered'}
-    friends = {key for key, value in preferences.items() if value.get('state') == 'friend'}
+    friends = {key: value['place'] for key, value in preferences.items() if value.get('state') == 'friend'}
     rows = []
     mons = [*snapshot.party, *snapshot.stored]
     named = named_requests(mons, requested)
@@ -495,7 +495,7 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
             mon.level, mon.experience, tuple(mon.dvs), tuple(mon.stat_exp), bool(mon.egg), origin,
             bool(locked & keys), holds(partners, mon), bool(offered & keys) or mon.species in stock,
             requested[named[index]] if index in named else '', mon,
-            bool(offered & keys) and mon.species not in stock, bool(friends & keys),
+            bool(offered & keys) and mon.species not in stock, max((friends.get(key, 0) for key in keys), default=0),
             player is not None and mon.trainer_id != player and mon.trainer_id in owners))
     return rows
 
