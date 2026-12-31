@@ -18,6 +18,12 @@ LIMIT = HOUR // 3
 LOOK, PICTURE = 240, 120
 # Frames without a text after which the person has nothing more to say.
 SETTLE = 90
+# A visit to the slot machines ends after this many spins or frames there. At three coins each it costs 60 at most.
+SPINS, BET, PLAY = 20, 3, HOUR // 12
+# The coins it takes to play. A game with fewer buys 50 at this price when it holds at least this much money.
+COINS, COINS_PRICE, RICH = 9, 1000, 20000
+# What the machine says between two spins, for all six games.
+OVER = ('TIME!', 'DARN!', 'GO?', 'AGAIN?', 'BET HOW')
 
 
 @dataclass(frozen=True)
@@ -59,10 +65,13 @@ class Sight:
     milestone: bool = False
     # Comes before the others and outside the one a day, until it was seen.
     first: bool = False
+    # Only for slot machines: what the journal says when no spin won. Their first stop is the counter that sells coins,
+    # and each later one a machine, tried when the one before it is out of order.
+    lost: str = ''
 
 
 # The fields a visit writes once it is under way.
-RUN = frozenset({'stop', 'opened', 'quiet', 'seen', 'told', 'turned'})
+RUN = frozenset({'stop', 'opened', 'quiet', 'seen', 'told', 'turned', 'began', 'bet', 'spins'})
 
 
 def _seen(kept, row):
@@ -105,16 +114,54 @@ def finished(row, run, clock, flagged):
     return bool(flagged if row.flag else run.get('told')) or Abandon('There was nothing to see')
 
 
-def follow(row, run, clock, text):
+def stop_of(row, run, coins):
+    """The stop ``run`` is at. With enough ``coins`` in the Coin Case the counter is passed by."""
+    if row.lost and not run['stop'] and coins >= COINS:
+        run['stop'] = 1
+    return row.stops[min(run['stop'], len(row.stops) - 1)]
+
+
+def lever(text, leaving):
+    """The press a slot machine that shows ``text`` waits for: 'a', 'b', 'yes' or 'no'. B does nothing while the reels
+    turn."""
+    if 'YES' in text and 'NO' in text:
+        return 'no' if leaving else 'yes'
+    return 'b' if leaving and 'START!' not in text else 'a'
+
+
+def _spin(run, clock, text, coins):
+    """``follow`` at a slot machine: 'picture' at the first win, 'lost' at the end of the last spin when none won."""
+    if 'BET HOW' in text:
+        run['bet'] = True
+    elif 'START!' in text and run.pop('bet', False):
+        run['spins'] = run.get('spins', 0) + 1
+    spins = run.get('spins', 0)
+    leaving = spins >= SPINS or coins < BET or clock - run.setdefault('began', clock) >= PLAY
+    won = 'LINED UP' in text and 'COINS!' in text
+    if spins and not run.get('told') and (won or leaving and any(words in text for words in OVER)):
+        run['told'] = True
+        return 'picture' if won else 'lost'
+    return lever(text, leaving)
+
+
+def _next(row, run):
+    """Leave the stop for the next one, or for the end once a slot machine was played."""
+    run['stop'] = len(row.stops) if run.get('spins') else run['stop'] + 1
+    run.pop('opened')
+    run.pop('quiet')
+
+
+def follow(row, run, clock, text, coins=0):
     """What to do at the stop of ``run`` once something opened: 'wait', 'answer', 'a', 'b' or 'picture', which waits
-    too. ``text`` is the upper case text on the screen, or None in the overworld."""
+    too, and at a slot machine what ``_spin`` adds. ``text`` is the upper case text on the screen, or None in the
+    overworld."""
     if text is None:
         if clock - run.setdefault('quiet', clock) >= SETTLE:
-            run['stop'] += 1
-            run.pop('opened')
-            run.pop('quiet')
+            _next(row, run)
         return 'wait'
     run.pop('quiet', None)
+    if row.lost:
+        return _spin(run, clock, text, coins)
     best = row.shows in text if row.shows else run['stop'] == len(row.stops) - 1
     if best and clock - run.setdefault('seen', clock) < LOOK:
         if not run.get('told') and clock - run['seen'] >= PICTURE:
@@ -131,8 +178,8 @@ def follow(row, run, clock, text):
     return 'b'
 
 
-def entry(row, kept):
+def entry(row, kept, lost=False):
     """The journal entry of a visit: a milestone, a small one, or for a place seen before one that only the full
     journal shows."""
-    return {'type': 'visit', 'title': row.told, 'priority': 1 if _seen(kept, row) else 4 if row.milestone else 2,
+    return {'type': 'visit', 'title': row.lost if lost else row.told, 'priority': 1 if _seen(kept, row) else 4 if row.milestone else 2,
             'tags': 'mortar_board' if row.milestone else 'camera'}
