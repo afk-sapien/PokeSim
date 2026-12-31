@@ -433,6 +433,11 @@ def ball_maker(run, monkeypatch):
     return run
 
 
+def test_the_visits_to_the_ball_maker_come_right_after_the_pokedex_and_the_hall_of_fame():
+    # A place not seen yet comes in the table's order, one a game day, and he takes no order before his free ball is fetched.
+    assert [row.key for row in sights.ROWS[:6]] == ['diploma', 'oak', 'hall_of_fame', 'lure_ball', 'level_ball', 'apricorn']
+
+
 def pick(run):
     assert run.talk("Hey! It's RED APRICORN!") == ('ROUTE_37', 'b')
     run.state.pockets['items'] = [*run.state.pockets['items'], (FRUIT, 1)]

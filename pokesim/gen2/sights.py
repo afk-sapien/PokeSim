@@ -45,6 +45,12 @@ ROWS = (
            'OAKS_LAB', 'Oak', 'OWNED', owned=249, first=True),
     _scene('hall_of_fame', 'Looking at the winning teams of the Hall of Fame', 'Looked back at the Hall of Fame teams',
            CENTER, None, 'FAMER', pages=5),
+    # Kurt takes no order before his free Lure Ball is fetched.
+    _gift('lure_ball', 'the Ball maker in Azalea Town', 'a Lure Ball', 'KURTS_HOUSE', 'Kurt1', 'KURT_GAVE_YOU_LURE_BALL'),
+    Sight('level_ball', 'Fetching a Level Ball from Kurt in Azalea Town', 'Kurt in Azalea Town made a Level Ball',
+          kurt.STOPS, shows='JUST FINISHED'),
+    Sight('apricorn', 'Bringing Kurt in Azalea Town a Red Apricorn', 'Kurt is making a Level Ball', kurt.STOPS,
+          shows='TAKE A'),
     _sibling(0, 'on Route 37', 'a Magnet', 'ROUTE_37', 'SunnyScript', 'GOT_MAGNET_FROM_SUNNY'),
     _sibling(1, 'on Route 40', 'a Sharp Beak', 'ROUTE_40', 'MonicaScript', 'GOT_SHARP_BEAK_FROM_MONICA'),
     _sibling(2, 'on Route 29', 'a Pink Bow', 'ROUTE_29', 'TuscanyScript', 'GOT_PINK_BOW_FROM_TUSCANY'),
@@ -95,7 +101,6 @@ ROWS = (
     _gift('roar', 'a man on Route 32', 'TM05, Roar', 'ROUTE_32', 'Route32RoarTMGuyScript', 'GOT_TM05_ROAR'),
     _gift('itemfinder', 'a man in Ecruteak City', 'the Itemfinder', 'ECRUTEAK_ITEMFINDER_HOUSE', 'EcruteakItemfinderGuy',
           'GOT_ITEMFINDER'),
-    _gift('lure_ball', 'the Ball maker in Azalea Town', 'a Lure Ball', 'KURTS_HOUSE', 'Kurt1', 'KURT_GAVE_YOU_LURE_BALL'),
     _gift('rare_candy', 'the chairman of the Pokémon Fan Club', 'a Rare Candy', 'POKEMON_FAN_CLUB',
           'PokemonFanClubChairmanScript', 'LISTENED_TO_FAN_CLUB_PRESIDENT', room=True),
     _gift('nugget', 'a man on Route 2', 'a Nugget', 'ROUTE_2_NUGGET_HOUSE', 'Route2NuggetHouseFisherScript',
@@ -122,10 +127,6 @@ ROWS = (
           (Stop('GOLDENROD_GAME_CORNER', 'GoldenrodGameCornerCoinVendorScript'),
            Stop('GOLDENROD_GAME_CORNER', (11, 8, 'right')), Stop('GOLDENROD_GAME_CORNER', (11, 9, 'right'))),
           lost='Lost every spin at the slot machines in Goldenrod City'),
-    Sight('level_ball', 'Fetching a Level Ball from Kurt in Azalea Town', 'Kurt in Azalea Town made a Level Ball',
-          kurt.STOPS, shows='JUST FINISHED'),
-    Sight('apricorn', 'Bringing Kurt in Azalea Town a Red Apricorn', 'Kurt is making a Level Ball', kurt.STOPS,
-          shows='TAKE A'),
 )
 BY_KEY = {row.key: row for row in ROWS}
 # The visits to Kurt, whose stops depend on what he has done.
