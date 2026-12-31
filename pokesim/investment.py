@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 
 RARE_TAIL = 0.005
 MIN_UPGRADE = 0.02
+# The level from which a species' strongest copy is a trained one, which no in-game trade takes.
+VETERAN_LEVEL = 80
 
 
 def families():
@@ -188,9 +190,9 @@ def automatic_trade_protected(mon, copies):
     if SPECIES.get(mon['species'], {}).get('dex') in (144, 145, 146, 150, 151) and len(peers) == 1:
         return True
     champion = veteran(peers)
-    if champion is mon and mon['level'] >= 80:
+    if champion is mon and mon['level'] >= VETERAN_LEVEL:
         return True
-    if champion and champion['level'] >= 80:
+    if champion and champion['level'] >= VETERAN_LEVEL:
         ceiling = potential_power(mon)
         incumbent = potential_power(champion)
         return bool(ceiling and incumbent and ceiling >= incumbent * (1 + MIN_UPGRADE)

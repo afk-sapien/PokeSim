@@ -12,7 +12,7 @@ from .menus import ChangeBox, DayCare, Storage, block_key
 from .release import BREED_CLAIM, claim, free_box, hatch_worth, keeps_hatch, last_place, room
 from .field_keep import fetched, field_keep
 from .requests import queued, reads, unasked
-from ..pcvalue import UPGRADE_RESERVE, lodges
+from ..pcvalue import comes_home, lodges
 from ..planning.jobs import BREED
 from ..planning.ledger import BOX_RESERVE, FIELD_MOVES, box_wanted
 from .training import ask, held_back, holder_out, identity, level_lead_slot, sealed, stored_holder
@@ -539,7 +539,7 @@ def lodger(policy, snapshot):
     parents, fees = snapshot.daycare, retrieval_cost(policy.data, snapshot)
     if policy.collection.get('breeding'):
         return None
-    if any(parents) and room(policy, snapshot) >= UPGRADE_RESERVE and snapshot.money >= fees:
+    if any(parents) and comes_home(room(policy, snapshot)) and snapshot.money >= fees:
         # The man stands outside while an egg waits.
         return DayCare(1) if parents[1] else None if snapshot.egg_ready else DayCare(0)
     if not sealed(policy, snapshot):

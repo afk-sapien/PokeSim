@@ -140,7 +140,7 @@ def opened_event(spec):
 def observe(store, snapshot, memory, keeps=None):
     """Returns (events, whether game memory changed).
 
-    ``keeps(dex)`` says whether the PC would keep one more copy. An encounter it would release is skipped
+    ``keeps(dex)`` says whether the PC would keep one more copy. An encounter or gift it would release is skipped
     until the next walking milestone, or the run would walk there again and again.
     """
     walking = store.read(STEPS) or {}
@@ -186,7 +186,7 @@ def observe(store, snapshot, memory, keeps=None):
                 acquired = population(snapshot, spec) > clock.get('baseline', 0)
                 if not acquired:
                     if snapshot.map != spec.room and skipped(db, spec, state, events, keeps, now):
-                        # The battle met a copy the PC would release, so the encounter stays spent.
+                        # The visit met a copy the PC would release, so the encounter or gift stays spent.
                         clock['next_at'] = total + every
                         hold_closed(value, spec, memory)
                     elif snapshot.map != spec.room:
@@ -238,15 +238,9 @@ def observe(store, snapshot, memory, keeps=None):
 
 
 def skipped(db, spec, state, events, keeps, now):
-    """Whether the PC would release the encounter. Journaled once per run of skips."""
-    if keeps is None or not spec.encounter or keeps(spec.dex):
-        return False
-    if state != ledger.DECLINED:
-        return_claims.mark(db, spec.key, ledger.DECLINED, now, spec.dex, return_claims.SKIPPED)
-        events.append(Event('event_skip', f'Skipped the returning {spec.name}',
-                            'The PC would release it as a spare, so it waits for the next walking milestone.',
-                            priority=1))
-    return True
+    """return_claims.skipped, for all but an exchange, whose trade has a rule of its own."""
+    name = f'returning {spec.name}' if spec.encounter else spec.name
+    return not spec.key.startswith('trade_') and return_claims.skipped(db, spec.key, state, events, name, spec.dex, keeps, now)
 
 
 def hold_closed(value, spec, memory):

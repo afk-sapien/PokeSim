@@ -167,6 +167,17 @@ def test_once_a_copy_may_go_the_draw_takes_the_trade_and_no_longer_asks_for_a_ca
     assert not [project for project in partner_catches(options, projects) if project.get('partner')]
 
 
+def test_a_trained_or_very_rare_copy_is_never_handed_over_and_another_one_is_hunted():
+    # Gen II's twin is in test_gen2_npc_trades.py.
+    for only in ({'level': 80, 'dvs': (2, 3, 4, 5, 6)}, {'level': 12, 'dvs': (14, 15, 15, 15, 14)}):
+        snapshot = postgame((replace(fighter(ASKED, **only), stat_exp=(0,) * 5), *SPENT.party[1:]))
+        c, options, projects, _ = draw(snapshot)
+        trade = next(row for rows in c.sources().values() for row in rows
+                     if row['method'] == 'trade' and row['give'] == sid(ASKED))
+        assert c.trade_candidate(snapshot, trade) is None
+        assert [project for project in partner_catches(options, projects) if project.get('partner')]
+
+
 def test_a_blocked_party_swap_does_not_draw_a_partner_catch():
     # The boxed plain copy may be given, but the party holds no one who may be deposited for it: the copy at
     # 100 is the strongest and the other five are kept. Another copy caught would meet the same refusal.

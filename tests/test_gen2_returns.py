@@ -944,6 +944,25 @@ def test_a_return_or_gift_the_pc_would_release_is_skipped_and_journaled_once(wor
     assert rows and all(row['state'] == ledger.DELIVERED for row in rows)
 
 
+@pytest.mark.parametrize('owned', [True, False])
+def test_only_a_gift_of_an_owned_species_is_skipped(world, monkeypatch, owned):
+    # A missing entry waits while no place is free.
+    from pokesim.gen2 import release, store_observe
+    from pokesim.gen2.legendary import Recovery
+    monkeypatch.setattr(release, 'keeps_another', lambda *args, **kwargs: False)
+    snap = world.snapshot
+    snap.owned = {133} if owned else set()
+    world.flag('EVENT_GOT_EEVEE')
+    run = SimpleNamespace(store=world.store, policy=SimpleNamespace(declined=set()), pb=SimpleNamespace(memory=world.memory),
+                          data=world.data, steps=SimpleNamespace(value={'total': 0, 'available': True}),
+                          legendary_recovery=Recovery({}))
+    for total in (10, 100):
+        world.walk(total)
+        run.steps.value['total'] = total
+        events, _ = store_observe.observe(run, snap, 7)
+    assert [event.title for event in events] == ['Skipped the Eevee gift' if owned else 'Eevee gift available']
+
+
 def test_the_emulators_pc_rating_does_not_freeze_the_return_check(world, monkeypatch):
     # The PC rating reads the store, so running it inside the return check's own transaction deadlocks.
     import threading

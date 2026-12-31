@@ -174,11 +174,39 @@ def test_only_offered_spare_and_unique_pokemon_are_never_released(participant):
     assert 'no unprotected spare duplicate' in emu.store.get(preparation.KEY)['error']
 
 
+def test_a_full_game_offers_only_what_leaves_it_a_spare_to_let_go(participant, monkeypatch):
+    from types import SimpleNamespace
+    from pokesim.runtime.participant import Participant
+    monkeypatch.setattr('pokesim.policies.team.hard_to_get', lambda version: {})
+    emu, snap, candidate = participant
+    own_policy(emu)
+    full = full_storage(snap, candidate)
+    owner = Participant(SimpleNamespace(store=emu.store, emulator=emu), SimpleNamespace(adventure_id='blue', generation=1))
+    names = [identity(asdict(mon)) for mon in full.stored_details]
+
+    def offered(now):
+        emu.snapshot, emu.status = now, lambda: {'game': now.to_dict()}
+        return {mon['trade_key'] for mon in owner.inventory()['offers']}
+
+    def prepares(name):
+        return preparation.Preparation(emu, {'trade_key': name})._release_choice(emu.snapshot, frozenset(), None) is not None
+
+    assert names[0] in offered(full) and all(map(prepares, offered(full)))
+    for name in names[1:]:
+        emu.store.set_trade_preference(name, {'state': 'locked'})
+    # The first is the one spare that may go, and its own preparation keeps it.
+    assert names[0] not in offered(full) and not prepares(names[0])
+    assert not owner.inventory()['trade_blocked']
+    # With a free slot nothing has to go.
+    assert names[0] in offered(replace(full, box_counts=(20,) * 11 + (19,)))
+
+
 def test_a_pc_nothing_can_be_released_from_is_sealed_for_offers(participant):
     emu, snap, candidate = participant
-    policy, full = own_policy(emu), full_storage(snap, candidate)
-    assert not preparation.sealed(full, {}, policy)
+    own_policy(emu)
+    emu.snapshot = full = full_storage(snap, candidate)
+    assert preparation.room_for(emu, {})(None)
     locked = {identity(asdict(mon)): {'state': 'locked'} for mon in full.stored_details}
-    assert preparation.sealed(full, locked, policy)
-    assert not preparation.sealed(replace(full, box_counts=(19,) + (20,) * 11,
-                                          boxed_pokemon=full.boxed_pokemon[:19]), locked, policy)
+    assert not preparation.room_for(emu, locked)(None)
+    emu.snapshot = replace(full, box_counts=(19,) + (20,) * 11, boxed_pokemon=full.boxed_pokemon[:19])
+    assert preparation.room_for(emu, locked)(None)

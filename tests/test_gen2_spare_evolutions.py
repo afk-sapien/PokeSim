@@ -9,6 +9,11 @@ from test_gen2_less_waiting import clock, expedition, lead, mon, snapshot
 PIDGEY, PIDGEOTTO, GLOOM = 16, 17, 44
 
 
+@pytest.fixture(autouse=True)
+def no_stock(monkeypatch):
+    monkeypatch.setattr(pcvalue, 'TRADE_STOCK', 0)
+
+
 def held(data, *mons, items=(), **changes):
     """The policy and the game of a run with ``mons`` in the PC. ``changes`` go to the entry of the first one."""
     policy, state = expedition(data), snapshot([lead()], mons)
@@ -56,6 +61,18 @@ def test_a_pokemon_somebody_counts_on_does_not_evolve(data, changes):
     copy, best = two(level=15)
     policy, state = held(data, copy, best, **changes)
     assert (PIDGEY, training.identity(copy)) not in evolving(policy, state)
+
+
+def test_the_last_plain_spares_stay_for_trades_unless_the_evolution_brings_an_entry(data, monkeypatch):
+    monkeypatch.setattr(pcvalue, 'TRADE_STOCK', 1)
+    copy, best = two(level=15, dvs=(5,) * 5)
+    policy, state = held(data, copy, best)
+    assert (PIDGEY, training.identity(copy)) not in evolving(policy, state)
+    state.owned = frozenset(state.owned) - {PIDGEOTTO}
+    assert (PIDGEY, training.identity(copy)) in [(row[2], row[3]) for row in training.projects(policy, state, 'day')]
+    # With one more spare the trades keep enough.
+    policy, state = held(data, copy, best, mon(PIDGEY, position=2, dvs=(4,) * 5))
+    assert (PIDGEY, training.identity(copy)) in evolving(policy, state)
 
 
 def test_the_last_copy_and_a_shiny_do_not_evolve(data):
