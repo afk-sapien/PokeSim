@@ -22,6 +22,7 @@ dex = state.read_pokedex(memory, "crystal")  # seen, caught and Unown forms
 clock = state.read_clock(memory, "crystal")  # day, weekday, time of day, RTC start and DST
 daycare = state.read_daycare(memory, "crystal")  # parents, egg flags, steps to egg and the egg
 roamers = state.read_roamers(memory, "crystal")
+swarms = state.read_swarms(memory, "crystal")  # map ids, and the fish of a fishing swarm
 ```
 
 `gen2.read_snapshot(memory, data, frame=0, *, cache=True)` returns the full

@@ -144,23 +144,41 @@ def encounter_frames(odds, method, map_id, rod=None):
     return battle + (steps or UNPRICED_STEPS) * FRAMES_PER_TILE
 
 
+def _row(mid, species, level, method, time, chance):
+    return {'map': mid, 'species': species, 'level': level, 'method': method, 'time': time, 'chance': chance}
+
+
+def _table_rows(table):
+    if table['kind'].endswith('grass'):
+        return [_row(table['map'], species, level, 'grass', GEN2_TIMES[time], chance)
+                for time, slots in table['slots'].items() for (level, species), chance in zip(slots, GEN2_GRASS)]
+    return [_row(table['map'], species, level, 'surf', 'any', chance)
+            for (level, species), chance in zip(table['slots'], GEN2_WATER)]
+
+
 def gen2_rows(data, rows):
-    """``rows`` with every grass and surf row read from ``data``. Swarms, which replace a route's table for a
-    day, are left out."""
-    result = []
+    """``rows`` with every grass and surf row read from ``data``, but for the swarms (gen2_swarms)."""
+    return [row for table in data.encounters.values() if not table['kind'].startswith('swarm') for row in _table_rows(table)
+            ] + [row for row in rows if row['method'] not in ('grass', 'surf')]
+
+
+def gen2_swarms(data):
+    """The encounter rows of each swarm, by the map it is on or the fish the rods find (pokecore.gen2.state.read_swarms).
+    They replace the rows of the same map and method."""
+    from pokecore.romdata import RODS, SWARMS
+    found = {}
     for table in data.encounters.values():
         if table['kind'].startswith('swarm'):
-            continue
-        if table['kind'].endswith('grass'):
-            for time, slots in table['slots'].items():
-                for (level, species), chance in zip(slots, GEN2_GRASS):
-                    result.append({'map': table['map'], 'species': species, 'level': level, 'method': 'grass',
-                                   'time': GEN2_TIMES[time], 'chance': chance})
-        else:
-            for (level, species), chance in zip(table['slots'], GEN2_WATER):
-                result.append({'map': table['map'], 'species': species, 'level': level, 'method': 'surf',
-                               'time': 'any', 'chance': chance})
-    return result + [row for row in rows if row['method'] not in ('grass', 'surf')]
+            found.setdefault(table['map'], []).extend(_table_rows(table))
+    for fish, (group, _) in SWARMS.items():
+        for mid, rod in ((mid, rod) for mid, own in data.fish_groups.items() if own == group for rod in RODS):
+            casts = [data.fishing_slots(rod, mid, time=time, swarm=fish) for time in GEN2_TIMES]
+            for slots in zip(*(cast['slots'] for cast in casts if cast)):
+                times = ['any'] if all(slot == slots[0] for slot in slots) else GEN2_TIMES.values()
+                found.setdefault(fish, []).extend(
+                    _row(mid, slot['species'], slot['level'], rod.replace('_', ' '), time, round(100 * slot['probability']))
+                    for time, slot in zip(times, slots))
+    return found
 
 
 def gen2_cartridge_rows(rom_path, version, rows):

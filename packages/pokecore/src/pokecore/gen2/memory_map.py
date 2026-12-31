@@ -118,6 +118,7 @@ GOLD_SILVER = MappingProxyType({
     'wEventFlags': (1, 0xD7B7),
     'wFacingDirection': (0, 0xCF2F),
     'wFirstUnownSeen': (1, 0xDC3F),
+    'wFishingSwarmFlag': (1, 0xDD19),
     'wFruitTreeFlags': (1, 0xD971),
     'wGameTimeHours': (1, 0xD1EB),
     'wGameTimeMinutes': (1, 0xD1ED),
@@ -204,6 +205,7 @@ GOLD_SILVER = MappingProxyType({
     'wStatusFlags2': (1, 0xD572),
     'wStepCount': (1, 0xD9BD),
     'wStepsToEgg': (1, 0xDC78),
+    'wSwarmMapGroup': (1, 0xDD17),
     'wTMsHMs': (1, 0xD57E),
     'wTempWildMonSpecies': (1, 0xD117),
     'wTilemap': (0, 0xC3A0),
@@ -309,6 +311,7 @@ CRYSTAL = MappingProxyType({
     'wDayCareMan': (1, 0xDEF5),
     'wDaysSince': (0, 0xCFD7),
     'wDisabledMove': (0, 0xC6F5),
+    'wDunsparceMapGroup': (1, 0xDFCC),
     'wEggMon': (1, 0xDF7B),
     'wEggMonNickname': (1, 0xDF65),
     'wEggMonOT': (1, 0xDF70),
@@ -337,6 +340,7 @@ CRYSTAL = MappingProxyType({
     'wFacingDirection': (1, 0xD044),
     'wFarfetchdPosition': (1, 0xD964),
     'wFirstUnownSeen': (1, 0xDEF4),
+    'wFishingSwarmFlag': (1, 0xDFCE),
     'wFruitTreeFlags': (1, 0xDC27),
     'wGameTimeHours': (1, 0xD4C4),
     'wGameTimeMinutes': (1, 0xD4C6),
@@ -424,6 +428,7 @@ CRYSTAL = MappingProxyType({
     'wStatusFlags2': (1, 0xD84D),
     'wStepCount': (1, 0xDC73),
     'wStepsToEgg': (1, 0xDF2D),
+    'wSwarmFlags': (1, 0xDC20),
     'wTMsHMs': (1, 0xD859),
     'wTempWildMonSpecies': (1, 0xD22E),
     'wTilemap': (0, 0xC4A0),
@@ -441,6 +446,7 @@ CRYSTAL = MappingProxyType({
     'wWildMon': (0, 0xC64E),
     'wXCoord': (1, 0xDCB8),
     'wYCoord': (1, 0xDCB7),
+    'wYanmaMapGroup': (1, 0xDC5A),
 })
 
 CRYSTAL_ONLY = frozenset(CRYSTAL) - frozenset(GOLD_SILVER)

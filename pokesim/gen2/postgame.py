@@ -240,9 +240,10 @@ def huntable(policy, snapshot, current_time=None):
 
 
 def reachable(policy, snapshot, rows):
-    """The row with a route whose map waited longest for a turn, then the one expected to take the fewest decisions,
-    travel included, or None."""
+    """The row with a route where the species swarms today, then whose map waited longest for a turn, then the one
+    expected to take the fewest decisions, travel included, or None."""
     from .collection import encounter_points
+    from .swarms import swarming
     place = policy.turns.rotation.place
     groups = {}
     for row in rows:
@@ -252,7 +253,8 @@ def reachable(policy, snapshot, rows):
     for key, row in groups.items():
         route = policy.nav.walk(snapshot, key[0])
         if route is not None:
-            ranked.append(((place(policy.data.maps[key[0]]['constant']), search_expected(row['chance'], len(route))), key, row))
+            ranked.append(((not swarming(policy, row), place(policy.data.maps[key[0]]['constant']),
+                            search_expected(row['chance'], len(route))), key, row))
     for _, (mid, method, rare), row in sorted(ranked, key=lambda entry: entry[0])[:4]:
         points = encounter_points(policy, snapshot, mid, method, rare=rare)
         # An empty route is a patch in the region the player stands in.

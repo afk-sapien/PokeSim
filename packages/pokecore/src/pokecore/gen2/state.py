@@ -249,6 +249,19 @@ def read_roamers(memory, version):
     return tuple(roamers)
 
 
+def read_swarms(memory, version):
+    """What swarms today: the id of each map whose swarm table is in use, and 'qwilfish' or 'remoraid' for the rods.
+    Crystal can have three at once, Gold and Silver one map and one fish."""
+    mem = memory_reader(memory, version)
+    if version == 'crystal':
+        flags = mem.byte('wSwarmFlags')
+        spots = [mem.read(name, 2) for bit, name in ((4, 'wDunsparceMapGroup'), (8, 'wYanmaMapGroup')) if flags & bit]
+        fish = mem.byte('wFishingSwarmFlag') if mem.byte('wDailyFlags1') & 4 else 0
+    else:
+        spots, fish = [mem.read('wSwarmMapGroup', 2)], mem.byte('wFishingSwarmFlag')
+    return (*(group * 256 + number for group, number in spots if group), *{1: ('qwilfish',), 2: ('remoraid',)}.get(fish, ()))
+
+
 def script_running(memory, version):
     """Whether an overworld script holds the pad, as an incoming phone call does while it rings."""
     return bool(memory_reader(memory, version).byte('wScriptFlags') & 0b100)
