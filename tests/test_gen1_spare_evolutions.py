@@ -67,7 +67,7 @@ def test_a_copy_past_the_first_evolves_though_every_entry_is_owned():
 
 
 def test_at_the_last_place_the_release_goes_before_any_spare_evolves(monkeypatch):
-    monkeypatch.setattr(gen1, 'last_place', lambda snapshot: True)
+    monkeypatch.setattr(gen1, 'last_place', lambda room: True)
     # The old copy may go, which is why the catch rule let the better one in.
     assert spares(*two()) == []
     # With nothing to release, a spare evolution may be what lets a copy go.

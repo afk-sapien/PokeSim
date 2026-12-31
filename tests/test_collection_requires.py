@@ -73,29 +73,31 @@ def test_no_gift_takes_the_last_free_place(method):
 
 def test_the_bots_shiny_hunt_runs_at_the_last_place_only_when_something_could_go_after_it():
     from pokesim import pcvalue
-    from pokesim.policies.collection import full, shiny_full
+    from pokesim.policies.collection import catch_room
     s = snap(party=(mon(),) * 6, box_counts=(BOX - 1,) + (BOX,) * 11, items=((ITEMS['POKE_BALL'], 9),))
-    none = replace(s, box_counts=(BOX,) * 12)
+    one, none, two = (catch_room(replace(s, box_counts=(BOX - free,) + (BOX,) * 11)) for free in (1, 0, 2))
     only = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(8,) * 5)
     arrival = pcvalue.Entry((0, 2), (16, 0), 'Pidgey', 5, dvs=(1,) * 5, friend=1)
     # Once the shiny is in, no place is left, and then the oldest arrival from a linked game may go.
     for rows, stays_shut in (([only], True), ([only, arrival], False)):
         rated = lambda rows=rows: pcvalue.rate(rows)  # noqa: E731
-        assert full(s, rated) and shiny_full(s, rated) is stays_shut
-        assert shiny_full(none, rated) and not shiny_full(replace(s, box_counts=(BOX - 2,) + (BOX,) * 11), rated)
+        assert pcvalue.full(one, rated) and pcvalue.shiny_full(one, rated) is stays_shut
+        assert pcvalue.shiny_full(none, rated) and not pcvalue.shiny_full(two, rated)
 
 
 def test_a_hunt_waits_at_the_last_place_until_something_may_go():
     from pokesim import pcvalue
-    from pokesim.policies.collection import full
+    from pokesim.pcvalue import full
+    from pokesim.policies.collection import catch_room
     only = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(8,) * 5)
     spare = pcvalue.Entry((0, 2), (16, 0), 'Pidgey', 5, dvs=(1,) * 5)
     s = snap(party=(mon(),) * 6, box_counts=(BOX - 1,) + (BOX,) * 11, items=((ITEMS['POKE_BALL'], 9),))
-    assert full(s, lambda: pcvalue.rate([only])) and not full(s, lambda: pcvalue.rate([only, spare]))
-    assert not full(replace(s, box_counts=(BOX - 2,) + (BOX,) * 11), lambda: pcvalue.rate([only]))
+    one, none, two = (catch_room(replace(s, box_counts=(BOX - free,) + (BOX,) * 11)) for free in (1, 0, 2))
+    assert full(one, lambda: pcvalue.rate([only])) and not full(one, lambda: pcvalue.rate([only, spare]))
+    assert not full(two, lambda: pcvalue.rate([only]))
     # The last place is a missing entry's, and with none even that waits.
-    assert not full(s, lambda: pcvalue.rate([only]), takes_last=True)
-    assert full(replace(s, box_counts=(BOX,) * 12), lambda: pcvalue.rate([only]), takes_last=True)
+    assert not full(one, lambda: pcvalue.rate([only]), takes_last=True)
+    assert full(none, lambda: pcvalue.rate([only]), takes_last=True)
     for no_place in (True, False):
         answer = feasible(source_requires(dict(method='grass'), True), CollectionWorld(s, None, no_place))
         assert bool(answer) is not no_place

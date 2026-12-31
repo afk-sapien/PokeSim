@@ -879,6 +879,35 @@ class VisitTeam:
 UPGRADE_RESERVE = 1
 
 
+def last_place(room):
+    """Whether the last free place is all that is left of ``room`` (worth). No gift, prize, contest catch or egg may take
+    it, since with none no Pokémon can leave the PC and nothing but the party plays on."""
+    return room is not None and room <= UPGRADE_RESERVE
+
+
+def comes_home(room):
+    """Whether the Pokémon at the Day Care leaves the last place free when it comes home."""
+    return room is None or room >= UPGRADE_RESERVE
+
+
+def full(room, rated, takes_last=False):
+    """Whether only the last place is left and nothing may go to win it back at once, so no hunt runs. A missing entry
+    and a shiny a person asked for (``takes_last``) may still take that place. ``rated`` gives the rated PC."""
+    return last_place(room) and not (takes_last and room > 0) and not any(map(may_go, rated()))
+
+
+def shiny_full(room, rated):
+    """``full`` for the bot's own shiny hunt and a present, in the battle too. They may take the last place when a copy
+    can go after it."""
+    return full(room, rated) and full(room, rated, rated().goes_when_full)
+
+
+def takes_reserve(room, added, missing):
+    """``reserve_allows`` for a catch with its own rule, such as a missing entry, a field move carrier or a shiny.
+    ``added`` gives the rated PC with the catch last, asked only at the last place."""
+    return not last_place(room) or reserve_allows(added(), room, missing=missing, own_rule=True)
+
+
 def upgrade(rows):
     """Whether the new copy, the last of ``rows``, is strictly better and a copy it replaces may now go. Its
     rarity decides and not its reason, since a copy the PC still needs is 'Needed' whatever its rank."""
@@ -904,7 +933,7 @@ def reserve_allows(rows, room, *, missing=False, own_rule=False):
     """Whether a catch may take a slot when ``room``, the free party and box slots, is down to
     UPGRADE_RESERVE. A shiny and a missing entry always may. A plan role or a catch with its own rule may only when
     a release can follow it, so the slot comes back. None for ``room`` allows every catch."""
-    if room is None or room > UPGRADE_RESERVE or missing and room > 0 or shiny(rows[-1].entry) or upgrade(rows):
+    if not last_place(room) or missing and room > 0 or shiny(rows[-1].entry) or upgrade(rows):
         return True
     return (missing or own_rule or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
 
@@ -922,7 +951,7 @@ BOXES_FULL = 'Boxes full'
 
 def boxes_full(refused, room):
     """Whether to ask the owner for help. ``refused`` is a missing entry reserve_allows left uncaught."""
-    return bool(refused) and room is not None and room <= UPGRADE_RESERVE
+    return bool(refused) and last_place(room)
 
 
 def verdict(rows, *, missing=False, needed=0, active_box=None):
