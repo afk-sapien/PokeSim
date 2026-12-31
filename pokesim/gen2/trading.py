@@ -121,7 +121,8 @@ def _kept(mon, stock, asked=None, trained=False, present=False):
         return ''
     if mon['species'] in stock:
         return 'Kept as a Day Care parent; a bred spare is sent instead'
-    if sum(mon.get('stat_exp', ())) >= 20000 and not trained:
+    from .presents import TRAINED
+    if sum(mon.get('stat_exp', ())) >= TRAINED and not trained:
         return 'Trained partner kept by automatic selection'
     return ''
 

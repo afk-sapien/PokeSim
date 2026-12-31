@@ -34,10 +34,10 @@ def travels(row):
             and not (entry.egg or entry.locked or entry.role or entry.requested or entry.stock or pcvalue.prize(entry)))
 
 
-def offered(rated, saved, clock, holds):
-    """{(box, position) counted from 1: its place, the first to give first} of the presents. Empty while the PC lets a
-    trade have anything else. ``holds`` says whether a record is the held copy ``saved`` names."""
-    if not due(saved, clock) or any(row.entry.slot is not None and pcvalue.gives(row) for row in rated):
+def offered(rated, saved, clock, holds, gives=pcvalue.gives):
+    """{(box, position) counted from 1: its place, the first to give first} of the presents. Empty while a trade may
+    have anything else, which ``gives`` says of a row. ``holds`` says whether a record is the held copy ``saved`` names."""
+    if not due(saved, clock) or any(row.entry.slot is not None and gives(row) for row in rated):
         return {}
     rows = sorted(filter(travels, rated), key=lambda row: row.entry.friend)
     held = [row for row in rated if saved['copy'] and row.entry.slot is not None and not pcvalue.prize(row.entry)
@@ -52,9 +52,9 @@ def left_over(rated, dex, active_box=None):
     return None if kept else record
 
 
-def wanted(rated, saved, clock):
+def wanted(rated, saved, clock, gives=pcvalue.gives):
     """Whether to catch a present now: none is held, no arrival can travel or none did for a second day, and the last
     hunt was a game day ago."""
     return (due(saved, clock) and not saved['copy'] and (saved['tried'] is None or clock - saved['tried'] >= DAY)
-            and not any(row.entry.slot is not None and pcvalue.gives(row) for row in rated)
+            and not any(row.entry.slot is not None and gives(row) for row in rated)
             and (due(saved, clock, 2) or not any(map(travels, rated))))

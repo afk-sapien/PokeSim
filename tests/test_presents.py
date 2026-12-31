@@ -1,5 +1,6 @@
 """A game that made no trade for a game day gives a linked one a present: its oldest plain arrival, or one it caught."""
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,6 +43,14 @@ def test_the_oldest_plain_arrival_goes_first_after_a_day_without_a_trade():
 
 def test_no_arrival_travels_while_the_game_has_anything_else_to_give():
     assert offered(rate([KEPT, ARRIVAL, SPARE]), WAITED, DAY, NEVER) == {}
+
+
+def test_a_trained_spare_that_no_gen2_trade_takes_holds_no_present_back():
+    policy = SimpleNamespace(clock=DAY, collection={PRESENT: WAITED})
+    for stat_exp, places in ((19999, {}), (20000, {(1, 2): 1})):
+        rated = rate([KEPT, ARRIVAL, replace(SPARE, stat_exp=(stat_exp, 0, 0, 0, 0))])
+        assert gen2.offered(policy, rated) == places
+        assert not wanted(rated, WAITED, 2 * DAY) and wanted(rated, WAITED, 2 * DAY, gen2.gives) is bool(places)
 
 
 @pytest.mark.parametrize('fields', [
