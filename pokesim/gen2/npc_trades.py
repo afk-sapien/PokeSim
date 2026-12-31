@@ -13,6 +13,7 @@ from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import npc_trade_qualifies as qualifies
 from pokecore.gen2.tables import NPC_TRADES as TRADES, NpcTrade, npc_trades as trades  # noqa: F401  (re-exported)
 from pokecore.timecapsule import is_mail
+from ..investment import RARE_TAIL, VETERAN_LEVEL
 from ..pcvalue import TRADE_HOLD, spares, trade_hold
 from ..runtime.ledger import pokemon_key
 from ..trade.preferences import AUTO, FRIEND, KEEP, protected
@@ -31,6 +32,16 @@ def kept(policy):
     preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
     keys = {key for key, value in preferences.items() if (value or {}).get('state') in (KEEP, 'withdrawn', FRIEND)}
     return frozenset(keys | plan_partners({**getattr(policy, 'collection', {}), CLAIM: None, TRADE_HOLDS: None}, families(policy)))
+
+
+def prized(data, snapshot, species):
+    """The identity keys of the copies of ``species`` that no trade takes, since they are very rare or the trained one, by
+    the bounds of investment.automatic_trade_protected. A returned trade takes only a spare instead (allowed)."""
+    from .release import _keys, families
+    copies = [mon for mon in (*snapshot.party, *snapshot.stored) if mon.species == species and not mon.egg]
+    best = max(copies, key=lambda mon: mon.level, default=None)
+    return {_keys(mon)[0] for mon in copies if mon is best and mon.level >= VETERAN_LEVEL
+            or (families(data).rarity(species, mon.dvs) or 1) <= RARE_TAIL} - {None}
 
 
 def guarded(mon, keys):
@@ -158,17 +169,20 @@ def requests(policy, snapshot, memory):
     if not held:
         return wanted
     keys = kept(policy)
-    return wanted | {species for species, copies in held if all(guarded(mon, keys) for mon in copies)}
+    kept_only = {species for species, copies in held
+                 if all(guarded(mon, keys | prized(policy.data, snapshot, species)) for mon in copies)}
+    # As partners, the hunt and its battle take another copy though the species is held.
+    policy.partners.update((species, held_counts(policy, snapshot)[species]) for species in kept_only)
+    return wanted | kept_only
 
 
 def _requests(policy, snapshot, value):
-    """(wild requests with no copy to give, ((species, copies), ...) for the others)."""
+    """(wild requests with no copy that fits, ((species, copies), ...) for the others)."""
     wanted, held = set(), []
     for trade in trades(policy.data.game):
         if value >> trade.index & 1 or trade.give in snapshot.owned or not wild(policy.data, trade.request):
             continue
-        copies = tuple(mon for mon in snapshot.party + snapshot.stored
-                       if qualifies(mon, trade) and not guarded(mon, frozenset()))
+        copies = tuple(mon for mon in snapshot.party + snapshot.stored if qualifies(mon, trade))
         if copies:
             held.append((trade.request, copies))
         else:
@@ -198,6 +212,17 @@ def record(policy, snapshot, memory):
     return value
 
 
+def chosen(policy, snapshot, trade):
+    """The ``candidate`` of ``trade``, kept until what it reads changes."""
+    keys, among = kept(policy), allowed(policy, snapshot, trade)
+    if among is None:
+        keys |= prized(policy.data, snapshot, trade.request)
+    return facts(policy).answer(('trade candidate', trade.index),
+                                (snapshot.party, snapshot.stored, keys, fetched(snapshot),
+                                 getattr(snapshot, 'pockets', None), among),
+                                lambda: candidate(policy.data, snapshot, trade, keys, among))
+
+
 def journey(policy, snapshot, mem, Goal):
     from pokecore.gen2.breeding import free_slots
     if 'wTradeFlags' not in policy.data.symbols or getattr(mem, 'memory', None) is None:
@@ -207,11 +232,7 @@ def journey(policy, snapshot, mem, Goal):
     for trade in trades(data.game):
         if value >> trade.index & 1 or not worth_trading(policy, snapshot, trade):
             continue
-        keys, among = kept(policy), allowed(policy, snapshot, trade)
-        mon = facts(policy).answer(('trade candidate', trade.index),
-                                   (snapshot.party, snapshot.stored, keys, fetched(snapshot),
-                                    getattr(snapshot, 'pockets', None), among),
-                                   lambda: candidate(data, snapshot, trade, keys, among))
+        mon = chosen(policy, snapshot, trade)
         if mon is None:
             continue
         if mon.box is not None and len(snapshot.party) == 6 and free_slots(snapshot) < 1:
@@ -241,7 +262,7 @@ def arrive(policy, snapshot):
     trade = next((row for row in trades(policy.data.game) if row.index == index), None)
     if trade is None:
         return 'b'
-    mon = candidate(policy.data, snapshot, trade, kept(policy), allowed(policy, snapshot, trade))
+    mon = chosen(policy, snapshot, trade)
     if mon is None:
         return 'b'
     if key == 'collection_npc_trade':
