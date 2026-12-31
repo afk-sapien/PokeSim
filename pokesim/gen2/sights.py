@@ -299,15 +299,20 @@ def control(policy, snapshot, mem):
             return None
         run['opened'] = True
     policy.mode = row.title
-    if 'CHOOSE A' in text and 'CANCEL' in text:
-        return pick_party(mem, next(slot for slot, mon in enumerate(snapshot.party) if not mon.egg))
-    if row.key in sights.OWN and (button := buena.press(row.key, snapshot, mem)):
+    if button := _choice(snapshot, mem, row, text):
         return button
     if not box and not (row.shows and row.shows in text):
         if snapshot.script_running:
             return 'wait'
         text = None
     return _look(policy, snapshot, row, run, text)
+
+
+def _choice(snapshot, mem, row, text):
+    """The press in a list that is read from memory: the team, or what Buena asks. None elsewhere."""
+    if 'CHOOSE A' in text and 'CANCEL' in text:
+        return pick_party(mem, next(slot for slot, mon in enumerate(snapshot.party) if not mon.egg))
+    return buena.press(row.key, snapshot, mem) if row.key in sights.OWN else None
 
 
 def _look(policy, snapshot, row, run, text):

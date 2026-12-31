@@ -90,22 +90,28 @@ class Radio:
                 return action or 'wait'
             return 'start'
         if self.phase == 'tune':
-            if mem.byte('wPokegearCard') != 3:
-                return 'right'
-            knob = mem.byte('wRadioTuningKnob')
-            if knob == self.knob:
-                self.phase = 'exit' if knob == SILENCE else 'listen'
-                return 'wait'
-            return 'up' if knob < self.knob else 'down'
+            return self._tune(mem)
         if self.phase == 'listen':
-            name, _, bit = self.bit.partition('.')
-            if bit and mem.byte(name) >> int(bit) & 1:
-                self.phase, self.knob = 'tune', SILENCE
-            elif not bit and mem.byte('wMapMusic') == 0x40:
-                self.phase = 'exit'
+            self._listen(mem)
             return 'wait'
         self.exit_steps += 1
         return 'b' if self.exit_steps < 8 else None
+
+    def _tune(self, mem):
+        if mem.byte('wPokegearCard') != 3:
+            return 'right'
+        knob = mem.byte('wRadioTuningKnob')
+        if knob == self.knob:
+            self.phase = 'exit' if knob == SILENCE else 'listen'
+            return 'wait'
+        return 'up' if knob < self.knob else 'down'
+
+    def _listen(self, mem):
+        name, _, bit = self.bit.partition('.')
+        if bit and mem.byte(name) >> int(bit) & 1:
+            self.phase, self.knob = 'tune', SILENCE
+        elif not bit and mem.byte('wMapMusic') == 0x40:
+            self.phase = 'exit'
 
 
 @dataclass

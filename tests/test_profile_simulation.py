@@ -9,7 +9,7 @@ import pytest
 from pokesim.audio import AudioFeed
 from pokesim.emulator import Emulator
 from pokesim.gen2 import sights as gen2_sights
-from pokesim.planning.sights import DAY, due
+from pokesim.planning.sights import DAY, OWN, due
 from pokesim.policies import sights as gen1_sights
 from pokesim.replay import rung
 from pokesim.replay.profile_simulation import capture, first_visits_made, linked_game, listen
@@ -46,7 +46,8 @@ def test_an_ordinary_hour_has_no_visit_and_the_next_comes_a_day_later(monkeypatc
     now = 100 * DAY
     assert due(rows, {}, now)[0].first
     first_visits_made(SimpleNamespace(collection=collection), now)
-    assert not due(rows, kept(collection), now + DAY - 1)
+    assert not due(rows, kept(collection), now + DAY // 24)
+    assert not {row.key for row in due(rows, kept(collection), now + DAY - 1)} - OWN
     assert not due(rows, kept(collection), now + DAY)[0].first
 
 

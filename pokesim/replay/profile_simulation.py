@@ -89,10 +89,11 @@ def open_fixture(fixture, work, gen2_data=None):
 
 
 def first_visits_made(policy, clock):
-    """Mark the visits a finished game makes before any other as made at ``clock``, so the next one waits a game day."""
+    """Mark the visits a finished game makes before or beside any other as made at ``clock``, so the next one waits."""
     if isinstance(policy.collection, dict):
         from pokesim.gen2.sights import ROWS
-        policy.collection['sights'] = {row.key: [clock, 1] for row in ROWS if row.first}
+        from pokesim.planning.sights import OWN
+        policy.collection['sights'] = {row.key: [clock, 1] for row in ROWS if row.first or row.key in OWN}
     else:
         from pokesim.policies.sights import ROWS
         policy.collection.sights = {row.key: [clock, 1] for row in ROWS if row.first}

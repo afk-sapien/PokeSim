@@ -1,6 +1,6 @@
 """Buena in the Goldenrod Radio Tower of Crystal. Each evening her radio show names one of three words, and telling it to
 her earns a point. A visit hears the show beside her, tells her the word and takes a Rare Candy for three points."""
-from pokecore.gen2.state import PC_ITEM_CAPACITY, read_clock, read_items
+from pokecore.gen2.state import PC_ITEM_CAPACITY, read_buena, read_clock, read_items
 
 from ..planning.sights import Stop
 from .explore import STACK, roomy
@@ -28,18 +28,17 @@ def stop(key, snapshot, mem, starts=False):
     """Where the visit ``key`` goes next, or None when there is nothing to do. ``starts`` leaves time for all of it."""
     if mem.data.game != 'crystal':
         return None
-    points = mem.byte('wBlueCardBalance')
+    show = read_buena(mem.memory)
     if key == PRIZE:
-        return COUNTER if points >= PRICE and _fits(snapshot, mem) else None
+        return COUNTER if show['points'] >= PRICE and _fits(snapshot, mem) else None
     now = read_clock(mem.memory, mem.data.game)
     late = starts and now['hours'] == 23 and now['minutes'] >= LAST
-    return BUENA if now['hours'] >= OPENS and not late and points < MOST and not mem.byte('wSwarmFlags') & 1 else None
+    return BUENA if now['hours'] >= OPENS and not late and show['points'] < MOST and not show['played'] else None
 
 
 def unheard(snapshot, mem):
     """Whether the show is to be heard now. Her first talk, which gives the card for the points, comes before it."""
-    name, bit = HEARD.split('.')
-    return snapshot.event('EVENT_MET_BUENA') and not mem.byte(name) >> int(bit) & 1
+    return snapshot.event('EVENT_MET_BUENA') and not read_buena(mem.memory)['heard']
 
 
 def press(key, snapshot, mem):
@@ -50,5 +49,5 @@ def press(key, snapshot, mem):
     if not any('▶' in row for row in rows[:9]) or asks_yes_no(rows):
         return None
     if key == PRIZE:
-        return choose(rows, 'RARE CANDY') if mem.byte('wBlueCardBalance') >= PRICE and _fits(snapshot, mem) else 'b'
-    return pick_party(mem, mem.byte('wBuenasPassword') & 15) if '┌' not in rows[12] else None
+        return choose(rows, 'RARE CANDY') if stop(key, snapshot, mem) else 'b'
+    return pick_party(mem, read_buena(mem.memory)['word']) if '┌' not in rows[12] else None

@@ -19,6 +19,9 @@ def studio(run, data, monkeypatch):  # noqa: F811
     only(monkeypatch, 'buena', 'buena_prize', 'hall_of_fame', 'happiness')
     run.time, run.stored = {'hours': 20, 'minutes': 0}, ()
     monkeypatch.setattr(buena, 'read_clock', lambda *_: run.time)
+    monkeypatch.setattr(buena, 'read_buena', lambda *_: {
+        'points': run.bytes.get('wBlueCardBalance', 0), 'word': run.bytes.get('wBuenasPassword', 0) & 15,
+        'heard': run.bytes.get('wDailyFlags2', 0) >> 7, 'played': run.bytes.get('wSwarmFlags', 0) & 1})
     monkeypatch.setattr(buena, 'read_items', lambda *_: {'items': tuple(run.state.pockets['items']), 'pc': run.stored})
     # The other places were visited an hour ago.
     run.policy.collection['sights'] = {key: [run.policy.clock - DAY // 24, 1] for key in ('hall_of_fame', 'happiness')}
