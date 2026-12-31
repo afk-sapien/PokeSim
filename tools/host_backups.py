@@ -9,7 +9,8 @@ backups of no other app.
 
 ``room`` exits 1 when that folder is not there or its drive lacks space for the host's backups it does not hold
 yet, one more backup and MIN_FREE_GB (by default 10). tools/deploy_host.sh runs it before a deploy. With
-``--before-fetch`` it also counts the copy tools/live_soak.py fetch makes next in LIVE_SOAK_ROOT.
+``--before-fetch`` it also counts the copy tools/live_soak.py fetch makes next in LIVE_SOAK_ROOT and the same again
+for what prepare unpacks from it, since both still lie there when the deploy checks the room again.
 
 ``keep`` runs after a deploy. It copies every backup the host has and this machine lacks, checks each copy's
 sha256 against the host's, and records it. It then writes the copies out to the drive, reads their sha256 again
@@ -176,7 +177,8 @@ def room(args):
         fetched = soak_root() / 'backups'
         if args.before_fetch and rows and not (fetched / rows[0]['name']).exists():
             place = next(path for path in (fetched, *fetched.absolute().parents) if path.exists())
-            size = rows[0]['size']
+            # The saves live_soak.py prepare unpacks from it take less than the archive.
+            size = 2 * rows[0]['size']
             if drive(place) == drive(folder):
                 needs = [(folder, 'copies', needs[0][2] + size)]
             else:
