@@ -37,4 +37,4 @@ def test_a_brake_ten_times_over_its_usual_number_is_marked(tmp_path):
     # One that never fired before counts from 20 on.
     assert '!! usually 0' in run('line', history, stdin=json.dumps({'gold': {'screen still': 20}}))
     assert run('line', history, stdin='{}') == 'brakes a day: none\n'
-    assert len(json.loads(history.read_text())) == 6
+    assert len(json.loads(history.read_text(encoding='utf-8'))) == 6

@@ -54,6 +54,6 @@ if __name__ == '__main__':
         print(json.dumps(read(sys.argv[2])))
     else:
         path, today = Path(sys.argv[2]), json.load(sys.stdin)
-        past = json.loads(path.read_text()) if path.exists() else []
+        past = json.loads(path.read_text(encoding='utf-8')) if path.exists() else []
         print(line(today, past))
-        path.write_text(json.dumps([*past, today][-DAYS:]))
+        path.write_text(json.dumps([*past, today][-DAYS:]), encoding='utf-8')
