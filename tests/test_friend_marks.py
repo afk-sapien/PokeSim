@@ -45,6 +45,17 @@ def test_the_newest_ten_arrivals_carry_the_mark(store):
     assert store.trade_preferences()['key-3'] == {'state': FRIEND, 'place': 1}
 
 
+def test_an_arrival_that_travels_on_leaves_its_place_to_the_others(store):
+    with store.transaction() as db:
+        for key in ('one~x', 'two~x', 'two~y'):
+            friends.add(db, key)
+        # The trade names a copy with no twin by its family key alone.
+        friends.add(db, 'three~x', sent='one')
+        friends.add(db, 'four~x', sent='two~y')
+        friends.add(db, 'four~x', sent='two~y')
+    assert friends.read(store.db) == ('two~x', 'three~x', 'four~x')
+
+
 def test_the_owners_own_setting_wins(store):
     with store.transaction() as db:
         friends.add(db, 'key')

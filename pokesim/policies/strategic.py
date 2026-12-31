@@ -28,6 +28,7 @@ from ..planning.jobs import Teller
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import jobs
+from . import presents
 from . import sights
 from . import still
 from . import training
@@ -1831,6 +1832,9 @@ class StrategicPolicy(Teller, Policy):
         self.last_rated = self.pc.rated(snapshot, self.collection.project, self._preferences(), self.collection, partners,
                                         frozenset(rewards) | marks, requested, favor, extra, self.pc.team, self.last_rated)
         return self.last_rated
+
+    def presents(self, rated):
+        return presents.offered(self.collection, rated)
 
     def catch_rating(self, snapshot):
         """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""

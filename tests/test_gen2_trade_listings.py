@@ -61,6 +61,31 @@ def test_a_trained_double_is_offered_unless_it_won_the_league_or_is_raised_next(
     assert not offered['k1']
 
 
+def test_an_arrival_is_offered_only_as_a_present(emu, monkeypatch):
+    from pokesim.gen2 import presents
+    from pokesim.trade import worth
+    rows, found = payload(), {}
+    rows['storage']['pokemon'] += [boxed(9, 6, trade_preference='friend'), boxed(9, 7, trade_preference='locked')]
+    monkeypatch.setattr(worth, 'given', lambda rated: frozenset())
+    monkeypatch.setattr(worth, 'trained_doubles', lambda rated: frozenset())
+    monkeypatch.setattr(presents, 'offered', lambda policy, rated: found)
+    emu.policy.pc_rated = lambda snapshot: []
+    assert not {'k6', 'k7'} & {row['trade_key'] for row in trading.offers(emu, rows)}
+    # A lock wins over everything else.
+    found.update({(1, 6): 2, (1, 7): 1})
+    offered = {row['trade_key']: row['present'] for row in trading.offers(emu, rows)}
+    assert offered.get('k6') == 2 and 'k7' not in offered
+
+
+@pytest.mark.parametrize('strangers, free, spares, fits', [
+    (0, 1, 0, True), (1, 1, 0, True), (2, 1, 0, False), (2, 2, 0, True), (2, 1, 1, True), (6, 4, 0, False), (6, 5, 0, True)])
+def test_the_time_capsule_needs_a_place_for_every_member_it_refuses(monkeypatch, strangers, free, spares, fits):
+    monkeypatch.setattr(trading, 'compatible', lambda member, data: member)
+    monkeypatch.setattr(trading, 'may_go', lambda row: row)
+    snapshot = SimpleNamespace(party=(False,) * strangers + (True,) * (6 - strangers), box_counts=(20,) * 13 + (20 - free,))
+    assert trading.capsule_room(snapshot, None, [True] * spares + [False]) is fits
+
+
 @pytest.mark.parametrize('pause', ['snapshot', 'league', 'contest'])
 def test_paused_trading_still_lists_everyone_with_their_setting(emu, pause):
     if pause == 'snapshot':

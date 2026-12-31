@@ -200,6 +200,7 @@ class Rated:
     bar: float | None = None    # The rarity of a copy let go before (remember), None while copies are short.
     last: bool = False    # Goes only when nothing else can (hold_scarce).
     yields: bool = False    # A newest arrival, or a plain copy beside a level 100 shiny (give_way): may be the last_resort.
+    needed: bool = False    # A newest arrival the game would keep for itself, such as for an evolution.
 
     @property
     def second(self):
@@ -628,6 +629,13 @@ def prize(entry):
     return 'shiny' if shiny(entry) else 'perfect' if is_perfect({'dvs': list(entry.dvs)}) else ''
 
 
+def keep_arrival(row):
+    """Make a newest arrival that is no floor yet one, and note whether the game would keep it for itself."""
+    if row.status != 'floor':
+        row.needed = row.status == 'kept' and row.reason != SUPPLY
+        row.status, row.reason = 'floor', FROM_FRIEND
+
+
 def stays(entry, inputs):
     """Why no value counts and the copy is a floor, or ''."""
     if entry.locked:
@@ -699,8 +707,8 @@ def _rate(entries, inputs, needed):
             reason = stays(row.entry, inputs)
             if reason:
                 row.status, row.reason = 'floor', reason
-            elif row.entry.friend and row.status != 'floor':
-                row.status, row.reason = 'floor', FROM_FRIEND
+            elif row.entry.friend:
+                keep_arrival(row)
             rows[row.entry] = row
         cover(rated, stay, need, inputs)
         give_way(rated, need, inputs)
