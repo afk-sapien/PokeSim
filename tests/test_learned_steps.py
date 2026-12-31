@@ -2,6 +2,8 @@
 import pytest
 
 from pokesim.policies.navigation import SHUT, Navigator
+from pokesim.policies.progression import Goal
+from pokesim.policies.strategic import StrategicPolicy
 from pokesim.strategy_data import EVENTS, MAPS
 from test_collection import state
 
@@ -54,6 +56,16 @@ def test_a_save_drops_the_pushes_back_it_learned_before():
         [list(DOOR), 'up', [TOWN, 6, 5]], [list(DOOR), 'down', [TOWN, 6, 5]], [[hill, 10, 50], 'up', [hill, 10, 51]]]})
     assert nav.edges == {DOOR: {'down': (TOWN, 6, 5)}, (hill, 10, 50): {'up': (hill, 10, 51)}}
     assert ways(nav, DOOR)['up'][0] == INSIDE
+
+
+def test_a_trip_for_a_tm_with_no_way_to_it_gives_way_at_once():
+    policy = StrategicPolicy(1)
+    policy.tm_plan = {'item': 243, 'target': 0, 'signature': (), 'before': 1, 'after': 2,
+                      'ground': (MAPS['VICTORY_ROAD_1F'], 5, 'TEXT_VICTORYROAD1F_TM_SKY_ATTACK')}
+    trip = Goal('fetch_tm', 'Collect a TM', 'No way leads there', ((MAPS['VICTORY_ROAD_1F'], 11, 1),))
+    policy._no_route(state(map=TOWN, x=6, y=5), trip)
+    monitor = policy.collection.director.monitor
+    assert policy.tm_plan is None and monitor.standing_down('tm:243', policy.clock)
 
 
 @pytest.mark.parametrize('left', [False, True])
