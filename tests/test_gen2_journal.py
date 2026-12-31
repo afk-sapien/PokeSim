@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from pokesim.app.notifications import CATEGORIES
 from pokesim.gen2 import journal
@@ -175,7 +176,8 @@ def test_timeline_entries_keep_no_save_and_are_not_pushed_or_progress():
     store = Recorder()
     ntfy = SimpleNamespace(wants=lambda event: True, send=lambda *a, **k: store.pushed.append(a[0]))
     emu = Emulator.__new__(Emulator)
-    vars(emu).update(store=store, ntfy=ntfy, last_achievement=None, _shot_png=lambda: b'png',
+    vars(emu).update(store=store, ntfy=ntfy, last_achievement=None, _shot_png=lambda image: b'png',
+                     _image=lambda: Image.effect_noise((160, 144), 64),
                      _state_bytes=lambda: b'state', _manifest=lambda: {'frame': 1})
     Emulator._event(emu, Event('badge', 'Earned the Zephyr Badge', priority=5), snap())
     Emulator._event(emu, Event('faint', 'Chikorita fainted', priority=1, notable=False), snap())

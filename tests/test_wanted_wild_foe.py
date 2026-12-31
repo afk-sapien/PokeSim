@@ -300,6 +300,50 @@ def test_when_the_priced_hit_cannot_start_the_policy_throws_the_ball(monkeypatch
     assert policy._battle_shortcut(s, two, PIDGEY) == ['move', 1]
 
 
+@pytest.mark.parametrize('foe, once', [('shiny', True), ('bird', True), ('plain', False)])
+def test_a_refused_ball_is_followed_by_another_one_and_never_by_an_attack(monkeypatch, foe, once):
+    from pokesim.policies.battle import Decision
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.runtime.supervision import REFUSED_SHORTCUT
+    enemy = {'shiny': SHINY, 'bird': replace(SHINY, species=sid(144), types=(25, 2)), 'plain': PIDGEY}[foe]
+    poke, ultra = ITEMS['POKE_BALL'], ITEMS['ULTRA_BALL']
+    policy = StrategicPolicy(seed=1)
+    policy.clock = 10_000
+    s = state(in_battle=1, party=(TACKLER,), enemy_shiny=foe == 'shiny', enemy_species=enemy.species, enemy_level=enemy.level,
+              items=((poke, 3), (ultra, 14)))
+    policy._forget_battle()
+    policy.mem = bytearray(65536)
+    started = []
+
+    def start(machine, key, clock, *args):
+        if policy.shortcut.blocked(key, clock):
+            return None
+        started.append(key[:2])
+        return list(key[:2])
+    monkeypatch.setattr(policy.shortcut, 'start', start)
+
+    def turn():
+        policy.intent = Decision('item', 1, reason='Throw it')
+        return policy._battle_shortcut(s, TACKLER, enemy)
+
+    def refuse(ball):
+        policy.shortcut.failures['item', ball, None] = REFUSED_SHORTCUT.until(policy.clock)
+        policy.clock += 60
+    assert turn() == ['item', ultra]
+    refuse(ultra)
+    assert turn() == ['item', poke]
+    refuse(poke)
+    # With every ball refused twice over, a foe met again soon is left. One met once is waited for at the menu.
+    actions = turn()
+    if once:
+        assert actions[0].button is None and 0 < actions[0].gap <= 600
+        policy.clock += REFUSED_SHORTCUT.frames
+        assert turn() == ['item', ultra]
+    else:
+        assert actions[0] == 'run'
+    assert not any(kind == 'move' for kind, _ in started)
+
+
 def test_a_ball_counts_against_the_throw_limit_once_it_leaves_the_bag(monkeypatch):
     # A bag that never opened spends no ball, so it must not use up the last of the throw limit.
     from types import SimpleNamespace

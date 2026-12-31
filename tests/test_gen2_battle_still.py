@@ -43,6 +43,14 @@ def press(policy, snapshot, values, action, times):
     return out
 
 
+def test_a_park_ball_thrown_is_a_turn(real_data):
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
+    policy, snapshot, values, _ = battle(real_data)
+    for balls in range(20, 16, -1):
+        values['wParkBallsRemaining'] = balls
+        assert set(press(policy, snapshot, values, Action('down', 8, 40), N - 1)) == {'down'}
+
+
 def test_one_input_repeated_with_no_turn_passing_escalates_in_a_fixed_order(real_data):
     from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, tasks = battle(real_data)

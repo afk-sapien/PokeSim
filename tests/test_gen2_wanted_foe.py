@@ -80,6 +80,13 @@ def test_a_refused_throw_waits_out_its_block_and_asks_again(real_data):
     assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['ULTRA_BALL'])
 
 
+def test_a_refused_ball_is_followed_by_another_one(real_data):
+    policy, snapshot, mem = meeting(real_data, TANGELA, (STRONG,), 'FIGHT')
+    snapshot.pockets['balls'].append((real_data.items['GREAT_BALL'], 5))
+    refuse_throw(policy, real_data, 10_000)
+    assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['GREAT_BALL'])
+
+
 def test_a_second_refusal_runs_from_an_ordinary_foe(real_data):
     policy, snapshot, mem = meeting(real_data, TANGELA, (STRONG,), 'FIGHT')
     refuse_throw(policy, real_data, 10_000)

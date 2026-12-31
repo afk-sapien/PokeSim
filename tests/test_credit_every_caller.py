@@ -95,7 +95,7 @@ def gen2(minute, tape):
                            event_flags=changes['flags'], party=(vaporeon,), stored=(),
                            in_battle=int(changes.get('battle', False)), enemy_species=130, enemy_level=50, enemy_hp=100,
                            all_fainted=False, pockets={'balls': ()}, tiles=(), playtime_seconds=minute * 60, items=(),
-                           step_count=0, breeding_compatible=False)
+                           step_count=0, breeding_compatible=False, text='')
 
 
 def gen2_policy(**fields):

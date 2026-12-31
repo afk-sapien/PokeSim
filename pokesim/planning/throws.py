@@ -18,6 +18,18 @@ def spare_throw(generation, balls, once=False, restock=lambda: False):
     return (once and balls > 0) or balls > LAST_BALLS[generation] or restock()
 
 
+def after_refusal(blocks, clock, began, seen, once):
+    """Frames to wait at the battle menu when the game refused every ball for a wanted wild foe, or None to leave it.
+    Never an attack, since the foe does nothing while the menu is open.
+
+    ``blocks`` holds the clock each ball's refusal ends at, and ``seen`` those of this battle, which began at
+    ``began``. A second one leaves an ordinary foe, but never one met only ``once``. The battle timeout bounds the wait."""
+    from ..runtime.supervision import REFUSED_SHORTCUT
+    # A block set before this battle began is no refusal of this foe.
+    seen.update(until for until in blocks if until - REFUSED_SHORTCUT.frames >= began)
+    return None if len(seen) >= 2 and not once else min(600, min(blocks) - clock)
+
+
 def spare_words(generation):
     last = LAST_BALLS[generation]
     return f'more than {last} Poké Balls or the money to buy more' if last else 'a Poké Ball'

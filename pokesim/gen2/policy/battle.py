@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from ...planning.ledger import LEARN_KEPT
 from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
-from ...planning.throws import SLEEP_OR_FREEZE
+from ...planning.throws import SLEEP_OR_FREEZE, after_refusal
 from ...runtime.policy import Action
 from pokecore.dvs import hp_dv
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
@@ -384,9 +384,7 @@ class BattlePart:
     def _attack(self, snapshot, mem, turn, active):
         answer = self.wanted(snapshot, turn.catch, turn.weaken)
         if answer is not None and answer.ball is not None:
-            # A refused Throw must never fall through to an attack on the wanted foe.
-            return (self.battle_task(Throw(answer.ball), snapshot, mem)
-                    or self.throw_refused(snapshot, mem, answer.ball, turn.species, turn.held, turn.can_escape))
+            return self._throw(snapshot, mem, turn)
         move = None if answer is None else answer.move
         if answer is None and snapshot.party:
             mon = transformed(self.reads.player, snapshot.party[min(active, len(snapshot.party) - 1)])
@@ -602,35 +600,32 @@ class BattlePart:
             return None
         if weaken is not None:
             return Wanted(weaken, None)
-        labels = [label.casefold() for label in self.ball_labels(snapshot)]
+        balls = self._held_balls(snapshot)
+        return Wanted(None, balls[0]) if balls else None
+
+    def _held_balls(self, snapshot):
+        """The balls of the bag this foe may get, in the order they are thrown."""
         balls = {self.data.item_names.get(item, '').casefold(): item for item, count in snapshot.pockets['balls'] if count}
-        ball = next((balls[label] for label in labels if label in balls), None)
-        return None if ball is None else Wanted(None, ball)
+        return [balls[label.casefold()] for label in self.ball_labels(snapshot) if label.casefold() in balls]
 
-    def throw_refused(self, snapshot, mem, ball, species, held, escape):
-        """What a wanted wild foe gets while the Throw shortcut is blocked. Never an attack.
-
-        The foe does nothing while the menu is open, so the block is waited out there. A second refusal runs from an
-        ordinary foe, but never from one ``held`` to the end or a one-time foe. The battle timeout bounds that wait.
-        """
-        from ...runtime.supervision import REFUSED_SHORTCUT
+    def _throw(self, snapshot, mem, turn):
+        """Throw the first ball the game takes at a wanted wild foe, or wait. Never an attack."""
         from ..ledger import ONE_CHANCE
-        until = self.blocked.get(block_key(Throw(ball), getattr(snapshot, 'active_box', None)), -1)
-        if until <= self.clock:
-            # Not blocked: the catching tutorial takes no input, or the shortcut gave no button this step.
-            return Action(None, 0, 24)
-        once = held or species in ONE_CHANCE or self.reads.battle.from_script
-        # A block set before this battle began is no refusal of this foe.
-        if until not in self.throw_blocks and until - REFUSED_SHORTCUT.frames >= (self.battle_began or 0):
-            self.throw_blocks.add(until)
-            if once:
-                log.info('A refused Throw at a %s foe, species %d: waiting out the block, refusal %d in this battle',
-                         'wanted' if held else 'one-time', species, len(self.throw_blocks))
-        if len(self.throw_blocks) >= 2 and not once and escape and self.flee_tries < FLEE_TRIES:
-            action = self.run_away(snapshot, mem)
-            if action:
-                return action
-        return Action(None, 0, min(600, until - self.clock))
+        first, *others = self._held_balls(snapshot)
+        blocks = []
+        for ball in (first, *(ball for ball in others if ball != self.data.items['MASTER_BALL'])):
+            action = self.battle_task(Throw(ball), snapshot, mem)
+            if action or self.allowed(Throw(ball), snapshot):
+                # The catching tutorial takes no input, and a shortcut can give no button for a step.
+                return action or Action(None, 0, 24)
+            blocks.append(self.blocked[block_key(Throw(ball), getattr(snapshot, 'active_box', None))])
+        once, known = turn.held or turn.species in ONE_CHANCE or self.reads.battle.from_script, len(self.throw_blocks)
+        wait = after_refusal(blocks, self.clock, self.battle_began or 0, self.throw_blocks, once)
+        if once and len(self.throw_blocks) > known:
+            log.info('A refused Throw at a %s foe, species %d: waiting out the block, refusal %d in this battle',
+                     'wanted' if turn.held else 'one-time', turn.species, len(self.throw_blocks))
+        run = self.run_away(snapshot, mem) if wait is None and turn.can_escape and self.flee_tries < FLEE_TRIES else None
+        return run or Action(None, 0, wait or min(600, min(blocks) - self.clock))
 
     def battle_task(self, task, snapshot, mem):
         """Start a Core battle shortcut now, or return None when the game refused it recently."""

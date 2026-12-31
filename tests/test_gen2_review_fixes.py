@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from PIL import Image
 
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.turns import Turns
@@ -69,6 +70,7 @@ def test_journal_saves_are_compressed_and_keep_their_manifest(gen2_emu):
     emu = gen2_emu
     raw = b'\x01' + bytes(200_000)
     emu._shot_png, emu._state_bytes = Mock(return_value=None), Mock(return_value=raw)
+    emu._image = lambda: Image.new('RGB', (160, 144))
     emu._manifest = Mock(return_value={'generation': 2, 'policy_state': {}, 'run_memory': {}})
     emu.ntfy = None
     emu._event(Event('catch', 'Caught Sentret', ''), snap())

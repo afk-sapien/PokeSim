@@ -12,8 +12,9 @@ from ..ground_items import goal_ball
 from ..runtime.policy import Action, Policy
 from ..runtime.requests import releases
 from ..planning.ledger import box_wanted
+from ..planning.throws import after_refusal
 from pokecore.textmatch import ScreenText
-from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
+from .battle import (BALLS, LEGENDARIES, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      enemy_dvs, field_cure, healing_item, hurts, needs_healing, ranked_moves, read_battler, replacement_slot,
                      story_ghost, useful_capture)
 from .navigation import CYCLING_HILL, DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
@@ -345,6 +346,7 @@ class StrategicPolicy(Teller, Policy):
         self.turns = 0
         self.last_switch_turn = -5
         self.catch_attempts = 0
+        self.battle_since, self.throw_blocks = 0, set()
         # Failed stance runs in this battle, and whether one is under way.
         self.flee_tries, self.fleeing = 0, False
         # Every run chosen so far, and whether the reserve refused this battle's catch.
@@ -888,6 +890,8 @@ class StrategicPolicy(Teller, Policy):
     def _forget_battle(self):
         self.used_status.clear()
         self.catch_attempts = 0
+        # When the battle began, and the refused throws in it.
+        self.battle_since, self.throw_blocks = self.clock, set()
         self.flee_tries, self.fleeing = 0, False
         self.reserve_refused = False
         self.caught_rated = None
@@ -2175,12 +2179,24 @@ class StrategicPolicy(Teller, Policy):
         return self._start_shortcut(snapshot, machine, ('item', item, target if party_target else None),
                                     purpose or self.goal.reason, on_done)
 
-    def _throw(self, snapshot, ball, purpose):
-        """The ball counts against the battle's throw limit only once it leaves the bag."""
+    def _throw(self, s, enemy, first, purpose):
+        """Throw ``first`` at a wanted wild foe, else another ball the game takes, else wait. Never an attack. The ball
+        counts against the battle's throw limit only once it leaves the bag."""
         def thrown(result, machine):
             if result.completed:
                 self.catch_attempts += 1
-        return self._use_item(snapshot, ball, 0, purpose, on_done=thrown)
+        bag, blocks = [item for item, _ in s.items], []
+        for ball in (first, *(ball for ball in reversed(BALLS) if ball in bag and ball != first)):
+            actions = self._use_item(s, ball, 0, purpose, on_done=thrown)
+            until = self.shortcut.failures.get(('item', ball, None), -1)
+            if actions or until <= self.clock:
+                self.intent = replace(self.intent, kind='item', index=bag.index(ball), reason=purpose)
+                return actions or wait()
+            blocks.append(until)
+        once = (s.enemy_shiny or SPECIES.get(enemy.species, {}).get('dex') in LEGENDARIES
+                or bool(self.collection.met) or self.collection.woke(enemy.species, s.map))
+        frames = after_refusal(blocks, self.clock, self.battle_since, self.throw_blocks, once)
+        return frames is None and self._run(s) or [Action(None, 0, frames or min(600, min(blocks) - self.clock))]
 
     def _reorder(self, s, target, purpose):
         def done(result, machine):
@@ -2253,9 +2269,11 @@ class StrategicPolicy(Teller, Policy):
         intent = self.intent
         if intent.kind == 'item' and intent.index < len(s.items):
             item = s.items[intent.index][0]
-            if item not in BALLS or s.can_catch:
-                actions = (self._throw(s, item, intent.reason) if item in BALLS
-                           else self._use_item(s, item, intent.target, intent.reason))
+            if item_kind(item).kind == 'ball':
+                if s.can_catch:
+                    return self._throw(s, enemy, item, intent.reason)
+            else:
+                actions = self._use_item(s, item, intent.target, intent.reason)
                 if actions:
                     return actions
         elif intent.kind == 'switch':
@@ -2305,13 +2323,9 @@ class StrategicPolicy(Teller, Policy):
                 elif intent.kind == 'fight':
                     self.intent = replace(intent, index=slot, reason=reason)
                 return actions
-        balls = [i for ball in reversed(BALLS) for i, (item, qty) in enumerate(s.items) if item == ball and qty]
-        if caught and s.can_catch and balls:
-            reason = 'Throw the best ball, since the move the catch rule priced cannot start'
-            actions = self._throw(s, s.items[balls[0]][0], reason)
-            if actions:
-                self.intent = replace(intent, kind='item', index=balls[0], reason=reason)
-                return actions
+        best = next((ball for ball in reversed(BALLS) if dict(s.items).get(ball)), None)
+        if caught and s.can_catch and best is not None:
+            return self._throw(s, enemy, best, 'Throw the best ball, since the move the catch rule priced cannot start')
         self.intent = None
         return self._run(s) or wait()
 
