@@ -54,9 +54,9 @@ def test_a_missing_entry_goes_first_inside_its_kind_but_not_twice_in_a_row():
 
 def test_no_shiny_is_hunted_for_the_last_place_while_a_missing_entry_can_have_it():
     missing = Work(CATCH, 9, 'cave', first=True)
-    assert for_last_place([*HUNTS, missing, *TRAINING]) == [missing, *TRAINING]
-    for others in (TRAINING, [Work(CATCH, 3), *TRAINING]):
-        assert for_last_place([*HUNTS, *others]) == [*HUNTS, *others]
+    assert for_last_place([*HUNTS, missing, *TRAINING], True) == [missing, *TRAINING]
+    for others, full in ((TRAINING, True), ([Work(CATCH, 3), *TRAINING], True), ([missing, *TRAINING], False)):
+        assert for_last_place([*HUNTS, *others], full) == [*HUNTS, *others]
 
 
 def test_the_likelier_better_copy_comes_more_often_and_a_rare_one_every_fifth_time():
