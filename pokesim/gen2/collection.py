@@ -1215,16 +1215,19 @@ def short_work(rungs, mem, Goal, eggs):
 
 
 def passing(rungs, mem, Goal, current_time):
-    """Offer the missing species that are there only at this hour or on this weekday. They go before all other work."""
+    """Offer the missing species that are there only at this hour or on this weekday, and before the others one that swarms
+    today. They go before all other work."""
     from .contest import journey as contest, targets
+    from .swarms import missing
     policy, snapshot = rungs.policy, rungs.snapshot
     rungs.offer('lapras', Tier.UPKEEP, values.NEW_ENTRY, LEGEND_FRAMES, lambda: lapras(policy, snapshot, mem, Goal))
     if rungs.survey:
         return
-    now = fleeting(policy, snapshot, current_time)
-    if now:
+    for now in filter(None, (missing(policy, snapshot), fleeting(policy, snapshot, current_time))):
+        if any(offered.goal == 'hunt' for offered in rungs.candidates):
+            break
         rungs.offer('hunt', Tier.UPKEEP, values.NEW_ENTRY, 0,
-                    lambda: pokedex_hunt(policy, snapshot, Goal, current_time, only=now),
+                    lambda now=now: pokedex_hunt(policy, snapshot, Goal, current_time, only=now),
                     blocked=lambda goal: hunt_blocked(policy, snapshot),
                     turn=lambda goal: policy.turns.work(policy, snapshot, CATCH, 'hunt', goal))
     if targets(policy, snapshot):
@@ -1588,6 +1591,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
     """Walk the Pokédex hunt target, choosing one first when there is none, or None with nothing to hunt. ``only``
     names the species to choose from."""
     from .release import full
+    from .swarms import left
     data, state = policy.data, policy.collection
     target = state.get('target')
     no_room = {missing: full(policy, snapshot, missing) for missing in (True, False)}
@@ -1620,7 +1624,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
             return None
         groups = {}
         items = dict(snapshot.items)
-        for row in data.encounters:
+        for row in left(policy, CATCH, data.encounters):
             if (row['species'] not in live or not matching_time(row['time'], current_time)
                     or standing_down(policy, hunt_key(row['species'])) or not usable(policy, snapshot, row, items)
                     or deferred(policy, snapshot, row['species']) or hopeless(row['species'], row.get('level'))):

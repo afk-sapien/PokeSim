@@ -5,33 +5,93 @@ It changes only the chances that the hunts are priced with. What is worth a hunt
 from pokecore.gen2.state import read_swarms
 
 from ..events import LOW
-from . import postgame
+from ..planning.jobs import CATCH
+from ..planning.rotation import HUNTS
+from . import kinds, postgame
 from .item_sources import CALLERS
+from .standdown import hunt_key, standing_down
 
 
-def follow(policy, memory):
+def follow(policy, snapshot, memory):
     """Give the hunts the encounter rows of today, note a swarm that began and drop the hunts at one that ended. Called
     in the overworld alone, so a hunt is never dropped in its battle."""
     data, state = policy.data, policy.collection
     now, before = read_swarms(memory, data.game), tuple(state.get('swarms') or ())
     data.swarm(now)
+    if now:
+        _spent(policy, snapshot)
     if now == before:
         return
     state['swarms'] = list(now)
+    today = {caller.swarm for caller in (_caller(data, key) for key in now) if caller}
+    state['swarm_rests'] = [row for row in state.get('swarm_rests') or () if row[1] in today]
     from .collection import plan_events
     plan_events(policy).extend(filter(None, (_told(data, key) for key in now if key not in before)))
-    ended = {(row['map'], row['method']) for key in before if key not in now for row in data.swarms.get(key, ())}
-    if _at(state.get('target'), ended):
+    _move(policy, {(row['map'], row['method']) for key in before if key not in now for row in data.swarms.get(key, ())}, today)
+
+
+def _spent(policy, snapshot):
+    """Rest each hunt that used up its budget. Its search stood its key down then (collection.observe_search)."""
+    for kind in HUNTS:
+        record = _hunt(policy, kind)
+        key = record and (hunt_key(record['species']) if kind == CATCH else kinds.activity(record).stall_key(record))
+        if key and standing_down(policy, key):
+            rest(policy, snapshot, kind)
+
+
+def _move(policy, ended, today):
+    """Drop the bot's own hunts at the places ``ended``, (map, method), and let a person's hunt there move on. ``today``
+    is the species that swarm now."""
+    state = policy.collection
+    target, asked = state.get('target'), state.get('request')
+    # A hunt for a species that began to swarm looks for its place anew as well.
+    if _at(target, ended) or target and target['species'] in today and not swarming(policy, target):
         state['target'] = None
     if _at(postgame.searching(policy), ended):
         postgame.own(policy)
         postgame.finish(policy)
+    if asked and _at(asked.get('row'), ended):
+        # The hunt a person asked for goes on, at the best place there is now.
+        state['request'] = asked.replace(spot=None)
 
 
 def swarming(policy, row):
     """Whether the species of the encounter row ``row`` swarms at its place today."""
     callers = (_caller(policy.data, key) for key in policy.collection.get('swarms') or ())
     return any((row['species'], row['map']) == (caller.swarm, policy.data.map_ids[caller.place]) for caller in callers if caller)
+
+
+def missing(policy, snapshot):
+    """The species without a Pokédex entry that swarm today, but for one whose hunt there rests."""
+    callers = (_caller(policy.data, key) for key in policy.collection.get('swarms') or ())
+    return frozenset(caller.swarm for caller in callers if caller and caller.swarm not in snapshot.owned
+                     and [CATCH, caller.swarm] not in (policy.collection.get('swarm_rests') or ()))
+
+
+def left(policy, kind, rows):
+    """``rows`` without those of a swarm where a hunt of ``kind`` rests."""
+    rests = policy.collection.get('swarm_rests')
+    return [row for row in rows if [kind, row['species']] not in rests or not swarming(policy, row)] if rests else rows
+
+
+def rest(policy, snapshot, kind):
+    """The hunt of ``kind`` used up its turn or its budget. When it was at a swarm and brought nothing it starts there no
+    more today, since better odds would bring it back within hours."""
+    from .collection import wanted
+    record = _hunt(policy, kind)
+    if not record or not swarming(policy, {**record.get('row', record), 'species': record['species']}):
+        return
+    if wanted(policy, snapshot, record['species']) if kind == CATCH else not kinds.activity(record).found(policy, snapshot, record):
+        rests = policy.collection.get('swarm_rests') or []
+        policy.collection['swarm_rests'] = [row for row in rests if row != [kind, record['species']]] + [[kind, record['species']]]
+
+
+def _hunt(policy, kind):
+    """The record of the bot's own hunt of ``kind``, or None, as for a turn that hunts nothing."""
+    if kind == CATCH:
+        return policy.collection.get('target')
+    activity = (policy.collection.get('postgame') or {}).get('activity')
+    return activity if kind in HUNTS and activity and activity['kind'] == postgame.ACTIVITY[kind] else None
 
 
 def _at(row, places):

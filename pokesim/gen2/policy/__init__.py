@@ -429,7 +429,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
 
     def _overworld(self, snapshot, memory, mem):
         from ..swarms import follow
-        follow(self, memory)
+        follow(self, snapshot, memory)
         # Textboxes cover the bottom six rows.
         box = '┌' in snapshot.tiles[12]
         talking = box or snapshot.script_running

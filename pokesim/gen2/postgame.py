@@ -266,6 +266,8 @@ def reachable(policy, snapshot, rows):
 def nearest(policy, snapshot, kind, found):
     """(species, row) of the hunt in ``found``, {species: rows}, whose species is next for a turn of ``kind``
     (Rotation.wait), then the one met most often, or None."""
+    from .swarms import left
+    found = {species: rows for species, every in found.items() if (rows := left(policy, kind, every))}
     leads = unfinished_leads(policy, snapshot)
     met = {species: max(row['chance'] for row in rows) for species, rows in found.items()}
 
