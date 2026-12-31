@@ -161,8 +161,8 @@ def test_the_candy_is_chosen_in_the_list_and_left_alone_when_the_points_are_gone
 
 
 @pytest.mark.parametrize('held, stored, buys', [
-    ([], (), True), ([(200, 1)] * 20, (), False), ([(200, 1)] * 19 + ['candy'], (), True), (['full'], (), False),
-    ([], [(200, 1)] * 50, False), ([], [(200, 1)] * 49 + ['candy'], True)])
+    ([], (), True), ([(200, 1)] * 18, (), True), ([(200, 1)] * 19, (), False),
+    ([(200, 1)] * 19 + ['candy'], (), True), (['full'], (), False), ([], [(200, 1)] * 50, False), ([], [(200, 1)] * 49 + ['candy'], True)])
 def test_the_points_stay_when_the_bag_or_the_pc_has_no_place_for_a_candy(studio, data, held, stored, buys):
     kinds = {'candy': (data.items['RARE_CANDY'], 5), 'full': (data.items['RARE_CANDY'], 99)}
     studio.state.pockets['items'] = [kinds.get(row, row) for row in held]

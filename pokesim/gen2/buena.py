@@ -3,7 +3,7 @@ her earns a point. A visit hears the show beside her, tells her the word and tak
 from pokecore.gen2.state import PC_ITEM_CAPACITY, read_buena, read_clock, read_items
 
 from ..planning.sights import Stop
-from .explore import STACK, roomy
+from .explore import POCKET, STACK
 from .menus import asks_yes_no, choose, pick_party
 
 WORD, PRIZE = 'buena', 'buena_prize'
@@ -16,12 +16,11 @@ OPENS, LAST = 18, 30
 PRICE, MOST = 3, 30
 
 
-def _fits(snapshot, mem):
-    """Whether the bag and then the item storage of the PC take one more Rare Candy."""
+def _fits(mem):
+    """Whether the bag, with one place left free, and then the item storage of the PC take one more Rare Candy."""
     candy, items = mem.data.items['RARE_CANDY'], read_items(mem.memory, mem.data.game)
-    bag, stored = dict(items['items']), dict(items['pc'])
-    return ((bag[candy] < STACK if candy in bag else roomy(snapshot))
-            and (stored[candy] < STACK if candy in stored else len(items['pc']) < PC_ITEM_CAPACITY))
+    return all(dict(rows)[candy] < STACK if candy in dict(rows) else len(rows) < most
+               for rows, most in ((items['items'], POCKET - 1), (items['pc'], PC_ITEM_CAPACITY)))
 
 
 def stop(key, snapshot, mem, starts=False):
@@ -30,7 +29,7 @@ def stop(key, snapshot, mem, starts=False):
         return None
     show = read_buena(mem.memory)
     if key == PRIZE:
-        return COUNTER if show['points'] >= PRICE and _fits(snapshot, mem) else None
+        return COUNTER if show['points'] >= PRICE and _fits(mem) else None
     now = read_clock(mem.memory, mem.data.game)
     late = starts and now['hours'] == 23 and now['minutes'] >= LAST
     return BUENA if now['hours'] >= OPENS and not late and show['points'] < MOST and not show['played'] else None
