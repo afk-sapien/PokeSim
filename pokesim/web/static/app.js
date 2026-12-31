@@ -705,7 +705,7 @@ function renderNow(held, progress) {
   set('.plan-state', 'hidden', !held && !last)
   set('#progress-heading', 'textContent', held ? 'Now' : 'Last achievement')
   set('#progress-lamp', 'hidden', !held)
-  if (held) put($('#progress-lamp').dataset, 'on', held === 'Stuck?' || held === 'Recovering' ? 'warn' : 'ok')
+  put($('#progress-lamp')?.dataset, 'on', held === 'Stuck?' || held === 'Recovering' ? 'warn' : 'ok')
   set('#progress-state', 'textContent', held || last)
   set('#last-achievement', 'hidden', !held || !last)
   set('#last-achievement', 'textContent', last && `Last achievement: ${last}`)
