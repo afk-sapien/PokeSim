@@ -512,6 +512,10 @@ class Emulator(EmulatorBase):
         tracker = getattr(self, 'catch_tracker', None)
         return tracker.caught if tracker is not None and tracker.supported else None
 
+    def _watch_evolution(self, snapshot):
+        if snapshot.textbox:
+            self._hold_evolution('\n'.join(rows(self.pb.memory)))
+
     def _balls(self, snapshot):
         if snapshot.battle_type == BATTLE_TYPE_SAFARI:
             return self.pb.memory[W_NUM_SAFARI_BALLS], 0
@@ -555,8 +559,7 @@ class Emulator(EmulatorBase):
         if end_damaged_nicknames(self.pb.memory, snap.party, self.prev_snapshot and self.prev_snapshot.party):
             snap = read_snapshot(self.pb.memory, self.frame)
         start_wild_battle(self.pb.memory, snap, self.prev_snapshot)
-        if snap.textbox:
-            self._hold_evolution('\n'.join(rows(self.pb.memory)))
+        self._watch_evolution(snap)
         if snap.started:
             self.play_clock.seed(snap.playtime_seconds)
             self._enforce_options()

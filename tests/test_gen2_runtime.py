@@ -89,8 +89,10 @@ def test_game_corner_funding_starts_the_league_run_in_the_same_decision(real_dat
     snapshot = SimpleNamespace(map=real_data.map_ids['NEW_BARK_TOWN'], can_catch=True, box_counts=(5,) * 14,
         hall_of_fame_count=11, money=32980, coins=0, items=((real_data.items['COIN_CASE'], 1),),
         pockets={'balls': [(real_data.items['POKE_BALL'], 14)]}, daycare=(None, None), party=(), stored=(),
-        owned=set(range(1, 252)) - {prize}, event=lambda name: name != 'EVENT_WILLS_ROOM_ENTRANCE_CLOSED')
+        owned=set(range(1, 252)) - {prize}, badges=65535, event=lambda name: name != 'EVENT_WILLS_ROOM_ENTRANCE_CLOSED')
     policy.collection['funding'] = 11
+    # The prize also lives in the wild, where this empty party has no chance.
+    policy.leaves_wild = lambda *args: True
     assert journey(policy, snapshot, None, Goal).key == 'funds_will'
     assert policy.collection['funding'] == 12
     [offered] = policy.collection_offers

@@ -4,13 +4,14 @@ Damage scores are estimates, not an exhaustive battle simulator. They use the
 live battle stats, Generation I type categories, accuracy, and special effects.
 """
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 
 from pokecore.dvs import hp_dv
 from pokecore.gen1_battle_power import calculated_stat
 
 from ..planning.boss import fighting
 from ..planning.stance import FLEE, HUNT, STORY, TRAVEL, Encounter, stance
-from ..planning.throws import THROW_BAR, gen1_throw
+from ..planning.throws import THROW_BAR, gen1_throw, search_stays
 from ..ram import PartyMon
 from ..strategy_data import ITEMS, MAPS, MATCHUPS, MOVES, PRICES, SPECIES
 
@@ -442,9 +443,22 @@ def priced_hit(items, mon, enemy, rate, ball, master, slots, party=None, throws=
     return max(hits, default=None)
 
 
-def leaves_wild(party, items, species, level, map_id=None):
-    """Whether choose_battle would only run from this wild ``species``, judged before the trip with the party
-    healed. Must predict what wanted_wild_foe tries."""
+def search_throws(items):
+    """The balls a search for another copy may throw in one battle: the ones above the shop's reserve, or 5."""
+    from .shopping import BALL_RESERVE
+    return max(5, sum(count for item, count in items if item in BALLS) - BALL_RESERVE)
+
+
+def search_holds(items, enemy, aim):
+    """planning.throws.search_stays for ``enemy``, when the search of ``aim`` is for it, with the balls of ``items``."""
+    rate = SPECIES.get(enemy.species, {}).get('catch_rate', 255)
+    return aim.sought and search_stays(aim.missing, aim.attempts,
+                                       lambda: bag_catch(items, rate, enemy, throws=search_throws(items)))
+
+
+def leaves_wild(party, items, species, level, map_id=None, missing=False):
+    """Whether choose_battle would only run from this wild ``species`` a search is for, judged before the trip with
+    the party healed. Must predict what wanted_wild_foe tries."""
     from ..planning.throws import wild_foe, wild_moves
     known = SPECIES.get(species)
     if not known or not party or known.get('dex') in ONE_TIME or known.get('dex') in (100, 101) and map_id == MAPS['POWER_PLANT']:
@@ -456,7 +470,8 @@ def leaves_wild(party, items, species, level, map_id=None):
     moves = tuple(wild_moves(known['learnset'], level, known.get('initial_moves', ())))
     foe = PartyMon(species, hp, hp, level, '', types=tuple(known['types']), moves=moves, attack=high[1],
                    defense=high[2], speed=low[3], special=high[4])
-    if not long_odds(known['catch_rate'], held[-1], foe):
+    aim = SimpleNamespace(sought=True, missing=missing, attempts=0)
+    if not long_odds(known['catch_rate'], held[-1], foe) or search_holds(items, foe, aim):
         return False
     attacker = replace(foe, attack=low[1], defense=low[2], special=low[4])
     for slot, mon in enumerate(party):
@@ -693,10 +708,11 @@ def enters_safely(mon, enemy):
 
 
 def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_switch, stuck, patient, reason,
-                    throws=float('inf')):
+                    throws=float('inf'), stays=False):
     """What a wild battle does with a foe it wants to catch: heal the catcher, land a status, weaken the foe,
     or throw ``ball``, a (bag index, item) pair, with ``reason``. A ``patient`` catch waits for a new move,
-    member or ball when nobody can weaken it. ``throws`` are the ones the throw cap leaves."""
+    member or ball when nobody can weaken it, unless it ``stays`` (search_holds). ``throws`` are the ones the throw
+    cap leaves."""
     known = SPECIES.get(enemy.species, {})
     legendary = known.get('dex') in LEGENDARIES
     shiny = snapshot.enemy_shiny
@@ -747,7 +763,7 @@ def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_swit
         if can_switch and chippers:
             return catching('switch', max(chippers)[1],
                             reason='Bring in a partner that can weaken the target without a knockout')
-        if can_switch and not status_moves and enemy.hp >= enemy.max_hp:
+        if can_switch and not status_moves and enemy.hp >= enemy.max_hp and not stays:
             return catching('run', reason='Leave a catch under 1 in 10 a throw that nobody here can weaken',
                             defer=True)
     return catching('item', ball[0], reason=reason)
@@ -830,7 +846,7 @@ class Turn:
 class Aim:
     """What catching this foe is worth. ``target`` is a collection target, ``repeat`` one of an owned species
     and ``useful`` an incidental capture. ``throws`` are the ones a useful capture has left. A person asked for
-    a ``prized`` foe, so it gets every ball."""
+    a ``prized`` foe, so it gets every ball. The running search is for a ``sought`` one."""
     wild: bool
     shiny: bool
     legendary: bool
@@ -840,6 +856,7 @@ class Aim:
     attempts: int
     balls: list
     prized: bool = False
+    sought: bool = False
     target: bool = False
     repeat: bool = False
     useful: bool = False
@@ -897,7 +914,10 @@ def waits_for_box(aim, snapshot):
 
 def set_supplies(aim, snapshot):
     from .ledger import LEGENDARY_THROWS
-    aim.limit = float('inf') if aim.shiny or aim.prized else LEGENDARY_THROWS if aim.legendary else 5 if aim.repeat else 20
+    # The balls thrown are out of the bag, so they are added back and the limit stays the same all battle.
+    repeats = search_throws((*snapshot.items, (BALLS[0], aim.attempts))) if aim.sought else 5
+    aim.limit = (float('inf') if aim.shiny or aim.prized else LEGENDARY_THROWS if aim.legendary
+                 else repeats if aim.repeat else 20)
     master = next((i for i, (item, qty) in enumerate(snapshot.items) if item == ITEMS['MASTER_BALL'] and qty), None)
     if master is not None and master_allowed(snapshot, aim.legendary, aim.shiny):
         aim.master = master
@@ -912,11 +932,12 @@ def set_useful_throws(aim, turn):
 
 
 def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, catch_attempts=0, required_move=None, collect_missing=False, capture_species=None, repeat_species=None, training_index=None,
-                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None, prized=False):
+                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None, prized=False, sought=False):
     """The next battle decision: the first step below that has one. ``kind`` is the goal kind the battle stance
     follows, ``flee_tries`` counts the failed runs in this battle and ``keeps`` is as in useful_capture.
     ``reserve`` says whether a catch with its own rule may take the upgrade slot. ``pick`` is the player's
-    pick byte, as in turn_never_comes. ``prized`` says a request asks for this very ``repeat_species``."""
+    pick byte, as in turn_never_comes. ``prized`` says a request asks for this very ``repeat_species``, and
+    ``sought`` that the running search is for this foe."""
     if (snapshot.in_battle == 1
             and MAPS['POKEMON_TOWER_1F'] <= snapshot.map <= MAPS['POKEMON_TOWER_7F']
             and not dict(snapshot.items).get(ITEMS['SILPH_SCOPE'])):
@@ -925,7 +946,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     turn = Turn(snapshot, me, enemy, active, can_switch, moves, slot=moves[0][1] if moves else 0,
                 incoming=next_hit(enemy, me), ghost=story_ghost(snapshot), stuck=turn_never_comes(me, pick))
     aim = foe_facts(turn, catch_attempts, required_move)
-    aim.prized = prized
+    aim.prized, aim.sought = prized, sought
     set_targets(aim, turn, required_move, collect_missing, capture_species, repeat_species, keeps, reserve)
     set_supplies(aim, snapshot)
     return (retreat(turn, aim) or flee(turn, aim, kind, flee_tries)
@@ -975,7 +996,7 @@ def catch_target(turn, aim):
                            else 'Catch the returned legendary' if aim.repeat and aim.legendary
                            else 'Catch another partner for the collection or a useful trade' if aim.repeat
                            else 'Catch the missing Pokédex entry without risking a knockout',
-                           throws=aim.limit - aim.attempts)
+                           throws=aim.limit - aim.attempts, stays=search_holds(turn.snapshot.items, enemy, aim))
 
 
 def catch_useful(turn, aim):

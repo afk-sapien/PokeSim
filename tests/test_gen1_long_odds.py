@@ -69,6 +69,25 @@ def test_a_long_shot_nobody_can_weaken_runs_and_waits_for_a_new_move_member_or_b
     assert not any(collection.deferred(changed, enemy.species) for changed in (taught, joined, stocked))
 
 
+@pytest.mark.parametrize('balls, thrown, owned, stays', [
+    # 10 of the balls stay for the next trip. At 6% a throw 20 balls catch it 7 times in 10, and 5 one time in 4.
+    (30, 0, True, True), (12, 0, True, False), (12, 1, True, True), (12, 0, False, True)])
+def test_a_search_throws_at_the_one_it_is_for_when_all_its_balls_likely_catch_it(balls, thrown, owned, stays):
+    from pokesim.policies.battle import leaves_wild
+    state, enemy = meeting(114, (LEAD,), owned=frozenset({114} if owned else ()))
+    state = replace(state, items=((ITEMS['POKE_BALL'], balls),))
+    found = decide(state, enemy, repeat_species=enemy.species if owned else None, sought=True, catch_attempts=thrown)
+    assert (found.kind, found.defer) == (('item', False) if stays else ('run', True))
+    if not thrown:
+        assert leaves_wild((LEAD,), state.items, enemy.species, 22, missing=not owned) == (not stays)
+    if owned and stays and not thrown:
+        # It gets the balls the odds were counted with, not only the first five.
+        assert decide(replace(state, items=((ITEMS['POKE_BALL'], 14),)), enemy, repeat_species=enemy.species, sought=True,
+                      catch_attempts=16).kind == 'item'
+        assert decide(replace(state, items=((ITEMS['POKE_BALL'], 10),)), enemy, repeat_species=enemy.species, sought=True,
+                      catch_attempts=20).kind != 'item'
+
+
 def test_a_hunt_skips_a_catch_the_battle_would_only_leave():
     from pokesim.policies.battle import leaves_wild
     poke, great = ((ITEMS['POKE_BALL'], 10),), ((ITEMS['GREAT_BALL'], 10),)

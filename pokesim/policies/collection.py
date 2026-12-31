@@ -850,7 +850,8 @@ class Draw:
     def hopeless(self, sid, source):
         key = (sid, source['level'], source['map'] == MAPS['POWER_PLANT'])
         if key not in self.leaves:
-            self.leaves[key] = leaves_wild(self.s.party, self.s.items, sid, source['level'], source['map'])
+            self.leaves[key] = leaves_wild(self.s.party, self.s.items, sid, source['level'], source['map'],
+                                           missing=dex(sid) not in self.s.owned)
         return self.leaves[key]
 
 
@@ -996,7 +997,8 @@ class Collection:
             method = source['method']
             if (method in REPEATABLE and dex(sid) in s.owned and sid not in have
                     and queue.SHINY not in requests.unfair(fair, method)
-                    and self._source_refusal(draw, sid, source, reach(sid, source)) is None):
+                    # The battle leaves no shiny, so long odds are no reason against this hunt.
+                    and self._source_refusal(draw, sid, source, reach(sid, source)) in (None, DEFERRED)):
                 yield dict(source, species=sid, repeat=True, initial_count=held_count(s, sid), catch_goal=1,
                            shiny=True, aim='shiny', limit=HUNT_LIMIT)
 

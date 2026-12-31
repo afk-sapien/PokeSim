@@ -814,7 +814,31 @@ class BattlePart:
             if move is not None and self.data.moves.get(mon.moves[move], {}).get('effect') != 'EFFECT_PARALYZE':
                 return slot
         untouched = chance <= gen2_throw(rate, multiplier, snapshot.enemy_max_hp, snapshot.enemy_max_hp, 0)
-        return LEAVE if escape and untouched else None
+        leaves = escape and untouched and not self.search_holds(snapshot, species)
+        return LEAVE if leaves else None
+
+    def search_holds(self, snapshot, species):
+        """Whether the wild ``species`` is the one the running search is for and all its balls are worth a try."""
+        from ..postgame import hunt_project
+        return ((hunt_project(self) or {}).get('species') == species
+                and self.search_stays(snapshot, species, snapshot.enemy_max_hp))
+
+    def search_stays(self, snapshot, species, hp):
+        """planning.throws.search_stays for a wild ``species`` of ``hp`` HP. The last balls stay in the bag."""
+        from ...planning.throws import GEN2_BALLS, LAST_BALLS, gen2_throw, search_stays
+        from ..ledger import hunt_balls
+        rate, watch = self.data.species[species]['catch_rate'], self.catch_watch
+        thrown = watch.battle['balls'] - sum(watch.balls(snapshot).values()) if watch.battle else 0
+
+        def together():
+            missed, left = 1, hunt_balls(self, snapshot) - LAST_BALLS[2]
+            held = {self.data.item_names.get(item, '').casefold(): count for item, count in snapshot.pockets['balls']}
+            for label in REGULAR_BALLS:
+                count = min(max(left, 0), held.get(label.casefold(), 0))
+                missed *= (1 - gen2_throw(rate, GEN2_BALLS.get(label, 1), hp, hp, 0)) ** count
+                left -= count
+            return 1 - missed
+        return search_stays(species not in snapshot.owned, thrown, together)
 
     def capture_move(self, snapshot, slot=None):
         master = self.data.items['MASTER_BALL']
@@ -878,19 +902,18 @@ class BattlePart:
         return max(options)[1] if options else None
 
     def leaves_wild(self, snapshot, species, level):
-        """Whether long_odds would answer LEAVE to a wild ``species`` met at ``level``, judged before the trip with
+        """Whether long_odds would answer LEAVE to a searched ``species`` met at ``level``, judged before the trip with
         the balls held now and the party healed."""
         from ...planning.throws import GEN2_BALLS, THROW_BAR, gen2_throw, wild_foe, wild_moves
         from ..ledger import ONE_CHANCE
         known = self.data.species.get(species)
-        if known is None or species in ONE_CHANCE:
-            return False
         held = {self.data.item_names.get(item, '').casefold() for item, count in snapshot.pockets['balls'] if count}
         ball = next((label for label in REGULAR_BALLS if label.casefold() in held), None)
-        if ball is None:
+        if known is None or species in ONE_CHANCE or ball is None:
             return False
         hp, high, low = wild_foe(known['stats'], level)
-        if gen2_throw(known['catch_rate'], GEN2_BALLS.get(ball, 1), hp, hp, 0) >= THROW_BAR:
+        if (gen2_throw(known['catch_rate'], GEN2_BALLS.get(ball, 1), hp, hp, 0) >= THROW_BAR
+                or self.search_stays(snapshot, species, hp)):
             return False
         foe = SimpleNamespace(species=species, hp=hp, max_hp=hp, status=0, stats=[hp, *high[1:]])
         attacker = SimpleNamespace(species=species, level=level, stats=[hp, *low[1:]])

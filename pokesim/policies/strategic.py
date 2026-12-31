@@ -991,7 +991,9 @@ class StrategicPolicy(Teller, Policy):
                          kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
                          keeps=self._keeps(s, enemy.species, mem), reserve=self._reserve(s, enemy.species, mem),
                          pick=mem[W_PLAYER_SELECTED_MOVE],
-                         prized=bool(self.collection.met) or self.collection.woke(enemy.species, s.map))
+                         prized=bool(self.collection.met) or self.collection.woke(enemy.species, s.map),
+                         sought=bool(project) and project.get('species') == enemy.species
+                         and kinds.rules(project['method']).own_balls)
         self.intent = decide(catch_attempts=self.catch_attempts)
         # The ball limit alone gave the catch up when the same battle with no ball thrown would still try.
         probe = decide(catch_attempts=0) if self.catch_attempts and not self.intent.catch else None

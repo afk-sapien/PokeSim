@@ -2,7 +2,9 @@
 and leaves a target nobody can weaken for later rather than spending its balls on it."""
 from types import SimpleNamespace
 
-from battle_fakes import fight, reading
+import pytest
+
+from battle_fakes import fight, reading, symbol_reads
 from pokesim.planning.throws import THROW_BAR, gen2_throw
 
 TANGELA, CHANSEY, SNORLAX, ELECTRODE, KINGLER, GASTLY, LUGIA = 114, 113, 143, 101, 99, 92, 249
@@ -70,6 +72,25 @@ def test_a_long_shot_nobody_can_weaken_is_left_for_a_new_move_member_or_ball(rea
     assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['ULTRA_BALL'])
 
 
+@pytest.mark.parametrize('balls, thrown, owned, stays', [
+    # The last 3 balls stay. At 6% a throw 17 balls catch it 2 times in 3, and 5 one time in 4.
+    (20, 0, True, True), (8, 0, True, False), (8, 1, True, True), (8, 0, False, True)])
+def test_a_search_throws_at_the_one_it_is_for_when_all_its_balls_likely_catch_it(real_data, balls, thrown, owned, stays):
+    from pokesim.gen2.policy.battle import LEAVE
+    policy, snapshot, mem = meeting(real_data, TANGELA, (LEAD,))
+    ball = real_data.items['POKE_BALL']
+    snapshot.owned, snapshot.pockets = {TANGELA} if owned else set(), {'balls': [(ball, balls)]}
+    policy.collection['target'] = {'species': TANGELA, 'method': 'grass', 'map': snapshot.map, 'level': 23, 'time': 'any'}
+    policy.catch_watch.battle = {'balls': balls + thrown}
+    policy.reads = symbol_reads(mem)
+    assert (policy.long_odds(snapshot, TANGELA, 0, escape=True) is LEAVE) == (not stays)
+    if not thrown:
+        assert policy.leaves_wild(snapshot, TANGELA, 23) == (not stays)
+    # One met by chance is left as before.
+    policy.collection['target'] = None
+    assert policy.long_odds(snapshot, TANGELA, 0, escape=True) is LEAVE
+
+
 def test_a_weakened_target_gets_throws_whatever_the_odds(real_data):
     # Chansey at 24 of 60 HP is still under 1 in 10 a Poké Ball, and nobody here can weaken it further.
     assert gen2_throw(30, 1, 24, 60, 0) < THROW_BAR
@@ -106,7 +127,9 @@ STRONG = member(154, 57, (75, 0, 0, 0), (191, 110, 110, 100, 100, 100), 191)
 
 def healed(real_data, party, ball='POKE_BALL'):
     from pokesim.gen2.policy import Policy
-    return Policy(real_data), SimpleNamespace(party=party, pockets={'balls': [(real_data.items[ball], 20)]})
+    # Too few balls for a search to try a long shot.
+    return Policy(real_data), SimpleNamespace(party=party, pockets={'balls': [(real_data.items[ball], 8)]},
+                                              owned=set(range(252)), badges=65535, hall_of_fame_count=1)
 
 
 def test_a_hunt_skips_a_catch_the_battle_would_only_leave(real_data):

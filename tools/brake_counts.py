@@ -16,20 +16,25 @@ BRAKES = {'battle still': 'A battle is not advancing', 'screen still': 'the scre
 TIMES_USUAL, ENOUGH, DAYS = 10, 20, 14
 
 
+def lines(logs):
+    """(time, line) of each dated line in the older worker log and then the newer one."""
+    for path in (logs / 'worker.previous.log', logs / 'worker.log'):
+        for line in path.open(errors='replace') if path.exists() else ():
+            try:
+                yield datetime.fromisoformat(line[:19]), line
+            except ValueError:
+                pass
+
+
 def read(data):
     base = sqlite3.connect(f'file:{data}/app.sqlite?mode=ro', uri=True)
     counts, days = defaultdict(Counter), Counter()
     for folder, game in base.execute('select id, version from adventures'):
-        fired, first, last = Counter(), None, None
-        for path in (Path(data, 'adventures', folder, 'logs', name) for name in ('worker.previous.log', 'worker.log')):
-            for line in path.open(errors='replace') if path.exists() else ():
-                try:
-                    last = datetime.fromisoformat(line[:19])
-                except ValueError:
-                    continue
-                first = first or last
-                fired.update(brake for brake, text in BRAKES.items() if text in line)
-        counts[game].update(fired)
+        counts[game].update()
+        first = last = None
+        for last, found in lines(Path(data, 'adventures', folder, 'logs')):
+            first = first or last
+            counts[game].update(brake for brake, text in BRAKES.items() if text in found)
         days[game] += (last - first).total_seconds() / 86400 if first else 0
     return {game: {brake: round(n / max(days[game], 1 / 24)) for brake, n in fired.items()} for game, fired in counts.items()}
 
