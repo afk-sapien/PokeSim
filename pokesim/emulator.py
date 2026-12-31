@@ -498,6 +498,9 @@ class Emulator(EmulatorBase):
         pb = getattr(self, 'pb', None)
         return read_battler(pb.memory, W_ENEMY_MON) if pb is not None else None
 
+    def _foe_replaced(self):
+        return getattr(getattr(self, 'shiny_tracker', None), 'replaced', False)
+
     def _foe_hp(self, snapshot):
         foe = self._foe()
         return foe.hp if foe is not None else None

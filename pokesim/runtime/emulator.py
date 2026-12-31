@@ -496,6 +496,10 @@ class EmulatorBase(trace.QueueHost):
         """Whether the wild foe often flees or knows a move that ends a wild battle."""
         return False
 
+    def _foe_replaced(self):
+        """Whether the cartridge is about to put another wild Pokémon in this one's place."""
+        return False
+
     def _foe_hp(self, snapshot):
         return getattr(snapshot, 'enemy_hp', None)
 
@@ -516,7 +520,7 @@ class EmulatorBase(trace.QueueHost):
             # A reload went back past the last decision out of battle.
             self._battle_from = None
         watch = getattr(self, '_shiny_watch', None)
-        if not snapshot.enemy_shiny or snapshot.in_battle != 1:
+        if not snapshot.enemy_shiny or snapshot.in_battle != 1 or self._foe_replaced():
             reported = getattr(self, '_shiny_reported', False)
             self._shiny_reported, self._shiny_watch = False, None
             if watch is not None and not reported:
