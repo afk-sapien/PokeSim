@@ -432,10 +432,11 @@ def keeps_hatch(policy, snapshot, dex, dvs=None):
 
 
 def reserve_allows(policy, snapshot, dex, dvs=None):
-    """Whether a catch with its own rule, such as a missing entry or a shiny, may take a slot from the reserve.
-    ``dvs`` may be a function, called only once the reserve is reached."""
+    """Whether a catch with its own rule, such as a missing entry or a shiny, may take a slot from the reserve. A present
+    may where its hunt may. ``dvs`` may be a function, called only once the reserve is reached."""
     from .. import pcvalue
-    if not last_place(policy, snapshot):
+    from .presents import closed, hunted
+    if not last_place(policy, snapshot) or dex == hunted(policy) and not closed(policy, snapshot, dex):
         return True
     dvs = dvs() if callable(dvs) else dvs
     return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(policy, snapshot),
