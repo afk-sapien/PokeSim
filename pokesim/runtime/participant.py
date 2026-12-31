@@ -378,6 +378,12 @@ def _pause(status):
     return LEAGUE_PAUSE if (status.get('game') or {}).get('map') in LEAGUE else ''
 
 
+def passed_on(policy, rated, stored):
+    """({(box, position): place}, their rows) of the presents of a game with nothing else to give (trade/presents.py)."""
+    places = policy.presents(rated) if isinstance(rated, (list, tuple)) and hasattr(policy, 'presents') else {}
+    return places, tuple(mon for mon in stored if (mon.box, mon.position) in places and not mon.trade_ambiguous)
+
+
 class Participant:
     def __init__(self, runtime, bootstrap):
         self.runtime = runtime
@@ -425,8 +431,7 @@ class Participant:
         # The spare the game lets go next. A trade that picks it races the release and finds it gone.
         releasing = getattr(getattr(self.emu, 'policy', None), 'release_spare', None)
         releasing = releasing if isinstance(releasing, tuple) else None
-        presents = policy.presents(rated) if isinstance(rated, (list, tuple)) and hasattr(policy, 'presents') else {}
-        given_on = tuple(mon for mon in inv.stored if (mon.box, mon.position) in presents and not mon.trade_ambiguous)
+        presents, given_on = passed_on(policy, rated, inv.stored)
         for mon in (*offers(inv, True), *given_on) if available else ():
             from ..broker.routine import EVOLVES
             from ..strategy_data import SPECIES
@@ -482,17 +487,20 @@ class Participant:
             if not str(key).isdigit() or not 1 <= int(key) <= 151 or type(count) is not int or not 1 <= count <= 10000:
                 raise ValueError('Invalid collection request')
             cleaned[int(key)] = count
+        peers = data.get('peers', 0)
+        if type(peers) is not int or not 0 <= peers <= 10000:
+            raise ValueError('Invalid collection request')
         # The demand steers the planner, so a replay has to see it arrive.
-        trace.note(self.emu, 'trade_demand', {'requests': cleaned})
+        trace.note(self.emu, 'trade_demand', {'requests': cleaned, 'peers': peers})
         collection = getattr(self.emu.policy, 'collection', None)
         if collection is not None:
-            collection.set_demand(cleaned)
+            collection.set_demand(cleaned, peers)
         merge_partners(self.store, data)
         return {'requests': cleaned}
 
     def requests_standing(self):
         collection = getattr(self.emu.policy, 'collection', None)
-        return bool(collection is not None and collection.demand())
+        return bool(collection is not None and (collection.demand() or collection.peers))
 
     def reserve(self, data, **fields):
         """The saved record of this exchange, new with ``fields`` when it has none yet."""

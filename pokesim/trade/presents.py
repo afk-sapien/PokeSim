@@ -43,6 +43,13 @@ def offered(rated, saved, clock, holds):
     return {(row.entry.slot[0] + 1, row.entry.slot[1] + 1): place for place, row in enumerate([*rows, *held[:1]], 1)}
 
 
+def left_over(rated, dex, active_box=None):
+    """The copy of ``dex`` a catch leaves to give (pcvalue.trade_hold), or None. The best and the rarest one stay."""
+    record = pcvalue.trade_hold(rated, dex, active_box)
+    kept = any(row.entry.record is record and row.reason in pcvalue.BETTER for row in rated)
+    return None if kept else record
+
+
 def wanted(rated, saved, clock):
     """Whether to catch a present now: none is held, no arrival can travel or none did for a second day, and the last
     hunt was a game day ago."""
