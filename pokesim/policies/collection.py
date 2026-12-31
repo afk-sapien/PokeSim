@@ -32,7 +32,7 @@ from ..planning.ledger import MONEY, Need, box_wanted
 from ..planning.monitor import ProgressEvent
 from ..planning.goals import Abandon, GoalRun
 from ..planning import sights as places
-from . import kinds, training, marathon, league_rotation, requests, sights
+from . import kinds, training, marathon, league_rotation, presents, requests, sights
 from .. import fair_dvs, progress_events
 from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
@@ -305,7 +305,8 @@ VISIT_METHODS = frozenset(('gift', 'fossil', 'trade', 'day_care', 'amber', 'rod'
 
 def visits(project):
     """Whether ``project`` is a short visit, which goes before a turn of the rotation and may interrupt one."""
-    return (project['method'] in VISIT_METHODS or bool(project.get('event_return') or project.get('legendary_return')))
+    return (project['method'] in VISIT_METHODS
+            or bool(project.get('event_return') or project.get('legendary_return') or project.get('present')))
 
 
 def leaves_for_visit(project):
@@ -580,6 +581,8 @@ def catalogue_title(project, title, owned):
         if project.get('upgrade_evolution') and not project.get('spare'):
             return f'Better {who} (evolve {name(project["parent"])})'
         return f'Evolve {name(project["parent"])} into {who}'
+    if project.get('present'):
+        return f'Catch {who} to give to a linked game'
     if project.get('partner'):
         return f'Catch another {who} (partner needed)'
     if project.get('shiny'):
@@ -888,6 +891,8 @@ class Collection:
         # By event key, the copy caught for each returned trade still open (pcvalue.TRADE_HOLD). A row outlasts its hold,
         # so no trade hunts twice. Replaced, never edited.
         self.trade_holds = {}
+        # The last trade with a linked adventure and the present for the next one (trade/presents.watched).
+        self.present = None
         self.trade_preferences = lambda: {}
         # By identity. A copy with one never goes to the Day Care.
         self.release_requests = lambda: {}
@@ -914,8 +919,8 @@ class Collection:
         self.last_plain = None
         # Species left for a new move, member or ball, by throw_signature.
         self.deferred_catches = {}
-        # The partners other adventures ask for. Never saved.
-        self.peer_demand = {}
+        # The partners other adventures ask for, and how many of those there are. Never saved.
+        self.peer_demand, self.peers = {}, 0
         # The policy context clock at the last step, in game frames that never rewind, so a reload neither
         # restarts nor stretches the waits counted on it. Never saved.
         self.clock = 0
@@ -1179,12 +1184,12 @@ class Collection:
                                     experience_at_level(100, SPECIES[sid]['growth'])))
         return kept
 
-    def set_demand(self, requests):
-        """Replace the partners other adventures ask for. An empty note withdraws every request.
+    def set_demand(self, requests, peers=0):
+        """Replace the partners the ``peers`` other adventures ask for. An empty note withdraws every request.
 
         Adventures play at different speeds, so only the host's wall clock can withdraw the requests of a
         silent coordinator (runtime/participant.py, COORDINATOR_SILENCE_SECONDS)."""
-        self.peer_demand = dict(requests)
+        self.peer_demand, self.peers = dict(requests), peers
 
     def keeps_worst_copy(self, s, species, rated=None):
         """Whether the catch rule keeps even the worst wild copy, as a hunt for a linked adventure needs. The
@@ -1202,7 +1207,7 @@ class Collection:
             return species if met else None
         target = self._sought(project, species, map_id)
         self.refusal = self.refusal_roll = None
-        if self.woke(species, map_id):
+        if self._any_copy(project, species, map_id, snapshot):
             return species
         partner = bool(project.get('partner')) and target == project.get('species')
         found = (target == species and snapshot is not None and dvs is not None
@@ -1222,6 +1227,10 @@ class Collection:
                 self.returned_legendaries = set(self.returned_legendaries) - {dex(species)}
             return None
         return target
+
+    def _any_copy(self, project, species, map_id, snapshot):
+        """Whether ``species`` is caught here whatever the PC would keep."""
+        return self.woke(species, map_id) or presents.sought(project, species, snapshot)
 
     def woke(self, species, map_id):
         """Whether ``species`` is the Snorlax this project woke. A game has no other, so it is caught whatever the
@@ -1442,7 +1451,7 @@ class Collection:
         self.weigh_again = self.clock + requests.LOOK_AGAIN
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go','sights','last_plain','trade_holds')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','visits_since','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','begun_spare','let_go','sights','last_plain','trade_holds','present')},
                 'rotation': self.rotation.to_dict(),
                 'director': self.director.state_dict(self.clock)}
 
@@ -1543,6 +1552,7 @@ class Collection:
         self.begun_spare = data.get('begun_spare')
         self.let_go = data.get('let_go', {})
         self.trade_holds = data.get('trade_holds', {})
+        self.present = data.get('present')
         self.paused_weighed = None
         self.next_marathon = data.get('next_marathon', 0)
         self.marathon_records = data.get('marathon_records', {})
@@ -1728,6 +1738,7 @@ class Collection:
         if key != self.report_key:
             self.report_key = key
             self.report = self.describe(s)
+            presents.watch(self)
 
     def _read_dojo_choice(self, s):
         for chosen, flag in ((106, 'EVENT_GOT_HITMONLEE'), (107, 'EVENT_GOT_HITMONCHAN')):
@@ -1889,10 +1900,10 @@ class Collection:
         self.project = None
 
     def _hold_partner(self, project):
-        """Open the hold for the returned trade that a partner hunt caught for. The hunt ends in the battle, before the
-        copy is in the party or a box."""
+        """Open the hold for the returned trade, or the present, that a partner hunt caught for. The hunt ends in the
+        battle, before the copy is in the party or a box."""
         give = project['species']
-        key = next((key for sid, rows in self.sources().items() for source in rows
+        key = presents.KEY if project.get('present') else next((key for sid, rows in self.sources().items() for source in rows
                     if source['method'] == 'trade' and source['give'] == give
                     and (key := self.returned_event(sid, source))), None)
         if key:
@@ -1904,6 +1915,9 @@ class Collection:
         from ..trade.preferences import identity
         for key, hold in self.trade_holds.items():
             if settling or hold['copy'] or held_count(s, hold['give']) <= hold['before']:
+                continue
+            if key == presents.KEY:
+                presents.settle(self, s, hold)
                 continue
             spare = trade_hold(self.pc_rated(s), dex(hold['give']), getattr(s, 'active_box', None))
             if spare:
@@ -2175,6 +2189,8 @@ class Collection:
             self.director.monitor.rows(league.TRAINED)['last'] = self.clock
         if project['method'] == 'sight':
             self.sights = places.note(self.sights, sights.BY_KEY[project['sight']], self.clock)
+        if project.get('present'):
+            self.present = {**self.present, 'tried': self.clock}
         if project['method'] == 'day_care' and not project.get('return_leg'):
             self.day_care_errand = dict(project)
         self.idle_frames = 0
@@ -2219,6 +2235,8 @@ class Collection:
         self._draw_places(draw, rng)
         for project in self._shiny_hunts(draw):
             self._add(draw, project)
+        if (present := presents.project(self, draw)) is not None:
+            self._add(draw, present)
         offered = self._weigh(draw, lent, waiting)
         return offered if offered[0] else self._pastime(draw)
 
@@ -2863,7 +2881,7 @@ class Collection:
         rare or trained to give, so this asks the trade's own test, not whether a copy is held. A returned trade asks
         for one catch until it is done."""
         returned = getattr(self, 'returned_events', {})
-        self.trade_holds = {key: hold for key, hold in self.trade_holds.items() if key in returned}
+        self.trade_holds = {key: hold for key, hold in self.trade_holds.items() if key in returned or key == presents.KEY}
         return {source['give'] for sid, rows in sources.items() for source in rows
                 if source['method'] == 'trade' and self.available(draw.s, source) and reachable(sid, source)
                 and (dex(sid) not in draw.s.owned or (key := self.returned_event(sid, source)) and key not in self.trade_holds
@@ -2885,7 +2903,7 @@ class Collection:
                      if source['method'] == 'trade' and dex(sid) not in s.owned and self.available(s, source)
                      for mon in [self.trade_candidate(s, source, room=False)] if mon and mon.get('trainer_id') is not None}
             self._gives = (key, frozenset(gives))
-        return self._gives[1].union(filter(None, self.held_partners().values()))
+        return self._gives[1].union(filter(None, (*self.held_partners().values(), (self.present or {}).get('copy'))))
 
     def trade_candidate(self, s, project, room=True):
         """Choose a safe NPC exchange partner. With ``room`` False a boxed copy counts even when nothing would

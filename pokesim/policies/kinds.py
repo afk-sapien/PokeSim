@@ -164,7 +164,8 @@ class Hunt(Kind):
     params = (SPECIES, MAP)
 
     def key(self, p):
-        return super().key(p) + (':shiny' if p.get('shiny') and not p.get('request') else '')
+        return (super().key(p) + (':shiny' if p.get('shiny') and not p.get('request') else '')
+                + (':present' if p.get('present') else ''))
 
     def battle_progress(self, p):
         return True
