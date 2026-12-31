@@ -2940,7 +2940,7 @@ def test_master_ball_waits_for_the_roaming_beasts(real_data):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data)
     roamer = {'species': 244, 'level': 40, 'map': real_data.map_ids['ROUTE_36']}
-    snapshot = SimpleNamespace(enemy_species=249, owned={249}, roamers=(roamer,))
+    snapshot = SimpleNamespace(enemy_species=249, owned={249}, roamers=(roamer,), pockets={'balls': []})
     assert 'MASTER BALL' not in policy.ball_labels(snapshot)
     snapshot.owned = {244}
     assert policy.ball_labels(snapshot)[-1] == 'MASTER BALL'

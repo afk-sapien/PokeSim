@@ -137,6 +137,12 @@ def test_items_player_dex_clock_daycare(version):
     assert clock['weekday'] == 'Tuesday' and clock['hours'] == 13 and clock['minutes'] == 5
     assert clock['time_of_day'] == 'day' and clock['start']['day'] == 2 and clock['daylight_saving']
 
+    memory.put('wCurItem', [159])
+    memory.put('wDailyFlags1', [0b10])
+    assert state.current_item(memory, version) == 159 and not state.kurt_works(memory, version)
+    memory.put('wDailyFlags1', [0b11])
+    assert state.kurt_works(memory, version)
+
     memory.put('wDayCareMan', [1 | 64 | 32])
     memory.put('wBreedMon1', struct(133, 20, party=False))
     memory.put('wBreedMon1Nickname', text('EEVEE'))

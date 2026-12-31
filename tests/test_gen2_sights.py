@@ -87,6 +87,8 @@ def left_over(run, monkeypatch):
     """A run with no work left whose places and race all rest."""
     policy, now = run.policy, run.policy.clock
     policy.completed['champion'] = 1
+    # The memory of a whole decision here cannot say what Kurt has done.
+    monkeypatch.setattr(sights, 'ROWS', tuple(row for row in sights.ROWS if row.key not in sights.KURT))
     # Every place was seen today and the race was run six hours ago, so all of them rest.
     seen = {row.key: [now - 100 - place, 1] for place, row in enumerate(sights.ROWS)}
     # One place has had no way there for days, which must not keep the race waiting.
@@ -402,7 +404,6 @@ def test_a_machine_out_of_order_is_left_for_the_next_and_then_the_visit_is_given
 
 FRUIT, BALL = 85, 159
 ORDERED, FREE_BALL = 'EVENT_GAVE_KURT_RED_APRICORN', 'EVENT_KURT_GAVE_YOU_LURE_BALL'
-JUST_SOLD = 'EVENT_TEMPORARY_UNTIL_MAP_RELOAD_2'
 
 
 @pytest.fixture
@@ -411,6 +412,7 @@ def ball_maker(run, monkeypatch):
     only(monkeypatch, 'level_ball', 'apricorn')
     run.pc = ()
     monkeypatch.setattr(kurt, 'read_items', lambda *_: {'pc': run.pc})
+    monkeypatch.setattr(kurt, 'kurt_works', lambda *_: run.bytes.get('wDailyFlags1', 0) & 1)
     run.events.clear()
     run.events.add(FREE_BALL)
     run.state.pockets.update(items=[(1, 1)] * 18, balls=[(4, 20)])
@@ -454,30 +456,43 @@ def test_the_first_visit_to_the_ball_maker_picks_the_fruit_and_orders(ball_maker
     run.policy.collection['sights'] = dict(run.elsewhere)
     assert run.journey() is None
     run.bytes['wDailyFlags1'] = 0
-    assert run.journey().map_name == 'ROUTE_37' and run.policy.collection['sight']['sight'] == 'level_ball'
+    assert run.journey().map_name == 'KURTS_HOUSE' and run.policy.collection['sight']['sight'] == 'level_ball'
 
 
-@pytest.mark.parametrize('leaves, counted, priority', [(True, 0, 2), (False, 1, 1)])
-def test_the_ball_is_taken_and_the_next_one_ordered(ball_maker, leaves, counted, priority):
-    run = ball_maker
-    run.events.add(ORDERED)
-    run.policy.collection['sights'] = {**run.elsewhere, 'level_ball': [0, counted]}
-    pick(run)
+def take(run):
     assert run.talk('KURT: Ah, GOLD! I just finished')[0] == 'KURTS_HOUSE'
     run.events.discard(ORDERED)
     run.state.pockets['balls'].append((BALL, 1))
-    if leaves:
-        # In Gold and Silver he takes the next fruit only once the house was left.
-        run.events.add(JUST_SOLD)
-        assert run.journey().map_name == 'AZALEA_TOWN'
-        run.events.discard(JUST_SOLD)
+
+
+@pytest.mark.parametrize('counted, priority', [(0, 2), (1, 1)])
+def test_the_ball_is_taken_and_the_next_one_ordered(ball_maker, counted, priority):
+    run = ball_maker
+    run.events.add(ORDERED)
+    run.policy.collection['sights'] = {**run.elsewhere, 'level_ball': [0, counted]}
+    take(run)
+    pick(run)
     give(run)
     entry, = run.policy.plan_events
     assert (entry['title'], entry['priority']) == ('Kurt in Azalea Town made a Level Ball', priority)
     assert run.journey() is None and run.policy.collection['sights']['level_ball'][1] == counted + 1
 
 
-def test_the_fruit_and_the_amount_are_chosen_in_the_lists(ball_maker):
+def test_a_fruit_he_does_not_take_right_after_a_ball_waits_for_the_next_visit(ball_maker):
+    # Gold and Silver want the house left first, which the walk to the tree does. With a fruit at hand there is none.
+    run = ball_maker
+    run.events.add(ORDERED)
+    run.state.pockets['items'].append((FRUIT, 1))
+    take(run)
+    for _ in range(2):
+        assert run.talk('KURT: That turned out great.')[0] == 'KURTS_HOUSE'
+    assert run.journey() is None and run.policy.collection['sights']['level_ball'][1] == 1
+    run.policy.collection['sights']['roar'] = [run.policy.clock, 1]
+    run.policy.clock += DAY
+    assert run.journey().map_name == 'KURTS_HOUSE' and run.policy.collection['sight']['sight'] == 'apricorn'
+
+
+def test_the_fruit_is_chosen_in_the_list(ball_maker):
     run = ball_maker
     run.state.pockets['items'].append((FRUIT, 1))
     run.policy.goal = run.journey()
@@ -486,6 +501,9 @@ def test_the_fruit_and_the_amount_are_chosen_in_the_lists(ball_maker):
     assert look(run, 'RED APRICORN CANCEL', tiles=rows) == 'a'
     rows[2:4] = ['│▶BLU APRICORN │', '│ RED APRICORN │']
     assert look(run, 'RED APRICORN CANCEL', tiles=rows) == 'down'
+    # Crystal then asks how many, with one as the answer it offers.
+    rows[2:4] = ['│ BLU APRICORN │', '│▷RED APRICORN │']
+    assert look(run, '▷RED APRICORN CANCEL ×01', tiles=rows) == 'a'
 
 
 def test_the_fruit_leaves_one_place_free_and_waits_for_the_next_visit_in_the_bag(ball_maker):
@@ -500,7 +518,7 @@ def test_the_fruit_leaves_one_place_free_and_waits_for_the_next_visit_in_the_bag
 
 
 @pytest.mark.parametrize('held, stored, ready, place', [
-    (4, 0, False, 'ROUTE_37'), (5, 0, False, None), (2, 3, False, None), (3, 1, True, 'KURTS_HOUSE'), (3, 0, True, 'ROUTE_37')])
+    (4, 0, False, 'ROUTE_37'), (5, 0, False, None), (2, 3, False, None), (5, 0, True, 'KURTS_HOUSE')])
 def test_five_balls_are_enough_but_a_finished_one_is_taken(ball_maker, held, stored, ready, place):
     run = ball_maker
     run.state.pockets['balls'].append((BALL, held))
@@ -523,7 +541,7 @@ def test_nothing_is_ordered_or_taken_while_it_cannot_be(ball_maker, blocked):
         run.events.discard(FREE_BALL)
     else:
         run.events.add(ORDERED)
-        run.state.pockets['balls'] = [(1, 1)] * 12
+        run.state.pockets['balls'] = [(item, 1) for item in range(1, 13)]
     assert run.journey() is None
 
 

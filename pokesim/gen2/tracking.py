@@ -7,6 +7,7 @@ from .. import progress_events, shiny
 from ..state import kv, tracking
 from pokecore.gen2.hooks import capture_hooks, contest_hook, encounter_hook, hatch_hook
 from pokecore.gen2.ram import Memory
+from pokecore.gen2.state import current_item
 
 CAPTURES = 'capture-statistics-v1'
 MILESTONES = 'pokedex-milestones-v1'
@@ -168,7 +169,7 @@ class Tracker:
         with self.store.hook_transaction('Gen II catch') as db:
             if not tracking.add_capture(db, fingerprint, species, time.time()):
                 return
-            if mem.byte('wCurItem') == LEVEL_BALL:
+            if current_item(pb.memory, self.data.game) == LEVEL_BALL:
                 self.level_ball = species
             trainer = mem.word('wPlayerID') if 'wPlayerID' in self.data.symbols else None
             identity = progress_events.identity(trainer, dvs, species)

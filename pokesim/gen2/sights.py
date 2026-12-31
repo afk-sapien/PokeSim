@@ -128,8 +128,8 @@ ROWS = (
           shows='TAKE A'),
 )
 BY_KEY = {row.key: row for row in ROWS}
-# The two visits to Kurt, by whether a ball is done.
-KURT = {'level_ball': True, 'apricorn': False}
+# The visits to Kurt, whose stops depend on what he has done.
+KURT = ('level_ball', 'apricorn')
 
 
 def flagged(snapshot, mem, row):
@@ -146,7 +146,7 @@ def ready(snapshot, mem, row):
             and (not row.room or roomy(snapshot)) and (not row.weekdays or weekday(mem) in row.weekdays)
             and (not row.hours or clock_hour(mem.memory, mem.data.game) in row.hours) and not flagged(snapshot, mem, row)
             and (row.key != 'sandstorm' or first.friendship >= HAPPY)
-            and (row.key not in KURT or KURT[row.key] == kurt.finished(snapshot, mem)
+            and (row.key not in KURT or (row.key == 'level_ball') == snapshot.event(kurt.ORDERED)
                  and kurt.stop(mem.data, snapshot, mem) is not None))
 
 
@@ -302,7 +302,8 @@ def _look(policy, snapshot, row, run, text):
     if text and 'WHOSE PC' in text and 'seen' not in run:
         # The list is drawn row by row, and B would close it.
         return choose(snapshot.tiles, 'HALL OF FAME') or 'wait'
-    if row.key in KURT and (picked := kurt.pick(snapshot.tiles)):
-        return picked
+    # Crystal asks how many of the fruit chosen in Kurt's list, and one is what it offers.
+    if text and '▷RED APRICORN' in text:
+        return 'a'
     # A on the last page would open the talk again.
-    return choose(snapshot.tiles, 'YES', exact=True) or 'b'
+    return choose(snapshot.tiles, 'YES', exact=True) or choose(snapshot.tiles, 'RED APRICORN') or 'b'

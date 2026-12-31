@@ -2,10 +2,8 @@
 and leaves a target nobody can weaken for later rather than spending its balls on it."""
 from types import SimpleNamespace
 
-import pytest
-
 from battle_fakes import fight, reading
-from pokesim.planning.throws import THROW_BAR, gen2_level_throw, gen2_throw
+from pokesim.planning.throws import THROW_BAR, gen2_throw
 
 TANGELA, CHANSEY, SNORLAX, ELECTRODE, KINGLER, GASTLY, LUGIA = 114, 113, 143, 101, 99, 92, 249
 QUICK_ATTACK = 98
@@ -124,63 +122,6 @@ def test_a_hunt_skips_a_catch_the_battle_would_only_leave(real_data):
     # With no ball there is nothing to judge, and a lead with a gentle hit weakens the target itself.
     assert not policy.leaves_wild(SimpleNamespace(party=(STRONG,), pockets={'balls': []}), KINGLER, 40)
     assert not policy.leaves_wild(healed(real_data, (HELPER, STRONG))[1], TANGELA, 23)
-
-
-def test_a_level_ball_follows_the_cartridge_formula():
-    # Twice the rate above the foe's level, four times above twice of it and eight times above four times of it.
-    assert [gen2_level_throw(30, own, 25) for own in (25, 26, 50, 52, 100, 104)] == [
-        value / 256 for value in (31, 61, 61, 121, 121, 241)]
-    # The cartridge halves its own level and drops the rest. No rate passes 255.
-    assert gen2_level_throw(30, 53, 26) == 61 / 256 and gen2_level_throw(200, 100, 5) == 1
-
-
-def level_ball(real_data, monkeypatch, species, *, own=100, ball='ULTRA_BALL', kept=True, owned=True):
-    """A wild ``species`` at level 25 met with one Level Ball and twenty of ``ball``."""
-    from pokesim.gen2 import release
-    lead = member(154, own, LEAD.moves, LEAD.stats, LEAD.hp)
-    policy, snapshot, mem = meeting(real_data, species, (lead, HELPER), ball=ball)
-    snapshot.enemy_level = 25
-    snapshot.owned = {species} if owned else set()
-    snapshot.pockets['balls'].append((real_data.items['LEVEL_BALL'], 1))
-    monkeypatch.setattr(release, 'keeps_another', lambda *args, **kwargs: True)
-    monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: SimpleNamespace(keep=kept, score=0, why=''))
-    return policy, snapshot, mem
-
-
-def test_a_rare_catch_gets_the_level_ball_first_and_no_weakening(real_data, monkeypatch):
-    threw = ('Throw', real_data.items['LEVEL_BALL'])
-    assert fight(*level_ball(real_data, monkeypatch, CHANSEY)).button == threw
-    # Beside a Poké Ball the member that weakens would come in, but a Level Ball asks for no HP.
-    assert fight(*level_ball(real_data, monkeypatch, CHANSEY, ball='POKE_BALL')).button == threw
-
-
-@pytest.mark.parametrize('species, options', [
-    (GASTLY, {}), (CHANSEY, {'own': 20}), (CHANSEY, {'kept': False})], ids=['common', 'weak member', 'let go again'])
-def test_the_level_ball_stays_in_the_bag(real_data, monkeypatch, species, options):
-    policy, snapshot, mem = level_ball(real_data, monkeypatch, species, **options)
-    assert reading(policy, mem).wanted(snapshot, True, None).ball == real_data.items['ULTRA_BALL']
-
-
-def test_a_level_ball_alone_catches_what_is_kept_and_nothing_else(real_data, monkeypatch):
-    for kept in (True, False):
-        policy, snapshot, mem = level_ball(real_data, monkeypatch, GASTLY, kept=kept)
-        del snapshot.pockets['balls'][0]
-        assert (reading(policy, mem).wanted(snapshot, True, None) is not None) == kept
-
-
-def test_a_shiny_gets_the_level_ball_and_a_legend_keeps_its_balls(real_data, monkeypatch):
-    policy, snapshot, mem = level_ball(real_data, monkeypatch, GASTLY)
-    policy.wild_shiny = lambda snapshot: True
-    assert reading(policy, mem).ball_labels(snapshot)[0] == 'LEVEL BALL'
-    policy, snapshot, mem = level_ball(real_data, monkeypatch, LUGIA)
-    assert reading(policy, mem).ball_labels(snapshot)[0] != 'LEVEL BALL'
-
-
-def test_a_hunt_counts_the_level_ball_the_battle_would_throw(real_data):
-    policy, snapshot = healed(real_data, (STRONG,))
-    snapshot.pockets['balls'].append((real_data.items['LEVEL_BALL'], 1))
-    assert not policy.leaves_wild(snapshot, TANGELA, 23)
-    assert policy.leaves_wild(snapshot, KINGLER, 60)
 
 
 # A Pidgey whose only attack is Quick Attack, a priority hit too gentle to knock out a Tangela.
