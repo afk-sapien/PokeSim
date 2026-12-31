@@ -11,7 +11,7 @@ The caller supplies the game tables:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from math import isqrt, sqrt
 
 STAT_NAMES = ('HP', 'Attack', 'Defense', 'Speed', 'Special')
@@ -91,6 +91,16 @@ def dv_rating(mon) -> dict:
     total = sum(dvs)
     stars = 4 if total == 75 else 3 if total >= 60 else 2 if total >= 38 else 1
     return {'dv_stars': stars, 'dv_total': total, 'dv_percent': round(total * 100 / 75, 1)}
+
+
+def best_slot(score, moves, new_move, protected=()) -> int | None:
+    """The slot of ``moves`` that ``new_move`` should replace, or None when ``score`` of the changed moves gains too
+    little. Both generations use it."""
+    def improved(slot):
+        return score(tuple(new_move if i == slot else mid for i, mid in enumerate(moves)))
+    slots = [i for i, mid in enumerate(moves) if mid not in protected]
+    slot = max(slots, key=lambda i: (improved(i), moves[i] == 0, -score((moves[i],))), default=None)
+    return slot if slot is not None and improved(slot) > score(moves) * 1.03 + 0.1 else None
 
 
 class BattlePower:
@@ -256,12 +266,4 @@ class BattlePower:
         """The move slot ``new_move`` should replace, or None without a meaningful gain."""
         if new_move not in self.moves or new_move in mon.moves:
             return None
-        slots = [i for i, mid in enumerate(mon.moves) if mid not in protected]
-        if not slots:
-            return None
-        score = self.moveset_score(mon)
-
-        def improved(slot):
-            return self.moveset_score(mon, tuple(new_move if i == slot else mid for i, mid in enumerate(mon.moves)))
-        slot = max(slots, key=lambda i: (improved(i), mon.moves[i] == 0, -self.moveset_score(mon, (mon.moves[i],))))
-        return slot if improved(slot) > score * 1.03 + 0.1 else None
+        return best_slot(partial(self.moveset_score, mon), mon.moves, new_move, protected)

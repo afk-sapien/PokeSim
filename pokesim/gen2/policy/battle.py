@@ -13,8 +13,10 @@ from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
 from ...planning.throws import SLEEP_OR_FREEZE
 from ...runtime.policy import Action
 from pokecore.dvs import hp_dv
+from pokecore.gen1_battle_power import best_slot
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
 from pokecore.gen2.screens import ScreenText, mask_roster
+from pokecore.gen2.state import new_move
 from ..menus import Attack, Flee, Lead, Learn, Send, Throw, block_key
 from ..requests import HELD, match
 from .reads import Battlers
@@ -139,7 +141,7 @@ class BattlePart:
             return Action('b', 8, 24)
         forgets = self.learning and '▶' in text and 'Which move' in text
         if forgets or 'Disabled!' in text or 'No PP' in text or 'TYPE' in text and '/' in text:
-            return self._move_list(snapshot, text, turn)
+            return self._move_list(snapshot, mem, text, turn)
         return Action('a', 8, 24)
 
     def _learn_move(self, snapshot, mem, text):
@@ -149,7 +151,7 @@ class BattlePart:
         if not snapshot.party:
             return None
         learner = snapshot.party[min(self.reads.ui.party_slot, len(snapshot.party) - 1)]
-        return self.battle_task(Learn(self.learn_slot(learner)), snapshot, mem)
+        return self.battle_task(Learn(self.learn_slot(learner, new_move(mem))), snapshot, mem)
 
     def _judge_turn(self, snapshot):
         from ...pcvalue import LEGENDARY_DEX
@@ -400,7 +402,7 @@ class BattlePart:
         column, row = self.reads.ui.menu_cursor
         return Action('left' if column > 1 else 'up' if row > 1 else 'a')
 
-    def _move_list(self, snapshot, text, turn):
+    def _move_list(self, snapshot, mem, text, turn):
         """Answer an open list of moves, the battle's own or the forget list.
 
         Only the text tells them apart. The learn flag can outlive the learn, so the battle's own list ends it.
@@ -413,7 +415,7 @@ class BattlePart:
                                  len(snapshot.party) - 1)]
         answer = None if self.learning else self.wanted(snapshot, turn.catch, turn.weaken)
         if self.learning:
-            move = self.learn_slot(mon)
+            move = self.learn_slot(mon, new_move(mem))
         elif answer is None:
             move = self.move_choice(snapshot, transformed(self.reads.player, mon), turn.opponent, None)
         elif answer.ball is None:
@@ -559,14 +561,11 @@ class BattlePart:
                                                   for move, pp in zip(mon.moves, mon.pp))
                    for mon in snapshot.party)
 
-    LEARN_PROTECTED = LEARN_KEPT
-
-    def learn_slot(self, mon):
-        """The move slot a new level-up move replaces: the weakest unprotected one, or 'keep'."""
-        if all(move in self.LEARN_PROTECTED for move in mon.moves):
-            return 'keep'
-        return min(range(4), key=lambda i: 999 if mon.moves[i] in self.LEARN_PROTECTED
-                   else self.data.moves.get(mon.moves[i], {}).get('power', 0))
+    def learn_slot(self, mon, new):
+        """The move slot the level-up move ``new`` replaces, or 'keep' when the set gains too little."""
+        from ..champion_shop import moves_power
+        slot = best_slot(lambda moves: moves_power(self.data, mon, moves) or 0, mon.moves, new, LEARN_KEPT)
+        return 'keep' if slot is None else slot
 
     def stance_flee(self, snapshot, mem, *, catch, shiny, escape):
         """Start running from this battle when the goal's stance (planning/stance.py) says to flee, else None."""

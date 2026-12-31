@@ -253,13 +253,16 @@ def test_level_up_replacement_preserves_hm_moves(real_data):
                                tiles=(), party=[mon], in_battle=2, enemy_species=39, enemy_level=25, enemy_hp=60,
                                badges=0, owned=set(),
                                can_catch=True, pockets={'balls': []})
-    values = {'wCurBattleMon': 0, 'wMenuCursorY': 1}
+    mon = snapshot.party[0]
+    mon.dvs, mon.stat_exp, mon.friendship = (8,) * 5, (0,) * 5, 70
+    values = {'wCurBattleMon': 0, 'wMenuCursorY': 1, 'wPutativeTMHMMove': 172}
     started = []
     # The Core shortcut is tried first. When it is refused, the move list is answered directly.
     policy.battle_task = lambda task, snapshot, mem: started.append(task)
     assert fight(policy, snapshot, SimpleNamespace(byte=lambda name: values.get(name, 0))).button == 'down'
     assert type(started[0]).__name__ == 'Learn' and started[0].forget in (1, 2, 3)
-    assert policy.learn_slot(SimpleNamespace(moves=(15, 57, 70, 148))) == 'keep'
+    mon.moves = (15, 57, 70, 148)
+    assert policy.learn_slot(mon, 172) == 'keep'
 
 
 def test_hm_pack_label_ignores_decorative_tiles():

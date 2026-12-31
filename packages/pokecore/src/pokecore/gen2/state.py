@@ -131,6 +131,15 @@ def named_dvs(mem):
     return None
 
 
+def new_move(mem):
+    """The move a learn prompt offers. ``mem`` is a :func:`memory_reader`.
+
+    The games set the byte before every prompt: LearnLevelMoves for each level gained and after an evolution, and
+    the TM and tutor menus. It keeps its value after the prompt.
+    """
+    return mem.byte('wPutativeTMHMMove')
+
+
 def read_box_counts(memory, version):
     """(the counts of the 14 boxes, the active box index)."""
     mem = memory_reader(memory, version)
