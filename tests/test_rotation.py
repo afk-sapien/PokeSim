@@ -52,6 +52,18 @@ def test_a_missing_entry_goes_first_inside_its_kind_but_not_twice_in_a_row():
     assert [work.subject for work in alone] == [9, 3, 9, 3]
 
 
+def test_a_legendary_takes_every_other_catch_turn_however_many_entries_are_missing():
+    missing = [Work(CATCH, species, 'cave', first=True) for species in range(1, 9)]
+    legend = Work(CATCH, 'legends', 'tower', first=True, legend=True)
+    rotation = Rotation()
+    # A save from before the rule, with none of them tried yet.
+    done = play(rotation, [*missing, legend, *HUNTS, *BETTERS, *TRAINING], 32)
+    catches = [work.subject for work in done if work.kind == CATCH]
+    assert [subject == 'legends' for subject in catches] == [True, False] * (len(catches) // 2)
+    assert len({subject for subject in catches if subject != 'legends'}) == len(catches) // 2
+    assert Rotation(json.loads(json.dumps(rotation.to_dict()))).legend == rotation.legend
+
+
 def test_no_shiny_is_hunted_for_the_last_place_while_a_missing_entry_can_have_it():
     missing = Work(CATCH, 9, 'cave', first=True)
     assert for_last_place([*HUNTS, missing, *TRAINING], True) == [missing, *TRAINING]
