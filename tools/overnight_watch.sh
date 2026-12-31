@@ -214,6 +214,8 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "
 "; then
   failed+=(app)
 fi
+ssh -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "docker exec -i $CONTAINER python3 -I -B - read /data" \
+  <"$HERE/brake_counts.py" | python3 "$HERE/brake_counts.py" line "$LOGS/brakes.json" || echo "== brakes not counted"
 
 ls -1t "$LOGS"/*.log | tail -n +$((KEEP + 1)) | xargs -r rm --
 [ ${#offline[@]} -eq 0 ] || echo "== no network, tests not run: $(printf '%s\n' "${offline[@]}" | sort -u | paste -sd ' ')"
