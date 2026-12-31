@@ -171,8 +171,9 @@ def look(policy, row, stop, text, scr, kind, coins=0, items=()):
     if press == 'answer' and kind in ('yes_no', 'pc_root', 'vending'):
         return select(scr, stop.answer)
     if press == 'answer' and kind == 'list' and row.stops[0].buys:
-        # The girl lists the drinks in the bag, in the order of the machine.
-        return select(scr, [drink for drink in DRINKS if items.get(ITEMS[drink])].index(row.stops[0].buys), scroll=True)
+        # The girl lists the drinks in the bag, in the order of the machine. Its own may be used up on the way to her.
+        held = [drink for drink in DRINKS if items.get(ITEMS[drink])]
+        return select(scr, held.index(row.stops[0].buys), scroll=True) if row.stops[0].buys in held else tap('b', 6, 24)
     # B is NO, and the cursor of a slot machine starts on YES.
     return tap('b' if press in ('b', 'no') else 'a', 6, 24)
 

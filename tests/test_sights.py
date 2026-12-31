@@ -418,9 +418,9 @@ def test_the_right_drink_is_chosen_at_the_machine_and_from_the_girls_list(monkey
     sights.look(policy, row, row.stops[1], 'WHICH DRINK?', None, 'list', items=held)
     # A drink the bag lacks is not on her list.
     del held[ITEMS['FRESH_WATER']]
-    if place:
-        sights.look(policy, row, row.stops[1], 'WHICH DRINK?', None, 'list', items=held)
-    assert chosen == [(place, {}), (0, {}), (place, {'scroll': True})] + [(place - 1, {'scroll': True})] * bool(place)
+    press = sights.look(policy, row, row.stops[1], 'WHICH DRINK?', None, 'list', items=held)
+    assert place or [action.button for action in press] == ['b']
+    assert chosen ==[(place, {}), (0, {}), (place, {'scroll': True})] + [(place - 1, {'scroll': True})] * bool(place)
 
 
 def test_the_tm_goes_to_the_pc_once_and_the_visit_ends_even_when_the_pc_takes_none(monkeypatch):
