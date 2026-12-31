@@ -706,7 +706,7 @@ def pressing_through(monkeypatch, frame=0):
                                 box_counts=(3,), active_box=0)
 
 
-def test_gen2_preparation_gives_up_once_it_stops_making_progress(monkeypatch):
+def test_gen2_preparation_gives_up_once_it_stops_making_progress(monkeypatch, caplog):
     """The limit is a minute of game time on one spot with the same party and boxes. A normal pause at a PC runs
     to about 2,000 frames. A battle starts the minute again."""
     emu, snapshot = pressing_through(monkeypatch)
@@ -725,6 +725,7 @@ def test_gen2_preparation_gives_up_once_it_stops_making_progress(monkeypatch):
     assert emu.preparation is None
     assert prep.state['phase'] == 'failed'
     assert prep.state['error'] == 'Cable Club preparation stopped making progress'
+    assert 'stopped on map 1 at 5, 5, screen overworld, step walk' in caplog.text
 
 
 def test_preparations_give_up_inside_the_coordinators_wait(monkeypatch):

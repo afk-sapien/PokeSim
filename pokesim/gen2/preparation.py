@@ -1,4 +1,6 @@
 """Prepare a boxed Gen II offer with ordinary travel and PC controls."""
+import logging
+
 from ..trade import PREPARATION_FRAMES
 from ..trade.preferences import answers, apply, only_match, stamped, tagged
 from .teams import key as team_key
@@ -12,6 +14,7 @@ from pokecore.shortcuts.machine import BACKABLE
 from .views import mon_view
 from .world import update as update_world
 
+log = logging.getLogger(__name__)
 KEY = 'interaction_preparation'
 FULL = 'Every PC box is full and no spare duplicate can be safely released to make room for this trade'
 # Field moves the policy withdraws a partner for, cheapest to lose first: Whirlpool, Surf, Waterfall.
@@ -248,6 +251,20 @@ class Preparation:
             raise ValueError('The party needs a Pokémon Center before link preparation')
         return action
 
+    def check_still(self, snapshot):
+        """Give up after STILL_FRAMES with nothing changed."""
+        emu = self.emu
+        # The screen is left out because a loop through menus changes it on every press.
+        here = (snapshot.map, snapshot.x, snapshot.y, tuple(snapshot.box_counts), snapshot.active_box,
+                tuple((member.species, member.hp, member.status) for member in snapshot.party))
+        if self.still is None or self.still[0] != here:
+            self.still = (here, emu.frame)
+        elif emu.frame - self.still[1] > STILL_FRAMES:
+            log.warning('A trade preparation stopped on map %s at %s, %s, screen %s, step %s', snapshot.map, snapshot.x,
+                        snapshot.y, current_screen(emu.pb.memory, emu.data.game),
+                        type(self.menu).__name__ if self.menu else 'walk')
+            raise ValueError('Cable Club preparation stopped making progress')
+
     def advance(self, snapshot):
         emu, state = self.emu, self.state
         # Game frames, so a slow pace or a replay never changes when the budget runs out.
@@ -270,13 +287,7 @@ class Preparation:
         if snapshot.map not in data.maps:
             self.still = None
             return decide()
-        # The screen is left out because a loop through menus changes it on every press.
-        here = (snapshot.map, snapshot.x, snapshot.y, tuple(snapshot.box_counts), snapshot.active_box,
-                tuple((member.species, member.hp, member.status) for member in snapshot.party))
-        if self.still is None or self.still[0] != here:
-            self.still = (here, emu.frame)
-        elif emu.frame - self.still[1] > STILL_FRAMES:
-            raise ValueError('Cable Club preparation stopped making progress')
+        self.check_still(snapshot)
         policy.nav.regions.observe(snapshot.map, policy.nav.collision(snapshot, emu.pb.memory))
         policy.nav.observe(snapshot)
         if asks_to_give_up(self.menu, snapshot):

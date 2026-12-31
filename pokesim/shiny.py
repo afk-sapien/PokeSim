@@ -2,8 +2,8 @@
 import hashlib
 import time
 
-from pokecore.gen1 import (W_ENEMY_BATTLE_STATUS3, W_ENEMY_DVS, W_ENEMY_MON, W_IS_IN_BATTLE,
-                           WRAM_END, WRAM_START)
+from pokecore.gen1 import (W_CUR_MAP, W_ENEMY_BATTLE_STATUS3, W_ENEMY_DVS, W_ENEMY_MON, W_IS_IN_BATTLE, W_NUM_BAG_ITEMS,
+                           W_TILEMAP, WRAM_END, WRAM_START, bag_items)
 
 from .state import kv, tracking
 
@@ -17,6 +17,8 @@ OLDER_PAGE = 50
 BANK = 15
 SIGNATURE = bytes.fromhex('21f1cf227011f3cffa27d112')
 YELLOW_SIGNATURE = bytes.fromhex('21f0cf227011f2cffa26d112')
+# The top left square of the text box, and the tile of its corner.
+TEXT_BOX, BOX_CORNER = W_TILEMAP + 12 * 20, 0x79
 
 
 def shiny_bytes(raw):
@@ -94,7 +96,18 @@ def store_dvs(pb, signature):
     return 0x4000 + bank.index(signature) + 5
 
 
+def rolls_again(mem):
+    """Whether the cartridge replaces the wild Pokémon it just loaded. On Pokémon Tower's ghost floors a Silph Scope
+    makes PrintBeginningBattleText call LoadEnemyMonData once more, with the battle's text box already drawn."""
+    from .strategy_data import ITEMS, MAPS
+    return (MAPS['POKEMON_TOWER_3F'] <= mem[W_CUR_MAP] <= MAPS['POKEMON_TOWER_7F'] and mem[TEXT_BOX] != BOX_CORNER
+            and ITEMS['SILPH_SCOPE'] in dict(bag_items(bytes(mem[W_NUM_BAG_ITEMS:W_NUM_BAG_ITEMS + 41]), 20)))
+
+
 class ShinyTracker:
+    # Whether the wild Pokémon in memory is one the cartridge is about to replace.
+    replaced = False
+
     def __init__(self, store, rom_sha1):
         from .catches import TRACKED, YELLOW
         self.store = store
@@ -124,7 +137,8 @@ class ShinyTracker:
         if mem[W_IS_IN_BATTLE] != 1 or mem[W_ENEMY_BATTLE_STATUS3] & 8:
             return
         species = mem[W_ENEMY_MON]
-        if species not in SPECIES:
+        self.replaced = rolls_again(mem)
+        if species not in SPECIES or self.replaced:
             return
         dvs = bytes(mem[W_ENEMY_DVS:W_ENEMY_DVS + 2])
         from . import progress_events

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import logging
 import time
 
 from pokecore.gen1 import W_FACING, W_LINK_STATE, W_WALK_COUNTER
@@ -22,6 +23,7 @@ from ..trade import PREPARATION_FRAMES
 from ..trade.preferences import FRIEND, KEEP, answers, apply, base, identity, merged, only_match, stamped, tagged
 from ..web.pokedex import live_status
 
+log = logging.getLogger(__name__)
 KEY = 'interaction_preparation'
 ACTIVE = {'travelling', 'storage', 'rendezvous'}
 CENTER = 89
@@ -302,6 +304,8 @@ class Preparation:
             self.signature = signature
             self.last_progress = snap.frame
         if not self.state.get('waiting_for') and snap.frame - self.last_progress > 3600:
+            log.warning('A trade preparation stopped on map %s at %s, %s, screen %s, step %s', snap.map, snap.x, snap.y,
+                        kind, self.state['phase'])
             raise ValueError('Cable Club preparation stopped making progress')
         if snap.frame - self.persist_frame > 300:
             self._save()

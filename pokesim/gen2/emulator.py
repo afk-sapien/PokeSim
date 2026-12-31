@@ -867,7 +867,8 @@ class Emulator(EmulatorBase):
         policy, snapshot = self.policy, self.snapshot
         label = policy.goal.label
         carry_over(policy, stalled, failure=failure.kind)
-        log.warning('%s, setting %s aside', failure.detail, label)
+        log.warning('%s at %s %s, %s, setting %s aside, step %s', failure.detail, snapshot.map_name, snapshot.x, snapshot.y,
+                    label, type(policy.menu).__name__ if policy.menu else policy.mode)
         self._event(Event('stall', f'Set aside: {label}',
                           f'{failure.detail.capitalize()} at {snapshot.map_name}, so it waits while other goals '
                           'run and comes back later.', priority=LOW), snapshot)
