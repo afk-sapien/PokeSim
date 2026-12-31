@@ -82,6 +82,14 @@ def capsule_room(snapshot, data, rated):
     return min(refused, len(party) - 1) <= free + sum(map(may_go, rated))
 
 
+def _enters_capsule(emu, snapshot, mon):
+    """Whether the boxed ``mon`` can go through the Time Capsule. It spends no item, so its walk takes a kept one off and
+    needs bag room for it."""
+    from .ledger import fits, kept_item
+    kept = kept_item(emu.data, snapshot, mon)
+    return compatible(mon, emu.data) and (kept is None or fits(emu.data, snapshot, kept))
+
+
 def _given(emu, payload, snapshot):
     """(the boxed slots the PC gives away or None without a rating, the trained ones among them, the place of each
     present)."""
@@ -151,7 +159,7 @@ def offers(emu, payload):
     held = Counter(mon['species'] for mon in party + stored if not mon.get('egg'))
     stock = _stock(emu, party + stored)
     # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
-    from .ledger import fits, kept_item
+    from .ledger import kept_item
     gives, doubles, presents = _given(emu, payload, snapshot)
     room = capsule_room(snapshot, emu.data, emu.policy.pc_rated(snapshot) if hasattr(emu.policy, 'pc_rated') else ())
     result = []
@@ -172,10 +180,7 @@ def offers(emu, payload):
         if kept_item(emu.data, snapshot, actual, trade=True) is not None:
             # The item would leave with the trade, and a plan needs it.
             continue
-        # The Time Capsule spends no item, so its walk takes a kept one off and needs bag room for it.
-        kept = kept_item(emu.data, snapshot, actual)
-        capsule = room and compatible(actual, emu.data) and (kept is None or fits(emu.data, snapshot, kept))
-        result.append({**mon, 'time_capsule_compatible': capsule, 'last_copy': held[mon['species']] == 1,
+        result.append({**mon, 'time_capsule_compatible': room and _enters_capsule(emu, snapshot, actual), 'last_copy': held[mon['species']] == 1,
                        'trained': trained, 'present': presents.get(slot, 0), 'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
     return result
 
