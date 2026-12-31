@@ -425,7 +425,9 @@ class Participant:
         # The spare the game lets go next. A trade that picks it races the release and finds it gone.
         releasing = getattr(getattr(self.emu, 'policy', None), 'release_spare', None)
         releasing = releasing if isinstance(releasing, tuple) else None
-        for mon in offers(inv, True) if available else ():
+        presents = policy.presents(rated) if isinstance(rated, (list, tuple)) and hasattr(policy, 'presents') else {}
+        given_on = tuple(mon for mon in inv.stored if (mon.box, mon.position) in presents and not mon.trade_ambiguous)
+        for mon in (*offers(inv, True), *given_on) if available else ():
             from ..broker.routine import EVOLVES
             from ..strategy_data import SPECIES
             side = mon.as_side()
@@ -435,6 +437,7 @@ class Participant:
                 continue
             candidates.append({**side, **capsule_fields(record),
                                'last_copy': inv.held[mon.species] == 1,
+                               'present': presents.get((side['box'], side['position']), 0),
                                'trade_preference': mon.trade_preference,
                                'arrived_dex': SPECIES[EVOLVES.get(mon.species, mon.species)]['dex']})
         # With it the other adventures may release copies this one traded them.

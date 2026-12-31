@@ -16,7 +16,7 @@ from ..runtime.participant import Participant as BaseParticipant, BUSY, _save, _
 from ..runtime.requests import queue_of
 from ..trade import LEAGUE_PAUSE, SEALED, friends
 from ..trade.partners import received
-from ..trade.preferences import answers, apply, base, name as setting_name, protected, tagged
+from ..trade.preferences import AUTO, FRIEND, answers, apply, base, name as setting_name, protected, tagged
 from .cable_verification import available_trade_item, checkpoint_clock, continue_save, evolved_species, individual_key, party, verify_exchange
 from .preparation import begin, reserves
 from pokecore.gen2.ram import Memory, read_snapshot
@@ -73,13 +73,15 @@ def sealed(snapshot, policy=None):
 
 
 def _given(emu, payload, snapshot):
-    """(the boxed slots the PC gives away or None without a rating, the trained ones among them)."""
+    """(the boxed slots the PC gives away or None without a rating, the trained ones among them, the place of each
+    present)."""
     from ..trade.worth import given
+    from .presents import offered
     if not hasattr(emu.policy, 'pc_rated'):
-        return None, frozenset()
+        return None, frozenset(), {}
     rated = emu.policy.pc_rated(snapshot)
-    trained = _trained(emu, payload, rated)
-    return given(rated) | trained, trained
+    trained, presents = _trained(emu, payload, rated), offered(emu.policy, rated)
+    return given(rated) | trained | presents.keys(), trained, presents
 
 
 def _trained(emu, payload, rated):
@@ -98,10 +100,13 @@ def _trained(emu, payload, rated):
                      and not any(answers(mon, key) for key in raised))
 
 
-def _kept(mon, stock, asked=None, trained=False):
+def _kept(mon, stock, asked=None, trained=False, present=False):
     """Why one boxed Pokémon stays out of automatic offers, or '' when it is eligible. ``asked`` is the request
-    queue (runtime/requests.py), and ``trained`` says that a friend may get it though it is trained."""
+    queue (runtime/requests.py), ``trained`` says that a friend may get it though it is trained, and ``present`` that
+    it travels on though it is a new arrival (trade/presents.py)."""
     preference = mon.get('trade_preference', 'auto')
+    if present and preference == FRIEND:
+        preference = AUTO
     if mon.get('egg'):
         return 'Eggs are not traded'
     if not mon.get('trade_key') or mon.get('trade_ambiguous'):
@@ -136,14 +141,14 @@ def offers(emu, payload):
     stock = _stock(emu, party + stored)
     # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
     from .ledger import fits, kept_item
-    gives, doubles = _given(emu, payload, snapshot)
+    gives, doubles, presents = _given(emu, payload, snapshot)
     result = []
     # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     for mon in stored:
         slot = mon['box'], mon['position']
         trained = slot in doubles
-        if _kept(mon, stock, queue_of(emu.policy), trained) or mon.get('trade_key') in party_keys:
+        if _kept(mon, stock, queue_of(emu.policy), trained, slot in presents) or mon.get('trade_key') in party_keys:
             continue
         if (gives is not None and slot not in gives and held[mon['species']] > 1
                 and mon.get('trade_preference') != 'offered'):
@@ -159,7 +164,7 @@ def offers(emu, payload):
         kept = kept_item(emu.data, snapshot, actual)
         capsule = compatible(actual, emu.data) and (kept is None or fits(emu.data, snapshot, kept))
         result.append({**mon, 'time_capsule_compatible': capsule, 'last_copy': held[mon['species']] == 1,
-                       'trained': trained, 'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
+                       'trained': trained, 'present': presents.get(slot, 0), 'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
     return result
 
 

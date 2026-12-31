@@ -1494,8 +1494,8 @@ class Coordinator:
     def _friendly_swaps(self, this, inventories):
         """Swaps of two spares that help neither game's collection, with their rank first. Each receiver keeps
         what it gets as a friend's (trade/friends.py). Only the best of each side's spares are paired, since a full PC
-        offers hundreds: those the other game's PC does not cover, then the untrained ones, then the species it got
-        longest ago."""
+        offers hundreds: those the other game's PC does not cover, then the untrained ones, then a present by its
+        place (trade/presents.py), then the species it got longest ago."""
         def spares(aid, inventory, peer, recipient):
             """[(spare, its Gain without points)]."""
             across = inventory.get('cartridge_generation', 1) != recipient.get('cartridge_generation', 1)
@@ -1508,7 +1508,8 @@ class Coordinator:
                 found = this.gain(aid, mon, peer, recipient)
                 rows.append((mon, Gain(0, covered=found.covered and not found.points)))
             return sorted(rows, key=lambda row: (
-                row[1].covered, bool(row[0].get('trained')), this.species_traded.get((peer, arrived(row[0])), -1),
+                row[1].covered, bool(row[0].get('trained')), row[0].get('present', 0),
+                this.species_traded.get((peer, arrived(row[0])), -1),
                 this.species_traded.get((aid, row[0].get('dex')), -1), row[0]['trade_key']))[:FRIENDLY_SPARES]
         return [(this.rank(left_id, right_id, give, take, theirs, mine), left_id, right_id,
                  give['trade_key'], take['trade_key'], (give, 0), (take, 0))
