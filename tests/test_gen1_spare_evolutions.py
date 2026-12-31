@@ -21,7 +21,7 @@ FIRE, MOON = ITEMS['FIRE_STONE'], ITEMS['MOON_STONE']
 
 @pytest.fixture(autouse=True)
 def no_stock(monkeypatch):
-    monkeypatch.setattr(gen1, 'TRADE_STOCK', 0)
+    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 0)
 
 
 def boxed(species, position, level=15, dvs=(5, 5, 5, 5, 5)):
@@ -104,7 +104,7 @@ def test_a_species_a_linked_game_lacks_does_not_evolve():
 
 
 def test_the_last_plain_spares_stay_for_trades(monkeypatch):
-    monkeypatch.setattr(gen1, 'TRADE_STOCK', 1)
+    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 1)
     assert spares(*two()) == []
     assert len(spares(*two(), boxed(PIDGEY, 2, dvs=(4,) * 5))) == 1
 
@@ -151,7 +151,7 @@ def test_the_spare_begun_goes_on_from_a_box_though_its_levels_made_it_the_best_c
     assert [project['trainee_key'] for project in spares(begun, other)] != [key_of(begun)]
     project, = spares(begun, other, collection={'begun_spare': key_of(begun)})
     assert project['trainee_key'] == key_of(begun)
-    monkeypatch.setattr(gen1, 'TRADE_STOCK', 4)
+    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 4)
     assert [project['trainee_key'] for project in spares(begun, other, collection={'begun_spare': key_of(begun)})] == [key_of(begun)]
 
 

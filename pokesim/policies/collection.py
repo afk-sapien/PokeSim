@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import BETTER, RARITY_STEP, TRADE_STOCK, gives, group_key, shiny, spares, to_beat, unfinished
+from ..pcvalue import BETTER, RARITY_STEP, group_key, needed_for_trades, shiny, spares, to_beat, unfinished
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -342,11 +342,6 @@ def unbeaten(s):
         if not event_set(s.event_flags, flag) and not object_hidden(s, m, number):
             left.setdefault(m, []).append((flag, person))
     return left
-
-
-def needed_for_trade(rated, row):
-    """Whether trades count on the held Pokémon ``row``, one of the few plain spares they have to offer."""
-    return gives(row) and sum(map(gives, rated)) <= TRADE_STOCK
 
 
 def takes_turn(project):
@@ -2505,9 +2500,9 @@ class Collection:
             return []
         # Its own levels can make the one begun the best copy, so only a claim stops it.
         begun = lambda mon: identity(mon) == self.begun_spare is not None
-        ours = {(mon['box'], mon.get('position')) for mon in draw.individuals if begun(mon)}
+        ours, stock = {(mon['box'], mon.get('position')) for mon in draw.individuals if begun(mon)}, needed_for_trades(rated)
         free = {row.entry.slot for row in rated if row.entry.slot is not None and not demand.get(row.entry.dex)
-                and (row.entry.slot in ours or row.reason not in BETTER and not needed_for_trade(rated, row))
+                and (row.entry.slot in ours or row.reason not in BETTER and row not in stock)
                 and not (row.entry.locked or row.entry.role or row.entry.requested or row.entry.friend
                          or shiny(row.entry))}
         coming = [self.project, (self.paused or {}).get('project'), *(self.ranking or ())[:NEXT_TURNS]]

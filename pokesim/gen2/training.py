@@ -7,7 +7,7 @@ from .menus import ChangeBox, Give, PutAway, Remedy, Storage, StoreOne, Take, To
 from .navigation import can_cut, can_surf
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
-from ..pcvalue import LEVEL_100, may_go, worth_levels
+from ..pcvalue import LEVEL_100, may_go, needed_for_trades, worth_levels
 from ..planning.jobs import EVOLVE
 from ..planning.stance import TRAIN
 from ..progress_events import Choice
@@ -463,15 +463,17 @@ def wrong_time(evo, current_time):
 
 def spares(policy, snapshot):
     """{(box, position): its row of the PC's rating} of the Pokémon that may evolve with no entry to gain: another
-    copy stays, and neither a person nor a plan counts on this one. None at the last free place while a release can win
-    one back, since a better copy took it only because the old one may go, and an evolution would hold that one."""
+    copy stays, and neither a person, a plan nor the next trades count on this one. None at the last free place while a
+    release can win one back, since a better copy took it only because the old one may go, and an evolution would hold
+    that one."""
     from .release import last_place
     rated = policy.pc_rated(snapshot)
     if last_place(policy, snapshot) and any(map(may_go, rated)):
         return {}
     copies = Counter(mon.species for mon in snapshot.party + snapshot.stored if not mon.egg)
     free = {(mon.box, mon.position) for mon in snapshot.stored if copies[mon.species] > 1 and not mon.shiny and not mon.egg}
-    return {row.entry.slot: row for row in rated if row.entry.slot in free
+    stock = needed_for_trades(rated)
+    return {row.entry.slot: row for row in rated if row.entry.slot in free and row not in stock
             and not (row.entry.locked or row.entry.role or row.entry.requested or row.entry.friend)}
 
 

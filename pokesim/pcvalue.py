@@ -1025,6 +1025,14 @@ def release_bar(rows, needed, active_box=None):
 # The plain spares a game holds for its next trades (stocked).
 TRADE_STOCK = 4
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
+
+
+def needed_for_trades(rated):
+    """The spares of ``rated`` while they are no more than TRADE_STOCK. None evolves unless that brings a new entry."""
+    rows = list(filter(gives, rated))
+    return rows if len(rows) <= TRADE_STOCK else []
+
+
 # Where a release takes a copy (step), an owner's request first.
 ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, PRIZED, LAST = range(10)
 
