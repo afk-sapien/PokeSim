@@ -103,7 +103,9 @@ def test_it_goes_after_everything_else():
     pc.add(5, 70, 6000, dex=21, stat_exp=())
     friend = pc.add(3, 20, 3, dex=19, stat_exp=(), friend=True)
     gone = pc.going()
-    assert gone[-1] == second and {*stock, trained, friend} <= set(gone[:-1])
+    assert gone[-1] == second and {*stock, trained} <= set(gone[:-1])
+    # Only one of the newest arrivals outlasts it.
+    assert pc.going(no_place=True) == [*gone, friend]
     rated = rate(pc.rows, pc.inputs)
     assert queue(rated)[-1].entry == pcvalue.releases(rated, len(gone))[-1].entry == second
 

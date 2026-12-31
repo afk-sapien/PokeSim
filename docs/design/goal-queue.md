@@ -110,6 +110,7 @@ Once a game day a finished adventure visits a place or a person only to see it, 
 - A visit waits for a request that can run and for the end of a battle, a marathon, a League run, a paid entry of the Safari Zone or another visit. Then it cuts into the turn, which goes on after it.
 - At the best moment the bot stops for four seconds and the journal gets its one line with that picture. A visit that never shows the moment does not count. Only the first visit to a place is among the highlights and sends a notice. Later ones show under Everything in the journal.
 - A visit ends after 20 game minutes at the latest. Whether it worked or not, the place rests for three game days. A place with no way to it, a full bag or too little money makes it wait.
+- The slot machines are played for 20 spins of three coins or five game minutes at most, and won coins stay in the Coin Case. A game with fewer than nine coins buys 50 when it holds 20,000 or more and nothing else waits for the money. While a prize Pokémon is missing the coins are saved for it. The picture shows the first win, or the end of the last spin.
 - The Queue page says nothing about it, as with the other visits.
 
 ### League, Battle Tower and Bug-Catching Contest

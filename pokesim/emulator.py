@@ -35,7 +35,8 @@ from .runtime.game_loop import Decider, GameLoop, gen1_options, write_gen1_optio
 from .runtime.policy import BUTTONS
 from .runtime import battle_clock, capture, same_battle, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
-                               LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase, blank_frame)
+                               FADES_IN, LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase,
+                               blank_frame)
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, NEVER_ENDED, PARK, Supervisor
@@ -634,12 +635,12 @@ class Emulator(EmulatorBase):
         blank = blank_frame(image)
         png = self._shot_png(image)
         for ev in events:
-            arrived = ev.type == 'map'
-            eid = self._journal(ev, snap, None if arrived else png, push=not (blank or arrived))
+            fades = ev.type in FADES_IN
+            eid = self._journal(ev, snap, None if fades else png, push=not (blank or fades))
             log.info("event #%d %s p%d: %s", eid, ev.type, ev.priority, ev.title)
-            if blank or arrived:
+            if blank or fades:
                 # Badges, warps and catches often land during a fade, so take the picture and push it later.
-                self._picture_later(eid, ev, snap.map if arrived else None)
+                self._picture_later(eid, ev, snap.map if fades else None)
 
     def _event(self, event, snapshot):
         self._handle_events([event], snapshot)

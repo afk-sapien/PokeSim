@@ -77,7 +77,7 @@ FULL_LOCKED = 'PC full'
 HUNT_BEST, FAMILY = 'Hunt best', 'Family'
 # Kept for a linked adventure that lacks the species. It is the copy a trade gives.
 SUPPLY = 'For trade'
-# Goes only when the boxes need room and nothing else may go, so ten of these never stop a game from catching.
+# Goes only when nothing else may and no place is left (last_resort), so ten of these never stop a game for good.
 FROM_FRIEND = 'From a friend'
 STORY_FIRST = 'Story first'
 PUSHES_OUT, SPARE, UPGRADE_ONLY = 'Pushes out a rarer copy', 'Spare', 'Upgrade slot only'
@@ -104,7 +104,7 @@ class Entry:
     requested: str = ''     # 'release' when the owner asked, LAST_COPY when the confirm named the last copy
     record: object = field(default=None, compare=False, hash=False)
     trade: bool = False     # the stock is a trade's give or an offered partner, so it holds a role but no floor
-    friend: bool = False    # a recent arrival from a linked adventure (trade/friends.py)
+    friend: int = 0         # its place among the newest arrivals from linked adventures, 1 for the oldest (trade/friends.py)
     linked: bool = False    # its trainer is a linked adventure's, so it came in a trade, however long ago
 
     @property
@@ -199,7 +199,7 @@ class Rated:
     idle: bool = False    # Any copy, a plain spare too, that one covers.
     bar: float | None = None    # The rarity of a copy let go before (remember), None while copies are short.
     last: bool = False    # Goes only when nothing else can (hold_scarce).
-    yields: bool = False    # A plain copy beside a level 100 shiny (give_way), which may be the last_resort.
+    yields: bool = False    # A newest arrival, or a plain copy beside a level 100 shiny (give_way): may be the last_resort.
 
     @property
     def second(self):
@@ -475,6 +475,11 @@ def covers(other, row):
             and None not in (other.rarity, row.rarity) and other.rarity <= row.rarity)
 
 
+def covered_on_arrival(rows):
+    """Whether a held copy covers the new one, the last of ``rows``, so it would add nothing to the PC."""
+    return any(covers(other, rows[-1]) for other in rows)
+
+
 def coverable(row, inputs):
     entry = row.entry
     return not (stays(entry, inputs) or claimed(entry) or row.reason == HUNT_BEST or row.rarity is None or prize(entry))
@@ -526,7 +531,7 @@ def hold_traded(rated, stay):
     """Each plain one of ``rated``, one species, that came from a linked adventure is a floor while none of ``stay``, or
     of those held before it, covers it."""
     for row in rated:
-        if ((row.entry.friend or row.entry.linked) and row.status != 'floor' and row.entry.slot != INCOMING
+        if (row.entry.linked and row.status != 'floor' and row.entry.slot != INCOMING
                 and not prize(row.entry) and not any(covers(other, row) for other in stay)):
             hold(row, NO_BETTER)
             stay = [*stay, row]
@@ -534,7 +539,7 @@ def hold_traded(rated, stay):
 
 def hold(row, reason):
     """Make ``row`` a floor that a trade may still give when it was a spare (gives)."""
-    row.reason = reason if row.status == 'spare' else '' if row.reason == FROM_FRIEND else row.reason
+    row.reason = reason if row.status == 'spare' else row.reason
     row.status = 'floor'
 
 
@@ -559,25 +564,36 @@ def hold_prized(rated, need):
 
 
 def give_way(rated, need, inputs):
-    """Mark each plain copy of ``rated``, one species, that may be the last_resort: a level 100 shiny stays, and no hunt,
-    evolution or linked adventure needs the copy."""
+    """Mark each plain copy of ``rated``, one species, that may be the last_resort: one of the newest arrivals, or while a
+    level 100 shiny stays, one no hunt, evolution or linked adventure needs."""
     dex = rated[0].entry.dex
-    if (len(rated) > need and dex not in LEGENDARY_DEX and dex not in inputs.focus
-            and any(prize(row.entry) == 'shiny' and row.entry.level == 100 and not claimed(row.entry)
-                    and row.status == 'floor' for row in rated)):
-        for row in rated:
-            row.yields = (row.status == 'floor' and row.entry.slot != INCOMING and coverable(row, inputs)
-                          and not scarce(row) and not row.entry.linked)
+    if dex in LEGENDARY_DEX:
+        return
+    beside = (len(rated) > need and dex not in inputs.focus
+              and any(prize(row.entry) == 'shiny' and row.entry.level == 100 and not claimed(row.entry)
+                      and row.status == 'floor' for row in rated))
+    for row in rated:
+        row.yields = (row.reason == FROM_FRIEND and not prize(row.entry)
+                      or beside and row.status == 'floor' and row.entry.slot != INCOMING and coverable(row, inputs)
+                      and not scarce(row) and not row.entry.linked)
 
 
 def last_resort(rows, no_place):
-    """``rows`` in which the most common copy that ``yields`` may go, while no other one of the PC may. One rarer than
-    one in 1,000 goes only with ``no_place`` (Inputs), so the next swap has one. A row taken over from an earlier rating
+    """``rows`` in which the most common copy that ``yields`` may go, while no other one of the PC may, and after those
+    the newest arrivals, those that a copy that stays covers first and each time the oldest. An arrival, or one rarer than
+    one in 1,000, goes only with ``no_place`` (Inputs), so the next swap has one. A row taken over from an earlier rating
     is first set back."""
     rows = [replace(row, status='floor', covered=False, last=False) if row.yields and row.last else row for row in rows]
-    ready = [place for place, row in enumerate(rows) if row.yields and (no_place or row.rarity >= 1 / 1000)]
+    ready = [place for place, row in enumerate(rows)
+             if row.yields and (no_place or not row.entry.friend and row.rarity >= 1 / 1000)]
     if ready and not any(may_go(row) for row in rows if row.entry.slot != INCOMING):
-        place = min(ready, key=lambda place: (-rows[place].rarity, _rank(rows[place])))
+        stay = list(filter(staying, rows))
+
+        def turn(place):
+            row = rows[place]
+            alone = bool(row.entry.friend) and not any(covers(other, row) for other in stay)
+            return bool(row.entry.friend), alone, row.entry.friend, -(row.rarity or 1), _rank(row)
+        place = min(ready, key=turn)
         rows[place] = replace(rows[place], status='spare', covered=True, last=True)
     return rows
 
@@ -585,11 +601,11 @@ def last_resort(rows, no_place):
 def remember(gone, row):
     """``gone`` (Inputs.let_go) once ``row`` leaves: the rarity a new copy of its species must then have (to_beat),
     whatever becomes of the one that covered it. Only a covered copy counts, never an owner's request."""
-    if not row.covered:
+    if not row.covered or row.rarity is None:
         return gone
     key = group_key(row.entry.group)
     # The shiny beside the last resort is no bar itself, and to_beat lets in one as rare as the bar.
-    return {**gone, key: min(row.rarity / (RARITY_STEP if row.yields else 1), gone.get(key, 1))}
+    return {**gone, key: min(row.rarity / (RARITY_STEP if row.yields and not row.entry.friend else 1), gone.get(key, 1))}
 
 
 def to_beat(best, bar):
@@ -679,7 +695,7 @@ def _rate(entries, inputs, needed):
             if reason:
                 row.status, row.reason = 'floor', reason
             elif row.entry.friend and row.status != 'floor':
-                row.status, row.reason = 'kept', FROM_FRIEND
+                row.status, row.reason = 'floor', FROM_FRIEND
             rows[row.entry] = row
         cover(rated, stay, need, inputs)
         give_way(rated, need, inputs)
@@ -968,7 +984,7 @@ def release_bar(rows, needed, active_box=None):
 TRADE_STOCK = 4
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
 # Where a release takes a copy (step), an owner's request first.
-ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, FRIEND, PRIZED, LAST = range(11)
+ASKED, PLAIN, COVERED, COVERED_100, GOOD, STOCK, KEPT, SCARCE, PRIZED, LAST = range(10)
 
 
 def no_use(row):
@@ -982,8 +998,6 @@ def step(row, place):
         return ASKED
     if row.last:
         return LAST
-    if row.reason == FROM_FRIEND:
-        return FRIEND
     if scarce(row):
         return SCARCE
     if row.covered:
@@ -1108,7 +1122,7 @@ def spares(rated, dex, headroom, active_box=None):
     if going:
         return [row.entry.record for row in going if row.entry.dex == dex and refill_takes(row, headroom, rated)]
     plain = sorted((row for row in rated if row.entry.dex == dex and not (row.entry.egg or prize(row.entry))), key=_rank)
-    return [row.entry.record for row in plain[:-1] if row.entry.level < 100 and not row.entry.role
+    return [row.entry.record for row in plain[:-1] if row.entry.level < 100 and not (row.entry.role or row.entry.friend)
             and not stays(row.entry, rated.inputs)]
 
 

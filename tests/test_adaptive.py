@@ -56,6 +56,13 @@ def test_cycle_detection_ignores_training_and_recognizes_movement_without_progre
     assert all(watch.observe(replace(s, x=i % 2, frame=i * 30), 'overworld', None, 0, training=True) is None for i in range(20))
 
 
+def test_the_menus_of_a_slot_machine_are_no_cycle_while_the_coins_change():
+    watch, s = ActionWatch(), snap()
+    presses = [('quantity', 'dialogue', 'yes_no')[i % 3] for i in range(60)]
+    assert all(watch.observe(replace(s, coins=500 - i // 3, frame=i * 60), kind, None, 0) is None
+               for i, kind in enumerate(presses))
+
+
 def test_cycle_detection_sees_a_walk_that_bounces_between_two_maps():
     # The stairs between two floors taken back and forth, with nothing changing but the map.
     s = snap(x=16, y=2)

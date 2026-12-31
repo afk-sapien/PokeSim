@@ -20,7 +20,7 @@ from ..experimental.gen2 import identify
 from ..play_clock import PlayClock
 from ..runtime import battle_clock, capture, trace
 from ..runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT,  # noqa: F401
-                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, EmulatorBase)
+                                FADES_IN, LEAGUE_CHECKPOINT, MANUAL_QUEUE, EmulatorBase)
 from ..runtime.game_loop import GEN2_WAIT, Decider, GameLoop
 from ..runtime.policy import BUTTONS
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
@@ -589,11 +589,11 @@ class Emulator(EmulatorBase):
         invariants.reported(self, snapshot, lambda event: self._event(event, snapshot))
 
     def _event(self, event, snapshot):
-        arrived = event.type == 'map'
-        shot = None if arrived else self._shot_png()
+        fades = event.type in FADES_IN
+        shot = None if fades else self._shot_png()
         # Timeline-only entries such as faints and first sightings keep a picture but no save.
-        eid = self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None, push=not arrived)
-        if arrived:
+        eid = self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None, push=not fades)
+        if fades:
             self._picture_later(eid, event, snapshot.map)
 
     def _image(self):

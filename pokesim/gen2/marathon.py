@@ -160,8 +160,8 @@ def take_events(policy):
 
 def goal(policy, activity, Goal):
     town, x, y = engine.target(activity, course(policy.data))
-    label = f'{NAME} · {engine.objective(activity, course(policy.data))}'
-    return Goal('collection_marathon', label, policy.data.maps[town]['constant'], x, y)
+    return Goal('collection_marathon', NAME, policy.data.maps[town]['constant'], x, y,
+                reason=engine.objective(activity, course(policy.data)))
 
 
 def details(policy):

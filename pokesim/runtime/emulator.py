@@ -60,6 +60,7 @@ RETAKE_FRAMES = 600       # how long a journal picture waits for a fade or warp 
 BLANK_SHARE = 0.98        # a frame this much one colour shows nothing worth keeping
 # The background palette register, which every fade of the six cartridges steps to and from FULL_PALETTE.
 FADE_PALETTE, FULL_PALETTE = 0xFF47, 0xE4
+FADES_IN = ('map', 'trainer')        # an arrival and a won battle are written while the screen fades in
 OLD_PLACE_FRAMES = 30     # Gen I shows the old place this long after the map changed
 FADED_FRAMES = 120        # every fade is over by now, and a dark cave never reaches FULL_PALETTE
 # A save without the latest completed trade or custom reward would undo it, so it never loads.
@@ -77,7 +78,7 @@ class EmulatorBase(trace.QueueHost):
     generation = 0
     stopping = False
     # (event id, event, place, frame) of entries that wait for a picture, and the frame after which they wait no
-    # more. The place is the map of an arrival, else None.
+    # more. The place is the map of one of FADES_IN, else None.
     _retakes = ()
     _retake_until = 0
     _palette = None
@@ -455,7 +456,7 @@ class EmulatorBase(trace.QueueHost):
         self._retakes = tuple(row for row in self._retakes if not self._retaken(blank, *row))
 
     def _retaken(self, blank, eid, event, place, since):
-        """Whether the entry waits no more. An arrival left before its fade ended stays without a picture."""
+        """Whether the entry waits no more. One whose place is left before its fade ended stays without a picture."""
         ready = not blank and (place is None or self._picture_ready(place, since))
         if not ready and self.frame < self._retake_until and (place is None or place == self._loaded_map()):
             return False

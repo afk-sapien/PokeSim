@@ -4,7 +4,7 @@ from collections import deque
 
 def progress_token(s):
     # The map is not progress, so a walk that bounces between two maps counts as a cycle.
-    return (s.badges, s.items, s.event_flags,
+    return (s.badges, s.items, s.coins, s.event_flags,
             tuple((p.species, p.hp, p.status, p.level, p.moves, p.pp) for p in s.party))
 
 

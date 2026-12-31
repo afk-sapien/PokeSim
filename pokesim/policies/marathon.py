@@ -101,7 +101,7 @@ def objective(project, course=KANTO):
     if index == 0:
         return f'Head to {course.start}. The clock starts at the starting line'
     return (f'{course.town(course.points[index][0])} · Checkpoint {index} of {course.checkpoints} · '
-            f'{duration(project["race_frames"])} · {project["gains"]["steps"]:,} recorded steps')
+            f'Running for {duration(project["race_frames"])}')
 
 
 def goal(project):

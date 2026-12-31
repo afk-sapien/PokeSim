@@ -52,14 +52,14 @@ def test_it_goes_after_every_wild_one_and_only_below_five_free_places(kind):
 
 
 @pytest.mark.parametrize('kind', HARD)
-@pytest.mark.parametrize('extra', [{}, {'stat_exp': ()}, {'friend': True}, {'friend': True, 'stat_exp': ()}])
+@pytest.mark.parametrize('extra', [{}, {'stat_exp': ()}])
 def test_without_a_level_100_it_goes_last_of_all_beside_a_better_one(kind, extra):
     pc, double = pair(kind, 60, 60, (50, 10), **extra)
     pc.add(44, 0, 6, dex=21, dvs=SHINY, stat_exp=())
     shiny = pc.add(44, 0, 4, dex=21, dvs=(8, 15, 10, 10, 10), stat_exp=())
     pc.add(100, 60, 60, dex=19)
     friend = pc.add(3, 20, 3, dex=19, stat_exp=(), friend=True)
-    assert pc.going() == [friend, shiny, double]
+    assert pc.going() == [shiny, double] and pc.going(no_place=True) == [shiny, double, friend]
     rated = rate(pc.rows, pc.inputs)
     row = next(row for row in rated if row.entry is double)
     assert row.last and row.describe().startswith('Goes only when nothing else can. ')

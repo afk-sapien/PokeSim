@@ -52,6 +52,9 @@ ROWS = (
     Sight('itemfinder', "Visiting Professor Oak's aide on Route 11",
           "Professor Oak's aide on Route 11 gave away the Itemfinder", (Stop('ROUTE_11_GATE_2F', 'AIDE'),),
           shows='THERE ARE ITEMS ON', owned=30, room=True, flag='EVENT_GOT_ITEMFINDER'),
+    Sight('slots', 'Playing the slot machines in Celadon City', 'Won a spin at the slot machines in Celadon City',
+          (Stop('GAME_CORNER', (5, 8, 'up')), Stop('GAME_CORNER', (14, 15, 'left')), Stop('GAME_CORNER', (14, 14, 'left'))),
+          lost='Lost every spin at the slot machines in Celadon City'),
 )
 if YELLOW:
     ROWS += (
@@ -72,7 +75,16 @@ def ready(s, row):
     return (len(s.owned) >= row.owned and s.money >= row.money and not (row.room and len(s.items) >= BAG_SLOTS)
             and not event_set(s.event_flags, 'EVENT_IN_SAFARI_ZONE')
             and not (row.flag and event_set(s.event_flags, row.flag))
-            and (WAKE not in row.stops or any(mon.hp and stays_in_party(s, mon) for mon in s.party)))
+            and (WAKE not in row.stops or any(mon.hp and stays_in_party(s, mon) for mon in s.party))
+            and (not row.lost or playable(s)))
+
+
+def playable(s):
+    """Whether the slot machines can be played with the coins held or with money nothing else waits for. While Porygon
+    is missing the coins are saved for it."""
+    from .ledger import funds_needed
+    return (137 in s.owned and ITEMS['COIN_CASE'] in dict(s.items)
+            and (s.coins >= sights.COINS or s.money >= max(sights.RICH, sights.COINS_PRICE + funds_needed(s))))
 
 
 def goal(s, row, stop, centers):
@@ -81,6 +93,9 @@ def goal(s, row, stop, centers):
     if stop.map == PIKACHU:
         return Goal(targets=((s.map, s.x, s.y),), **where)
     where['interact'] = True
+    if row.lost and stop == row.stops[0]:
+        # The goal that buys the coins for a prize.
+        where['key'] = 'collect_coins'
     if stop.map == CENTER:
         return Goal(targets=centers, facing='up', **where)
     m = MAPS[stop.map]
@@ -103,7 +118,7 @@ def act(policy, s, scr, kind, mem):
         text = None
     if run.get('opened') or text is not None and at_stop(policy, s):
         run['opened'], policy.progress_frame = True, s.frame
-        return look(policy, row, stop, text, scr, kind)
+        return look(policy, row, stop, text, scr, kind, s.coins)
     return beside_pikachu(policy, s, mem) if text is None and stop.map == PIKACHU else None
 
 
@@ -112,17 +127,18 @@ def at_stop(policy, s):
     return not s.in_battle and (s.map, s.x, s.y) in followed(policy.goal, policy.nav).targets
 
 
-def look(policy, row, stop, text, scr, kind):
+def look(policy, row, stop, text, scr, kind, coins=0):
     """The press the scene of ``stop`` waits for."""
     policy.reason = 'Take a moment to look around'
-    press = sights.follow(row, policy.collection.project, policy.clock, text)
-    if press == 'picture':
-        policy.collection.activity_events.append(sights.entry(row, policy.collection.sights))
-    if press in ('picture', 'wait'):
+    press = sights.follow(row, policy.collection.project, policy.clock, text, coins)
+    if press in ('picture', 'lost'):
+        policy.collection.activity_events.append(sights.entry(row, policy.collection.sights, press == 'lost'))
+    if press in ('picture', 'lost', 'wait'):
         return tap(None, 0, 12)
     if press == 'answer' and kind in ('yes_no', 'pc_root'):
         return select(scr, stop.answer)
-    return tap('b' if press == 'b' else 'a', 6, 24)
+    # B is NO, and the cursor of a slot machine starts on YES.
+    return tap('b' if press in ('b', 'no') else 'a', 6, 24)
 
 
 def unmarked(row, text, mem):
