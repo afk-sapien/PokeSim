@@ -9,6 +9,7 @@ from pokecore.gen2.clock import boot
 from .. import config
 from ..app.registry import digest
 from pokecore.identity import same
+from ..pcvalue import may_go
 from ..planning.queue import QUEUED
 from ..shiny import shiny_bytes
 from ..runtime import trace
@@ -70,6 +71,15 @@ def sealed(snapshot, policy=None):
         return False
     spare = getattr(policy, 'trade_spare', None)
     return spare is None or spare(snapshot) is None
+
+
+def capsule_room(snapshot, data, rated):
+    """Whether the PC can hold every party member the Time Capsule refuses. Preparation deposits them all but the last,
+    and may release what the PC lets go."""
+    party = getattr(snapshot, 'party', ())
+    refused = sum(not compatible(member, data) for member in party)
+    free = sum(20 - count for count in getattr(snapshot, 'box_counts', ()))
+    return min(refused, len(party) - 1) <= free + sum(map(may_go, rated))
 
 
 def _given(emu, payload, snapshot):
@@ -143,6 +153,7 @@ def offers(emu, payload):
     # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
     from .ledger import fits, kept_item
     gives, doubles, presents = _given(emu, payload, snapshot)
+    room = capsule_room(snapshot, emu.data, emu.policy.pc_rated(snapshot) if hasattr(emu.policy, 'pc_rated') else ())
     result = []
     # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
@@ -163,7 +174,7 @@ def offers(emu, payload):
             continue
         # The Time Capsule spends no item, so its walk takes a kept one off and needs bag room for it.
         kept = kept_item(emu.data, snapshot, actual)
-        capsule = compatible(actual, emu.data) and (kept is None or fits(emu.data, snapshot, kept))
+        capsule = room and compatible(actual, emu.data) and (kept is None or fits(emu.data, snapshot, kept))
         result.append({**mon, 'time_capsule_compatible': capsule, 'last_copy': held[mon['species']] == 1,
                        'trained': trained, 'present': presents.get(slot, 0), 'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
     return result
