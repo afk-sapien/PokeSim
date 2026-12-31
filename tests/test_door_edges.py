@@ -20,6 +20,18 @@ def test_agathas_doorway_leads_on_only_by_facing_off_the_map(x):
     assert ('right' if x == 4 else 'left', (AGATHA, other, 0)) in nav.neighbors((AGATHA, x, 0), 0)
 
 
+@pytest.mark.parametrize('x', [4, 5])
+def test_the_walk_from_agatha_to_lance_presses_no_wrong_way(x):
+    nav = Navigator()
+    goals = [q for square in (4, 5) for d, q in nav.neighbors((AGATHA, square, 0), 0) if q[0] == LANCE]
+    pos, pressed = (AGATHA, x, 2), []
+    while pos[0] == AGATHA and len(pressed) < 6:
+        pressed.append(nav.route(pos, goals, 0))
+        # The cartridge leaves this doorway only by a press up, any other one there meets a wall.
+        pos = (LANCE, 0, 0) if pos[2] == 0 and pressed[-1] == 'up' else dict(nav.neighbors(pos, 0))[pressed[-1]]
+    assert pos[0] == LANCE and len([d for d in pressed if d != 'up']) <= 1
+
+
 def test_a_door_square_the_player_stands_on_leads_nowhere_by_a_wall_beside_it():
     nav = Navigator()
     town, inside = MAPS['CINNABAR_ISLAND'], MAPS['POKEMON_MANSION_1F']
