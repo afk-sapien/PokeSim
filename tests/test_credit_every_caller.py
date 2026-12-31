@@ -99,7 +99,7 @@ def gen2(minute, tape):
 
 
 def gen2_policy(**fields):
-    return SimpleNamespace(in_league=lambda snapshot: False, goal=None, collection={}, demand={},
+    return SimpleNamespace(in_league=lambda snapshot: False, goal=None, collection={}, demand={}, present_caught=None,
                            constant=lambda snapshot: 'ROUTE_1', hopeless_battle=lambda snapshot: False, **fields)
 
 
