@@ -1,8 +1,9 @@
 """The presents of Gold, Silver and Crystal (trade/presents.py): which are offered, and the hunt for one.
 
 The record is ``KEY`` in the collection. While the hunt runs it also names its 'species' and how many were held
-'before', and the Pokédex hunt catches one as for a returned in-game trade (npc_trades.hunt_partners). 'missed' is the
-species of the last hunt that brought none.
+'before', and the Pokédex hunt catches one as for a returned in-game trade (npc_trades.hunt_partners). 'own' is
+the time of its finished turns, 'began' the clock at which the one under way started, and 'missed' the species of the
+last hunt that brought none.
 """
 from collections import Counter
 from itertools import islice
@@ -17,7 +18,7 @@ from .release import PRESENT as KEY, full, holds, partner, shiny_full
 TRAINED = 20000
 # The least chance of an encounter that makes a species a common one, in percent.
 COMMON = 30
-# The play frames a hunt may take, a game hour.
+# The play frames a hunt may take in turns of its own, a game hour. Without a turn it ends after a game day.
 HUNT = 216000
 TIMES = 'morning', 'day', 'night'
 
@@ -60,9 +61,13 @@ def _search(policy, snapshot, saved):
         spare = presents.left_over(policy.pc_rated(snapshot), species, snapshot.active_box)
         policy.present_caught = species if spare else None
         return {**saved, 'species': None, 'copy': spare and [[spare.trainer_id, list(spare.dvs)], spare.species]}
-    if policy.clock - saved['tried'] >= HUNT or deferred(policy, snapshot, species):
+    turn = (policy.collection.get('target') or {}).get('species') == species
+    own, began = saved.get('own', 0), saved.get('began')
+    if began is not None:
+        own += policy.clock - began
+    if own >= HUNT or policy.clock - saved['tried'] >= presents.DAY or deferred(policy, snapshot, species):
         return {**saved, 'species': None, 'missed': species}
-    return saved
+    return saved if turn == (began is not None) else {**saved, 'own': own, 'began': policy.clock if turn else None}
 
 
 def _wait(policy, snapshot, saved):
@@ -74,7 +79,8 @@ def _wait(policy, snapshot, saved):
             or not presents.wanted(policy.pc_rated(snapshot), saved, policy.clock, takes)):
         return saved
     species = common(policy, snapshot)
-    return {**saved, 'tried': policy.clock, 'species': species, 'before': held_counts(policy, snapshot)[species]}
+    return {**saved, 'tried': policy.clock, 'species': species, 'own': 0, 'began': None,
+            'before': held_counts(policy, snapshot)[species]}
 
 
 def closed(policy, snapshot, species):

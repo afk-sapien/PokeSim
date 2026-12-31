@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2 import presents as gen2
+from pokesim.gen2 import presents as gen2, release
 from pokesim.gen2.collection import defer, own_wanted
 from pokesim.gen2.jobs import of
 from pokesim.gen2.release import PRESENT, holds, plan_partners
@@ -209,10 +209,47 @@ def test_a_hunt_whose_foe_was_left_in_battle_ends_at_once(data, monkeypatch):  #
     assert policy.collection[PRESENT]['missed'] == CHANSEY and policy.collection[PRESENT]['species'] is None
 
 
+@pytest.mark.parametrize('shut', [False, True])
+def test_the_battle_gives_a_present_the_last_place_its_hunt_may_take(data, monkeypatch, shut):  # noqa: F811
+    policy, snapshot = hunting(data, monkeypatch, [BEST, BEST], free=1)
+    monkeypatch.setattr(release, 'shiny_full', lambda policy, snapshot: shut)
+    monkeypatch.setattr(gen2, 'shiny_full', lambda policy, snapshot: shut)
+    snapshot.party, plain = snapshot.party * 3, dict(dvs=(1, 1, 1, 1, 1))
+    assert release.room(policy, snapshot) == 1 and not release.reserve_allows(policy, snapshot, CHANSEY, **plain)
+    policy.collection[PRESENT]['species'] = CHANSEY
+    assert release.reserve_allows(policy, snapshot, CHANSEY, **plain) is not shut
+
+
+def test_only_the_time_of_its_own_turns_counts_for_a_hunt(data, monkeypatch):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    policy, snapshot = hunting(data, monkeypatch, [BEST])
+
+    def hunted(later, target=None):
+        policy.clock, policy.collection['target'] = DAY + later, target and {'species': target}
+        return CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    hour = gen2.HUNT
+    assert hunted(0) and hunted(3 * hour) and hunted(3 * hour, TANGELA) and hunted(4 * hour, CHANSEY)
+    # Half an hour of its own, then another turn, then the other half.
+    assert hunted(4.5 * hour) and hunted(9 * hour, CHANSEY) and hunted(9.4 * hour, CHANSEY)
+    assert not hunted(9.5 * hour, CHANSEY)
+
+
+def test_a_hunt_that_never_gets_its_turn_ends_after_a_day(data, monkeypatch):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    policy, snapshot = hunting(data, monkeypatch, [BEST])
+    npc_trades.requests(policy, snapshot, b'')
+    policy.clock = 2 * DAY - 1
+    assert CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    policy.clock = 2 * DAY
+    assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+
+
 def test_a_hunt_that_finds_nothing_ends_after_an_hour_and_rests_a_day(data, monkeypatch):  # noqa: F811
     from pokesim.gen2 import npc_trades
     policy, snapshot = hunting(data, monkeypatch, [BEST])
     assert CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    policy.collection['target'] = {'species': CHANSEY}
+    npc_trades.requests(policy, snapshot, b'')
     for later, hunted in ((gen2.HUNT, False), (DAY - 1, False), (DAY, True)):
         policy.clock = DAY + later
         npc_trades.requests(policy, snapshot, b'')
