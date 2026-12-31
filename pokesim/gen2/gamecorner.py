@@ -4,6 +4,7 @@ import re
 
 from pokecore.gen2.tables import prizes
 
+from ..planning.sights import lever
 from .menus import MAX_STEPS, SLOT_MAX_STEPS, choose
 from .quests import room_for_gift
 from .release import last_place
@@ -145,6 +146,13 @@ class Prize:
         return 'a'
 
 
+def answer(tiles, press):
+    """The button for a press of ``planning.sights.lever``."""
+    if press in ('yes', 'no'):
+        return choose(tiles, press.upper(), exact=True) or ('a' if press == 'yes' else 'b')
+    return press
+
+
 @dataclass
 class Slots:
     """Play one slot machine until the prize budget is reached or the credits fall too low.
@@ -164,17 +172,7 @@ class Slots:
         if watch(self, (snapshot.coins, box), SLOT_IDLE_STEPS, SLOT_STEPS):
             return None
         self.exiting |= snapshot.coins >= min(self.target, COIN_CASE_FULL) or snapshot.coins < SLOT_FLOOR
-        question = 'YES' in snapshot.text and 'NO' in snapshot.text
-        if question:
-            if self.exiting:
-                return choose(snapshot.tiles, 'NO', exact=True) or 'b'
-            return choose(snapshot.tiles, 'YES', exact=True) or 'a'
-        if not self.exiting:
-            return 'a'
-        if 'Bet how many' in box:
-            return 'b'
-        if 'Start!' in box:
-            return 'a'
-        if not (mem and mem.byte('wScriptRunning')) and '┌' not in snapshot.tiles[12]:
+        press = lever(snapshot.text.upper(), self.exiting)
+        if press == 'b' and not (mem and mem.byte('wScriptRunning')) and '┌' not in snapshot.tiles[12]:
             return None
-        return 'b'
+        return answer(snapshot.tiles, press)

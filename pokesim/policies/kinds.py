@@ -691,10 +691,12 @@ class Sight(Kind):
 
     def target(self, view, p):
         row = sights.BY_KEY[p['sight']]
-        return sights.goal(view.s, row, row.stops[min(p['stop'], len(row.stops) - 1)], c.CENTERS)
+        return sights.goal(view.s, row, places.stop_of(row, p, view.s.coins), c.CENTERS)
 
     def finished(self, view, run):
         row = sights.BY_KEY[run['sight']]
+        if row.lost and not run['stop'] and not sights.ready(view.s, row):
+            return Abandon('The money for coins went elsewhere')
         return places.finished(row, run, view.collection.clock,
                                bool(row.flag) and event_set(view.s.event_flags, row.flag))
 

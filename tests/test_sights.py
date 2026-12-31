@@ -85,9 +85,10 @@ def test_every_row_names_a_place_to_stand_and_plain_words(row):
     s = SimpleNamespace(map=1, x=2, y=3)
     for stop in row.stops:
         goal = sights.goal(s, row, stop, CENTERS)
-        assert goal.targets and goal.key == 'collect_sight' and goal.title == row.title
+        buys = row.lost and stop == row.stops[0]
+        assert goal.targets and goal.key == ('collect_coins' if buys else 'collect_sight') and goal.title == row.title
         assert stop.map == sights.PIKACHU or goal.facing
-    assert not any(word in (row.title + row.told).lower() for word in ('outing', 'sight'))
+    assert not any(word in (row.title + row.told + row.lost).lower() for word in ('outing', 'sight'))
     assert row.room == bool(row.flag)
 
 
@@ -280,3 +281,111 @@ def test_a_visit_tells_the_journal_whether_its_place_was_seen_before():
         c.project = {**places.offer(row, 0), 'stop': len(row.stops) - 1, 'opened': True, 'seen': 0}
         sights.look(policy, row, row.stops[-1], 'A FOSSIL', None, 'dialogue')
         assert c.activity_events.pop()['priority'] == priority
+
+
+SLOTS = Sight('slots', 'Playing', 'Won a spin', (Stop('COUNTER'), Stop('FIRST'), Stop('NEXT')), lost='Lost every spin')
+RED = ('NOT THIS TIME!', 'LINED UP! SCORED 8 COINS!', 'ONE MORE GO? YES NO')
+GOLD = ('DARN!', 'LINED UP! WON 8 COINS!', 'PLAY AGAIN? YES NO')
+
+
+def played(coins, wins=(), words=RED, frames=30, broken=False):
+    """(the run, the presses that were no plain A or B, the coins left) of a visit to a machine of either generation. The
+    spins in ``wins`` pay eight coins, and each press takes ``frames``."""
+    lost, won, again = words
+    run, clock, told, spins = {'stop': 1, 'opened': True}, 0, [], 0
+    text = 'OUT OF ORDER THIS IS BROKEN.' if broken else 'BET HOW MANY COINS?'
+    while run.get('opened'):
+        press = places.follow(SLOTS, run, clock, text, coins)
+        clock += frames
+        if press in ('picture', 'lost'):
+            told.append((press, spins))
+        elif text == 'BET HOW MANY COINS?':
+            text = 'NOT ENOUGH COINS!' if press == 'a' and coins < 3 else 'START! 0' if press == 'a' else None
+            if text == 'START! 0':
+                coins, spins = coins - 3, spins + 1
+        elif text and text.startswith('START!'):
+            assert press == 'a'
+            turned = int(text[-1]) + 1
+            text = f'START! {turned}' if turned < 3 else won if spins in wins else lost
+        elif text in (won, lost):
+            # The Coin Case holds 9,999, and what is won above that is gone.
+            coins, text = min(9999, coins + 8 * (text == won)), again if coins or text == won else 'RAN OUT OF COINS!'
+        elif text == again:
+            text = {'yes': 'BET HOW MANY COINS?', 'no': None}[press]
+        elif text:
+            text = None if press in ('a', 'b') else text
+        assert clock < LIMIT
+    return run, told, coins
+
+
+@pytest.mark.parametrize('words', [RED, GOLD])
+def test_a_visit_to_the_slot_machines_ends_after_20_spins_and_costs_60_coins_at_most(words):
+    run, told, coins = played(500, words=words)
+    assert run['spins'] == 20 and coins == 440 and told == [('lost', 20)]
+    assert run['stop'] == len(SLOTS.stops) and places.finished(SLOTS, {'since': 0, **run}, 1, False) is True
+    run, told, coins = played(500, wins=(3, 9), words=words)
+    assert run['spins'] == 20 and coins == 456 and told == [('picture', 3)]
+
+
+def test_a_visit_to_the_slot_machines_ends_after_five_game_minutes_and_with_too_few_coins():
+    run, told, _ = played(500, frames=600)
+    assert 3 <= run['spins'] < 6 and told == [('lost', run['spins'])]
+    assert played(9)[0]['spins'] == 3 and played(11)[2] == 2
+
+
+def test_a_win_with_a_full_coin_case_goes_on():
+    run, told, coins = played(9999, wins=(1, 2))
+    assert run['spins'] == 20 and told == [('picture', 1)] and coins == 9999 - 18 * 3
+
+
+def test_a_machine_out_of_order_is_left_for_the_next_and_the_last_one_ends_the_visit():
+    run, told, coins = played(500, broken=True)
+    assert run['stop'] == 2 and not run.get('spins') and not told and coins == 500
+    assert places.finished(SLOTS, {'since': 0, 'stop': 3}, 1, False) == Abandon('There was nothing to see')
+
+
+@pytest.mark.parametrize('money, coins, is_open', [
+    (0, 9, True), (999999, 8, True), (20000, 0, True), (19999, 8, False)])
+def test_the_slot_machines_need_coins_or_money_to_spare(money, coins, is_open):
+    _, snapshot, _ = finished()
+    snapshot = replace(snapshot, money=money, coins=coins, items=(*snapshot.items, (ITEMS['COIN_CASE'], 1)))
+    row = sights.BY_KEY['slots']
+    assert sights.ready(snapshot, row) == is_open
+    assert not sights.ready(replace(snapshot, items=()), row)
+    assert not sights.ready(replace(snapshot, owned=snapshot.owned - {137}), row)
+
+
+def test_coins_are_not_bought_with_money_that_is_spoken_for(monkeypatch):
+    from pokesim.policies import ledger
+    _, snapshot, _ = finished()
+    snapshot = replace(snapshot, money=30000, coins=0, items=(*snapshot.items, (ITEMS['COIN_CASE'], 1)))
+    for spoken, is_open in ((29000, True), (29001, False)):
+        monkeypatch.setattr(ledger, 'funds_needed', lambda s, spoken=spoken: spoken)
+        assert sights.ready(snapshot, sights.BY_KEY['slots']) == is_open
+
+
+def test_the_counter_comes_before_the_machine_only_without_coins_and_not_once_the_money_is_gone():
+    c, snapshot, nav = finished()
+    c.sights = {row.key: [c.clock - DAY, 1] for row in sights.ROWS if row.key != 'slots'}
+    snapshot = replace(snapshot, money=30000, coins=0, items=(*snapshot.items, (ITEMS['COIN_CASE'], 1)))
+    goal, _, start = picked(c, snapshot, nav)
+    start()
+    assert (goal.key, goal.targets) == ('collect_coins', ((MAPS['GAME_CORNER'], 5, 8),))
+    c.observe(replace(snapshot, money=19000))
+    assert c.project is None and c.sights['slots'][1] == 0
+    c.sights, c.look_for_sight = {key: seen for key, seen in c.sights.items() if key != 'slots'}, 0
+    picked(c, snapshot, nav)[2]()
+    after = replace(snapshot, money=29000, coins=50)
+    c.observe(after)
+    goal = c.goal(after, c.project)
+    assert (goal.key, goal.targets) == ('collect_sight', ((MAPS['GAME_CORNER'], 14, 15),))
+
+
+def test_the_journal_says_whether_a_spin_won():
+    c, _, _ = finished()
+    row = sights.BY_KEY['slots']
+    policy = SimpleNamespace(collection=c, clock=0, reason='')
+    for text, title in ((RED[1], row.told), (RED[0], row.lost)):
+        c.project = {**places.offer(row, 0), 'stop': 1, 'opened': True, 'spins': places.SPINS}
+        sights.look(policy, row, row.stops[1], text, None, 'dialogue', 50)
+        assert c.activity_events.pop()['title'] == title

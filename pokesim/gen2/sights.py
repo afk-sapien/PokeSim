@@ -9,6 +9,7 @@ from pokecore.gen2.state import clock_hour
 from ..planning import sights, values
 from ..planning.arbiter import Tier
 from ..planning.sights import Sight, Stop
+from . import gamecorner
 from .explore import roomy
 from .menus import choose, pick_party
 
@@ -117,6 +118,10 @@ ROWS = (
           'GOT_MYSTIC_WATER_IN_CHERRYGROVE', room=True),
     _gift('berry', 'a man on Route 30', 'a Berry', 'ROUTE_30_BERRY_HOUSE', 'Route30BerryHousePokefanMScript',
           'GOT_BERRY_FROM_ROUTE_30_HOUSE', room=True),
+    Sight('slots', 'Playing the slot machines in Goldenrod City', 'Won a spin at the slot machines in Goldenrod City',
+          (Stop('GOLDENROD_GAME_CORNER', 'GoldenrodGameCornerCoinVendorScript'),
+           Stop('GOLDENROD_GAME_CORNER', (11, 8, 'right')), Stop('GOLDENROD_GAME_CORNER', (11, 9, 'right'))),
+          lost='Lost every spin at the slot machines in Goldenrod City'),
 )
 BY_KEY = {row.key: row for row in ROWS}
 
@@ -135,6 +140,19 @@ def ready(snapshot, mem, row):
             and (not row.room or roomy(snapshot)) and (not row.weekdays or weekday(mem) in row.weekdays)
             and (not row.hours or clock_hour(mem.memory, mem.data.game) in row.hours) and not flagged(snapshot, mem, row)
             and (row.key != 'sandstorm' or first.friendship >= HAPPY))
+
+
+def _playable(policy, snapshot):
+    """Whether the slot machines can be played with the coins held or with money that no job and no kit for Red waits
+    for. While a prize partner is missing the coins are saved for it."""
+    from .collection import money_short
+    from .red import affordable
+    if gamecorner.missing(policy.data, snapshot) or policy.data.items['COIN_CASE'] not in dict(snapshot.items):
+        return False
+    if snapshot.coins >= sights.COINS or snapshot.money < sights.RICH:
+        return snapshot.coins >= sights.COINS
+    left = replace(snapshot, money=snapshot.money - sights.COINS_PRICE)
+    return not money_short(policy, left)[0] and affordable(policy, left)
 
 
 def offer(rungs, mem, Goal, rested=True):
@@ -177,8 +195,8 @@ def _go_on(policy, snapshot, mem, Goal):
     state, run = policy.collection, policy.collection['sight']
     row = BY_KEY.get(run['sight'])
     over = row is None or sights.finished(row, run, policy.clock, flagged(snapshot, mem, row))
-    if not over:
-        return _goal(policy, snapshot, row, Goal)
+    if not over and (not row.lost or run['stop'] or _playable(policy, snapshot)):
+        return _goal(policy, snapshot, row, run, Goal)
     if row is not None and over is True:
         state['sights'] = sights.note(state['sights'], row, policy.clock, counted=True)
     state['sight'] = None
@@ -201,16 +219,19 @@ def _start(policy, snapshot, mem, Goal, rows):
         # Two people of one place never come in a row.
         if latest is not None and row.stops[0].map == latest.stops[0].map or not ready(snapshot, mem, row):
             continue
-        goal = _goal(policy, snapshot, row, Goal)
+        if row.lost and not _playable(policy, snapshot):
+            continue
+        run = sights.offer(row, policy.clock)
+        goal = _goal(policy, snapshot, row, run, Goal)
         way = policy.reachable_path(snapshot, policy.data.map_ids[goal.map_name], (goal.x, goal.y))
         if way is not None and not policy.no_route_waiting(goal):
-            state['sight'], state['sights'] = sights.offer(row, policy.clock), sights.note(kept, row, policy.clock)
+            state['sight'], state['sights'] = run, sights.note(kept, row, policy.clock)
             return goal
     return None
 
 
-def _goal(policy, snapshot, row, Goal):
-    stop = row.stops[0]
+def _goal(policy, snapshot, row, run, Goal):
+    stop = sights.stop_of(row, run, getattr(snapshot, 'coins', 0))
     if stop.map == CENTER:
         return replace(policy.storage_goal(snapshot), key=KEY, label=row.title)
     if isinstance(stop.who, tuple):
@@ -223,8 +244,12 @@ def arrive(policy, snapshot):
     if policy.goal.key != KEY:
         return None
     run = policy.collection['sight']
+    row = BY_KEY[run['sight']]
+    if row.lost and not run['stop']:
+        policy.menu = gamecorner.Coins(snapshot.coins + 50)
+        return 'a'
     run['opened'] = True
-    return 'wait' if isinstance(BY_KEY[run['sight']].stops[0].who, tuple) else 'a'
+    return 'a' if policy.goal.face else 'wait'
 
 
 def control(policy, snapshot, mem):
@@ -253,16 +278,16 @@ def control(policy, snapshot, mem):
 
 def _look(policy, snapshot, row, run, text):
     from .collection import plan_events
-    press = sights.follow(row, run, policy.clock, text)
-    if run['stop'] and 'seen' not in run and run.get('tries', 0) < TRIES:
+    press = sights.follow(row, run, policy.clock, text, getattr(snapshot, 'coins', 0))
+    if run['stop'] and not row.lost and 'seen' not in run and run.get('tries', 0) < TRIES:
         # Nobody answered, or only the phone did.
         run['stop'], run['tries'] = 0, run.get('tries', 0) + 1
-    if press == 'picture':
-        plan_events(policy).append(sights.entry(row, _kept(policy)))
-    if press in ('picture', 'wait'):
+    if press in ('picture', 'lost'):
+        plan_events(policy).append(sights.entry(row, _kept(policy), press == 'lost'))
+    if press in ('picture', 'lost', 'wait'):
         return 'wait'
-    if press == 'a':
-        return press
+    if press == 'a' or row.lost:
+        return gamecorner.answer(snapshot.tiles, press)
     if text and 'WHOSE PC' in text and 'seen' not in run:
         # The list is drawn row by row, and B would close it.
         return choose(snapshot.tiles, 'HALL OF FAME') or 'wait'

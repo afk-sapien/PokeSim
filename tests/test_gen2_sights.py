@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2 import collection, explore, postgame, sights
+from pokesim.gen2 import collection, explore, gamecorner, postgame, red, sights
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.policy.state import Saved
 from pokesim.gen2.turns import LOOK as LOOK_AGAIN
@@ -58,11 +58,12 @@ def look(run, text=None, frames=12, tiles=None):
 
 @pytest.mark.parametrize('row', sights.BY_KEY.values(), ids=lambda row: row.key)
 def test_every_row_names_a_person_of_the_cartridge_and_plain_words(row, data):
-    stop, = row.stops
-    assert (stop.map == sights.CENTER or isinstance(stop.who, tuple)
-            or stop.who in {person['script'] for person in data.maps[data.map_ids[stop.map]]['objects']})
+    assert len(row.stops) == 1 or row.lost
+    for stop in row.stops:
+        assert (stop.map == sights.CENTER or isinstance(stop.who, tuple)
+                or stop.who in {person['script'] for person in data.maps[data.map_ids[stop.map]]['objects']})
     assert row.flag is None or '.' in row.flag or row.flag in data.events
-    assert not any(word in (row.title + row.told).lower() for word in ('outing', 'sight'))
+    assert not any(word in (row.title + row.told + row.lost).lower() for word in ('outing', 'sight'))
 
 
 def test_the_diploma_comes_first_then_oak_and_then_one_place_a_day(run):
@@ -328,3 +329,72 @@ def test_a_visit_under_way_goes_on_the_same_from_a_save(run):
     kept = run.policy.collection
     run.policy.collection = Saved.read(saved).collection
     assert run.policy.collection == kept and run.journey() == run.policy.goal
+
+
+@pytest.fixture
+def slots(run, monkeypatch):
+    """The slot machines alone, with a Coin Case, money, and no job or kit that waits for any."""
+    only(monkeypatch, 'slots')
+    run.state.items, run.state.coins, run.state.money = [(run.policy.data.items['COIN_CASE'], 1)], 0, 30000
+    run.short, run.kit = 0, True
+    monkeypatch.setattr(sights, 'replace', lambda state, **changes: SimpleNamespace(**{**vars(state), **changes}))
+    monkeypatch.setattr(collection, 'money_short', lambda policy, state: (run.short if state.money < run.short else 0, None))
+    monkeypatch.setattr(red, 'affordable', lambda policy, state: run.kit)
+    return run
+
+
+@pytest.mark.parametrize('coins, money, short, kit, is_open', [
+    (9, 0, 5000, False, True), (8, 20000, 0, True, True), (8, 19999, 0, True, False), (0, 30000, 29000, True, True),
+    (0, 30000, 29001, True, False), (0, 30000, 0, False, False)])
+def test_the_slot_machines_need_coins_or_money_no_job_and_no_kit_waits_for(slots, coins, money, short, kit, is_open):
+    slots.state.coins, slots.state.money, slots.short, slots.kit = coins, money, short, kit
+    assert bool(slots.journey()) == is_open
+    assert not slots.policy.collection.get('funding') and not slots.policy.collection.get('mom')
+
+
+def test_no_coins_are_played_while_a_prize_partner_is_missing_or_without_a_coin_case(slots):
+    slots.state.coins, owned = 500, slots.state.owned
+    slots.state.owned = owned - {gamecorner.prizes(slots.policy.data.game)[0][0]}
+    assert slots.journey() is None
+    slots.state.owned, slots.state.items = owned, []
+    assert slots.journey() is None
+
+
+def test_fifty_coins_are_bought_and_then_the_machine_is_played_and_left(slots):
+    policy, state = slots.policy, slots.state
+    policy.goal = slots.journey()
+    assert policy.goal.map_name == 'GOLDENROD_GAME_CORNER' and policy.goal.face == 'up'
+    assert slots.arrive() == 'a' and policy.menu == gamecorner.Coins(50)
+    assert look(slots, 'Welcome!') is None
+    policy.menu, state.coins, state.money = None, 50, 29000
+    policy.goal = slots.journey()
+    assert (policy.goal.x, policy.goal.y, policy.goal.face) == (11, 8, 'right') and slots.arrive() == 'a'
+    question = [''] * 8 + ['│▶YES│', '', '│ NO │', ''] + BOX[12:]
+    for spin in range(20):
+        assert look(slots, 'Bet how many coins?') == 'a'
+        state.coins -= 1
+        assert look(slots, 'Start!') == 'a'
+        assert look(slots, 'Darn!') == ('a' if spin < 19 else 'wait')
+        assert look(slots, 'Play again? YES NO', tiles=question) == ('a' if spin < 19 else 'down')
+    entry, = policy.plan_events
+    assert entry['title'] == 'Lost every spin at the slot machines in Goldenrod City'
+    look(slots)
+    look(slots, frames=SETTLE)
+    assert slots.journey() is None and policy.collection['sights']['slots'][1] == 1
+
+
+def test_coins_are_not_bought_once_the_money_went_elsewhere_on_the_way(slots):
+    assert slots.journey()
+    slots.state.money = 19000
+    assert slots.journey() is None and not slots.policy.collection['sight']
+
+
+def test_a_machine_out_of_order_is_left_for_the_next_and_then_the_visit_is_given_up(slots):
+    slots.state.coins = 500
+    for y in (8, 9):
+        slots.policy.goal = slots.journey()
+        assert slots.policy.goal.y == y and slots.arrive() == 'a'
+        assert look(slots, 'Out of order.') == 'a'
+        look(slots)
+        look(slots, frames=SETTLE)
+    assert slots.journey() is None and slots.policy.collection['sights']['slots'][1] == 0
