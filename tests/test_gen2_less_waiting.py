@@ -43,7 +43,7 @@ def snapshot(party, stored=(), *, owned=None):
 def clock(day=1, time=1):
     """Monday by default, which is neither a contest day nor Lapras's Friday."""
     values = {'wCurDay': day, 'wTimeOfDay': time}
-    return SimpleNamespace(byte=lambda name: values.get(name, 0), memory=None)
+    return SimpleNamespace(byte=lambda name: values.get(name, 0), memory=None, data=SimpleNamespace(game='gold'))
 
 
 def stub_activities(monkeypatch, **goals):

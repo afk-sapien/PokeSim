@@ -1,0 +1,52 @@
+"""Buena in the Goldenrod Radio Tower of Crystal. Each evening her radio show names one of three words, and telling it to
+her earns a point. A visit hears the show beside her, tells her the word and takes a Rare Candy for three points."""
+from pokecore.gen2.state import PC_ITEM_CAPACITY, read_buena, read_clock, read_items
+
+from ..planning.sights import Stop
+from .explore import POCKET, STACK
+from .menus import asks_yes_no, choose, pick_party
+
+WORD, PRIZE = 'buena', 'buena_prize'
+STUDIO = 'RADIO_TOWER_2F'
+BUENA, COUNTER = Stop(STUDIO, 'Buena'), Stop(STUDIO, 'RadioTowerBuenaPrizeReceptionist')
+# The place of her show on the radio's dial, and the daily bit that says it was heard.
+STATION, HEARD = 40, 'wDailyFlags2.7'
+# The hour the show starts, and the minute of the last hour after which a visit could run past midnight.
+OPENS, LAST = 18, 30
+PRICE, MOST = 3, 30
+
+
+def _fits(mem):
+    """Whether the bag, with one place left free, and then the item storage of the PC take one more Rare Candy."""
+    candy, items = mem.data.items['RARE_CANDY'], read_items(mem.memory, mem.data.game)
+    return all(dict(rows)[candy] < STACK if candy in dict(rows) else len(rows) < most
+               for rows, most in ((items['items'], POCKET - 1), (items['pc'], PC_ITEM_CAPACITY)))
+
+
+def waits(key, mem, starts=False):
+    """Whether there is something to do on the visit ``key`` now. ``starts`` leaves time for all of it."""
+    if mem.data.game != 'crystal':
+        return False
+    show = read_buena(mem.memory)
+    if key == PRIZE:
+        return show['points'] >= PRICE and _fits(mem)
+    now = read_clock(mem.memory, mem.data.game)
+    late = starts and now['hours'] == 23 and now['minutes'] >= LAST
+    return now['hours'] >= OPENS and not late and show['points'] < MOST and not show['played']
+
+
+def unheard(snapshot, mem):
+    """Whether the show is to be heard now. Her first talk, which gives the card for the points, comes before it."""
+    return snapshot.event('EVENT_MET_BUENA') and not read_buena(mem.memory)['heard']
+
+
+def press(key, snapshot, mem):
+    """The button for her words, her prizes and her phone number, or None for the rest of the talk."""
+    rows, text = snapshot.tiles, snapshot.text
+    if 'number' in text and asks_yes_no(rows):
+        return choose(rows, 'NO', exact=True)
+    if not any('▶' in row for row in rows[:9]) or asks_yes_no(rows):
+        return None
+    if key == PRIZE:
+        return choose(rows, 'RARE CANDY') if waits(key, mem) else 'b'
+    return pick_party(mem, read_buena(mem.memory)['word']) if '┌' not in rows[12] else None

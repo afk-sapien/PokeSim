@@ -21,6 +21,8 @@ from ..runtime.ledger import pokemon_key
 # A menu task that needs more steps than this is lost. It ends and the stuck path takes over.
 MAX_STEPS = 600
 RADIO_MAX_STEPS = 300
+# A place on the radio's dial with no station.
+SILENCE = 46
 # A slot session is hundreds of rounds.
 SLOT_MAX_STEPS = 12000
 # Up to ten each of five vitamins.
@@ -67,9 +69,13 @@ def pick_party(mem, slot):
 
 @dataclass
 class Radio:
+    """Tune to ``knob`` and listen until the Poké Flute plays, or until the ``bit`` of a show is set, as in
+    wDailyFlags2.7. After a show the dial goes on to SILENCE, or its music would play on."""
     phase: str = 'open'
     steps: int = 0
     exit_steps: int = 0
+    knob: int = 78
+    bit: str = ''
 
     def step(self, snapshot, mem):
         self.steps += 1
@@ -84,19 +90,28 @@ class Radio:
                 return action or 'wait'
             return 'start'
         if self.phase == 'tune':
-            if mem.byte('wPokegearCard') != 3:
-                return 'right'
-            knob = mem.byte('wRadioTuningKnob')
-            if knob == 78:
-                self.phase = 'listen'
-                return 'wait'
-            return 'up' if knob < 78 else 'down'
+            return self._tune(mem)
         if self.phase == 'listen':
-            if mem.byte('wMapMusic') == 0x40:
-                self.phase = 'exit'
+            self._listen(mem)
             return 'wait'
         self.exit_steps += 1
         return 'b' if self.exit_steps < 8 else None
+
+    def _tune(self, mem):
+        if mem.byte('wPokegearCard') != 3:
+            return 'right'
+        knob = mem.byte('wRadioTuningKnob')
+        if knob == self.knob:
+            self.phase = 'exit' if knob == SILENCE else 'listen'
+            return 'wait'
+        return 'up' if knob < self.knob else 'down'
+
+    def _listen(self, mem):
+        name, _, bit = self.bit.partition('.')
+        if bit and mem.byte(name) >> int(bit) & 1:
+            self.phase, self.knob = 'tune', SILENCE
+        elif not bit and mem.byte('wMapMusic') == 0x40:
+            self.phase = 'exit'
 
 
 @dataclass

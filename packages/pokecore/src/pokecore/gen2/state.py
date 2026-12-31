@@ -262,6 +262,14 @@ def read_swarms(memory, version):
     return (*(group * 256 + number for group, number in spots if group), *{1: ('qwilfish',), 2: ('remoraid',)}.get(fish, ()))
 
 
+def read_buena(memory, version='crystal'):
+    """Buena's Password in Crystal: the points on the Blue Card, which of her three words is right today, and whether
+    the player heard the show and gave an answer today."""
+    mem = memory_reader(memory, version)
+    return {'points': mem.byte('wBlueCardBalance'), 'word': mem.byte('wBuenasPassword') & 15,
+            'heard': bool(mem.byte('wDailyFlags2') & 128), 'played': bool(mem.byte('wSwarmFlags') & 1)}
+
+
 def script_running(memory, version):
     """Whether an overworld script holds the pad, as an incoming phone call does while it rings."""
     return bool(memory_reader(memory, version).byte('wScriptFlags') & 0b100)

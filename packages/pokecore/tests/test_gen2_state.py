@@ -178,6 +178,16 @@ def test_a_swarm_in_crystal_ends_with_its_flag():
     assert state.read_swarms(memory, 'crystal') == (3 * 256 + 78, 10 * 256 + 2, 'qwilfish')
 
 
+def test_the_password_of_the_radio_show_is_one_of_three_words():
+    memory = BankedMemory('crystal')
+    assert state.read_buena(memory) == {'points': 0, 'word': 0, 'heard': False, 'played': False}
+    memory.put('wBlueCardBalance', [29])
+    memory.put('wBuenasPassword', [0xA2])
+    memory.put('wDailyFlags2', [0x80])
+    memory.put('wSwarmFlags', [1])
+    assert state.read_buena(memory) == {'points': 29, 'word': 2, 'heard': True, 'played': True}
+
+
 @pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
 def test_named_dvs(version):
     memory = BankedMemory(version)

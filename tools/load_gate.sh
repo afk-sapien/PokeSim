@@ -2,6 +2,9 @@
 # Shared load gate for local agents and the nightly watch on one machine.
 # Usage: sh load_gate.sh pytest <command...>   one of five test slots (run pytest at -n 2)
 #        sh load_gate.sh heavy <command...>    replay batch, full suite or docker build, alone
+#        sh load_gate.sh after-deploy <s>      wait up to <s> seconds while a deploy is under way, else exit with 1
+# A deploy holds a flock on the file "deploy" there from its first step to its last, which ends with its processes
+# even when they are killed. Only the runs of the night ask for it, before the heavy lock.
 # A heavy run, at most 6 worker processes, takes the heavy lock and all five slots.
 # The lock files live in POKESIM_LOAD_GATE, by default ~/.local/state/pokesim-load.
 # A heavy run exports POKESIM_LOAD_GATE_HEAVY=1, and a load gate inside it runs its command at once,
@@ -43,6 +46,11 @@ D=${POKESIM_LOAD_GATE:-$HOME/.local/state/pokesim-load}
 mkdir -p "$D"
 mode=$1
 shift
+if [ "$mode" = after-deploy ]; then
+  flock -n -s "$D/deploy" true && exit 0
+  [ "$1" -gt 0 ] || exit 1
+  exec flock -w "$1" -s "$D/deploy" true
+fi
 if [ "$POKESIM_LOAD_GATE_HEAVY" = 1 ] && { [ "$mode" = pytest ] || [ "$mode" = heavy ]; }; then
   exec "$@"
 fi

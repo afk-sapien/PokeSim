@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2 import presents as gen2
-from pokesim.gen2.collection import own_wanted
+from pokesim.gen2 import presents as gen2, release
+from pokesim.gen2.collection import defer, own_wanted
 from pokesim.gen2.jobs import of
 from pokesim.gen2.release import PRESENT, holds, plan_partners
 from pokesim.pcvalue import FROM_FRIEND, TRAINED_STAT_EXP, Entry, Inputs, rate
@@ -164,10 +164,92 @@ def test_a_common_present_can_go_through_the_time_capsule_when_all_its_kin_there
     assert gen2.common_places(data, rows(1, 161, (40, 40, 40))) == {(1, 40): False}
 
 
+TANGELA, PIDGEY, RATTATA = 114, 16, 19
+
+
+def picking(monkeypatch, saved=None, leaves=lambda species, level: False):
+    """A game with Tangela beside it, Pidgey on the next map and Rattata on the last, all common in the grass."""
+    from collections import Counter
+    from pokesim.gen2 import collection, postgame
+    near = {TANGELA: 1, PIDGEY: 2, RATTATA: 3}
+    monkeypatch.setattr(postgame, 'huntable', lambda policy, snapshot: {
+        species: [{'map': mid, 'species': species, 'level': 30, 'time': time, 'chance': 40, 'method': 'grass'}
+                  for time in gen2.TIMES] for species, mid in near.items()})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: True)
+    monkeypatch.setattr(collection, 'held_counts', lambda policy, snapshot: Counter(near.keys()))
+    monkeypatch.setattr(gen2, 'crosses', lambda data, row: True)
+    policy = SimpleNamespace(data=None, returned=set(), partners={}, demand={}, collection={PRESENT: saved or {}},
+                             nav=SimpleNamespace(walk=lambda snapshot, mid: [0] * mid),
+                             leaves_wild=lambda snapshot, species, level: leaves(species, level))
+    return policy, SimpleNamespace(owned=set(near), party=(), pockets={'balls': ()})
+
+
+def test_a_present_is_no_species_the_battle_would_leave(monkeypatch):
+    assert gen2.common(*picking(monkeypatch)) == TANGELA
+    assert gen2.common(*picking(monkeypatch, leaves=lambda species, level: species == TANGELA and level == 30)) == PIDGEY
+    policy, snapshot = picking(monkeypatch)
+    defer(policy, snapshot, TANGELA)
+    assert gen2.common(policy, snapshot) == PIDGEY
+    assert gen2.common(*picking(monkeypatch, leaves=lambda species, level: True)) is None
+
+
+def test_the_hunt_after_a_failed_one_takes_another_species_when_there_is_one(monkeypatch):
+    policy, snapshot = picking(monkeypatch, {'missed': TANGELA})
+    assert gen2.common(policy, snapshot) == PIDGEY
+    policy.leaves_wild = lambda snapshot, species, level: species != TANGELA
+    assert gen2.common(policy, snapshot) == TANGELA
+
+
+def test_a_hunt_whose_foe_was_left_in_battle_ends_at_once(data, monkeypatch):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    policy, snapshot = hunting(data, monkeypatch, [BEST])
+    assert CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    defer(policy, snapshot, CHANSEY)
+    assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+    assert policy.collection[PRESENT]['missed'] == CHANSEY and policy.collection[PRESENT]['species'] is None
+
+
+@pytest.mark.parametrize('shut', [False, True])
+def test_the_battle_gives_a_present_the_last_place_its_hunt_may_take(data, monkeypatch, shut):  # noqa: F811
+    policy, snapshot = hunting(data, monkeypatch, [BEST, BEST], free=1)
+    monkeypatch.setattr(release, 'shiny_full', lambda policy, snapshot: shut)
+    monkeypatch.setattr(gen2, 'shiny_full', lambda policy, snapshot: shut)
+    snapshot.party, plain = snapshot.party * 3, dict(dvs=(1, 1, 1, 1, 1))
+    assert release.room(policy, snapshot) == 1 and not release.reserve_allows(policy, snapshot, CHANSEY, **plain)
+    policy.collection[PRESENT]['species'] = CHANSEY
+    assert release.reserve_allows(policy, snapshot, CHANSEY, **plain) is not shut
+
+
+def test_only_the_time_of_its_own_turns_counts_for_a_hunt(data, monkeypatch):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    policy, snapshot = hunting(data, monkeypatch, [BEST])
+
+    def hunted(later, target=None):
+        policy.clock, policy.collection['target'] = DAY + later, target and {'species': target}
+        return CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    hour = gen2.HUNT
+    assert hunted(0) and hunted(3 * hour) and hunted(3 * hour, TANGELA) and hunted(4 * hour, CHANSEY)
+    # Half an hour of its own, then another turn, then the other half.
+    assert hunted(4.5 * hour) and hunted(9 * hour, CHANSEY) and hunted(9.4 * hour, CHANSEY)
+    assert not hunted(9.5 * hour, CHANSEY)
+
+
+def test_a_hunt_that_never_gets_its_turn_ends_after_a_day(data, monkeypatch):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    policy, snapshot = hunting(data, monkeypatch, [BEST])
+    npc_trades.requests(policy, snapshot, b'')
+    policy.clock = 2 * DAY - 1
+    assert CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    policy.clock = 2 * DAY
+    assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+
+
 def test_a_hunt_that_finds_nothing_ends_after_an_hour_and_rests_a_day(data, monkeypatch):  # noqa: F811
     from pokesim.gen2 import npc_trades
     policy, snapshot = hunting(data, monkeypatch, [BEST])
     assert CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    policy.collection['target'] = {'species': CHANSEY}
+    npc_trades.requests(policy, snapshot, b'')
     for later, hunted in ((gen2.HUNT, False), (DAY - 1, False), (DAY, True)):
         policy.clock = DAY + later
         npc_trades.requests(policy, snapshot, b'')

@@ -96,10 +96,27 @@ fi
 
 # Both test steps hold the heavy lock and every test slot of tools/load_gate.sh,
 # so they never overlap a replay batch or an agent's tests.
+# A deploy goes first, also one that began while this waited for the lock.
 mkdir -p "$GATE"
 echo "-- waiting up to ${GATE_WAIT}s for the load gate"
 exec 9>"$GATE/heavy"
-if ! flock -w "$GATE_WAIT" 9; then
+gate_end=$((SECONDS + GATE_WAIT))
+gate=''
+while [ -z "$gate" ]; do
+  if ! sh "$HERE/load_gate.sh" after-deploy 0; then
+    echo "-- a deploy is under way, so the tests wait for it"
+    sh "$HERE/load_gate.sh" after-deploy $((gate_end - SECONDS)) || gate=deploy
+  elif ! flock -w $((gate_end > SECONDS ? gate_end - SECONDS : 0)) 9; then
+    gate=busy
+  elif sh "$HERE/load_gate.sh" after-deploy 0; then
+    gate=mine
+  else
+    flock -u 9
+  fi
+done
+if [ "$gate" = deploy ]; then
+  echo "-- it still ran ${GATE_WAIT}s after the watch asked for the load gate"
+elif [ "$gate" = busy ]; then
   echo "-- load gate stayed busy for ${GATE_WAIT}s"
   failed+=(core pokesim)
 else
@@ -206,7 +223,8 @@ if [ ${#failed[@]} -gt 0 ]; then
   exit 1
 fi
 [ ${#offline[@]} -eq 0 ] && [ -z "$no_memory" ] || exit 1
-echo "== passed"
+# A night that gave way to a deploy is no fault, so it sends no alert.
+if [ "$gate" = deploy ]; then echo "== a deploy went first, tests not run: core pokesim"; else echo "== passed"; fi
 }
 main "$@"
 exit

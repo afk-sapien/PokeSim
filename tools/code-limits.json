@@ -281,7 +281,7 @@
   "static_capture_move": [40],
   "static_gate": [32],
   "static_quest": [19],
-  "step": [39, 38, 38, 29, 24, 21, 20, 19, 19, 17],
+  "step": [39, 38, 38, 29, 24, 21, 20, 19, 17],
   "stop": [22],
   "store_marks": [16],
   "story_chain": [53],

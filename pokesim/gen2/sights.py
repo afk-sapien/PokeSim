@@ -9,10 +9,10 @@ from pokecore.gen2.state import clock_hour
 from ..planning import sights, values
 from ..planning.arbiter import Tier
 from ..planning.sights import Sight, Stop
-from . import gamecorner, kurt
+from . import buena, gamecorner, kurt
 from .explore import roomy
 from .item_sources import CALLERS as PEOPLE, can_register
-from .menus import choose, pick_party
+from .menus import Radio, choose, pick_party
 
 KEY = 'collection_sight'
 # The PC of the nearest Pokémon Center.
@@ -133,6 +133,11 @@ ROWS = (
           (Stop('GOLDENROD_GAME_CORNER', 'GoldenrodGameCornerCoinVendorScript'),
            Stop('GOLDENROD_GAME_CORNER', (11, 8, 'right')), Stop('GOLDENROD_GAME_CORNER', (11, 9, 'right'))),
           lost='Lost every spin at the slot machines in Goldenrod City'),
+    # Half a day of rest, so the next evening is never missed by minutes.
+    Sight(buena.WORD, 'Telling Buena the password of her radio show', 'Told Buena the password on the radio show',
+          (buena.BUENA,), shows='YIPPEE', flag='wSwarmFlags.0', rest=.5),
+    Sight(buena.PRIZE, 'Fetching a prize from Buena at the Radio Tower', 'Got a Rare Candy from Buena',
+          (buena.COUNTER,), shows='HERE YOU GO', rest=.5),
 )
 BY_KEY = {row.key: row for row in ROWS}
 # The visits to Kurt, whose stops depend on what he has done.
@@ -148,6 +153,8 @@ def flagged(snapshot, mem, row):
 def ready(snapshot, mem, row):
     """Whether the game gives what ``row`` needs now, but for the way there."""
     from .collection import weekday
+    if row.key in sights.OWN and not buena.waits(row.key, mem, starts=True):
+        return False
     first = next((mon for mon in snapshot.party if not mon.egg), None)
     return (first is not None and len(snapshot.owned) >= row.owned and snapshot.money >= row.money
             and (not row.room or roomy(snapshot)) and (not row.weekdays or weekday(mem) in row.weekdays)
@@ -210,7 +217,8 @@ def _go_on(policy, snapshot, mem, Goal):
     """The walk to the place under way, or None once the visit is over."""
     state, run = policy.collection, policy.collection['sight']
     row = BY_KEY.get(run['sight'])
-    if run['sight'] in KURT and kurt.stop(policy.data, snapshot, mem) is None:
+    if (run['sight'] in KURT and kurt.stop(policy.data, snapshot, mem) is None
+            or run['sight'] in sights.OWN and not buena.waits(run['sight'], mem)):
         run['stop'] = len(row.stops)
     over = row is None or sights.finished(row, run, policy.clock, flagged(snapshot, mem, row))
     if not over and (not row.lost or run['stop'] or _playable(policy, snapshot)):
@@ -218,7 +226,8 @@ def _go_on(policy, snapshot, mem, Goal):
     if row is not None and over is True:
         state['sights'] = sights.note(state['sights'], row, policy.clock, counted=True)
     state['sight'] = None
-    return None
+    # The counter for her prizes stands beside Buena.
+    return _start(policy, snapshot, mem, Goal, [BY_KEY[buena.PRIZE]]) if over is True and run['sight'] == buena.WORD else None
 
 
 def _busy(policy, snapshot):
@@ -232,7 +241,7 @@ def _busy(policy, snapshot):
 def _start(policy, snapshot, mem, Goal, rows):
     """The walk to the first place of ``rows`` that is open and has a way there, or None."""
     state, kept = policy.collection, _kept(policy)
-    latest = BY_KEY.get(max(kept, key=lambda key: kept[key][0], default=None))
+    latest = BY_KEY.get(max((key for key in kept if key not in sights.OWN), key=lambda key: kept[key][0], default=None))
     for row in rows:
         # Two people of one place never come in a row.
         if latest is not None and row.stops[0].map == latest.stops[0].map or not ready(snapshot, mem, row):
@@ -251,6 +260,8 @@ def _start(policy, snapshot, mem, Goal, rows):
 def _goal(policy, snapshot, mem, row, run, Goal):
     stop = (kurt.stop(policy.data, snapshot, mem) if row.key in KURT
             else sights.stop_of(row, run, getattr(snapshot, 'coins', 0)))
+    if row.key == buena.WORD:
+        run['radio'] = buena.unheard(snapshot, mem)
     if stop.map == CENTER:
         return replace(policy.storage_goal(snapshot), key=KEY, label=row.title)
     if isinstance(stop.who, tuple):
@@ -267,6 +278,9 @@ def arrive(policy, snapshot):
     if row.lost and not run['stop']:
         policy.menu = gamecorner.Coins(snapshot.coins + 50)
         return 'a'
+    if run.get('radio'):
+        policy.menu = Radio(knob=buena.STATION, bit=buena.HEARD)
+        return 'wait'
     run['opened'] = True
     return 'a' if policy.goal.face else 'wait'
 
@@ -286,13 +300,20 @@ def control(policy, snapshot, mem):
             return None
         run['opened'] = True
     policy.mode = row.title
-    if 'CHOOSE A' in text and 'CANCEL' in text:
-        return pick_party(mem, next(slot for slot, mon in enumerate(snapshot.party) if not mon.egg))
+    if button := _choice(snapshot, mem, row, text):
+        return button
     if not box and not (row.shows and row.shows in text):
         if snapshot.script_running:
             return 'wait'
         text = None
     return _look(policy, snapshot, row, run, text)
+
+
+def _choice(snapshot, mem, row, text):
+    """The press in a list that is read from memory: the team, or what Buena asks. None elsewhere."""
+    if 'CHOOSE A' in text and 'CANCEL' in text:
+        return pick_party(mem, next(slot for slot, mon in enumerate(snapshot.party) if not mon.egg))
+    return buena.press(row.key, snapshot, mem) if row.key in sights.OWN else None
 
 
 def _look(policy, snapshot, row, run, text):
@@ -302,7 +323,8 @@ def _look(policy, snapshot, row, run, text):
         # Nobody answered, or only the phone did.
         run['stop'], run['tries'] = 0, run.get('tries', 0) + 1
     if press in ('picture', 'lost'):
-        plan_events(policy).append(sights.entry(row, _kept(policy), press == 'lost'))
+        # Each prize of Buena is shown, not only the first.
+        plan_events(policy).append(sights.entry(row, {} if row.key == buena.PRIZE else _kept(policy), press == 'lost'))
     if press in ('picture', 'lost', 'wait'):
         return 'wait'
     if press == 'a' or row.lost:
