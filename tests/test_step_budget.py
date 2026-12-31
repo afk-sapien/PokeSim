@@ -4,7 +4,6 @@ The policy decides once per step, so work that grows with the dex, the party, th
 or the navigation graph has to be cached on the inputs it reads. The first step builds the caches
 and has no budget.
 """
-import gc
 import random
 import statistics
 import sys
@@ -19,94 +18,62 @@ from pokesim.ram import PartyMon, Snapshot, StoredMon
 from pokesim.strategy_data import EVENTS, ITEMS, MAPS, SPECIES, WORLD
 from tests.game_data import gen2_game
 
-MEDIAN_MS = 5
-MAX_MS = 50
+# The median and the most function calls of a step, 3% over the counts of Python 3.12, which CI runs. Later versions make
+# fewer. Limits only go down.
+GEN1_CALLS = 6130, 235900
+GEN2_CALLS = 6430, 46300
+# No work that calls nothing, such as one long sort, may take this long on any runner.
+CEILING_MS = 1000
 STEPS = 60
-ROUNDS = 3
-# CPU time of this thread, so a runner that deschedules the test mid-step does not count as a slow step. Windows counts it
-# in 15.6 ms ticks, so there it is the wall clock, and the best round is the one nothing disturbed.
-clock = time.perf_counter if sys.platform == 'win32' else time.thread_time
-# The budgets above are workstation milliseconds. They grow by how much slower than the workstation
-# a fixed piece of pure Python work next to each step ran.
-REFERENCE_MS = 0.25
 
 
-class Reference:
-    """Dictionary lookups on tuple keys and small tuples, the kind of work a policy step does."""
+def calls_so_far():
+    """A clock that shows how many functions ran since, which no busy or slow runner changes."""
+    calls = [0]
 
-    def __init__(self):
-        rng = random.Random(11)
-        self.table = {(m, x, y): (x + y, m) for m in range(40) for x in range(40) for y in range(40)}
-        keys = list(self.table)
-        self.keys = [rng.choice(keys) for _ in range(2000)]
-
-    def run(self):
-        total = 0
-        for key in self.keys:
-            value = self.table.get(key)
-            if value is not None:
-                total += value[0] + len((key, value))
-        return total
-
-    def time(self):
-        start = clock()
-        self.run()
-        return clock() - start
+    def count(frame, event, arg):
+        if event in ('call', 'c_call'):
+            calls[0] += 1
+    sys.setprofile(count)
+    return lambda: calls[0]
 
 
-def settle():
-    """Collect the garbage that setup and earlier tests left behind before the clock starts.
-
-    A full collection walks the whole suite's heap, which can take half a second. Left pending, it lands in
-    whichever step happens to cross the collector's threshold.
-    """
-    gc.collect()
-
-
-def slowdown(references):
-    """How many times slower than the workstation this runner did the reference work, at least 1."""
-    return max(1.0, statistics.fmean(references) * 1000 / REFERENCE_MS)
-
-
-def budget(times, references):
-    ms = [t * 1000 for t in times[1:]]
-    median, worst, scale = statistics.median(ms), max(ms), slowdown(references[1:])
-    runner = f'reference work {scale:.1f} times slower than the workstation'
-    assert median <= MEDIAN_MS * scale, f'median step {median:.2f} ms over {MEDIAN_MS * scale:.1f} ms ({runner})'
-    assert worst <= MAX_MS * scale, f'slowest step {worst:.1f} ms over {MAX_MS * scale:.0f} ms ({runner})'
+def budget(play, limits):
+    """``play(clock)`` plays the same steps from the start each time and returns what each took by ``clock``."""
+    milliseconds = max(play(time.thread_time)[1:]) * 1000
+    before = sys.getprofile()
+    try:
+        calls = play(calls_so_far())[1:]
+    finally:
+        sys.setprofile(before)
+    median, most = limits
+    assert statistics.median(calls) <= median, f'median step {statistics.median(calls):.0f} calls over {median}'
+    assert max(calls) <= most, f'largest step {max(calls)} calls over {most}'
+    assert milliseconds <= CEILING_MS, f'slowest step {milliseconds:.0f} ms over {CEILING_MS} ms'
 
 
-def best(play):
-    """The times of each step in its fastest round, and the reference work of the calmest round. ``play`` plays the
-    same steps from the start each time, so a step that is really slow is slow in every round."""
-    rounds = [play() for _ in range(ROUNDS)]
-    times = [min(step) for step in zip(*(times for times, _ in rounds), strict=True)]
-    return times, min((references for _, references in rounds), key=statistics.fmean)
+def test_the_budget_counts_the_calls_of_each_step_but_the_first():
+    def play(*steps):
+        def run(clock):
+            took = []
+            for calls in steps:
+                start = clock()
+                for _ in range(calls):
+                    len('')
+                took.append(clock() - start)
+            return took
+        return run
+    budget(play(500, 10, 10, 90), (20, 100))
+    with pytest.raises(AssertionError, match='median step .* calls over 20'):
+        budget(play(500, 40, 40, 90), (20, 100))
+    with pytest.raises(AssertionError, match='largest step .* calls over 100'):
+        budget(play(500, 10, 10, 120), (20, 100))
+    assert sys.getprofile() is None
 
 
-def test_a_step_is_slow_only_when_it_is_slow_in_every_round():
-    calm = [REFERENCE_MS / 1000] * 4
-    chance = iter([([0.1, 0.001, 0.001, 0.0625], calm), ([0.1, 0.0625, 0.001, 0.047], calm), ([0.1, 0.001, 0.0625, 0.047], calm)])
-    budget(*best(lambda: next(chance)))
-    with pytest.raises(AssertionError, match='slowest step 60.0 ms over 50 ms'):
-        budget(*best(lambda: ([0.1, 0.001, 0.001, 0.06], calm)))
-    # One round on a busy runner does not loosen the limits.
-    busy = iter([([0.1, 0.001, 0.001, 0.06], [3 * calm[0]] * 4), *[([0.1, 0.001, 0.001, 0.06], calm)] * (ROUNDS - 1)])
-    with pytest.raises(AssertionError, match='slowest step 60.0 ms over 50 ms'):
-        budget(*best(lambda: next(busy)))
-
-
-def test_the_budget_grows_with_the_runner_and_not_with_the_policy():
-    workstation, three_times = [REFERENCE_MS / 1000] * 5, [3 * REFERENCE_MS / 1000] * 5
-    steps = [0.1] + [0.012] * 4
-    with pytest.raises(AssertionError, match='median step 12.00 ms over 5.0 ms'):
-        budget(steps, workstation)
-    budget(steps, three_times)                      # a runner three times slower gets 15 ms
-    with pytest.raises(AssertionError, match='over 15.0 ms .reference work 3.0 times slower'):
-        budget([0.1] + [0.016] * 4, three_times)
-    budget([0.1] + [0.001] * 4, [REFERENCE_MS / 4000] * 5)     # a faster machine keeps the workstation budget
-    with pytest.raises(AssertionError, match='slowest step 60.0 ms over 50 ms'):
-        budget([0.1, 0.001, 0.001, 0.06], workstation)
+def test_a_step_that_only_takes_long_still_fails():
+    with pytest.raises(AssertionError, match='slowest step 1500 ms over 1000 ms'):
+        budget(lambda clock: [9, 0.001, 1.5] if clock is time.thread_time else [9, 1, 1], (20, 100))
 
 
 def flags(*names):
@@ -165,10 +132,10 @@ def walk(policy, snapshot, action):
 
 
 def test_gen1_step_stays_within_budget_on_a_large_state():
-    budget(*best(gen1_steps))
+    budget(gen1_steps, GEN1_CALLS)
 
 
-def gen1_steps():
+def gen1_steps(clock):
     rng = random.Random(7)
     stored = gen1_storage(rng)
     counts = [0] * 12
@@ -188,19 +155,16 @@ def gen1_steps():
     policy.nav.edges = walked_graph()
     policy.observed_map = snapshot.map
     memory = bytearray(65536)
-    reference = Reference()
-    settle()
-    times, references = [], []
+    took = []
     for step in range(STEPS):
         snapshot = replace(snapshot, frame=100 + step * 16)
-        references.append(reference.time())
         start = clock()
         actions = policy.step(PolicyContext(snapshot, 0, memory))
-        times.append(clock() - start)
+        took.append(clock() - start)
         if actions and actions[0].button:
             snapshot = walk(policy, snapshot, actions[0])
     assert len(policy.nav.edges) > 20000
-    return times, references
+    return took
 
 
 class Gen2Memory:
@@ -285,24 +249,21 @@ def test_gen2_step_stays_within_budget_on_a_large_state(game):
         enemy_species=0, enemy_level=0, enemy_hp=0, enemy_max_hp=0, trainer_class=0, battle_type=0,
         playtime=(100, 0, 0), hall_of_fame_count=0, event_flags=bytes(flags), tiles=(' ' * 20,) * 18,
         objects=(), valid=True, data=data)
-    budget(*best(lambda: gen2_steps(Policy(data, starter='totodile', seed=7), snapshot)))
+    budget(lambda clock: gen2_steps(Policy(data, starter='totodile', seed=7), snapshot, clock), GEN2_CALLS)
 
 
-def gen2_steps(policy, snapshot):
+def gen2_steps(policy, snapshot, clock):
     mid = snapshot.map
     memory = Gen2Memory(snapshot.data)
     memory.load(mid)
-    reference = Reference()
-    settle()
-    times, references, maps = [], [], {mid}
+    took, maps = [], {mid}
     for step in range(120):
         snapshot = replace(snapshot, frame=100 + step * 16)
-        references.append(reference.time())
         start = clock()
         action, = policy.step(PolicyContext(snapshot, policy.clock, memory))
-        times.append(clock() - start)
+        took.append(clock() - start)
         if action.button in {'up', 'down', 'left', 'right'}:
             snapshot = gen2_walk(policy, snapshot, memory, action.button)
             maps.add(snapshot.map)
     assert len(maps) >= 3, 'the walk should cross Victory Road into the maps beyond it'
-    return times, references
+    return took
