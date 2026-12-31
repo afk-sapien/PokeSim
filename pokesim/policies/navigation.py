@@ -31,9 +31,13 @@ OPTIONAL_LIFTS = {MAPS[row.map] for row in HAND if row.kind == 'lift'}
 FRONT_WARP_TILESETS = {"OVERWORLD", "SHIP", "SHIP_PORT", "PLATEAU"}
 FRONT_WARP_MAPS = {MAPS[name] for name in ('ROCKET_HIDEOUT_B1F', 'ROCKET_HIDEOUT_B2F', 'ROCKET_HIDEOUT_B4F',
                                            'ROCK_TUNNEL_1F')}
-ARRIVAL_WARP_TILES = {"OVERWORLD": {0x1B, 0x58}, "SHIP": {0x1E, 0x37, 0x39, 0x4A}, "SHIP_PORT": set(),
-                      "PLATEAU": {0x1B, 0x3B}, "FACILITY": {0x13, 0x1B, 0x20, 0x43, 0x58},
-                      "CAVERN": {0x18, 0x1A, 0x22}}
+ARRIVAL_WARP_TILES = {
+    "OVERWORLD": {0x1B, 0x58}, "REDS_HOUSE_1": {0x1A, 0x1C}, "REDS_HOUSE_2": {0x1A, 0x1C}, "MART": {0x5E},
+    "POKECENTER": {0x5E}, "FOREST": {0x3A, 0x5A, 0x5C}, "DOJO": {0x4A}, "GYM": {0x4A}, "HOUSE": {0x32, 0x54, 0x5C},
+    "FOREST_GATE": {0x1A, 0x1C, 0x3B}, "MUSEUM": {0x1A, 0x1C, 0x3B}, "GATE": {0x1A, 0x1C, 0x3B}, "UNDERGROUND": {0x13},
+    "SHIP": {0x1E, 0x37, 0x39, 0x4A}, "CEMETERY": {0x13, 0x1B}, "INTERIOR": {0x04, 0x15, 0x55},
+    "CAVERN": {0x18, 0x1A, 0x22}, "LOBBY": {0x1A, 0x1C, 0x38}, "MANSION": {0x1A, 0x1C, 0x53}, "LAB": {0x34},
+    "FACILITY": {0x13, 0x1B, 0x20, 0x43, 0x58}, "PLATEAU": {0x1B, 0x3B}}
 WARP_CARPETS = {"down": {0x01, 0x04, 0x12, 0x17, 0x18, 0x33, 0x3D}, "up": {0x01, 0x5C},
                 "left": {0x1A, 0x4B}, "right": {0x0F, 0x4E}}
 # The S.S. Anne bow faces one tile instead, and its 3F checks only for the map edge.
@@ -448,7 +452,8 @@ class Navigator:
                 if world and not (0 <= pos[1] < world["width"] and 0 <= pos[2] < world["height"]):
                     return
             self.attempt = None
-            if carried(source, pos) or not self.connected_maps(source[0], pos[0]):
+            if (carried(source, pos) or not self.connected_maps(source[0], pos[0])
+                    or self.late_door(source, direction, pos)):
                 return
             if pushed_back(source, direction, pos):
                 self._missed((source, direction), frame, SHUT)
@@ -521,7 +526,7 @@ class Navigator:
         for p, dr, q in edges:
             if WORLD.get(p[0], {}).get("forced_moves"):
                 continue
-            if not self.connected_maps(p[0], q[0]) or pushed_back(p, dr, q):
+            if not self.connected_maps(p[0], q[0]) or pushed_back(p, dr, q) or self.late_door(tuple(p), dr, q):
                 continue
             self.edges.setdefault(tuple(p), {})[dr] = tuple(q)
         self.restore()
@@ -644,26 +649,30 @@ class Navigator:
     def active_tile(self, world, x, y):
         return self.tile_overrides.get((MAPS[world["symbol"]], x, y), self._tile(world, x, y))
 
-    def _directed_warp(self, source, warp, direction):
+    def late_door(self, source, direction, target):
+        """Whether the door ``source`` stands on led to another map before the press ``direction`` counted, which
+        leads through neither that door nor one in front."""
+        m, x, y = source
+        if target[0] == m or m not in WORLD:
+            return False
+        dx, dy = DIRS[direction]
+        warps = {tuple(warp[:2]): warp for warp in WORLD[m]['warps']}
+        here, front = warps.get((x, y)), warps.get((x + dx, y + dy))
+        return bool(here and not self._directed_warp(m, here, direction, pressed=True)
+                    and not (front and self._directed_warp(m, front, direction)))
+
+    def _directed_warp(self, source, warp, direction, pressed=False):
+        """Where a step ``direction`` onto the square of ``warp`` leads, or with ``pressed`` a press into the wall
+        beside that square, or None. A step onto a door or stairs always warps. Anything else warps only while the
+        player faces off the map, or in FRONT_WARP maps a carpet."""
         world = WORLD[source]
         x, y = warp[:2]
-        if world["tileset"] in ("MART", "POKECENTER") and y == world["height"] - 1:
-            # The two exit mat squares only warp while facing out of the building.
-            if direction != "down":
-                return None
-        elif warp[2] == -1:
-            # An exit back to the previous map on the map's edge, such as a cave mouth, only warps
-            # while walking off that edge.
-            outward = {name for name, edge in (("left", x == 0), ("right", x == world["width"] - 1),
-                                               ("up", y == 0), ("down", y == world["height"] - 1)) if edge}
-            if outward and direction not in outward:
-                return None
-        if ((world["tileset"] in FRONT_WARP_TILESETS or source in FRONT_WARP_MAPS) and source != MAPS['SS_ANNE_3F']
-                and self.active_tile(world, x, y) not in ARRIVAL_WARP_TILES.get(world["tileset"], ())):
-            # A square facing off the map is an edge exit and keeps the rule above.
+        if pressed or self.active_tile(world, x, y) not in ARRIVAL_WARP_TILES.get(world["tileset"], ()):
             dx, dy = DIRS[direction]
             front = self.active_tile(world, x + dx, y + dy)
-            carpets = BOW_CARPET if source == MAPS['SS_ANNE_BOW'] else WARP_CARPETS[direction]
+            carpets = ()
+            if (world["tileset"] in FRONT_WARP_TILESETS or source in FRONT_WARP_MAPS) and source != MAPS['SS_ANNE_3F']:
+                carpets = BOW_CARPET if source == MAPS['SS_ANNE_BOW'] else WARP_CARPETS[direction]
             if front is not None and front not in carpets:
                 return None
         target = self._warp(source, warp)
@@ -884,7 +893,7 @@ class Navigator:
             if (tile not in passable and not cuttable and not water) or (nx, ny) in static_objects:
                 # Some exits activate by pressing into the boundary from the warp square.
                 warp = warps.get((x, y))
-                target = self._directed_warp(m, warp, dr) if warp else None
+                target = self._directed_warp(m, warp, dr, pressed=True) if warp else None
                 if target:
                     yield dr, target
                 continue
