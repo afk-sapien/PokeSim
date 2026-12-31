@@ -226,7 +226,8 @@ def _go_on(policy, snapshot, mem, Goal):
     if row is not None and over is True:
         state['sights'] = sights.note(state['sights'], row, policy.clock, counted=True)
     state['sight'] = None
-    return None
+    # The counter for her prizes stands beside Buena.
+    return _start(policy, snapshot, mem, Goal, [BY_KEY[buena.PRIZE]]) if over is True and run['sight'] == buena.WORD else None
 
 
 def _busy(policy, snapshot):

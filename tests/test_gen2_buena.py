@@ -149,6 +149,14 @@ def test_three_points_buy_a_rare_candy_right_after_and_each_one_is_shown(studio)
         assert studio.policy.collection['sight'] is None
 
 
+def test_the_third_point_leads_straight_to_the_counter_beside_her(studio):
+    studio.bytes.update(HEARD, wBlueCardBalance=2)
+    talk(studio, 'BUENA: YIPPEE! That’s right!')
+    studio.bytes.update(PLAYED, wBlueCardBalance=3)
+    assert studio.at() == ('buena_prize', 'RADIO_TOWER_2F')
+    assert studio.policy.collection['sights']['buena'][1] == 1
+
+
 def test_the_candy_is_chosen_in_the_list_and_left_alone_when_the_points_are_gone(studio):
     studio.bytes.update(PLAYED, wBlueCardBalance=3)
     assert studio.at() == ('buena_prize', 'RADIO_TOWER_2F') and studio.arrive() == 'a'
