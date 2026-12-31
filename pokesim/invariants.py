@@ -613,7 +613,7 @@ class Invariants:
     def reset(self):
         """After a reload, whose counts and stand-downs can go back. The windows and the quiet stretch stay,
         since a reload is no progress."""
-        self.party = self.last = self.backouts = self.seen = self.battle = None
+        self.party = self.last = self.backouts = self.seen = self.battle = self.coins = None
         self.task.reset()
         self.phase.reset()
         self.idle.reset()
@@ -658,6 +658,9 @@ class Invariants:
         outside = not getattr(snapshot, 'in_battle', 0)
         counted = outside and not hunt_cast(policy, menu)
         self.look_held(self.task, 'task', menu, label(key), frame, outside, found, counted=counted)
+        coins, self.coins = self.coins, getattr(snapshot, 'coins', None)
+        if coins != self.coins:
+            self.task.since = frame   # A slot machine that pays or takes coins moves on. The task's own step limit ends it.
         phase = (trade or {}).get('phase')
         self.look_held(self.phase, 'trade', phase, phase, frame, phase in TIMED_PHASES, found)
         if phase is None:
