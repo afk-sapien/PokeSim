@@ -12,14 +12,11 @@ KEY = 'present'
 LIMIT, COMMON = 20 * 3600, 10000
 
 
-def watch(collection):
-    """Read the newest arrival, and let a held copy go that no game took for long (presents.HELD). The story comes first."""
-    if not collection.completed_champion:
-        return
-    saved = presents.watched(collection.present, collection.trade_preferences(), collection.clock)
-    if saved['copy'] and collection.clock - (saved['tried'] or 0) >= presents.HELD:
-        saved = {**saved, 'copy': None}
-    collection.present = saved
+def watch(collection, snapshot):
+    """Read the newest arrival, and let a held copy go that is in the way (presents.holding). The story comes first."""
+    if collection.completed_champion:
+        saved = presents.watched(collection.present, collection.trade_preferences(), collection.clock)
+        collection.present = presents.holding(saved, collection.clock, snapshot, lambda: collection.pc_rated(snapshot))
 
 
 def offered(collection, rated):
@@ -33,7 +30,7 @@ def project(collection, draw):
     from . import collection as c
     if not collection.peers or c.shiny_full(draw.s, draw.rated):
         return None
-    watch(collection)
+    watch(collection, draw.s)
     if (KEY in collection.trade_holds or not presents.wanted(draw.rated(), collection.present, collection.clock)
             or any(c.turn_kind(row) == jobs.CATCH and row.get('needed_capture') for row in draw.candidates)):
         return None

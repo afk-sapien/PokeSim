@@ -448,6 +448,22 @@ class GameData(GameTables):
         self.boss_parties = {}
         # The wild species that flee on half their turns, filled from the cartridge (adapter.py).
         self.often_flees = frozenset()
+        # The rows of each swarm, filled from the cartridge (adapter.py), and the rows of each day seen by what swarms.
+        self.swarms, self.days = {}, {}
+
+    @property
+    def usual(self):
+        """The encounter rows of a day without a swarm."""
+        return self.days.setdefault((), self.encounters)
+
+    def swarm(self, keys):
+        """Make ``encounters`` the rows of a day on which ``keys`` of ``swarms`` swarm."""
+        usual = self.usual
+        if keys not in self.days:
+            rows = [row for key in keys for row in self.swarms.get(key, ())]
+            gone = {(row['map'], row['method']) for row in rows}
+            self.days[keys] = [row for row in usual if (row['map'], row['method']) not in gone] + rows
+        self.encounters = self.days[keys]
 
     def item_name(self, constant):
         return self.item_names.get(self.items.get(constant), pretty(constant))

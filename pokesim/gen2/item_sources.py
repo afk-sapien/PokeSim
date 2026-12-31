@@ -9,6 +9,7 @@
 * Every game: first prize in the Bug-Catching Contest is a Sun Stone (contest.py).
 """
 from dataclasses import replace
+from typing import NamedTuple
 
 from ..planning.decide import NO_CALL
 from ..planning.rotation import TURN
@@ -17,15 +18,45 @@ from .ledger import make_room
 from .requests import reads, stones, unasked
 from .standdown import exhausted, forget, stand_down, standing_down
 
-# item: (trainer, contact id, route, object script, item flag bit, rematch flag bit, beaten event)
-# Contact ids follow constants/phone_constants.asm. The flag bits are the ENGINE_*_HAS_* and
-# ENGINE_*_READY_FOR_REMATCH positions in wDailyPhoneItemFlags and wDailyRematchFlags.
-PHONE_GIFTS = {
-    'LEAF_STONE': ('Gina', 21, 'ROUTE_34', 'TrainerPicnickerGina1', 3, 12, 'EVENT_BEAT_PICNICKER_GINA'),
-    'FIRE_STONE': ('Alan', 24, 'ROUTE_36', 'TrainerSchoolboyAlan1', 4, 14, 'EVENT_BEAT_SCHOOLBOY_ALAN'),
-    'THUNDERSTONE': ('Dana', 26, 'ROUTE_38', 'TrainerLassDana1', 5, 15, 'EVENT_BEAT_LASS_DANA'),
-    'WATER_STONE': ('Tully', 29, 'ROUTE_42', 'TrainerFisherTully', 7, 17, 'EVENT_BEAT_FISHER_TULLY'),
-}
+ALL, CRYSTAL, GS = ('gold', 'silver', 'crystal'), ('crystal',), ('gold', 'silver')
+
+
+class Caller(NamedTuple):
+    """A trainer whose calls are of use. The contact id follows constants/phone_constants.asm."""
+    name: str
+    contact: int
+    route: str
+    script: str
+    beaten: str
+    games: tuple = ALL
+    # The stone given, and the ENGINE_*_HAS_* and ENGINE_*_READY_FOR_REMATCH positions in wDailyPhoneItemFlags and
+    # wDailyRematchFlags.
+    item: str | None = None
+    item_bit: int = 0
+    rematch_bit: int = 0
+    # The species that swarms after a call, the map, and the name of the swarm when it is one for the rods.
+    swarm: int | None = None
+    place: str | None = None
+    fish: str | None = None
+
+
+CALLERS = (
+    Caller('Gina', 21, 'ROUTE_34', 'TrainerPicnickerGina1', 'EVENT_BEAT_PICNICKER_GINA', CRYSTAL, 'LEAF_STONE', 3, 12),
+    Caller('Alan', 24, 'ROUTE_36', 'TrainerSchoolboyAlan1', 'EVENT_BEAT_SCHOOLBOY_ALAN', CRYSTAL, 'FIRE_STONE', 4, 14),
+    Caller('Dana', 26, 'ROUTE_38', 'TrainerLassDana1', 'EVENT_BEAT_LASS_DANA', CRYSTAL, 'THUNDERSTONE', 5, 15),
+    Caller('Tully', 29, 'ROUTE_42', 'TrainerFisherTully', 'EVENT_BEAT_FISHER_TULLY', CRYSTAL, 'WATER_STONE', 7, 17),
+    Caller('Ralph', 17, 'ROUTE_32', 'TrainerFisherRalph1', 'EVENT_BEAT_FISHER_RALPH',
+           swarm=211, place='ROUTE_32', fish='qwilfish'),
+    Caller('Arnie', 23, 'ROUTE_35', 'TrainerBugCatcherArnie', 'EVENT_BEAT_BUG_CATCHER_ARNIE', swarm=193, place='ROUTE_35'),
+    Caller('Anthony', 19, 'ROUTE_33', 'TrainerHikerAnthony', 'EVENT_BEAT_HIKER_ANTHONY',
+           swarm=206, place='DARK_CAVE_VIOLET_ENTRANCE'),
+    Caller('Chad', 27, 'ROUTE_38', 'TrainerSchoolboyChad1', 'EVENT_BEAT_SCHOOLBOY_CHAD', GS, swarm=209, place='ROUTE_38'),
+    Caller('Parry', 35, 'ROUTE_45', 'TrainerHikerParry', 'EVENT_BEAT_HIKER_PARRY', GS,
+           swarm=183, place='MOUNT_MORTAR_1F_OUTSIDE'),
+    Caller('Wilton', 33, 'ROUTE_44', 'TrainerFisherWilton1', 'EVENT_BEAT_FISHER_WILTON', GS,
+           swarm=223, place='ROUTE_44', fish='remoraid'),
+)
+PHONE_GIFTS = {row.item: row for row in CALLERS if row.item}
 PHONE_SLOTS = 10
 # Frames spent on one step before it stands down.
 LIMIT = 2 * TURN
@@ -93,8 +124,20 @@ def _bit(mem, symbol, bit):
     return bool(mem.byte(symbol, bit // 8) & (1 << (bit % 8)))
 
 
+def _contacts(mem):
+    return [contact for contact in mem.read('wPhoneList', PHONE_SLOTS) if contact]
+
+
 def _registered(mem, contact):
-    return contact in mem.read('wPhoneList', PHONE_SLOTS)
+    return contact in _contacts(mem)
+
+
+def can_register(caller, snapshot, mem):
+    """Whether ``caller`` was beaten and can be asked for a number, with a place left for each stone giver."""
+    game, held = mem.data.game, _contacts(mem)
+    kept = sum(game in row.games and row.contact not in held for row in PHONE_GIFTS.values())
+    return (game in caller.games and caller.contact not in held and snapshot.event(caller.beaten)
+            and len(held) + kept < PHONE_SLOTS)
 
 
 def limited(policy, key, limit=LIMIT):
@@ -128,11 +171,12 @@ def pickups(policy, snapshot, mem, Goal):
     data = policy.data
     needs = item_needs(policy, snapshot)
     if data.game == 'crystal':
-        for name, (trainer, contact, route, script, item_bit, rematch_bit, _) in PHONE_GIFTS.items():
-            item = data.items[name]
+        for name, caller in PHONE_GIFTS.items():
+            item, trainer = data.items[name], caller.name
             key = phone_key(name)
-            if (item not in needs or standing_down(policy, key) or not _registered(mem, contact)
-                    or not (_bit(mem, 'wDailyPhoneItemFlags', item_bit) or _bit(mem, 'wDailyRematchFlags', rematch_bit))):
+            if (item not in needs or standing_down(policy, key) or not _registered(mem, caller.contact)
+                    or not (_bit(mem, 'wDailyPhoneItemFlags', caller.item_bit)
+                            or _bit(mem, 'wDailyRematchFlags', caller.rematch_bit))):
                 continue
             if limited(policy, 'pickup:' + name):
                 stand_down(policy, key)
@@ -145,8 +189,9 @@ def pickups(policy, snapshot, mem, Goal):
                 return goal
             # A rematch the trainer asked for comes before the gift in the trainer's own script.
             label = (f'Collect the {data.item_names.get(item, name)} from {trainer}'
-                     if _bit(mem, 'wDailyPhoneItemFlags', item_bit) else f'Answer {trainer}’s rematch so the stone can follow')
-            return policy.person(snapshot, 'collection_phone_gift', label, route, script)
+                     if _bit(mem, 'wDailyPhoneItemFlags', caller.item_bit)
+                     else f'Answer {trainer}’s rematch so the stone can follow')
+            return policy.person(snapshot, 'collection_phone_gift', label, caller.route, caller.script)
     return moon_square(policy, snapshot, mem, needs, Goal)
 
 
@@ -191,24 +236,24 @@ def phones(policy, snapshot, mem, Goal):
     if data.game != 'crystal':
         return None
     needs = item_needs(policy, snapshot)
-    for name, (trainer, contact, route, script, _, _, beaten) in PHONE_GIFTS.items():
-        item, key = data.items[name], phone_key(name)
+    for name, caller in PHONE_GIFTS.items():
+        item, key, trainer = data.items[name], phone_key(name), caller.name
         if item not in needs:
             forget(policy, wait_key(name))
             continue
         if standing_down(policy, key):
             continue
         stone = data.item_names.get(item, name)
-        if not _registered(mem, contact):
-            if sum(1 for slot in mem.read('wPhoneList', PHONE_SLOTS) if slot) >= PHONE_SLOTS:
+        if not _registered(mem, caller.contact):
+            if len(_contacts(mem)) >= PHONE_SLOTS:
                 stand_down(policy, key)
                 continue
             if limited(policy, 'register:' + name):
                 stand_down(policy, key)
                 continue
-            verb = 'Get' if snapshot.event(beaten) else 'Beat'
+            verb = 'Get' if snapshot.event(caller.beaten) else 'Beat'
             return policy.person(snapshot, 'collection_phone_register',
-                                 f'{verb} {trainer}’s number for a {stone}', route, script)
+                                 f'{verb} {trainer}’s number for a {stone}', caller.route, caller.script)
         if _waited(policy, name):
             stand_down(policy, key, failure=NO_CALL.kind)
             continue

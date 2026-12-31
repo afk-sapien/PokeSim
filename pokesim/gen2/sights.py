@@ -11,6 +11,7 @@ from ..planning.arbiter import Tier
 from ..planning.sights import Sight, Stop
 from . import gamecorner, kurt
 from .explore import roomy
+from .item_sources import CALLERS as PEOPLE, can_register
 from .menus import choose, pick_party
 
 KEY = 'collection_sight'
@@ -38,6 +39,9 @@ def _sibling(day, where, gift, place, person, flag):
                  weekdays=frozenset({day}))
 
 
+# The trainers whose calls tell of a swarm, by the key of the visit that asks for their number.
+CALLERS = {f'number_{row.name.lower()}': row for row in PEOPLE if row.swarm}
+
 ROWS = (
     _scene('diploma', 'Fetching the diploma for a finished Pokédex', 'Received the diploma for a finished Pokédex!',
            'CELADON_MANSION_3F', 'GameFreakGameDesignerScript', 'CERTIFIES', owned=249, milestone=True, first=True),
@@ -51,6 +55,8 @@ ROWS = (
           kurt.STOPS, shows='JUST FINISHED'),
     Sight('apricorn', 'Bringing Kurt in Azalea Town a Red Apricorn', 'Kurt is making a Level Ball', kurt.STOPS,
           shows='TAKE A'),
+    *(_scene(key, f'Asking {row.name} for a phone number', f'{row.name} will call about swarms', row.route, row.script,
+             'REGISTERED') for key, row in CALLERS.items()),
     _sibling(0, 'on Route 37', 'a Magnet', 'ROUTE_37', 'SunnyScript', 'GOT_MAGNET_FROM_SUNNY'),
     _sibling(1, 'on Route 40', 'a Sharp Beak', 'ROUTE_40', 'MonicaScript', 'GOT_SHARP_BEAK_FROM_MONICA'),
     _sibling(2, 'on Route 29', 'a Pink Bow', 'ROUTE_29', 'TuscanyScript', 'GOT_PINK_BOW_FROM_TUSCANY'),
@@ -147,6 +153,7 @@ def ready(snapshot, mem, row):
             and (not row.room or roomy(snapshot)) and (not row.weekdays or weekday(mem) in row.weekdays)
             and (not row.hours or clock_hour(mem.memory, mem.data.game) in row.hours) and not flagged(snapshot, mem, row)
             and (row.key != 'sandstorm' or first.friendship >= HAPPY)
+            and (row.key not in CALLERS or can_register(CALLERS[row.key], snapshot, mem))
             and (row.key not in KURT or (row.key == 'level_ball') == snapshot.event(kurt.ORDERED)
                  and kurt.stop(mem.data, snapshot, mem) is not None))
 

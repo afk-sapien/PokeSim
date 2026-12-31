@@ -14,7 +14,7 @@ def new_history():
 
 def cartridge_game_data(rom, game, data_root):
     """The game data, with encounter rows, boss parties and often fleeing species read from the cartridge."""
-    from ..planning.cost import game_data, gen2_cartridge_rows
+    from ..planning.cost import game_data, gen2_cartridge_rows, gen2_swarms
     from .data import GameData
     from .readiness import boss_parties
     data = GameData.load(data_root, game)
@@ -23,6 +23,7 @@ def cartridge_game_data(rom, game, data_root):
     tables = game_data(rom, game)
     if tables is not None:
         data.often_flees = frozenset(tables.often_flees)
+        data.swarms = gen2_swarms(tables)
     return data
 
 

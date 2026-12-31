@@ -157,6 +157,27 @@ def test_items_player_dex_clock_daycare(version):
     assert state.read_roamers(memory, version) == ({'species': 243, 'level': 40, 'map': 10 * 256 + 2, 'hp': 150},)
 
 
+@pytest.mark.parametrize('version', ['gold', 'silver'])
+def test_gold_and_silver_have_one_map_and_one_fish_that_swarm(version):
+    memory = BankedMemory(version)
+    assert state.read_swarms(memory, version) == ()
+    memory.put('wSwarmMapGroup', [10, 2])
+    assert state.read_swarms(memory, version) == (10 * 256 + 2,)
+    memory.put('wFishingSwarmFlag', [2])
+    assert state.read_swarms(memory, version) == (10 * 256 + 2, 'remoraid')
+
+
+def test_a_swarm_in_crystal_ends_with_its_flag():
+    memory = BankedMemory('crystal')
+    memory.put('wDunsparceMapGroup', [3, 78])
+    memory.put('wYanmaMapGroup', [10, 2])
+    memory.put('wFishingSwarmFlag', [1])
+    assert state.read_swarms(memory, 'crystal') == ()
+    memory.put('wSwarmFlags', [0b1100])
+    memory.put('wDailyFlags1', [0b100])
+    assert state.read_swarms(memory, 'crystal') == (3 * 256 + 78, 10 * 256 + 2, 'qwilfish')
+
+
 @pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
 def test_named_dvs(version):
     memory = BankedMemory(version)
