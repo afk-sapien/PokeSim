@@ -152,8 +152,8 @@ def test_a_league_win_is_pictured_in_the_hall_of_fame_and_not_in_the_fade(tmp_pa
     emu._read = lambda: SimpleNamespace(text=text[0])
     assert pass_frames(emu, screen, scene(), 0x90, 40)['shot'] is None
     if generation == 2:
-        # The first Pokémon slides in before the text that names it.
-        assert pass_frames(emu, screen, scene(), 0xE4, 80)['shot'] is None
+        # With a full PC the game saves for about 1,860 frames before the first Pokémon slides in and its text comes.
+        assert pass_frames(emu, screen, scene(), 0xE4, 1860)['shot'] is None
         text[0] = 'New Hall of Famer!'
     entry = pass_frames(emu, screen, scene(), 0xE4, 8)
     assert entry['shot'] and [title for title, _ in emu.ntfy.sent] == ['Champion! League victory #2']

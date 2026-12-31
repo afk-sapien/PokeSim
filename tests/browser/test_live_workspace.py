@@ -252,7 +252,8 @@ def test_the_next_box_shows_only_a_real_next_goal(page, game, width, columns):
     url, store, emu, eid = game
     original = emu.status
     plan = {'objective': {'title': 'Train the team'}, 'collection': {'version': 'red'}}
-    emu.status = lambda: {**original(), 'strategy': dict(plan)}
+    last = {'id': 1, 'title': 'Boulder Badge', 'ts': 0, 'age_seconds': 60}
+    emu.status = lambda: {**original(), 'strategy': dict(plan), 'progress': {'state': 'exploring', 'last_achievement': last}}
     page.set_viewport_size({'width': width, 'height': 1000})
     page.goto(url)
     expect(page.locator('#objective')).to_have_text('Train the team')

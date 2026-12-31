@@ -59,6 +59,7 @@ CHUNK = 4                 # frames per render and pacing step while nobody liste
 WATCH_GRACE = 2.0         # seconds a frame request keeps the stream considered live
 MAX_SPEED = 16.0
 RETAKE_FRAMES = 600       # how long a journal picture waits for a fade or warp to end
+HALL_FRAMES = 3600        # Gen II saves a full PC for about 1,860 frames before the Hall of Fame shows anyone
 BLANK_SHARE = 0.98        # a frame this much one colour shows nothing worth keeping
 # The background palette register, which every fade of the six cartridges steps to and from FULL_PALETTE.
 FADE_PALETTE, FULL_PALETTE = 0xFF47, 0xE4
@@ -474,8 +475,10 @@ class EmulatorBase(trace.QueueHost):
         return True
 
     def _picture_later(self, eid, event, place=None):
+        until = self._retake_until if self._retakes else 0
         self._retakes = (*self._retakes, (eid, event, place, self.frame))
-        self._retake_until, self._palette = self.frame + RETAKE_FRAMES, None
+        wait = HALL_FRAMES if event.type == 'champion' else RETAKE_FRAMES
+        self._retake_until, self._palette = max(until, self.frame + wait), None
 
     def _picture_ready(self, place, since):
         """Whether the screen shows ``place`` after its fade. The cartridge is only read."""
