@@ -205,10 +205,11 @@ def done(policy, snapshot, activity, current_time):
     return kinds.activity(activity).done(policy, snapshot, activity, current_time)
 
 
-def hunting(policy, snapshot):
-    """Whether a hunt may start now."""
-    from .release import full
-    return not full(policy, snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
+def hunting(policy, snapshot, kind='quality'):
+    """Whether a hunt of ``kind`` may start now."""
+    from .release import full, shiny_full
+    return (not (shiny_full if kind == 'shiny' else full)(policy, snapshot) and snapshot.can_catch
+            and hunt_balls(policy, snapshot) >= HUNT_BALLS)
 
 
 def offer(policy, snapshot, current_time, kind):
@@ -220,7 +221,7 @@ def offer(policy, snapshot, current_time, kind):
     if kind == 'marathon':
         from . import marathon
         return marathon.candidate(snapshot) if marathon.eligible(policy, snapshot, state(policy)['finished']) else None
-    if not hunting(policy, snapshot):
+    if not hunting(policy, snapshot, kind):
         return None
     return (quality if kind == 'quality' else shiny)(policy, snapshot, current_time)
 

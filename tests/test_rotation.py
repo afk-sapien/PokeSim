@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 
 from pokesim.planning.jobs import BETTER, BREED, CATCH, EVOLVE, LEAD, MARATHON, SHINY, SKIP, TRAIN
-from pokesim.planning.rotation import EXPLORE, HUNT_TURN, TURN, Rotation, Work, finish_rank
+from pokesim.planning.rotation import EXPLORE, HUNT_TURN, TURN, Rotation, Work, finish_rank, for_last_place
 
 
 def play(rotation, works, turns):
@@ -50,6 +50,13 @@ def test_a_missing_entry_goes_first_inside_its_kind_but_not_twice_in_a_row():
         [work.subject for work in done if work.kind == CATCH] == [9, 9, 9, 9]
     alone = play(Rotation(), [Work(CATCH, 3), missing], 4)
     assert [work.subject for work in alone] == [9, 3, 9, 3]
+
+
+def test_no_shiny_is_hunted_for_the_last_place_while_a_missing_entry_can_have_it():
+    missing = Work(CATCH, 9, 'cave', first=True)
+    assert for_last_place([*HUNTS, missing, *TRAINING]) == [missing, *TRAINING]
+    for others in (TRAINING, [Work(CATCH, 3), *TRAINING]):
+        assert for_last_place([*HUNTS, *others]) == [*HUNTS, *others]
 
 
 def test_the_likelier_better_copy_comes_more_often_and_a_rare_one_every_fifth_time():

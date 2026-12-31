@@ -192,6 +192,12 @@ def full(s, rated, takes_last=False):
     return last_place(s) and not (takes_last and catch_room(s) > 0) and not any(map(may_go, rated()))
 
 
+def shiny_full(s, rated):
+    """``full`` for the bot's own shiny hunt, which may take the last place when a copy can go after it. Gen II's twin
+    is release.shiny_full."""
+    return full(s, rated) and full(s, rated, rated().goes_when_full)
+
+
 def reserve_allows(s, species, dvs, rated=None):
     """Whether a missing entry, a field-move carrier or a shiny may take a slot from the reserve."""
     from .. import pcvalue
@@ -977,9 +983,9 @@ class Collection:
 
     def _shiny_hunts(self, draw):
         """A shiny hunt for each species held without one, at every place where one can appear."""
-        if full(draw.s, draw.rated):
+        if shiny_full(draw.s, draw.rated):
             return
-        s, reach, fair = draw.s, self._reach(draw), self.fair_dvs()
+        s, reach, fair = draw.s, self._reach(draw, shiny_full), self.fair_dvs()
         have = {mon['species'] for mon in draw.individuals if is_shiny(mon)}
         for sid, source in self._open_sources(s, self.sources()):
             method = source['method']
@@ -2286,10 +2292,11 @@ class Collection:
         draw.candidates.append({**project, 'key': key})
 
     @staticmethod
-    def _reach(draw):
-        """What a species' source still needs, as a function."""
+    def _reach(draw, no_place=full):
+        """What a species' source still needs, as a function. ``no_place`` says when one held already has no place."""
         from .ledger import ledger
-        held, missing = (CollectionWorld(draw.s, draw.nav, full(draw.s, draw.rated, entry)) for entry in (False, True))
+        held, missing = (CollectionWorld(draw.s, draw.nav, shut)
+                         for shut in (no_place(draw.s, draw.rated), full(draw.s, draw.rated, True)))
         books = ledger()
         books.snapshot(draw.s, kinds=(MONEY,))
 
@@ -2677,7 +2684,8 @@ class Collection:
             unpaid += [{**project, 'dv_hunt': dex(project['species']) in s.owned} for project in draw.unfunded]
         unpaid = [{**project, 'key': kinds.rules(project['method']).key(project)} for project in unpaid]
         works += [turn(project, option) for option, project in self._priced(draw, unpaid)]
-        works = self.rotation.order(self._ranked(draw, works))
+        works = self._ranked(draw, works)
+        works = self.rotation.order(rotation.for_last_place(works) if full(s, draw.rated) else works)
         # A hunt with no end of its own and spare training do not keep the adventure unfinished.
         owed = bool(short) or any(work.first > bool(work.item[1].get('spare')) for work in works)
         self.finished = not owed and self.nothing_missing(s)

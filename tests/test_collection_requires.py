@@ -71,6 +71,20 @@ def test_no_gift_takes_the_last_free_place(method):
         assert candidate(s, dict(method=method), False, False) == offered, free
 
 
+def test_the_bots_shiny_hunt_runs_at_the_last_place_only_when_something_could_go_after_it():
+    from pokesim import pcvalue
+    from pokesim.policies.collection import full, shiny_full
+    s = snap(party=(mon(),) * 6, box_counts=(BOX - 1,) + (BOX,) * 11, items=((ITEMS['POKE_BALL'], 9),))
+    none = replace(s, box_counts=(BOX,) * 12)
+    only = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(8,) * 5)
+    arrival = pcvalue.Entry((0, 2), (16, 0), 'Pidgey', 5, dvs=(1,) * 5, friend=1)
+    # Once the shiny is in, no place is left, and then the oldest arrival from a linked game may go.
+    for rows, stays_shut in (([only], True), ([only, arrival], False)):
+        rated = lambda rows=rows: pcvalue.rate(rows)  # noqa: E731
+        assert full(s, rated) and shiny_full(s, rated) is stays_shut
+        assert shiny_full(none, rated) and not shiny_full(replace(s, box_counts=(BOX - 2,) + (BOX,) * 11), rated)
+
+
 def test_a_hunt_waits_at_the_last_place_until_something_may_go():
     from pokesim import pcvalue
     from pokesim.policies.collection import full

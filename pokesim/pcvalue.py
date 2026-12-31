@@ -292,6 +292,11 @@ class Rating(list):
         return fullest
 
     @cached_property
+    def goes_when_full(self):
+        """Whether a copy may go once no place at all is left, so the PC gets its place for a swap back."""
+        return any(map(may_go, last_resort(self, True)))
+
+    @cached_property
     def places(self):
         """{group: row indexes}."""
         places = defaultdict(list)
