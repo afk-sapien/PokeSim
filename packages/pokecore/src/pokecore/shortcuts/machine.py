@@ -26,7 +26,7 @@ from ..yellow import red_layout
 from . import gen2ui
 from .items import generation
 from .screens import (_BATTLE_MENU, continue_ready as rom_continue_ready, current_screen, menu_rows,
-                      normalize, text_lines)
+                      normalize, safari_menu, text_lines)
 
 BUTTONS = ('a', 'b', 'start', 'select', 'up', 'down', 'left', 'right')
 LISTS = ('bag', 'pc_items', 'pc_party', 'pc_box', 'mart_list')
@@ -558,7 +558,7 @@ class Shortcut:
 
     def resting(self, obs, seen):
         if obs.battle:
-            if obs.screen in ('battle_menu', 'move_menu', 'switch_prompt'):
+            if obs.screen in ('battle_menu', 'move_menu', 'switch_prompt') or obs.screen == 'menu' and safari_menu(obs.rows):
                 return True
             return obs.screen == 'party' and self.forced_switch(obs)
         if obs.screen == 'overworld':

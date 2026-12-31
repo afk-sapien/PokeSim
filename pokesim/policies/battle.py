@@ -764,10 +764,10 @@ def shiny_refusal(snapshot, refused=False):
         return None
     if not snapshot.can_catch:
         return 'no storage space'
-    if snapshot.battle_type != 0:
-        return None
     if refused:
         return 'the last free slot is kept for a better copy'
+    if snapshot.battle_type != 0:
+        return None
     bag = dict(snapshot.items)
     if any(bag.get(ball) for ball in BALLS):
         return None

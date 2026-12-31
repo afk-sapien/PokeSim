@@ -1091,6 +1091,23 @@ def test_box_list_presses_a_through_a_cont_wait():
     assert pressed == ['down', 'down', 'down', 'a', 'down', 'a', 'down', 'a'], pressed
 
 
+def test_a_cast_in_the_safari_zone_ends_at_the_menu_of_its_battle():
+    # BALL, BAIT, ROCK and RUN stand where FIGHT, PKMN, ITEM and RUN do. Taken for a menu to close, it got B on and on.
+    from pokecore.shortcuts.screens import current_screen
+    for battle, words, rests in ((1, ('BALL', 'BAIT', 'THROW ROCK', 'RUN'), True), (1, ('BALL', 'USE', 'LEVEL', 'RUN'), False),
+                                 (0, ('BALL', 'BAIT', 'THROW ROCK', 'RUN'), False)):
+        game = Game('menu', battle=battle)
+        for word, (x, y) in zip(words, ((2, 14), (14, 14), (2, 16), (14, 16)), strict=True):
+            put(game.memory, x, y, word)
+        game.memory[0xFF40], game.memory[0xFF47] = 128, 0xE4
+        game.memory[0xCC24], game.memory[0xCC25], game.memory[0xCC28] = 14, 1, 1
+        game.memory[W_TILEMAP + 14 * 20 + 1] = 0xED
+        here = Shortcut(version='red')
+        here.obs = here.observe(game.memory, {'screen': 'menu'})
+        assert not battle or current_screen(game.memory, version='red') == 'menu'
+        assert here.resting(here.obs, set()) is rests, words
+
+
 def test_the_start_menu_is_reached_through_the_redraw_of_a_menu_left_open():
     # A save loaded with the Fly map up goes back menu by menu, and between two of them the screen shows neither.
     def pressed(screens):

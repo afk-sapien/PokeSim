@@ -136,6 +136,53 @@ def test_an_arrival_and_a_won_battle_are_pictured_once_the_fade_is_over(tmp_path
 
 
 @pytest.mark.parametrize('generation', (1, 2))
+def test_a_blank_picture_of_any_other_event_is_taken_again(tmp_path, generation):
+    screen = [solid((255, 255, 255))]
+    emu = arrival(tmp_path, generation, screen, Event('catch', 'Caught PIKACHU', priority=4))
+    assert emu.ntfy.sent == []
+    entry = pass_frames(emu, screen, scene(), 0xE4, 4)
+    assert not blank_frame(Image.open(emu.store.shots / entry['shot']).convert('RGB'))
+    assert [title for title, _ in emu.ntfy.sent] == ['Caught PIKACHU'] and emu._retakes == ()
+
+
+@pytest.mark.parametrize('generation', (1, 2))
+def test_a_league_win_is_pictured_in_the_hall_of_fame_and_not_in_the_fade(tmp_path, generation):
+    screen, text = [solid((255, 255, 255))], ['']
+    emu = arrival(tmp_path, generation, screen, Event('champion', 'Champion! League victory #2', priority=5))
+    emu._read = lambda: SimpleNamespace(text=text[0])
+    assert pass_frames(emu, screen, scene(), 0x90, 40)['shot'] is None
+    if generation == 2:
+        # The first Pokémon slides in before the text that names it.
+        assert pass_frames(emu, screen, scene(), 0xE4, 80)['shot'] is None
+        text[0] = 'New Hall of Famer!'
+    entry = pass_frames(emu, screen, scene(), 0xE4, 8)
+    assert entry['shot'] and [title for title, _ in emu.ntfy.sent] == ['Champion! League victory #2']
+
+
+@pytest.mark.parametrize('generation', (1, 2))
+def test_an_evolution_shows_the_screen_that_named_the_new_pokemon(tmp_path, generation):
+    from pokesim.runtime.emulator import EVOLUTION_FRAMES
+    evolved = Event('evolve', 'PIDGEY evolved into PIDGEOTTO!', priority=4)
+    screen = [scene()]
+    emu = arrival(tmp_path, generation, screen, Event('level', 'Level 18', priority=1))
+    named = emu._shot_png()
+    emu._hold_evolution('Congratulations! Your PIDGEY\nevolved into PIDGEOTTO!')
+    screen[0] = emu.pb.screen.image = solid((255, 255, 255))
+    emu._hold_evolution('')
+    emu.frame += 90
+    emu._event(evolved, snap())
+    shot = next(row['shot'] for row in emu.store.events() if row['type'] == 'evolve')
+    assert (emu.store.shots / shot).read_bytes() == named and emu._retakes == ()
+    # The next one held no screen, and one held long ago is of another evolution.
+    emu._event(evolved, snap())
+    assert len(emu._retakes) == 1
+    screen[0] = emu.pb.screen.image = scene()
+    emu._hold_evolution('evolved into')
+    emu.frame += EVOLUTION_FRAMES + 1
+    assert emu._evolution_shot() is None
+
+
+@pytest.mark.parametrize('generation', (1, 2))
 def test_an_arrival_never_shows_another_place_or_a_white_screen(tmp_path, generation):
     screen = [scene()]
     emu = arrival(tmp_path / 'left', generation, screen)
