@@ -46,8 +46,17 @@ def full(policy, snapshot, takes_last=False):
     from ..pcvalue import may_go
     if not last_place(policy, snapshot) or takes_last and room(policy, snapshot) > 0:
         return False
-    rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
-    return not any(map(may_go, rated))
+    return not any(map(may_go, rating(policy, snapshot)))
+
+
+def rating(policy, snapshot):
+    """The rated PC, the plan's own while it keeps one."""
+    return policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
+
+
+def shiny_full(policy, snapshot):
+    """``full`` for the bot's own shiny hunt, which may take the last place when a copy can go after it."""
+    return full(policy, snapshot) and full(policy, snapshot, rating(policy, snapshot).goes_when_full)
 
 
 def free_box(snapshot):

@@ -59,6 +59,12 @@ def finish_rank(kind, level, short):
     return -level if kind == TRAIN and short else 0
 
 
+def for_last_place(works):
+    """``works`` while only the last free place is left: no shiny hunt beside a missing entry, which goes before it."""
+    missing = any(work.kind == CATCH and work.first for work in works)
+    return [work for work in works if not (missing and work.kind == SHINY)]
+
+
 @cache
 def shuffled(number):
     """The order of the kinds in the round ``number``, the same in every replay. The first round keeps theirs."""

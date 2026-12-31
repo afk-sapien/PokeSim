@@ -10,8 +10,9 @@ from dataclasses import replace
 from pokecore.identity import family
 
 from ..planning.jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
-from ..planning.rotation import EXPLORE, RARE, Rotation, Work
+from ..planning.rotation import EXPLORE, RARE, Rotation, Work, for_last_place
 from . import jobs
+from .release import full
 
 # The rungs that can fill a turn of each kind. A postgame activity is named by its own kind (postgame.ACTIVITY).
 RUNGS = {CATCH: ('hunt', 'legends'), SHINY: ('postgame',), TRAIN: ('postgame',), BETTER: ('postgame',),
@@ -110,4 +111,5 @@ def take(rungs, ask, fun):
     for kind, names in RUNGS.items():
         for rung in names:
             ask(kind, rung, True)
-    rungs.settle(turns.rotation.order([*rungs.works.values()]))
+    works = [*rungs.works.values()]
+    rungs.settle(turns.rotation.order(for_last_place(works) if full(policy, rungs.snapshot) else works))
