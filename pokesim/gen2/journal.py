@@ -160,7 +160,7 @@ def level_ball(tracker, data, event):
 def present(policy, data, event):
     """The row for a catch made to be traded (presents.py), as quiet as level_ball's."""
     species, policy.present_caught = policy.present_caught, None
-    return [event('caught', f'Caught {_species(data, species)} to give to another of your games',
+    return [event('caught', f'Caught {_species(data, species)} to give to a linked game',
                   'It goes with the next trade.', priority=LOW, notable=False)] if species else []
 
 

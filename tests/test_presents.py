@@ -75,7 +75,7 @@ def test_the_held_copy_is_offered_and_the_better_one_stays():
 def hunting(data, monkeypatch, copies, species=CHANSEY, free=2):  # noqa: F811
     policy, snapshot = game(data, monkeypatch, copies, free)
     policy.returned, policy.peers = set(), 1
-    snapshot.can_catch = True
+    snapshot.can_catch, snapshot.hall_of_fame_count = True, 1
     monkeypatch.setattr(gen2, 'common', lambda policy, snapshot: species)
     policy.collection[PRESENT], policy.clock = dict(WAITED, newest=None), DAY
     return policy, snapshot
@@ -104,12 +104,24 @@ def test_a_gen2_game_hunts_a_present_as_an_errand_and_holds_what_it_leaves(data,
 @pytest.mark.parametrize('change', [
     lambda policy, snapshot: setattr(policy, 'peers', 0), lambda policy, snapshot: setattr(policy, 'clock', DAY - 1),
     lambda policy, snapshot: (setattr(snapshot, 'box_counts', (20,) * 14), setattr(snapshot, 'party', snapshot.party * 3)),
-    lambda policy, snapshot: setattr(snapshot, 'can_catch', False)])
+    lambda policy, snapshot: setattr(snapshot, 'can_catch', False),
+    lambda policy, snapshot: setattr(snapshot, 'hall_of_fame_count', 0)])
 def test_a_gen2_game_hunts_none_without_a_linked_one_the_wait_or_room(data, monkeypatch, change):  # noqa: F811
     from pokesim.gen2 import npc_trades
     policy, snapshot = hunting(data, monkeypatch, [BEST])
     change(policy, snapshot)
     assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+
+
+def test_a_common_present_can_go_through_the_time_capsule_when_all_its_kin_there_can():
+    from types import SimpleNamespace
+    def rows(mid, species, chances, level=5):  # noqa: E306
+        return [{'map': mid, 'species': species, 'level': level, 'time': time, 'chance': chance, 'method': 'grass'}
+                for time, chance in zip(gen2.TIMES, chances)]
+    data = SimpleNamespace(species={16: {'learnset': [[1, 33], [9, 189]]}, 161: {'learnset': [[1, 33]]}})
+    places = gen2.common_places(data, [*rows(1, 16, (30, 60, 30)), *rows(2, 16, (90, 90, 0)), *rows(3, 16, (30, 30, 30), 9)])
+    assert places == {(1, 30): True, (3, 30): False}
+    assert gen2.common_places(data, rows(1, 161, (40, 40, 40))) == {(1, 40): False}
 
 
 def test_a_hunt_that_finds_nothing_ends_after_an_hour_and_rests_a_day(data, monkeypatch):  # noqa: F811

@@ -1370,7 +1370,8 @@ class Coordinator:
             partners = sorted({inv['player_id'] for peer, inv in inventories
                                if peer != aid and type(inv.get('player_id')) is int})
             payloads.append((aid, {'requests': requests, 'supply': supply,
-                                   'peers': len(inventories) - 1, 'partners': partners}))
+                                   'peers': sum(peer != aid and (paired is None or paired(aid, peer)) for peer, _ in inventories),
+                                   'partners': partners}))
 
         def push(item):
             aid, payload = item

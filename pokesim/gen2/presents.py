@@ -3,6 +3,8 @@
 The record is ``KEY`` in the collection. While the hunt runs it also names its 'species' and how many were held
 'before', and the Pokédex hunt catches one as for a returned in-game trade (npc_trades.hunt_partners).
 """
+from collections import Counter
+
 from pokecore.timecapsule import compatible
 
 from ..trade import presents
@@ -13,6 +15,7 @@ from .release import PRESENT as KEY, full, holds, partner, shiny_full
 COMMON = 30
 # The play frames a hunt may take, a game hour.
 HUNT = 216000
+TIMES = 'morning', 'day', 'night'
 
 
 def offered(policy, rated):
@@ -28,38 +31,39 @@ def hunted(policy):
 
 
 def hunt(policy, snapshot):
-    """Keep the record and return the species to catch a present of, as a set. Without a linked adventure there is none."""
-    if not getattr(policy, 'peers', 0) or not hasattr(policy, 'pc_rated'):
+    """Keep the record and return the species to catch a present of, as a set. There is none before the Champion or
+    without a linked adventure."""
+    if not getattr(policy, 'peers', 0) or not getattr(snapshot, 'hall_of_fame_count', 0) or not hasattr(policy, 'pc_rated'):
         return frozenset()
-    if snapshot.in_battle:
-        return frozenset(filter(None, [hunted(policy)]))
+    if not snapshot.in_battle:
+        arrivals = facts(policy).answer('newest arrival', (snapshot.party, snapshot.stored), policy.trade_preferences)
+        saved = presents.watched(policy.collection.get(KEY), arrivals, policy.clock)
+        policy.collection[KEY] = (_search if saved.get('species') else _wait)(policy, snapshot, saved)
+    species = hunted(policy)
+    return frozenset({species} if species else ())
+
+
+def _search(policy, snapshot, saved):
+    """The record ``saved`` of a running hunt, which ends with its catch or its time."""
     from .collection import held_counts
-    state, clock = policy.collection, policy.clock
-    arrivals = facts(policy).answer('newest arrival', (snapshot.party, snapshot.stored), policy.trade_preferences)
-    saved = presents.watched(state.get(KEY), arrivals, clock)
-    species, tried = saved.get('species'), saved['tried']
-    if species is not None and held_counts(policy, snapshot)[species] > saved['before']:
+    species = saved['species']
+    if held_counts(policy, snapshot)[species] > saved['before']:
         spare = presents.left_over(policy.pc_rated(snapshot), species, snapshot.active_box)
-        saved = {**saved, 'species': None,
-                 'copy': None if spare is None else [[spare.trainer_id, list(spare.dvs)], spare.species]}
         policy.present_caught = species if spare else None
-    elif species is not None and clock - tried >= HUNT:
-        saved = {**saved, 'species': None}
-    elif saved['copy'] and clock - tried >= presents.HELD:
-        saved = {**saved, 'copy': None}
-    elif species is None and presents.due(saved, clock) and _room(policy, snapshot):
-        if presents.wanted(policy.pc_rated(snapshot), saved, clock):
-            species = common(policy, snapshot)
-            saved = {**saved, 'tried': clock, 'species': species,
-                     'before': held_counts(policy, snapshot)[species] if species else 0}
-    if saved != state.get(KEY):
-        state[KEY] = saved
-    return frozenset(filter(None, [saved.get('species')]))
+        return {**saved, 'species': None, 'copy': spare and [[spare.trainer_id, list(spare.dvs)], spare.species]}
+    return {**saved, 'species': None} if policy.clock - saved['tried'] >= HUNT else saved
 
 
-def _room(policy, snapshot):
-    """Whether a catch leaves the PC its place for a swap, or wins it back."""
-    return bool(snapshot.can_catch) and not shiny_full(policy, snapshot)
+def _wait(policy, snapshot, saved):
+    """The record ``saved`` while no hunt runs. A hunt starts when a catch leaves the PC its place for a swap."""
+    from .collection import held_counts
+    if saved['copy']:
+        return {**saved, 'copy': None} if policy.clock - saved['tried'] >= presents.HELD else saved
+    if (not presents.due(saved, policy.clock) or not snapshot.can_catch or shiny_full(policy, snapshot)
+            or not presents.wanted(policy.pc_rated(snapshot), saved, policy.clock)):
+        return saved
+    species = common(policy, snapshot)
+    return {**saved, 'tried': policy.clock, 'species': species, 'before': held_counts(policy, snapshot)[species]}
 
 
 def closed(policy, snapshot, species):
@@ -75,25 +79,29 @@ def common(policy, snapshot):
     from .collection import held_counts
     from .postgame import huntable, reachable
     found, held = huntable(policy, snapshot), held_counts(policy, snapshot)
-    if any(species not in snapshot.owned for species in found):
+    if found.keys() - set(snapshot.owned):
         return None
-    chances = {}
-    for species, rows in found.items():
-        for row in rows:
-            if row['method'] == 'grass' and row['time'] != 'rare trees' and held[species]:
-                spot = chances.setdefault((row['map'], species, crosses(policy.data, row)), {})
-                spot[row['time']] = spot.get(row['time'], 0) + row['chance']
+    asked = {*policy.returned, *policy.partners, *(species for species, count in policy.demand.items() if count)}
     choices = []
-    for (mid, species, fits), times in chances.items():
-        always = len(times) == 3 and min(times.values()) >= COMMON
-        asked = species in policy.returned or species in policy.partners or policy.demand.get(species)
-        route = policy.nav.walk(snapshot, mid) if always and not asked else None
-        if route is not None:
-            choices.append((not fits, len(route), -min(times.values()), species, mid))
-    for *_, species, mid in sorted(choices)[:6]:
-        if reachable(policy, snapshot, [row for row in found[species] if row['map'] == mid and row['method'] == 'grass']):
-            return species
-    return None
+    for species in {species for species in found if held[species]} - asked:
+        rows = [row for row in found[species] if row['method'] == 'grass' and row['time'] in TIMES]
+        for (mid, least), fits in common_places(policy.data, rows).items():
+            route = policy.nav.walk(snapshot, mid)
+            if route is not None:
+                choices.append((not fits, len(route), -least, species, mid, [row for row in rows if row['map'] == mid]))
+    return next((species for *_, species, _, rows in sorted(choices, key=lambda row: row[:5])[:6]
+                 if reachable(policy, snapshot, rows)), None)
+
+
+def common_places(data, rows):
+    """{(map, its least chance at any time of day): whether all of them can go through the Time Capsule} of the maps
+    where the species of ``rows`` is always a common one."""
+    chances = Counter()
+    for row in rows:
+        chances[row['map'], row['time']] += row['chance']
+    least = {mid: min(chances[mid, time] for time in TIMES) for mid in {row['map'] for row in rows}}
+    return {(mid, chance): all(crosses(data, row) for row in rows if row['map'] == mid)
+            for mid, chance in least.items() if chance >= COMMON}
 
 
 def crosses(data, row):

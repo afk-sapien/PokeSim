@@ -13,11 +13,11 @@ LIMIT, COMMON = 20 * 3600, 10000
 
 
 def watch(collection):
-    """Read the newest arrival, and let a held copy go that no game took for a game day. The story comes first."""
+    """Read the newest arrival, and let a held copy go that no game took for long (presents.HELD). The story comes first."""
     if not collection.completed_champion:
         return
     saved = presents.watched(collection.present, collection.trade_preferences(), collection.clock)
-    if saved['copy'] and collection.clock - (saved['tried'] or 0) >= presents.DAY:
+    if saved['copy'] and collection.clock - (saved['tried'] or 0) >= presents.HELD:
         saved = {**saved, 'copy': None}
     collection.present = saved
 

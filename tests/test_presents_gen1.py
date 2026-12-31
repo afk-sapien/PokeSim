@@ -14,7 +14,7 @@ from pokesim.ram import StoredMon
 from pokesim.runtime import preparation
 from pokesim.trade import friends
 from pokesim.trade.preferences import FRIEND, identity, merged
-from pokesim.trade.presents import DAY
+from pokesim.trade.presents import DAY, HELD
 from test_collection import sid
 from test_managed_trade_evolutions import runtime_inventory
 from test_preparation import participant  # noqa: F401  (a fixture)
@@ -51,6 +51,8 @@ def test_a_game_with_nothing_to_give_catches_a_common_pokemon_once_a_game_day():
     assert hunts(c, snapshot, nav) == []
     c.clock += DAY
     assert hunts(c, snapshot, nav)
+    c.completed_champion = False
+    assert presents.offered(c, rate([])) == {}
 
 
 @pytest.mark.parametrize('change', [{'peers': 0}, {'waited': DAY - 1}, {'copy': 'held', 'tried': 9 * DAY + 1}])
@@ -78,7 +80,7 @@ def test_a_species_somebody_asks_for_is_no_present():
     assert not {collection.dex(found['species']) for found in hunts(c, snapshot, nav)} & c.demand().keys()
 
 
-def test_the_copy_the_catch_leaves_over_is_held_for_a_game_day_and_told_in_the_journal():
+def test_the_copy_the_catch_leaves_over_is_held_for_two_game_days_and_told_in_the_journal():
     c, snapshot, nav = linked()
     found, = hunts(c, snapshot, nav)
     c._start(snapshot, nav, {**found, 'species': sid(16)}, None, None)
@@ -89,7 +91,7 @@ def test_the_copy_the_catch_leaves_over_is_held_for_a_game_day_and_told_in_the_j
     assert c.present['copy'] == identity(asdict(caught)) and c.trade_gives(after) == {c.present['copy']}
     assert [event.title for event in c.take_activity_events()] == ['Caught Pidgey to give to a linked game']
     assert presents.KEY not in c.trade_holds
-    c.clock += DAY
+    c.clock += HELD
     presents.watch(c)
     assert c.present['copy'] is None and c.trade_gives(after) == set()
 
