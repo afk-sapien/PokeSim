@@ -659,15 +659,25 @@ def test_a_due_snorlax_the_pc_would_release_is_never_offered(world):
     assert 'snorlax' not in events.available(store)
 
 
-def test_the_pc_rating_leaves_returns_that_are_not_encounters_alone(world):
+@pytest.mark.parametrize('key, title', [('eevee', 'Skipped the Eevee gift'), ('dojo', 'Skipped the Dojo rematch'),
+                                        ('fossil', 'Skipped the Fossil expedition'), ('trade_1', None)])
+def test_a_gift_the_pc_would_release_is_skipped_once_and_an_exchange_is_not(world, key, title):
     store, snapshot, memory = world
-    spec = next(a for a in events.activities() if a.key == 'eevee')
-    events.write(memory, spec.done[0], True)
+    # A fossil species in the Pokédex would bring the fossils back too.
+    snapshot = replace(snapshot, owned=snapshot.owned - ({138} if key != 'fossil' else set()))
+    spec = next(a for a in events.activities(dojo=107) if a.key == key)
+    for bit in spec.done:
+        events.write(memory, bit, True)
     events.observe(store, snapshot, memory, spare)
     steps(store, 5100)
     rows, changed = events.observe(store, snapshot, memory, spare)
-    assert changed and 'eevee' in events.available(store)
-    assert not any(row.title.startswith('Skipped') for row in rows)
+    assert changed is (title is None) and (key in events.available(store)) is changed
+    assert [row for row in titles(rows) if row.startswith('Skipped')] == [title] * (not changed)
+    steps(store, 5200)
+    assert not [row for row in titles(events.observe(store, snapshot, memory, spare)[0]) if row.startswith('Skipped')]
+    steps(store, 5300)
+    events.observe(store, snapshot, memory, kept)
+    assert key in events.available(store)
 
 
 def test_the_observer_rates_a_returning_copy_as_the_pc_would_keep_it():
@@ -681,6 +691,10 @@ def test_the_observer_rates_a_returning_copy_as_the_pc_would_keep_it():
     assert keeps_another(policy, held)(1) is False
     missing = replace(held, owned=frozenset())
     assert keeps_another(policy, missing)(1) is True
+    # A missing entry is never skipped, so it waits while no place is free.
+    party = (mon(),) * 6
+    assert keeps_another(policy, replace(missing, party=party, box_counts=(20,) * 12, stored_details=(),
+                                         stored_pokemon=()))(1) is True
 
 
 def test_a_store_takes_the_observed_rows_of_another_and_leaves_the_rest(tmp_path):
