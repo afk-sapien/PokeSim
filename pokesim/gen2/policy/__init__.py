@@ -652,7 +652,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         running = self.goal.key == 'collection_marathon' and racing(self)
         from ..flight import shortcut
         flight = None if running else shortcut(self, snapshot, mem, self.data.map_ids[self.goal.map_name])
-        if flight:
+        if flight and self.allowed(flight, snapshot):
             self.menu = flight
             self.mode = 'Fly to the next destination'
             return Action(None, 0, 24)

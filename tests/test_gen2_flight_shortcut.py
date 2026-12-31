@@ -41,6 +41,18 @@ def test_a_returned_sudowoodo_on_route_36_leaves_fly_as_the_way_to_olivine(data)
     assert flight.destination == ids['OLIVINE_CITY']
 
 
+@pytest.mark.parametrize('refused', [False, True])
+def test_a_flight_the_game_just_refused_is_not_asked_for_again(monkeypatch, refused):
+    from pokesim.gen2 import flight, policy as policies
+    monkeypatch.setattr(flight, 'shortcut', lambda *args: 'flight')
+    monkeypatch.setattr(policies, 'empty_hunt', lambda *args: None)
+    policy = SimpleNamespace(goal=SimpleNamespace(key='hunt', map_name='TOWN'), data=SimpleNamespace(map_ids={'TOWN': 1}),
+                             menu=None, _pick_errand=lambda *args: None, no_route_waiting=lambda goal: False,
+                             allowed=lambda task, snapshot: not refused, _walk_to_goal=lambda *args, **options: 'walk')
+    action = policies.Policy._travel(policy, SimpleNamespace(badges=0, party=()), None, None, None)
+    assert (policy.menu, action == 'walk') == ((None, True) if refused else ('flight', False))
+
+
 def test_fly_is_not_offered_when_no_visited_town_leads_there(data):
     from pokesim.gen2.flight import shortcut
     from pokesim.gen2.navigation import Navigator

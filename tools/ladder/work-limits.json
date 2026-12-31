@@ -2,18 +2,18 @@
  "frames": 216000,
  "games": {
   "red": {
-   "memory_decodes": {"count": 14938, "same": 10816},
-   "snapshot_parts": {"count": 2777, "same": 12},
-   "observations_stored": {"count": 1105, "same": 215},
-   "goal_drafts": {"count": 4063, "same": 4030},
-   "pc_ratings": {"count": 2845, "same": 1878},
-   "pc_rating_calls": {"count": 866, "same": 344},
-   "partner_ratings": {"count": 13, "same": 0},
-   "stand_down_tables": {"count": 5, "same": 0},
-   "walk_lists": {"count": 8, "same": 0},
-   "save_descriptions": {"count": 19, "same": 0},
-   "store_parses": {"count": 326, "same": 210},
-   "database_commits": {"count": 562, "same": 2}
+   "memory_decodes": {"count": 14938, "same": 10775},
+   "snapshot_parts": {"count": 2364, "same": 9},
+   "observations_stored": {"count": 1105, "same": 202},
+   "goal_drafts": {"count": 3480, "same": 3445},
+   "pc_ratings": {"count": 2483, "same": 1545},
+   "pc_rating_calls": {"count": 493, "same": 5},
+   "partner_ratings": {"count": 8, "same": 0},
+   "stand_down_tables": {"count": 4, "same": 0},
+   "walk_lists": {"count": 14, "same": 6},
+   "save_descriptions": {"count": 23, "same": 0},
+   "store_parses": {"count": 418, "same": 282},
+   "database_commits": {"count": 585, "same": 0}
   },
   "gold": {
    "memory_decodes": {"count": 13574, "same": 6225},
@@ -44,18 +44,18 @@
    "database_commits": {"count": 495, "same": 12}
   },
   "red-first": {
-   "memory_decodes": {"count": 15107, "same": 11059},
-   "snapshot_parts": {"count": 1916, "same": 12},
-   "observations_stored": {"count": 1126, "same": 204},
-   "goal_drafts": {"count": 3367, "same": 3322},
-   "pc_ratings": {"count": 2912, "same": 1878},
-   "pc_rating_calls": {"count": 871, "same": 344},
-   "partner_ratings": {"count": 11, "same": 0},
+   "memory_decodes": {"count": 15107, "same": 10493},
+   "snapshot_parts": {"count": 2418, "same": 12},
+   "observations_stored": {"count": 1101, "same": 201},
+   "goal_drafts": {"count": 3679, "same": 3638},
+   "pc_ratings": {"count": 2513, "same": 1545},
+   "pc_rating_calls": {"count": 506, "same": 5},
+   "partner_ratings": {"count": 9, "same": 0},
    "stand_down_tables": {"count": 5, "same": 0},
-   "walk_lists": {"count": 11, "same": 0},
-   "save_descriptions": {"count": 18, "same": 0},
-   "store_parses": {"count": 323, "same": 201},
-   "database_commits": {"count": 594, "same": 2}
+   "walk_lists": {"count": 15, "same": 6},
+   "save_descriptions": {"count": 23, "same": 0},
+   "store_parses": {"count": 421, "same": 282},
+   "database_commits": {"count": 582, "same": 0}
   },
   "gold-first": {
    "memory_decodes": {"count": 13578, "same": 6433},

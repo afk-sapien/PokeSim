@@ -536,6 +536,9 @@ class Shortcut:
                 yield from self.until_screen('pause', 'overworld', limit=6, press_text=False)
             elif screen in BACKABLE:
                 yield 'b'
+            elif screen == 'unknown' and tries < 10:
+                # The screen shows no menu while one is drawn again.
+                yield None
             else:
                 raise Abort('Unsupported starting menu. No further input sent.', cleanup=False)
         raise Abort(NO_RESPONSE)

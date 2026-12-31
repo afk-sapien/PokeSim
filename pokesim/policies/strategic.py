@@ -2387,6 +2387,10 @@ class StrategicPolicy(Teller, Policy):
             self.pickups.defer(self.clock, 'No route to the pickup')
         elif lasting and goal.key.startswith('collect_') and self.collection.project:
             self.collection.abandon(f'No route to {goal.title}')
+        elif lasting and goal.key == 'fetch_tm' and self.tm_plan:
+            self.collection.director.monitor.stand_down('tm:' + str(self.tm_plan['item']), self.clock,
+                                                        failure=decide.NO_ROUTE.kind)
+            self.tm_plan = None
         self.nav.path.clear()
         self.mode = 'no route'
         self.reason = f'No route to {goal.title} from here, so another goal goes first'
