@@ -5,6 +5,7 @@ import json
 import re
 import uuid
 
+from ..league_partners import telling
 from ..state import kv
 from ..trade.preferences import signature as identity
 from .tracking import ancestors, data_cache
@@ -60,10 +61,11 @@ def resolve(data, value, mons):
 def record(store, data, snapshot):
     with store.transaction() as db:
         value = read(db)
-        token = str(snapshot.hall_of_fame_count)
-        if token in value['victories']:
+        number, counted = snapshot.hall_of_fame_count, [int(token) for token in value['victories']]
+        # The count goes back with a save, so any number since the first one counted can come again.
+        if counted and min(counted) <= number <= max(counted):
             return
-        if not value['victories'] and snapshot.hall_of_fame_count > 1:
+        if not counted and number > 1:
             value['incomplete'] = True
         mons = [mon_view(mon, egg_view=True) for mon in snapshot.party + snapshot.stored if not mon.egg]
         keys = resolve(data, value, mons)
@@ -71,7 +73,9 @@ def record(store, data, snapshot):
             row = value['partners'][key]
             if not row['ambiguous']:
                 row['counts'][value['origin']] = row['counts'].get(value['origin'], 0) + 1
-        value['victories'].append(token)
+        counted.append(number)
+        value['victories'] = [str(min(counted)), str(max(counted))]
+        value['partners'] = telling(value['partners'])
         save(db, value)
 
 

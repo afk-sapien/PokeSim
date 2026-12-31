@@ -15,6 +15,8 @@ from .strategy_data import SPECIES
 
 KEY = 'league-partners-v2'
 LEGACY_KEY = 'league-partners-v1'
+# The newest win numbers kept. The League count never goes back, so a number from before them never comes again.
+VICTORIES = 100
 
 
 def _read(db, key):
@@ -104,13 +106,22 @@ def resolve(value, mons, *, allow_rename=True):
     return result
 
 
+def telling(partners, known=()):
+    """``partners`` without the rows ``resolve`` can make again: no win, no doubt, no other row with their signature and
+    no legacy key in ``known``."""
+    same = Counter(entry['signature'] for entry in partners.values())
+    return {key: entry for key, entry in partners.items()
+            if entry['counts'] or entry['ambiguous'] or entry.get('incomplete') or same[entry['signature']] > 1
+            or entry['signature'].split(':')[0] in known}
+
+
 def record(db, snapshot, title, event_id, *, allow_rename=True):
     """Must run in the event transaction. Replayed victory ordinals count once."""
     if not snapshot.valid or snapshot.map != HALL_OF_FAME_MAP:
         return False
     match = re.fullmatch(r'Champion! League victory #(\d+)', title)
     token = 'league:' + match[1] if match else f'event:{event_id}'
-    value = read(db)
+    value, legacy = read(db), _read(db, LEGACY_KEY) or {}
     if token in value['victories']:
         return False
     party = [asdict(mon) for mon in snapshot.party]
@@ -119,16 +130,19 @@ def record(db, snapshot, title, event_id, *, allow_rename=True):
         for key in set(keys) - {None}:
             entry = value['partners'][key]
             entry['first_event'] = min(event_id, entry.get('first_event', event_id))
+    shared = prefixes(value)
     for key in set(keys[:len(party)]) - {None}:
         entry = value['partners'][key]
         if allow_rename:
-            entry['counts'], entry['incomplete'] = totals(value, entry, _read(db, LEGACY_KEY) or {})
+            entry['counts'], entry['incomplete'] = totals(value, entry, legacy, shared)
         if not entry['ambiguous']:
             origin = value['origin']
             entry['counts'][origin] = entry['counts'].get(origin, 0) + 1
     value['victories'].append(token)
+    if value.get('history_recovered'):
+        value['victories'] = value['victories'][-VICTORIES:]
+        value['partners'] = telling(value['partners'], legacy.get('partners', ()))
     save(db, value)
-    legacy = _read(db, LEGACY_KEY) or {}
     return token not in legacy.get('victories', ())
 
 
