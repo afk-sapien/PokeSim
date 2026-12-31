@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from pokesim.pcvalue import rate
 from pokesim.planning import cost, jobs, rotation
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.monitor import STAND_DOWNS
@@ -374,6 +375,17 @@ def test_a_shiny_is_hunted_only_where_one_can_appear_and_none_is_held(fair):
     assert fair or {project['method'] for project in shinies} == {'fish'}
 
 
+def test_at_the_last_place_a_shiny_is_hunted_and_no_better_copy(monkeypatch):
+    c, snapshot, nav = done(party=(COMMON, replace(COMMON, species=sid(16))))
+    c.fair_dvs = lambda: True
+    c.pc_rated = lambda *args, **kwargs: rate([])
+    snapshot = replace(snapshot, party=(*snapshot.party, *[COMMON] * 4), box_counts=(19,) + (20,) * 11)
+    for goes, found in ((True, {True}), (False, set())):
+        monkeypatch.setattr('pokesim.pcvalue.Rating.goes_when_full', goes)
+        assert {bool(project.get('shiny')) for project in offered(c, snapshot, nav)[1]
+                if project.get('dv_hunt') or project.get('shiny')} == found
+
+
 def hunt(key, species, **changes):
     return {'key': key, 'method': 'grass', 'map': MAPS['ROUTE_1'], 'species': sid(species), 'dv_hunt': True,
             'repeat': True, 'initial_count': 1, 'catch_goal': 1, **changes}
@@ -382,7 +394,7 @@ def hunt(key, species, **changes):
 def weighed(candidates, tails, party=(COMMON,)):
     """What a draw of ``candidates`` offers, the projects by key and why each other was refused."""
     view = SimpleNamespace(s=postgame(party), nav=None, candidates=list(candidates), best_tails=tails, bars={}, skipped={},
-                           travel={project['key']: 10 for project in candidates}, labels={}, unfunded=[])
+                           travel={project['key']: 10 for project in candidates}, labels={}, unfunded=[], rated=lambda: [])
     options, projects, _, _ = Collection()._weigh(view, False, None)
     return options, projects, {key: why for key, (_, why, _) in view.skipped.items()}
 

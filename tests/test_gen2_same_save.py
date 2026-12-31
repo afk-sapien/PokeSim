@@ -101,7 +101,7 @@ def test_after_a_give_up_the_next_stall_loads_the_save_again():
 def test_a_stood_down_kind_is_not_offered_until_its_stand_down_runs_out(monkeypatch):
     emu, _, _ = searching()
     policy = emu.policy
-    monkeypatch.setattr(postgame, 'hunting', lambda policy, snapshot: True)
+    monkeypatch.setattr(postgame, 'hunting', lambda *args: True)
     monkeypatch.setattr(postgame, 'quality', lambda *args: {'kind': 'quality'})
     monkeypatch.setattr(postgame, 'shiny', lambda *args: shiny('Route 33'))
 

@@ -343,6 +343,28 @@ def test_a_better_copy_hunt_opens_only_when_the_battle_keeps_a_perfect_copy(data
     assert postgame.quality(policy, room, 'day')['species'] == 16
 
 
+def test_the_bots_shiny_hunt_runs_at_the_last_place_only_when_something_could_go_after_it(data, monkeypatch):
+    from pokesim import pcvalue
+    from pokesim.gen2 import kinds, postgame
+    policy = expedition(data)
+    monkeypatch.setattr(postgame, 'hunt_balls', lambda *args: 20)
+    monkeypatch.setattr(kinds, 'no_ball', lambda *args: False)
+    monkeypatch.setattr(postgame, 'shiny', lambda *args: {'kind': 'shiny'})
+    view = snapshot([lead()] * 6, [mon(16)])
+    only = pcvalue.Entry((0, 0), (16, 0), 'Pidgey', 5, dvs=(8,) * 5)
+    arrival = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(1,) * 5, friend=1)
+    under_way = {kind: {'kind': kind, 'species': 16, 'row': row(5), 'started': 1000, 'shinies': 0, 'seen': [], 'caught': 0}
+                 for kind in ('shiny', 'quality')}
+    for free, rows, runs in ((1, [only], False), (1, [only, arrival], True), (0, [only, arrival], False)):
+        rated = pcvalue.rate(rows)
+        policy.pc_rated = lambda snapshot, extra=(), rated=rated: rated
+        view.box_counts = (20 - free,) + (20,) * 13
+        assert bool(postgame.offer(policy, view, 'day', 'shiny')) is runs
+        assert postgame.offer(policy, view, 'day', 'quality') is None
+        assert postgame.done(policy, view, under_way['shiny'], 'day') is not runs
+        assert postgame.done(policy, view, under_way['quality'], 'day')
+
+
 def test_the_last_place_is_for_a_missing_entry_and_every_other_hunt_waits(data, monkeypatch):
     from pokesim import pcvalue
     from pokesim.gen2 import kinds, postgame, release

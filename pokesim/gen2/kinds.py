@@ -100,8 +100,8 @@ class Activity(Kind):
 
     def done(self, policy, snapshot, activity, current_time):
         from .collection import matching_time
-        from .release import full
-        if (full(policy, snapshot) or not snapshot.can_catch
+        from .release import full, shiny_full
+        if ((shiny_full if self.aim == 'shiny' else full)(policy, snapshot) or not snapshot.can_catch
                 or no_ball(policy, snapshot, activity['row'].get('species'))):
             return True
         if not matching_time(activity['row']['time'], current_time):
