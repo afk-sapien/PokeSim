@@ -59,9 +59,10 @@ def finish_rank(kind, level, short):
     return -level if kind == TRAIN and short else 0
 
 
-def for_last_place(works):
-    """``works`` while only the last free place is left: no shiny hunt beside a missing entry, which goes before it."""
-    missing = any(work.kind == CATCH and work.first for work in works)
+def for_last_place(works, full):
+    """``works``, and while the PC is ``full`` but for its last place no shiny hunt beside a missing entry, which goes
+    before it."""
+    missing = full and any(work.kind == CATCH and work.first for work in works)
     return [work for work in works if not (missing and work.kind == SHINY)]
 
 

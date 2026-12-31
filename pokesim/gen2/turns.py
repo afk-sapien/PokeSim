@@ -111,5 +111,4 @@ def take(rungs, ask, fun):
     for kind, names in RUNGS.items():
         for rung in names:
             ask(kind, rung, True)
-    works = [*rungs.works.values()]
-    rungs.settle(turns.rotation.order(for_last_place(works) if full(policy, rungs.snapshot) else works))
+    rungs.settle(turns.rotation.order(for_last_place([*rungs.works.values()], full(policy, rungs.snapshot))))

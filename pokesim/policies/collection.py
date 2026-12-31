@@ -2684,8 +2684,7 @@ class Collection:
             unpaid += [{**project, 'dv_hunt': dex(project['species']) in s.owned} for project in draw.unfunded]
         unpaid = [{**project, 'key': kinds.rules(project['method']).key(project)} for project in unpaid]
         works += [turn(project, option) for option, project in self._priced(draw, unpaid)]
-        works = self._ranked(draw, works)
-        works = self.rotation.order(rotation.for_last_place(works) if full(s, draw.rated) else works)
+        works = self.rotation.order(rotation.for_last_place(self._ranked(draw, works), full(s, draw.rated)))
         # A hunt with no end of its own and spare training do not keep the adventure unfinished.
         owed = bool(short) or any(work.first > bool(work.item[1].get('spare')) for work in works)
         self.finished = not owed and self.nothing_missing(s)
