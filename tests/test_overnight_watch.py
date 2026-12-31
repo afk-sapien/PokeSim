@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,30 @@ def test_each_test_step_syncs_once_and_runs_offline_after(tmp_path):
     ]
     assert log[-1] == '== passed'
     assert code == 0
+
+
+@pytest.mark.parametrize('killed', [False, True])
+def test_the_tests_wait_for_a_deploy_and_run_once_it_is_over_or_died(tmp_path, killed):
+    (tmp_path / 'gate').mkdir()
+    deploy = subprocess.Popen(['flock', '-o', str(tmp_path / 'gate' / 'deploy'), 'sleep', '50' if killed else '3'])
+    if killed:
+        threading.Timer(3, deploy.kill).start()
+    log, calls, code = watch(tmp_path, POKESIM_WATCH_GATE_WAIT='40')
+    assert '-- a deploy is under way, so the tests wait for it' in log
+    assert len([call for call in calls if ' pytest ' in call]) == 2 and log[-1] == '== passed' and code == 0
+    deploy.wait()
+
+
+def test_a_night_whose_wait_ends_in_a_deploy_leaves_the_tests_out_and_says_so(tmp_path):
+    (tmp_path / 'gate').mkdir()
+    deploy = subprocess.Popen(['flock', '-o', str(tmp_path / 'gate' / 'deploy'), 'sleep', '50'])
+    try:
+        log, calls, code = watch(tmp_path, POKESIM_WATCH_GATE_WAIT='4')
+    finally:
+        deploy.kill()
+    assert not [call for call in calls if ' pytest ' in call]
+    assert log[-1] == '== a deploy went first, tests not run: core pokesim' and code == 1
+    assert not [line for line in log if line.startswith('== FAILED')]
 
 
 def test_a_night_without_the_memory_for_two_workers_leaves_the_suite_out_and_says_so(tmp_path):

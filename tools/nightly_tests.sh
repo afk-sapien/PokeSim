@@ -16,6 +16,7 @@
 #   nightly <date> <sha7>: <N> of <M> tests did not run, since <worker> went down, <one of the first three>
 #   nightly <date> <sha7>: no network, tests not run (<the step that needed it>)
 #   nightly <date> <sha7>: too little memory, tests not run (<why>), see tools/test_workers.sh
+#   nightly <date> <sha7>: a deploy went first, tests not run (<how long it waited>)
 # A known failure is a replay that known_replays() in tools/preflight.py names.
 # What tools/main_checks.py finds on GitHub adds " | RED MAIN <what it found>" to the verdict. When GitHub cannot
 # be read before the tests nor after them, " | checks on main not read" is added, which fails nothing.
@@ -54,6 +55,8 @@ soakdir=$RESULTS/$DAY-soak
 soaklog=$soakdir/soak.log
 # How long the soak waits for a suite that still runs.
 SOAK_WAIT=${POKESIM_NIGHTLY_SOAK_WAIT:-3600}
+# How long the suite waits for a deploy, which goes first.
+DEPLOY_WAIT=${POKESIM_NIGHTLY_DEPLOY_WAIT:-3600}
 # Whether a check on main failed, and what the verdict line says of them.
 red=''
 on_main=''
@@ -290,10 +293,20 @@ EOF
     out=$(mktemp)
     # /tmp may be held in memory, so the tests' files go to a folder on disk beside the clone.
     rm -rf "$ROOT-tmp" && mkdir -p "$ROOT-tmp"
-    # The outer limit covers the waits for the heavy lock and for memory, and the inner one the tests alone.
-    TMPDIR=$ROOT-tmp timeout 3h sh tools/load_gate.sh heavy sh tools/test_workers.sh timeout 2h \
-      uv run -q --locked --extra dev pytest -q -rfEs -p no:cacheprovider --ignore=tests/browser 2>&1 | tee "$out"
-    rc=${PIPESTATUS[0]}
+    deploy_end=$((SECONDS + DEPLOY_WAIT))
+    rc=76
+    # 76 says that a deploy began while the suite waited for the heavy lock, so it lets go and waits again.
+    while [ "$rc" -eq 76 ]; do
+      if ! sh tools/load_gate.sh after-deploy $((deploy_end - SECONDS)); then
+        rm -rf "$ROOT-tmp" "$out"
+        not_run='a deploy went first' && broke "$ROOT" "one still ran after $DEPLOY_WAIT seconds"
+      fi
+      # The outer limit covers the waits for the heavy lock and for memory, and the inner one the tests alone.
+      TMPDIR=$ROOT-tmp timeout 3h sh tools/load_gate.sh heavy \
+        sh -c 'sh tools/load_gate.sh after-deploy 0 || exit 76; exec "$@"' sh sh tools/test_workers.sh timeout 2h \
+        uv run -q --locked --extra dev pytest -q -rfEs -p no:cacheprovider --ignore=tests/browser 2>&1 | tee "$out"
+      rc=${PIPESTATUS[0]}
+    done
     rm -rf "$ROOT-tmp"
     summary=$(grep -E '^(=+ )?[0-9]+ (passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?)\b.* in [0-9.]+s' "$out" | tail -1)
     # xdist names a test in an xdist_group with an @<group> suffix, which the ids drop.

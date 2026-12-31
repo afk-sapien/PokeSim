@@ -3,6 +3,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -223,6 +224,54 @@ def test_a_suite_without_the_replays_leaves_them_no_room_in_the_slice(tmp_path):
     done = subprocess.run(['sh', str(ROOT / 'tools' / 'test_workers.sh'), 'echo', 'pytest'], env=env,
                           check=True, capture_output=True, text=True)
     assert done.stdout == 'pytest -n 5\n'
+
+
+def deploying(gate):
+    """A fake deploy that holds its lock in the folder ``gate`` as a real one does."""
+    gate.mkdir(exist_ok=True)
+    process = subprocess.Popen(['flock', '-o', str(gate / 'deploy'), 'sh', '-c', 'echo ready; exec sleep 50'],
+                               stdout=subprocess.PIPE, text=True)
+    assert process.stdout.readline() == 'ready\n'
+    return process
+
+
+def test_a_night_with_a_deploy_runs_no_tests_and_says_so(tmp_path):
+    deploy = deploying(tmp_path / 'gate')
+    try:
+        verdict, calls, code = suite(tmp_path, POKESIM_NIGHTLY_DEPLOY_WAIT='1')
+    finally:
+        deploy.kill()
+    assert not [call for call in calls if ' pytest ' in call]
+    assert ': a deploy went first, tests not run (one still ran after 1 seconds)' in verdict[0]
+    assert code == 1
+
+
+def test_a_night_runs_its_tests_once_the_deploy_died(tmp_path):
+    deploy = deploying(tmp_path / 'gate')
+    killer = threading.Timer(1, deploy.kill)
+    killer.start()
+    began = time.monotonic()
+    verdict, calls, _ = suite(tmp_path, POKESIM_NIGHTLY_DEPLOY_WAIT='40')
+    assert len([call for call in calls if ' pytest ' in call]) == 1 and 'tests not run' not in verdict[0]
+    assert 1 <= time.monotonic() - began < 30
+
+
+def test_a_deploy_that_came_while_the_night_waited_for_the_heavy_lock_goes_first(tmp_path):
+    gate = tmp_path / 'gate'
+    gate.mkdir()
+    heavy = subprocess.Popen(['flock', '-o', str(gate / 'heavy'), 'sleep', '50'])
+    deploys = []
+
+    def deploy():
+        deploys.append(deploying(gate))
+        heavy.kill()
+    threading.Timer(2, deploy).start()
+    # Outside the heavy lock, unlike the other tests, and with no scope of its own.
+    verdict, calls, code = suite(tmp_path, POKESIM_LOAD_GATE_HEAVY='', POKESIM_LOAD_GATE_SLICE='',
+                                 POKESIM_NIGHTLY_DEPLOY_WAIT='5')
+    deploys[0].kill()
+    assert ': a deploy went first, tests not run (' in verdict[0] and code == 1
+    assert not [call for call in calls if ' pytest ' in call]
 
 
 @pytest.mark.parametrize('available, used', [('8700', 0), ('21311', 3000)])
