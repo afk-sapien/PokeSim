@@ -1738,7 +1738,7 @@ class Collection:
         if key != self.report_key:
             self.report_key = key
             self.report = self.describe(s)
-            presents.watch(self)
+            presents.watch(self, s)
 
     def _read_dojo_choice(self, s):
         for chosen, flag in ((106, 'EVENT_GOT_HITMONLEE'), (107, 'EVENT_GOT_HITMONCHAN')):

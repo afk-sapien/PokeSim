@@ -92,14 +92,14 @@ def test_the_copy_the_catch_leaves_over_is_held_for_two_game_days_and_told_in_th
     assert [event.title for event in c.take_activity_events()] == ['Caught Pidgey to give to a linked game']
     assert presents.KEY not in c.trade_holds
     c.clock += HELD
-    presents.watch(c)
+    presents.watch(c, after)
     assert c.present['copy'] is None and c.trade_gives(after) == set()
 
 
 def test_an_arrival_ends_the_wait_and_an_older_save_starts_it():
-    c, *_ = linked(copy='held')
+    c, snapshot, _ = linked(copy='held')
     c.trade_preferences = lambda: {**ARRIVED, 'another': {'state': FRIEND, 'place': 2}}
-    presents.watch(c)
+    presents.watch(c, snapshot)
     assert c.present == {'newest': 'another', 'since': c.clock, 'tried': None, 'copy': None}
     saved = c.state_dict()
     fresh = Collection()
@@ -127,7 +127,7 @@ def test_the_inventory_offers_the_arrival_of_a_full_pc_and_nothing_else(particip
     offered = lambda: [(row['position'], row['present']) for row in runtime_inventory(emu, snapshot)['offers']  # noqa: E731
                        if not row['last_copy']]
     policy.collection.clock, policy.collection.completed_champion = 10 * DAY, True
-    presents.watch(policy.collection)
+    presents.watch(policy.collection, snapshot)
     assert offered() == []
     policy.collection.clock += DAY
     assert offered() == [(2, 1)]
