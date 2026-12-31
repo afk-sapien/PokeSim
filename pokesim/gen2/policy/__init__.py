@@ -535,7 +535,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         if self._wants_iron_tail(snapshot) and self._start(Teach(231, 0), snapshot):
             return True
         if self.in_league(snapshot):
-            return bool(self.league_items(snapshot) or self.remedy(snapshot, cures=True))
+            return bool(self.league_items(snapshot) or self.field_cure(snapshot, league=True))
         if self.collection.get('tower') or self.collection.get('contest'):
             return False
         from ..champion_shop import use as champion_use

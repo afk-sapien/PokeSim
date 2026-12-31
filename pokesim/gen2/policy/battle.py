@@ -299,7 +299,7 @@ class BattlePart:
         if action:
             return action
         if (not turn.leaves and self.constant(snapshot) != 'BATTLE_TOWER_BATTLE_ROOM'
-                and self.remedy(snapshot, active=active)):
+                and self.remedy(snapshot, active, turn.opponent)):
             return Action(None, 0, 24)
         self.learning = False
         return self._leave_roamer(snapshot, mem, turn) or self._attack(snapshot, mem, turn, active)
@@ -1071,11 +1071,15 @@ class BattlePart:
         hp, maximum = player.hp, player.stats[0]
         if not 0 < hp < maximum * 0.55 or max((score for score, _ in options), default=0) >= snapshot.enemy_hp:
             return None
-        target = SimpleNamespace(enemy_species=mon.species, enemy_level=mon.level, enemy_hp=hp,
+        return slot if self.next_hit(snapshot, mon) < maximum / 2 else None
+
+    def next_hit(self, snapshot, mon):
+        """The HP the foe's best move takes from the battler ``mon`` on average."""
+        player, foe = self.reads.player, self.reads.enemy
+        target = SimpleNamespace(enemy_species=mon.species, enemy_level=mon.level, enemy_hp=player.hp,
             enemy_defense=player.stats[2], enemy_special_defense=player.stats[5], enemy_status=player.status)
         attacker = foe_attacker(snapshot, foe)
-        damage = max((self.move_score(move, attacker, target) for move in foe.moves), default=0)
-        return slot if damage < maximum / 2 else None
+        return max((self.move_score(move, attacker, target) for move in foe.moves), default=0)
 
     def move_score(self, mid, mon, snapshot):
         """The damage ``mon`` deals the target with move ``mid``, on average.
