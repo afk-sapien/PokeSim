@@ -83,6 +83,41 @@ def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data, mon
     assert policy.trade_spare(snapshot, wished=[SNORLAX]) is middle
 
 
+def test_a_full_game_offers_only_what_leaves_it_a_spare_to_let_go(real_data, monkeypatch):
+    from pokesim.gen2.policy import Policy
+    monkeypatch.setattr(trading, 'available_trade_item', lambda *args, **kwargs: 0)
+    monkeypatch.setattr(trading, 'compatible', lambda *args: True)
+    policy = Policy(real_data, seed=1, starter='chikorita')
+    policy.in_league = lambda snapshot: False
+    snapshot = gold_like()
+    snapshot.items = ()
+    weakest, middle, _ = sorted(snapshot.stored[4:], key=lambda m: sum(m.dvs))
+    key = lambda m: identity({'trainer_id': m.trainer_id, 'dvs': m.dvs, 'dex': m.species})  # noqa: E731
+    row = lambda m: {**vars(m), 'box': (m.box or 0) + 1, 'position': (m.position or 0) + 1, 'dex': m.species,  # noqa: E731
+                     'trade_key': key(m), 'trade_preference': 'locked' if key(m) in locked else 'auto'}
+    emu = SimpleNamespace(snapshot=snapshot, policy=policy, data=real_data, store=None)
+
+    def offered():
+        policy.trade_preferences = lambda: {name: {'state': 'locked'} for name in locked}
+        return {mon['trade_key'] for mon in trading.offers(emu, {'party': [], 'storage': {'pokemon': [
+            row(m) for m in snapshot.stored]}})}
+
+    def prepares(name):
+        try:
+            return bool(Preparation(emu, {'protect': [name]}).make_room(snapshot))
+        except ValueError:
+            return False
+
+    locked = {key(weakest)}
+    # The middle Snorlax is the one spare that may go, and its own preparation keeps it.
+    assert key(middle) not in offered() and not prepares(key(middle))
+    locked = set()
+    assert {key(weakest), key(middle)} <= offered() and all(map(prepares, offered()))
+    # With a free slot nothing has to go.
+    locked, snapshot.box_counts = {key(weakest)}, (19,) + (20,) * 13
+    assert key(middle) in offered()
+
+
 def test_a_refused_spare_stays_refused_where_it_moves_and_its_old_row_stays_open(real_data):
     """A release moves every later row up by one, so a refusal tied to the row would hit the wrong Pokémon."""
     from pokesim.gen2.policy import Policy

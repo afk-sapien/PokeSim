@@ -20,7 +20,8 @@ from ..screen import Screen
 from ..shortcuts import ShortcutRunner, gen1_ui
 from pokecore.identity import dex_of, legacy, same
 from ..trade import PREPARATION_FRAMES
-from ..trade.preferences import FRIEND, KEEP, answers, apply, base, identity, merged, only_match, stamped, tagged
+from ..trade.preferences import (FRIEND, KEEP, answers, apply, base, identity, kin, leaves_room, merged, only_match,
+                                 stamped, tagged)
 from ..web.pokedex import live_status
 
 log = logging.getLogger(__name__)
@@ -43,13 +44,21 @@ def with_queued_kept(preferences, snapshot, policy):
     return {**preferences, **{identity(mon): {'state': KEEP} for mon in held if requests.protects(mon)}}
 
 
-def sealed(snapshot, preferences, policy, sp=None):
-    """Whether the game's ``policy`` could not make room for a boxed offer. Without the stack pointer ``sp`` pc_list
-    guards some slots."""
+def room_for(emu, preferences, sp=None):
+    """The question whether the boxed Pokémon of a trade key can reach the party (preferences.leaves_room). Without the
+    stack pointer ``sp`` pc_list guards some slots."""
+    snapshot = getattr(emu, 'snapshot', None)
     if (len(getattr(snapshot, 'party', ())) < 6 or not getattr(snapshot, 'box_full', False)
             or getattr(snapshot, 'next_free_box', 0) is not None):
-        return False
-    return policy.release_choice(snapshot, guarded(snapshot, sp), merged(preferences)) is None
+        return lambda key: True
+    avoid = guarded(snapshot, sp)
+    keys = {(mon['box'], mon['position']): identity(mon) or '?' for mon in snapshot.storage_entries()}
+
+    def spare(kept=frozenset()):
+        return emu.policy.release_choice(snapshot, avoid | kept, merged(preferences))
+    first = keys.get(spare())
+    return leaves_room(first, lambda: spare({slot for slot, key in keys.items() if kin(key) == kin(first)}),
+                       lambda key: Preparation(emu, {'trade_key': key})._release_choice(snapshot, avoid, None))
 
 
 def answering(snapshot, preferences, key):
