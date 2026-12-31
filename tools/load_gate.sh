@@ -3,8 +3,8 @@
 # Usage: sh load_gate.sh pytest <command...>   one of five test slots (run pytest at -n 2)
 #        sh load_gate.sh heavy <command...>    replay batch, full suite or docker build, alone
 #        sh load_gate.sh after-deploy <s>      wait up to <s> seconds while a deploy is under way, else exit with 1
-# A deploy holds the lock file "deploy" from its first step to its last (flock -o <folder>/deploy <command...>), and
-# the lock goes with that process however it ends. Only the runs of the night ask for it, before the heavy lock.
+# A deploy holds a flock on the file "deploy" there from its first step to its last, which ends with its processes
+# even when they are killed. Only the runs of the night ask for it, before the heavy lock.
 # A heavy run, at most 6 worker processes, takes the heavy lock and all five slots.
 # The lock files live in POKESIM_LOAD_GATE, by default ~/.local/state/pokesim-load.
 # A heavy run exports POKESIM_LOAD_GATE_HEAVY=1, and a load gate inside it runs its command at once,
