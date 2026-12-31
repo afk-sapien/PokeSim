@@ -364,7 +364,7 @@ class StrategicPolicy(Teller, Policy):
         # The spare the run lets go next as (box, position). Trading never offers it.
         self.release_spare = None
         # Its (species, PC value text, rated row) for the journal, and whether the PC is full with nothing that may go.
-        self.release_note, self.pc_deadlock, self.release_stocked = None, False, False
+        self.release_note, self.pc_deadlock, self.release_waits = None, False, False
         # The story step that waits on bag room while the team trains in its place, for the journal.
         self.story_waits = None
         # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
@@ -770,8 +770,8 @@ class StrategicPolicy(Teller, Policy):
         self.pc_deadlock = False
         release = (self._release_target(s) if box_wanted(storage_headroom(s), self.release_spare is not None)
                    or self.release_pending(s) else None)
-        if release and not box_wanted(storage_headroom(s), False) and self.release_stocked:
-            # The rest of a refill would only take what the next trades need.
+        if release and not box_wanted(storage_headroom(s), False) and self.release_waits:
+            # The rest of a refill would only take what trades need or what would be caught again.
             release = None
         if release is None:
             self.release_spare = None
@@ -1816,7 +1816,7 @@ class StrategicPolicy(Teller, Policy):
                                   if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp)
         self.pc.partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         target = self.release_choice(snapshot, self.pc.avoid, self._preferences())
-        self.release_note, self.pc_deadlock, self.release_stocked = release_note()
+        self.release_note, self.pc_deadlock, self.release_waits = release_note()
         return target
 
     def release_choice(self, snapshot, avoid, preferences):
