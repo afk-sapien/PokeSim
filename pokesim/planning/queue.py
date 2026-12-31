@@ -5,6 +5,7 @@ functions here are pure. ``runtime/requests.py`` runs them for a live game.
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
 
 KEY = 'request-queue-v1'
@@ -136,6 +137,11 @@ class Queue:
     def keys(self):
         """The trade keys of the Pokémon the queue asks for."""
         return tuple(row.key for row in self.requests if row.key)
+
+
+def stones(requests):
+    """The evolution items ``requests`` need, as {item id: count}."""
+    return Counter(row.target['item'] for row in requests or () if row.kind == EVOLVE)
 
 
 def _edit(queue, version, requests, **changes):

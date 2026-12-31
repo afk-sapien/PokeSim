@@ -13,6 +13,7 @@ from pokesim.planning import queue as q
 from pokesim.policies import collection as rules
 from pokesim.policies import requests as asking
 from pokesim.policies import training
+from pokesim.policies.storage import StorageController
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.runtime.policy import PolicyContext
 from pokesim.runtime.requests import Requests
@@ -314,6 +315,32 @@ def test_a_project_set_aside_is_not_given_back_once_its_pokemon_is_queued():
     asked.edit({'op': 'cancel', 'id': 'h'})
     assert held_back(c, s, nav) and c.paused is None
     assert asked.running is None and set(asked.waits) == {'t', 'e'}
+
+
+@pytest.mark.parametrize('stone, first, other', [('MOON_STONE', (CLEFAIRY, 36), 39), ('FIRE_STONE', (37, 38), 58)])
+def test_the_stone_a_request_waits_for_works_on_no_other_pokemon(stone, first, other):
+    asker = one(first[0])
+    c, s, nav = world(asker, one(other))
+
+    def parents(count):
+        held = replace(s, items=((ITEMS[stone], count), (ITEMS['POKE_BALL'], 10)))
+        return {SPECIES[p['parent']]['dex'] for p in c.offers(held, nav, random.Random(3))[1].values() if p['method'] == 'evolve'}
+    assert other in parents(1)
+    ask(c, replace(evolve(asker, first[1]), target={**evolve(asker, first[1]).target, 'item': ITEMS[stone]}))
+    assert other not in parents(1) and other in parents(2)
+
+
+def test_the_pokemon_of_the_work_set_aside_keeps_its_plan_role_while_a_request_runs():
+    eevee, c, s, nav = eevee_world()
+    key = own_project(c, s, nav, eevee, 'evolve')['trainee_key']
+    assert key in StorageController.plan_inputs(c.project, c, s)[1]
+    asked = ask(c, hunt())
+    step(c, s)
+    draw(c, s, nav)
+    assert asked.running == 'h' and c.paused['project']['trainee_key'] == key
+    assert key in StorageController.plan_inputs(c.project, c, s)[1]
+    c.paused = None
+    assert key not in StorageController.plan_inputs(c.project, c, s)[1]
 
 
 def test_a_save_made_before_the_request_does_not_bring_the_project_back():
