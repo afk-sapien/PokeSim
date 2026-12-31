@@ -9,7 +9,7 @@ from pokesim.gen2.policy import Goal
 from pokesim.gen2.policy.state import Saved
 from pokesim.gen2.turns import LOOK as LOOK_AGAIN
 from pokesim.planning.jobs import CATCH, MARATHON
-from pokesim.planning.sights import DAY, LIMIT, LOOK, PICTURE, SETTLE
+from pokesim.planning.sights import DAY, LIMIT, LOOK, OWN, PICTURE, SETTLE
 from pokesim.policies.marathon import INTERVAL
 from test_gen2_requests import hunt, queue
 from test_gen2_turns import ALL, Run
@@ -58,6 +58,8 @@ def look(run, text=None, frames=12, tiles=None):
 
 @pytest.mark.parametrize('row', sights.BY_KEY.values(), ids=lambda row: row.key)
 def test_every_row_names_a_person_of_the_cartridge_and_plain_words(row, data):
+    if row.key in OWN and data.game != 'crystal':
+        pytest.skip('Only Crystal has the show')
     assert len(row.stops) == 1 or row.lost or row.key in sights.KURT
     for stop in row.stops:
         assert (stop.map == sights.CENTER or isinstance(stop.who, tuple)

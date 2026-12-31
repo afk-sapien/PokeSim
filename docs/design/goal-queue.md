@@ -111,6 +111,7 @@ Once a game day a finished adventure visits a place or a person only to see it, 
 - At the best moment the bot stops for four seconds and the journal gets its one line with that picture. A visit that never shows the moment does not count. Only the first visit to a place is among the highlights and sends a notice. Later ones show under Everything in the journal.
 - A visit ends after 20 game minutes at the latest. Whether it worked or not, the place rests for three game days. A place with no way to it, a full bag or too little money makes it wait.
 - The slot machines are played for 20 spins of three coins or five game minutes at most, and won coins stay in the Coin Case. A game with fewer than nine coins buys 50 when it holds 20,000 or more and nothing else waits for the money. While a prize Pokémon is missing the coins are saved for it. The picture shows the first win, or the end of the last spin.
+- Crystal's visit to Buena at the Radio Tower has a turn of its own each evening beside the one a day (`gen2/buena.py`). The bot hears the show beside her, tells her the word for a point and takes a Rare Candy for three. It starts before 23:30, so it never runs past midnight. The points stay while the bag or the item storage has no place for a candy, and her offer of a phone number gets a no.
 - The Queue page says nothing about it, as with the other visits.
 
 ### League, Battle Tower and Bug-Catching Contest
