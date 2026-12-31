@@ -22,6 +22,13 @@ def test_contest_only_species_are_available(real_data):
                if source['kind'] == 'contest')
 
 
+def test_the_plan_names_the_swarms_the_phone_friends_call_about(real_data):
+    from pokesim.gen2.item_sources import CALLERS
+    swarms = {species: source for species, row in rows(real_data).items() for source in row['sources'] if source['kind'] == 'swarm'}
+    assert not any(source['planned'] for source in swarms.values())
+    assert set(swarms) == {row.swarm for row in CALLERS if row.swarm and real_data.game in row.games}
+
+
 def test_the_one_snorlax_gifts_and_prizes_are_hardest_to_get_again(real_data):
     from pokesim.gen2.release import hard
     found = hard(real_data)

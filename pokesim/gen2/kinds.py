@@ -109,8 +109,11 @@ class Activity(Kind):
         return self.searched(policy, snapshot, activity) or bool(activity.get('capped'))
 
     def searched(self, policy, snapshot, activity):
-        shinies = sum(mon.shiny for mon in pg.held(snapshot))
-        return shinies > activity['shinies'] or standing_down(policy, self.stall_key(activity))
+        return self.found(policy, snapshot, activity) or standing_down(policy, self.stall_key(activity))
+
+    def found(self, policy, snapshot, activity):
+        """Whether the search brought what it was for."""
+        return sum(mon.shiny for mon in pg.held(snapshot)) > activity['shinies']
 
     def finish(self, policy, data, activity):
         data['finished'] += 1
@@ -146,7 +149,7 @@ class Quality(Activity):
     def counters(self, record):
         return (record['species'],)
 
-    def searched(self, policy, snapshot, activity):
+    def found(self, policy, snapshot, activity):
         new = {repr(row) for row in activity['seen']}
         species = activity['species']
         bars = pg.bars(policy, species, [dvs for _, dvs in activity['seen']])
@@ -158,7 +161,7 @@ class Quality(Activity):
                 # Better as the PC counts it (pcvalue.worth).
                 better = better or pg.tail(policy.data, mon) * RARITY_STEP <= bars.get(group(species, mon.dvs), math.inf)
         activity['better'] = activity.get('better') or better
-        return activity['better'] or standing_down(policy, hunt_key(species))
+        return activity['better']
 
     def finish(self, policy, data, activity):
         super().finish(policy, data, activity)

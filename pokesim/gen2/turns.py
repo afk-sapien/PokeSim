@@ -104,6 +104,9 @@ def take(rungs, ask, fun):
             ask(turns.rotation.kind, turns.rung, False)
             if rungs.active():
                 return
+        elif turns.rung is not None and not turns.rotation.stopped:
+            from .swarms import rest
+            rest(policy, rungs.snapshot, turns.rotation.kind)
         turns.end(policy)
     fun()
     if rungs.active() and not rungs.survey:
