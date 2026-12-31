@@ -1,9 +1,11 @@
 """The presents of Gold, Silver and Crystal (trade/presents.py): which are offered, and the hunt for one.
 
 The record is ``KEY`` in the collection. While the hunt runs it also names its 'species' and how many were held
-'before', and the Pokédex hunt catches one as for a returned in-game trade (npc_trades.hunt_partners).
+'before', and the Pokédex hunt catches one as for a returned in-game trade (npc_trades.hunt_partners). 'missed' is the
+species of the last hunt that brought none.
 """
 from collections import Counter
+from itertools import islice
 
 from pokecore.timecapsule import compatible
 
@@ -51,14 +53,16 @@ def hunt(policy, snapshot):
 
 
 def _search(policy, snapshot, saved):
-    """The record ``saved`` of a running hunt, which ends with its catch or its time."""
-    from .collection import held_counts
+    """The record ``saved`` of a running hunt, which ends with its catch, its time or a battle that left the foe."""
+    from .collection import deferred, held_counts
     species = saved['species']
     if held_counts(policy, snapshot)[species] > saved['before']:
         spare = presents.left_over(policy.pc_rated(snapshot), species, snapshot.active_box)
         policy.present_caught = species if spare else None
         return {**saved, 'species': None, 'copy': spare and [[spare.trainer_id, list(spare.dvs)], spare.species]}
-    return {**saved, 'species': None} if policy.clock - saved['tried'] >= HUNT else saved
+    if policy.clock - saved['tried'] >= HUNT or deferred(policy, snapshot, species):
+        return {**saved, 'species': None, 'missed': species}
+    return saved
 
 
 def _wait(policy, snapshot, saved):
@@ -82,22 +86,28 @@ def closed(policy, snapshot, species):
 
 def common(policy, snapshot):
     """The held species met most often in the grass of the nearest map that has a common one, or None. One that every
-    linked game can get goes first. None while the wild has a missing entry, which goes before it."""
-    from .collection import held_counts
+    linked game can get goes first, and the one the last hunt missed goes last. A species the battle would leave is
+    none. None while the wild has a missing entry, which goes before it."""
+    from .collection import deferred, held_counts
     from .postgame import huntable, reachable
     found, held = huntable(policy, snapshot), held_counts(policy, snapshot)
     if found.keys() - set(snapshot.owned):
         return None
     asked = {*policy.returned, *policy.partners, *(species for species, count in policy.demand.items() if count)}
-    choices = []
+    choices, missed = [], (policy.collection.get(KEY) or {}).get('missed')
+
+    def caught(species, rows):
+        return not deferred(policy, snapshot, species) and not any(
+            policy.leaves_wild(snapshot, species, level) for level in {row['level'] for row in rows})
     for species in {species for species in found if held[species]} - asked:
         rows = [row for row in found[species] if row['method'] == 'grass' and row['time'] in TIMES]
         for (mid, least), fits in common_places(policy.data, rows).items():
             route = policy.nav.walk(snapshot, mid)
             if route is not None:
-                choices.append((not fits, len(route), -least, species, mid, [row for row in rows if row['map'] == mid]))
-    return next((species for *_, species, _, rows in sorted(choices, key=lambda row: row[:5])[:6]
-                 if reachable(policy, snapshot, rows)), None)
+                choices.append((species == missed, not fits, len(route), -least, species, mid,
+                                [row for row in rows if row['map'] == mid]))
+    ranked = ((species, rows) for *_, species, _, rows in sorted(choices, key=lambda row: row[:6]) if caught(species, rows))
+    return next((species for species, rows in islice(ranked, 6) if reachable(policy, snapshot, rows)), None)
 
 
 def common_places(data, rows):
