@@ -1251,6 +1251,8 @@ class StrategicPolicy(Teller, Policy):
         return None
 
     def _offer_supplies(self, s, choice, in_league):
+        if sights.carries(self.collection.project):
+            return
         goal = choice.goal
         supplies = self.shop.plan(s, goal, self.collection.project, requested_goal=self.goal.key,
                                   healing=self.heal.latched, in_league=in_league,
@@ -2018,7 +2020,8 @@ class StrategicPolicy(Teller, Policy):
     def _tm_offers(self, s, goal, in_league, choice):
         from .. import tm_shop, champion_shop
         teach = choice.errand_candidate('teach_tm', 'moves')
-        if not self.tm_moves or self.heal.latched or in_league or not choice.wins(teach):
+        if (not self.tm_moves or self.heal.latched or in_league or not choice.wins(teach)
+                or sights.carries(self.collection.project)):
             return goal, None
         monitor = self.collection.director.monitor
         now = self.clock

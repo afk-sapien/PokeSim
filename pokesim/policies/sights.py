@@ -7,7 +7,8 @@ from ..planning import sights
 from ..planning.sights import Sight, Stop
 from ..ram import W_TILEMAP
 from ..strategy_data import ITEMS, MAPS, WORLD, event_set
-from .menus import select, tap
+from .gates import DRINKS
+from .menus import MenuDecision, select, tap
 from .navigation import DIRS, FACING
 from .progression import BAG_SLOTS, YELLOW, Goal, approaches_to, followed
 from .team import stays_in_party
@@ -21,6 +22,16 @@ WAKE = Stop(PIKACHU)
 
 # "Are you in a hurry?" in Red and Blue, "Do you want me to show you again?" in Yellow.
 SHOW_ME = 0 if YELLOW else 1
+
+
+def _drink(item, name, number, move):
+    """The girl on the roof of the Celadon store gives a TM for each kind of drink from the machine beside her."""
+    return Sight(item.lower(), 'Bringing a drink to a thirsty girl in Celadon City',
+                 f'A thirsty girl in Celadon City gave away TM{number}, {move}, for a {name}',
+                 (Stop('CELADON_MART_ROOF', 'VENDING_MACHINE1', DRINKS.index(item), buys=item),
+                  Stop('CELADON_MART_ROOF', 'LITTLE_GIRL'), Stop(CENTER, stores=200 + number)),
+                 shows='RECEIVED', money=350, room=True, flag=f'EVENT_GOT_TM{number}')
+
 
 ROWS = (
     Sight('diploma', 'Fetching the diploma for a finished Pokédex', 'Received the diploma for a finished Pokédex!',
@@ -52,6 +63,9 @@ ROWS = (
     Sight('itemfinder', "Visiting Professor Oak's aide on Route 11",
           "Professor Oak's aide on Route 11 gave away the Itemfinder", (Stop('ROUTE_11_GATE_2F', 'AIDE'),),
           shows='THERE ARE ITEMS ON', owned=30, room=True, flag='EVENT_GOT_ITEMFINDER'),
+    _drink('FRESH_WATER', 'Fresh Water', 13, 'Ice Beam'),
+    _drink('SODA_POP', 'Soda Pop', 48, 'Rock Slide'),
+    _drink('LEMONADE', 'Lemonade', 49, 'Tri Attack'),
     Sight('slots', 'Playing the slot machines in Celadon City', 'Won a spin at the slot machines in Celadon City',
           (Stop('GAME_CORNER', (5, 8, 'up')), Stop('GAME_CORNER', (14, 15, 'left')), Stop('GAME_CORNER', (14, 14, 'left'))),
           lost='Lost every spin at the slot machines in Celadon City'),
@@ -87,6 +101,20 @@ def playable(s):
             and (s.coins >= sights.COINS or s.money >= max(sights.RICH, sights.COINS_PRICE + funds_needed(s))))
 
 
+def stop_of(s, row, run):
+    """The stop ``run`` is at. A machine is passed by while the bag holds what it sells."""
+    stop = sights.stop_of(row, run, s.coins)
+    if stop.buys and not run.get('opened') and dict(s.items).get(ITEMS[stop.buys]):
+        run['stop'] += 1
+        return row.stops[run['stop']]
+    return stop
+
+
+def carries(run):
+    """Whether the visit ``run`` is on its way with a gift for the PC, which no shop trip may sell and nobody learns."""
+    return bool(run and run['method'] == 'sight' and run['stop'] and BY_KEY[run['sight']].stops[-1].stores)
+
+
 def goal(s, row, stop, centers):
     """The goal at ``stop``."""
     where = {'key': 'collect_sight', 'title': row.title, 'reason': 'Take a break between two jobs'}
@@ -118,7 +146,10 @@ def act(policy, s, scr, kind, mem):
         text = None
     if run.get('opened') or text is not None and at_stop(policy, s):
         run['opened'], policy.progress_frame = True, s.frame
-        return look(policy, row, stop, text, scr, kind, s.coins)
+        if stop.stores and kind == 'pc_root' and dict(s.items).get(stop.stores) and not run.get('stored'):
+            run['stored'] = True
+            return policy._menu_decision(MenuDecision(tap('b'), 'Store the TM', request=('deposit_item', stop.stores)), s)
+        return look(policy, row, stop, text, scr, kind, s.coins, dict(s.items))
     return beside_pikachu(policy, s, mem) if text is None and stop.map == PIKACHU else None
 
 
@@ -127,7 +158,7 @@ def at_stop(policy, s):
     return not s.in_battle and (s.map, s.x, s.y) in followed(policy.goal, policy.nav).targets
 
 
-def look(policy, row, stop, text, scr, kind, coins=0):
+def look(policy, row, stop, text, scr, kind, coins=0, items=()):
     """The press the scene of ``stop`` waits for."""
     policy.reason = 'Take a moment to look around'
     press = sights.follow(row, policy.collection.project, policy.clock, text, coins)
@@ -135,8 +166,13 @@ def look(policy, row, stop, text, scr, kind, coins=0):
         policy.collection.activity_events.append(sights.entry(row, policy.collection.sights, press == 'lost'))
     if press in ('picture', 'lost', 'wait'):
         return tap(None, 0, 12)
-    if press == 'answer' and kind in ('yes_no', 'pc_root'):
+    if stop.stores and kind == 'pc_root':
+        return tap('b', 6, 24)
+    if press == 'answer' and kind in ('yes_no', 'pc_root', 'vending'):
         return select(scr, stop.answer)
+    if press == 'answer' and kind == 'list' and row.stops[0].buys:
+        # The girl lists the drinks in the bag, in the order of the machine.
+        return select(scr, [drink for drink in DRINKS if items.get(ITEMS[drink])].index(row.stops[0].buys), scroll=True)
     # B is NO, and the cursor of a slot machine starts on YES.
     return tap('b' if press in ('b', 'no') else 'a', 6, 24)
 

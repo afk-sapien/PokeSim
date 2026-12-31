@@ -381,6 +381,79 @@ def test_the_counter_comes_before_the_machine_only_without_coins_and_not_once_th
     assert (goal.key, goal.targets) == ('collect_sight', ((MAPS['GAME_CORNER'], 14, 15),))
 
 
+DRINKS = {'fresh_water': ('FRESH_WATER', 13), 'soda_pop': ('SODA_POP', 48), 'lemonade': ('LEMONADE', 49)}
+
+
+@pytest.mark.parametrize('key, drink, number', [(key, *row) for key, row in DRINKS.items()])
+def test_a_drink_is_bought_for_the_girl_on_the_roof_only_when_the_bag_has_none(key, drink, number):
+    c, snapshot, _ = finished()
+    row = sights.BY_KEY[key]
+    snapshot = replace(snapshot, money=350, items=(), event_flags=flags('EVENT_GOT_POKEDEX'))
+    flag, roof = f'EVENT_GOT_TM{number}', MAPS['CELADON_MART_ROOF']
+    assert row.flag == flag and sights.ready(snapshot, row) and not sights.ready(replace(snapshot, money=349), row)
+    assert not sights.ready(replace(snapshot, event_flags=flags('EVENT_GOT_POKEDEX', flag)), row)
+    run = places.offer(row, 0)
+    assert {spot for spot in c.goal(snapshot, run).targets} & {(roof, 10, 2)} and run['stop'] == 0
+    held = replace(snapshot, items=((ITEMS[drink], 1),))
+    # The purchase itself must not end the stop while the machine still talks.
+    run['opened'] = True
+    c.goal(held, run)
+    assert run['stop'] == 0
+    del run['opened']
+    c.goal(held, run)
+    assert run['stop'] == 1
+
+
+@pytest.mark.parametrize('key, place', [('fresh_water', 0), ('soda_pop', 1), ('lemonade', 2)])
+def test_the_right_drink_is_chosen_at_the_machine_and_from_the_girls_list(monkeypatch, key, place):
+    c, snapshot, _ = finished()
+    row, chosen = sights.BY_KEY[key], []
+    monkeypatch.setattr(sights, 'select', lambda scr, target, **kwargs: chosen.append((target, kwargs)))
+    policy = SimpleNamespace(collection=c, clock=0, reason='')
+    held = {**dict(snapshot.items), **{ITEMS[drink]: 1 for drink, _ in DRINKS.values()}}
+    c.project = {**places.offer(row, 0), 'opened': True}
+    sights.look(policy, row, row.stops[0], 'FRESH WATER SODA POP LEMONADE', None, 'vending')
+    c.project['stop'] = 1
+    sights.look(policy, row, row.stops[1], 'GIVE HER A DRINK?', None, 'yes_no', items=held)
+    sights.look(policy, row, row.stops[1], 'WHICH DRINK?', None, 'list', items=held)
+    # A drink the bag lacks is not on her list.
+    del held[ITEMS['FRESH_WATER']]
+    if place:
+        sights.look(policy, row, row.stops[1], 'WHICH DRINK?', None, 'list', items=held)
+    assert chosen == [(place, {}), (0, {}), (place, {'scroll': True})] + [(place - 1, {'scroll': True})] * bool(place)
+
+
+def test_the_tm_goes_to_the_pc_once_and_the_visit_ends_even_when_the_pc_takes_none(monkeypatch):
+    c, snapshot, _ = finished()
+    row, asked = sights.BY_KEY['fresh_water'], []
+    policy = SimpleNamespace(collection=c, clock=0, reason='', goal=None, nav=None,
+                             _menu_decision=lambda decision, s: asked.append(decision.request) or 'request')
+    monkeypatch.setattr(sights, 'at_stop', lambda policy, s: True)
+    c.project = {**places.offer(row, 0), 'stop': 2}
+    s, scr = replace(snapshot, items=((213, 1),)), SimpleNamespace(text='LOG OFF')
+    assert sights.act(policy, s, scr, 'pc_root', None) == 'request' and asked == [('deposit_item', 213)]
+    assert [action.button for action in sights.act(policy, s, scr, 'pc_root', None)][:1] == ['b'] and len(asked) == 1
+
+
+@pytest.mark.parametrize('key, stop, asked', [
+    ('fresh_water', 0, 2), ('fresh_water', 1, 0), ('fresh_water', 2, 0), ('museum', 1, 2)])
+def test_a_tm_on_its_way_to_the_pc_is_neither_sold_nor_taught(monkeypatch, key, stop, asked):
+    from unittest.mock import Mock
+
+    from pokesim.policies.strategic import StrategicPolicy
+    _, snapshot, _ = finished()
+    policy, choice = StrategicPolicy(1), Mock()
+    policy.collection.project = {**places.offer(sights.BY_KEY[key], 0), 'stop': stop}
+    policy.tm_moves = {213: 58}
+    policy.shop.plan = Mock(return_value=SimpleNamespace(goal=choice.goal, prepared=False, abandon=None))
+    monkeypatch.setattr(policy, '_commit_supplies', Mock())
+    options = Mock(return_value=((), None, None))
+    monkeypatch.setattr(policy, '_tm_options', options)
+    policy._offer_supplies(snapshot, choice, False)
+    policy._tm_offers(snapshot, choice.goal, False, choice)
+    assert policy.shop.plan.call_count + options.call_count == asked
+
+
 def test_the_journal_says_whether_a_spin_won():
     c, _, _ = finished()
     row = sights.BY_KEY['slots']
