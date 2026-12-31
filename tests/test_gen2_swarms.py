@@ -250,7 +250,7 @@ def test_both_choices_of_a_hunt_leave_out_a_swarm_that_rests(day, monkeypatch):
 
 
 @pytest.mark.parametrize('place', [None, 'grass'])
-def test_a_hunt_a_person_asked_for_keeps_its_count_and_only_moves_when_the_swarm_ends(real_data, monkeypatch, place):
+def test_a_hunt_a_person_asked_for_keeps_its_count_and_moves_as_the_swarm_comes_and_goes(real_data, monkeypatch, place):
     from pokesim.gen2 import collection, places
     data = copy(real_data)
     here, other = data.map_ids['ROUTE_35'], data.map_ids['ROUTE_34']
@@ -260,7 +260,7 @@ def test_a_hunt_a_person_asked_for_keeps_its_count_and_only_moves_when_the_swarm
     data.encounters, data.days, data.swarms = [row(here, 1), row(other, 5)], {}, {here: [row(here, 30)]}
     chosen = place and f'{place}:{here}'
     policy, snapshot, mem = adventure(data, rows=[hunt(species=YANMA, success='shiny', place=chosen)])
-    now = [(here,)]
+    now = [()]
     monkeypatch.setattr(swarms, 'read_swarms', lambda memory, game: now[0])
     monkeypatch.setattr(collection, 'encounter_points', lambda *args, **options: [(30, 9, None)])
     monkeypatch.setattr(places, 'closed', lambda *args: None)
@@ -272,12 +272,18 @@ def test_a_hunt_a_person_asked_for_keeps_its_count_and_only_moves_when_the_swarm
         assert requests._hunt(policy, snapshot, mem, Goal, asked)[1] is None
         policy.requests.run('a')
         return policy.collection['request']['row']
+    first = step()
+    assert (first['map'], first['chance']) == ((here, 1) if place else (other, 5))
+    policy.requests.saw()
+    before = policy.requests.view()
+    # The swarm starts while the hunt runs elsewhere.
+    now[0] = (here,)
+    moved = step()
+    assert (moved['map'], moved['chance']) == (here, 30)
+    assert policy.requests.view() == before and policy.requests.running == 'a'
     # The bot's own turn waits under the request, at the same swarm.
     record = {'kind': 'quality', 'species': YANMA, 'row': row(here, 30), 'suspended': True, 'seen': [], 'caught': 0}
     policy.collection['postgame'] = {'activity': kinds.start(kinds.activity(record), record), 'finished': 0}
-    assert (step()['map'], step()['chance']) == (here, 30)
-    policy.requests.saw()
-    before = policy.requests.view()
     now[0] = ()
     moved = step()
     assert (moved['map'], moved['chance']) == ((here, 1) if place else (other, 5))

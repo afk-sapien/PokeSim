@@ -41,17 +41,19 @@ def _spent(policy, snapshot):
 
 def _move(policy, ended, today):
     """Drop the bot's own hunts at the places ``ended``, (map, method), and let a person's hunt there move on. ``today``
-    is the species that swarm now."""
+    is the species that swarm now, and a hunt for one of them elsewhere looks for its place anew as well."""
+    def moves(row):
+        return _at(row, ended) or bool(row) and row['species'] in today and not swarming(policy, row)
+
     state = policy.collection
-    target, asked = state.get('target'), state.get('request')
-    # A hunt for a species that began to swarm looks for its place anew as well.
-    if _at(target, ended) or target and target['species'] in today and not swarming(policy, target):
+    asked = state.get('request')
+    if moves(state.get('target')):
         state['target'] = None
     if _at(postgame.searching(policy), ended):
         postgame.own(policy)
         postgame.finish(policy)
-    if asked and _at(asked.get('row'), ended):
-        # The hunt a person asked for goes on, at the best place there is now.
+    if asked and moves(asked.get('row')):
+        # It goes on at the best place there is now, or stays at the one the person chose (requests._hunt).
         state['request'] = asked.replace(spot=None)
 
 
