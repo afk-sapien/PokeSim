@@ -580,13 +580,20 @@ def give_way(rated, need, inputs):
 
 def last_resort(rows, no_place):
     """``rows`` in which the most common copy that ``yields`` may go, while no other one of the PC may, and after those
-    the oldest of the newest arrivals. An arrival, or one rarer than one in 1,000, goes only with ``no_place`` (Inputs),
-    so the next swap has one. A row taken over from an earlier rating is first set back."""
+    the newest arrivals, those that a copy that stays covers first and each time the oldest. An arrival, or one rarer than
+    one in 1,000, goes only with ``no_place`` (Inputs), so the next swap has one. A row taken over from an earlier rating
+    is first set back."""
     rows = [replace(row, status='floor', covered=False, last=False) if row.yields and row.last else row for row in rows]
     ready = [place for place, row in enumerate(rows)
              if row.yields and (no_place or not row.entry.friend and row.rarity >= 1 / 1000)]
     if ready and not any(may_go(row) for row in rows if row.entry.slot != INCOMING):
-        place = min(ready, key=lambda place: (rows[place].entry.friend, -(rows[place].rarity or 1), _rank(rows[place])))
+        stay = list(filter(staying, rows))
+
+        def turn(place):
+            row = rows[place]
+            alone = bool(row.entry.friend) and not any(covers(other, row) for other in stay)
+            return bool(row.entry.friend), alone, row.entry.friend, -(row.rarity or 1), _rank(row)
+        place = min(ready, key=turn)
         rows[place] = replace(rows[place], status='spare', covered=True, last=True)
     return rows
 
