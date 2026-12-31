@@ -342,7 +342,7 @@ def test_a_covered_league_winner_is_left_out_of_gen2_trades(wins, monkeypatch):
     assert [row.covered for row in policy.pc_rated(view) if row.entry.slot] == [False, True, True]
     monkeypatch.setattr(league, 'apply', lambda payload, store, data: {'storage': {'pokemon': [
         {'box': 1, 'position': place, 'elite_four_wins': wins} for place in (1, 2, 3)]}})
-    gives, trained = trading._given(SimpleNamespace(policy=policy, store=None, data=None), {}, view)
+    gives, trained, _ = trading._given(SimpleNamespace(policy=policy, store=None, data=None), {}, view)
     assert gives == trained == ({(1, 2)} if not wins else set())
 
 
