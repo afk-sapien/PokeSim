@@ -122,6 +122,29 @@ def test_navigator_compiled_and_python_routes_match_after_graph_mutations(run, m
     assert nav._compiled_graph is not None
 
 
+def test_both_searches_take_every_door_of_every_map_the_same_way(run, monkeypatch):
+    plain, fast = navigation.Navigator(), navigation.Navigator()
+    doors = 0
+    for m, world in navigation.WORLD.items():
+        for warp in world['warps']:
+            x, y = warp[:2]
+            goal = plain._warp(m, warp)
+            squares = [(m, x, y)] + [(m, x + dx, y + dy) for dx, dy in navigation.DIRS.values()]
+            for square in squares:
+                if goal is None or plain._tile(world, *square[1:]) is None:
+                    continue
+                paths = []
+                for nav, kernel in ((plain, None), (fast, run)):
+                    monkeypatch.setattr(compiled, 'kernel', lambda kernel=kernel: kernel)
+                    nav.path.clear()
+                    nav.route(square, [goal], 0, limit=60)
+                    paths.append(list(nav.path))
+                assert paths[0] == paths[1], (square, goal)
+                doors += bool(paths[0])
+    assert doors > 1000
+    assert plain._compiled_graph is None and fast._compiled_graph is not None
+
+
 def test_python_backend_environment_never_constructs_kernel(monkeypatch):
     monkeypatch.setenv('POKESIM_NAVIGATION_BACKEND', 'python')
     monkeypatch.setattr(compiled, '_kernel', object())
