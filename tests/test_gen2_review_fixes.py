@@ -148,7 +148,7 @@ def contest_case(monkeypatch, day=2, flags=0, decisions=100, started=0):
     data = SimpleNamespace(maps={1: {'constant': 'ROUTE_35'}})
     policy = SimpleNamespace(memory=None, data=data, decisions=decisions, clock=decisions, monitor_tables={},
                              collection={'contest': {'entered': False, 'started': started}})
-    snapshot = SimpleNamespace(map=1, x=5, y=5)
+    snapshot = SimpleNamespace(map=1, x=5, y=5, can_catch=True)
     return contest, policy, snapshot
 
 

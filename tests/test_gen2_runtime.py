@@ -1649,6 +1649,17 @@ def test_contest_respects_days_and_completed_daily_entry(real_data):
     assert journey(policy, snapshot, Goal) is None
     memory[tuple(real_data.symbols['wCurDay'])] = 2
     assert journey(policy, snapshot, Goal).key == 'contest_enter'
+    # A catch on the walk filled the open box, so the officer would turn the player away again and again.
+    snapshot.can_catch = False
+    policy.storage_goal = lambda snapshot: Goal('storage', 'Boxes', 'GOLDENROD_POKECENTER_1F', 9, 2, 'up')
+    assert journey(policy, snapshot, Goal).key == 'collection_box'
+    snapshot.can_catch = True
+    assert journey(policy, snapshot, Goal).key == 'contest_enter'
+    # Only the last place is left.
+    snapshot.party, snapshot.box_counts = (None,) * 6, (20,) * 13 + (19,)
+    assert journey(policy, snapshot, Goal) is None and 'contest' not in policy.collection
+    del snapshot.box_counts
+    assert journey(policy, snapshot, Goal).key == 'contest_enter'
     policy.collection.pop('contest')
     memory[tuple(real_data.symbols['wDailyFlags1'])] = 2
     assert journey(policy, snapshot, Goal) is None
