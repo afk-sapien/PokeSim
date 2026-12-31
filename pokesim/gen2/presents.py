@@ -7,7 +7,6 @@ from collections import Counter
 
 from pokecore.timecapsule import compatible
 
-from .. import pcvalue
 from ..trade import presents
 from .facts import facts
 from .release import PRESENT as KEY, full, holds, partner, shiny_full
@@ -21,16 +20,16 @@ HUNT = 216000
 TIMES = 'morning', 'day', 'night'
 
 
-def gives(row):
-    """Whether a trade may have the PC's ``row``. It never takes a trained spare (trading._kept)."""
-    return pcvalue.gives(row) and sum(row.entry.stat_exp) < TRAINED
+def takes(row):
+    """Whether a trade may have ``row`` when the PC gives it. It never takes a trained one (trading._kept)."""
+    return sum(row.entry.stat_exp) < TRAINED
 
 
 def offered(policy, rated):
     """trade/presents.offered for the rated PC."""
     saved = policy.collection.get(KEY)
     copy = saved and saved['copy'] and partner(*saved['copy'])
-    return presents.offered(rated, saved, policy.clock, lambda mon: holds({copy}, mon), gives) if saved else {}
+    return presents.offered(rated, saved, policy.clock, lambda mon: holds({copy}, mon), takes) if saved else {}
 
 
 def hunted(policy):
@@ -68,7 +67,7 @@ def _wait(policy, snapshot, saved):
     if saved['copy']:
         return {**saved, 'copy': None} if policy.clock - saved['tried'] >= presents.HELD else saved
     if (not presents.due(saved, policy.clock) or not snapshot.can_catch or shiny_full(policy, snapshot)
-            or not presents.wanted(policy.pc_rated(snapshot), saved, policy.clock, gives)):
+            or not presents.wanted(policy.pc_rated(snapshot), saved, policy.clock, takes)):
         return saved
     species = common(policy, snapshot)
     return {**saved, 'tried': policy.clock, 'species': species, 'before': held_counts(policy, snapshot)[species]}

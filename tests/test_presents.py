@@ -8,7 +8,7 @@ from pokesim.gen2 import presents as gen2
 from pokesim.gen2.collection import own_wanted
 from pokesim.gen2.jobs import of
 from pokesim.gen2.release import PRESENT, holds, plan_partners
-from pokesim.pcvalue import FROM_FRIEND, Entry, rate
+from pokesim.pcvalue import FROM_FRIEND, TRAINED_STAT_EXP, Entry, Inputs, rate
 from pokesim.trade.presents import DAY, due, left_over, offered, travels, wanted, watched
 from test_spare_for_trade import BEST, CHANSEY, PLAIN, SHINY, chansey, gen2 as game
 
@@ -19,6 +19,7 @@ ARRIVAL = Entry((0, 1), PIDGEY, 'Pidgey', 20, dvs=(4,) * 5, friend=2, record='ne
 OLDER = Entry((0, 2), RATTATA, 'Rattata', 20, dvs=(4,) * 5, friend=1, record='older')
 OTHER = Entry((0, 3), RATTATA, 'Rattata', 40, dvs=(12,) * 5, record='other')
 SPARE = Entry((0, 4), PIDGEY, 'Pidgey', 21, dvs=(5,) * 5, record='spare')
+LINE = {16: (17,), 17: (18,), 18: ()}
 WAITED = {'newest': 'a', 'since': 0, 'tried': None, 'copy': None}
 
 
@@ -50,7 +51,7 @@ def test_a_trained_spare_that_no_gen2_trade_takes_holds_no_present_back():
     for stat_exp, places in ((19999, {}), (20000, {(1, 2): 1})):
         rated = rate([KEPT, ARRIVAL, replace(SPARE, stat_exp=(stat_exp, 0, 0, 0, 0))])
         assert gen2.offered(policy, rated) == places
-        assert not wanted(rated, WAITED, 2 * DAY) and wanted(rated, WAITED, 2 * DAY, gen2.gives) is bool(places)
+        assert not wanted(rated, WAITED, 2 * DAY) and wanted(rated, WAITED, 2 * DAY, gen2.takes) is bool(places)
 
 
 @pytest.mark.parametrize('fields', [
@@ -59,6 +60,26 @@ def test_a_trained_spare_that_no_gen2_trade_takes_holds_no_present_back():
 def test_an_arrival_worth_keeping_or_asked_for_stays(fields):
     rated = rate([KEPT, replace(ARRIVAL, **fields)])
     assert not any(map(travels, rated)) and offered(rated, WAITED, DAY, NEVER) == {}
+
+
+@pytest.mark.parametrize('inputs, fields, goes', [
+    (Inputs(), {}, True), (Inputs(demand={16: 1}), {}, True),
+    # The best copy covers one missing stage, so a second missing one needs the arrival.
+    (Inputs(evolutions=LINE, owned=frozenset({16, 17})), {}, True), (Inputs(evolutions=LINE, owned=frozenset({16})), {}, False),
+    (Inputs(), {'stat_exp': (TRAINED_STAT_EXP, 0, 0, 0, 0)}, False)])
+def test_an_arrival_the_game_would_keep_for_itself_stays_and_delays_no_catch(inputs, fields, goes):
+    best = replace(KEPT, stat_exp=(TRAINED_STAT_EXP * 2, 0, 0, 0, 0))
+    rated = rate([best, replace(ARRIVAL, **fields)], inputs)
+    assert rated[1].reason == FROM_FRIEND and rated[1].status == 'floor'
+    assert offered(rated, WAITED, DAY, NEVER) == ({(1, 2): 1} if goes else {})
+    assert wanted(rated, WAITED, DAY) is not goes
+
+
+def test_an_arrival_no_gen2_trade_takes_delays_no_catch():
+    policy = SimpleNamespace(clock=DAY, collection={PRESENT: WAITED})
+    rated = rate([KEPT, replace(ARRIVAL, stat_exp=(20000, 0, 0, 0, 0))])
+    assert gen2.offered(policy, rated) == {} and wanted(rated, WAITED, DAY, gen2.takes)
+    assert offered(rated, WAITED, DAY, NEVER) == {(1, 2): 1}
 
 
 def test_the_only_copy_never_travels():
