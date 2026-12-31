@@ -532,10 +532,8 @@ class EmulatorBase(trace.QueueHost):
             watch = self._shiny_watch = {
                 'battle': snapshot.frame, 'species': snapshot.enemy_species, 'catches': self._catches(),
                 'runs': self._runs(), 'balls': self._balls(snapshot), 'checked': self._shiny_watched(snapshot),
-                'leaves': False, 'ended': False, 'began': getattr(self, '_battle_from', None) is not None}
-        hp = self._foe_hp(snapshot)
-        watch['leaves'] = watch['leaves'] or self._foe_leaves(snapshot)
-        watch['ended'] = watch['ended'] or hp is None or hp == 0 or getattr(snapshot, 'all_fainted', False)
+                'leaves': False, 'stood': False, 'ended': False, 'began': getattr(self, '_battle_from', None) is not None}
+        self._look_at_shiny(snapshot, watch)
         why = self._shiny_reason(snapshot)
         caught = watch['catches'] is not None and self._catches() != watch['catches']
         if not why or caught or getattr(self, '_shiny_reported', False) or not watch['began']:
@@ -547,6 +545,15 @@ class EmulatorBase(trace.QueueHost):
             why = 'the only ball thrown' if met_with == 1 else f'all {met_with} balls thrown'
         self._write_shiny_miss(snapshot, watch, why, f'It could not be caught: {why}. The adventure ran from it.')
         return True
+
+    def _look_at_shiny(self, snapshot, watch):
+        """Note in ``watch`` whether the shiny can leave and whether a knockout ended its battle."""
+        hp = self._foe_hp(snapshot)
+        watch['leaves'] = watch['leaves'] or self._foe_leaves(snapshot)
+        # The first look can come before the cartridge has loaded the foe's HP.
+        watch['stood'] = watch['stood'] or bool(hp)
+        watch['ended'] = (watch['ended'] or hp is None or hp == 0 and watch['stood']
+                          or getattr(snapshot, 'all_fainted', False))
 
     def _report_left_shiny(self, snapshot, watch):
         """Hold the row for a shiny that left the battle on its own, when nothing else ended it."""

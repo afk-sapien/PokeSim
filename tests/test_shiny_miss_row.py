@@ -193,6 +193,19 @@ def test_a_shiny_that_leaves_on_its_own_writes_one_row_after_the_battle(ends, re
     assert f'Battle id {met.frame}.' in event.body
 
 
+@pytest.mark.parametrize('hp', [[0, 30], [0, 30, 0]], ids=['left', 'knocked out'])
+def test_a_first_look_before_the_foes_hp_is_loaded_is_no_knockout(hp):
+    met, emu = shiny(), gen1_emulator()
+    emu._report_missed_shiny(begin(met))
+    for look, value in enumerate(hp):
+        set_foe(emu, value)
+        emu._report_missed_shiny(replace(met, frame=met.frame + 60 * look))
+    over = replace(met, frame=met.frame + 600, in_battle=0, enemy_shiny=False)
+    emu._report_missed_shiny(over)
+    emu._report_missed_shiny(moved(over))
+    assert len(rows(emu)) == (len(hp) == 2)
+
+
 def test_a_blackout_read_after_the_battle_mode_cleared_writes_no_left_row():
     """Gold, Silver and Crystal clear the battle mode before the party's hit points show the blackout
     (planning.losses.LastBattle), then heal the party and warp it to the last healing place."""
