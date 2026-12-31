@@ -157,6 +157,13 @@ def level_ball(tracker, data, event):
                   priority=LOW, notable=False)] if species else []
 
 
+def present(policy, data, event):
+    """The row for a catch made to be traded (presents.py), as quiet as level_ball's."""
+    species, policy.present_caught = policy.present_caught, None
+    return [event('caught', f'Caught {_species(data, species)} to give to another of your games',
+                  'It goes with the next trade.', priority=LOW, notable=False)] if species else []
+
+
 def savings(menu, before, snapshot, event):
     """The row for money Mom handed over."""
     from .bank import Savings

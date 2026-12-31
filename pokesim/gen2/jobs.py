@@ -4,6 +4,7 @@ from __future__ import annotations
 from pokecore.identity import family_key
 
 from ..planning import jobs as record
+from . import presents
 
 KANTO = 'Beat Red'
 
@@ -69,7 +70,8 @@ def of(policy, snapshot, rung, goal):
     if species is None:
         return None
     if rung == 'hunt':
-        return hunt(policy, snapshot, species)
+        # A present for a linked game is an errand, so the queue shows none.
+        return None if species == presents.hunted(policy) else hunt(policy, snapshot, species)
     return record.catch(name(policy, species), species, species in snapshot.owned)
 
 

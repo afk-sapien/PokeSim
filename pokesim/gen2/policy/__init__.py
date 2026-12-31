@@ -102,6 +102,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.monitor_tables = Tables(clock=lambda: self.clock)
         # Owned one-time encounters that a walking return brought back for another capture.
         self.returned = set()
+        # The species just caught as a present for a linked game, until the journal took it (presents.py).
+        self.present_caught = None
         from ...pcvalue import VisitTeam
         self.visit_team = VisitTeam()
         self.shop_offers = set()

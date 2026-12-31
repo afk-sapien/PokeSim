@@ -1,0 +1,123 @@
+"""A game that made no trade for a game day gives a linked one a present: its oldest plain arrival, or one it caught."""
+from dataclasses import replace
+
+import pytest
+
+from pokesim.gen2 import presents as gen2
+from pokesim.gen2.collection import own_wanted
+from pokesim.gen2.jobs import of
+from pokesim.gen2.release import PRESENT, holds, plan_partners
+from pokesim.pcvalue import FROM_FRIEND, Entry, rate
+from pokesim.trade.presents import DAY, due, left_over, offered, travels, wanted, watched
+from test_spare_for_trade import BEST, CHANSEY, PLAIN, SHINY, chansey, gen2 as game
+
+NEVER = lambda record: False  # noqa: E731
+PIDGEY, RATTATA = (16, 0), (19, 0)
+KEPT = Entry((0, 0), PIDGEY, 'Pidgey', 40, dvs=(12,) * 5, record='kept')
+ARRIVAL = Entry((0, 1), PIDGEY, 'Pidgey', 20, dvs=(4,) * 5, friend=2, record='newer')
+OLDER = Entry((0, 2), RATTATA, 'Rattata', 20, dvs=(4,) * 5, friend=1, record='older')
+OTHER = Entry((0, 3), RATTATA, 'Rattata', 40, dvs=(12,) * 5, record='other')
+SPARE = Entry((0, 4), PIDGEY, 'Pidgey', 21, dvs=(5,) * 5, record='spare')
+WAITED = {'newest': 'a', 'since': 0, 'tried': None, 'copy': None}
+
+
+def friend(place):
+    return {'state': 'friend', 'place': place}
+
+
+def test_the_wait_starts_again_with_each_arrival_and_drops_the_held_copy():
+    first = watched(None, {}, 100)
+    assert first == {'newest': None, 'since': 100, 'tried': None, 'copy': None} and watched(first, {}, 900) is first
+    held = {**first, 'tried': 200, 'copy': 'pidgey'}
+    after = watched(held, {'a': friend(1), 'b': friend(2), 'c': {'state': 'locked'}}, 300)
+    assert after == {'newest': 'b', 'since': 300, 'tried': 200, 'copy': None}
+    assert not due(after, 299 + DAY) and due(after, 300 + DAY) and not due(None, DAY)
+
+
+def test_the_oldest_plain_arrival_goes_first_after_a_day_without_a_trade():
+    rated = rate([KEPT, ARRIVAL, OLDER, OTHER])
+    assert offered(rated, WAITED, DAY, NEVER) == {(1, 3): 1, (1, 2): 2}
+    assert offered(rated, WAITED, DAY - 1, NEVER) == {} == offered(rated, None, DAY, NEVER)
+
+
+def test_no_arrival_travels_while_the_game_has_anything_else_to_give():
+    assert offered(rate([KEPT, ARRIVAL, SPARE]), WAITED, DAY, NEVER) == {}
+
+
+@pytest.mark.parametrize('fields', [
+    {'locked': True}, {'requested': True}, {'role': True}, {'dvs': SHINY['dvs']}, {'dvs': (15,) * 5}, {'slot': None},
+    {'egg': True}, {'origin': 'legendary'}, {'dvs': (13,) * 5}, {'level': 100}])
+def test_an_arrival_worth_keeping_or_asked_for_stays(fields):
+    rated = rate([KEPT, replace(ARRIVAL, **fields)])
+    assert not any(map(travels, rated)) and offered(rated, WAITED, DAY, NEVER) == {}
+
+
+def test_the_only_copy_never_travels():
+    row, = rate([ARRIVAL])
+    assert row.reason != FROM_FRIEND and not travels(row)
+
+
+def test_a_catch_is_wanted_once_a_day_and_only_when_no_arrival_can_go():
+    alone, arrived = rate([KEPT]), rate([KEPT, ARRIVAL])
+    assert wanted(alone, WAITED, DAY) and not wanted(alone, WAITED, DAY - 1)
+    assert not wanted(alone, {**WAITED, 'tried': DAY}, 2 * DAY - 1) and wanted(alone, {**WAITED, 'tried': DAY}, 2 * DAY)
+    assert not wanted(alone, {**WAITED, 'copy': 'pidgey'}, DAY) and not wanted(rate([KEPT, SPARE]), WAITED, DAY)
+    # An arrival no linked game may take must not end the trades for good.
+    assert not wanted(arrived, WAITED, 2 * DAY - 1) and wanted(arrived, WAITED, 2 * DAY)
+
+
+def test_the_held_copy_is_offered_and_the_better_one_stays():
+    rated = rate([KEPT, replace(SPARE, role=True)])
+    assert offered(rated, {**WAITED, 'copy': 'x'}, DAY, lambda record: record == 'spare') == {(1, 5): 1}
+    assert left_over(rate([KEPT, SPARE]), 16) == 'spare' and left_over(rate([KEPT]), 16) is None
+
+
+def hunting(data, monkeypatch, copies, species=CHANSEY, free=2):  # noqa: F811
+    policy, snapshot = game(data, monkeypatch, copies, free)
+    policy.returned, policy.peers = set(), 1
+    snapshot.can_catch = True
+    monkeypatch.setattr(gen2, 'common', lambda policy, snapshot: species)
+    policy.collection[PRESENT], policy.clock = dict(WAITED, newest=None), DAY
+    return policy, snapshot
+
+
+def test_a_gen2_game_hunts_a_present_as_an_errand_and_holds_what_it_leaves(data, monkeypatch):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    from types import SimpleNamespace
+    policy, snapshot = hunting(data, monkeypatch, [BEST])
+    assert CHANSEY in npc_trades.requests(policy, snapshot, b'') and own_wanted(policy, snapshot, CHANSEY)
+    assert policy._missing_carrier(snapshot, CHANSEY)
+    assert of(policy, snapshot, 'hunt', SimpleNamespace(species=CHANSEY)) is None
+    snapshot.stored = tuple(chansey(i, **row) for i, row in enumerate([BEST, PLAIN]))
+    assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+    assert policy.present_caught == CHANSEY and policy.collection[PRESENT]['copy']
+    held = plan_partners(policy.collection)
+    assert [holds(held, mon) for mon in snapshot.stored] == [False, True]
+    assert gen2.offered(policy, policy.pc_rated(snapshot)) == {(1, 2): 1}
+    # Nothing traded it for two days, so it is an ordinary spare again.
+    for later, kept in ((2 * DAY - 1, True), (2 * DAY, False)):
+        policy.clock = DAY + later
+        npc_trades.requests(policy, snapshot, b'')
+        assert bool(policy.collection[PRESENT]['copy']) is kept
+
+
+@pytest.mark.parametrize('change', [
+    lambda policy, snapshot: setattr(policy, 'peers', 0), lambda policy, snapshot: setattr(policy, 'clock', DAY - 1),
+    lambda policy, snapshot: (setattr(snapshot, 'box_counts', (20,) * 14), setattr(snapshot, 'party', snapshot.party * 3)),
+    lambda policy, snapshot: setattr(snapshot, 'can_catch', False)])
+def test_a_gen2_game_hunts_none_without_a_linked_one_the_wait_or_room(data, monkeypatch, change):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    policy, snapshot = hunting(data, monkeypatch, [BEST])
+    change(policy, snapshot)
+    assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+
+
+def test_a_hunt_that_finds_nothing_ends_after_an_hour_and_rests_a_day(data, monkeypatch):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    policy, snapshot = hunting(data, monkeypatch, [BEST])
+    assert CHANSEY in npc_trades.requests(policy, snapshot, b'')
+    for later, hunted in ((gen2.HUNT, False), (DAY - 1, False), (DAY, True)):
+        policy.clock = DAY + later
+        npc_trades.requests(policy, snapshot, b'')
+        # The step after the one that ended a hunt may start the next.
+        assert (CHANSEY in npc_trades.requests(policy, snapshot, b'')) == hunted

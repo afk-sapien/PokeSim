@@ -9,6 +9,8 @@ from .preferences import FRIEND
 
 # A game day in the frames of the game's own clock.
 DAY = 24 * 216000
+# How long a caught present waits for a game that can take it, so it does not block the last place for good.
+HELD = 2 * DAY
 
 
 def watched(saved, preferences, clock):
@@ -41,6 +43,13 @@ def offered(rated, saved, clock, holds):
     held = [row for row in rated if saved['copy'] and row.entry.slot is not None and not pcvalue.prize(row.entry)
             and not row.entry.locked and not row.entry.requested and holds(row.entry.record)]
     return {(row.entry.slot[0] + 1, row.entry.slot[1] + 1): place for place, row in enumerate([*rows, *held[:1]], 1)}
+
+
+def left_over(rated, dex, active_box=None):
+    """The copy of ``dex`` a catch leaves to give (pcvalue.trade_hold), or None. The best and the rarest one stay."""
+    record = pcvalue.trade_hold(rated, dex, active_box)
+    kept = any(row.entry.record is record and row.reason in pcvalue.BETTER for row in rated)
+    return None if kept else record
 
 
 def wanted(rated, saved, clock):

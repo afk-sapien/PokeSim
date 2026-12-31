@@ -143,6 +143,8 @@ def requests(policy, snapshot, memory):
     A guarded copy does not count, so a shiny or locked one asks for another. This runs every step, and a
     read of the trade settings parses every one, so they are read only while an open trade's species is held.
     """
+    from .collection import held_counts
+    from .presents import hunt as hunt_present
     if memory is None or 'wTradeFlags' not in policy.data.symbols:
         return frozenset()
     value = flags(memory, policy.data)
@@ -150,6 +152,9 @@ def requests(policy, snapshot, memory):
     wanted, held = facts(policy).answer('trade requests', inputs, lambda: _requests(policy, snapshot, value))
     if partners := hunt_partners(policy, snapshot, value):
         wanted |= partners
+    if present := hunt_present(policy, snapshot):
+        wanted |= present
+        policy.partners.update((species, held_counts(policy, snapshot)[species]) for species in present)
     if not held:
         return wanted
     keys = kept(policy)
