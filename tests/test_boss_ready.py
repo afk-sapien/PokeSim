@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.planning import boss
+from pokesim.planning import boss, league
+from pokesim.planning.monitor import Monitor
 from pokesim.policies import ledger as gen1_ledger
 from pokesim.ram import PartyMon
 from tests.game_data import gen2_game
@@ -486,6 +487,16 @@ def test_gen2_ranks_the_league_kit_ahead_of_ultra_balls_before_the_first_hall_of
     lobby.can_catch = True
     rows = [row[0] for row in ledger.supplies(policy, lobby)]
     assert rows[0] == 'balls' and rows[-1] == 'ultras' and 'potions' in rows
+
+
+def test_asking_for_a_training_league_run_writes_nothing():
+    # The pages list the goals too, and looking at one must not change the save.
+    monitor = Monitor()
+    party = (gen1_mon(180, MAX_PP),)
+    assert league.trains(party, lambda move: 90, monitor, 0) and monitor.state == {}
+    monitor.rows(league.TRAINED)['last'] = 0
+    assert not league.trains(party, lambda move: 90, monitor, league.DAY - 1)
+    assert league.trains(party, lambda move: 90, monitor, league.DAY)
 
 
 def test_gen2_uses_league_items_between_rooms(gen2):
