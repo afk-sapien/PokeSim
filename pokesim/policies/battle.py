@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from pokecore.dvs import hp_dv
 from pokecore.gen1_battle_power import calculated_stat
 
-from ..planning.boss import fighting
+from ..planning.medicine import Medicine, battle_medicine, cheapest_cure, fallen_fighter
 from ..planning.stance import FLEE, HUNT, STORY, TRAVEL, Encounter, stance
 from ..planning.throws import THROW_BAR, gen1_throw, search_stays
 from ..ram import PartyMon
@@ -498,14 +498,15 @@ def replacement_slot(mon, new_move):
     return min(choices, key=lambda i: moveset_score(mon, (mon.moves[i],)), default=None)
 
 
+def medicines(items):
+    """The restores and cures in ``items``, each known by its bag index."""
+    return (Medicine(PRICES.get(item, 1000), index, HEALING.get(item, 0), CURES.get(item, 0))
+            for index, (item, qty) in enumerate(items) if qty > 0)
+
+
 def field_cure(items, mon, league=False):
-    """The cheapest cure in ``items`` for ``mon``'s status, or None. Outside the League a Full Restore is kept
-    for the HP it restores."""
-    if not mon.hp or not mon.status:
-        return None
-    found = [(item in HEALING, PRICES.get(item, 1000), item) for item, qty in items
-             if qty and mon.status & CURES.get(item, 0) and (league or item not in HEALING)]
-    return min(found)[2] if found else None
+    index = cheapest_cure(medicines(items), mon, league)
+    return None if index is None else items[index][0]
 
 
 def cured(party, items):
@@ -533,32 +534,7 @@ def needs_healing(party, items=()):
 
 
 def healing_item(items, mon, incoming=0):
-    if mon.hp <= 0:
-        return None
-    missing = mon.max_hp - mon.hp
-    choices = []
-    for index, (item, qty) in enumerate(items):
-        if qty <= 0:
-            continue
-        if mon.status & CURES.get(item, 0):
-            choices.append((PRICES.get(item, 1000), index))
-        amount = HEALING.get(item, 0)
-        if missing >= 10 and min(missing, amount) > incoming and mon.hp < mon.max_hp * 0.4:
-            choices.append((PRICES.get(item, 1000) + max(0, amount - missing), index))
-    return min(choices)[1] if choices else None
-
-
-def fighter_revive(snapshot, active):
-    """(The bag index of a Revive, the strongest fainted fighter) when no fighter but ``active`` stands, or
-    None. A fighter is a member the League kit is spent on (planning/boss.fighting)."""
-    party = snapshot.party
-    fighters = fighting(party)
-    if any(i != active and party[i].hp > 0 for i in fighters):
-        return None
-    fainted = [(party[i].level, i) for i in fighters if party[i].hp <= 0]
-    revive = next((i for name in ("REVIVE", "MAX_REVIVE") for i, (item, qty) in enumerate(snapshot.items)
-                   if item == ITEMS[name] and qty > 0), None)
-    return (revive, max(fainted)[1]) if fainted and revive is not None else None
+    return battle_medicine(medicines(items), mon, incoming)
 
 
 def lobby_order(stock, strong, first_ball):
@@ -1086,11 +1062,14 @@ def turn_lost(turn):
 
 def revive_fighter(turn):
     snapshot, me, enemy = turn.snapshot, turn.me, turn.enemy
-    revive = fighter_revive(snapshot, turn.active) if snapshot.in_battle == 2 else None
-    if (revive is not None and me.hp <= turn.incoming * 2
-            and not (turn.moves and damage(me.moves[turn.slot], me, enemy) >= enemy.hp)):
-        return Decision("item", *revive, "Revive a fighter, since no other fighter stands and this one falls soon")
-    return None
+    revive = next((i for name in ("REVIVE", "MAX_REVIVE") for i, (item, qty) in enumerate(snapshot.items)
+                   if item == ITEMS[name] and qty > 0), None)
+    if snapshot.in_battle != 2 or revive is None:
+        return None
+    wins = turn.moves and damage(me.moves[turn.slot], me, enemy) >= enemy.hp
+    fallen = fallen_fighter(snapshot.party, turn.active, me.hp, turn.incoming, wins)
+    return None if fallen is None else Decision(
+        "item", revive, fallen, "Revive a fighter, since no other fighter stands and this one falls soon")
 
 
 def better_matchups(turn):

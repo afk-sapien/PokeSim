@@ -213,6 +213,13 @@ def test_named_dvs(version):
 
 
 @pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
+def test_the_move_a_learn_prompt_offers(version):
+    memory = BankedMemory(version)
+    memory.put('wPutativeTMHMMove', [172])
+    assert state.new_move(state.memory_reader(memory, version)) == 172
+
+
+@pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
 def test_walking(version):
     memory = BankedMemory(version)
     memory.put('wPartyCount', [2])

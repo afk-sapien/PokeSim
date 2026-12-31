@@ -62,7 +62,8 @@ class StorageController:
         stock = dict.fromkeys(stock, 'plan')
         if project.get('method') == 'trade':
             stock.setdefault(project['give'], 'trade')
-        roles = {project['trainee_key']} if isinstance(project.get('trainee_key'), str) else set()
+        aside = (getattr(collection, 'paused', None) or {}).get('project') or {}
+        roles = {key for key in (project.get('trainee_key'), aside.get('trainee_key')) if isinstance(key, str)}
         if snapshot is not None and hasattr(collection, 'trade_gives'):
             roles |= collection.trade_gives(snapshot)
         if hasattr(collection, 'asked_keys'):

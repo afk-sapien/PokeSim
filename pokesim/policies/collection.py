@@ -2568,10 +2568,13 @@ class Collection:
         s = draw.s
         if evo['method'] == 'trade' or evo['method'] == 'level' and mon['level'] >= 100:
             return False
-        # The counter sells no Moon Stone.
-        if (evo['method'] == 'item' and not draw.bag.get(ITEMS[evo['requirement']])
-                and (evo['requirement'] == 'MOON_STONE' or not kinds.stone_sold(s))):
-            return False
+        if evo['method'] == 'item':
+            stone = ITEMS[evo['requirement']]
+            held = draw.bag.get(stone, 0)
+            # The counter sells no Moon Stone, and the stones the queue needs stay for it.
+            if (held <= queue.stones(self.requests())[stone] if held
+                    else evo['requirement'] == 'MOON_STONE' or not kinds.stone_sold(s)):
+                return False
         return (dex(mon['species']) != 133 or self.eevee_choice in s.owned
                 or dex(evo['species']) == self.eevee_choice)
 
