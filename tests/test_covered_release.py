@@ -78,7 +78,8 @@ def test_a_level_100_double_waits_for_every_copy_of_less_use():
     # Two of the six plain spares are more than the trade stock holds.
     assert gone[0] == asked and set(gone[1:3]) < set(plain)
     assert gone[3:7] == [low, doubles[5], doubles[20], doubles[50]]
-    assert set(gone[7:11]) == set(plain) - set(gone[1:3]) and gone[11:] == [second, friend]
+    assert set(gone[7:11]) == set(plain) - set(gone[1:3]) and gone[11:] == [second]
+    assert pc.going(no_place=True) == [*gone, friend]
     rated = rate(pc.rows, pc.inputs)
     assert [row.entry for row in queue(rated)][:7] == gone[:7]
     assert [row.entry for row in pcvalue.releases(rated, 7)][3:] == gone[3:7]
@@ -175,7 +176,8 @@ def test_a_plain_copy_beside_a_level_100_shiny_goes_once_nothing_else_may_the_mo
     pc.add(100, 60, 50, dex=23)
     double = pc.add(100, 55, 5, dex=23)
     kept = pc.add(5, 20, 3, dex=23, friend=True)
-    assert pc.going() == [double, kept, plain[19], plain[21], plain[16]]
+    assert pc.going() == [double, plain[19], plain[21], plain[16]]
+    assert pc.going(no_place=True) == [double, plain[19], plain[21], plain[16], kept]
     rated = rate([row for row in pc.rows if row not in (double, kept)], pc.inputs)
     # One at a time, only below five free places, never in a trade, and with the shiny named as what stays.
     row, = queue(rated)

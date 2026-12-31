@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from pokesim.pcvalue import FROM_FRIEND, Entry, deadlocked, gives, may_go, queue, rate, releases
+from pokesim.pcvalue import FROM_FRIEND, Entry, Inputs, deadlocked, gives, may_go, queue, rate, releases, remember
 from pokesim.runtime import participant
 from pokesim.runtime.participant import recover_storage
 from pokesim.store import Store
@@ -41,7 +41,8 @@ def test_the_newest_ten_arrivals_carry_the_mark(store):
         friends.add(db, 'key-2')
         friends.add(db, None)
     assert friends.read(store.db) == tuple(f'key-{number}' for number in (3, 4, 5, 6, 7, 8, 9, 10, 11, 2))
-    assert store.trade_preferences()['key-2'] == {'state': FRIEND}
+    assert store.trade_preferences()['key-2'] == {'state': FRIEND, 'place': 10}
+    assert store.trade_preferences()['key-3'] == {'state': FRIEND, 'place': 1}
 
 
 def test_the_owners_own_setting_wins(store):
@@ -74,33 +75,61 @@ def test_a_trade_an_older_version_staged_still_commits(store):
 def test_a_marked_copy_goes_after_every_other_and_is_not_given(store):
     best, spare, friend = pidgey(0, (15, 14, 14, 14, 14)), pidgey(1, (0, 3, 3, 3, 3)), pidgey(2, friend=True)
     rows = rate([best, spare, friend])
-    assert [row.entry for row in queue(rows)] == [spare, friend]
+    assert [row.entry for row in queue(rows)] == [spare]
     assert rows[2].reason == FROM_FRIEND and gives(rows[1]) and not gives(rows[2])
     # An owner's release request still goes first.
     asked = pidgey(2, friend=True, requested='release')
     assert [row.entry for row in queue(rate([best, spare, asked]))] == [asked, spare]
 
 
-def test_a_visit_takes_every_spare_and_needed_copy_of_any_box_before_a_friends():
+def test_a_visit_takes_no_newest_arrival_however_many_it_asks_for():
     away = replace(pidgey(1, (0, 3, 3, 3, 3)), slot=(1, 1))
     needed = replace(pidgey(1, (0, 2, 2, 2, 2), role=True), slot=(2, 1))
     friend, asked = pidgey(3, friend=True), replace(pidgey(9, (0, 4, 4, 4, 4), requested='release'), slot=(3, 9))
-    rows = rate([pidgey(0, (15, 14, 14, 14, 14)), friend, needed, away, asked])
-    kept = [row.entry for row in rows if row.status == 'kept' and row.entry is not friend]
-    assert [row.entry for row in releases(rows, 4, active_box=0)] == [asked, away, *kept, friend]
+    for inputs in (Inputs(), Inputs(no_place=True)):
+        rows = rate([pidgey(0, (15, 14, 14, 14, 14)), friend, needed, away, asked], inputs)
+        kept = [row.entry for row in rows if row.status == 'kept']
+        assert [row.entry for row in releases(rows, 4, active_box=0)] == [asked, away, *kept]
 
 
-@pytest.mark.parametrize('sign', [{'friend': True}, {'linked': True}])
 @pytest.mark.parametrize('best, goes', [({}, True), ({'level': 19}, False), ({'dvs': (0, 1, 1, 1, 1)}, True),
                                         ({'locked': True}, False)])
-def test_a_copy_from_a_trade_goes_only_while_one_as_high_and_as_rare_stays(sign, best, goes):
+def test_an_older_copy_from_a_trade_goes_only_while_one_as_high_and_as_rare_stays(best, goes):
     top = replace(pidgey(0, (15, 14, 14, 14, 14)), **best)
-    came = pidgey(1, **sign)
+    came = pidgey(1, linked=True)
     row = rate([top, came])[1]
     assert (row.entry in [found.entry for found in queue(rate([top, came]))]) is goes
     # One of the game's own goes as before, and an arrival from a linked adventure can still be traded on.
     assert may_go(rate([top, pidgey(1)])[1]) or 'locked' in best
-    assert gives(row) is ('linked' in sign)
+    assert gives(row)
+
+
+@pytest.mark.parametrize('best', [{}, {'level': 19}, {'locked': True}])
+def test_a_newest_arrival_is_the_last_resort_whether_one_covers_it_or_not(best):
+    top = replace(pidgey(0, (15, 14, 14, 14, 14)), **best)
+    old, new, shiny = pidgey(1, friend=3), pidgey(2, (0, 1, 1, 1, 0), friend=9), pidgey(3, (10,) * 5, friend=1)
+    assert not queue(rate([top, new, old, shiny]))
+    gone, left = [], [top, new, old, shiny]
+    while (going := queue(rate(left, Inputs(no_place=True)))):
+        row, = going
+        assert row.describe().startswith('Goes only when nothing else can.') and not gives(row)
+        gone.append(row.entry)
+        left.remove(row.entry)
+        # One place is enough, so the next one stays until it is gone again.
+        assert not queue(rate(left))
+    assert gone == [old, new]
+
+
+def test_the_plain_copy_beside_a_shiny_goes_before_an_arrival_and_an_arrival_leaves_no_easier_bar():
+    shiny, plain = replace(pidgey(0, (10,) * 5), level=100), pidgey(1, (0, 9, 9, 9, 9))
+    friend = Entry((0, 2), (19, 0), 'Rattata', 20, dvs=(0, 1, 1, 1, 1), friend=1)
+    best = Entry((0, 3), (19, 0), 'Rattata', 20, dvs=(15, 14, 14, 14, 14))
+    rated = rate([shiny, plain, friend, best], Inputs(no_place=True))
+    assert [row.entry for row in queue(rated)] == [plain]
+    left = rate([shiny, friend, best], Inputs(no_place=True), rated)
+    row, = queue(left)
+    assert row.entry == friend and remember({}, row) == {'19:0': row.rarity}
+    assert list(left) == list(rate([shiny, friend, best], Inputs(no_place=True)))
 
 
 def test_the_last_resort_takes_no_copy_from_a_trade():
@@ -126,7 +155,7 @@ def test_a_mark_names_the_twin_that_arrived():
     own = {root: {'state': KEEP, 'nick': 'BERT', 'name': 'Pidgey', 'dex': 16}}
     assert friends.marked(own, (mark,)) == own
     other = {root: {'state': 'offered', 'nick': 'ANNA', 'name': 'Pidgey', 'dex': 16}}
-    assert friends.marked(other, (mark,))[mark] == {'state': FRIEND}
+    assert friends.marked(other, (mark,))[mark] == {'state': FRIEND, 'place': 1}
 
 
 def test_an_egg_does_not_stand_in_for_the_only_hatched_copy(monkeypatch):
@@ -142,12 +171,15 @@ def test_an_egg_does_not_stand_in_for_the_only_hatched_copy(monkeypatch):
     assert row['last_copy']
 
 
-def test_full_boxes_with_ten_marked_copies_still_make_room():
+def test_full_boxes_with_ten_marked_copies_still_make_one_place_at_a_time():
     only = [Entry((box, place), (1 + 20 * box + place, 0), '?', 20, dvs=(8,) * 5) for box in range(7) for place in range(20)
             if 1 + 20 * box + place != 16]
-    marked = [pidgey(place + 100, friend=True) for place in range(10)]
-    rows = rate([pidgey(99, (15, 14, 14, 14, 14)), *only, *marked])
-    assert not deadlocked(rows, 0) and {row.entry for row in queue(rows)} == set(marked)
+    marked = [pidgey(place + 100, friend=10 - place) for place in range(10)]
+    held = [pidgey(99, (15, 14, 14, 14, 14)), *only, *marked]
+    rows = rate(held, Inputs(no_place=True))
+    assert not deadlocked(rows, 0) and [row.entry for row in queue(rows)] == [marked[-1]]
+    # With a place left no hunt can count on them.
+    assert not any(map(may_go, rate(held)))
 
 
 def test_gen1_release_and_listing_read_the_mark():
@@ -156,7 +188,7 @@ def test_gen1_release_and_listing_read_the_mark():
     key = identity(next(mon for mon in s.storage_entries() if mon['trainer_id'] == 13132))
     settings = friends.marked({}, (key,))
     assert order(s, partners=frozenset({13132})) == [(0, 2), (0, 1)]
-    assert order(s, partners=frozenset({13132}), preferences=settings) == [(0, 1), (0, 2)]
+    assert order(s, partners=frozenset({13132}), preferences=settings) == [(0, 1)]
     listed = apply({'party': [], 'storage': {'pokemon': s.storage_entries()}}, settings)['storage']['pokemon']
     marks = Counter(mon['trade_preference'] for mon in listed)
     assert marks[FRIEND] == 1 and {mon['trade_setting'] for mon in listed} == {'auto'}
@@ -201,6 +233,6 @@ def test_gen2_release_and_npc_trades_read_the_mark():
                           egg=False, box=0, position=1, caught=0)
     settings = friends.marked({}, (identity({'trainer_id': 13132, 'dvs': mon.dvs, 'dex': 16}),))
     row, = entries(SimpleNamespace(party=(), stored=(mon,)), {}, settings)
-    assert row.friend and not row.locked
+    assert row.friend == 1 and not row.locked
     policy = SimpleNamespace(trade_preferences=lambda: settings, collection={}, requests=None)
     assert set(settings) <= kept(policy)

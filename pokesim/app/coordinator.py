@@ -33,7 +33,7 @@ from .registry import digest, identifier, validate_id
 from pokecore.identity import legacy
 from ..trade import LEAGUE_PAUSE, PREPARE_SECONDS
 from ..trade.preferences import FIRST, alike, base, find
-from ..trade.worth import NEW_ENTRY, Receiver, gain
+from ..trade.worth import NEW_ENTRY, Gain, Receiver, gain
 
 log = logging.getLogger(__name__)
 TERMINAL = {'completed', 'aborted'}
@@ -368,13 +368,23 @@ class TradePass:
         self.owners = {game['id']: game.get('owner_id') for game in self.games}
         self.visits = registry.completed_trade_visits()
         self.pairs = recent_pairs(history, time.time())
-        self.recent_species = self._recent_species()
+        self.species_traded = self._species_traded()
         # Each adventure's trading switches, and the pairs whose sessions keep failing.
         self.settings, self.apart = {}, set()
+        self.receivers, self.gains = {}, {}
 
-    def _recent_species(self):
-        """{(adventure, dex number): count} over each adventure's last eight trades."""
-        species, trades = Counter(), Counter()
+    def gain(self, sender, mon, aid, inventory):
+        """The Gain of ``mon`` from ``sender`` to ``aid``. Rating is slow, so a pass does it once for each."""
+        key = sender, mon['trade_key'], aid
+        if key not in self.gains:
+            if aid not in self.receivers:
+                self.receivers[aid] = Receiver(inventory)
+            self.gains[key] = self.receivers[aid].gain(mon)
+        return self.gains[key]
+
+    def _species_traded(self):
+        """{(adventure, dex number): when it last sent or got one}."""
+        species = {}
         for row in _newest_first(self.history):
             if not _traded(row):
                 continue
@@ -382,14 +392,14 @@ class TradePass:
             display = (row.get('result') or {}).get('display', {})
             offers = plan.get('display_offers', {})
             for aid in plan['participants']:
-                if plan.get('campaign_ids', {}).get(aid) != self.campaigns.get(aid) or trades[aid] >= 8:
+                if plan.get('campaign_ids', {}).get(aid) != self.campaigns.get(aid):
                     continue
-                trades[aid] += 1
                 peer = next(other for other in plan['participants'] if other != aid)
                 details = display.get(aid) or {}
                 traded = {(details.get('sent') or offers.get(aid) or {}).get('dex'),
                           (details.get('received') or offers.get(peer) or {}).get('dex')}
-                species.update((aid, dex) for dex in traded if dex is not None)
+                for dex in traded - {None}:
+                    species.setdefault((aid, dex), row['updated_at'])
         return species
 
     def linked(self):
@@ -428,12 +438,15 @@ class TradePass:
         return mine < NEW_ENTRY and theirs < NEW_ENTRY and pair_key(left_id, right_id, give, take) in self.pairs
 
     def rank(self, left_id, right_id, give, take, theirs, mine):
-        """The sort key of an exchange, the best one highest."""
-        repetition = sum(self.recent_species[aid, dex] for aid, dex in {
-            (left_id, give.get('dex')), (left_id, take.get('arrived_dex', take.get('dex'))),
-            (right_id, take.get('dex')), (right_id, give.get('arrived_dex', give.get('dex')))})
+        """The sort key of an exchange, the best one highest. ``theirs`` and ``mine`` are each side's Gain. A side that
+        gains nothing rather gets one nothing in its PC covers, and then the species it traded longest ago."""
+        traded = sorted((self.species_traded.get(side, -1) for side in (
+            (left_id, give.get('dex')), (left_id, arrived(take)), (right_id, take.get('dex')), (right_id, arrived(give)))),
+            reverse=True)
         first = sum(mon.get('trade_preference') == FIRST for mon in (give, take))
-        return (first, mine + theirs, bool(mine and theirs), -repetition,
+        return (first, mine.points + theirs.points, bool(mine.points and theirs.points),
+                -sum(gain.covered and not gain.points for gain in (mine, theirs)),
+                -sum(bool(mon.get('trained')) for mon in (give, take)), [-when for when in traded],
                 -max(self.last.get(left_id, 0), self.last.get(right_id, 0)),
                 -(give.get('level', 0) + take.get('level', 0)),
                 give.get('trade_key') or '', take.get('trade_key') or '')
@@ -1447,24 +1460,22 @@ class Coordinator:
     def _score_exchanges(self, this, inventories):
         """Every exchange worth making between two of the adventures, with its rank first."""
         candidates = []
-        # Rating is slow: read each PC once per pass and score every offer once per pair, not per combination.
-        receivers = {aid: Receiver(inv) for aid, inv in inventories}
         for index, (left_id, left) in enumerate(inventories):
             for right_id, right in inventories[index + 1:]:
                 if not this.paired(left_id, right_id):
                     continue
                 gives = [self._offer_for(offer, right) for offer in left.get('offers', []) if not offer.get('trained')]
                 takes = [self._offer_for(offer, left) for offer in right.get('offers', []) if not offer.get('trained')]
-                theirs_by_give = [receivers[right_id].gain(give).points for give in gives]
-                mine_by_take = [receivers[left_id].gain(take).points for take in takes]
+                theirs_by_give = [this.gain(left_id, give, right_id, right) for give in gives]
+                mine_by_take = [this.gain(right_id, take, left_id, left) for take in takes]
                 self.pass_rated.update(side.get('cartridge_generation', 1) for side, offers in
                                        ((right, gives), (left, takes)) for _ in offers)
                 candidates += [
                     (this.rank(left_id, right_id, give, take, theirs, mine), left_id, right_id,
-                     give['trade_key'], take['trade_key'], (give, theirs), (take, mine))
+                     give['trade_key'], take['trade_key'], (give, theirs.points), (take, mine.points))
                     for give, theirs in zip(gives, theirs_by_give) for take, mine in zip(takes, mine_by_take)
-                    if mine + theirs and self._compatible_pair(left, right, give, take)
-                    and self._worth_making(this, left_id, right_id, give, take, theirs, mine)]
+                    if mine.points + theirs.points and self._compatible_pair(left, right, give, take)
+                    and self._worth_making(this, left_id, right_id, give, take, theirs.points, mine.points)]
         return candidates
 
     def _worth_making(self, this, left_id, right_id, give, take, theirs, mine):
@@ -1482,18 +1493,29 @@ class Coordinator:
 
     def _friendly_swaps(self, this, inventories):
         """Swaps of two spares that help neither game's collection, with their rank first. Each receiver keeps
-        what it gets as a friend's (trade/friends.py). Only the spares seen least in recent trades are paired,
-        since a full PC offers hundreds."""
-        def spares(aid, inventory, recipient):
-            # A last copy would only take the place of a spare that may go. A trained one goes when no other can.
-            rows = [self._offer_for(offer, recipient) for offer in inventory.get('offers', []) if not offer.get('last_copy')]
-            rows = [mon for mon in rows if not mon.get('trained')] or rows
-            return sorted(rows, key=lambda mon: (this.recent_species[aid, mon.get('dex')], mon['trade_key']))[:FRIENDLY_SPARES]
-        return [(this.rank(left_id, right_id, give, take, 0, 0), left_id, right_id,
+        what it gets as a friend's (trade/friends.py). Only the best of each side's spares are paired, since a full PC
+        offers hundreds: those the other game's PC does not cover, then the untrained ones, then the species it got
+        longest ago."""
+        def spares(aid, inventory, peer, recipient):
+            """[(spare, its Gain without points)]."""
+            across = inventory.get('cartridge_generation', 1) != recipient.get('cartridge_generation', 1)
+            rows = []
+            for offer in inventory.get('offers', []):
+                # A last copy would only take the place of a spare that may go.
+                if offer.get('last_copy') or across and offer.get('time_capsule_compatible') is False:
+                    continue
+                mon = self._offer_for(offer, recipient)
+                found = this.gain(aid, mon, peer, recipient)
+                rows.append((mon, Gain(0, covered=found.covered and not found.points)))
+            return sorted(rows, key=lambda row: (
+                row[1].covered, bool(row[0].get('trained')), this.species_traded.get((peer, arrived(row[0])), -1),
+                this.species_traded.get((aid, row[0].get('dex')), -1), row[0]['trade_key']))[:FRIENDLY_SPARES]
+        return [(this.rank(left_id, right_id, give, take, theirs, mine), left_id, right_id,
                  give['trade_key'], take['trade_key'], (give, 0), (take, 0))
                 for index, (left_id, left) in enumerate(inventories) for right_id, right in inventories[index + 1:]
                 if this.paired(left_id, right_id) and this.idle(left_id, right_id, FRIENDLY_SECONDS)
-                for give in spares(left_id, left, right) for take in spares(right_id, right, left)
+                for give, theirs in spares(left_id, left, right_id, right)
+                for take, mine in spares(right_id, right, left_id, left)
                 if self._compatible_pair(left, right, give, take)
                 and self._worth_making(this, left_id, right_id, give, take, 0, 0)]
 

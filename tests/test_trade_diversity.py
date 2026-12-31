@@ -1,3 +1,4 @@
+import json
 import time
 
 import pytest
@@ -270,6 +271,45 @@ def test_friendly_swaps_take_species_in_turn(setup, monkeypatch):
     for aid in (left, right):
         inventories[aid]['party'] += [{'dex': 21, 'level': 10, 'dvs': [0, 6, 6, 6, 6]}]
     assert {'z-other', 'new'} <= set(selection(setup, monkeypatch, inventories).values())
+
+
+def test_of_equal_returns_the_species_traded_longest_ago_goes(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    # Twelve swaps ago is still known, and both are older than the wait between two swaps of one kind.
+    for number, dex in enumerate([21, 25, *[4] * 12]):
+        plan = completed(setup, left_key=f'l{number}', right_key=f'r{number}', at=time.time() - (90 - number) * 3600)
+        with setup.registry.lock, setup.registry.db:
+            setup.registry.db.execute("UPDATE interactions SET plan=? WHERE json_extract(plan, '$.left_key')=?", (
+                json.dumps({**plan, 'display_offers': {left: {'dex': dex}, right: {'dex': 7}}}), f'l{number}'))
+    inventories = {left: settled(plain('a', 21), plain('z', 25)), right: settled(plain('yours', 19))}
+    inventories[right]['party'] += [{'dex': 21, 'level': 10, 'dvs': [0, 6, 6, 6, 6]}]
+    assert 'a' in selection(setup, monkeypatch, inventories).values()
+
+
+def covered(key, dex, **changes):
+    """Of a lower level than the held one, while ``plain`` has a higher one and is still no gain."""
+    return plain(key, dex, level=5, **changes)
+
+
+@pytest.mark.parametrize('others', [{}, {'trained': True}])
+def test_a_side_that_gains_nothing_gets_a_return_its_pc_does_not_cover(setup, monkeypatch, others):
+    completed(setup)    # 25 for 19, and still the uncovered one goes.
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(covered('a-covered', 16), plain('z-new', 25, **others)), right: settled(plain('yours', 19))}
+    assert 'z-new' in selection(setup, monkeypatch, inventories).values()
+    # The same while the other side has something to gain.
+    if not others:
+        inventories[right]['offers'] = [offer('better', 19)]
+        assert {'z-new', 'better'} <= set(selection(setup, monkeypatch, inventories).values())
+
+
+def test_a_covered_return_still_makes_a_swap_and_never_holds_up_a_new_entry(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(covered('mine', 16)), right: settled(covered('yours', 19))}
+    assert {'mine', 'yours'} <= set(selection(setup, monkeypatch, inventories).values())
+    inventories = {left: settled(covered('news', 16), plain('high', 25)), right: settled(covered('yours', 19))}
+    inventories[right]['owned'].remove(16)
+    assert {'news', 'yours'} <= set(selection(setup, monkeypatch, inventories).values())
 
 
 @pytest.mark.parametrize('sent, back', [('a-16', 'a-16'), ('a-16~d', 'a-16'), ('a-16', 'a-16~nabc')])

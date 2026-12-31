@@ -5,7 +5,7 @@ Level is no gain, since any copy can be trained. A copy kept only to pass on gai
 species is not traded on down a chain of adventures.
 """
 from collections import Counter
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 
 from .. import pcvalue
 from ..pcvalue import Entry, Inputs
@@ -20,10 +20,11 @@ POINTS = {'Only copy': 20, pcvalue.FAMILY: 10, 'Rarer': 5, 'Shiny': 5, 'Trained'
 
 @dataclass(frozen=True)
 class Gain:
-    """``reason`` is the PC's, and ``new`` the Pokédex numbers it registers."""
+    """``reason`` is the PC's, ``new`` the Pokédex numbers it registers and ``covered`` pcvalue.covered_on_arrival."""
     points: int
     reason: str = ''
     new: tuple = ()
+    covered: bool = field(default=False, compare=False)
 
 
 def _gen2(inventory):
@@ -183,8 +184,10 @@ class Receiver:
         new = tuple(sorted({mon.get('dex'), dex} - self.owned - {None}))
         if new:
             return Gain(NEW_ENTRY * len(new), 'New entry', new)
-        found = pcvalue.verdict(self.rated(mon))
-        return Gain(POINTS.get(found.reason, 0) if found.keep else 0, found.reason)
+        rows = self.rated(mon)
+        found = pcvalue.verdict(rows)
+        return Gain(POINTS.get(found.reason, 0) if found.keep else 0, found.reason,
+                    covered=pcvalue.covered_on_arrival(rows))
 
 
 def gain(inventory, mon):
