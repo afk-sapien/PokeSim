@@ -133,7 +133,7 @@ def _promote(store, record):
         # Store.trade_partners reads the row again after this commit.
         store._trade_partners = None
         from ..trade.friends import add as add_friend
-        add_friend(db, record.get('incoming_key'))
+        add_friend(db, record.get('incoming_key'), sent=record.get('selected_key'))
         if record.get('cartridge_generation') == 2:
             # Only the receiving side counts a shiny, once per exchange however often this commit is retried.
             from ..shiny import record as record_shiny

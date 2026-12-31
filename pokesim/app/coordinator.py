@@ -446,7 +446,8 @@ class TradePass:
         first = sum(mon.get('trade_preference') == FIRST for mon in (give, take))
         return (first, mine.points + theirs.points, bool(mine.points and theirs.points),
                 -sum(gain.covered and not gain.points for gain in (mine, theirs)),
-                -sum(bool(mon.get('trained')) for mon in (give, take)), [-when for when in traded],
+                -sum(bool(mon.get('trained')) for mon in (give, take)),
+                -sum(mon.get('present', 0) for mon in (give, take)), [-when for when in traded],
                 -max(self.last.get(left_id, 0), self.last.get(right_id, 0)),
                 -(give.get('level', 0) + take.get('level', 0)),
                 give.get('trade_key') or '', take.get('trade_key') or '')

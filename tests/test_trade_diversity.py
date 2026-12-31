@@ -192,6 +192,15 @@ def test_a_try_that_failed_only_pauses_the_next_one_for_five_minutes(setup, monk
     assert (selection(setup, monkeypatch, inventories) is not None) is happens
 
 
+def test_the_oldest_present_travels_first_and_past_a_game_it_was_in(setup, monkeypatch):
+    left, right = setup.data['left_id'], setup.data['right_id']
+    inventories = {left: settled(plain('new', 22, present=3), plain('old', 21, present=1), plain('middle', 20, present=2)),
+                   right: settled(plain('yours', 19))}
+    assert 'old' in selection(setup, monkeypatch, inventories).values()
+    completed(setup, left_key='old', right_key='gone', at=time.time() - 7 * 3600)
+    assert 'middle' in selection(setup, monkeypatch, inventories).values()
+
+
 def test_a_friendly_swap_gives_no_last_copy_and_two_different_species(setup, monkeypatch):
     left, right = setup.data['left_id'], setup.data['right_id']
     inventories = {left: settled(plain('last', 16, last_copy=True), plain('same', 19)), right: settled(plain('yours', 19))}
