@@ -23,16 +23,16 @@ def _fits(mem):
                for rows, most in ((items['items'], POCKET - 1), (items['pc'], PC_ITEM_CAPACITY)))
 
 
-def stop(key, snapshot, mem, starts=False):
-    """Where the visit ``key`` goes next, or None when there is nothing to do. ``starts`` leaves time for all of it."""
+def waits(key, mem, starts=False):
+    """Whether there is something to do on the visit ``key`` now. ``starts`` leaves time for all of it."""
     if mem.data.game != 'crystal':
-        return None
+        return False
     show = read_buena(mem.memory)
     if key == PRIZE:
-        return COUNTER if show['points'] >= PRICE and _fits(mem) else None
+        return show['points'] >= PRICE and _fits(mem)
     now = read_clock(mem.memory, mem.data.game)
     late = starts and now['hours'] == 23 and now['minutes'] >= LAST
-    return BUENA if now['hours'] >= OPENS and not late and show['points'] < MOST and not show['played'] else None
+    return now['hours'] >= OPENS and not late and show['points'] < MOST and not show['played']
 
 
 def unheard(snapshot, mem):
@@ -48,5 +48,5 @@ def press(key, snapshot, mem):
     if not any('▶' in row for row in rows[:9]) or asks_yes_no(rows):
         return None
     if key == PRIZE:
-        return choose(rows, 'RARE CANDY') if stop(key, snapshot, mem) else 'b'
+        return choose(rows, 'RARE CANDY') if waits(key, mem) else 'b'
     return pick_party(mem, read_buena(mem.memory)['word']) if '┌' not in rows[12] else None

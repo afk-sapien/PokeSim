@@ -153,7 +153,7 @@ def flagged(snapshot, mem, row):
 def ready(snapshot, mem, row):
     """Whether the game gives what ``row`` needs now, but for the way there."""
     from .collection import weekday
-    if row.key in sights.OWN and buena.stop(row.key, snapshot, mem, starts=True) is None:
+    if row.key in sights.OWN and not buena.waits(row.key, mem, starts=True):
         return False
     first = next((mon for mon in snapshot.party if not mon.egg), None)
     return (first is not None and len(snapshot.owned) >= row.owned and snapshot.money >= row.money
@@ -218,7 +218,7 @@ def _go_on(policy, snapshot, mem, Goal):
     state, run = policy.collection, policy.collection['sight']
     row = BY_KEY.get(run['sight'])
     if (run['sight'] in KURT and kurt.stop(policy.data, snapshot, mem) is None
-            or run['sight'] in sights.OWN and buena.stop(run['sight'], snapshot, mem) is None):
+            or run['sight'] in sights.OWN and not buena.waits(run['sight'], mem)):
         run['stop'] = len(row.stops)
     over = row is None or sights.finished(row, run, policy.clock, flagged(snapshot, mem, row))
     if not over and (not row.lost or run['stop'] or _playable(policy, snapshot)):

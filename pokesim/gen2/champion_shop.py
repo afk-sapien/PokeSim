@@ -7,6 +7,7 @@ PP Up is priced but not planned: Core does not recognise the Gen II "raise PP of
 """
 from ..planning.ledger import FIELD_MOVES
 from ..planning.values import pp_up_slot
+from ..trade.preferences import KEEP
 from .marathon import racing
 from .requests import queued
 from .standdown import stand_down, standing_down
@@ -492,7 +493,27 @@ def _use(policy, snapshot, data, state, bag, Give, Teach, UseOn):
             return task
         if name is not None and name != 'RARE_CANDY':
             state.pop(PLAN, None)
-    return None
+    return _found_candy(policy, snapshot, candy, bag.get(candy, 0), UseOn)
+
+
+def _found_candy(policy, snapshot, candy, held, UseOn):
+    """The task that gives a Rare Candy the game did not buy to the Pokémon in training, or None. The journal tells of
+    it once the bag holds one less. One a person locked gets none."""
+    from .collection import plan_events
+    from .release import holds
+    from .training import trainee_index
+    state, slot = policy.collection, trainee_index(policy, snapshot)
+    given = state.pop('candy', None)
+    if given and held < given[1]:
+        giver = ' from Buena' if (state.get('sights') or {}).get('buena_prize', (0, 0))[1] else ''
+        plan_events(policy).append({'type': 'item', 'title': f'Gave {given[0]} a Rare Candy{giver}', 'priority': 1})
+    preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
+    locked = {key for key, value in preferences.items() if (value or {}).get('state') == KEEP}
+    if (not held or slot not in candy_slots(snapshot, queued_slots(policy, snapshot)) or not snapshot.party[slot].hp
+            or holds(locked, snapshot.party[slot])):
+        return None
+    state['candy'] = [policy.data.species[snapshot.party[slot].species]['name'], held]
+    return UseOn(candy, slot, held)
 
 
 def recipient_for_held(data, snapshot, name):

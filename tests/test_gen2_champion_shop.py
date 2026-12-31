@@ -6,7 +6,9 @@ import pytest
 from pokesim import config
 from pokesim.gen2 import champion_shop as shop
 from pokesim.gen2 import store_stock
+from pokesim.gen2.release import _keys
 from pokesim.gen2.standdown import standing_down
+from pokesim.trade.preferences import KEEP
 from tests.test_gen2_store_stock import Emulator, open_list
 
 
@@ -399,6 +401,43 @@ def test_bought_supplies_are_used_or_given(real_data, on):
                                     'quantity': 1, 'bought': True}
     task = shop.use(policy, snap(real_data, party, [(leftovers, 1)]))
     assert type(task).__name__ == 'Give' and task.slot == 0 and shop.PLAN not in policy.collection
+
+
+def in_training(data, level=70, **extra):
+    """A game with a Rare Candy it did not buy that trains its second member."""
+    trainee = mon(18, level=level, trainer_id=7)
+    policy = policy_for(data, collection={'training': {'identity': [7, list(trainee.dvs)], 'species': 18}}, **extra)
+    return policy, snap(data, [mon(154), trainee, mon(18, level=90)], [(data.items['RARE_CANDY'], 1)])
+
+
+def test_a_candy_the_game_did_not_buy_goes_to_the_one_in_training_and_into_the_journal(real_data):
+    policy, snapshot = in_training(real_data)
+    task = shop.use(policy, snapshot)
+    assert type(task).__name__ == 'UseOn' and (task.slot, task.initial) == (1, 1)
+    # A try the game refused tells nothing.
+    policy._champion_idle = None
+    assert shop.use(policy, snapshot).slot == 1 and not getattr(policy, 'plan_events', [])
+    snapshot.items = []
+    assert shop.use(policy, snapshot) is None
+    assert [(row['title'], row['priority']) for row in policy.plan_events] == [('Gave Pidgeot a Rare Candy', 1)]
+    policy.collection['sights'] = {'buena_prize': [5, 1]}
+    snapshot.items = [(real_data.items['RARE_CANDY'], 1)]
+    assert shop.use(policy, snapshot)
+    snapshot.items = []
+    shop.use(policy, snapshot)
+    assert policy.plan_events[-1]['title'] == 'Gave Pidgeot a Rare Candy from Buena'
+
+
+@pytest.mark.parametrize('case', ['level 100', 'level 29', 'nobody', 'fainted', 'locked'])
+def test_a_candy_waits_for_one_in_training_that_needs_it(real_data, case):
+    policy, snapshot = in_training(real_data, {'level 100': 100, 'level 29': 29}.get(case, 70))
+    if case == 'nobody':
+        policy.collection['training'] = None
+    elif case == 'fainted':
+        snapshot.party[1].hp = 0
+    elif case == 'locked':
+        policy.trade_preferences = lambda: {_keys(snapshot.party[1])[0]: {'state': KEEP}}
+    assert shop.use(policy, snapshot) is None
 
 
 def test_a_refused_give_keeps_the_bought_item_for_its_partner(real_data, on):
