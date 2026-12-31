@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from pokecore.controls import ControllerPort
@@ -9,6 +11,7 @@ from pokecore.shortcuts import (RunAway, buy_item, change_box, choose_move, day_
                                     tm_number, toss_item, use_field_move, use_item, withdraw_item,
                                     withdraw_pokemon)
 from pokecore.shortcuts import current_screen
+from pokecore.shortcuts.machine import Abort, Shortcut
 from pokecore.shortcuts.screens import _quantity, menu_rows, text_lines
 from pokecore.gen1_ui import read_screen
 from pokecore.storage import read_daycare
@@ -1086,3 +1089,21 @@ def test_box_list_presses_a_through_a_cont_wait():
     except StopIteration as stop:
         assert stop.value is True
     assert pressed == ['down', 'down', 'down', 'a', 'down', 'a', 'down', 'a'], pressed
+
+
+def test_the_start_menu_is_reached_through_the_redraw_of_a_menu_left_open():
+    # A save loaded with the Fly map up goes back menu by menu, and between two of them the screen shows neither.
+    def pressed(screens):
+        here = SimpleNamespace(obs=SimpleNamespace(screen=screens[0]))
+        flow, sent = Shortcut.open_pause(here), []
+        for screen in screens[1:]:
+            sent.append(next(flow))
+            here.obs.screen = screen
+        with pytest.raises(StopIteration):
+            next(flow)
+        return sent
+    assert pressed(['fly_map', 'party', 'unknown', 'unknown', 'pause']) == ['b', 'b', None, None]
+    flow = Shortcut.open_pause(SimpleNamespace(obs=SimpleNamespace(screen='unknown')))
+    with pytest.raises(Abort, match='Unsupported starting menu'):
+        for _ in range(30):
+            assert next(flow) is None
