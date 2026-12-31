@@ -137,6 +137,18 @@ DOCK_DOOR = {(MAPS['VERMILION_CITY'], 18, 31), (MAPS['VERMILION_CITY'], 19, 31)}
 SHUT = 216000
 
 
+def shut_doors(event_flags):
+    """The doors the map draws open and the story shuts. The Rocket Hideout's opens once the Rocket behind it is
+    beaten, so the elevator is reached through the B2F spin maze."""
+    hideout = () if event_set(event_flags, HIDEOUT_DOOR_FLAG) else HIDEOUT_DOOR
+    return {*hideout, *(DOCK_DOOR if event_set(event_flags, 'EVENT_SS_ANNE_LEFT') else ())}
+
+
+def carried(source, target):
+    """Whether a script moved the player farther over the map than one press can."""
+    return target[0] == source[0] and abs(target[1] - source[1]) + abs(target[2] - source[2]) > 2
+
+
 def pushed_back(source, direction, target):
     """Whether a press led back or aside on its own map. A guard does that, and so does a press while the game still
     walks the player over a ledge or out of a door. Slopes and spin tiles do it by the map."""
@@ -376,16 +388,10 @@ class Navigator:
         self.can_surf = bool(snapshot.badges & 16 and any(57 in p.moves for p in snapshot.party))
         self.can_cut = bool(snapshot.badges & 2 and any(15 in p.moves for p in snapshot.party))
         # Routine routes use ladders to avoid scripted falls and downstream currents.
-        self.story_blocks = set(SEAFOAM_HOLES)
+        self.story_blocks = SEAFOAM_HOLES | shut_doors(snapshot.event_flags)
         for flags, squares in CURRENTS:
             if not all(event_set(snapshot.event_flags, flag) for flag in flags):
                 self.story_blocks.update(squares)
-        if not event_set(snapshot.event_flags, HIDEOUT_DOOR_FLAG):
-            # The map draws this door open. The map script shuts it until the Rocket behind it is beaten,
-            # so the elevator is reached through the B2F spin maze.
-            self.story_blocks.update(HIDEOUT_DOOR)
-        if event_set(snapshot.event_flags, 'EVENT_SS_ANNE_LEFT'):
-            self.story_blocks.update(DOCK_DOOR)
         for condition, tiles in GUARD_GATES:
             if not condition.holds(world):
                 self.story_blocks.update(tiles)
@@ -441,21 +447,16 @@ class Navigator:
                 world = WORLD.get(pos[0])
                 if world and not (0 <= pos[1] < world["width"] and 0 <= pos[2] < world["height"]):
                     return
-            if pos[0] == source[0] and abs(pos[1] - source[1]) + abs(pos[2] - source[2]) > 2:
-                self.attempt = None
-                return
-            if not self.connected_maps(source[0], pos[0]):
-                self.attempt = None
+            self.attempt = None
+            if carried(source, pos) or not self.connected_maps(source[0], pos[0]):
                 return
             if pushed_back(source, direction, pos):
                 self._missed((source, direction), frame, SHUT)
-                self.attempt = None
                 return
             # Only record the observed direction. Ledges and warps are not reversible by assumption.
             self.edges.setdefault(source, {})[direction] = pos
             self.blocked.pop((source, direction), None)
             self.failures.pop((source, direction), None)
-            self.attempt = None
         elif frame - started >= RIDING_PRESS:
             if self.heard:
                 self._missed((source, direction), frame)
