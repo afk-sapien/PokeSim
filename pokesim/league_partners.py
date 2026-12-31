@@ -15,7 +15,7 @@ from .strategy_data import SPECIES
 
 KEY = 'league-partners-v2'
 LEGACY_KEY = 'league-partners-v1'
-# The newest win numbers kept. The League count never goes back, so a number from before them never comes again.
+# The newest win numbers kept.
 VICTORIES = 100
 
 
@@ -115,6 +115,15 @@ def telling(partners, known=()):
             or entry['signature'].split(':')[0] in known}
 
 
+def counted(value, token):
+    """Whether the win was recorded. Once older ones may be gone, any number below the lowest kept was."""
+    if token in value['victories']:
+        return True
+    trimmed = value.get('history_recovered') and len(value['victories']) >= VICTORIES
+    numbers = [int(old[7:]) for old in value['victories'] if old.startswith('league:')] if trimmed else ()
+    return token.startswith('league:') and int(token[7:]) < min(numbers, default=0)
+
+
 def record(db, snapshot, title, event_id, *, allow_rename=True):
     """Must run in the event transaction. Replayed victory ordinals count once."""
     if not snapshot.valid or snapshot.map != HALL_OF_FAME_MAP:
@@ -122,7 +131,7 @@ def record(db, snapshot, title, event_id, *, allow_rename=True):
     match = re.fullmatch(r'Champion! League victory #(\d+)', title)
     token = 'league:' + match[1] if match else f'event:{event_id}'
     value, legacy = read(db), _read(db, LEGACY_KEY) or {}
-    if token in value['victories']:
+    if counted(value, token):
         return False
     party = [asdict(mon) for mon in snapshot.party]
     keys = resolve(value, party + snapshot.storage_entries(), allow_rename=allow_rename)
@@ -146,9 +155,14 @@ def record(db, snapshot, title, event_id, *, allow_rename=True):
     return token not in legacy.get('victories', ())
 
 
-def export(store, key, mon=None):
+def export(store, key, mon=None, snapshot=None):
+    """``snapshot`` is the game a trade leaves from. Every Pokémon it holds gets its row back before another arrives,
+    or one without a win would pass for the newcomer renamed and take its wins (telling)."""
     with store.transaction() as db:
         value = read(db)
+        if snapshot is not None:
+            daycare = [asdict(snapshot.daycare)] if snapshot.daycare else []
+            resolve(value, [*map(asdict, snapshot.party), *snapshot.storage_entries(), *daycare])
         if mon is not None:
             resolved = resolve(value, [mon])[0]
         else:

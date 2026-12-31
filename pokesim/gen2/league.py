@@ -61,11 +61,10 @@ def resolve(data, value, mons):
 def record(store, data, snapshot):
     with store.transaction() as db:
         value = read(db)
-        number, counted = snapshot.hall_of_fame_count, [int(token) for token in value['victories']]
-        # The count goes back with a save, so any number since the first one counted can come again.
-        if counted and min(counted) <= number <= max(counted):
+        token = str(snapshot.hall_of_fame_count)
+        if token in value['victories']:
             return
-        if not counted and number > 1:
+        if not value['victories'] and snapshot.hall_of_fame_count > 1:
             value['incomplete'] = True
         mons = [mon_view(mon, egg_view=True) for mon in snapshot.party + snapshot.stored if not mon.egg]
         keys = resolve(data, value, mons)
@@ -73,8 +72,8 @@ def record(store, data, snapshot):
             row = value['partners'][key]
             if not row['ambiguous']:
                 row['counts'][value['origin']] = row['counts'].get(value['origin'], 0) + 1
-        counted.append(number)
-        value['victories'] = [str(min(counted)), str(max(counted))]
+        # All of them stay, since a save takes the count back and any number can come again.
+        value['victories'].append(token)
         value['partners'] = telling(value['partners'])
         save(db, value)
 
@@ -94,9 +93,13 @@ def apply(payload, store, data):
     return {**payload, 'party': party, 'storage': {**storage, 'pokemon': boxed} if storage else None}
 
 
-def export(store, data, mon):
+def export(store, data, mon, snapshot=None):
+    """``snapshot`` as in league_partners.export."""
     with store.transaction() as db:
         value = read(db)
+        if snapshot is not None:
+            held = (*snapshot.party, *snapshot.stored, *filter(None, snapshot.daycare))
+            resolve(data, value, [mon_view(one, egg_view=True) for one in held if not one.egg])
         key = resolve(data, value, [mon])[0]
         save(db, value)
         return {**value['partners'][key], 'key': identity(mon), 'individual': key,

@@ -1,6 +1,6 @@
 """The League record drops what no win needs, and no count changes for it, in both generations."""
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 from types import SimpleNamespace
 
@@ -19,6 +19,10 @@ DATA = SimpleNamespace(species={95: {'name': 'ONIX', 'evolutions': [{'species': 
                                 208: {'name': 'STEELIX', 'evolutions': []}})
 
 
+def stored(mon, slot=0):
+    return StoredMon(1, slot, 84, 20, mon.nick, (), 0, DVS, (0,) * 5, mon.trainer_id)
+
+
 class Gen1:
     KEY = league_partners.KEY
 
@@ -28,11 +32,8 @@ class Gen1:
 
     @staticmethod
     def win(store, number, party, boxed=()):
-        stored = tuple(StoredMon(1, slot, 84, 20, mon.nick, (), 0, DVS, (0,) * 5, mon.trainer_id)
-                       for slot, mon in enumerate(boxed))
         store.add_event(Event('champion', f'Champion! League victory #{number}'),
-                        snap(map=118, party=tuple(party), stored_details=stored,
-                             stored_pokemon=tuple((1, 84, 20, mon.nick) for mon in stored)), None, None)
+                        replace(Gen1.snapshot((party, boxed, ())), map=118), None, None)
 
     @staticmethod
     def wins(store, *mons):
@@ -40,8 +41,16 @@ class Gen1:
         return [mon['elite_four_wins'] for mon in shown['party']]
 
     @staticmethod
-    def export(store, mon):
-        return league_partners.export(store, signature(asdict(mon)), asdict(mon))
+    def export(store, mon, *others):
+        return league_partners.export(store, signature(asdict(mon)), asdict(mon), *map(Gen1.snapshot, others))
+
+    @staticmethod
+    def snapshot(place):
+        """A game that holds the Pokémon of ``place``, (party, boxed, Day Care)."""
+        party, boxed, daycare = place
+        details = tuple(stored(mon, slot) for slot, mon in enumerate(boxed))
+        return snap(party=tuple(party), stored_details=details, daycare=stored(*daycare) if daycare else None,
+                    stored_pokemon=tuple((1, 84, 20, mon.nick) for mon in details))
 
     merge = staticmethod(league_partners.merge)
 
@@ -54,10 +63,15 @@ class Gen2:
         return {'species': 95, 'nick': nick, 'trainer_id': trainer, 'dvs': list(DVS), 'egg': False}
 
     @staticmethod
+    def snapshot(place, number=0):
+        party, boxed, daycare = (tuple(SimpleNamespace(egg=False, to_dict=lambda mon=mon, **_: dict(mon)) for mon in mons)
+                                 for mons in place)
+        egg = SimpleNamespace(egg=True)
+        return SimpleNamespace(hall_of_fame_count=number, party=party, stored=(*boxed, egg), daycare=(*daycare, None))
+
+    @staticmethod
     def win(store, number, party, boxed=()):
-        party, boxed = (tuple(SimpleNamespace(egg=False, to_dict=lambda mon=mon, **_: dict(mon)) for mon in mons)
-                        for mons in (party, boxed))
-        gen2_league.record(store, DATA, SimpleNamespace(hall_of_fame_count=number, party=party, stored=boxed))
+        gen2_league.record(store, DATA, Gen2.snapshot((party, boxed, ()), number))
 
     @staticmethod
     def wins(store, *mons):
@@ -65,8 +79,8 @@ class Gen2:
         return [mon['elite_four_wins'] for mon in shown['party']]
 
     @staticmethod
-    def export(store, mon):
-        return gen2_league.export(store, DATA, mon)
+    def export(store, mon, *others):
+        return gen2_league.export(store, DATA, mon, *map(Gen2.snapshot, others))
 
     merge = staticmethod(gen2_league.merge)
 
@@ -94,19 +108,91 @@ def test_every_count_a_page_shows_stays(store, game):
         number % 5 + 2 for number in range(1, 151, 2))
     assert game.wins(store, *team) == [75 + sum(number % 5 >= place for number in range(1, 151, 2)) for place in range(5)] + [75]
     assert game.wins(store, won, never, *boxed) == [75, 0] + [0] * 20
-    assert len(value['partners']) == 8 and len(value['victories']) <= 100
+    assert len(value['partners']) == 8 and len(value['victories']) == (100 if game is Gen1 else 150)
 
 
 def test_a_win_played_again_counts_once(store, game):
     mon = game.mon(1)
     for number in range(1, 151):
         game.win(store, number, [mon])
-    # A Gen I number never comes back from far, since the League count is kept through every reload.
-    for number in (150, 149, 60) if game is Gen1 else (150, 75, 2, 1):
+    for number in (150, 75, 51, 50, 2, 1):
         game.win(store, number, [mon])
     assert game.wins(store, mon) == [150]
     game.win(store, 151, [mon])
     assert game.wins(store, mon) == [151]
+
+
+@pytest.mark.parametrize('game', (Gen1,))
+def test_an_old_save_that_starts_at_zero_counts_no_first_win_again(store, game):
+    mon = Gen1.mon(1)
+    for number in [*range(1, 102), 1]:
+        Gen1.win(store, number, [mon])
+    assert Gen1.wins(store, mon) == [101]
+
+
+@pytest.mark.parametrize('game', (Gen2,))
+def test_a_win_not_recorded_yet_counts_although_a_later_one_was_seen(store, game):
+    # Rewinding between two games of one adventure can reach #3 before #2.
+    mon = Gen2.mon(1)
+    for number in (1, 3, 2, 2, 3):
+        Gen2.win(store, number, [mon])
+    assert Gen2.wins(store, mon) == [3]
+    # The older version looks for each number itself.
+    assert store.get(Gen2.KEY)['victories'] == ['1', '3', '2']
+
+
+@pytest.mark.parametrize('home', ('boxed', 'Day Care'))
+def test_a_dropped_partner_never_takes_the_wins_of_a_twin_that_came_and_went(store, game, tmp_path, home):
+    team, sent, home_mon, twin = game.mon(1), game.mon(2), game.mon(3, 'FIRST'), game.mon(3, 'SECOND')
+    place = ([home_mon], []) if home == 'boxed' else ([], [home_mon])
+    game.win(store, 1, [team], [home_mon])
+    with closing(Store(tmp_path / 'peer')) as peer:
+        for number in (1, 2, 3):
+            game.win(peer, number, [twin])
+        arriving = game.export(peer, twin)
+    # Each trade is prepared with the Pokémon held at that moment.
+    game.export(store, sent, ([team, sent], *place))
+    with store.transaction() as db:
+        game.merge(db, arriving)
+    leaving = game.export(store, twin, ([team, twin], *place))
+    assert sum(leaving['counts'].values()) == 3
+    assert game.wins(store, home_mon) == [0] and game.export(store, home_mon)['counts'] == {}
+    game.win(store, 2, [team], [home_mon])
+    assert game.wins(store, home_mon) == [0]
+    game.win(store, 3, [team, home_mon])
+    assert game.wins(store, home_mon) == [1]
+
+
+def test_preparing_a_trade_writes_a_row_for_every_held_pokemon(store, game, monkeypatch):
+    from pokesim import ram
+    from pokesim.gen2 import trading
+    from pokesim.interactions import cable_metadata, verification
+    from pokesim.runtime import participant, preparation
+    sent, boxed = game.mon(1), game.mon(2)
+    snapshot, party = game.snapshot(([sent], [boxed], ())), lambda *_: [{'struct': b''}]
+    if game is Gen1:
+        places, owner = {preparation: ('begin',), verification: ('individual_key', 'party'), ram: ('read_snapshot',),
+                         participant: ('same', 'answers')}, participant.Participant
+        monkeypatch.setattr('pokecore.centers.safe_center', lambda *_: True)
+        monkeypatch.setitem(cable_metadata.BUILDS, 'made-up', {'symbols': {}})
+    else:
+        places, owner = {trading: ('begin', 'individual_key', 'party', 'read_snapshot', 'same', 'answers')}, trading.Participant
+        snapshot = SimpleNamespace(**vars(snapshot), map=1, in_battle=0)
+        monkeypatch.setattr(trading, 'display', lambda *_: {})
+    stand_ins = {'begin': lambda *a, **k: {'party_slot': 0}, 'read_snapshot': lambda *_: snapshot, 'party': party}
+    for module, names in places.items():
+        for name in names:
+            monkeypatch.setattr(module, name, stand_ins.get(name, lambda *_: True))
+    data = SimpleNamespace(species=DATA.species, map_ids={'POKECENTER_2F': 1})
+    emu = SimpleNamespace(pb=SimpleNamespace(memory={}), frame=0, rom_sha1='made-up', data=data)
+    settings = SimpleNamespace(rom_path='', game_data_dir='')
+    trader = owner(SimpleNamespace(store=store, emulator=emu, settings=settings), SimpleNamespace(adventure_id='made-up'))
+    key = signature(asdict(sent) if game is Gen1 else sent)
+    monkeypatch.setattr(trader, 'reserve', lambda *a, **k: {'id': 'made-up', 'phase': 'preparing', 'selected_key': key})
+    monkeypatch.setattr(trader, 'prepared_source', lambda *_: store.states / 'source.state')
+    monkeypatch.setattr(trader, 'copy_source', lambda *_: (store.states / 'source.state', ''))
+    assert trader.prepare({})['phase'] == 'prepared'
+    assert len(store.get(game.KEY)['partners']) == 2
 
 
 def test_a_dropped_partner_comes_back_under_the_same_key_and_trades(store, game, tmp_path):
@@ -148,7 +234,7 @@ def test_a_value_of_the_older_version_trims_at_the_next_win(store, game):
     game.win(store, 301, [game.mon(1)])
     value = store.get(game.KEY)
     assert set(old['partners']) - set(value['partners']) == {'gone'} and len(value['partners']) == 6
-    assert value['victories'] == ([token % number for number in range(202, 302)] if game is Gen1 else ['1', '301'])
+    assert value['victories'] == [token % number for number in range(202 if game is Gen1 else 1, 302)]
 
 
 def test_a_gen1_record_waits_for_its_history_and_keeps_what_the_first_version_names(tmp_path):
