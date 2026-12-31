@@ -16,6 +16,7 @@ from .. import __version__, audio, config, invariants, stalls
 from ..build_info import build_info
 from ..events import HIGH, LOW, Event
 from ..loop_errors import loop_failed
+from ..state import tracking
 from . import capture, trace
 from .game_loop import GameLoop
 from .manifest import checkpoint_manifest
@@ -332,6 +333,10 @@ class EmulatorBase(trace.QueueHost):
         self.store.prune_milestone_saves(config.EVENT_MILESTONE_SAVE_KEEP)
         self.store.prune_milestone_shots(config.EVENT_MILESTONE_SHOT_KEEP)
         self.store.prune_reward_results()
+        # Until the first trade or reward the page offers a rewind to any milestone, back to the first.
+        if any(self.store.get(key) for key, _ in BARRIERS):
+            with self.store.transaction() as db:
+                tracking.trim_activity_receipts(db)
         return path
 
     def _checkpoint_before(self, name: str):
