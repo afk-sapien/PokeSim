@@ -38,6 +38,8 @@ WANTS = {
                'FULL_HEAL', 'ANTIDOTE', 'AWAKENING', 'PARLYZ_HEAL', 'BURN_HEAL', 'ICE_HEAL'),
     'champion shop': tuple(SUPPLIES),
     'battle tower': ('PRZCUREBERRY', 'LEFTOVERS'),
+    # Kurt looks for it in the bag only.
+    'level balls': ('RED_APRICORN',),
 }
 # Of no use to any plan, so a visit to the PC stores them (training.arrive).
 UNUSED = ('GOLD_LEAF', 'DRAGON_FANG', 'POLKADOT_BOW', 'X_ACCURACY')

@@ -5,6 +5,7 @@ INDEX = species_index({25: 'PIKACHU', 133: 'EEVEE', 197: 'UMBREON', 151: 'MEW', 
 
 def test_entries_about_one_pokemon_name_its_species():
     cases = [('catch', 'Caught PIKACHU!', 25), ('catch', 'Caught the legendary EEVEE', 133),
+             ('caught', 'Caught PIKACHU with a Level Ball', 25),
              ('obtain', 'Got EEVEE!', 133), ('hatch', 'CHIKORITA hatched from its Egg', 152),
              ('evolve', 'EEVEE evolved into UMBREON!', 197), ('level', 'PIKACHU grew to level 40', 25),
              ('day_care', 'PIKACHU grew to level 41 at the Day Care', 25),

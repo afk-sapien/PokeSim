@@ -73,3 +73,9 @@ def gen2_throw(rate, multiplier, hp, max_hp, status):
     if status & SLEEP_OR_FREEZE:
         value = min(255, value + 10)
     return (value + 1) / 256
+
+
+def gen2_level_throw(rate, own, wild):
+    """The chance a Level Ball catches: the rate doubles above the ``wild`` level, again above twice of it and again
+    above four times of it. Neither its HP nor its status counts."""
+    return (min(255, rate << sum(own >> half > wild for half in range(3))) + 1) / 256

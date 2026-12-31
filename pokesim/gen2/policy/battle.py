@@ -40,6 +40,8 @@ KNOCKS_OUT_USER = 'EFFECT_SELFDESTRUCT'
 # The balls an ordinary wild catch throws, best first. The Master Ball is kept for legends and shinies.
 REGULAR_BALLS = ('ULTRA BALL', 'GREAT BALL', 'POKé BALL', 'LURE BALL', 'FAST BALL',
                  'HEAVY BALL', 'LEVEL BALL', 'LOVE BALL', 'FRIEND BALL', 'MOON BALL')
+# Up to this catch rate a Level Ball goes before the shop's balls.
+RARE = 60
 # Status byte bits. The three sleep bits count the turns left.
 PARALYZED = 64
 ASLEEP = 7
@@ -740,7 +742,7 @@ class BattlePart:
                 return choice
         return max(options)[1] if options else None
 
-    def ball_labels(self, snapshot):
+    def _shop_first(self, snapshot):
         from ..quests import beasts_roaming, static_wanted
         from ..ledger import master_target
         master = ()
@@ -760,13 +762,39 @@ class BattlePart:
             return tuple(label for label in labels if label != 'ULTRA BALL')
         return labels
 
+    def ball_labels(self, snapshot):
+        """The labels of the balls this foe may get, best first. A Level Ball leads for a shiny or a rare catch it suits
+        best, and never goes to a copy the PC would let go again."""
+        from ..ledger import ONE_CHANCE
+        labels, species = self._shop_first(snapshot), self.wild_species(snapshot)
+        held = {self.data.item_names.get(item, '').casefold() for item, count in snapshot.pockets['balls'] if count}
+        others = [label for label in labels if label.casefold() in held and label not in ('LEVEL BALL', 'MASTER BALL')]
+        if 'level ball' not in held or species in ONE_CHANCE or self.roamer(snapshot) or snapshot.bug_contest:
+            return labels
+        suits = ((self.wild_shiny(snapshot) or self.data.species[species]['catch_rate'] <= RARE)
+                 and self.throw_chance(snapshot, 'LEVEL BALL') > max((self.throw_chance(snapshot, ball) for ball in others), default=0))
+        if others and not suits:
+            return labels
+        from ..release import catch_worth
+        rest = tuple(label for label in labels if label != 'LEVEL BALL')
+        return ('LEVEL BALL', *rest) if catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs).keep else rest
+
+    def throw_chance(self, snapshot, ball, *, untouched=False):
+        """The chance a throw of ``ball`` catches the foe as it is now, or as it was before anyone hit it."""
+        from ...planning.throws import GEN2_BALLS, gen2_level_throw, gen2_throw
+        rate = self.data.species[self.wild_species(snapshot)]['catch_rate']
+        if ball == 'LEVEL BALL':
+            return gen2_level_throw(rate, snapshot.party[self.reads.battle.player_slot].level, snapshot.enemy_level)
+        hp, status = (snapshot.enemy_max_hp, 0) if untouched else (snapshot.enemy_hp, self.reads.enemy.status)
+        return gen2_throw(rate, GEN2_BALLS.get(ball, 1), hp, snapshot.enemy_max_hp, status)
+
     def long_odds(self, snapshot, species, active, *, escape):
         """What a catch does when its battler cannot weaken the target and the next throw is under THROW_BAR: the
         slot of a member that can weaken it, LEAVE when nobody can and the target is untouched, or None to throw.
 
         Paralysis adds nothing to a Gen II throw, so a member that can only paralyze is not switched in.
         """
-        from ...planning.throws import GEN2_BALLS, THROW_BAR, gen2_throw
+        from ...planning.throws import THROW_BAR
         from ..ledger import ONE_CHANCE
         if self.wild_shiny(snapshot) or species in ONE_CHANCE or snapshot.bug_contest or self.reads.battle.from_script:
             return None
@@ -774,9 +802,7 @@ class BattlePart:
         ball = next((label for label in self.ball_labels(snapshot) if label.casefold() in held), None)
         if ball is None:
             return None
-        rate, multiplier = self.data.species[species]['catch_rate'], GEN2_BALLS.get(ball, 1)
-        enemy = self.reads.enemy
-        chance = gen2_throw(rate, multiplier, snapshot.enemy_hp, snapshot.enemy_max_hp, enemy.status)
+        enemy, chance = self.reads.enemy, self.throw_chance(snapshot, ball)
         if chance >= THROW_BAR:
             return None
         foe = foe_attacker(snapshot, enemy)
@@ -790,7 +816,7 @@ class BattlePart:
             move = self.capture_move(snapshot, slot=slot)
             if move is not None and self.data.moves.get(mon.moves[move], {}).get('effect') != 'EFFECT_PARALYZE':
                 return slot
-        untouched = chance <= gen2_throw(rate, multiplier, snapshot.enemy_max_hp, snapshot.enemy_max_hp, 0)
+        untouched = chance <= self.throw_chance(snapshot, ball, untouched=True)
         return LEAVE if escape and untouched else None
 
     def capture_move(self, snapshot, slot=None):
@@ -798,7 +824,8 @@ class BattlePart:
         if (dict(snapshot.pockets['balls']).get(master) and (self.ball_labels(snapshot)[0] == 'MASTER BALL'
                 or not any(item != master and count for item, count in snapshot.pockets['balls']))):
             return None
-        if not snapshot.party:
+        # The HP and the status of the foe mean nothing to a Level Ball.
+        if not snapshot.party or self.ball_labels(snapshot)[0] == 'LEVEL BALL':
             return None
         active = self.reads.battle.player_slot
         mon = snapshot.party[min(active if slot is None else slot, len(snapshot.party) - 1)]
@@ -857,7 +884,7 @@ class BattlePart:
     def leaves_wild(self, snapshot, species, level):
         """Whether long_odds would answer LEAVE to a wild ``species`` met at ``level``, judged before the trip with
         the balls held now and the party healed."""
-        from ...planning.throws import GEN2_BALLS, THROW_BAR, gen2_throw, wild_foe, wild_moves
+        from ...planning.throws import GEN2_BALLS, THROW_BAR, gen2_level_throw, gen2_throw, wild_foe, wild_moves
         from ..ledger import ONE_CHANCE
         known = self.data.species.get(species)
         if known is None or species in ONE_CHANCE:
@@ -867,7 +894,8 @@ class BattlePart:
         if ball is None:
             return False
         hp, high, low = wild_foe(known['stats'], level)
-        if gen2_throw(known['catch_rate'], GEN2_BALLS.get(ball, 1), hp, hp, 0) >= THROW_BAR:
+        if (gen2_throw(known['catch_rate'], GEN2_BALLS.get(ball, 1), hp, hp, 0) >= THROW_BAR
+                or 'level ball' in held and gen2_level_throw(known['catch_rate'], snapshot.party[0].level, level) >= THROW_BAR):
             return False
         foe = SimpleNamespace(species=species, hp=hp, max_hp=hp, status=0, stats=[hp, *high[1:]])
         attacker = SimpleNamespace(species=species, level=level, stats=[hp, *low[1:]])

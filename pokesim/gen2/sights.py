@@ -9,7 +9,7 @@ from pokecore.gen2.state import clock_hour
 from ..planning import sights, values
 from ..planning.arbiter import Tier
 from ..planning.sights import Sight, Stop
-from . import gamecorner
+from . import gamecorner, kurt
 from .explore import roomy
 from .menus import choose, pick_party
 
@@ -122,8 +122,14 @@ ROWS = (
           (Stop('GOLDENROD_GAME_CORNER', 'GoldenrodGameCornerCoinVendorScript'),
            Stop('GOLDENROD_GAME_CORNER', (11, 8, 'right')), Stop('GOLDENROD_GAME_CORNER', (11, 9, 'right'))),
           lost='Lost every spin at the slot machines in Goldenrod City'),
+    Sight('level_ball', 'Fetching a Level Ball from Kurt in Azalea Town', 'Kurt in Azalea Town made a Level Ball',
+          kurt.STOPS, shows='JUST FINISHED'),
+    Sight('apricorn', 'Bringing Kurt in Azalea Town a Red Apricorn', 'Kurt is making a Level Ball', kurt.STOPS,
+          shows='TAKE A'),
 )
 BY_KEY = {row.key: row for row in ROWS}
+# The two visits to Kurt, by whether a ball is done.
+KURT = {'level_ball': True, 'apricorn': False}
 
 
 def flagged(snapshot, mem, row):
@@ -139,7 +145,9 @@ def ready(snapshot, mem, row):
     return (first is not None and len(snapshot.owned) >= row.owned and snapshot.money >= row.money
             and (not row.room or roomy(snapshot)) and (not row.weekdays or weekday(mem) in row.weekdays)
             and (not row.hours or clock_hour(mem.memory, mem.data.game) in row.hours) and not flagged(snapshot, mem, row)
-            and (row.key != 'sandstorm' or first.friendship >= HAPPY))
+            and (row.key != 'sandstorm' or first.friendship >= HAPPY)
+            and (row.key not in KURT or KURT[row.key] == kurt.finished(snapshot, mem)
+                 and kurt.stop(mem.data, snapshot, mem) is not None))
 
 
 def _playable(policy, snapshot):
@@ -194,9 +202,11 @@ def _go_on(policy, snapshot, mem, Goal):
     """The walk to the place under way, or None once the visit is over."""
     state, run = policy.collection, policy.collection['sight']
     row = BY_KEY.get(run['sight'])
+    if run['sight'] in KURT and kurt.stop(policy.data, snapshot, mem) is None:
+        run['stop'] = len(row.stops)
     over = row is None or sights.finished(row, run, policy.clock, flagged(snapshot, mem, row))
     if not over and (not row.lost or run['stop'] or _playable(policy, snapshot)):
-        return _goal(policy, snapshot, row, run, Goal)
+        return _goal(policy, snapshot, mem, row, run, Goal)
     if row is not None and over is True:
         state['sights'] = sights.note(state['sights'], row, policy.clock, counted=True)
     state['sight'] = None
@@ -222,7 +232,7 @@ def _start(policy, snapshot, mem, Goal, rows):
         if row.lost and not _playable(policy, snapshot):
             continue
         run = sights.offer(row, policy.clock)
-        goal = _goal(policy, snapshot, row, run, Goal)
+        goal = _goal(policy, snapshot, mem, row, run, Goal)
         way = policy.reachable_path(snapshot, policy.data.map_ids[goal.map_name], (goal.x, goal.y))
         if way is not None and not policy.no_route_waiting(goal):
             state['sight'], state['sights'] = run, sights.note(kept, row, policy.clock)
@@ -230,8 +240,9 @@ def _start(policy, snapshot, mem, Goal, rows):
     return None
 
 
-def _goal(policy, snapshot, row, run, Goal):
-    stop = sights.stop_of(row, run, getattr(snapshot, 'coins', 0))
+def _goal(policy, snapshot, mem, row, run, Goal):
+    stop = (kurt.stop(policy.data, snapshot, mem) if row.key in KURT
+            else sights.stop_of(row, run, getattr(snapshot, 'coins', 0)))
     if stop.map == CENTER:
         return replace(policy.storage_goal(snapshot), key=KEY, label=row.title)
     if isinstance(stop.who, tuple):
@@ -291,5 +302,7 @@ def _look(policy, snapshot, row, run, text):
     if text and 'WHOSE PC' in text and 'seen' not in run:
         # The list is drawn row by row, and B would close it.
         return choose(snapshot.tiles, 'HALL OF FAME') or 'wait'
+    if row.key in KURT and (picked := kurt.pick(snapshot.tiles)):
+        return picked
     # A on the last page would open the talk again.
     return choose(snapshot.tiles, 'YES', exact=True) or 'b'

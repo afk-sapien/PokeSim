@@ -699,7 +699,8 @@ class Emulator(EmulatorBase):
         self._note_league_entry(before, snapshot)
         for event in journal.events(before, snapshot, self.history, self.data, Event, self.last_battle):
             self._event(event, snapshot)
-        for event in (*journal.savings(self.policy.menu, before, snapshot, Event),
+        for event in (*journal.level_ball(self.tracker, self.data, Event),
+                      *journal.savings(self.policy.menu, before, snapshot, Event),
                       *self.releases.observe(self.policy.menu, snapshot, self.data, Event, self._pc_value_text),
                       *journal.fed(self.policy.menu, snapshot, Event)):
             self._event(event, snapshot)

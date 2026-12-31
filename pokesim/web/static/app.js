@@ -423,7 +423,7 @@ async function refreshState() {
   }
 }
 
-const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', visit: 'Visit', release: 'Released', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
+const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', caught: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', visit: 'Visit', release: 'Released', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
 // Gold, Silver and Crystal log every new owned entry as a catch titled "… joined the Pokédex",
 // also for a gift, a trade, a hatch or an evolution.
 const eventLabel = (event) => event.type === 'catch' && / joined the Pokédex$/.test(event.title) ? 'Pokédex entry' : EVENT_LABELS[event.type] || 'Journal'

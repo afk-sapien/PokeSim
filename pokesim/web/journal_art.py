@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import re
 
-SPECIES_TYPES = ('catch', 'obtain', 'hatch', 'evolve', 'level', 'day_care')
+SPECIES_TYPES = ('catch', 'caught', 'obtain', 'hatch', 'evolve', 'level', 'day_care')
 # The species name is the last capture group that matches. A level-up names the Pokémon by its
 # nickname, which only resolves when the player kept the species name.
 PATTERNS = (
-    re.compile(r'^Caught (?:the legendary )?(.+?)!?$'),
+    re.compile(r'^Caught (?:the legendary )?(.+?)(?: with a Level Ball|!)?$'),
     re.compile(r'^Got (.+?)!?$'),
     re.compile(r'^Received (.+?) (?:from (?:a|the) custom PokeSim |after walking and winning the League$)'),
     re.compile(r'^Received .+ \((.+?)\) for League reward #\d+$'),
