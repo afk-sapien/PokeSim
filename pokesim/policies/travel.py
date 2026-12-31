@@ -98,6 +98,6 @@ class TravelPolicy(StrategicPolicy):
         if direction is not None:
             return self._move(s, mem, direction)
         if any(until > s.frame for (source, _), until in self.nav.blocked.items() if source[0] == s.map):
-            self.reason = 'Wait for a temporary obstacle before retrying the route'
+            self.reason = 'Someone is in the way, so wait a moment'
             return wait()
         raise ValueError('The route to the Cable Club is blocked by an unresolved obstacle')

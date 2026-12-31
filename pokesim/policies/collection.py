@@ -1484,7 +1484,7 @@ class Collection:
         """The goal while no project runs. The key never changes, since seeds and goal time follow it."""
         if not self.walk:
             return Goal('collect_plan', 'Plan the next adventure project',
-                        'Choose a collecting, evolution, training, or exploration objective')
+                        'Choose between catching, evolving, training and exploring')
         steps = self.walk['steps']
         return Goal('collect_plan', f'Walk until the next {self.walk["name"]}, {steps:,} step{"s" * (steps > 1)} to go',
                     'Nothing else can be done now, and walking brings the next return', steps=steps)
@@ -2211,7 +2211,7 @@ class Collection:
                 or distance_to(((MAPS['ROUTE_23'], 8, 138),)) is not None):
             return None
         return Goal('collect_passage', 'Return to Kanto for more hunting grounds',
-                    'Open the Victory Road passage before selecting another expedition',
+                    'Open the way through Victory Road',
                     ((MAPS['ROUTE_23'], 8, 138),))
 
     def offers(self, s, nav, rng, skipped=None):

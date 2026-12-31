@@ -311,6 +311,7 @@ class BattlePart:
             # Nobody can weaken it, so the species waits for a new move, member or ball.
             from ..collection import defer
             defer(self, snapshot, turn.species)
+            self.catch_watch.long_odds()
             turn.catch, switch = False, None
             action = self.battle_task(Flee(), snapshot, mem)
             if action:

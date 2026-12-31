@@ -938,7 +938,7 @@ def retreat(turn, aim):
     """Leave a legendary whose catch supplies are spent. Past this step ``aim`` knows its useful throws."""
     from .ledger import legendary_retreat
     if aim.legendary and legendary_retreat(turn.snapshot, aim.attempts, aim.missing or aim.repeat):
-        return Decision('run', reason='Retreat and prepare another legendary attempt with balls and storage space')
+        return Decision('run', reason='Leave the legendary for now and come back with more balls and room')
     set_useful_throws(aim, turn)
     return None
 
@@ -1111,10 +1111,10 @@ def change_or_fight(turn, training_index):
     if turn.ghost:
         return fight_ghost(turn, needs_safe_partner, candidates)
     if snapshot.in_battle == 1 and needs_safe_partner and not candidates:
-        return Decision('run', reason='Leave a matchup that risks the original game’s damage calculation freeze')
+        return Decision('run', reason='Leave this battle, since its damage could freeze the game')
     if snapshot.in_battle == 1 and (not moves or me.hp <= incoming) and not candidates:
-        return Decision("run", reason="Avoid a likely blackout in a wild encounter")
-    return Decision("fight", turn.slot, reason="Choose the strongest expected outcome from moves with PP")
+        return Decision("run", reason="Run before the whole team faints")
+    return Decision("fight", turn.slot, reason="Use the strongest move")
 
 
 def fight_ghost(turn, needs_safe_partner, candidates):

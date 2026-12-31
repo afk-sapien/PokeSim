@@ -390,7 +390,7 @@ def teaching_goal(key, title, reason, s):
                                worker["map"], worker["object"])
         name = key.removeprefix('teach_')
         return Goal('catch_' + name, f'Find a {name.title()} partner',
-                    f'Search reachable habitats for a Pokémon that can learn {name.title()}',
+                    f'Look for a wild Pokémon that can learn {name.title()}',
                     partner_habitats(move, max((p.level for p in s.party), default=5)), kind=HUNT)
     return Goal(key, title, reason, ((s.map, s.x, s.y),), help=reason)
 
