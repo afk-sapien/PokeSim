@@ -24,6 +24,8 @@ SPINS, BET, PLAY = 20, 3, HOUR // 12
 COINS, COINS_PRICE, RICH = 9, 1000, 20000
 # What the machine says between two spins, for all six games.
 OVER = ('TIME!', 'DARN!', 'GO?', 'AGAIN?', 'BET HOW')
+# The visits with a turn of their own each day, beside the one place a day.
+OWN = frozenset({'buena', 'buena_prize'})
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,7 @@ class Sight:
     # How many pages of that moment to turn before leaving with B, or None to read to the end.
     pages: int | None = None
     # Game days before the next visit.
-    rest: int = 3
+    rest: float = 3
     # What it needs: species owned, money, and an entry free in the bag.
     owned: int = 0
     money: int = 0
@@ -75,7 +77,7 @@ class Sight:
 
 
 # The fields a visit writes once it is under way.
-RUN = frozenset({'stop', 'opened', 'quiet', 'seen', 'told', 'turned', 'began', 'bet', 'spins', 'stored'})
+RUN = frozenset({'stop', 'opened', 'quiet', 'seen', 'told', 'turned', 'began', 'bet', 'spins', 'stored', 'radio'})
 
 
 def _seen(kept, row):
@@ -85,17 +87,18 @@ def _seen(kept, row):
 def due(rows, kept, clock):
     """The rows whose rest is over, the one to visit next first. ``kept`` holds (the clock of the last visit, how many
     counted) by key, and a visit that failed rests as long as one that did not."""
-    today = any(clock - last < DAY for last, _ in kept.values())
+    today = clock - latest(kept, -DAY) < DAY
     found = [(not row.first or _seen(kept, row) > 0, kept.get(row.key, (-1, 0))[0], place, row)
              for place, row in enumerate(rows)
              if (row.key not in kept or clock - kept[row.key][0] >= row.rest * DAY)
              and not (row.milestone and _seen(kept, row))]
-    return [row for later, _, _, row in sorted(found, key=lambda entry: entry[:3]) if not (later and today)]
+    return [row for later, _, _, row in sorted(found, key=lambda entry: entry[:3])
+            if not (later and today) or row.key in OWN]
 
 
-def latest(kept):
-    """The clock of the last visit to any place, 0 before the first."""
-    return max((last for last, _ in kept.values()), default=0)
+def latest(kept, default=0):
+    """The clock of the last visit to any place but the ones with their own turn, ``default`` before the first."""
+    return max((last for key, (last, _) in kept.items() if key not in OWN), default=default)
 
 
 def note(kept, row, clock, counted=False):
