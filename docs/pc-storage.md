@@ -78,5 +78,6 @@ say the PC is full. They say that training makes room instead while the Pokémon
 lets another one go once it reaches its level.
 
 The last free place is kept, so the PC can always swap. Gifts, eggs, rewards and most hunts wait for more
-room, and only a shiny met by chance or a catch that a release can follow takes it. If no place is left, a level
-100 party member waits at the Day Care until there is room again.
+room, and only a shiny met by chance or a catch that a release can follow takes it. So a better copy is still
+hunted when the one it beats can go at the next visit. If no place is left, a level 100 party member waits at the
+Day Care until there is room again.

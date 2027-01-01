@@ -365,21 +365,39 @@ def test_the_bots_shiny_hunt_runs_at_the_last_place_only_when_something_could_go
         assert postgame.done(policy, view, under_way['quality'], 'day')
 
 
-def test_the_last_place_is_for_a_missing_entry_and_every_other_hunt_waits(data, monkeypatch):
+def test_a_better_copy_is_hunted_at_the_last_place_only_when_the_one_it_beats_can_go(data, monkeypatch):
     from pokesim import pcvalue
-    from pokesim.gen2 import kinds, postgame, release
-    policy = expedition(data)
-    policy.pc_rated = lambda snapshot, extra=(): pcvalue.rate([pcvalue.Entry((0, 0), (16, 0), 'Pidgey', 5, dvs=(8,) * 5), *extra])
+    from pokesim.gen2 import kinds, postgame
+    from pokesim.gen2.release import keeps_another
     monkeypatch.setattr(postgame, 'hunt_balls', lambda *args: 20)
     monkeypatch.setattr(kinds, 'no_ball', lambda *args: False)
-    view = snapshot([lead()] * 6, [mon(16)])
-    for free, hunts, entry in ((2, True, True), (1, False, True), (0, False, False)):
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    view = snapshot([lead()] * 6, [mon(16, dvs=(8,) * 5)])
+    under_way = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': 1000, 'caught': 0,
+                 'seen': [postgame.ident(held) for held in view.stored]}
+    for free, locked, runs in ((1, False, True), (1, True, False), (0, False, False)):
+        policy = expedition(data)
+        held = pcvalue.Entry((0, 0), (16, 0), 'Pidgey', 5, dvs=(8,) * 5, locked=locked)
+        policy.pc_rated = lambda snapshot, extra=(), held=held: pcvalue.rate([held, *extra])
         view.box_counts = (20 - free,) + (20,) * 13
-        assert postgame.hunting(policy, view) is hunts
+        found = postgame.offer(policy, view, 'day', 'quality')
+        assert (found and found['species']) == (16 if runs else None)
+        assert postgame.done(policy, view, dict(under_way), 'day') is not runs
+        # One met that is no better stays in the wild, so the last place is still there.
+        assert not keeps_another(policy, view, 16, dvs=(0,) * 5)
+
+
+def test_the_last_place_is_for_a_missing_entry_and_an_ordinary_catch_waits(data):
+    from pokesim import pcvalue
+    from pokesim.gen2 import release
+    policy = expedition(data)
+    policy.pc_rated = lambda snapshot, extra=(): pcvalue.rate([pcvalue.Entry((0, 0), (16, 0), 'Pidgey', 5, dvs=(8,) * 5), *extra])
+    view = snapshot([lead()] * 6, [mon(16)])
+    for free, ordinary, entry in ((2, True, True), (1, False, True), (0, False, False)):
+        view.box_counts = (20 - free,) + (20,) * 13
+        assert release.full(policy, view) is not ordinary
         assert release.full(policy, view, takes_last=True) is not entry
-    view.box_counts = (19,) + (20,) * 13
-    better = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': 1000}
-    assert postgame.done(policy, view, better, 'day')
 
 
 def test_postgame_work_steps_aside_for_a_pokedex_hunt(data, monkeypatch):

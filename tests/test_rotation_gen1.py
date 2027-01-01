@@ -398,6 +398,22 @@ def test_at_the_last_place_a_shiny_is_hunted_and_no_better_copy(monkeypatch):
                 if project.get('dv_hunt') or project.get('shiny')} == found
 
 
+@pytest.mark.parametrize('locked', [False, True])
+def test_a_better_copy_is_hunted_at_the_last_place_only_when_the_one_it_beats_can_go(monkeypatch, locked):
+    from pokesim import pcvalue
+    c, snapshot, nav = done(party=(COMMON, replace(COMMON, species=sid(16))))
+    c.fair_dvs = lambda: True
+    held = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=COMMON.dvs, locked=locked)
+    c.pc_rated = lambda *args, **kwargs: rate([held])
+    monkeypatch.setattr('pokesim.pcvalue.Rating.goes_when_full', False)
+    full = replace(snapshot, party=(*snapshot.party, *[COMMON] * 4), box_counts=(19,) + (20,) * 11)
+    for free, runs in ((1, not locked), (0, False)):
+        view = replace(full, box_counts=(20 - free,) + (20,) * 11)
+        assert {project['species'] for project in offered(c, view, nav)[1] if project.get('dv_hunt')} == ({sid(16)} if runs else set())
+        # One met that is no better stays in the wild, so the last place is still there.
+        assert not collection.improves(view, sid(16), (0,) * 5, lambda extra: rate([held]).adding(extra))
+
+
 def hunt(key, species, **changes):
     return {'key': key, 'method': 'grass', 'map': MAPS['ROUTE_1'], 'species': sid(species), 'dv_hunt': True,
             'repeat': True, 'initial_count': 1, 'catch_goal': 1, **changes}

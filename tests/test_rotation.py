@@ -64,11 +64,11 @@ def test_a_legendary_takes_every_other_catch_turn_however_many_entries_are_missi
     assert Rotation(json.loads(json.dumps(rotation.to_dict()))).legend == rotation.legend
 
 
-def test_no_shiny_is_hunted_for_the_last_place_while_a_missing_entry_can_have_it():
-    missing = Work(CATCH, 9, 'cave', first=True)
-    assert for_last_place([*HUNTS, missing, *TRAINING], True) == [missing, *TRAINING]
+def test_nothing_else_is_hunted_for_the_last_place_while_a_missing_entry_can_have_it():
+    missing, hunts = Work(CATCH, 9, 'cave', first=True), [*HUNTS, *BETTERS]
+    assert for_last_place([*hunts, missing, *TRAINING], True) == [missing, *TRAINING]
     for others, full in ((TRAINING, True), ([Work(CATCH, 3), *TRAINING], True), ([missing, *TRAINING], False)):
-        assert for_last_place([*HUNTS, *others], full) == [*HUNTS, *others]
+        assert for_last_place([*hunts, *others], full) == [*hunts, *others]
 
 
 def test_the_likelier_better_copy_comes_more_often_and_a_rare_one_every_fifth_time():

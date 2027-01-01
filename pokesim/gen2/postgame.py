@@ -206,10 +206,10 @@ def done(policy, snapshot, activity, current_time):
 
 
 def hunting(policy, snapshot, kind='quality'):
-    """Whether a hunt of ``kind`` may start now."""
-    from .release import full, shiny_full
-    return (not (shiny_full if kind == 'shiny' else full)(policy, snapshot) and snapshot.can_catch
-            and hunt_balls(policy, snapshot) >= HUNT_BALLS)
+    """Whether a hunt of ``kind`` may start now. One for a better copy asks for its place by species (better_full)."""
+    from .release import shiny_full
+    return (snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
+            and not (kind == 'shiny' and shiny_full(policy, snapshot)))
 
 
 def offer(policy, snapshot, current_time, kind):
@@ -295,11 +295,12 @@ def unfinished_leads(policy, snapshot):
 def quality(policy, snapshot, current_time):
     """A hunt for a better copy of a species held, or None."""
     from .collection import wanted
-    from .release import keeps_another
+    from .release import better_full, keeps_another
     rows = huntable(policy, snapshot, current_time)
     found = {species: rows[species] for species in {mon.species for mon in held(snapshot)} & rows.keys()
              if best_tail(policy, snapshot, species) > PERFECT
              and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
+             and not better_full(policy, snapshot, species)
              and keeps_another(policy, snapshot, species, dvs=(15,) * 5)
              and not any(policy.leaves_wild(snapshot, species, level)
                          for level in {row['level'] for row in rows[species] if 'level' in row})}

@@ -53,6 +53,12 @@ def shiny_full(policy, snapshot):
     return pcvalue.shiny_full(room(policy, snapshot), partial(rating, policy, snapshot))
 
 
+def better_full(policy, snapshot, dex):
+    from .postgame import best_tail, kept_chance
+    return pcvalue.better_full(room(policy, snapshot), partial(rating, policy, snapshot),
+                               lambda: keeps_share(policy, snapshot, dex, kept_chance(best_tail(policy, snapshot, dex))))
+
+
 def free_box(snapshot):
     """The first box with a free slot, or None when all are full."""
     return next((box for box, count in enumerate(snapshot.box_counts) if count < BOX_CAPACITY), None)

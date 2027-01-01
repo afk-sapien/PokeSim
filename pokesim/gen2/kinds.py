@@ -98,10 +98,14 @@ class Activity(Kind):
     def observe(self, policy, snapshot, activity):
         """Called on every step, even while other work holds the plan."""
 
+    def full(self, policy, snapshot, activity):
+        """Whether the PC has no place for what the search is for."""
+        from .release import full
+        return full(policy, snapshot)
+
     def done(self, policy, snapshot, activity, current_time):
         from .collection import matching_time
-        from .release import full, shiny_full
-        if ((shiny_full if self.aim == 'shiny' else full)(policy, snapshot) or not snapshot.can_catch
+        if (self.full(policy, snapshot, activity) or not snapshot.can_catch
                 or no_ball(policy, snapshot, activity['row'].get('species'))):
             return True
         if not matching_time(activity['row']['time'], current_time):
@@ -146,6 +150,10 @@ class Quality(Activity):
     def stall_key(self, activity):
         return hunt_key(activity['species'])
 
+    def full(self, policy, snapshot, activity):
+        from .release import better_full
+        return better_full(policy, snapshot, activity['species'])
+
     def counters(self, record):
         return (record['species'],)
 
@@ -184,6 +192,10 @@ class Shiny(Activity):
 
     def stall_key(self, activity):
         return f'shiny:{activity["row"]["map"]}'
+
+    def full(self, policy, snapshot, activity):
+        from .release import shiny_full
+        return shiny_full(policy, snapshot)
 
     def counters(self, record):
         return (None,)

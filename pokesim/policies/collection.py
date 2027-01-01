@@ -7,7 +7,7 @@ from dataclasses import asdict, replace
 from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
-from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
+from ..investment import automatic_trade_protected, families, potential_power, rarity, rating_problem, upgrades
 from ..pcvalue import BETTER, RARITY_STEP, group_key, needed_for_trades, shiny, spares, to_beat, unfinished
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
@@ -36,7 +36,7 @@ from . import kinds, training, marathon, league_rotation, presents, requests, si
 from .. import fair_dvs, progress_events
 from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
-from ..pcvalue import TRADE_HOLD, comes_home, full, last_place, lodges, may_go, shiny_full, takes_reserve, trade_hold
+from ..pcvalue import TRADE_HOLD, better_full, comes_home, full, last_place, lodges, may_go, shiny_full, takes_reserve, trade_hold
 from ..strategy_data import ITEMS, MAPS, MOVES, PRICES, SPECIES, WORLD, EVENTS, event_set, object_hidden
 from ..ram import BOX_CAPACITY, MAP_NAMES
 
@@ -790,8 +790,8 @@ class Draw:
         self.counts = Counter(mon['species'] for mon in self.individuals)
         self.distance_to = nav.distance_lookup((s.map, s.x, s.y), s.frame)
         self.candidates, self.travel, self.labels = [], {}, {}
-        # hunt_rating and keeps_worst_copy, by species.
-        self.hunted, self.kept = {}, {}
+        # hunt_rating, keeps_worst_copy and keeps_better, by species.
+        self.hunted, self.kept, self.swaps = {}, {}, {}
         self.leaves = {}
         # The sources that lack only money or the balls it buys.
         self.unfunded = []
@@ -816,6 +816,15 @@ class Draw:
 
     def catch_rated(self, extra):
         return self.rated().adding(extra)
+
+    def keeps_better(self, sid):
+        """Whether the battle keeps a wild copy only just better than the best one held."""
+        if sid not in self.best_tails:
+            return False
+        if sid not in self.swaps:
+            dvs = families().roll_within(sid, self.best_tails[sid] / 100 / RARITY_STEP)
+            self.swaps[sid] = improves(self.s, sid, dvs, self.catch_rated)
+        return self.swaps[sid]
 
     def hopeless(self, sid, source):
         key = (sid, source['level'], source['map'] == MAPS['POWER_PLANT'])
@@ -2301,7 +2310,8 @@ class Collection:
 
     @staticmethod
     def _reach(draw, no_place=full):
-        """What a species' source still needs, as a function. ``no_place`` says when one held already has no place."""
+        """What a species' source still needs, as a function. ``no_place`` says when one held already has no place. By
+        default a wild one may then still be a better copy (better_full), but no ``partner`` for an in-game trade."""
         from .ledger import ledger
         room = catch_room(draw.s)
         held, missing = (CollectionWorld(draw.s, draw.nav, shut)
@@ -2309,9 +2319,14 @@ class Collection:
         books = ledger()
         books.snapshot(draw.s, kinds=(MONEY,))
 
-        def needs_of(sid, source):
+        better = CollectionWorld(draw.s, draw.nav)
+
+        def needs_of(sid, source, partner=False):
             owned = dex(sid) in draw.s.owned
-            return feasible(source_requires(source, owned), held if owned else missing, books, key='collection')
+            swaps = (owned and held.full and no_place is full and source['method'] in REPEATABLE and not partner
+                     and not better_full(room, draw.rated, partial(draw.keeps_better, sid)))
+            return feasible(source_requires(source, owned), better if swaps else held if owned else missing, books,
+                            key='collection')
         return needs_of
 
     def _draw_sources(self, draw, short=False):
@@ -2324,7 +2339,7 @@ class Collection:
             if short and not self._visit_source(sid, source):
                 continue
             search_key = (sid, source['map'], source['method'], source.get('rod'))
-            refusal = self._source_refusal(draw, sid, source, reach(sid, source))
+            refusal = self._source_refusal(draw, sid, source, reach(sid, source, sid in partners))
             if refusal is not None:
                 draw.skip(dict(source, species=sid), refusal)
             elif search_key not in searched:
