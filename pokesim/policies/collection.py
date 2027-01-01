@@ -202,8 +202,8 @@ def hunt_rating(s, species, rated=None, partner=False):
     keep = improves(s, species, PERFECT_WILD, lambda extra: rows)
     if not keep or not hasattr(s, 'box_counts'):
         return keep, None
-    needed = pcvalue.catch_visit(storage_headroom(s), len(pcvalue.requested(rows)))
-    return keep, pcvalue.release_bar(rows, needed, getattr(s, 'active_box', None))
+    active = getattr(s, 'active_box', None)
+    return keep, pcvalue.release_bar(rows, pcvalue.visit_takes(rows, storage_headroom(s), active), active)
 
 
 def attacking_pp(moves):

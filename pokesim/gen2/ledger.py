@@ -274,18 +274,14 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
     so its price counts too. Taking the item off first needs a free party slot and a bag entry, and is the only way for
     an item some plan wants, unless the party is full and another copy stays.
     """
-    from ..planning.ledger import box_wanted
-    from ..pcvalue import deadlocked, queue, releases, requested, turns
+    from ..pcvalue import deadlocked, queue, turns, visit as visited
     from .release import release_rated
     from .standdown import standing_down
     data = policy.data
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     # Read for the journal's notice (pcvalue.full_notice).
     policy.pc_deadlock = deadlocked(rated, headroom(snapshot))
-    # A kept copy joins the visit only for what the reserve lacks after the spares.
-    visit = {row.entry.slot: index for index, row in
-             enumerate(releases(rated, max(box_wanted(headroom(snapshot), True), len(requested(rated)), 1),
-                                snapshot.active_box, kept=box_wanted(headroom(snapshot), False)))}
+    visit = {row.entry.slot: index for index, row in enumerate(visited(rated, headroom(snapshot), snapshot.active_box))}
     wanted = wanted_items(data)
     bag = dict(snapshot.pockets.get('items', ()))
     party_full = len(snapshot.party) >= PARTY_SIZE

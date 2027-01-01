@@ -125,7 +125,8 @@ class DayCare:
     def step(self, snapshot, mem):
         self.steps += 1
         done = (snapshot.daycare[self.parent] is None) == (self.slot is None)
-        done = done or self.slot is not None and tracked(self, snapshot) is None
+        # The man's Odd Egg can take the last party slot, and then he gives no partner back.
+        done = done or (len(snapshot.party) >= 6 if self.slot is None else tracked(self, snapshot) is None)
         if done or self.exit_steps or self.steps > 240:
             self.exit_steps += 1
             return 'b' if self.exit_steps < 8 else None

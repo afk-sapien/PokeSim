@@ -805,7 +805,7 @@ def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, sto
     extra = dict(score=row.score, reasons=reasons)
     if room is not None and deadlocked(held, room):
         return Worth(False, FULL_LOCKED, row.rarity, **extra)
-    needed = 0 if headroom is None else catch_visit(headroom, len(requested(rows)))
+    needed = 0 if headroom is None else visit_takes(rows, headroom, active_box)
     found = verdict(rows, missing=missing, needed=needed, active_box=active_box)
     if story and found.keep and (found.reason in (FAMILY, SUPPLY) or found.reason == 'Needed' and not rarer(rows)):
         found = Worth(False, STORY_FIRST, found.rarity, found.best)
@@ -861,12 +861,23 @@ def full_alert(box_counts, waiting=(), said=DEADLOCK):
     return text + (f" Waiting for room: {', '.join(waiting)}." if waiting else '')
 
 
-def catch_visit(headroom, requests=0):
-    """The ``needed`` for ``releases`` once one more Pokémon is boxed, or 0 while the boxes keep their
-    reserve. ``headroom`` is the free box slots before it, ``requests`` how many the owner asked for."""
+def catch_visit(headroom):
+    """Whether one more Pokémon in the boxes brings a PC visit that lets some go. ``headroom`` is the free box slots
+    before it."""
     from .planning.ledger import box_wanted
-    after = headroom - 1
-    return max(box_wanted(after, True), requests, 1) if box_wanted(after, False) else 0
+    return bool(box_wanted(headroom - 1, False))
+
+
+def visit(rated, headroom, active_box=None):
+    """What a PC visit with ``headroom`` free box slots lets go, in its order. Every request goes, spares go until the
+    refill, and kept copies and the trade stock only for what the reserve lacks."""
+    from .planning.ledger import box_wanted
+    return releases(rated, max(box_wanted(headroom, True), len(requested(rated)), 1), active_box, kept=box_wanted(headroom, False))
+
+
+def visit_takes(rows, headroom, active_box=None):
+    """How many of ``rows``, the new copy last, the visit after a catch lets go, or 0 when it brings none."""
+    return len(visit(rows, headroom - 1, active_box)) if catch_visit(headroom) else 0
 
 
 class VisitTeam:
@@ -1019,20 +1030,26 @@ def shiny_verdict(rows, needed, active_box=None):
     return Worth(not again, SPARE if again else 'Shiny', new.rarity)
 
 
+def may_cost(rows, row):
+    """Whether the new copy, last in ``rows``, may send ``row`` away though that one is rarer. A ready trade's give may,
+    since it is handed over at once, and the only copy of its species may for an ordinary one: nothing SCARCE, no prize."""
+    new = rows[-1]
+    return bool(new.entry.role) or new.reason == 'Only copy' and turns(rows)(row)[0] < SCARCE
+
+
 def pushes_out(rows, needed, active_box=None):
-    """Whether the visit would release the new copy itself, last in ``rows``, or a rarer one. A ready trade's
-    give (a plan role) is handed over at once, so its own rarity is not compared."""
+    """Whether the visit would release the new copy itself, last in ``rows``, or a rarer one it is not worth."""
     new, chosen = rows[-1], lowest(rows, needed, active_box)
     if any(row is new for row in chosen):
         return True
-    return bool(chosen) and not may_go_for(chosen[-1], None if new.entry.role else new.rarity)
+    return bool(chosen) and not may_go_for(chosen[-1], new.rarity) and not may_cost(rows, chosen[-1])
 
 
 def release_bar(rows, needed, active_box=None):
     """The rarity a new copy, last in ``rows``, must not be above for its visit to release no rarer copy, or
     None when nothing bars it (pushes_out)."""
     added = added_release(rows, needed, active_box)
-    if added is None or added is rows[-1] or rows[-1].entry.role or may_go_for(added, math.inf):
+    if added is None or added is rows[-1] or may_go_for(added, math.inf) or may_cost(rows, added):
         return None
     return added.rarity
 
@@ -1261,16 +1278,26 @@ def plain_name(name):
     return ''.join(char for char in text if char.isalnum()).casefold()
 
 
+# The PC is full this many frames before the journal says so. A swap with the party fills the last place for a moment.
+FULL_WAIT = 36000
+
+
 def full_notice(store, blocked, free):
-    """Whether to journal DEADLOCK now. ``free`` is the free box slots. Only a free slot clears the mark kept
-    in the store, since a policy restored from a save starts with ``blocked`` clear."""
-    logged = bool(store.read('pc_deadlock_logged'))
-    if blocked and not logged:
-        store.set('pc_deadlock_logged', True)
-        return True
-    if logged and free > 0:
-        store.set('pc_deadlock_logged', False)
-    return False
+    """Whether to journal DEADLOCK now. ``free`` is the free box slots. The mark kept in the store is the frame the PC
+    was first full at, and True once that was said. Only a free slot clears it, since a policy restored from a save
+    starts with ``blocked`` clear."""
+    mark = store.read('pc_deadlock_logged')
+    if free > 0:
+        if mark:
+            store.set('pc_deadlock_logged', False)
+        return False
+    if not blocked or mark is True:
+        return False
+    now = store.clock()
+    said = bool(mark) and now - mark >= FULL_WAIT
+    if said or not mark:
+        store.set('pc_deadlock_logged', said or max(now, 1))
+    return said
 
 
 def deadlocked(rated, free):
