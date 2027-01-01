@@ -1595,6 +1595,15 @@ def test_daycare_selects_the_requested_parent_on_gender_list():
     assert menu.step(snapshot, SimpleNamespace(byte=lambda name: 4)) == 'a'
 
 
+def test_a_partner_stays_at_the_day_care_when_an_egg_took_the_last_party_slot():
+    """Crystal's Day Care man hands his Odd Egg over first, and then has no room to give the partner back."""
+    from pokesim.gen2.menus import DayCare
+    menu, mem = DayCare(0), SimpleNamespace(byte=lambda name: 1)
+    five, six = (SimpleNamespace(daycare=(1, 1), text='', tiles=(), party=(SimpleNamespace(),) * size) for size in (5, 6))
+    assert [menu.step(five, mem) for _ in range(20)] == ['a'] * 20
+    assert [menu.step(six, mem) for _ in range(8)] == ['b'] * 7 + [None]
+
+
 def test_time_capsule_waits_for_bill_and_next_day():
     from pokesim.gen2.timecapsule import unlocked
     snapshot = SimpleNamespace(started=True, event=lambda name: True)
