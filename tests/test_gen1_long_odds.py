@@ -88,6 +88,14 @@ def test_a_search_throws_at_the_one_it_is_for_when_all_its_balls_likely_catch_it
                       catch_attempts=20).kind != 'item'
 
 
+def test_the_one_a_person_asked_for_gets_throws_whatever_the_odds():
+    state, enemy = meeting(114, (LEAD,), owned=frozenset({114}))
+    state = replace(state, items=((ITEMS['POKE_BALL'], 5),))
+    asked = dict(repeat_species=enemy.species, sought=True)
+    assert decide(state, enemy, **asked).kind == 'run'
+    assert decide(state, enemy, **asked, prized=True).kind == 'item'
+
+
 def test_a_hunt_skips_a_catch_the_battle_would_only_leave():
     from pokesim.policies.battle import leaves_wild
     poke, great = ((ITEMS['POKE_BALL'], 10),), ((ITEMS['GREAT_BALL'], 10),)

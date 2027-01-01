@@ -21,8 +21,8 @@ KAKUNA = SimpleNamespace(species=14, nick='KAKUNA', trainer_id=100, dvs=(1, 2, 3
 LEAD = SimpleNamespace(species=157, nick='TYPHLOSION', trainer_id=100, dvs=(15, 15, 15, 15))
 
 
-def read(*party, in_battle=0, valid=True):
-    return SimpleNamespace(party=tuple(party), in_battle=in_battle, valid=valid)
+def read(*party, in_battle=0, valid=True, coins=0):
+    return SimpleNamespace(party=tuple(party), in_battle=in_battle, valid=valid, coins=coins)
 
 
 def quiet():
@@ -304,6 +304,16 @@ def test_a_menu_task_held_past_its_budget_trips_task_repeat_and_one_that_ends_do
     assert counters.observe(policy, read(LEAD), 20 * MINUTE + 1) == ['task_repeat']
     assert counters.tripped['task_repeat'] == 'the Slots menu task held for more than 10 game minutes in one stretch'
     assert counters.report()['task_minutes'] == [10.0, 'Slots']
+
+
+def test_a_slot_machine_that_pays_or_takes_coins_is_not_held_and_one_that_stands_still_is():
+    counters, policy = Invariants(2, limits={'task_minutes': 2}), gen2_policy()
+    policy.menu = Task('Slots',)
+    for minute in range(20):
+        assert counters.observe(policy, read(LEAD, coins=9900 + minute % 7 * 3), minute * MINUTE) == []
+    assert counters.report()['task_repeat'] == [0, None]
+    assert counters.observe(policy, read(LEAD, coins=9900 + 19 % 7 * 3), 21 * MINUTE) == []
+    assert counters.observe(policy, read(LEAD, coins=9900 + 19 % 7 * 3), 21 * MINUTE + 1) == ['task_repeat']
 
 
 def test_each_task_counter_trips_on_its_own():

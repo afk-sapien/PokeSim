@@ -91,6 +91,20 @@ def test_a_search_throws_at_the_one_it_is_for_when_all_its_balls_likely_catch_it
     assert policy.long_odds(snapshot, TANGELA, 0, escape=True) is LEAVE
 
 
+def test_the_one_a_person_asked_for_gets_throws_whatever_the_odds(real_data, monkeypatch):
+    from pokesim.gen2 import requests
+    from pokesim.gen2.policy import battle
+    policy, snapshot, mem = meeting(real_data, TANGELA, (LEAD,))
+    snapshot.owned, snapshot.pockets = {TANGELA}, {'balls': [(real_data.items['POKE_BALL'], 8)]}
+    policy.collection['target'] = {'species': TANGELA, 'method': 'grass', 'map': snapshot.map, 'level': 23, 'time': 'any'}
+    policy.reads = symbol_reads(mem)
+    turn = SimpleNamespace(catch=True, leaves=False, trapped=False, weaken=None, partner=False, held=False, species=TANGELA,
+                           can_escape=True, roaming=False)
+    for asked, switch in ((None, battle.LEAVE), (requests.ANY, None)):
+        monkeypatch.setattr(battle, 'match', lambda policy, snapshot, asked=asked: asked)
+        assert policy._catch_switch(snapshot, turn, 0) == switch
+
+
 def test_a_weakened_target_gets_throws_whatever_the_odds(real_data):
     # Chansey at 24 of 60 HP is still under 1 in 10 a Poké Ball, and nobody here can weaken it further.
     assert gen2_throw(30, 1, 24, 60, 0) < THROW_BAR

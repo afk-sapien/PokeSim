@@ -64,7 +64,7 @@ class Turns:
         subject = rung if rung == 'legends' or job is None or job.species is None else family(job.species)
         activity = kind == BETTER and (policy.collection.get('postgame') or {}).get('activity') or {}
         work = Work(kind, subject, (getattr(goal, 'trip', None) or goal).map_name, first=rung in ('hunt', 'legends'),
-                    rare='tail' in activity and kept_chance(activity['tail']) < RARE)
+                    legend=rung == 'legends', rare='tail' in activity and kept_chance(activity['tail']) < RARE)
         return replace(work, item=job and replace(job, turn=work.name))
 
     def goes_on(self, work):
