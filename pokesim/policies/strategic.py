@@ -57,7 +57,7 @@ from ..planning.stance import FLEE_TRIES, STORY
 from .awareness import ActionWatch
 from .team import (held_requests, next_opponent, potential, readiness, release_note, requested_slots,
                    reserve_to_deposit, storage_headroom, team_keys)
-from ..pcvalue import VisitTeam, remember
+from ..pcvalue import VisitTeam
 from ..screen import Screen, W_PLAYER_MON_NUMBER
 from ..ram import W_TILEMAP
 from pokecore.gen1 import (BIT_SPINNING, BIT_STRENGTH_ACTIVE, JOY_DPAD, W_FACING, W_JOY_IGNORE, W_MOVE_NUM,
@@ -366,10 +366,10 @@ class StrategicPolicy(Teller, Policy):
         # The spare the run lets go next as (box, position). Trading never offers it.
         self.release_spare = None
         # Its (species, PC value text, rated row) for the journal, and whether the PC is full with nothing that may go.
-        self.release_note, self.pc_deadlock, self.release_waits = None, False, False
+        self.release_note, self.pc_deadlock = None, False
         # The story step that waits on bag room while the team trains in its place, for the journal.
         self.story_waits = None
-        # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
+        # A missing entry was left uncaught because the PC was full.
         self.boxes_full = False
         self.released_note = None
         self.pending_trade_key = None
@@ -768,13 +768,8 @@ class StrategicPolicy(Teller, Policy):
         """A PC visit that releases a spare or switches the box."""
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
         owned_box = self.pc.withdraw_box(s, self.goal.key, self.collection.project, self.collection) is not None
-        # A release visit under way keeps going to the refill mark, so the next catch needs no new visit.
         self.pc_deadlock = False
-        release = (self._release_target(s) if box_wanted(storage_headroom(s), self.release_spare is not None)
-                   or self.release_pending(s) else None)
-        if release and not box_wanted(storage_headroom(s), False) and self.release_waits:
-            # The rest of a refill would only take what trades need or what would be caught again.
-            release = None
+        release = self._release_target(s) if box_wanted(storage_headroom(s)) or self.release_pending(s) else None
         if release is None:
             self.release_spare = None
         if owned_box or self._goes_first(s, choice.goal):
@@ -1804,9 +1799,6 @@ class StrategicPolicy(Teller, Policy):
             machine, key = ReleasePokemon(*args, allow_release=True), ('release', s.active_box, *args)
             self.release_start = (s.active_box, self._box_count(s))
             self.released_note = self.release_note if self._release_target(s) == (s.active_box, *args) else None
-            if self.released_note:
-                # The bar the release leaves goes into the save, so a rollback takes both back.
-                self.collection.let_go = remember(self.collection.let_go, self.released_note[2])
         else:
             raise ValueError(f'Unsupported menu request: {operation}')
         return self._start_shortcut(s, machine, key, purpose)
@@ -1821,7 +1813,7 @@ class StrategicPolicy(Teller, Policy):
                                   if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp)
         self.pc.partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         target = self.release_choice(snapshot, self.pc.avoid, self._preferences())
-        self.release_note, self.pc_deadlock, self.release_waits = release_note()
+        self.release_note, self.pc_deadlock = release_note()
         return target
 
     def release_choice(self, snapshot, avoid, preferences):
@@ -1846,8 +1838,7 @@ class StrategicPolicy(Teller, Policy):
     def catch_rating(self, snapshot):
         """pc_rated for a wild copy. The turns of a battle share each answer, since they change nothing it reads."""
         party = tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in snapshot.party)
-        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key,
-                self.collection.let_go)
+        held = (party, snapshot.stored_pokemon, snapshot.stored_details, snapshot.owned, self.collection.project_key)
 
         def rated(extra):
             if self.caught_rated is None or self.caught_rated[0] != held:
@@ -1865,7 +1856,7 @@ class StrategicPolicy(Teller, Policy):
         return lambda: improves(snapshot, species, enemy_dvs(mem), self.catch_rating(snapshot), self.goal_watch)
 
     def _reserve(self, snapshot, species, mem):
-        """As _keeps, for a catch with its own rule that would take the upgrade slot."""
+        """As _keeps, for a catch with its own rule."""
         def allows():
             allowed = reserve_allows(snapshot, species, enemy_dvs(mem), self.catch_rating(snapshot))
             self.boxes_full = not allowed and SPECIES.get(species, {}).get('dex') not in snapshot.owned

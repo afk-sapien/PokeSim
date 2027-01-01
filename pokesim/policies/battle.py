@@ -911,7 +911,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
                   kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None, prized=False, sought=False):
     """The next battle decision: the first step below that has one. ``kind`` is the goal kind the battle stance
     follows, ``flee_tries`` counts the failed runs in this battle and ``keeps`` is as in useful_capture.
-    ``reserve`` says whether a catch with its own rule may take the upgrade slot. ``pick`` is the player's
+    ``reserve`` says whether a catch with its own rule has a place in the PC. ``pick`` is the player's
     pick byte, as in turn_never_comes. ``prized`` says a request asks for this very ``repeat_species``, and
     ``sought`` that the running search is for this foe."""
     if (snapshot.in_battle == 1

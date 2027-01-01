@@ -787,7 +787,7 @@ class Emulator(EmulatorBase):
         if policy is not None and full_notice(self.store, blocked, free):
             details = policy.details() if hasattr(policy, 'details') else {}
             waiting = [(details.get('objective') or {}).get('title')]
-            events.append(full_event(self, snap, waiting))
+            events.append(full_event(snap, waiting))
 
     def _bag_wait_journal(self, events, snap):
         """Say once that the story waits on bag room (progression.bag_full_training). The step said is kept in

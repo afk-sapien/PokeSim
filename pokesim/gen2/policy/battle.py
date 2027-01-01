@@ -180,11 +180,10 @@ class BattlePart:
         catch = (wild and (species not in snapshot.owned or own_rule or upgrade) and snapshot.can_catch
                  and self._holds_ball(snapshot))
         from ..ledger import spare_throw
-        from ..release import full
         floor = catch and not (partner or shiny or request == HELD or spare_throw(self, snapshot, species))
-        allowed = catch and not floor and (bool(request) and not full(self, snapshot, species not in snapshot.owned)
-                                           or self._room_for(snapshot, species, upgrade, legendary))
+        allowed = catch and not floor and self._room_for(snapshot, species, upgrade, legendary, shiny)
         if wild:
+            self.boxes_full = species not in snapshot.owned and not snapshot.can_catch
             self.watch_catch(snapshot, species, allowed and not snapshot.bug_contest, asked and not kept, floor)
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
         self.shiny_missed = (self.shiny_miss_reason(snapshot, catch)
@@ -228,8 +227,10 @@ class BattlePart:
 
     def _asked_for(self, snapshot, species):
         """Whether something wants one more copy of an owned ``species``."""
+        from ..collection import none_held
         from ..postgame import quality_species
         return bool(self.demand.get(species) or species == quality_species(self) or species in self.returned
+                    or species in none_held(self, snapshot)
                     or species in self.collection.get('prerequisites', ())
                     and not any(mon.species == species and not mon.egg for mon in snapshot.party + snapshot.stored))
 
@@ -238,20 +239,13 @@ class BattlePart:
         return any(self.data.item_names.get(item, '').casefold() in labels
                    for item, count in snapshot.pockets['balls'] if count)
 
-    def _room_for(self, snapshot, species, upgrade, legendary):
+    def _room_for(self, snapshot, species, upgrade, legendary, shiny):
         from ..collection import box_switch
-        from ..release import reserve_allows
+        from ..release import full
         if upgrade:
             # The active box's last slot is kept for a shiny, a missing entry or a legendary.
-            if not legendary and box_switch(self, snapshot) is not None:
-                return False
-            self.boxes_full = False
-            return True
-        # The last free slot is kept for an upgrade unless a release can follow.
-        # A transformed Ditto shows its copy's DVs, and a catch keeps its own (enemy.dvs).
-        room = reserve_allows(self, snapshot, species, lambda: self.reads.enemy.dvs)
-        self.boxes_full = not room and species not in snapshot.owned
-        return room
+            return legendary or box_switch(self, snapshot) is None
+        return not full(self, snapshot, shiny or species not in snapshot.owned)
 
     def _close_submenu(self, snapshot, text):
         """The B that closes a pack or party submenu, which here belongs to no running shortcut."""

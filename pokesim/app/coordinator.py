@@ -449,14 +449,13 @@ class TradePass:
 
     def rank(self, left_id, right_id, give, take, theirs, mine):
         """The sort key of an exchange, the best one highest. ``theirs`` and ``mine`` are each side's Gain. A side that
-        gains nothing rather gets one nothing in its PC covers, and then the species it traded longest ago."""
+        gains nothing rather gets one its PC would keep, and then the species it traded longest ago."""
         traded = sorted((self.species_traded.get(side, -1) for side in (
             (left_id, give.get('dex')), (left_id, arrived(take)), (right_id, take.get('dex')), (right_id, arrived(give)))),
             reverse=True)
         first = sum(mon.get('trade_preference') == FIRST for mon in (give, take))
         return (first, mine.points + theirs.points, bool(mine.points and theirs.points),
                 -sum(gain.covered and not gain.points for gain in (mine, theirs)),
-                -sum(bool(mon.get('trained')) for mon in (give, take)),
                 -sum(mon.get('present', 0) for mon in (give, take)), [-when for when in traded],
                 -max(self.last.get(left_id, 0), self.last.get(right_id, 0)),
                 -(give.get('level', 0) + take.get('level', 0)),
@@ -1424,7 +1423,7 @@ class Coordinator:
                 for dex in missing[peer] if dex <= inventory.get('dex_total', 151)).items()}
             supply = sorted({dex for peer, inv in inventories if peer != aid and peer not in left_out
                              and (paired is None or paired(aid, peer))
-                             for offer in inv.get('offers', []) if not (offer.get('trained') or offer.get('covered'))
+                             for offer in inv.get('offers', []) if not offer.get('extra_shiny')
                              if any(self._compatible_pair(inventory, inv, give, offer) for give in inventory.get('offers', [])
                                     if not give.get('extra_shiny'))
                              and (dex := self._offer_for(offer, inventory).get('arrived_dex', offer.get('dex')))
@@ -1531,8 +1530,8 @@ class Coordinator:
             for right_id, right in inventories[index + 1:]:
                 if not this.paired(left_id, right_id):
                     continue
-                gives, takes = ([self._offer_for(offer, other) for offer in inv.get('offers', [])
-                                 if offer.get('covered') or not offer.get('trained')] for inv, other in ((left, right), (right, left)))
+                gives, takes = ([self._offer_for(offer, other) for offer in inv.get('offers', [])]
+                                for inv, other in ((left, right), (right, left)))
                 theirs_by_give = [this.gain(left_id, give, right_id, right) for give in gives]
                 mine_by_take = [this.gain(right_id, take, left_id, left) for take in takes]
                 self.pass_rated.update(side.get('cartridge_generation', 1) for side, offers in
@@ -1542,19 +1541,15 @@ class Coordinator:
                      give['trade_key'], take['trade_key'], (give, theirs.points), (take, mine.points))
                     for give, theirs in zip(gives, theirs_by_give) for take, mine in zip(takes, mine_by_take)
                     if mine.points + theirs.points
-                    and (theirs.points or not give.get('covered')) and (mine.points or not take.get('covered'))
                     and self._compatible_pair(left, right, give, take)
                     and self._worth_making(this, left_id, right_id, give, take, theirs.points, mine.points)]
         return candidates
 
     def _worth_making(self, this, left_id, right_id, give, take, theirs, mine):
         """Whether the exchange helps a game or, once both were quiet for longer, is a friendly swap."""
-        # A covered copy goes only where it is better, and a trained one only to a friend, whatever it is worth there.
-        rest = [mon for mon, gained in ((give, theirs), (take, mine)) if not (mon.get('covered') and gained)]
-        if any(mon.get('covered') and not mon.get('trained') for mon in rest):
+        # An extra shiny goes only where it is better.
+        if give.get('extra_shiny') and not theirs or take.get('extra_shiny') and not mine:
             return False
-        if any(mon.get('trained') for mon in rest):
-            mine = theirs = 0
         if this.repeats(left_id, right_id, give, take, theirs, mine):
             return False
         if mine + theirs:
@@ -1566,7 +1561,7 @@ class Coordinator:
     def _friendly_swaps(self, this, inventories):
         """Swaps of two spares that help neither game's collection, with their rank first. Each receiver keeps
         what it gets as a friend's (trade/friends.py). Only the best of each side's spares are paired, since a full PC
-        offers hundreds: those the other game's PC does not cover, then the untrained ones, then a present by its
+        offers hundreds: those the other game's PC would keep, then a present by its
         place (trade/presents.py), then the species it got longest ago."""
         def spares(aid, inventory, peer, recipient):
             """[(spare, its Gain without points)]."""
@@ -1576,13 +1571,13 @@ class Coordinator:
                 # A last copy would only take the place of a spare that may go.
                 if offer.get('last_copy') or across and offer.get('time_capsule_compatible') is False:
                     continue
-                if offer.get('covered') and not offer.get('trained'):
+                if offer.get('extra_shiny'):
                     continue
                 mon = self._offer_for(offer, recipient)
                 found = this.gain(aid, mon, peer, recipient)
                 rows.append((mon, Gain(0, covered=found.covered and not found.points)))
             return sorted(rows, key=lambda row: (
-                row[1].covered, bool(row[0].get('trained')), row[0].get('present', 0),
+                row[1].covered, row[0].get('present', 0),
                 this.species_traded.get((peer, arrived(row[0])), -1),
                 this.species_traded.get((aid, row[0].get('dex')), -1), row[0]['trade_key']))[:FRIENDLY_SPARES]
         return [(this.rank(left_id, right_id, give, take, theirs, mine), left_id, right_id,

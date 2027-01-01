@@ -1,6 +1,5 @@
 """Opponent preparation and party development using observable team capabilities."""
 from dataclasses import asdict, replace
-from functools import lru_cache
 
 from .battle import HEALING, damage, effectiveness, ranked_moves
 from ..game_data import current_variant
@@ -73,39 +72,20 @@ def evolutions():
 _EVOLUTIONS = {}
 
 
-@lru_cache(maxsize=None)
-def hard_to_get(version):
-    """pcvalue.hard_to_get for the cartridge ``version``."""
-    from ..pcvalue import hard_to_get as graded
-    from .collection import DATA, REPEATABLE
-    rows = DATA['versions'].get(version, {})
-    return graded({SPECIES[int(sid)]['dex'] for sid, sources in rows.items()
-                   if any(source['method'] in REPEATABLE for source in sources)}, evolutions())
-
-
-def hunt_focus(project):
-    """The Pokédex number an open DV hunt works on. Its best copy is locked until the hunt ends."""
-    project = project or {}
-    found = SPECIES.get(project.get('species'), {}).get('dex') if project.get('dv_hunt') else None
-    return frozenset({found}) if found else frozenset()
-
-
 def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts=frozenset(),
                   rewards=frozenset(), requested=None, demand=None, favor=None, extra=(), team=frozenset(),
-                  focus=frozenset(), version=None, let_go=None, last=None, wanted=frozenset()):
+                  last=None, wanted=frozenset()):
     """Every Pokémon scored with pcvalue.rate. ``demand`` maps a Pokédex number to the linked adventures
     missing it, which keeps that many copies. ``favor`` is the Favor shiny or Favor DVs setting, ``extra``
-    adds rows such as an incoming trade, ``team``, ``focus``, ``let_go`` and ``wanted`` are as in pcvalue.Inputs,
-    ``version`` is as in hard_to_get, ``last`` as in pcvalue.rate and the rest are as in ``entries``."""
+    adds rows such as an incoming trade, ``team`` and ``wanted`` are as in pcvalue.Inputs, ``last`` as in
+    pcvalue.rate and the rest are as in ``entries``."""
     from collections import Counter
     from ..investment import dex_rarity
-    from ..pcvalue import Inputs, no_place, rate
+    from ..pcvalue import Inputs, rate
     owned = getattr(s, 'owned', None)
     return rate([*entries(s, preferences, roles, stock, partners, gifts, rewards, requested), *extra],
                 Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}), favor=favor, rarity=dex_rarity,
-                       team=frozenset(team), focus=frozenset(focus), evolutions=evolutions(),
-                       owned=None if owned is None else frozenset(owned),
-                       hard=hard_to_get(version or current_variant()), let_go=let_go or {}, no_place=no_place(s),
+                       team=frozenset(team), evolutions=evolutions(), owned=None if owned is None else frozenset(owned),
                        wanted=wanted), last)
 
 
@@ -127,7 +107,7 @@ _RELEASE = [None, None, None]
 
 def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozenset(), preferences=None,
                    demand=None, rewards=frozenset(), requested=None, roles=(), favor=None, team=frozenset(),
-                   focus=frozenset(), version=None, last=None, wanted=frozenset()):
+                   last=None, wanted=frozenset()):
     """The next Pokémon to release as (box, position), or None. Only a stored spare may go. The party, a plan's
     trainee or partner and a ``team`` member deposited at this visit never do.
 
@@ -143,21 +123,21 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
            getattr(s, 'active_box', None), tuple(getattr(s, 'box_counts', ()) or ()),
            tuple(sorted((key, (value or {}).get('state')) for key, value in (preferences or {}).items())),
            freeze(demand), frozenset(rewards), freeze(requested), frozenset(roles), favor, frozenset(team),
-           frozenset(focus), frozenset(getattr(s, 'owned', ()) or ()), version, wanted)
+           frozenset(getattr(s, 'owned', ()) or ()), wanted)
     try:
         hash(key)
     except TypeError:
         key = object()
     if _RELEASE[0] != key:
         _RELEASE[:] = [key, *_release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards,
-                                             requested, roles, favor, team, focus, version, last, wanted)]
+                                             requested, roles, favor, team, last, wanted)]
     return _RELEASE[1]
 
 
 def release_note():
-    """The last release_target answer's (species, PC value text, rated row), None when it found none, whether nothing
-    at all may go, and whether it goes only while the boxes are below their reserve (pcvalue.waits)."""
-    return _RELEASE[2] or (None, False, False)
+    """The last release_target answer's (species, PC value text), None when it found none, and whether nothing at all
+    may go."""
+    return _RELEASE[2] or (None, False)
 
 
 def stock_kind(stock, species):
@@ -210,8 +190,7 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
             state in ('locked', 'withdrawn') or bool(preferences) and legacy_lock(preferences, mon),
             trainer is not None and identity(mon) in roles, state == 'offered' or kind is not None,
             requested[named[index]] if index in named else '', mon,
-            kind == 'trade' or state == 'offered' and kind != 'plan', setting.get('place', 0),
-            sender == 'linked'))
+            kind == 'trade' or state == 'offered' and kind != 'plan', setting.get('place', 0)))
     return rows
 
 
@@ -273,19 +252,15 @@ def held_requests(s, requested):
 
 
 def _release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards, requested, roles, favor, team=frozenset(),
-                    focus=frozenset(), version=None, last=None, wanted=frozenset()):
-    from ..planning.ledger import box_wanted
-    from ..pcvalue import deadlocked, farewell, releases, requested as asked, turns, waits
+                    last=None, wanted=frozenset()):
+    from ..pcvalue import deadlocked, farewell, lowest, visit
     every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor, team=team,
-                          focus=focus, version=version, last=last, wanted=wanted)
+                          last=last, wanted=wanted)
     rated = [row for row in every if row.entry.slot not in reserved]
-    # The visit takes every owner request.
-    chosen = releases(rated, max(box_wanted(storage_headroom(s), True), len(asked(rated)), 1),
-                      getattr(s, 'active_box', None))
-    row = chosen[0] if chosen else None
+    # A trade asks with room to spare too, when only its party is full.
+    row = next(iter(visit(rated, storage_headroom(s), getattr(s, 'active_box', None)) or lowest(rated, 1)), None)
     return (row.entry.slot if row else None,
-            ((row.entry.record['species'], farewell(every, row), row) if row else None,
-             deadlocked(every, storage_headroom(s)), bool(row and waits(row, turns(every)))))
+            ((row.entry.record['species'], farewell(every, row)) if row else None, deadlocked(every, storage_headroom(s))))
 
 
 def dark_cave_ahead(s):

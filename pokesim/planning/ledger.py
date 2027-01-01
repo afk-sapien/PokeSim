@@ -23,14 +23,12 @@ PRICELESS = float('inf')
 FIELD_MOVES = frozenset({15, 19, 57, 70, 148, 250, 127})
 # A level-up move also leaves Headbutt and Rock Smash, which shake trees and break rocks.
 LEARN_KEPT = FIELD_MOVES | {29, 249}
-# Free box slots kept across all boxes. A release visit starts below BOX_RESERVE and frees up to
-# BOX_REFILL, so one catch after it does not send the run back to the PC.
-BOX_RESERVE = 5
-BOX_REFILL = 10
+# Box slots every game keeps free over all its boxes. With fewer a visit to the PC lets the least valuable go.
+ROOM = 10
 
 
-def box_wanted(headroom, releasing):
-    return max((BOX_REFILL if releasing else BOX_RESERVE) - headroom, 0)
+def box_wanted(headroom):
+    return max(ROOM - headroom, 0)
 
 
 def _frozen(mapping):

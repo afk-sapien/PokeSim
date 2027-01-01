@@ -149,7 +149,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         # The battle a blackout lost, since the battle mode clears before the blackout shows.
         from ...planning.losses import LastBattle
         self.last_battle = LastBattle()
-        # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
+        # A missing entry was left uncaught because the PC was full.
         self.boxes_full = False
         # Failed run attempts in this battle, whether one is under way, and counts over the whole run.
         self.flee_tries, self.fleeing = 0, False

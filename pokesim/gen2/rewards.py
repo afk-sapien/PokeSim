@@ -38,8 +38,8 @@ class Gen2(Side):
         return emu.store.read(MYTHICAL)
 
     def space(self, emu, before):
-        from .release import last_place
-        if last_place(emu.policy, before):
+        from .release import full
+        if full(emu.policy, before):
             return None
         return next(((box, count) for box, count in enumerate(before.box_counts) if count < 20), None)
 

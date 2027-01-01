@@ -26,7 +26,7 @@ def headroom(snapshot):
 
 
 def room(policy, snapshot):
-    """Free slots a catch may fill, across the party and every box (pcvalue.reserve_allows), less those of the
+    """Free slots a catch may fill, across the party and every box (pcvalue.full), less those of the
     Pokémon at the Day Care, which come home, and of a breeding project's egg until that is held. None when the
     snapshot does not show the boxes."""
     if not getattr(snapshot, 'box_counts', ()):
@@ -36,10 +36,6 @@ def room(policy, snapshot):
     return headroom(snapshot) + max(6 - len(getattr(snapshot, 'party', ())), 0) - coming
 
 
-def last_place(policy, snapshot):
-    return pcvalue.last_place(room(policy, snapshot))
-
-
 def full(policy, snapshot, takes_last=False):
     return pcvalue.full(room(policy, snapshot), partial(rating, policy, snapshot), takes_last)
 
@@ -47,10 +43,6 @@ def full(policy, snapshot, takes_last=False):
 def rating(policy, snapshot):
     """The rated PC, the plan's own while it keeps one."""
     return policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
-
-
-def shiny_full(policy, snapshot):
-    return pcvalue.shiny_full(room(policy, snapshot), partial(rating, policy, snapshot))
 
 
 def free_box(snapshot):
@@ -215,51 +207,26 @@ def evolutions(data):
     return cached
 
 
-def hard(data):
-    """pcvalue.hard_to_get for the cartridge. An egg brings an earlier stage back, so any wild member of a family
-    leads to the rest."""
-    cached = getattr(data, '_hard', None)
-    if cached is None:
-        from ..pcvalue import hard_to_get
-        from .dex_sources import SOURCES
-        wild = {row['species'] for row in getattr(data, 'encounters', None) or ()}
-        wild |= {dex for dex, source in SOURCES if source.kind in ('wild', 'contest')}
-        family = {}
-        for dex, later in evolutions(data).items():
-            for child in later:
-                family.setdefault(dex, set()).add(child)
-                family.setdefault(child, set()).add(dex)
-        cached = data._hard = hard_to_get(wild, family)
-    return cached
-
-
-def hunt_focus(collection):
-    """The species an open quality hunt works on. Its best copy is locked until the hunt ends."""
-    activity = ((collection or {}).get('postgame') or {}).get('activity') if isinstance(collection, dict) else None
-    return frozenset({activity['species']}) if activity and activity.get('kind') == 'quality' else frozenset()
-
-
 def rarity(data):
     return families(data).rarity
 
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
-          requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None, last=None, hard=None, let_go=None, player=None, wanted=frozenset()):
+          requested=None, names=None, favor=None, extra=(), rarity=None, team=frozenset(), evolutions=None, last=None,
+          wanted=frozenset()):
     """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
     pcvalue.Inputs and pcvalue.rate.
     """
     from collections import Counter
-    from ..pcvalue import Inputs, no_place, rate
+    from ..pcvalue import Inputs, rate
     from ..rarity import generic
-    rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested, player) + list(extra)
+    rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested) + list(extra)
     owned = getattr(snapshot, 'owned', None)
-    return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
-                             favor=favor, rarity=rarity or generic, team=frozenset(team),
-                             evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned),
-                             hard=hard or {}, let_go=let_go or {}, no_place=no_place(snapshot), wanted=wanted), last)
+    return rate(rows, Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}),
+                             favor=favor, rarity=rarity or generic, team=frozenset(team), evolutions=evolutions or {},
+                             owned=None if owned is None else frozenset(owned), wanted=wanted), last)
 
 
 def team_keys(party):
@@ -285,11 +252,9 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
         preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
     return rated(snapshot, policy.demand, stock, preferences,
                  plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
-                 focus=hunt_focus(policy.collection), favor=favor, extra=extra, rarity=rarity(policy.data),
+                 favor=favor, extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
-                 last=last, hard=hard(policy.data), let_go=policy.collection.get('let_go'),
-                 player=policy.player_id() if hasattr(policy, 'player_id') else None,
-                 wanted=getattr(policy, 'wanted_shinies', frozenset()))
+                 last=last, wanted=getattr(policy, 'wanted_shinies', frozenset()))
 
 
 def may_release(policy, snapshot, box, position):
@@ -300,28 +265,6 @@ def may_release(policy, snapshot, box, position):
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     return any(row.entry.slot == (box, position) and may_go(row) and kept_item(policy.data, snapshot, row.entry.record) is None
                for row in rated)
-
-
-def note_let_go(policy, snapshot, menu):
-    """Once ``menu`` is about to confirm a release, keep the bar it leaves (pcvalue.remember) in the save, so a
-    rollback takes both back. Every runner of a Gen II release must call it before each press."""
-    from ..pcvalue import remember
-    from .menus import Release, may_lose
-    if not isinstance(menu, Release) or not may_lose(menu, snapshot):
-        return
-    rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
-    row = next((row for row in rated if row.entry.slot == (menu.box, menu.position)), None)
-    if row is not None and row.covered:
-        policy.collection['let_go'] = remember(policy.collection.get('let_go') or {}, row)
-
-
-def refill_takes(policy, snapshot, box, position):
-    """Whether the release visit under way lets the boxed Pokémon go now. A visit that released copies kept for
-    linked adventures would only have them caught again and the boxes refilled."""
-    from ..pcvalue import refill_takes as takes
-    rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
-    row = next((row for row in rated if row.entry.slot == (box, position)), None)
-    return row is None or takes(row, headroom(snapshot), rated)
 
 
 def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
@@ -424,15 +367,6 @@ def keeps_hatch(policy, snapshot, dex, dvs=None):
     return hatch_worth(policy, snapshot)(dex, dvs)
 
 
-def reserve_allows(policy, snapshot, dex, dvs=None):
-    """pcvalue.takes_reserve. A present may where its hunt may. ``dvs`` may be a function, called only once the reserve
-    is reached."""
-    from .presents import closed, hunted
-    return dex == hunted(policy) and not closed(policy, snapshot, dex) or pcvalue.takes_reserve(
-        room(policy, snapshot), lambda: _with_new(policy, snapshot, dex, dvs=dvs() if callable(dvs) else dvs),
-        dex not in snapshot.owned)
-
-
 def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):
     """The PC rated as the next release rates it, with one more copy of ``dex`` last.
 
@@ -472,13 +406,13 @@ def spares(snapshot, demand=None, keep=(), preferences=None, partners=(), owners
 
 
 def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=None, rewards=frozenset(),
-            requested=None, player=None):
+            requested=None):
     """The party and PC as pcvalue rows.
 
     ``names`` maps a species to its name. ``preferences`` are the stored trade preferences, ``partners`` the
     identities a plan relies on (plan_partners), ``stock`` the breeding stock species, ``owners`` the trainer
-    IDs of the player and linked adventures, ``rewards`` the League reward marks, ``requested`` maps a trade
-    key to an owner's release request and ``player`` is the player's own trainer ID.
+    IDs of the player and linked adventures, ``rewards`` the League reward marks and ``requested`` maps a trade
+    key to an owner's release request.
     """
     from ..pcvalue import Entry, group, held_origin
     from ..rewards import mark
@@ -498,8 +432,7 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
             mon.level, mon.experience, tuple(mon.dvs), tuple(mon.stat_exp), bool(mon.egg), origin,
             bool(locked & keys), holds(partners, mon), bool(offered & keys) or mon.species in stock,
             requested[named[index]] if index in named else '', mon,
-            bool(offered & keys) and mon.species not in stock, max((friends.get(key, 0) for key in keys), default=0),
-            player is not None and mon.trainer_id != player and mon.trainer_id in owners))
+            bool(offered & keys) and mon.species not in stock, max((friends.get(key, 0) for key in keys), default=0)))
     return rows
 
 

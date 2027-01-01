@@ -72,10 +72,10 @@ def placed(stored) -> list[dict]:
     return out
 
 
-def normalise(instance: str, url: str, payload: dict, protected=(), demand=None, gives=None, covered=frozenset()) -> Inventory:
-    """``gives`` holds the (box, position) slots of the spares. Without it the payload is rated here
-    with the linked adventures' ``demand`` (trade/worth.py). The ``covered`` ones among them may go though they are
-    shiny or well raised, since a better copy stays."""
+def normalise(instance: str, url: str, payload: dict, protected=(), demand=None, gives=None, shinies=frozenset()) -> Inventory:
+    """``gives`` holds the (box, position) slots of the spares, which may go though they are well raised, and ``shinies``
+    the shiny ones among them. Without ``gives`` the payload is rated here with the linked adventures' ``demand``
+    (trade/worth.py)."""
     if not payload.get('started'):
         return Inventory(instance=instance, url=url, started=False)
     party = [{**mon, 'species': mon['species'], 'level': mon['level'], 'dex': mon.get('dex'),
@@ -94,8 +94,9 @@ def normalise(instance: str, url: str, payload: dict, protected=(), demand=None,
                                trade_ambiguous=mon.get('trade_ambiguous', False))
     boxes = placed(stored)
     investment_slots = {(mon['box'], mon['position']) for mon in boxes
-                        if mon['species'] not in off_limits and (mon['box'], mon['position']) not in covered
-                        and (is_shiny(mon) or automatic_trade_protected(mon, party + boxes))}
+                        if mon['species'] not in off_limits and (mon['box'], mon['position']) not in shinies
+                        and (is_shiny(mon) or (mon['box'], mon['position']) not in (gives or ())
+                             and automatic_trade_protected(mon, party + boxes))}
     # A trade of a key picks a party copy first, so never offer a boxed twin of a party member.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     available = [mon for mon in boxes if not is_perfect(mon) and mon.get('trade_preference') not in ('withdrawn', 'locked', 'friend')

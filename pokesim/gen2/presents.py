@@ -10,12 +10,11 @@ from itertools import islice
 
 from pokecore.timecapsule import compatible
 
+from ..pcvalue import trade_hold
 from ..trade import presents
 from .facts import facts
-from .release import PRESENT as KEY, full, holds, partner, shiny_full
+from .release import PRESENT as KEY, full, holds, partner
 
-# The stat experience from which automatic trades keep a Pokémon.
-TRAINED = 20000
 # The least chance of an encounter that makes a species a common one, in percent.
 COMMON = 30
 # The play frames a hunt may take in turns of its own, a game hour. Without a turn it ends after a game day.
@@ -23,16 +22,11 @@ HUNT = 216000
 TIMES = 'morning', 'day', 'night'
 
 
-def takes(row):
-    """Whether a trade may have ``row`` when the PC gives it. It never takes a trained one (trading._kept)."""
-    return sum(row.entry.stat_exp) < TRAINED
-
-
 def offered(policy, rated):
     """trade/presents.offered for the rated PC."""
     saved = policy.collection.get(KEY)
     copy = saved and saved['copy'] and partner(*saved['copy'])
-    return presents.offered(rated, saved, policy.clock, lambda mon: holds({copy}, mon), takes) if saved else {}
+    return presents.offered(rated, saved, policy.clock, lambda mon: holds({copy}, mon)) if saved else {}
 
 
 def hunted(policy):
@@ -58,7 +52,7 @@ def _search(policy, snapshot, saved):
     from .collection import deferred, held_counts
     species = saved['species']
     if held_counts(policy, snapshot)[species] > saved['before']:
-        spare = presents.left_over(policy.pc_rated(snapshot), species, snapshot.active_box)
+        spare = trade_hold(policy.pc_rated(snapshot), species)
         policy.present_caught = species if spare else None
         return {**saved, 'species': None, 'copy': spare and [[spare.trainer_id, list(spare.dvs)], spare.species]}
     turn = (policy.collection.get('target') or {}).get('species') == species
@@ -74,20 +68,13 @@ def _wait(policy, snapshot, saved):
     """The record ``saved`` while no hunt runs. A hunt starts when a catch leaves the PC its place for a swap."""
     from .collection import held_counts
     if saved['copy']:
-        return presents.holding(saved, policy.clock, snapshot, lambda: policy.pc_rated(snapshot))
-    if (not presents.due(saved, policy.clock) or not snapshot.can_catch or shiny_full(policy, snapshot)
-            or not presents.wanted(policy.pc_rated(snapshot), saved, policy.clock, takes)):
+        return presents.holding(saved, policy.clock)
+    if (not presents.due(saved, policy.clock) or not snapshot.can_catch or full(policy, snapshot)
+            or not presents.wanted(policy.pc_rated(snapshot), saved, policy.clock)):
         return saved
     species = common(policy, snapshot)
     return {**saved, 'tried': policy.clock, 'species': species, 'own': 0, 'began': None,
             'before': held_counts(policy, snapshot)[species]}
-
-
-def closed(policy, snapshot, species):
-    """Whether the PC has no place for a hunt of ``species`` (release.full)."""
-    if species == hunted(policy):
-        return shiny_full(policy, snapshot)
-    return full(policy, snapshot, species not in snapshot.owned)
 
 
 def common(policy, snapshot):

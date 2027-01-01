@@ -36,8 +36,6 @@ class Work:
     # Frames until it pays, which decides between places for one species that waited equally long.
     cost: float = 0.0
     item: object = field(default=None, compare=False)
-    # What finish_rank says, the lowest first.
-    rank: int = 0
     # How likely a turn finds a better copy, next to the other species of the kind, and whether one is rarer than RARE.
     odds: float = 1.0
     rare: bool = False
@@ -47,25 +45,6 @@ class Work:
     @property
     def name(self):
         return f'{self.kind}:{self.subject}'
-
-
-def finish_rank(kind, level, short):
-    """Where a species whose best copy trains toward level 100 beside one that is there (pcvalue.unfinished) comes in
-    a turn of ``kind``. ``level`` is that copy's, or None for any other species. A hunt takes the others first, since
-    one more find would lead at a low level again. Training takes the copy nearest to 100 first while the PC is
-    ``short`` of room, since the older one can go only after that."""
-    if level is None:
-        return 0
-    if kind in (SHINY, BETTER):
-        return 1
-    return -level if kind == TRAIN and short else 0
-
-
-def for_last_place(works, full):
-    """``works``, and while the PC is ``full`` but for its last place no shiny hunt beside a missing entry, which goes
-    before it."""
-    missing = full and any(work.kind == CATCH and work.first for work in works)
-    return [work for work in works if not (missing and work.kind == SHINY)]
 
 
 @cache
@@ -115,26 +94,22 @@ class Rotation:
     def _goes_on(self, kind):
         return kind == self.kind and kind not in WHOLE and not self.over
 
-    def wait(self, kind, subject, first=False, rank=0, odds=1.0, rare=False, legend=False):
-        """Orders the species of one kind, the next one lowest. One a person moved up goes before any ``rank``. The
+    def wait(self, kind, subject, first=False, odds=1.0, rare=False, legend=False):
+        """Orders the species of one kind, the next one lowest. One a person moved up goes first. The
         turns a species waited count by its ``odds``, so a likelier one comes more often."""
         name = f'{kind}:{subject}'
         had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
         last = self._had(kind) if kind == BETTER else self.turns
-        return (self._wish(name), rank, had == last > 0, legend == self.legend, not first,
+        return (self._wish(name), had == last > 0, legend == self.legend, not first,
                 rare == (self.likely < RARE_AFTER), odds * (had - self.turns - 1))
-
-    def latest(self, kind, subject):
-        """Whether ``subject`` had the last turn of ``kind``."""
-        return self._had(f'{kind}:{subject}') == self._had(kind) > 0
 
     def place(self, name):
         """Orders the places, the one that waited longest lowest."""
         return self._had(f'place:{name}')
 
     def _within(self, work):
-        return (self.wait(work.kind, work.subject, work.first, work.rank, work.odds, work.rare, work.legend),
+        return (self.wait(work.kind, work.subject, work.first, work.odds, work.rare, work.legend),
                 self.place(work.place), work.cost, str(work.subject), str(work.place))
 
     def order(self, works):

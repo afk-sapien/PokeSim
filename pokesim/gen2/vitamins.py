@@ -1,7 +1,5 @@
 """Who gets the vitamins in the bag: the Pokémon that trains toward level 100, once a turn."""
-from dataclasses import replace
-
-from ..pcvalue import leader, trained_floors
+from ..pcvalue import keeper
 
 # The stat experience each one raises, in the order of ``Mon.stat_exp``.
 STATS = {'HP_UP': 0, 'PROTEIN': 1, 'IRON': 2, 'CARBOS': 3, 'CALCIUM': 4}
@@ -16,8 +14,8 @@ def following(snapshot, mon):
 
 
 def offer(policy, snapshot):
-    """The visit to the bag that gives the trainee its vitamins, or None. A full set makes a copy a trained one
-    (pcvalue.trained), so only the best of its species gets any, and none if another would lose its place by it."""
+    """The visit to the bag that gives the trainee its vitamins, or None. Only the one of its species that stays
+    (pcvalue.keeper) gets any."""
     from .menus import Vitamins
     from .training import identity, trainee_index
     project = policy.collection.get('training')
@@ -32,12 +30,5 @@ def offer(policy, snapshot):
     if mon.level >= 100 or following(snapshot, mon) is None:
         return None
     rated = policy.pc_rated(snapshot)
-    own = next(row for row in rated if row.entry.slot is None and row.entry.dex == mon.species
-               and identity(row.entry.record) == identity(mon))
-    rows = [row for row in rated if row.entry.group == own.entry.group and not row.entry.egg]
-    if rated.unrated or leader(rows) is not own:
-        return None
-    entry, copies = own.entry, [row.entry for row in rows]
-    fed = replace(entry, stat_exp=(65535,) * 5)
-    after = trained_floors([fed if copy is entry else copy for copy in copies])
-    return Vitamins(slot) if trained_floors(copies) - {entry} == after - {fed} else None
+    best = keeper([row for row in rated if row.entry.dex == mon.species]).entry
+    return Vitamins(slot) if not rated.unrated and best.slot is None and identity(best.record) == identity(mon) else None

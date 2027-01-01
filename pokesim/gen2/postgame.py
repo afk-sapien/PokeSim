@@ -5,11 +5,9 @@ from copy import copy
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 
-from ..investment import MIN_UPGRADE
-from ..pcvalue import RARITY_STEP, unfinished
+from ..pcvalue import RARITY_STEP, keeper
 from ..planning.jobs import BETTER, MARATHON, SHINY, TRAIN
-from ..planning.ledger import box_wanted
-from ..planning.rotation import RARE, finish_rank
+from ..planning.rotation import RARE
 from .standdown import (forget, hunt_key, kind_key, search_expected, stand_down, standing_down, train_key)
 from . import kinds
 from .ledger import HUNT_BALLS, hunt_balls
@@ -57,34 +55,16 @@ def potential(data, mon):
     return sum(calculated_stats(data.species[mon.species]['stats'], 100, mon.dvs, (65535,) * 5))
 
 
-def tail(data, mon):
-    """The share of DV draws at least as good as the copy's (release.rarity), or 1 when unreadable."""
+def tail(data, species, dvs):
+    """The share of DV draws of ``species`` at least as good as ``dvs`` (release.rarity), or 1 when unreadable."""
     from .release import rarity
-    odds = rarity(data)(mon.species, tuple(mon.dvs))
+    odds = rarity(data)(species, tuple(dvs))
     return 1.0 if odds is None else odds
 
 
-def bars(policy, species, copies):
-    """{group: what a better copy of it must beat (pcvalue.to_beat)} for the DVs of the ``copies`` of ``species`` held."""
-    from ..pcvalue import group, group_key, to_beat
-    from .release import rarity
-    best, gone = {}, policy.collection.get('let_go') or {}
-    for dvs in copies:
-        odds, key = rarity(policy.data)(species, tuple(dvs)), group(species, dvs)
-        best[key] = min(best.get(key, 1.0), 1.0 if odds is None else odds)
-    return {key: to_beat(rarest, gone.get(group_key(key))) for key, rarest in best.items()}
-
-
 def best_tail(policy, snapshot, species):
-    """What a better copy must beat (bars), or 1 with none held. Any letter of Unown is met, each with its own bar, so
-    there it is the one bar that would keep as many."""
-    from ..pcvalue import UNOWN, unown_letter
-    from .release import families
-    found = bars(policy, species, [mon.dvs for mon in held(snapshot) if mon.species == species])
-    if species != UNOWN or not found:
-        return found.get((species, 0), 1.0)
-    return RARITY_STEP * families(policy.data).chance_within(
-        species, unown_letter, {letter: bar / RARITY_STEP for (_, letter), bar in found.items()})
+    """The share of DV draws at least as good as the best copy held (tail), which a better one must beat, or 1 with none."""
+    return min((tail(policy.data, species, mon.dvs) for mon in held(snapshot) if mon.species == species), default=1.0)
 
 
 def kept_chance(tail):
@@ -205,11 +185,10 @@ def done(policy, snapshot, activity, current_time):
     return kinds.activity(activity).done(policy, snapshot, activity, current_time)
 
 
-def hunting(policy, snapshot, kind='quality'):
-    """Whether a hunt of ``kind`` may start now."""
-    from .release import full, shiny_full
-    return (not (shiny_full if kind == 'shiny' else full)(policy, snapshot) and snapshot.can_catch
-            and hunt_balls(policy, snapshot) >= HUNT_BALLS)
+def hunting(policy, snapshot):
+    """Whether a hunt may start now."""
+    from .release import full
+    return not full(policy, snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
 def offer(policy, snapshot, current_time, kind):
@@ -221,7 +200,7 @@ def offer(policy, snapshot, current_time, kind):
     if kind == 'marathon':
         from . import marathon
         return marathon.candidate(snapshot) if marathon.eligible(policy, snapshot, state(policy)['finished']) else None
-    if not hunting(policy, snapshot, kind):
+    if not hunting(policy, snapshot):
         return None
     return (quality if kind == 'quality' else shiny)(policy, snapshot, current_time)
 
@@ -268,14 +247,12 @@ def nearest(policy, snapshot, kind, found):
     (Rotation.wait), then the one met most often, or None."""
     from .swarms import left
     found = {species: rows for species, every in found.items() if (rows := left(policy, kind, every))}
-    leads = unfinished_leads(policy, snapshot)
     met = {species: max(row['chance'] for row in rows) for species, rows in found.items()}
 
     def wait(species):
-        lead = leads.get(species)
         kept = kept_chance(best_tail(policy, snapshot, species)) if kind == BETTER else None
         odds = {} if kept is None else {'odds': kept * met[species], 'rare': kept < RARE}
-        return policy.turns.rotation.wait(kind, family(species), rank=finish_rank(kind, lead and lead.level, False), **odds)
+        return policy.turns.rotation.wait(kind, family(species), **odds)
     ranked = sorted(found, key=lambda species: (wait(species), -met[species], species))
     for species in ranked[:6]:
         row = reachable(policy, snapshot, found[species])
@@ -284,20 +261,14 @@ def nearest(policy, snapshot, kind, found):
     return None
 
 
-def unfinished_leads(policy, snapshot):
-    """{species: its best copy} for each that can train toward level 100 beside one that is there."""
-    from .release import release_rated
-    rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
-    leads = [row.entry.record for row in unfinished(rated)]
-    return {mon.species: mon for mon in leads if not resting(policy, mon)}
-
-
 def quality(policy, snapshot, current_time):
     """A hunt for a better copy of a species held, or None."""
     from .collection import wanted
     from .release import keeps_another
     rows = huntable(policy, snapshot, current_time)
-    found = {species: rows[species] for species in {mon.species for mon in held(snapshot)} & rows.keys()
+    # A species at level 100 or with a shiny has the one that stays.
+    done = {mon.species for mon in held(snapshot) if mon.level >= 100 or mon.shiny}
+    found = {species: rows[species] for species in ({mon.species for mon in held(snapshot)} - done) & rows.keys()
              if best_tail(policy, snapshot, species) > PERFECT
              and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
              and keeps_another(policy, snapshot, species, dvs=(15,) * 5)
@@ -336,52 +307,28 @@ def shiny(policy, snapshot, current_time):
             'encounters': 0, 'in_battle': False, 'shinies': sum(mon.shiny for mon in kept)}
 
 
-def pick_trainee(copies, power, sealed, stood_down):
-    """The copy of one held species to train next, or None when none of them can. ``sealed`` means a full party with
-    nowhere to put a catch."""
-    copies = [mon for mon in copies if mon.level < 100 and not stood_down(mon) and not (mon.box is not None and sealed)]
-    if not copies:
-        return None
-    best = max(copies, key=lambda mon: (power(mon), mon.level))
-    party = [mon for mon in copies if mon.box is None]
-    if best.box is not None and party:
-        # A party copy within MIN_UPGRADE of the best keeps training, so a boxed copy only a little better
-        # costs no PC trip.
-        near = max(party, key=lambda mon: (power(mon), mon.level))
-        if power(near) * (1 + MIN_UPGRADE) >= power(best):
-            return near
-    return best
-
-
 def resting(policy, mon):
     """Whether training ``mon`` stood down or is up to a person's request."""
     return standing_down(policy, train_key(ident(mon))) or not unasked(policy, [mon])
 
 
 def trainee(policy, snapshot):
-    """Train the best copy of a species toward level 100, for as long as its turn lasts. A species with no copy at
-    level 100 goes first, then the one that waited longest for a turn. While the PC is short of room the ones of
-    unfinished_leads go before them (rotation.finish_rank)."""
-    from .release import headroom
+    """Train the copy of a species that stays (pcvalue.keeper) toward level 100, for as long as its turn lasts. A species
+    with no copy at level 100 goes first, then the one that waited longest for a turn."""
+    from .release import release_rated
     data, wait = policy.data, policy.turns.rotation.wait
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
-    leads, short = unfinished_leads(policy, snapshot), bool(box_wanted(headroom(snapshot), False))
-
-    def pick(copies):
-        return pick_trainee(copies, lambda mon: potential(data, mon), sealed, lambda mon: resting(policy, mon))
     groups = {}
-    for mon in held(snapshot):
-        groups.setdefault(mon.species, []).append(mon)
+    for row in policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot):
+        if not row.entry.egg:
+            groups.setdefault(row.entry.dex, []).append(row)
     choices = []
-    for species, copies in groups.items():
-        lead = leads.get(species)
-        best = pick([lead] if lead else []) or pick(copies)
-        if best is None:
+    for species, rows in groups.items():
+        best = keeper(rows).entry.record
+        if best.level >= 100 or best.box is not None and sealed or resting(policy, best):
             continue
-        level = best.level if best is lead else None
         cost = experience_at(100, data.species[species]['growth']) - best.experience
-        first = all(mon.level < 100 for mon in copies)
-        turn = wait(TRAIN, family(species), first, finish_rank(TRAIN, level, short))
+        turn = wait(TRAIN, family(species), all(row.entry.level < 100 for row in rows))
         choices.append((turn, best.box is not None, cost, species, ident(best)))
     if not choices:
         return None

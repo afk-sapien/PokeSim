@@ -270,11 +270,11 @@ def member(mon):
 def box_units(policy, snapshot, allowed=lambda mon: True):
     """Boxed Pokémon that could go to free a slot, worth least first.
 
-    An owner's release request goes first, then the order of pcvalue.turns. A released Pokémon's item is lost with it,
+    An owner's release request goes first, then the order of pcvalue.step. A released Pokémon's item is lost with it,
     so its price counts too. Taking the item off first needs a free party slot and a bag entry, and is the only way for
     an item some plan wants, unless the party is full and another copy stays.
     """
-    from ..pcvalue import deadlocked, queue, turns, visit as visited
+    from ..pcvalue import deadlocked, queue, step, visit as visited
     from .release import release_rated
     from .standdown import standing_down
     data = policy.data
@@ -286,14 +286,14 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
     bag = dict(snapshot.pockets.get('items', ()))
     party_full = len(snapshot.party) >= PARTY_SIZE
     holders = Counter(row.held_item for row in snapshot.party + snapshot.stored if row.held_item)
-    turn, groups = turns(rated), defaultdict(list)
+    groups = defaultdict(list)
     for rank, row in enumerate(queue(rated)):
         mon = row.entry.record
         if not allowed(mon):
             continue
         key = ('mon', mon.box, mon.position)
-        rows = groups[turn(row)]
-        worth = 0 if row.entry.requested else visit.get(row.entry.slot, len(visit) + row.score)
+        rows = groups[step(row)]
+        worth = 0 if row.entry.requested else visit.get(row.entry.slot, len(visit) + rank)
         base = PLAIN + worth + moved(snapshot, mon)
         if not mon.held_item:
             rows.append(Unit(key, BOX, base, 'release', detail=mon, order=(0, rank)))
@@ -304,7 +304,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
             rows.append(Unit(key, BOX, HELD + base + lost, 'release', detail=mon, order=(1, rank)))
         elif party_full and (bag.get(mon.held_item) or holders[mon.held_item] > 1):
             # A full party cannot withdraw the holder to take its item off. Another copy of the item stays, so no
-            # plan loses it. Without this the refill releases copies kept for trade instead.
+            # plan loses it.
             rows.append(Unit(key, BOX, HELD + base + lost, 'release', detail=mon, order=(1, rank)))
         if standing_down(policy, unequip_key(mon)):
             continue
@@ -313,7 +313,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
                          detail=mon, order=(1, rank)))
     # A box change or a held item's price must not put a later turn first, so each moves past the dearest one before it.
     found, dearest = [], 0
-    for _, units in sorted((turn, units) for turn, units in groups.items() if units):
+    for _, units in sorted((place, units) for place, units in groups.items() if units):
         rise = max(dearest + 1 - min(unit.value for unit in units), 0)
         found += [replace(unit, value=unit.value + rise) for unit in units]
         dearest = max(unit.value for unit in found)
@@ -392,16 +392,16 @@ def free_slot_task(policy, snapshot):
 
 def release_step(policy, snapshot):
     """The next PC step of a release visit, or 'wait' when it has nothing more to do. A spare whose item is coming off
-    finishes first, even past the refill mark."""
+    finishes first."""
     from ..planning.ledger import box_wanted
-    from .release import pending, refill_takes
+    from .release import pending
     step = unequip_step(policy, snapshot)
     if step is not None:
         return step
-    if not box_wanted(headroom(snapshot), True) and not pending(policy, snapshot):
+    if not box_wanted(headroom(snapshot)) and not pending(policy, snapshot):
         return 'wait'
     unit = policy.storage_target(snapshot)
-    if unit is None or not refill_takes(policy, snapshot, unit.detail.box, unit.detail.position):
+    if unit is None:
         return 'wait'
     mon = unit.detail
     if unit.action == 'unequip':

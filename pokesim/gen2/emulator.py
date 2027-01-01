@@ -715,7 +715,7 @@ class Emulator(EmulatorBase):
         free = headroom(snapshot)
         if full_notice(self.store, bool(getattr(self.policy, 'pc_deadlock', False)) and free <= 0, free):
             goal = getattr(self.policy, 'goal', None)
-            self._event(full_event(self, snapshot, [getattr(goal, 'label', None)]), snapshot)
+            self._event(full_event(snapshot, [getattr(goal, 'label', None)]), snapshot)
         for event in journal.party_events(before, snapshot, self.data, Event):
             self._event(event, snapshot)
         now = time.time()

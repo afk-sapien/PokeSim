@@ -396,8 +396,25 @@ def wanted(policy, snapshot, species):
 
 
 def own_wanted(policy, snapshot, species):
-    return (own_rule(policy, snapshot, species)
+    return (own_rule(policy, snapshot, species) or species in none_held(policy, snapshot)
             or species in policy.collection.get('prerequisites', ()) and not held_counts(policy, snapshot)[species])
+
+
+def none_held(policy, snapshot):
+    """The wild species in the Pokédex a finished game holds no copy of, not at the Day Care or as an egg either, since
+    training evolves the only one. The PC keeps one of each."""
+    if 'red' not in getattr(policy, 'completed', ()):
+        return frozenset()
+    daycare = tuple(mon for mon in getattr(snapshot, 'daycare', None) or () if mon)
+    return facts(policy).answer('none held', (snapshot.party, snapshot.stored, daycare, snapshot.owned), lambda: (
+        frozenset(encounter_species(policy) & set(snapshot.owned)) - {
+            mon.species for mon in (*snapshot.party, *snapshot.stored, *daycare)}))
+
+
+def held_again(policy, snapshot, species):
+    """Whether ``species`` is hunted only because none is held, which waits for every other wish."""
+    return (species in none_held(policy, snapshot) and not own_rule(policy, snapshot, species)
+            and not policy.demand.get(species) and species not in policy.collection.get('prerequisites', ()))
 
 
 def own_rule(policy, snapshot, species):
@@ -1164,7 +1181,7 @@ def offer_savings(rungs, Goal):
 
 def short_work(rungs, mem, Goal, eggs):
     """Offer what goes before a turn: the enablers, the visits and the errands of a later catch."""
-    from .breeding import hatching, journey as breed, lodge
+    from .breeding import fetch_lodger, hatching, journey as breed
     from .celebi import journey as celebi
     from .champion_shop import journey as champion_shop
     from .gamecorner import journey as prizes
@@ -1209,7 +1226,7 @@ def short_work(rungs, mem, Goal, eggs):
     offer('champion_shop', ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
     # The eggs go before a lodger, or their PC visit needs a box change first.
     offer('hatching', ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal)
-          or (None if policy.collection.get('breeding') or eggs else lodge(policy, snapshot, Goal)))
+          or (None if policy.collection.get('breeding') or eggs else fetch_lodger(policy, snapshot, Goal)))
     offer('peer_store', ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
     sight(rungs, mem, Goal)
 
@@ -1531,7 +1548,7 @@ def catalogue(policy, snapshot, mem, Goal):
 
 def hunt_repeats(policy, snapshot, species):
     """Whether a hunt for ``species`` only looks for a better copy of one held."""
-    return (species in snapshot.owned and not policy.demand.get(species)
+    return (species in snapshot.owned and not policy.demand.get(species) and species not in none_held(policy, snapshot)
             and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot))
 
 
@@ -1590,11 +1607,11 @@ def fleeting(policy, snapshot, current_time):
 def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
     """Walk the Pokédex hunt target, choosing one first when there is none, or None with nothing to hunt. ``only``
     names the species to choose from."""
-    from .presents import closed
+    from .release import full
     from .swarms import left
     data, state = policy.data, policy.collection
     target = state.get('target')
-    no_room = partial(closed, policy, snapshot)
+    no_room = cache(lambda species: full(policy, snapshot, species not in snapshot.owned))
     hunted = hunt_wanted(policy, snapshot, only)
     lift_refusals(policy, snapshot)
     leaves = {}
@@ -1643,7 +1660,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
 
         def order(species):
             # The species that waited longest for a turn goes first, then one that serves others.
-            return (rotation.wait(CATCH, family(species), True), not bool(
+            return (rotation.wait(CATCH, family(species), not held_again(policy, snapshot, species)), not bool(
                 policy.demand.get(species) or species in state['prerequisites'] or species in carriers))
         ranked = sorted(groups.items(), key=lambda pair: (order(pair[0][2]),
                                                           distances[pair[0][0]] + 50 / max(1, pair[1]['chance'])))

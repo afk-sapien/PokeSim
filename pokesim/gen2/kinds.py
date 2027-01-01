@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from ..pcvalue import RARITY_STEP, group
+from ..pcvalue import RARITY_STEP
 from ..planning.goals import GoalRun, Rules
 from ..stalls import ended
 from . import postgame as pg
@@ -100,8 +100,8 @@ class Activity(Kind):
 
     def done(self, policy, snapshot, activity, current_time):
         from .collection import matching_time
-        from .release import full, shiny_full
-        if ((shiny_full if self.aim == 'shiny' else full)(policy, snapshot) or not snapshot.can_catch
+        from .release import full
+        if (full(policy, snapshot) or not snapshot.can_catch
                 or no_ball(policy, snapshot, activity['row'].get('species'))):
             return True
         if not matching_time(activity['row']['time'], current_time):
@@ -152,14 +152,13 @@ class Quality(Activity):
     def found(self, policy, snapshot, activity):
         new = {repr(row) for row in activity['seen']}
         species = activity['species']
-        bars = pg.bars(policy, species, [dvs for _, dvs in activity['seen']])
-        better = False
+        better, best = False, min((pg.tail(policy.data, species, dvs) for _, dvs in activity['seen']), default=math.inf)
         for mon in pg.held(snapshot):
             if mon.species == species and repr(pg.ident(mon)) not in new:
                 activity['seen'] = [*activity['seen'], pg.ident(mon)]
                 activity['caught'] += 1
                 # Better as the PC counts it (pcvalue.worth).
-                better = better or pg.tail(policy.data, mon) * RARITY_STEP <= bars.get(group(species, mon.dvs), math.inf)
+                better = better or pg.tail(policy.data, species, mon.dvs) * RARITY_STEP <= best
         activity['better'] = activity.get('better') or better
         return activity['better']
 

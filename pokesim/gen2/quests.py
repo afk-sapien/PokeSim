@@ -4,7 +4,7 @@ from dataclasses import replace
 from .flash import dark
 from .ledger import make_room
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
-from .release import STONE_SHOW_CLAIM, claim, free_box, full, last_place, unclaim
+from .release import STONE_SHOW_CLAIM, claim, free_box, full, unclaim
 from .requests import unasked
 from .standdown import exhausted, setup_key, stand_down, standing_down
 from . import kinds
@@ -123,7 +123,7 @@ def gifts(policy, snapshot, Goal):
     goal = flash_gift(policy, snapshot)
     if goal:
         return goal
-    if last_place(policy, snapshot):
+    if full(policy, snapshot):
         return None
     if open_gift(policy, snapshot, 'gift_eevee', 'EVENT_GOT_EEVEE', 'BILLS_FAMILYS_HOUSE'):
         if snapshot.event('EVENT_MET_BILL'):

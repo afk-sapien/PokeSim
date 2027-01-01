@@ -10,9 +10,8 @@ from dataclasses import replace
 from pokecore.identity import family
 
 from ..planning.jobs import BETTER, BREED, CATCH, EVOLVE, MARATHON, SHINY, TRAIN
-from ..planning.rotation import EXPLORE, RARE, Rotation, Work, for_last_place
+from ..planning.rotation import EXPLORE, RARE, Rotation, Work
 from . import jobs
-from .release import full
 
 # The rungs that can fill a turn of each kind. A postgame activity is named by its own kind (postgame.ACTIVITY).
 RUNGS = {CATCH: ('hunt', 'legends'), SHINY: ('postgame',), TRAIN: ('postgame',), BETTER: ('postgame',),
@@ -58,12 +57,14 @@ class Turns:
 
     def work(self, policy, snapshot, kind, rung, goal):
         """What a turn of ``rung`` with ``goal`` is, read while the rung's own writes stand."""
+        from .collection import held_again
         from .postgame import kept_chance
         job = jobs.of(policy, snapshot, rung, goal)
+        first = rung == 'legends' or rung == 'hunt' and not (job and held_again(policy, snapshot, job.species))
         # The quests of the legendaries share their steps, so they are one subject.
         subject = rung if rung == 'legends' or job is None or job.species is None else family(job.species)
         activity = kind == BETTER and (policy.collection.get('postgame') or {}).get('activity') or {}
-        work = Work(kind, subject, (getattr(goal, 'trip', None) or goal).map_name, first=rung in ('hunt', 'legends'),
+        work = Work(kind, subject, (getattr(goal, 'trip', None) or goal).map_name, first=first,
                     legend=rung == 'legends', rare='tail' in activity and kept_chance(activity['tail']) < RARE)
         return replace(work, item=job and replace(job, turn=work.name))
 
@@ -114,4 +115,4 @@ def take(rungs, ask, fun):
     for kind, names in RUNGS.items():
         for rung in names:
             ask(kind, rung, True)
-    rungs.settle(turns.rotation.order(for_last_place([*rungs.works.values()], full(policy, rungs.snapshot))))
+    rungs.settle(turns.rotation.order(rungs.works.values()))

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from .menus import MenuDecision, select, tap
 from .collection import Collection
 from .progression import fly_free, spent_items
-from .team import hunt_focus, release_rated, release_target, reserve_to_deposit
+from .team import release_rated, release_target, reserve_to_deposit
 from . import league_rotation
 from ..strategy_data import SPECIES
 
@@ -49,8 +49,7 @@ class StorageController:
         failed, ``last`` is as in pcvalue.rate and the other inputs are as in team.entries."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles, favor,
-                              team, hunt_focus(project), getattr(collection, 'version', None), last,
-                              getattr(collection, 'wanted_shinies', frozenset()))
+                              team, last, getattr(collection, 'wanted_shinies', frozenset()))
 
     @staticmethod
     def plan_inputs(project, collection=None, snapshot=None):
@@ -79,8 +78,7 @@ class StorageController:
         pcvalue.rate."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_rated(snapshot, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor,
-                             extra, team, hunt_focus(project), getattr(collection, 'version', None),
-                             getattr(collection, 'let_go', None), last, getattr(collection, 'wanted_shinies', frozenset()))
+                             extra, team, last, getattr(collection, 'wanted_shinies', frozenset()))
 
     @staticmethod
     def field_move_box(snapshot, goal_key):

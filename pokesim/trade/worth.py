@@ -15,12 +15,12 @@ GEN2 = ('gold', 'silver', 'crystal')
 # Points for each new Pokédex entry an incoming Pokémon brings, counting the one it evolves into.
 NEW_ENTRY = 100
 # Points for the reason the recipient's PC keeps an incoming copy of a registered species.
-POINTS = {'Only copy': 20, pcvalue.FAMILY: 10, 'Rarer': 5, 'Shiny': 5, 'Trained': 5, 'Needed': 5}
+POINTS = {'Only copy': 20, pcvalue.FAMILY: 10, 'Rarer': 5, 'Shiny': 5, 'Needed': 5}
 
 
 @dataclass(frozen=True)
 class Gain:
-    """``reason`` is the PC's, ``new`` the Pokédex numbers it registers and ``covered`` pcvalue.covered_on_arrival."""
+    """``reason`` is the PC's, ``new`` the Pokédex numbers it registers and ``covered`` says the PC would let it go."""
     points: int
     reason: str = ''
     new: tuple = ()
@@ -93,24 +93,6 @@ def given(rated):
                      if row.entry.slot is not None and pcvalue.gives(row))
 
 
-def trained_doubles(rated):
-    """The boxed slots of the trained copies a friendly swap may give, as (box, position) counted from 1. One that
-    stays covers each (pcvalue.covers)."""
-    stay = list(filter(pcvalue.staying, rated))
-    return frozenset((row.entry.slot[0] + 1, row.entry.slot[1] + 1) for row in rated
-                     if row.reason == 'Trained' and row.entry.slot is not None and row.entry.level < 100
-                     and not (row.entry.locked or row.entry.role or row.entry.friend or row.entry.requested
-                              or pcvalue.held_for_good(row.entry))
-                     and any(pcvalue.covers(other, row) for other in stay))
-
-
-def covered_offers(rated):
-    """The boxed slots of the covered copies worth a trade before they are released, at level 100 or one in 100 or
-    rarer, as (box, position) counted from 1. They go only where they are better than what is held."""
-    return frozenset((row.entry.slot[0] + 1, row.entry.slot[1] + 1) for row in rated
-                     if row.covered and (row.entry.level == 100 or row.rarity <= 1 / 100))
-
-
 def extra_shinies(rated):
     """The boxed slots of the shinies a trade may give, as (box, position) counted from 1. They are those the next
     release may take, less one the owner asked to release."""
@@ -121,7 +103,7 @@ def extra_shinies(rated):
 def takes_shiny(rows):
     """Whether a PC gains the new shiny, the last of ``rows``: it has none of the species, or only more common ones."""
     new = rows[-1]
-    held = [row for row in rows[:-1] if row.entry.group == new.entry.group and pcvalue.shiny(row.entry)]
+    held = [row for row in rows[:-1] if row.entry.dex == new.entry.dex and pcvalue.shiny(row.entry)]
     return new.status != 'spare' and all(None not in (row.rarity, new.rarity) and new.rarity < row.rarity for row in held)
 
 
@@ -144,9 +126,9 @@ def shipped(rated, forms):
         table = {dex: found for dex in sorted(numbers) if (found := forms(dex))}
     except RatingUnavailable:
         table = None
-    return {'rows': rows, 'demand': given.demand, 'focus': sorted(given.focus), 'wishes': dict(given.wishes),
+    return {'rows': rows, 'demand': given.demand, 'wishes': dict(given.wishes),
             'favor': given.favor, 'team': sorted([dex, list(dvs)] for dex, dvs in given.team),
-            'let_go': given.let_go, 'evolutions': given.evolutions, 'owned': None if given.owned is None else sorted(given.owned),
+            'evolutions': given.evolutions, 'owned': None if given.owned is None else sorted(given.owned),
             'forms': table}
 
 
@@ -185,13 +167,11 @@ class Receiver:
             return
         forms = pc.get('forms')
         self.rows = [_entry(row) for row in pc.get('rows') or ()]
-        self.inputs = Inputs(demand=_numbered(pc.get('demand')), focus=frozenset(pc.get('focus') or ()),
-                             wishes=Counter(_numbered(pc.get('wishes'))), favor=pc.get('favor'),
+        self.inputs = Inputs(demand=_numbered(pc.get('demand')), wishes=Counter(_numbered(pc.get('wishes'))), favor=pc.get('favor'),
                              rarity=_unrated if forms is None else Families.known(_numbered(forms)).rarity,
                              team=frozenset((dex, tuple(dvs)) for dex, dvs in pc.get('team') or ()),
                              evolutions={dex: tuple(after) for dex, after in _numbered(pc.get('evolutions')).items()},
-                             owned=None if pc.get('owned') is None else frozenset(pc['owned']),
-                             let_go=pc.get('let_go') or {})
+                             owned=None if pc.get('owned') is None else frozenset(pc['owned']))
 
     def rated(self, mon):
         """The PC's rows of ``mon``'s species and later stages rated with ``mon`` held, which comes last.
@@ -216,7 +196,7 @@ class Receiver:
         if pcvalue.shiny(rows[-1].entry) and not takes_shiny([*pcvalue.rate(boarded(self.inventory), self.inputs), *rows]):
             return Gain(0, 'A shiny as rare is held', covered=True)
         return Gain(POINTS.get(found.reason, 0) if found.keep else 0, found.reason,
-                    covered=pcvalue.covered_on_arrival(rows))
+                    covered=rows[-1].status == 'spare')
 
 
 def gain(inventory, mon):
@@ -243,5 +223,4 @@ def why(game, species, found):
     return {'Only copy': f'{game} has no {species} right now',
             pcvalue.FAMILY: f'{game} needs a {species} to evolve for a missing Pokédex entry',
             'Rarer': f'A rarer {species} for {game}',
-            'Shiny': f'A shiny {species} for {game}',
-            'Trained': f'A trained {species} for {game}'}.get(found.reason, f'{game} needs another {species}')
+            'Shiny': f'A shiny {species} for {game}'}.get(found.reason, f'{game} needs another {species}')
