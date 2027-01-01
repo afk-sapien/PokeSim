@@ -219,7 +219,7 @@ def test_a_visit_under_way_is_asked_alone_until_it_is_over_or_a_minute_passed(ru
         real(rungs, name, *args, **kwargs)
         asked.extend([name] * (len(rungs.asked) > before))
     monkeypatch.setattr(collection.Rungs, 'offer', offer)
-    run.open, run.due = dict(ALL), {'gifts', 'stones'}
+    run.open, run.due = dict(ALL), {'gifts', 'npc_trades'}
     first = run.decide()
     other, = run.due - {first}
     asked.clear()

@@ -3,6 +3,7 @@ one a fresh rating gives."""
 from dataclasses import replace
 
 from pokesim import pcvalue
+from pokesim.policies import team
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.ram import StoredMon
 from test_trade_partner_catch import fighter, postgame, sid, stored
@@ -31,13 +32,17 @@ def test_a_battle_has_only_the_species_it_changed_rated_again(monkeypatch):
 def test_a_release_is_picked_from_the_rating_that_is_there(monkeypatch):
     policy, rated, plain = StrategicPolicy(7), [], pcvalue._rate
     monkeypatch.setattr(pcvalue, '_rate', lambda entries, *args: rated.append({entry.dex for entry in entries}) or plain(entries, *args))
+    monkeypatch.setattr(team, '_RELEASE', [None] * 4)
     boxed = (63, 9, COMMON), (16, 30, RARE), (16, 20, COMMON)
     policy.pc_rated(view(*boxed, (16, 10, COMMON)))
     target = policy.release_choice(view(*boxed), frozenset(), {})
     assert rated[1:] == [{16}]
-    # Another slot to avoid, so the answer is not the kept one.
-    assert target == StrategicPolicy(7).release_choice(view(*boxed), frozenset({(9, 9)}), {})
-    assert rated[2] == {3, 6, 9, 16, 63}
+    # Another slot to avoid, so the answer is not the kept one, but the rating under it is.
+    assert target == policy.release_choice(view(*boxed), frozenset({(9, 9)}), {})
+    assert rated[2:] == [set()]
+    monkeypatch.setattr(team, '_RELEASE', [None] * 4)
+    assert target == StrategicPolicy(7).release_choice(view(*boxed), frozenset(), {})
+    assert rated[3] == {3, 6, 9, 16, 63}
 
 
 def test_a_rating_built_on_the_last_one_equals_a_fresh_one():

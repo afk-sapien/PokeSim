@@ -457,6 +457,16 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
             return Action(None, 0, 24)
         return self._travel(snapshot, memory, mem, journey_goal)
 
+    def _plan_goal(self, snapshot, mem, ballot, kept, offered):
+        """The goal ``kept`` from the last step, whose offer is ``offered``, or what the plan says when that is None."""
+        if kept is None:
+            goal = self.journey(snapshot, mem)
+            self.kept_walk.answered(self, snapshot, mem, goal)
+            return goal
+        if offered is not None and offered.goal is kept:
+            return ballot.resume(offered)
+        return ballot.offer(kept, 'current', self.story_candidate(kept, 'current'))
+
     def _pick_goal(self, snapshot, mem, talking, starting):
         """Set the goal of the step and return the journey goal behind any errand."""
         # An errand on the way, as over a door, takes the goal's place for its steps.
@@ -470,20 +480,14 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         goes_on = not may_lose(self.menu, snapshot) and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem, release))
         kept = self.goal if starting else self.under if goes_on else None
         offered = self.goal_offer if starting else self.pick_offer
-        if release:
-            # It goes before whatever the plan says, so the plan is not asked.
-            self.goal = journey_goal = None
-        elif kept is None:
-            self.goal = journey_goal = self.journey(snapshot, mem)
-            self.kept_walk.answered(self, snapshot, mem, journey_goal)
-        elif offered is not None and offered.goal is kept:
-            self.goal = journey_goal = ballot.resume(offered)
-        else:
-            self.goal = journey_goal = ballot.offer(kept, 'current', self.story_candidate(kept, 'current'))
+        # A release goes before whatever the plan says, so the plan is not asked while one is under way.
+        if not release:
+            self.goal = self._plan_goal(snapshot, mem, ballot, kept, offered)
         if not releasing:
             release = self.release_goal(snapshot, mem)
         if release:
-            self.goal = journey_goal = ballot.errand(release, 'release')
+            self.goal = ballot.errand(release, 'release')
+        journey_goal = self.goal
         if held is not None:
             # An open release or trade ends or backs out before the plan replaces it.
             self.menu = held

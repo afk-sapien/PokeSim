@@ -1255,8 +1255,7 @@ def passing(rungs, mem, Goal, current_time):
 
 
 def before_turns(rungs, mem, Goal, current_time, eggs):
-    """Offer what goes before a turn. With a request on offer only the visits do. A visit under way is asked alone when the
-    others were asked within the last minute."""
+    """Offer what goes before a turn. With a request on offer only the visits do."""
     turns, asked, clock = rungs.policy.turns, rungs.request is not None, rungs.policy.clock
 
     def ask():
@@ -1264,19 +1263,29 @@ def before_turns(rungs, mem, Goal, current_time, eggs):
             passing(rungs, mem, Goal, current_time)
         if rungs.survey or not (rungs.policy.requests.last_level if asked else rungs.active()):
             short_work(rungs, mem, Goal, eggs)
-    if turns.visit and not (rungs.survey or asked or rungs.active()):
-        if turns.fresh(clock):
-            rungs.only = turns.visit
-            ask()
-            rungs.only = None
-            if rungs.active():
-                return
-        # The visit is over, or the minute is. After a sight the turn goes on first, so no two come in a row.
-        if turns.visit != 'sight':
-            turns.looked = None
-    if rungs.survey or asked or not rungs.active() and turns.looks(clock):
+    if rungs.survey or asked:
         ask()
         turns.looked = clock
+    elif not rungs.active() and not visit_goes_on(rungs, ask) and turns.looks(clock):
+        ask()
+        turns.looked = clock
+
+
+def visit_goes_on(rungs, ask):
+    """Ask the visit under way alone when the others were asked within the last minute. Whether no other is to be asked."""
+    turns = rungs.policy.turns
+    if not turns.visit:
+        return False
+    if turns.fresh(rungs.policy.clock):
+        rungs.only = turns.visit
+        ask()
+        rungs.only = None
+        # After a sight the turn goes on first, so no two come in a row.
+        if rungs.active() or turns.visit == 'sight':
+            return True
+    # The visit is over, or the minute is.
+    turns.looked = None
+    return False
 
 
 def fun(rungs, Goal):
