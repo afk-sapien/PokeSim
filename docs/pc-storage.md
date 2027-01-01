@@ -27,10 +27,9 @@ order:
 1. Spares of no use: covered, or below level 50 and more common than 1 in 100.
 2. Covered copies below level 100 that would otherwise stay.
 3. Covered level 100 copies, the most common first.
-4. The other spares. All after them go only at the last free place, so a full PC still has
-   something to trade: first the four plain ones kept for the next trades.
+4. The other spares, and then the four plain ones kept for the next trades.
 5. Trained seconds and copies held for linked adventures.
-6. Second copies that are hard to replace: gifts, League rewards,
+6. Second copies that are hard to replace, below 5 free places: gifts, League rewards,
    Pokémon from an in-game trade or an unlinked trainer, and species that no wild Pokémon
    leads to, such as a starter's. One goes only while a level 100 copy as rare stays.
 7. Copies from a friend, then a second shiny or a second perfect Pokémon, and last the
@@ -38,8 +37,8 @@ order:
 8. When nothing else can go, second copies as in step 6 without such a level 100, but only
    while a better plain one stays: a rarer one, or one as rare with at least its level.
 
-The best shiny of each species is never released. A second one goes only at the last free
-place, and only while another shiny of its species stays that has at least its level and
+The best shiny of each species is never released. A second one goes only below 5 free
+places, and only while another shiny of its species stays that has at least its level and
 is at least as rare, even when it is trained or level 100. A shiny that is locked, from a
 friend or in a plan always stays. Perfect Pokémon follow the same rule among themselves. The
 release event names the level of the one that left and of the one that stays.

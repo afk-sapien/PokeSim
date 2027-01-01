@@ -11,7 +11,7 @@ from pokecore.shortcuts import (BuyItem, ChangeBox, ChooseMove, DayCare, Deposit
 from ..ground_items import goal_ball
 from ..runtime.policy import Action, Policy
 from ..runtime.requests import releases
-from ..planning.ledger import box_wanted, stock_wanted
+from ..planning.ledger import box_wanted
 from ..planning.throws import after_refusal
 from pokecore.textmatch import ScreenText
 from .battle import (BALLS, LEGENDARIES, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
@@ -772,8 +772,8 @@ class StrategicPolicy(Teller, Policy):
         self.pc_deadlock = False
         release = (self._release_target(s) if box_wanted(storage_headroom(s), self.release_spare is not None)
                    or self.release_pending(s) else None)
-        if release and not stock_wanted(storage_headroom(s)) and self.release_waits:
-            # The rest of the visit would only take what trades need or what would be caught again.
+        if release and not box_wanted(storage_headroom(s), False) and self.release_waits:
+            # The rest of a refill would only take what trades need or what would be caught again.
             release = None
         if release is None:
             self.release_spare = None

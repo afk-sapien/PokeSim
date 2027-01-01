@@ -27,17 +27,10 @@ LEARN_KEPT = FIELD_MOVES | {29, 249}
 # BOX_REFILL, so one catch after it does not send the run back to the PC.
 BOX_RESERVE = 5
 BOX_REFILL = 10
-# What a game holds for its trades goes only below this many, so a full PC still has something to give.
-STOCK_RESERVE = 2
 
 
 def box_wanted(headroom, releasing):
     return max((BOX_REFILL if releasing else BOX_RESERVE) - headroom, 0)
-
-
-def stock_wanted(headroom):
-    """How many of the trade stock and the kept copies a PC visit lets go: none before the last free place."""
-    return max(STOCK_RESERVE - headroom, 0)
 
 
 def _frozen(mapping):

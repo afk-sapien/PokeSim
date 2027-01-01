@@ -31,11 +31,11 @@ def test_a_second_shiny_goes_only_beside_one_of_its_level_and_as_rare(level, one
     assert pc.going() == ([second] if goes else [])
 
 
-def test_it_goes_only_at_the_last_place():
+def test_it_goes_only_below_five_free_places():
     pc, second = pair(44, 6)
     rated = rate(pc.rows, pc.inputs)
     row = next(row for row in rated if row.entry is second)
-    assert not pcvalue.refill_takes(row, 2, rated) and pcvalue.refill_takes(row, 1, rated)
+    assert not pcvalue.refill_takes(row, 5, rated) and pcvalue.refill_takes(row, 4, rated)
     assert pcvalue.releases(rated, 5, kept=0) == [] and pcvalue.releases(rated, 5, kept=1) == [row]
     # The Gen I visit stops there for a row of the trade stock and for this one.
     assert pcvalue.stocked(rated)(row)
@@ -77,8 +77,8 @@ def test_both_generations_keep_the_better_shiny_and_every_plain_best(generation,
 
 
 @pytest.mark.parametrize('generation', [1, 2])
-def test_neither_generation_starts_a_visit_for_it_before_the_last_place(generation, monkeypatch):
-    for free in (1, 2):
+def test_neither_generation_starts_a_visit_for_it_with_five_places_free(generation, monkeypatch):
+    for free in (4, 5):
         copies = [(44, dvs) for dvs in SHINIES]
         if generation == 1:
             from pokesim.policies.team import release_note, release_target
@@ -90,7 +90,7 @@ def test_neither_generation_starts_a_visit_for_it_before_the_last_place(generati
             from pokesim.gen2.release import refill_takes
             _, policy, view = gen2(copies, free, monkeypatch)
             mon = ledger.storage_unit(policy, view).detail
-            assert refill_takes(policy, view, mon.box, mon.position) == (free < 2), free
+            assert refill_takes(policy, view, mon.box, mon.position) == (free < 5), free
 
 
 def test_it_goes_after_everything_else():
