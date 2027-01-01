@@ -29,6 +29,16 @@ test('a shiny partner gets the shiny portrait address and a normal one does not'
   assert.doesNotMatch(normal, /shiny\/130/)
 })
 
+test('only a locked or perfect one shows a closed lock on its badge', () => {
+  const view = page()
+  const open = view.MonGrid.lockIcon(false).match(/d="(.*?)"/)[1]
+  const html = extra => view.MonGrid.detail(gyarados({trade_key: 'k', ...extra}), {links: false})
+  assert.match(html({shiny: true}), /title="Best one stays\. May be traded only while a better shiny of its species stays"/)
+  assert.ok(html({shiny: true}).includes(open))
+  assert.ok(!html({shiny: true, trade_setting: 'keep'}).includes(open))
+  assert.ok(!html({perfect_dvs: true}).includes(open))
+})
+
 test('a portrait address from another adventure is used as given', () => {
   const view = page()
   const card = view.MonGrid.card(gyarados({shiny: true}), 1, {sprite: '/games/other/sprites/shiny/130.png?v=rom-portraits-1'})

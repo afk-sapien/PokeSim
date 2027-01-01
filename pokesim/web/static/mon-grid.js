@@ -13,7 +13,7 @@
     ['3', '3★'], ['2', '2★'], ['1', '1★'], ['unknown', 'Unknown DVs']]
   // Every Pokémon can be traded unless it is locked or perfect, a shiny only while a better one stays.
   const NO_AUTO = {state: 'No auto trades', note: 'Perfect DVs'}
-  const EXTRA = {state: 'Only extras trade', note: 'A better shiny one of its species always stays'}
+  const EXTRA = {state: 'Best one stays', note: 'May be traded only while a better shiny of its species stays'}
   const SETTINGS = [['all', 'All Pokémon'], ['auto', 'Can trade'], ['keep', 'Locked'], ['protected', 'Shiny or perfect']]
   const sortDefaults = {box: 'asc', battle_power: 'desc', power: 'desc', stat_total: 'desc', level: 'desc', HP: 'desc', Attack: 'desc', Defense: 'desc', Speed: 'desc', Special: 'desc', 'Special Attack': 'desc', 'Special Defense': 'desc', dv_stars: 'desc', dvs: 'desc', stat_exp: 'desc', experience: 'desc', dex: 'asc', name: 'asc', nick: 'asc'}
 
@@ -225,7 +225,7 @@
   function tradeBadge(trade) {
     if (!trade) return ''
     const key = trade === NO_AUTO || trade === EXTRA ? 'protected' : 'keep'
-    return `<span class="tag trade-tag trade-tag--${key}" title="${esc(trade.state)}${trade.note ? `. ${esc(trade.note)}` : ''}">${lockIcon(true)}${esc(trade.state)}</span>`
+    return `<span class="tag trade-tag trade-tag--${key}" title="${esc(trade.state)}${trade.note ? `. ${esc(trade.note)}` : ''}">${lockIcon(trade !== EXTRA)}${esc(trade.state)}</span>`
   }
 
   // A Pokémon knows up to four moves. Unused slots show as blank lines, so the card keeps its height.

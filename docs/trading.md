@@ -45,7 +45,7 @@ A locked Pokémon is never traded automatically, and automatic PC release never
 releases it. You can still pick it by hand in Make a trade. A lock also protects a
 Pokémon in the party from the in-game trader. A perfect DV Pokémon is never traded
 automatically, and the popup shows No auto trades instead of a lock key. An unlocked
-shiny shows **Only extras trade**: it may go while a better shiny one of its species stays.
+shiny shows **Best one stays**: it may be traded only while a better shiny of its species stays.
 A second shiny or perfect one may still be [released](pc-storage.md#release-order).
 
 Locks use the stored trade setting, so locks and Never trade choices from earlier

@@ -399,7 +399,7 @@ test('the popup has one lock toggle that reflects the saved setting', async () =
 })
 
 test('a shiny can be locked and says that only an extra one is traded', async () => {
-  for (const [setting, label] of [['auto', 'Only extras trade'], ['keep', 'Locked']]) {
+  for (const [setting, label] of [['auto', 'Best one stays'], ['keep', 'Locked']]) {
     const view = pc([], '?box=party', [mon(undefined, undefined, 20, {slot: 1, trade_key: 'k', trade_setting: setting, shiny: true})])
     await view.ready()
     view.element('#pc-grid').onclick({target: {closest: () => ({dataset: {mon: '0'}})}})
