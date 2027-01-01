@@ -9,7 +9,7 @@ switching. Sorting never writes to game storage.
 
 For Power, DVs, training, and victory counts, see [Pokémon stats and Power](pokemon-stats.md).
 A locked partner has a lock icon on its card. Press a Pokémon and press
-**Locked: never traded** in its popup to lock or unlock it. Shiny and perfect
+**Locked: never traded** in its popup to lock or unlock it. Perfect
 Pokémon show No auto trades instead. The popup's **Trade** link opens the Trading page
 with that Pokémon chosen. See [Locks](trading.md#locks).
 
@@ -32,7 +32,8 @@ order:
 6. Second copies that are hard to replace, below 5 free places: gifts, League rewards,
    Pokémon from an in-game trade or an unlinked trainer, and species that no wild Pokémon
    leads to, such as a starter's. One goes only while a level 100 copy as rare stays.
-7. Copies from a friend, and then a second shiny or a second perfect Pokémon.
+7. Copies from a friend, then a second shiny or a second perfect Pokémon, and last the
+   second shinies a linked adventure would take.
 8. When nothing else can go, second copies as in step 6 without such a level 100, but only
    while a better plain one stays: a rarer one, or one as rare with at least its level.
 

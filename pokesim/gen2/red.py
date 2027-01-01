@@ -2,6 +2,8 @@
 win (kanto.journey)."""
 from dataclasses import replace
 
+from pokecore.gen2.state import battle_won
+
 from .. import story
 from ..planning.boss import kit_floor
 from ..planning.monitor import Backoff
@@ -32,6 +34,15 @@ def observe(policy, snapshot, lost):
         stand_down(policy, FOUGHT, REST)
     if lost is not None and lost.trainer_class == red:
         stand_down(policy, LOST, LOST_REST)
+
+
+def note_win(policy, snapshot, mem):
+    """Close the story's fight with Red on the step his battle ends. His event flag is only set after the credits. The
+    cartridge's own result is asked, since a lost battle also ends before the party shows as fainted."""
+    fought = policy.last_battle.battle
+    if (policy.battle_began is not None and not snapshot.in_battle and fought is not None
+            and fought.trainer_class == CLASSES['red'] and battle_won(mem)):
+        policy.completed.setdefault('red', snapshot.frame)
 
 
 def affordable(policy, snapshot):

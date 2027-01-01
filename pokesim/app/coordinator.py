@@ -82,6 +82,9 @@ PAIR_COOLDOWN_SECONDS = 6 * 3600
 USEFUL_SECONDS, FRIENDLY_SECONDS = 1800, 3600
 # How long a game plays on after any trade before one of those two, whoever it is with. The trip costs play time.
 REST_SECONDS = 900
+# The extra shinies a game's PC holds back for a trade: what one pair trades in a day at its useful wait. The rest go as
+# any extra one does, so they never pile up.
+SHINIES_HELD = 86400 // USEFUL_SECONDS
 # The spares of each game a friendly swap is picked from.
 FRIENDLY_SPARES = 20
 # Stored rows of the manual Cable Club sessions older builds had still recover, and fail with one of these.
@@ -135,6 +138,13 @@ class Ineligible(Conflict):
 
 class NoLongerUseful(Conflict):
     """An automatic pick fails the cable or last copy rules when its inventories are read again for the exchange."""
+
+
+def _extra_shinies(participants, offers):
+    """What the last step of an exchange needs to ask about each extra shiny again (Coordinator._still_automatic)."""
+    found = {aid: {name: offer.get(name) for name in ('trade_key', 'dex', 'extra_shiny')}
+             for aid, offer in zip(participants, offers) if offer.get('extra_shiny')}
+    return {'extra_shinies': found} if found else {}
 
 
 def _display_number(value, maximum):
@@ -633,6 +643,17 @@ class Coordinator:
     def reserved(self, aid):
         return any(aid in row['plan']['participants'] for row in self.registry.transactions(unresolved=True))
 
+    def lock(self, aid, key, save):
+        """Run ``save``, which sets the lock of ``key`` in an adventure an exchange holds. The exchange's last step runs
+        under the same guard, so it heeds every lock saved here (Participant.better_stays), or the lock is refused."""
+        with self.guard:
+            for row in self.registry.transactions(unresolved=True):
+                plan = row['plan']
+                if aid in plan['participants'] and (row['decision'] or row['phase'] == 'staging' or plan.get('manual')):
+                    raise Conflict('This Pokémon is being traded right now' if key in (plan['left_key'], plan['right_key'])
+                                   else 'A trade holds this adventure. Try again when it is over.')
+            return save()
+
     def _failed_adventure(self, row):
         """The adventure a failed preparation belongs to, or None when the record cannot tell."""
         error = row.get('error') or ''
@@ -916,12 +937,11 @@ class Coordinator:
             if owners is not None:
                 self._still_chosen(owners, across, manual)
             if not manual:
-                self._still_free(selection)
+                self._still_free(selection, selected_inventories, selected_offers)
             campaigns = {aid: self.registry.adventure(aid)['campaign_id'] for aid in participants}
             plan = {**selection, 'participants': participants, 'campaign_ids': campaigns,
                     'attempt_id': identifier(), 'kind': 'cable_trade', 'display_offers': display_offers}
-            if manual:
-                plan['manual'] = True
+            plan.update({'manual': True} if manual else _extra_shinies(participants, selected_offers))
             leases = getattr(self.manager, 'leases', None)
             with ExitStack() as turns:
                 if leases is not None:
@@ -957,11 +977,34 @@ class Coordinator:
         if still is not None and not still(give, take, theirs, mine):
             raise NoLongerUseful('What the exchange was chosen for is gone')
 
-    def _still_free(self, selection):
-        """Refuse an automatic exchange of a Pokémon that joined a hand-picked trade or an open offer meanwhile."""
+    def _still_free(self, selection, inventories, offers):
+        """Refuse an automatic exchange of a Pokémon that joined a hand-picked trade or an open offer meanwhile, and of
+        an extra shiny when one of its species did or its adventure switched such trades off."""
+        picked = self.hand_picked_keys()
         if any(aid == selection[side + '_id'] and alike(key, selection[side + '_key'])
-               for aid, key in self.hand_picked_keys() for side in ('left', 'right')):
+               for aid, key in picked for side in ('left', 'right')):
             raise Waiting('One of these Pokémon joined a trade somebody chose')
+        for side, inventory, offer in zip(('left', 'right'), inventories, offers):
+            aid = selection[side + '_id']
+            if offer.get('extra_shiny') and not self._auto_offers(
+                    aid, {**inventory, 'offers': [offer]}, picked, trade_settings.get(self.registry, aid)['extra_shinies'])[1]['offers']:
+                raise Waiting('The extra shiny Pokémon stays home')
+
+    def _refuse_cancelled(self, tid):
+        if self.closed.is_set() or self.registry.transaction(tid)['decision'] == 'ABORT':
+            raise Refused('Exchange was cancelled before commitment')
+
+    def _still_automatic(self, plan, leaving):
+        """Ask at the last step of an automatic exchange what propose asked: both adventures still trade by themselves, and
+        nobody picked a Pokémon it needs. ``leaving`` holds the inventory of each adventure an extra shiny leaves."""
+        if plan.get('manual'):
+            return
+        settings = trade_settings.many(self.registry, plan['participants'])
+        if not all(settings[aid]['enabled'] for aid in plan['participants']):
+            raise Waiting('Auto trading was turned off')
+        shinies = plan.get('extra_shinies', {})
+        sides = plan['left_id'], plan['right_id']
+        self._still_free(plan, [leaving.get(aid, {}) for aid in sides], [shinies.get(aid, {}) for aid in sides])
 
     def _still_chosen(self, owners, across, manual):
         for aid, owner in owners.items():
@@ -1181,8 +1224,7 @@ class Coordinator:
                 self._verify_manifest(row, session_plan, manifest)
                 manifest['display'] = self._trade_display(row, prepared, manifest)
                 with self.guard:
-                    if self.closed.is_set() or self.registry.transaction(tid)['decision'] == 'ABORT':
-                        raise Refused('Exchange was cancelled before commitment')
+                    self._refuse_cancelled(tid)
                     self.registry.update_transaction(tid, phase='staging')
                     for aid in row['plan']['participants']:
                         peer = next(other for other in row['plan']['participants'] if other != aid)
@@ -1194,6 +1236,12 @@ class Coordinator:
                                 or receipt.get('plan_digest') != row['plan']['plan_digest']
                                 or receipt.get('staged', {}).get('checkpoint_sha256') != result['checkpoint_sha256']):
                             raise Conflict('Participant did not durably stage the negotiated result')
+                    leaving = {aid: self.inventory(aid) for aid in row['plan'].get('extra_shinies', {})}
+                # No offer, hand-picked trade or switch changes between these questions and the decision, and a lock is
+                # refused from staging on. Always take the three in this order, and ask no worker while holding them.
+                with self._offers_guard(), self.guard, self.manual_guard:
+                    self._refuse_cancelled(tid)
+                    self._still_automatic(row['plan'], leaving)
                     row = self.registry.update_transaction(tid, decision='COMMIT', phase='committed', result=manifest, error=None)
                 return self._recover(row)
             except Exception as error:
@@ -1347,8 +1395,22 @@ class Coordinator:
                     and incoming.get('arrived_dex', incoming.get('dex')) == evolved)
         return allowed(give, take, mine, theirs) and allowed(take, give, theirs, mine)
 
-    def _refresh_collection_demand(self, inventories, left_out=frozenset(), paired=None):
-        """Tell each linked game which species the others miss and which missing species they offer.
+    def _wanted_shinies(self, this, inventories, left_out):
+        """{adventure: [[dex, *DVs]] of its extra shinies another adventure gains now, at most SHINIES_HELD}, None for
+        one that offers nothing only for the moment."""
+        def taken(aid, inventory, offer):
+            return any(peer != aid and peer not in left_out and this.settings[peer]['enabled'] and this.paired(aid, peer)
+                       and (offer.get('time_capsule_compatible') is not False
+                            or inventory.get('cartridge_generation', 1) == other.get('cartridge_generation', 1))
+                       and this.gain(aid, self._offer_for(offer, other), peer, other).points for peer, other in inventories)
+        return {aid: None if inv.get('trade_pause') else
+                [[offer['dex'], *offer['dvs']] for offer in inv.get('offers', [])
+                 if offer.get('extra_shiny') and taken(aid, inv, offer)][:SHINIES_HELD]
+                for aid, inv in inventories}
+
+    def _refresh_collection_demand(self, inventories, left_out=frozenset(), paired=None, shinies=None):
+        """Tell each linked game which species the others miss, which missing species they offer and which of its extra
+        ``shinies`` they would take (_wanted_shinies).
 
         A game in ``left_out`` can neither take nor send a Pokémon for now, but is still asked to collect for
         the others. Only the offers of a peer ``paired(aid, peer)`` allows count as supply, and only while
@@ -1362,8 +1424,9 @@ class Coordinator:
                 for dex in missing[peer] if dex <= inventory.get('dex_total', 151)).items()}
             supply = sorted({dex for peer, inv in inventories if peer != aid and peer not in left_out
                              and (paired is None or paired(aid, peer))
-                             for offer in inv.get('offers', []) if not offer.get('trained')
-                             if any(self._compatible_pair(inventory, inv, give, offer) for give in inventory.get('offers', []))
+                             for offer in inv.get('offers', []) if not (offer.get('trained') or offer.get('covered'))
+                             if any(self._compatible_pair(inventory, inv, give, offer) for give in inventory.get('offers', [])
+                                    if not give.get('extra_shiny'))
                              and (dex := self._offer_for(offer, inventory).get('arrived_dex', offer.get('dex')))
                              in missing[aid]})
             # The game may release the copies these trainers traded it.
@@ -1371,7 +1434,7 @@ class Coordinator:
                                if peer != aid and type(inv.get('player_id')) is int})
             payloads.append((aid, {'requests': requests, 'supply': supply,
                                    'peers': sum(peer != aid and (paired is None or paired(aid, peer)) for peer, _ in inventories),
-                                   'partners': partners}))
+                                   'partners': partners, 'shinies': (shinies or {}).get(aid, [])}))
 
         def push(item):
             aid, payload = item
@@ -1412,8 +1475,10 @@ class Coordinator:
         this.apart = self.pairs_apart(aid for aid, _ in inventories)
         reserved = self._held_back(this, time.monotonic())
         # A game whose every offer waits cannot take what the others would collect for it.
-        inventories = [self._auto_offers(aid, inv, reserved) for aid, inv in inventories]
-        self._refresh_collection_demand(inventories, {aid for aid, key in reserved if key == WHOLE_GAME}, this.paired)
+        inventories = [self._auto_offers(aid, inv, reserved, this.settings[aid]['enabled'] and this.settings[aid]['extra_shinies'])
+                       for aid, inv in inventories]
+        left_out = {aid for aid, key in reserved if key == WHOLE_GAME}
+        self._refresh_collection_demand(inventories, left_out, this.paired, self._wanted_shinies(this, inventories, left_out))
         waiting = {aid for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING
                    for aid in (entry['left_id'], entry['right_id'])}
         self.pass_resting = {inv.get('cartridge_generation', 1) for aid, inv in inventories if this.resting(aid, self.began)}
@@ -1466,8 +1531,8 @@ class Coordinator:
             for right_id, right in inventories[index + 1:]:
                 if not this.paired(left_id, right_id):
                     continue
-                gives = [self._offer_for(offer, right) for offer in left.get('offers', []) if not offer.get('trained')]
-                takes = [self._offer_for(offer, left) for offer in right.get('offers', []) if not offer.get('trained')]
+                gives, takes = ([self._offer_for(offer, other) for offer in inv.get('offers', [])
+                                 if offer.get('covered') or not offer.get('trained')] for inv, other in ((left, right), (right, left)))
                 theirs_by_give = [this.gain(left_id, give, right_id, right) for give in gives]
                 mine_by_take = [this.gain(right_id, take, left_id, left) for take in takes]
                 self.pass_rated.update(side.get('cartridge_generation', 1) for side, offers in
@@ -1476,14 +1541,19 @@ class Coordinator:
                     (this.rank(left_id, right_id, give, take, theirs, mine), left_id, right_id,
                      give['trade_key'], take['trade_key'], (give, theirs.points), (take, mine.points))
                     for give, theirs in zip(gives, theirs_by_give) for take, mine in zip(takes, mine_by_take)
-                    if mine.points + theirs.points and self._compatible_pair(left, right, give, take)
+                    if mine.points + theirs.points
+                    and (theirs.points or not give.get('covered')) and (mine.points or not take.get('covered'))
+                    and self._compatible_pair(left, right, give, take)
                     and self._worth_making(this, left_id, right_id, give, take, theirs.points, mine.points)]
         return candidates
 
     def _worth_making(self, this, left_id, right_id, give, take, theirs, mine):
         """Whether the exchange helps a game or, once both were quiet for longer, is a friendly swap."""
-        if give.get('trained') or take.get('trained'):
-            # A trained copy only goes to a friend, whatever it is worth there.
+        # A covered copy goes only where it is better, and a trained one only to a friend, whatever it is worth there.
+        rest = [mon for mon, gained in ((give, theirs), (take, mine)) if not (mon.get('covered') and gained)]
+        if any(mon.get('covered') and not mon.get('trained') for mon in rest):
+            return False
+        if any(mon.get('trained') for mon in rest):
             mine = theirs = 0
         if this.repeats(left_id, right_id, give, take, theirs, mine):
             return False
@@ -1505,6 +1575,8 @@ class Coordinator:
             for offer in inventory.get('offers', []):
                 # A last copy would only take the place of a spare that may go.
                 if offer.get('last_copy') or across and offer.get('time_capsule_compatible') is False:
+                    continue
+                if offer.get('covered') and not offer.get('trained'):
                     continue
                 mon = self._offer_for(offer, recipient)
                 found = this.gain(aid, mon, peer, recipient)
@@ -1576,10 +1648,15 @@ class Coordinator:
         return ''
 
     @staticmethod
-    def _auto_offers(aid, inventory, reserved):
-        """The offers automatic trading may use: never a shiny and never a hand-picked Pokémon."""
+    def _auto_offers(aid, inventory, reserved, shinies=False):
+        """The offers automatic trading may use: never a hand-picked Pokémon, and with ``shinies`` also the extra
+        shiny ones (worth.extra_shinies), less those of a species with a hand-picked one. That may be the better one."""
+        held = [*(inventory.get('party') or ()), *((inventory.get('storage') or {}).get('pokemon') or ())]
+        picked = {mon.get('dex') for mon in held if (key := mon.get('trade_key')) and reserved & {(aid, key), (aid, legacy(key))}}
         offers = [offer for offer in inventory.get('offers') or []
-                  if (aid, WHOLE_GAME) not in reserved and not offer.get('shiny') and (aid, offer.get('trade_key')) not in reserved
+                  if (aid, WHOLE_GAME) not in reserved
+                  and (shinies and offer.get('dex') not in picked if offer.get('extra_shiny') else not offer.get('shiny'))
+                  and (aid, offer.get('trade_key')) not in reserved
                   and (aid, legacy(offer.get('trade_key'))) not in reserved]
         return aid, {**inventory, 'offers': offers}
 

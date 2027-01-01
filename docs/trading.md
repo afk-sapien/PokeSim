@@ -43,9 +43,10 @@ and the party. A view link shows the lock but cannot change it.
 
 A locked Pokémon is never traded automatically, and automatic PC release never
 releases it. You can still pick it by hand in Make a trade. A lock also protects a
-Pokémon in the party from the in-game trader. Shiny and perfect DV Pokémon are
-never traded automatically, and the popup shows No auto trades instead of a lock key.
-A second one may still be [released](pc-storage.md#release-order).
+Pokémon in the party from the in-game trader. A perfect DV Pokémon is never traded
+automatically, and the popup shows No auto trades instead of a lock key. An unlocked
+shiny shows **Best one stays**: it may be traded only while a better shiny of its species stays.
+A second shiny or perfect one may still be [released](pc-storage.md#release-order).
 
 Locks use the stored trade setting, so locks and Never trade choices from earlier
 releases carry over unchanged. The stored values are `auto`, `offered` and
@@ -71,7 +72,12 @@ One saved by an earlier 0.5.0 build is ignored and left in storage.
 
 Automatic trading also follows fixed rules that no setting changes:
 
-1. A shiny Pokémon never travels automatically.
+1. A shiny Pokémon goes only while another shiny of its species stays that has at least its
+   level, is at least as rare and is not locked. It goes only to a game that has no shiny of the
+   species or only more common ones, counting the Day Care, or to one that gains a new Pokédex
+   entry from it. This is checked again just before the trade is final.
+   **Trade extra shinies** in the status box keeps this adventure's shinies home. It can still
+   receive one. Switching it or Auto trading off also stops a trade that is still under way.
 2. The last copy of a species stays home, unless the trade evolves it or registers
    a new Pokédex entry for the other adventure.
 3. Active party members and Pokémon in a project stay home.
@@ -87,7 +93,13 @@ spare Pokémon as friends. After any trade a game plays on for at least 15 minut
 either of these, whoever it is with. While its boxes have room for the next catches, a game
 holds up to four plain spares for its next trades, the species hardest to get again first.
 A Gold, Silver or Crystal game with no other spare may give a trained one below level
-100, when a copy with a higher level and no worse DVs stays.
+100, when a copy with at least its level and DVs at least as rare stays. A copy covered that way
+which is level 100, or 1 in 100 or rarer, is also offered to a game that would keep it as better
+than what it holds. Making room does not wait for such a trade.
+
+For a trade with Red, Blue or Yellow, team members the older games do not know wait in the
+PC and come back afterwards. One free place is enough: boxed Pokémon the older games know
+change places with them for the trip.
 
 Trades you pick by hand ignore locks and these rules. Only the limits in
 [Make a trade](#make-a-trade) apply to them.
@@ -234,8 +246,10 @@ applies to none of them, so set it again on the one you meant. Trades
 in progress and League rotation counts saved with an old key still find their
 Pokémon by the same rule: exactly one match, or the trade stops.
 
-Writes are blocked while an exchange holds the game. A completed exchange leaves
-the setting of the Pokémon that left in the sender's store.
+A lock set during an automatic exchange calls it off until its last step. From
+then on, and in a trade a person set up, the setting cannot be changed before the
+exchange ends. A completed exchange leaves the setting of the Pokémon that left in
+the sender's store.
 A deliberate new-adventure restart clears all locks.
 
 When disconnected, the PC disables the lock key, shows a reconnecting message,

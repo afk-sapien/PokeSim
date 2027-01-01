@@ -54,7 +54,7 @@ class Library:
         self.queued = []
         self.held = {}
         self.request_reads = []
-        self.auto = {'adventure_id': FROM, 'enabled': True, 'open_to_offers': False, 'across_owners': False,
+        self.auto = {'adventure_id': FROM, 'enabled': True, 'extra_shinies': True, 'open_to_offers': False, 'across_owners': False,
                      'viewer_only': False, 'can_change': True}
         self.incoming, self.outgoing, self.answers = [], [], []
         self.changed = None
@@ -216,9 +216,9 @@ def test_trading_has_the_switch_up_top_then_make_a_trade_and_history_tabs(page, 
     overview = page.locator('.trade-overview')
     expect(overview.get_by_role('switch', name=AUTO)).to_be_enabled()
     if accounts:
-        expect(overview.get_by_role('switch')).to_have_text(['Auto trading On', 'Open to offers Off', 'Auto trading with other people Off'])
+        expect(overview.get_by_role('switch')).to_have_text(['Auto trading On', 'Trade extra shinies On', 'Open to offers Off', 'Auto trading with other people Off'])
     else:
-        assert overview.inner_text().upper().split() == ['AUTO', 'TRADING', 'ON'], overview.inner_text()
+        assert overview.inner_text().upper().split() == ['AUTO', 'TRADING', 'ON', 'TRADE', 'EXTRA', 'SHINIES', 'ON'], overview.inner_text()
     expect(page.locator('main .trade-help, .page-lede, #trade-status, #trade-activity, [id^="wish"]')).to_have_count(0)
     expect(page.locator('#auto-list, #auto-setting, .trade-setting')).to_have_count(0)
     # Make a trade is the default and the URL keeps no hash for it.
@@ -567,7 +567,7 @@ def test_automatic_trades_run_without_asking(page, game, width):
     on_screen(page, '.trade-overview')
     expect(page.locator('#trade-lamp')).to_have_attribute('title', 'On')
     expect(page.locator('#auto-switch')).to_be_enabled()
-    expect(page.get_by_role('switch')).to_have_count(1)
+    expect(page.get_by_role('switch')).to_have_count(2)
     expect(page.get_by_text('Ask me first')).to_have_count(0)
     expect(page.locator('#trade-requests-section, .request-card, [data-request-action]')).to_have_count(0)
     shoot(page, f'auto-on-{width}')
@@ -590,6 +590,17 @@ def test_status_box_switch_turns_auto_trading_off(page, game, width):
     expect(page.locator('#trade-lamp')).to_have_attribute('title', 'Off')
     assert library.saved == [{'enabled': False}]
     expect(page.locator('#auto-note')).to_be_hidden()
+    extras = page.get_by_role('switch', name='Trade extra shinies')
+    expect(extras).to_have_attribute('aria-checked', 'false')
+    expect(extras).to_be_disabled()
+    shoot(page, f'auto-off-{width}')
+    switch.click()
+    expect(extras).to_have_attribute('aria-checked', 'true')
+    extras.click()
+    expect(extras).to_have_attribute('aria-checked', 'false')
+    expect(switch).to_have_attribute('aria-checked', 'true')
+    assert library.saved == [{'enabled': False}, {'enabled': True}, {'extra_shinies': False}]
+    shoot(page, f'extras-off-{width}')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 

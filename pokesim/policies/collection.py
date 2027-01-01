@@ -890,8 +890,9 @@ class Collection:
         self.last_plain = None
         # Species left for a new move, member or ball, by throw_signature.
         self.deferred_catches = {}
-        # The partners other adventures ask for, and how many of those there are. Never saved.
-        self.peer_demand, self.peers = {}, 0
+        # The partners other adventures ask for, how many of those there are, and the extra shinies they would take
+        # (pcvalue.Inputs.wanted). Never saved.
+        self.peer_demand, self.peers, self.wanted_shinies = {}, 0, frozenset()
         # The policy context clock at the last step, in game frames that never rewind, so a reload neither
         # restarts nor stretches the waits counted on it. Never saved.
         self.clock = 0
@@ -1156,12 +1157,13 @@ class Collection:
                                     experience_at_level(100, SPECIES[sid]['growth'])))
         return kept
 
-    def set_demand(self, requests, peers=0):
-        """Replace the partners the ``peers`` other adventures ask for. An empty note withdraws every request.
+    def set_demand(self, requests, peers=0, shinies=frozenset()):
+        """Replace the partners the ``peers`` other adventures ask for and the extra ``shinies`` they would take. An
+        empty note withdraws every request.
 
         Adventures play at different speeds, so only the host's wall clock can withdraw the requests of a
         silent coordinator (runtime/participant.py, COORDINATOR_SILENCE_SECONDS)."""
-        self.peer_demand, self.peers = dict(requests), peers
+        self.peer_demand, self.peers, self.wanted_shinies = dict(requests), peers, shinies
 
     def keeps_worst_copy(self, s, species, rated=None):
         """Whether the catch rule keeps even the worst wild copy, as a hunt for a linked adventure needs. The

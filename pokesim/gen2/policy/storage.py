@@ -56,7 +56,7 @@ class StoragePart:
                 tuple(sorted((self.collection.get('let_go') or {}).items())),
                 frozenset(self.league_marks()) if hasattr(self, 'league_marks') else frozenset(),
                 tuple(sorted(self.release_requests().items())) if hasattr(self, 'release_requests') else (),
-                self.pc_favor() if hasattr(self, 'pc_favor') else None)
+                self.pc_favor() if hasattr(self, 'pc_favor') else None, getattr(self, 'wanted_shinies', frozenset()))
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
         """Every Pokémon scored as the next release scores it (pcvalue.py), kept until rating_key changes. A

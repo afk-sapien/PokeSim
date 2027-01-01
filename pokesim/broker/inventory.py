@@ -72,9 +72,10 @@ def placed(stored) -> list[dict]:
     return out
 
 
-def normalise(instance: str, url: str, payload: dict, protected=(), demand=None, gives=None) -> Inventory:
+def normalise(instance: str, url: str, payload: dict, protected=(), demand=None, gives=None, covered=frozenset()) -> Inventory:
     """``gives`` holds the (box, position) slots of the spares. Without it the payload is rated here
-    with the linked adventures' ``demand`` (trade/worth.py)."""
+    with the linked adventures' ``demand`` (trade/worth.py). The ``covered`` ones among them may go though they are
+    shiny or well raised, since a better copy stays."""
     if not payload.get('started'):
         return Inventory(instance=instance, url=url, started=False)
     party = [{**mon, 'species': mon['species'], 'level': mon['level'], 'dex': mon.get('dex'),
@@ -93,12 +94,13 @@ def normalise(instance: str, url: str, payload: dict, protected=(), demand=None,
                                trade_ambiguous=mon.get('trade_ambiguous', False))
     boxes = placed(stored)
     investment_slots = {(mon['box'], mon['position']) for mon in boxes
-                        if mon['species'] not in off_limits and automatic_trade_protected(mon, party + boxes)}
+                        if mon['species'] not in off_limits and (mon['box'], mon['position']) not in covered
+                        and (is_shiny(mon) or automatic_trade_protected(mon, party + boxes))}
     # A trade of a key picks a party copy first, so never offer a boxed twin of a party member.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
-    available = [mon for mon in boxes if not is_perfect(mon) and not is_shiny(mon) and mon.get('trade_preference') not in ('withdrawn', 'locked', 'friend')
+    available = [mon for mon in boxes if not is_perfect(mon) and mon.get('trade_preference') not in ('withdrawn', 'locked', 'friend')
                  and not mon.get('trade_ambiguous') and mon.get('trade_key') not in party_keys
-                 and (mon.get('trade_preference') == 'offered'
+                 and (mon.get('trade_preference') == 'offered' and not is_shiny(mon)
                       or (mon['box'], mon['position']) not in investment_slots)]
     available_slots = {(mon['box'], mon['position']) for mon in available}
     from ..trade.worth import spares

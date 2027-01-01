@@ -6,7 +6,7 @@
 <meta name="pokesim-adventure" content="${adventure_id}">
 <meta name="pokesim-sprites" content="${sprite_version}">
 <script src="${game_base}/static/routes.js?v=offers-1"></script>
-<script src="${game_base}/static/types.js?v=glow-2"></script>
+<script src="${game_base}/static/types.js?v=extra-1"></script>
 <script src="${game_base}/static/panel.js?v=panel-4"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#DDDAD0" media="(prefers-color-scheme: light)">
@@ -39,7 +39,8 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </header>
 
 <section class="trade-overview" aria-label="Automatic trading" id="trade-overview">
-<button type="button" role="switch" id="auto-switch" class="auto-switch" aria-checked="true" title="Locked, shiny and perfect DV Pokémon, last copies and the active party are never traded automatically." disabled><i class="lamp" id="trade-lamp" aria-hidden="true"></i><span>Auto trading</span> <b id="auto-switch-state">On</b><span class="auto-switch-track" aria-hidden="true"></span></button>
+<button type="button" role="switch" id="auto-switch" class="auto-switch" aria-checked="true" title="Locked and perfect DV Pokémon, the best shiny of each species, last copies and the active party are never traded automatically." disabled><i class="lamp" id="trade-lamp" aria-hidden="true"></i><span>Auto trading</span> <b id="auto-switch-state">On</b><span class="auto-switch-track" aria-hidden="true"></span></button>
+<button type="button" role="switch" id="extras-switch" class="auto-switch" data-setting="extra_shinies" aria-checked="true" title="The best shiny one of each species always stays." disabled><span>Trade extra shinies</span> <b data-switch-state>On</b><span class="auto-switch-track" aria-hidden="true"></span></button>
 <!--accounts--><button type="button" role="switch" id="offers-switch" class="auto-switch" data-setting="open_to_offers" aria-checked="false" title="People you share this adventure with can see its Pokémon and send it trade offers." hidden><span>Open to offers</span> <b data-switch-state>Off</b><span class="auto-switch-track" aria-hidden="true"></span></button>
 <button type="button" role="switch" id="across-switch" class="auto-switch" data-setting="across_owners" aria-checked="false" title="Automatic trading may pair this adventure with other people’s adventures that also allow it." hidden><span>Auto trading with other people</span> <b data-switch-state>Off</b><span class="auto-switch-track" aria-hidden="true"></span></button><!--/accounts-->
 <p id="auto-note" class="trade-notice" role="status" aria-live="polite" hidden></p>
@@ -95,9 +96,9 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </footer>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="${game_base}/static/mon-grid.js?v=release-3"></script>
+<script src="${game_base}/static/mon-grid.js?v=extra-1"></script>
 <script src="${game_base}/static/trade-ui.js?v=one-page-2"></script>
 <script src="${game_base}/static/adventure-trading.js?v=offers-2"></script>
-<script src="${game_base}/static/trade-tabs.js?v=plain-3"></script>
+<script src="${game_base}/static/trade-tabs.js?v=extra-1"></script>
 </body>
 </html>

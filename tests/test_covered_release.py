@@ -8,7 +8,7 @@ import pytest
 
 from pokesim import pcvalue
 from pokesim.pcvalue import Entry, Inputs, incoming, queue, rate
-from pokesim.trade.worth import given, trained_doubles
+from pokesim.trade.worth import POINTS, covered_offers, given, trained_doubles
 from shortcut_fakes import Recorder
 from test_release_origins import snapshot as gen1_snapshot
 from test_release_origins import stored
@@ -156,6 +156,40 @@ def test_a_trade_gives_no_covered_copy():
     assert given(rated) == {(1, 6)}
     # A trained second below level 100 goes to a friend as before, and a level 100 one does not.
     assert trained_doubles(rated) == {(1, 4)}
+
+
+def test_a_linked_game_is_offered_the_covered_copies_at_level_100_or_one_in_100():
+    pc = Pc()
+    pc.add(100, 60, 500)
+    pc.add(100, 55, 5)
+    pc.add(90, 54, 100)
+    pc.add(90, 53, 99)
+    assert covered_offers(rate(pc.rows, pc.inputs)) == {(1, 2), (1, 3)}
+
+
+@pytest.mark.parametrize('seed', range(30))
+def test_no_copy_goes_back_and_forth_between_two_games(seed):
+    rng, pc = random.Random(seed), Pc()
+    for _ in range(24):
+        pc.add(rng.choice((5, 60, 100, 100)), rng.randrange(20, 60), rng.choice((2, 20, 21, 60, 100, 300, 5000)),
+               dex=rng.choice((16, 19)), stat_exp=rng.choice(((), TRAINED)))
+    games, seen = [pc.rows[::2], pc.rows[1::2]], [set(), set()]
+
+    def moves():
+        for side in (0, 1):
+            offered = covered_offers(rate(games[side], pc.inputs))
+            for entry in games[side]:
+                new = incoming(entry.dex, entry.name, entry.level, dvs=entry.dvs, stat_exp=entry.stat_exp)
+                found = pcvalue.verdict(rate([*games[1 - side], new], pc.inputs))
+                if (entry.slot[0] + 1, entry.slot[1] + 1) in offered and found.keep and POINTS.get(found.reason):
+                    yield side, entry
+
+    while (move := next(moves(), None)):
+        side, entry = move
+        seen[side].add(entry.dvs)
+        assert entry.dvs not in seen[1 - side]
+        games[side].remove(entry)
+        games[1 - side].append(entry)
 
 
 def test_a_shiny_covers_no_plain_copy():
@@ -342,8 +376,8 @@ def test_a_covered_league_winner_is_left_out_of_gen2_trades(wins, monkeypatch):
     assert [row.covered for row in policy.pc_rated(view) if row.entry.slot] == [False, True, True]
     monkeypatch.setattr(league, 'apply', lambda payload, store, data: {'storage': {'pokemon': [
         {'box': 1, 'position': place, 'elite_four_wins': wins} for place in (1, 2, 3)]}})
-    gives, trained, _ = trading._given(SimpleNamespace(policy=policy, store=None, data=None), {}, view)
-    assert gives == trained == ({(1, 2)} if not wins else set())
+    gives, trained, covered, _ = trading._given(SimpleNamespace(policy=policy, store=None, data=None), {}, view)
+    assert (gives, trained, covered) == ((set(),) * 3 if wins else ({(1, 2), (1, 3)}, {(1, 2)}, {(1, 3)}))
 
 
 def test_a_covered_copy_goes_before_the_trade_stock():

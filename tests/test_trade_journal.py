@@ -38,7 +38,8 @@ def test_a_gen1_pokemon_that_evolves_on_arrival_is_journaled_as_what_arrived(nic
     incoming = side('MACHOKE', 30, nick, 'BLUE')
     evidence = {'incoming_species': species_id('MACHOKE'), 'received_species': species_id('MACHAMP'),
                 'default_name_evolved': renamed}
-    participant.incoming_record(record, {'incoming': incoming, 'result': {'evidence': evidence}})
+    mon = participant.incoming_record(record, {'incoming': incoming, 'result': {'evidence': evidence}})
+    assert (mon['dex'], mon['arrived_dex'], mon['level'], len(mon['dvs'])) == (67, 68, 30, 5)
     record['incoming'] = incoming  # staging keeps the Pokémon as the other side sent it
     title, body, detail = _trade_story(record)
     assert title == f'Traded CRUMBOSS for {arrived}'

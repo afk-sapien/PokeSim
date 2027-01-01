@@ -13,7 +13,7 @@ from ..pcvalue import may_go
 from ..planning.queue import QUEUED
 from ..shiny import shiny_bytes
 from ..runtime import trace
-from ..runtime.participant import Participant as BaseParticipant, BUSY, _save, _artifact, arrived, keeps, manual_rows, merge_partners
+from ..runtime.participant import Participant as BaseParticipant, BUSY, _save, _artifact, arrived, keeps, manual_rows, merge_partners, wanted_shinies
 from ..runtime.requests import queue_of
 from ..trade import LEAGUE_PAUSE, SEALED, friends
 from ..trade.partners import received
@@ -84,12 +84,20 @@ def room_for(snapshot, policy=None):
 
 
 def capsule_room(snapshot, data, rated):
-    """Whether the PC can hold every party member the Time Capsule refuses. Preparation deposits them all but the last,
-    and may release what the PC lets go."""
+    """The question whether the PC can take every party member the Time Capsule refuses while the Pokémon of a (box,
+    position) is traded. Preparation deposits them all but the last. It may release what the PC lets go but that one, and
+    in a full PC it swaps them for boxed ones the Time Capsule accepts, which takes a free party slot or one place to
+    start with (Preparation.make_way)."""
     party = getattr(snapshot, 'party', ())
-    refused = sum(not compatible(member, data) for member in party)
-    free = sum(20 - count for count in getattr(snapshot, 'box_counts', ()))
-    return min(refused, len(party) - 1) <= free + sum(map(may_go, rated))
+    refused = min(sum(not compatible(member, data) for member in party), len(party) - 1)
+    free, spares = sum(20 - count for count in getattr(snapshot, 'box_counts', ())), [row.entry.slot for row in rated if may_go(row)]
+    known = sum(compatible(mon, data) for mon in snapshot.stored) if refused > free else 0
+
+    def room(slot):
+        places = free + len(spares) - (slot in spares)
+        return refused <= places or (places > 0 or len(party) < 6) and refused <= places + known
+
+    return room
 
 
 def _enters_capsule(emu, snapshot, mon):
@@ -101,23 +109,22 @@ def _enters_capsule(emu, snapshot, mon):
 
 
 def _given(emu, payload, snapshot):
-    """(the boxed slots the PC gives away or None without a rating, the trained ones among them, the place of each
-    present)."""
-    from ..trade.worth import given
+    """(the boxed slots the PC gives away or None without a rating, the trained ones among them that a friend may
+    get, the covered ones that go only where they are better, extra shinies too, the place of each present)."""
+    from ..trade.worth import covered_offers, extra_shinies, given, trained_doubles
     from .presents import offered
     if not hasattr(emu.policy, 'pc_rated'):
-        return None, frozenset(), {}
+        return None, frozenset(), frozenset(), {}
     rated = emu.policy.pc_rated(snapshot)
-    trained, presents = _trained(emu, payload, rated), offered(emu.policy, rated)
-    return given(rated) | trained | presents.keys(), trained, presents
+    trained, presents = trained_doubles(rated), offered(emu.policy, rated)
+    covered = covered_offers(rated) | extra_shinies(rated)
+    free = _free(emu, payload, trained | covered)
+    return given(rated) | free | presents.keys(), trained & free, covered & free, presents
 
 
-def _trained(emu, payload, rated):
-    """The boxed slots of the trained copies a friend may get (worth.trained_doubles), less those that won a League
-    run and those the bot raises next."""
-    from ..trade.worth import trained_doubles
+def _free(emu, payload, slots):
+    """The boxed ``slots`` less those that won a League run and those the bot raises next."""
     from .league import apply as league_wins
-    slots = trained_doubles(rated)
     if not slots:
         return slots
     listed = getattr(emu.store, 'jobs', None)
@@ -128,10 +135,11 @@ def _trained(emu, payload, rated):
                      and not any(answers(mon, key) for key in raised))
 
 
-def _kept(mon, stock, asked=None, trained=False, present=False):
+def _kept(mon, stock, asked=None, trained=False, present=False, covered=False):
     """Why one boxed Pokémon stays out of automatic offers, or '' when it is eligible. ``asked`` is the request
-    queue (runtime/requests.py), ``trained`` says that a friend may get it though it is trained, and ``present`` that
-    it travels on though it is a new arrival (trade/presents.py)."""
+    queue (runtime/requests.py), ``trained`` and ``covered`` say that another game may get it though it is trained, a
+    covered one though it is shiny too, and ``present`` that it travels on though it is a new arrival
+    (trade/presents.py)."""
     preference = mon.get('trade_preference', 'auto')
     if present and preference == FRIEND:
         preference = AUTO
@@ -140,7 +148,7 @@ def _kept(mon, stock, asked=None, trained=False, present=False):
     if not mon.get('trade_key') or mon.get('trade_ambiguous'):
         from ..trade.preferences import blocked
         return blocked(mon)
-    reason = protected(preference, mon.get('dvs', ()), mon.get('shiny'))
+    reason = protected(preference, mon.get('dvs', ()), mon.get('shiny'), extra=covered)
     if reason:
         return reason
     if asked and asked.protects(mon):
@@ -150,7 +158,7 @@ def _kept(mon, stock, asked=None, trained=False, present=False):
     if mon['species'] in stock:
         return 'Kept as a Day Care parent; a bred spare is sent instead'
     from .presents import TRAINED
-    if sum(mon.get('stat_exp', ())) >= TRAINED and not trained:
+    if sum(mon.get('stat_exp', ())) >= TRAINED and not (trained or covered):
         return 'Trained partner kept by automatic selection'
     return ''
 
@@ -158,6 +166,12 @@ def _kept(mon, stock, asked=None, trained=False, present=False):
 def _stock(emu, rows):
     from pokecore.gen2.breeding import breeding_stock
     return breeding_stock(emu.data, [mon['species'] for mon in rows if not mon.get('egg')])
+
+
+def _wanted_here(mon, slot, gives, held):
+    """Whether the PC keeps the boxed ``mon`` beside another of its species. ``gives`` is as in _given."""
+    return (gives is not None and slot not in gives and held[mon['species']] > 1
+            and mon.get('trade_preference') != 'offered')
 
 
 def offers(emu, payload):
@@ -171,18 +185,17 @@ def offers(emu, payload):
     stock = _stock(emu, party + stored)
     # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
     from .ledger import kept_item
-    gives, doubles, presents = _given(emu, payload, snapshot)
+    gives, doubles, covered, presents = _given(emu, payload, snapshot)
     room = capsule_room(snapshot, emu.data, emu.policy.pc_rated(snapshot) if hasattr(emu.policy, 'pc_rated') else ())
     result = []
     # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     for mon in stored:
         slot = mon['box'], mon['position']
-        trained = slot in doubles
-        if _kept(mon, stock, queue_of(emu.policy), trained, slot in presents) or mon.get('trade_key') in party_keys:
+        if (_kept(mon, stock, queue_of(emu.policy), slot in doubles, slot in presents, slot in covered)
+                or mon.get('trade_key') in party_keys):
             continue
-        if (gives is not None and slot not in gives and held[mon['species']] > 1
-                and mon.get('trade_preference') != 'offered'):
+        if _wanted_here(mon, slot, gives, held):
             continue
         equip = available_trade_item(emu.data, mon['species'], mon.get('held_item', 0), dict(snapshot.items),
                                      held_species={row['species'] for row in party + stored if not row.get('egg')})
@@ -191,8 +204,10 @@ def offers(emu, payload):
         if kept_item(emu.data, snapshot, actual, trade=True) is not None:
             # The item would leave with the trade, and a plan needs it.
             continue
-        result.append({**mon, 'time_capsule_compatible': room and _enters_capsule(emu, snapshot, actual), 'last_copy': held[mon['species']] == 1,
-                       'trained': trained, 'present': presents.get(slot, 0), 'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
+        result.append({**mon, 'time_capsule_compatible': room((actual.box, actual.position)) and _enters_capsule(emu, snapshot, actual),
+                       'last_copy': held[mon['species']] == 1, 'trained': slot in doubles, 'covered': slot in covered,
+                       'extra_shiny': slot in covered and bool(mon.get('shiny')), 'present': presents.get(slot, 0),
+                       'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
     return [row for row in result if fits(row['trade_key'])]
 
 
@@ -296,7 +311,10 @@ class Participant(BaseParticipant):
                 or any(type(dex) is not int or not 1 <= dex <= 251 for dex in supply)):
             raise ValueError('Invalid collection supply')
         # The demand steers the planner, so a replay has to see it arrive.
-        trace.note(self.emu, 'trade_demand', {'requests': requests, 'supply': supply, 'peers': peers})
+        policy = self.emu.policy
+        policy.wanted_shinies = wanted_shinies(data, getattr(policy, 'wanted_shinies', frozenset()))
+        trace.note(self.emu, 'trade_demand', {'requests': requests, 'supply': supply, 'peers': peers,
+                                              'shinies': len(policy.wanted_shinies)})
         self.emu.policy.demand = {int(k): v for k, v in requests.items()}
         self.emu.policy.peer_supply = set(supply)
         self.emu.policy.peers = peers
@@ -305,7 +323,8 @@ class Participant(BaseParticipant):
 
     def requests_standing(self):
         policy = self.emu.policy
-        return bool(policy.demand or getattr(policy, 'peer_supply', None) or getattr(policy, 'peers', 0))
+        return bool(policy.demand or getattr(policy, 'peer_supply', None) or getattr(policy, 'peers', 0)
+                    or getattr(policy, 'wanted_shinies', None))
 
     def prepare(self, data):
         record = self.reserve(data, cartridge_generation=2)
@@ -327,6 +346,7 @@ class Participant(BaseParticipant):
             raise ValueError('Prepared party member does not match the selected individual')
         if snapshot.map != self.emu.data.map_ids['POKECENTER_2F'] or snapshot.in_battle:
             raise ValueError('Prepared adventure is not in a Pokémon Center')
+        self.better_stays(record, snapshot, prepared['party_slot'])
         if prepared.get('original_party'):
             record['time_capsule_original'] = prepared['original_party']
         record.update(phase='prepared', source_name=source.name, source_metadata=self.store.checkpoint_metadata(source),
@@ -341,6 +361,9 @@ class Participant(BaseParticipant):
         sent = mon_view(snapshot.party[prepared['party_slot']], egg_view=True)
         record['outgoing_league_record'] = export(self.store, self.emu.data, sent, snapshot)
         return _save(self.store, record)
+
+    def held_snapshot(self):
+        return read_snapshot(self.emu.pb.memory, self.emu.data, self.emu.frame)
 
     def incoming_record(self, record, data):
         incoming = {key: bytes.fromhex(value) for key, value in data['incoming'].items()}
@@ -361,6 +384,7 @@ class Participant(BaseParticipant):
         view = mon_view(mon, egg_view=True)
         record['incoming_key'] = friends.name(view)
         record['incoming_league_record'] = validate(league, self.emu.data, view)
+        return {**view, 'dex': mon.species, 'arrived_dex': evolved_species(incoming['struct'])}
 
     def verify_result(self, record, result, state, save, incoming):
         data = self.emu.data

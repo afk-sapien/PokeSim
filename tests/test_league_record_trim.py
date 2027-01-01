@@ -191,7 +191,10 @@ def test_preparing_a_trade_writes_a_row_for_every_held_pokemon(store, game, monk
     monkeypatch.setattr(trader, 'reserve', lambda *a, **k: {'id': 'made-up', 'phase': 'preparing', 'selected_key': key})
     monkeypatch.setattr(trader, 'prepared_source', lambda *_: store.states / 'source.state')
     monkeypatch.setattr(trader, 'copy_source', lambda *_: (store.states / 'source.state', ''))
+    checked = []
+    monkeypatch.setattr(trader, 'better_stays', lambda record, held, slot: checked.append((held, slot)))
     assert trader.prepare({})['phase'] == 'prepared'
+    assert checked == [(snapshot, 0)]
     assert len(store.get(game.KEY)['partners']) == 2
 
 

@@ -108,6 +108,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         self.visit_team = VisitTeam()
         self.shop_offers = set()
         self.demand = {}
+        # The extra shinies linked adventures would take (pcvalue.Inputs.wanted). Never saved.
+        self.wanted_shinies = frozenset()
         self.naming = Naming(seed)
         self.learning = False
         self.refusals = {}
@@ -348,6 +350,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         lost = self.last_battle.observe(snapshot)
         from .. import red
         red.observe(self, snapshot, lost)
+        red.note_win(self, snapshot, Memory(memory, self.data))
         if getattr(snapshot, 'all_fainted', False):
             self.note_boss_loss(snapshot, lost)
         if not snapshot.in_battle:

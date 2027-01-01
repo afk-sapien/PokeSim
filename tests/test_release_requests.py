@@ -40,6 +40,19 @@ def test_the_store_keeps_drops_and_prunes_requests(tmp_path):
     assert store.release_requests() == {}
 
 
+def test_no_request_is_saved_while_an_exchange_holds_the_adventure(tmp_path):
+    store = Store(tmp_path)
+    store.set_release_request('a', 'release')
+    store.set('trade_hold', {'id': 'one'})
+    with pytest.raises(ValueError, match='An exchange is in progress'):
+        store.set_release_request('b', 'release')
+    store.set_release_request('a', '')
+    assert store.release_requests() == {}
+    store.set('trade_hold', None)
+    store.set_release_request('b', 'release')
+    assert store.release_requests() == {'b': 'release'}
+
+
 def test_attach_gives_a_policy_every_release_input(tmp_path):
     store = Store(tmp_path)
     policy = SimpleNamespace()

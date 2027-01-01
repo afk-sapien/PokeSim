@@ -61,6 +61,23 @@ def test_a_trained_double_is_offered_unless_it_won_the_league_or_is_raised_next(
     assert not offered['k1']
 
 
+def test_a_shiny_is_offered_only_as_an_extra_one_nobody_locked(emu, monkeypatch):
+    from pokesim.gen2 import league
+    from pokesim.trade import worth
+    rows = payload()
+    rows['storage']['pokemon'] += [boxed(3, 9, shiny=True, trade_preference='locked'), boxed(3, 10, shiny=True)]
+    monkeypatch.setattr(trading, 'room_for', lambda *args: lambda key: True)
+    emu.snapshot.stored += tuple(SimpleNamespace(box=0, position=place, held_item=0) for place in (8, 9))
+    for name in ('given', 'trained_doubles', 'covered_offers'):
+        monkeypatch.setattr(worth, name, lambda rated: frozenset())
+    monkeypatch.setattr(worth, 'extra_shinies', lambda rated: frozenset({(1, 3), (1, 9)}))
+    monkeypatch.setattr(league, 'apply', lambda seen, store, data: {
+        'storage': {'pokemon': [{**mon, 'elite_four_wins': 0} for mon in seen['storage']['pokemon']]}})
+    emu.policy.pc_rated, emu.store = lambda snapshot: [], SimpleNamespace()
+    offered = {row['trade_key']: (row['covered'], row['extra_shiny']) for row in trading.offers(emu, rows)}
+    assert offered['k3'] == (True, True) and not {'k9', 'k10'} & offered.keys()
+
+
 def test_an_arrival_is_offered_only_as_a_present(emu, monkeypatch):
     from pokesim.gen2 import presents
     from pokesim.trade import worth
@@ -77,13 +94,22 @@ def test_an_arrival_is_offered_only_as_a_present(emu, monkeypatch):
     assert offered.get('k6') == 2 and 'k7' not in offered
 
 
-@pytest.mark.parametrize('strangers, free, spares, fits', [
-    (0, 1, 0, True), (1, 1, 0, True), (2, 1, 0, False), (2, 2, 0, True), (2, 1, 1, True), (6, 4, 0, False), (6, 5, 0, True)])
-def test_the_time_capsule_needs_a_place_for_every_member_it_refuses(monkeypatch, strangers, free, spares, fits):
+@pytest.mark.parametrize('strangers, others, free, spares, known, fits', [
+    (0, 6, 0, 0, 0, True), (1, 5, 1, 0, 0, True), (2, 4, 1, 0, 0, False), (2, 4, 2, 0, 0, True), (2, 4, 1, 1, 0, True),
+    # Each boxed Pokémon the Time Capsule accepts can change places with a member it refuses, once one place is free.
+    (2, 4, 1, 0, 1, True), (6, 0, 1, 0, 3, False), (6, 0, 1, 0, 4, True), (6, 0, 0, 1, 4, True), (2, 4, 0, 0, 9, False),
+    # A free party slot does as well.
+    (2, 3, 0, 0, 1, False), (2, 3, 0, 0, 2, True)])
+def test_the_time_capsule_needs_a_way_for_every_member_it_refuses(monkeypatch, strangers, others, free, spares, known, fits):
     monkeypatch.setattr(trading, 'compatible', lambda member, data: member)
-    monkeypatch.setattr(trading, 'may_go', lambda row: row)
-    snapshot = SimpleNamespace(party=(False,) * strangers + (True,) * (6 - strangers), box_counts=(20,) * 13 + (20 - free,))
-    assert trading.capsule_room(snapshot, None, [True] * spares + [False]) is fits
+    monkeypatch.setattr(trading, 'may_go', lambda row: row.entry.slot != (0, 9))
+    snapshot = SimpleNamespace(party=(False,) * strangers + (True,) * others, box_counts=(20,) * 13 + (20 - free,),
+                               stored=(True,) * known + (False,) * 9)
+    rated = [SimpleNamespace(entry=SimpleNamespace(slot=slot)) for slot in [*((0, place) for place in range(spares)), (0, 9)]]
+    room = trading.capsule_room(snapshot, None, rated)
+    assert room((0, 9)) is fits
+    # The one that is traded makes no place.
+    assert room((0, 0)) is (fits and not spares)
 
 
 @pytest.mark.parametrize('pause', ['snapshot', 'league', 'contest'])

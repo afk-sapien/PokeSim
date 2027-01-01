@@ -348,6 +348,18 @@ def merge_partners(store, data):
         store.add_trade_partners(partners)
 
 
+def wanted_shinies(data, held):
+    """The (dex, DVs) of the extra shinies the other adventures would take (pcvalue.Inputs.wanted). The note names none
+    with None, while this adventure cannot offer any for now, and then the ones ``held`` stay."""
+    rows = data.get('shinies', [])
+    if rows is None:
+        return held
+    if not isinstance(rows, list) or len(rows) > 251 or not all(
+            isinstance(row, list) and len(row) == 6 and all(type(value) is int and 0 <= value <= 251 for value in row) for row in rows):
+        raise ValueError('Invalid extra shinies')
+    return frozenset((dex, tuple(dvs)) for dex, *dvs in rows)
+
+
 def recover_storage(store):
     """Reconcile committed files before the emulator chooses its startup checkpoint.
 
@@ -409,11 +421,15 @@ class Participant:
         collection = getattr(policy, 'collection', None)
         demanded = collection.demand() if hasattr(collection, 'demand') else {}
         demanded = demanded if isinstance(demanded, dict) else {}
-        from ..trade.worth import given, shipped
+        from ..trade.worth import covered_offers, extra_shinies, given, shipped
         from ..investment import dex_forms
         rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
-        gives = given(rated) if isinstance(rated, (list, tuple)) else None
-        inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives)
+        gives, covered, shinies = None, frozenset(), frozenset()
+        if isinstance(rated, (list, tuple)):
+            shinies = extra_shinies(rated)
+            covered = covered_offers(rated) | shinies
+            gives = given(rated) | covered
+        inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives, covered=covered)
         from .preparation import room_for, with_queued_kept
         from ..pc_list import guarded
         from .policy import stack_pointer
@@ -443,6 +459,8 @@ class Participant:
             candidates.append({**side, **capsule_fields(record),
                                'last_copy': inv.held[mon.species] == 1,
                                'present': presents.get((side['box'], side['position']), 0),
+                               'covered': (side['box'], side['position']) in covered,
+                               'extra_shiny': (side['box'], side['position']) in shinies,
                                'trade_preference': mon.trade_preference,
                                'arrived_dex': SPECIES[EVOLVES.get(mon.species, mon.species)]['dex']})
         # With it the other adventures may release copies this one traded them.
@@ -491,16 +509,17 @@ class Participant:
         if type(peers) is not int or not 0 <= peers <= 10000:
             raise ValueError('Invalid collection request')
         # The demand steers the planner, so a replay has to see it arrive.
-        trace.note(self.emu, 'trade_demand', {'requests': cleaned, 'peers': peers})
         collection = getattr(self.emu.policy, 'collection', None)
+        shinies = wanted_shinies(data, getattr(collection, 'wanted_shinies', frozenset()))
+        trace.note(self.emu, 'trade_demand', {'requests': cleaned, 'peers': peers, 'shinies': len(shinies)})
         if collection is not None:
-            collection.set_demand(cleaned, peers)
+            collection.set_demand(cleaned, peers, shinies)
         merge_partners(self.store, data)
         return {'requests': cleaned}
 
     def requests_standing(self):
         collection = getattr(self.emu.policy, 'collection', None)
-        return bool(collection is not None and (collection.demand() or collection.peers))
+        return bool(collection is not None and (collection.demand() or collection.peers or collection.wanted_shinies))
 
     def reserve(self, data, **fields):
         """The saved record of this exchange, new with ``fields`` when it has none yet."""
@@ -532,6 +551,33 @@ class Participant:
         if not hold or hold['id'] != tid or not hold.get('source'):
             raise ValueError('The prepared source checkpoint is missing')
         return self.store.state_path(hold['source'])
+
+    def better_stays(self, record, snapshot, slot):
+        """Refuse to send party ``slot`` by itself once it is locked, or is a shiny and no better one is sure to stay.
+        Asked when it is ready and again before the exchange is final, since a person can lock either one in between."""
+        from ..pcvalue import better_shiny_stays, claimed, shiny
+        policy = getattr(self.emu, 'policy', None)
+        if record.get('manual') or not hasattr(policy, 'pc_rated'):
+            return
+        # The party's rows come first, in its order.
+        rated = policy.pc_rated(snapshot)
+        row = rated[slot]
+        if row.entry.locked:
+            raise ValueError('This Pokémon was locked')
+        if shiny(row.entry) and (claimed(row.entry) or not better_shiny_stays(rated, row)):
+            raise ValueError('No better shiny Pokémon of this species is sure to stay')
+
+    def still_gains(self, record, mon):
+        """Refuse a shiny ``mon`` by itself once this adventure holds one as rare, since it can catch one while the exchange
+        is prepared. It is the question the coordinator asked when it chose the exchange (worth.Receiver)."""
+        from ..shiny import is_shiny
+        from ..trade.worth import Receiver
+        if not record.get('manual') and is_shiny(mon) and not Receiver(self.inventory()).gain(mon).points:
+            raise ValueError('This adventure holds a shiny Pokémon of this species that is as rare')
+
+    def held_snapshot(self):
+        from ..ram import read_snapshot
+        return read_snapshot(self.emu.pb.memory, self.emu.frame)
 
     def copy_source(self, tid, source):
         """Copy the checkpoint into the exchange's folder. Returns its path and SHA-256."""
@@ -568,6 +614,7 @@ class Participant:
             raise ValueError('Prepared party member does not match the selected individual')
         if not safe_center(snapshot, snapshot.map, self.emu.pb.memory):
             raise ValueError('Prepared adventure is not in a supported Center')
+        self.better_stays(record, snapshot, slot)
         record.update(phase='prepared', source_name=source.name, source_metadata=metadata,
                       source_center_map=snapshot.map,
                       source={'adventure_id': self.bootstrap.adventure_id,
@@ -601,6 +648,7 @@ class Participant:
         hold = self.store.get('trade_hold')
         if not hold or hold['id'] != record['id']:
             raise ValueError('Adventure reservation was lost')
+        self.better_stays(record, self.held_snapshot(), record['source']['party_slot'])
         application = self.store.dir.parent.parent
         expected_root = (application / 'interactions' / record['id'] / 'attempts' / data['attempt_id'] / 'outputs').resolve()
         for name in ('state_path', 'cartridge_save_path'):
@@ -610,7 +658,7 @@ class Participant:
         raw = _artifact(result['state_path'], result['checkpoint_sha256'])
         save = _artifact(result['cartridge_save_path'], result['cartridge_sha256'])
         self.verify_result(record, result, raw, save, data['incoming'])
-        self.incoming_record(record, data)
+        self.still_gains(record, self.incoming_record(record, data))
         directory = self.root / record['id']
         target, cartridge = directory / 'staged.state', directory / 'staged.sav'
         CheckpointStore.atomic_write(target, raw)
@@ -644,6 +692,9 @@ class Participant:
         record['incoming_key'] = friends.name(incoming_mon)
         from ..trade.partners import received
         record['incoming_trainers'] = [received(data['incoming']['struct'])]
+        from pokecore.identity import GEN1_DEX
+        return {**incoming_mon, 'level': record['incoming_display']['level'], 'dex': GEN1_DEX[incoming_mon['species']],
+                'arrived_dex': GEN1_DEX[record['incoming_display']['species']]}
 
     def verify_result(self, record, result, state, save, incoming):
         from types import SimpleNamespace

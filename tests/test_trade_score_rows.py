@@ -69,6 +69,36 @@ GEN1_OFFERS = [(16, (0, 1, 1, 1, 1)), (16, (0, 14, 14, 14, 14)), (20, (0, 2, 2, 
                (4, (0, 6, 6, 6, 6)), (4, (0, 12, 12, 12, 12))]
 
 
+def test_a_gen1_game_offers_its_covered_level_100_until_it_lets_it_go(participant):  # noqa: F811
+    from pokesim.policies.strategic import StrategicPolicy
+    emu = participant[0]
+    s = replace(snapshot([stored(0, level=100, dvs=(14, 15, 15, 15, 14)), stored(1, level=100, dvs=(9, 9, 9, 9, 9))]), map=89)
+    emu.policy, emu.snapshot = StrategicPolicy(7), s
+    offered = lambda: [(row['position'], row['covered']) for row in runtime_inventory(emu, s)['offers']]  # noqa: E731
+    assert offered() == [(2, True)]
+    emu.policy.release_spare = 0, 1
+    assert offered() == []
+
+
+def test_a_gen1_game_offers_only_the_shiny_a_better_unlocked_one_covers(participant):  # noqa: F811
+    from dataclasses import asdict
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.trade.preferences import identity
+    emu = participant[0]
+    better, extra = stored(0, level=100, dvs=(8, 15, 10, 10, 10)), stored(1, level=30, dvs=(0, 2, 10, 10, 10))
+    s = replace(snapshot([better, extra]), map=89)
+    emu.policy, emu.snapshot = StrategicPolicy(7), s
+    emu.policy.trade_preferences = emu.store.trade_preferences
+    offered = lambda: [(row['position'], row['covered'], row['extra_shiny'])  # noqa: E731
+                       for row in runtime_inventory(emu, s)['offers']]
+    assert offered() == [(2, True, True)]
+    for copy in (better, extra):
+        emu.store.set_trade_preference(identity(asdict(copy)), {'state': 'locked'})
+        assert offered() == []
+        emu.store.set_trade_preference(identity(asdict(copy)), {'state': 'auto'})
+    assert offered() == [(2, True, True)]
+
+
 def test_a_gen1_offer_gains_what_the_receivers_pc_keeps_it_for(participant):  # noqa: F811
     emu, _, _ = participant
     inventory, pc_rated = gen1_game(emu)

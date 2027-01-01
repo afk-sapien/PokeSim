@@ -203,6 +203,27 @@ def test_a_league_win_is_noted_once_in_the_hall_of_fame_and_comes_back_from_a_sa
     assert since(loaded) == since(policy)
 
 
+@pytest.mark.parametrize('foe, result, closed', [('red', 0, True), ('red', 1, False), ('blue', 0, False)])
+def test_the_fight_with_red_closes_when_it_is_won_and_not_after_the_credits(real_data, foe, result, closed):
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2.readiness import CLASSES
+    policy = Policy(real_data, starter='cyndaquil')
+    asked = []
+    mem = SimpleNamespace(byte=lambda name: asked.append(name) or result)
+    fight = SimpleNamespace(frame=90, map=1, in_battle=2, trainer_class=CLASSES[foe], enemy_species=25, enemy_level=81)
+    after = SimpleNamespace(frame=100, map=1, in_battle=0)
+    policy.last_battle.observe(fight)
+    policy.battle_began = 90
+    red.note_win(policy, fight, mem)
+    assert 'red' not in policy.completed and not asked
+    red.note_win(policy, after, mem)
+    assert policy.completed.get('red') == (100 if closed else None)
+    # A result left over from an earlier battle says nothing later.
+    policy.completed, policy.battle_began, result = {}, None, 0
+    red.note_win(policy, after, mem)
+    assert 'red' not in policy.completed
+
+
 @pytest.mark.parametrize('won, asked', [(WEEK - 1, True), (WEEK, False)])
 def test_coins_for_a_prize_follow_the_same_rule(finished, held, monkeypatch, won, asked):  # noqa: F811
     policy, state = broke(finished, won)
