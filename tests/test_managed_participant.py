@@ -1,4 +1,5 @@
 import hashlib
+import os
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -329,6 +330,33 @@ def test_startup_gives_back_a_large_amount_of_free_database_space(tmp_path, jour
         assert store.get('after') == 1
     finally:
         store.close()
+
+
+@pytest.mark.skipif(not Path('/proc/self/fd').is_dir(), reason='needs /proc to see the open files')
+def test_the_rebuilt_copy_waits_beside_the_database_and_not_in_the_temporary_folder(tmp_path):
+    """Red's file of 1.7 GB could not shrink in a container whose /tmp holds 268 MB."""
+    from pokesim.state import ledgers
+    folder, seen = tmp_path / "a game's folder", set()
+    folder.mkdir()
+    db = sqlite3.connect(folder / 'pokesim.sqlite')
+
+    def look():
+        for file in Path('/proc/self/fd').iterdir():
+            try:
+                seen.add(os.readlink(file).removesuffix(' (deleted)'))
+            except OSError:
+                pass
+
+    try:
+        db.execute('CREATE TABLE bulk (v)')
+        db.executemany('INSERT INTO bulk VALUES (?)', [('x' * 100_000,)] * 100)
+        db.commit()
+        db.set_progress_handler(look, 50)
+        ledgers.vacuum(db)
+        assert {Path(path).parent for path in seen if 'etilqs_' in path} == {folder}
+        assert db.execute('PRAGMA temp_store_directory').fetchone() is None
+    finally:
+        db.close()
 
 
 def test_startup_says_free_space_waits_for_a_later_checkpoint_while_another_connection_reads(
