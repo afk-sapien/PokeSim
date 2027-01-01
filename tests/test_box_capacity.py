@@ -366,7 +366,7 @@ def test_the_trade_a_copy_is_held_for_goes_before_the_visit_that_makes_room(sinc
 
 
 @pytest.mark.parametrize('stock, wanted, counts, going', [
-    (0, 0, 14, True), (300, 0, 14, False), (300, 0, 17, True), (0, 300, 14, False), (0, 300, 17, True)])
+    (0, 0, 14, True), (300, 0, 14, False), (300, 0, 18, False), (300, 0, 19, True), (0, 300, 18, False), (0, 300, 19, True)])
 def test_a_refill_leaves_the_trade_stock_and_kept_copies_alone_until_the_boxes_run_short(monkeypatch, stock, wanted, counts, going):
     monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', stock)
     p, s = StrategicPolicy(7), stuffed(textbox=True, box_counts=(20,) * 11 + (counts,))

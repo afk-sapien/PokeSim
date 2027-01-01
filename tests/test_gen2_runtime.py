@@ -3059,7 +3059,8 @@ def chaotic_escape(real_data, monkeypatch):
     snapshot = SimpleNamespace(party=[leader, sleeper], stored=[], map=real_data.map_ids['CHERRYGROVE_CITY'],
                                x=1, y=1, active_box=0, owned=frozenset({251}), can_catch=True, bug_contest=False,
                                box_counts=(BOX_CAPACITY,) * 14)
-    policy.storage_target = lambda snapshot: object()
+    policy.storage_target = lambda snapshot: SimpleNamespace(detail=SimpleNamespace(box=0, position=0))
+    policy.pc_rated = lambda snapshot: ()
     policy.storage_goal = lambda snapshot: Goal('storage', 'PC', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up')
     return policy, snapshot, leader, sleeper
 

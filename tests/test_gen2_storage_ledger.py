@@ -69,11 +69,11 @@ def worth(policy, view, position):
     otherwise after the visit by score."""
     from pokesim.gen2.release import release_rated
     from pokesim.pcvalue import releases, requested
-    from pokesim.planning.ledger import box_wanted
+    from pokesim.planning.ledger import box_wanted, stock_wanted
     rated = release_rated(policy, view)
     needed = max(box_wanted(ledger.headroom(view), True), len(requested(rated)), 1)
     visit = [row.entry.slot[1] for row in releases(rated, needed, view.active_box,
-                                                   kept=box_wanted(ledger.headroom(view), False))]
+                                                   kept=stock_wanted(ledger.headroom(view)))]
     return visit.index(position) if position in visit else len(visit) + score(policy, view, position)
 
 
@@ -220,8 +220,8 @@ def test_a_release_visit_ends_at_the_refill_mark():
     assert policy.menu is None and 'unequip' not in policy.collection
 
 
-def test_a_refill_past_the_reserve_lets_no_kept_copy_go(monkeypatch):
-    from pokesim.planning.ledger import BOX_RESERVE
+def test_a_visit_lets_no_kept_copy_go_before_the_last_place(monkeypatch):
+    from pokesim.planning.ledger import STOCK_RESERVE
     policy = Policy()
     policy.data.encounters = [{'species': 16}]
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
@@ -229,13 +229,13 @@ def test_a_refill_past_the_reserve_lets_no_kept_copy_go(monkeypatch):
     policy.demand = {16: 1}
     kept = mon(1)
     view = snapshot([BEST, kept], PARTY)
-    view.box_counts = (BOX_CAPACITY - BOX_RESERVE,) + (BOX_CAPACITY,) * 13
+    view.box_counts = (BOX_CAPACITY - STOCK_RESERVE,) + (BOX_CAPACITY,) * 13
     assert ledger.release_step(policy, view) == 'wait' and policy.menu is None
-    view.box_counts = (BOX_CAPACITY - BOX_RESERVE + 1,) + (BOX_CAPACITY,) * 13
+    view.box_counts = (BOX_CAPACITY - STOCK_RESERVE + 1,) + (BOX_CAPACITY,) * 13
     assert ledger.release_step(policy, view) == 'a' and policy.menu == Release(0, 1, ledger.member(kept))
     # The only spare is the stock of the next trade, and stays too.
     policy.demand, policy.menu = {}, None
-    view.box_counts = (BOX_CAPACITY - BOX_RESERVE,) + (BOX_CAPACITY,) * 13
+    view.box_counts = (BOX_CAPACITY - STOCK_RESERVE,) + (BOX_CAPACITY,) * 13
     assert ledger.release_step(policy, view) == 'wait' and policy.menu is None
     # One past that stock still goes up to the refill mark.
     monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 0)
@@ -244,7 +244,7 @@ def test_a_refill_past_the_reserve_lets_no_kept_copy_go(monkeypatch):
 
 def test_a_visit_takes_a_spare_in_another_box_before_a_copy_kept_in_the_open_one():
     from pokesim.gen2.release import release_rated
-    from pokesim.planning.ledger import BOX_RESERVE
+    from pokesim.planning.ledger import STOCK_RESERVE
     policy = Policy()
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     # A linked adventure misses Pidgey, so the copy after the best is kept for trade and the other is spare.
@@ -253,7 +253,7 @@ def test_a_visit_takes_a_spare_in_another_box_before_a_copy_kept_in_the_open_one
     assert {row.entry.slot: row.status for row in release_rated(policy, snapshot([BEST, kept, spare], PARTY))
             if row.entry.slot and row.entry.slot != (0, 0)} == {(0, 1): 'kept', (1, 0): 'spare'}
     view = snapshot([BEST, kept, spare], PARTY)
-    view.box_counts = (BOX_CAPACITY - BOX_RESERVE + 1,) + (BOX_CAPACITY,) * 13
+    view.box_counts = (BOX_CAPACITY - STOCK_RESERVE + 1,) + (BOX_CAPACITY,) * 13
     assert ledger.release_step(policy, view) == 'a' and policy.menu == ChangeBox(1)
 
 
@@ -493,7 +493,8 @@ def visit(party_size, room, **collection):
     view = SimpleNamespace(party=[mon(None, box=None)] * party_size, stored=[], map=1, bug_contest=False,
                            box_counts=(BOX_CAPACITY - room,) + (BOX_CAPACITY,) * 13, can_catch=room > 0)
     fake = SimpleNamespace(collection=collection,monitor_tables={}, clock=0, in_league=lambda view: False, in_transmitter_room=lambda view: False,
-                           data=SimpleNamespace(map_ids={'POKECENTER_2F': 2}), storage_target=lambda view: object(),
+                           data=SimpleNamespace(map_ids={'POKECENTER_2F': 2}), pc_rated=lambda view: (),
+                           storage_target=lambda view: SimpleNamespace(detail=mon(1)),
                            no_route_waiting=lambda goal: False, goal=None,
                            storage_goal=lambda view: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1))
     memory = SimpleNamespace(byte=lambda name: 0)
@@ -505,6 +506,24 @@ def test_a_free_party_slot_counts_as_room_before_a_release_visit_starts():
     assert visit(6, BOX_RESERVE - 1).key == 'collection_release'
     # A PC errand that deposits one partner before withdrawing another leaves the party a slot short.
     assert visit(5, BOX_RESERVE - 1) is None
+
+
+@pytest.mark.parametrize('free, goes', [(4, False), (2, False), (1, True)])
+def test_no_visit_starts_for_the_trade_stock_before_the_last_place(free, goes):
+    """A Gold with 2 or 3 places free let every spare go, and had only its single copies to give."""
+    from pokesim.gen2.policy import Goal, Policy as Gen2Policy
+    from pokesim.gen2.release import release_rated
+    policy = Policy()
+    view = snapshot([BEST, mon(1)], PARTY)
+    view.box_counts, view.map, view.bug_contest = (BOX_CAPACITY - free,) + (BOX_CAPACITY,) * 13, 1, False
+    policy.storage_target = lambda view: ledger.storage_unit(policy, view)
+    policy.pc_rated = lambda view: release_rated(policy, view)
+    policy.data.map_ids = {'POKECENTER_2F': 2}
+    policy.in_league = policy.in_transmitter_room = policy.no_route_waiting = lambda _: False
+    policy.clock, policy.monitor_tables, policy.goal = 0, {}, None
+    policy.storage_goal = lambda view: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1)
+    found = Gen2Policy.release_goal(policy, view, SimpleNamespace(byte=lambda name: 0))
+    assert policy.storage_target(view) is not None and (found is not None) is goes
 
 
 def test_the_trade_a_copy_is_held_for_goes_before_a_release_visit():

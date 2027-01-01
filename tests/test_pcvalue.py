@@ -141,7 +141,7 @@ def test_a_gen1_snorlax_fossil_or_prize_is_harder_to_get_than_an_evolved_wild_on
 def test_the_trade_stock_goes_only_when_a_catch_needs_the_room():
     rated = rate(stock_rows())
     last = next(row for row in rated if row.entry.slot == (1, 1))
-    assert not pcvalue.refill_takes(last, 5, rated) and pcvalue.refill_takes(last, 4, rated)
+    assert not pcvalue.refill_takes(last, 2, rated) and pcvalue.refill_takes(last, 1, rated)
     assert len(pcvalue.releases(rated, 7, kept=0)) == 3
     assert len(pcvalue.releases(rated, 7, kept=5)) == 5
 

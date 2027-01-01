@@ -33,7 +33,7 @@ def test_a_second_one_that_would_stay_goes_only_beside_a_level_100_as_rare(kind,
 
 
 @pytest.mark.parametrize('kind', HARD)
-def test_it_goes_after_every_wild_one_and_only_below_five_free_places(kind):
+def test_it_goes_after_every_wild_one_and_only_at_the_last_place(kind):
     pc, double = pair(kind, 100, 60)
     pc.add(5, 70, 5000, dex=19, stat_exp=())
     for index in range(6):
@@ -47,7 +47,7 @@ def test_it_goes_after_every_wild_one_and_only_below_five_free_places(kind):
     assert gone[-1] == double and len(gone) == 9
     rated = rate(pc.rows, pc.inputs)
     row = next(row for row in rated if row.entry is double)
-    assert not pcvalue.refill_takes(row, 5, rated) and pcvalue.refill_takes(row, 4, rated)
+    assert not pcvalue.refill_takes(row, 2, rated) and pcvalue.refill_takes(row, 1, rated)
     assert queue(rated)[-1] is row and pcvalue.releases(rated, 9)[-1] is row
 
 
@@ -63,8 +63,8 @@ def test_without_a_level_100_it_goes_last_of_all_beside_a_better_one(kind, extra
     rated = rate(pc.rows, pc.inputs)
     row = next(row for row in rated if row.entry is double)
     assert row.last and row.describe().startswith('Goes only when nothing else can. ')
-    # No visit takes it at five free places, and it is no reason to call a PC full.
-    assert not pcvalue.refill_takes(row, 5, rated) and pcvalue.refill_takes(row, 4, rated)
+    # No visit takes it before the last place, and it is no reason to call a PC full.
+    assert not pcvalue.refill_takes(row, 2, rated) and pcvalue.refill_takes(row, 1, rated)
     assert pcvalue.releases(rated, 5, kept=0) == [] and pcvalue.stocked(rated)(row)
     assert not pcvalue.deadlocked(rate([pc.rows[0], double], pc.inputs), 0)
 

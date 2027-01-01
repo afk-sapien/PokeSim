@@ -1083,7 +1083,7 @@ def turns(rated):
 
 
 def waits(row, turn):
-    """Whether ``row`` goes only while the boxes are below their reserve, by its ``turn``."""
+    """Whether ``row`` goes only at the last place, by its ``turn``."""
     return turn(row)[0] >= STOCK
 
 
@@ -1147,10 +1147,9 @@ def requested(rated):
 
 def refill_takes(row, headroom, rated):
     """Whether a PC visit with ``headroom`` free box slots lets ``row`` of ``rated`` go next. A kept copy or one of
-    the trade stock goes only while the boxes are below their reserve, since one let go for the refill would only
-    be caught again."""
-    from .planning.ledger import box_wanted
-    return not waits(row, turns(rated)) or bool(box_wanted(headroom, False))
+    the trade stock goes only at the last place, since a full PC would have nothing to give otherwise."""
+    from .planning.ledger import stock_wanted
+    return not waits(row, turns(rated)) or bool(stock_wanted(headroom))
 
 
 def lowest(rated, needed, active_box=None):
@@ -1183,9 +1182,10 @@ def releases(rated, needed, active_box=None, kept=None):
 def spares(rated, dex, headroom, active_box=None):
     """The copies of ``dex`` a returned in-game trade may take, the first to go first: those a PC visit could let go with
     ``headroom`` free box slots, or while nothing in the PC may go the plain ones below its best plain one."""
-    going = lowest(rated, len(rated), active_box)
+    from .planning.ledger import box_wanted
+    going, turn = lowest(rated, len(rated), active_box), turns(rated)
     if going:
-        return [row.entry.record for row in going if row.entry.dex == dex and refill_takes(row, headroom, rated)]
+        return [row.entry.record for row in going if row.entry.dex == dex and (box_wanted(headroom, False) or not waits(row, turn))]
     plain = sorted((row for row in rated if row.entry.dex == dex and not (row.entry.egg or prize(row.entry))), key=_rank)
     return [row.entry.record for row in plain[:-1] if row.entry.level < 100 and not (row.entry.role or row.entry.friend)
             and not stays(row.entry, rated.inputs)]

@@ -213,10 +213,10 @@ def test_a_plain_copy_beside_a_level_100_shiny_goes_once_nothing_else_may_the_mo
     assert pc.going() == [double, plain[19], plain[21], plain[16]]
     assert pc.going(no_place=True) == [double, plain[19], plain[21], plain[16], kept]
     rated = rate([row for row in pc.rows if row not in (double, kept)], pc.inputs)
-    # One at a time, only below five free places, never in a trade, and with the shiny named as what stays.
+    # One at a time, only at the last place, never in a trade, and with the shiny named as what stays.
     row, = queue(rated)
     assert row.entry == plain[19] and not pcvalue.gives(row) and not given(rated) and not trained_doubles(rated)
-    assert pcvalue.refill_takes(row, 4, rated) and not pcvalue.refill_takes(row, 5, rated) and pcvalue.stocked(rated)(row)
+    assert pcvalue.refill_takes(row, 1, rated) and not pcvalue.refill_takes(row, 2, rated) and pcvalue.stocked(rated)(row)
     assert row.describe().startswith('Goes only when nothing else can.')
     assert pcvalue.farewell(rated, row).endswith('one at Lv 100 stays')
     # A new copy, and a rating taken over from the one before, choose as a fresh rating does.

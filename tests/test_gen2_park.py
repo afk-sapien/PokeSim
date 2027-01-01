@@ -198,7 +198,8 @@ def room_trips(monkeypatch):
     policy.monitor_tables, policy.clock, policy.collection, policy.completed = Tables(), 500000, {}, {}
     policy.data, policy.goal = SimpleNamespace(map_ids={'POKECENTER_2F': 2}), None
     policy.in_league = policy.in_transmitter_room = lambda snapshot: False
-    policy.storage_target = lambda snapshot: object()
+    policy.storage_target = lambda snapshot: SimpleNamespace(detail=SimpleNamespace(box=0, position=0))
+    policy.pc_rated = lambda snapshot: ()
     policy.storage_goal = lambda snapshot: Goal('storage', 'PC', 'AZALEA_POKECENTER_1F', 5, 5)
     monkeypatch.setattr(collection, 'funding_run', lambda *args: None)
     snapshot = SimpleNamespace(can_catch=False, box_counts=[BOX_CAPACITY, BOX_CAPACITY - 3], party=[None] * 6, stored=[],

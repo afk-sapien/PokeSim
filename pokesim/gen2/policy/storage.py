@@ -124,7 +124,7 @@ class StoragePart:
         target = self.storage_target(snapshot)
         if target is None and not unequipping:
             return None
-        if releasing and not unequipping and not refill_takes(self, snapshot, target.detail.box, target.detail.position):
+        if not unequipping and not refill_takes(self, snapshot, target.detail.box, target.detail.position):
             return None
         goal = self.storage_goal(snapshot)
         if goal.key != 'storage':
