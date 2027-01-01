@@ -131,9 +131,12 @@ let releasing = {key: '', note: ''}
 
 // By the value's reason, then its status.
 const PLACES = {
-  'From a friend': 'A linked adventure sent it. Goes only when nothing else can.',
+  'For trade': 'Kept for a linked adventure. Goes only after every spare.',
+  Family: 'Kept for a missing Pokédex entry. Goes only after every spare.',
+  'Another letter': 'One more Unown letter. Goes only after every spare.',
+  'Beside its shiny': 'Goes last of all, while its shiny trains toward level 100.',
   floor: 'Never released automatically.',
-  kept: 'A copy linked adventures need. Goes only after every spare.',
+  kept: 'Goes only after every spare.',
 }
 
 function releasePanel(mon) {
