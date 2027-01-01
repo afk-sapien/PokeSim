@@ -44,12 +44,12 @@ class StorageController:
 
     @staticmethod
     def release_target(snapshot, project, preferences, collection=None, avoid=(), partners=frozenset(),
-                       rewards=frozenset(), requested=None, favor=None, team=frozenset()):
+                       rewards=frozenset(), requested=None, favor=None, team=frozenset(), last=None):
         """The Pokémon to let go as (box, position), lowest value first. ``avoid`` holds slots whose release just
-        failed. The other inputs are as in team.entries."""
+        failed, ``last`` is as in pcvalue.rate and the other inputs are as in team.entries."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles, favor,
-                              team, hunt_focus(project), getattr(collection, 'version', None))
+                              team, hunt_focus(project), getattr(collection, 'version', None), last)
 
     @staticmethod
     def plan_inputs(project, collection=None, snapshot=None):
@@ -62,7 +62,8 @@ class StorageController:
         stock = dict.fromkeys(stock, 'plan')
         if project.get('method') == 'trade':
             stock.setdefault(project['give'], 'trade')
-        roles = {project['trainee_key']} if isinstance(project.get('trainee_key'), str) else set()
+        aside = (getattr(collection, 'paused', None) or {}).get('project') or {}
+        roles = {key for key in (project.get('trainee_key'), aside.get('trainee_key')) if isinstance(key, str)}
         if snapshot is not None and hasattr(collection, 'trade_gives'):
             roles |= collection.trade_gives(snapshot)
         if hasattr(collection, 'asked_keys'):

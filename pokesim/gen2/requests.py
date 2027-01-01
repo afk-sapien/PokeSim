@@ -5,13 +5,12 @@ request's id as ``request``, and the bot's own project waits in ``collection['re
 """
 from __future__ import annotations
 
-from collections import Counter
-
 from pokecore.gen1_battle_power import dv_rating
 from pokecore.identity import family_key
 
 from ..planning import decide
 from ..planning.queue import AFTER_CHAMPION, ANY, EVOLVE, HUNT, MARATHON, RESTS, SHINY, STUCK, TRAIN
+from ..planning.queue import stones as needed_stones
 from ..runtime.policy import Action
 from ..stalls import ended
 from ..trade.preferences import answers, assign, base, tagged
@@ -79,7 +78,7 @@ def give_way(policy):
 
 def stones(policy):
     """The evolution items the queue needs, as {item id: count}."""
-    return Counter(row.target['item'] for row in queue(policy) if row.kind == EVOLVE)
+    return needed_stones(queue(policy))
 
 
 def reads(policy):

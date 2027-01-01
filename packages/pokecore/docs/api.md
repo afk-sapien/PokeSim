@@ -131,7 +131,9 @@ view of raw Yellow memory, so every `gen1` and `gen1_ui` address works.
 game tables, because Core ships none. `BattlePower(species, moves, matchups)`
 provides `damage`, `moveset_score`, `battler`, `battle_power`, `stored_strength`
 and `best_replacement`. The module also has `calculated_stat`, `calculated_stats`,
-`stored_strength(mon, species)`, `stat_exp_bonus` and `dv_rating`.
+`stored_strength(mon, species)`, `stat_exp_bonus`, `dv_rating` and
+`best_slot(score, moves, new_move, protected)`, which `best_replacement` uses.
+`gen2.state.new_move(mem)` is the move a Gen II learn prompt offers.
 `dvs` adds `is_perfect`, `is_shiny` and `shiny_bytes`.
 
 ## Trades and the Time Capsule

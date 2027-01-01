@@ -140,8 +140,8 @@ class Gen1(Side):
         return emu.store.read(EVENT_KEY)
 
     def space(self, emu, before):
-        from ..policies.collection import last_place
-        if last_place(before):
+        from ..policies.collection import catch_room, last_place
+        if last_place(catch_room(before)):
             return None
         return next(((box, count + 1) for box, count in enumerate(before.box_counts, 1) if count < 20), None)
 

@@ -69,8 +69,9 @@ def test_a_queued_pokemon_is_never_the_spare_a_trade_releases_for_room(participa
     emu.snapshot, emu.policy = full, queue_for(asdict(full.stored_details[1]))
     assert emu.preparation._storage_preferences()[identity(asdict(full.stored_details[1]))]['state'] == 'locked'
     everyone = queue_for(*map(asdict, full.stored_details))
-    assert not preparation.sealed(full, preparation.with_queued_kept({}, full, queue_for()), policy)
-    assert preparation.sealed(full, preparation.with_queued_kept({}, full, everyone), policy)
+    emu.policy = policy
+    assert preparation.room_for(emu, preparation.with_queued_kept({}, full, queue_for()))(None)
+    assert not preparation.room_for(emu, preparation.with_queued_kept({}, full, everyone))(None)
 
 
 def test_making_room_for_a_trade_never_weakens_what_keeps_a_pokemon(participant):  # noqa: F811

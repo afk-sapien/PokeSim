@@ -834,6 +834,36 @@ def test_a_pc_that_could_not_be_rated_stops_no_training():
     assert pcvalue.worth_levels(rows, young, [18], False, AT_100)
 
 
+SPARE_HELD, ARRIVAL_HELD = mon(16, (0, 40), dvs=(0, 2, 2, 2, 2)), mon(16, (0, 40), dvs=(0, 2, 2, 2, 2), friend=1)
+
+
+@pytest.mark.parametrize('room, extra, last, home, shut, shut_entry, shut_shiny', [
+    (None, [], False, True, False, False, False),
+    (2, [], False, True, False, False, False),
+    (1, [], True, True, True, False, True),
+    (1, [ARRIVAL_HELD], True, True, True, False, False),
+    (1, [SPARE_HELD], True, True, False, False, False),
+    (0, [], True, False, True, True, True),
+    (0, [ARRIVAL_HELD], True, False, True, True, True),
+    (0, [SPARE_HELD], True, False, False, False, False),
+])
+def test_the_rule_for_the_last_free_place_of_all_six_games(room, extra, last, home, shut, shut_entry, shut_shiny):
+    rated = lambda: rate([*ONLY_COPIES, *extra], TABLE)  # noqa: E731
+    assert (pcvalue.last_place(room), pcvalue.comes_home(room)) == (last, home)
+    assert (pcvalue.full(room, rated), pcvalue.full(room, rated, True), pcvalue.shiny_full(room, rated)) == (
+        shut, shut_entry, shut_shiny)
+
+
+def test_the_pc_is_rated_for_a_catch_only_at_the_last_place():
+    asked = []
+
+    def added():
+        asked.append(1)
+        return rate([*ONLY_COPIES, mon(99, (-1, 0))], TABLE)
+    assert pcvalue.takes_reserve(None, added, False) and pcvalue.takes_reserve(2, added, False) and not asked
+    assert pcvalue.takes_reserve(1, added, True) and not pcvalue.takes_reserve(1, added, False) and len(asked) == 2
+
+
 def test_only_a_missing_entry_takes_the_last_slot_when_no_release_can_follow():
     reserve = pcvalue.UPGRADE_RESERVE
     rows = rate([*ONLY_COPIES, mon(99, (-1, 0))], TABLE)

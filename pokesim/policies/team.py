@@ -126,13 +126,13 @@ _RELEASE = [None, None, None]
 
 def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozenset(), preferences=None,
                    demand=None, rewards=frozenset(), requested=None, roles=(), favor=None, team=frozenset(),
-                   focus=frozenset(), version=None):
+                   focus=frozenset(), version=None, last=None):
     """The next Pokémon to release as (box, position), or None. Only a stored spare may go. The party, a plan's
     trainee or partner and a ``team`` member deposited at this visit never do.
 
     This ranks every stored copy and is asked on every step while storage is tight, so the answer is kept
     until an input changes. A slot the PC list cannot reach, or whose release just failed, belongs in
-    ``reserved``. The other inputs are as in ``entries``.
+    ``reserved``. ``last`` is as in pcvalue.rate and the other inputs are as in ``entries``.
     """
     reserved = frozenset(reserved)
     freeze = lambda mapping: tuple(sorted((mapping or {}).items()))  # noqa: E731
@@ -149,7 +149,7 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
         key = object()
     if _RELEASE[0] != key:
         _RELEASE[:] = [key, *_release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards,
-                                             requested, roles, favor, team, focus, version)]
+                                             requested, roles, favor, team, focus, version, last)]
     return _RELEASE[1]
 
 
@@ -272,11 +272,11 @@ def held_requests(s, requested):
 
 
 def _release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards, requested, roles, favor, team=frozenset(),
-                    focus=frozenset(), version=None):
+                    focus=frozenset(), version=None, last=None):
     from ..planning.ledger import box_wanted
     from ..pcvalue import deadlocked, farewell, releases, requested as asked, turns, waits
     every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor, team=team,
-                          focus=focus, version=version)
+                          focus=focus, version=version, last=last)
     rated = [row for row in every if row.entry.slot not in reserved]
     # The visit takes every owner request.
     chosen = releases(rated, max(box_wanted(storage_headroom(s), True), len(asked(rated)), 1),

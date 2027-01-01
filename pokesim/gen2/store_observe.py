@@ -52,7 +52,8 @@ def _move_returns(host, snapshot):
     store, policy, memory, walking = host.store, host.policy, host.pb.memory, host.steps.value
     events, changed = returns.observe(store, snapshot, memory, walking)
     activity, reopened = returns.observe_events(store, snapshot, memory, walking,
-                                                lambda dex, gift=False: keeps_another(policy, snapshot, dex, gift=gift))
+                                                lambda dex, gift=False: dex not in snapshot.owned
+                                                or keeps_another(policy, snapshot, dex, gift=gift))
     return events + activity, changed or reopened
 
 

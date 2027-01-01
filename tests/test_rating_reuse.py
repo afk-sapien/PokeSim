@@ -28,6 +28,18 @@ def test_a_battle_has_only_the_species_it_changed_rated_again(monkeypatch):
         assert rated.pop() == again and not rated
 
 
+def test_a_release_is_picked_from_the_rating_that_is_there(monkeypatch):
+    policy, rated, plain = StrategicPolicy(7), [], pcvalue._rate
+    monkeypatch.setattr(pcvalue, '_rate', lambda entries, *args: rated.append({entry.dex for entry in entries}) or plain(entries, *args))
+    boxed = (63, 9, COMMON), (16, 30, RARE), (16, 20, COMMON)
+    policy.pc_rated(view(*boxed, (16, 10, COMMON)))
+    target = policy.release_choice(view(*boxed), frozenset(), {})
+    assert rated[1:] == [{16}]
+    # Another slot to avoid, so the answer is not the kept one.
+    assert target == StrategicPolicy(7).release_choice(view(*boxed), frozenset({(9, 9)}), {})
+    assert rated[2] == {3, 6, 9, 16, 63}
+
+
 def test_a_rating_built_on_the_last_one_equals_a_fresh_one():
     policy = StrategicPolicy(7)
     views = [view((16, 20, COMMON)), view((16, 20, COMMON), (16, 30, RARE)), view((16, 30, RARE), (16, 20, COMMON)),

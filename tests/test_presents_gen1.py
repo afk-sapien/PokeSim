@@ -74,6 +74,20 @@ def test_at_the_last_place_a_present_is_caught_only_when_its_place_comes_back(mo
         assert bool(hunts(c, snapshot, nav)) is goes
 
 
+@pytest.mark.parametrize('goes', [True, False])
+def test_the_battle_asks_again_whether_the_last_place_of_a_present_comes_back(monkeypatch, goes):
+    c, snapshot, nav = linked()
+    found, = hunts(c, snapshot, nav)
+    c._start(snapshot, nav, found, None, None)
+    # The PC fills to its last place while the hunt runs, with nothing in it that may go.
+    c.pc_rated = lambda *args, **kwargs: rate([])
+    monkeypatch.setattr('pokesim.pcvalue.Rating.goes_when_full', goes)
+    met = replace(snapshot, party=(COMMON,) * 6, box_counts=(19,) + (20,) * 11, in_battle=1)
+    assert (c.repeat_target(found['species'], found['map'], met, (1,) * 5) == found['species']) is goes
+    roomy = replace(met, box_counts=(18,) + (20,) * 11)
+    assert c.repeat_target(found['species'], found['map'], roomy, (1,) * 5) == found['species']
+
+
 def test_a_species_somebody_asks_for_is_no_present():
     c, snapshot, nav = linked()
     c.set_demand({collection.dex(hunts(c, snapshot, nav)[0]['species']): 1}, 5)

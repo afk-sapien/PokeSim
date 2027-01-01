@@ -457,7 +457,7 @@ def test_an_empty_plan_drawn_beside_a_blocked_move_is_drawn_again_when_the_block
 
 def test_moving_between_familiar_maps_cannot_extend_a_failed_expedition():
     c = Collection()
-    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto'}
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'request': 'h'}
     c.remaining = 36000
     for frame in range(0, 7500, 120):
         c.observe(state(frame=frame, map=MAPS['ROUTE_1'] if frame % 240 else MAPS['ROUTE_2'], x=frame % 20))
@@ -466,11 +466,76 @@ def test_moving_between_familiar_maps_cannot_extend_a_failed_expedition():
     assert 'No encounter' in c.history[-1]
 
 
+HUNTS = {'grass': ('ROUTE_2', 132), 'surf': ('ROUTE_21', 72), 'fish': ('ROUTE_6', 60), 'safari': ('SAFARI_ZONE_CENTER', 111)}
+MINUTES = 7200
+
+
+def bots_hunt(method, **fields):
+    """A hunt of the bot's own on a walk over maps it has seen, and the game at a tile where it can meet something."""
+    from pokesim.policies.collection import tiles
+    route, number = HUNTS[method]
+    c = Collection()
+    c.project = {'method': method, 'species': sid(number), 'key': 'hunted', 'map': MAPS[route], 'limit': 3600 * 60, **fields}
+    c.project_maps = [MAPS['ROUTE_1'], MAPS[route]]
+    spot = next(iter(tiles(c.project)))
+    return c, dict(zip(('map', 'x', 'y'), spot))
+
+
+def stay(c, frame, frames, **kw):
+    """Observe ``c`` for ``frames`` at one place, until its project ends, and return the last frame."""
+    observed = {name: kw.pop(name) for name in ('support', 'suspended') if name in kw}
+    for frame in range(frame + 120, frame + frames + 1, 120):
+        c.observe(state(frame=frame, **kw), **observed)
+        if c.project is None:
+            break
+    return frame
+
+
+@pytest.mark.parametrize('method', HUNTS)
+def test_the_two_minutes_of_a_hunt_start_where_it_can_meet_something(method):
+    c, spot = bots_hunt(method)
+    frame = stay(c, 0, 2 * MINUTES, map=MAPS['ROUTE_1'])
+    # On its own map it still walks to its spot. No tile lies outside the map.
+    frame = stay(c, frame, 2 * MINUTES, **{**spot, 'x': 250})
+    assert c.project is not None and c.idle_frames == 0
+    frame = stay(c, frame, MINUTES - 240, **spot)
+    assert c.project is not None
+    # A step off the tile is no walk back.
+    stay(c, frame, 480, **{**spot, 'x': 250})
+    assert c.project is None and 'No encounter' in c.history[-1]
+
+
+@pytest.mark.parametrize('away', [{'support': True}, {'suspended': True}, {'map': MAPS['ROUTE_1']}])
+def test_the_walk_back_to_a_hunt_is_not_idle_time(away):
+    c, spot = bots_hunt('grass')
+    frame = stay(c, 0, 1200, **spot)
+    idle = c.idle_frames
+    frame = stay(c, frame, 240, **{**spot, **away})
+    frame = stay(c, frame, 2 * MINUTES, **{**spot, 'x': 250})
+    assert c.project is not None and c.idle_frames == idle
+    stay(c, frame, MINUTES, **spot)
+    assert c.project is None
+
+
+def test_a_battle_on_its_map_starts_the_two_minutes_of_a_hunt_and_a_restart_keeps_them_running():
+    c, spot = bots_hunt('fish')
+    frame = stay(c, 0, 240, **{**spot, 'x': 250}, in_battle=1)
+    c = reloaded(c)
+    stay(c, frame, MINUTES + 240, **{**spot, 'x': 250})
+    assert c.project is None
+
+
+def test_a_persons_hunt_still_ends_after_two_minutes_of_walking():
+    c, _ = bots_hunt('grass', request='h')
+    stay(c, 0, MINUTES + 240, map=MAPS['ROUTE_1'])
+    assert c.project is None
+
+
 def support_trip(walk_back):
-    """A grass hunt that walked to Route 2, searched there, left on a trip of 5000 frames over a familiar
+    """A person's grass hunt that walked to Route 2, searched there, left on a trip of 5000 frames over a familiar
     route, then walked back on it for ``walk_back`` frames."""
     c = Collection()
-    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto'}
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'request': 'h'}
     c.remaining = 36000
     frame = 0
     for route, frames, support in (('ROUTE_1', 1200, False), ('ROUTE_2', 1800, False), ('ROUTE_2', 120, True),
@@ -614,7 +679,7 @@ def test_a_lap_stands_down_after_three_times_its_price_and_its_walk():
 
 def test_training_gains_keep_an_expedition_alive_and_a_reload_keeps_the_idle_count():
     c = Collection()
-    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto'}
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'request': 'h'}
     c.remaining = 36000
     for frame in range(0, 9000, 120):
         c.observe(state(frame=frame, party=(mon(experience=frame // 3000),)))
@@ -639,7 +704,7 @@ def test_stationary_recovery_abandons_project_without_losing_game_progress():
 
 def test_repeated_flags_do_not_count_as_fresh_expedition_progress():
     c = Collection()
-    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto'}
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'request': 'h'}
     c.remaining = 36000
     for frame in range(0, 7800, 120):
         events = flags('EVENT_GOT_POKEDEX', 'EVENT_VICTORY_ROAD_2_BOULDER_ON_SWITCH1') if frame % 240 else flags('EVENT_GOT_POKEDEX')

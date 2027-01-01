@@ -19,7 +19,8 @@ def decline_returns(store, policy):
 
 
 def keeps_another(policy, snapshot):
-    """A test of whether the PC would keep one more copy of a dex number, or None when the policy has no PC."""
+    """A test of whether the PC would keep one more copy of a dex number, or None when the policy has no PC. A missing
+    entry waits for a free place."""
     rating = getattr(policy, 'catch_rating', None)
     if rating is None:
         return None
@@ -28,7 +29,7 @@ def keeps_another(policy, snapshot):
 
     def keeps(number):
         species = next(sid for sid, row in SPECIES.items() if row['dex'] == number)
-        return improves(snapshot, species, (), rating(snapshot))
+        return number not in snapshot.owned or improves(snapshot, species, (), rating(snapshot))
     return keeps
 
 
