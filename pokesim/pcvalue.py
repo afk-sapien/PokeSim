@@ -928,6 +928,12 @@ def shiny_full(room, rated):
     return full(room, rated) and full(room, rated, rated().goes_when_full)
 
 
+def better_full(room, rated, keeps):
+    """``full`` for the bot's hunt for a better copy. It may take the last place when the copy it beats can go after it,
+    which ``keeps`` says: whether the battle keeps one that is only just better (reserve_allows)."""
+    return full(room, rated) and not (room > 0 and keeps())
+
+
 def takes_reserve(room, added, missing):
     """``reserve_allows`` for a catch with its own rule, such as a missing entry, a field move carrier or a shiny.
     ``added`` gives the rated PC with the catch last, asked only at the last place."""
