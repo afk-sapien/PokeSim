@@ -2,6 +2,8 @@
 
 # A catch whose next throw is under this chance weakens its target first.
 THROW_BAR = 0.1
+# A Pokémon the running search is for stays from this chance of all the balls it may get.
+SEARCH_BAR = 0.5
 # The balls an ordinary catch keeps, by generation, for a species met only once.
 LAST_BALLS = {1: 0, 2: 3}
 # Sleep and freeze in the status byte, the same bits in both generations.
@@ -16,6 +18,24 @@ def spare_throw(generation, balls, once=False, restock=lambda: False):
     """Whether a catch may throw one of ``balls``. A species met only ``once`` may throw the last one.
     ``restock()`` says money past the reservations can buy more."""
     return (once and balls > 0) or balls > LAST_BALLS[generation] or restock()
+
+
+def after_refusal(blocks, clock, began, seen, once):
+    """Frames to wait at the battle menu when the game refused every ball for a wanted wild foe, or None to leave it.
+    Never an attack, since the foe does nothing while the menu is open.
+
+    ``blocks`` holds the clock each ball's refusal ends at, and ``seen`` those of this battle, which began at
+    ``began``. A second one leaves an ordinary foe, but never one met only ``once``. The battle timeout bounds the wait."""
+    from ..runtime.supervision import REFUSED_SHORTCUT
+    # A block set before this battle began is no refusal of this foe.
+    seen.update(until for until in blocks if until - REFUSED_SHORTCUT.frames >= began)
+    return None if len(seen) >= 2 and not once else min(600, min(blocks) - clock)
+
+
+def search_stays(missing, thrown, together):
+    """Whether a search throws at the Pokémon it is for though one ball is under THROW_BAR and nobody can weaken it.
+    ``together()`` is the chance of all the balls it may get. The ones ``thrown`` were judged before the first."""
+    return missing or thrown > 0 or together() >= SEARCH_BAR
 
 
 def spare_words(generation):

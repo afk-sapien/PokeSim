@@ -252,7 +252,7 @@ def observe_events(store, snapshot, memory, walking=None, keeps=None):
             elif state == ledger.DELIVERED and snapshot.event(flags[1]):
                 # The battle ended without a capture, so the encounter waits on the next visit.
                 changed |= open_activity(memory, data, key, flags)
-            elif due and skipped(db, key, state, events, name, dex, keeps, now):
+            elif due and return_claims.skipped(db, key, state, events, f'returning {name}', dex, keeps, now):
                 clock.update(next_at=total + every)
                 state = ledger.DECLINED
             elif due:
@@ -333,19 +333,6 @@ def population(snapshot, dexes):
     return sum(mon.species in dexes for mon in (*getattr(snapshot, 'party', ()), *getattr(snapshot, 'stored', ())))
 
 
-def skipped(db, key, state, events, name, dex, keeps, now):
-    """Whether a due return or gift is declined because the PC would release it. A run of skips makes one event."""
-    if keeps is None or keeps(dex):
-        return False
-    if state != ledger.DECLINED:
-        return_claims.mark(db, key, ledger.DECLINED, now, dex, return_claims.SKIPPED)
-        events.append(Event('event_skip', f'Skipped the {name}' if name.endswith(('gift', 'exchange'))
-                            else f'Skipped the returning {name}',
-                            'The PC would release it as a spare, so it waits for the next walking milestone.',
-                            priority=1))
-    return True
-
-
 def _offer(db, found, clocks, events, snapshot, memory, ok, offer, total, every, now, keeps=None):
     key, name, room, bit, dexes = offer
     data = snapshot.data
@@ -382,7 +369,7 @@ def _offer(db, found, clocks, events, snapshot, memory, ok, offer, total, every,
         # The bit is set without a new copy, so an older checkpoint was loaded. Offer it again.
         return _set(memory, data, bit, False) if not here else False
     if every and total >= clock['next_at'] and not here:
-        if skipped(db, key, state, events, name, dexes[0], keeps, now):
+        if return_claims.skipped(db, key, state, events, name, dexes[0], keeps, now):
             clock['next_at'] = total + every
             return False
         clock.update(cycle=clock['cycle'] + 1, baseline=population(snapshot, dexes))

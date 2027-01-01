@@ -164,6 +164,7 @@ W_STATUS_FLAGS6 = 0xD732
 BIT_FLY_WARP = 3
 BIT_DUNGEON_WARP = 4
 W_SAFARI_ZONE_GAME_OVER = 0xDA46
+W_NUM_SAFARI_BALLS = 0xDA47
 # hJoyHeld: the buttons down when the game last read the pad, and each direction's bit in it.
 H_JOY_HELD = 0xFFB4
 JOY_BITS = {'down': 0x80, 'up': 0x40, 'left': 0x20, 'right': 0x10}

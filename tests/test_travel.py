@@ -65,7 +65,7 @@ def test_temporary_block_waits_then_reports_a_persistent_obstacle():
     policy.nav.blocked[((snapshot.map, 5, 5), 'down')] = snapshot.frame + 600
     action = policy._overworld(snapshot, bytearray(65536))[0]
     assert action.button is None and action.gap > 0
-    assert 'temporary obstacle' in policy.reason
+    assert policy.reason == 'Someone is in the way, so wait a moment'
     with pytest.raises(ValueError, match='unresolved obstacle'):
         policy._overworld(replace(snapshot, frame=snapshot.frame + 600), bytearray(65536))
 

@@ -155,7 +155,7 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
 
 def release_note():
     """The last release_target answer's (species, PC value text, rated row), None when it found none, whether nothing
-    at all may go, and whether it is one the next trades need (pcvalue.stocked)."""
+    at all may go, and whether it goes only while the boxes are below their reserve (pcvalue.waits)."""
     return _RELEASE[2] or (None, False, False)
 
 
@@ -274,7 +274,7 @@ def held_requests(s, requested):
 def _release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards, requested, roles, favor, team=frozenset(),
                     focus=frozenset(), version=None):
     from ..planning.ledger import box_wanted
-    from ..pcvalue import deadlocked, farewell, releases, requested as asked, stocked
+    from ..pcvalue import deadlocked, farewell, releases, requested as asked, turns, waits
     every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor, team=team,
                           focus=focus, version=version)
     rated = [row for row in every if row.entry.slot not in reserved]
@@ -284,7 +284,7 @@ def _release_target(s, stock, reserved, partners, gifts, preferences, demand, re
     row = chosen[0] if chosen else None
     return (row.entry.slot if row else None,
             ((row.entry.record['species'], farewell(every, row), row) if row else None,
-             deadlocked(every, storage_headroom(s)), bool(row and stocked(every)(row))))
+             deadlocked(every, storage_headroom(s)), bool(row and waits(row, turns(every)))))
 
 
 def dark_cave_ahead(s):

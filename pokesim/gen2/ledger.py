@@ -5,7 +5,7 @@ import math
 
 from pokecore.gen2.battle_power import NO_DIRECT_DAMAGE
 
-from ..planning import boss, throws
+from ..planning import boss, medicine, throws
 from ..planning.decide import BAG_FULL
 from ..planning.ledger import BOX, HP, MONEY, PARTY, PP, PRICELESS, Ledger, Need, Resources, Shortfall, Unit
 from ..planning.stance import HUNT
@@ -170,8 +170,8 @@ def league_treatment(data, snapshot):
     found = boss.treatment(members, league_bag(data, snapshot))
     if found is None:
         return None
-    index, medicine, move = found
-    return slots[index], medicine.item, move
+    index, chosen, move = found
+    return slots[index], chosen.item, move
 
 
 def battle_room(data, snapshot):
@@ -203,18 +203,19 @@ def walk_spent(data, snapshot, goal='walk'):
     return budget_spent(books, goal, books.snapshot(snapshot))
 
 
-# The field cures by the status bits each clears. A Full Heal costs more, so it comes last.
+# The field cures by the status bits each clears.
 CURES = (('ANTIDOTE', 8), ('AWAKENING', 7), ('PARLYZ_HEAL', 64), ('BURN_HEAL', 16), ('ICE_HEAL', 32),
          ('FULL_HEAL', 255))
 # The cures the shop adds by preference, and how many.
 CURE_NAMES, CURE_STOCK = ('ANTIDOTE', 'FULL_HEAL'), 2
 
 
-def field_cure(data, items, mon):
-    """The cure in ``items`` to use on ``mon`` outside battle, or None. A Full Restore is kept for its HP."""
-    if mon.egg or not mon.hp or not mon.status:
-        return None
-    return next((name for name, bits in CURES if mon.status & bits and items.get(data.items[name], 0) > 0), None)
+def medicines(data, items):
+    """The restores and cures in the bag ``items``."""
+    restores = {name: amount or medicine.ALL_HP for name, (kind, amount) in MEDICINE.items() if kind == boss.RESTORE}
+    cures = dict(CURES, FULL_RESTORE=255)
+    return (medicine.Medicine(price(data, name), data.items[name], restores.get(name, 0), cures.get(name, 0))
+            for name in restores | cures if items.get(data.items[name], 0) > 0)
 
 
 def cured(data, snapshot):
@@ -225,9 +226,9 @@ def cured(data, snapshot):
     stock = dict(snapshot.items)
     party = []
     for mon in snapshot.party:
-        name = field_cure(data, stock, mon)
-        if name is not None:
-            stock[data.items[name]] -= 1
+        cure = None if mon.egg else medicine.cheapest_cure(medicines(data, stock), mon)
+        if cure is not None:
+            stock[cure] -= 1
             mon = replace(mon, status=0)
         party.append(mon)
     return replace(snapshot, party=tuple(party))

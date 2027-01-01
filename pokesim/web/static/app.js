@@ -352,9 +352,7 @@ async function refreshState() {
     const strategy = state.strategy
     const objective = objectiveOf(strategy)
     const planning = isGap(objective)
-    set('#progress-state', 'textContent', paused ? 'Paused' : planning ? 'Choosing what is next' : ({exploring: 'Exploring', making_progress: 'Making progress', recovering: 'Recovering', waiting: 'Waiting', stalled: 'Stuck?'}[progress?.state] || 'Exploring'))
-    const achievement = progress?.last_achievement
-    set('#last-achievement', 'textContent', achievement ? `Last achievement: ${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}` : 'Waiting for the first achievement.')
+    renderNow(paused ? 'Paused' : {recovering: 'Recovering', waiting: 'Waiting', stalled: 'Stuck?'}[progress?.state], progress)
     set('#strategy-panel', 'hidden', !objective)
     renderIntent(strategy || {})
     const steady = steadyObjective(objective)
@@ -699,6 +697,19 @@ refreshState()
 refreshEvents()
 setInterval(() => { if (!document.hidden) refreshState() }, 2000)
 setInterval(() => { if (!document.hidden) refreshEvents() }, 15000)
+
+// ``held`` says why the game is not playing normally. Without it the field shows only the last achievement.
+function renderNow(held, progress) {
+  const achievement = progress?.last_achievement
+  const last = achievement ? `${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}` : ''
+  set('.plan-state', 'hidden', !held && !last)
+  set('#progress-heading', 'textContent', held ? 'Now' : 'Last achievement')
+  set('#progress-lamp', 'hidden', !held)
+  put($('#progress-lamp')?.dataset, 'on', held === 'Stuck?' || held === 'Recovering' ? 'warn' : 'ok')
+  set('#progress-state', 'textContent', held || last)
+  set('#last-achievement', 'hidden', !held || !last)
+  set('#last-achievement', 'textContent', last && `Last achievement: ${last}`)
+}
 
 function renderIntent(strategy) {
   const next = strategy.next?.title

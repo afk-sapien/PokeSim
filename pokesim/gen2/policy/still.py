@@ -1,14 +1,17 @@
 """Generation II's side of the battle backstop (runtime/battle_still.py)."""
 from __future__ import annotations
 
+from pokecore.gen2.state import park_balls
+
 from ...runtime.policy import Action
 from ..menus import Send
 
 
-def turn_key(snapshot, reads):
-    """What a turn changes. The bag counts, as an item used is a turn even when the foe's move changes nothing."""
+def turn_key(snapshot, reads, mem):
+    """What a turn changes. The bag and the contest's balls count, as an item used is a turn even when the foe's move
+    changes nothing."""
     battle = reads.battle
-    return (battle.player_slot, getattr(snapshot, 'items', None),
+    return (battle.player_slot, getattr(snapshot, 'items', None), park_balls(mem),
             *(None if side is None else (side.species, side.hp, tuple(side.pp), side.status)
               for side in (battle.player, battle.enemy)))
 
@@ -17,7 +20,7 @@ def watch(policy, snapshot, mem, action):
     """``action``, or the next stage's input once one repeated BATTLE_STILL_INPUTS times with no turn passing."""
     if action is None:
         return action
-    fired = policy.battle_still.watch(turn_key(snapshot, policy.reads), action.button,
+    fired = policy.battle_still.watch(turn_key(snapshot, policy.reads, mem), action.button,
                                       lambda stage: escalate(policy, snapshot, mem, stage))
     if fired is None:
         return action

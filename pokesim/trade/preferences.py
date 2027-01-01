@@ -3,6 +3,7 @@ from pokecore.identity import pokemon_identity
 import hashlib
 import json
 from collections import defaultdict
+from functools import cache
 
 from pokecore import identity as individual
 from ..shiny import is_shiny
@@ -108,6 +109,21 @@ def tag(mon):
 def base(key):
     """The family key a trade key starts with."""
     return key.split(TWIN, 1)[0] if isinstance(key, str) else key
+
+
+def kin(key):
+    """The evolution family a trade key names."""
+    return base(key or '').split('-')[-1]
+
+
+def leaves_room(first, other, spare):
+    """The question whether a game with a full party and PC can still prepare a boxed offer, asked by trade key.
+
+    ``first`` is the key of the spare it would let go, None without one, and ``other()`` finds one of another family. With
+    both, any offer leaves one of them to go. Else ``spare(key)`` asks again while ``key`` stays, as its preparation does.
+    """
+    other = cache(other)
+    return lambda key: first is not None and (kin(key) != kin(first) or other() is not None or spare(key) is not None)
 
 
 def tagged(key):

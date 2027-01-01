@@ -12,6 +12,8 @@ import threading
 import time
 import zlib
 
+from pokecore.gen1 import BATTLE_TYPE_SAFARI
+
 from .. import __version__, audio, config, invariants, stalls
 from ..build_info import build_info
 from ..events import HIGH, LOW, Event
@@ -58,10 +60,14 @@ CHUNK = 4                 # frames per render and pacing step while nobody liste
 WATCH_GRACE = 2.0         # seconds a frame request keeps the stream considered live
 MAX_SPEED = 16.0
 RETAKE_FRAMES = 600       # how long a journal picture waits for a fade or warp to end
+HALL_FRAMES = 3600        # Gen II saves a full PC for about 1,860 frames before the Hall of Fame shows anyone
 BLANK_SHARE = 0.98        # a frame this much one colour shows nothing worth keeping
 # The background palette register, which every fade of the six cartridges steps to and from FULL_PALETTE.
 FADE_PALETTE, FULL_PALETTE = 0xFF47, 0xE4
-FADES_IN = ('map', 'trainer')        # an arrival and a won battle are written while the screen fades in
+# Written while the screen fades in: an arrival, a won battle, and a League win on the way into the Hall of Fame.
+FADES_IN = ('map', 'trainer', 'champion')
+EVOLUTION_FRAMES = 1800   # how long the "evolved into" screen may wait for its journal entry
+NO_EVOLUTION = 0, None    # (frame, picture) of the last "evolved into" screen
 OLD_PLACE_FRAMES = 30     # Gen I shows the old place this long after the map changed
 FADED_FRAMES = 120        # every fade is over by now, and a dark cave never reaches FULL_PALETTE
 # A save without the latest completed trade or custom reward would undo it, so it never loads.
@@ -83,6 +89,7 @@ class EmulatorBase(trace.QueueHost):
     _retakes = ()
     _retake_until = 0
     _palette = None
+    _evolution = NO_EVOLUTION
     # How many restarts and rewinds have replaced the game. The page passes the count it saw, so a
     # retry queued behind one that ran never replaces the game a second time.
     replacements = 0
@@ -441,9 +448,42 @@ class EmulatorBase(trace.QueueHost):
             self._push(eid, event, shot)
         return eid
 
+    def _event_state(self, event):
+        """The save an entry keeps for a rewind, or None."""
+
+    def _journal_pictured(self, events, snapshot):
+        """Journal ``events`` with the screen as it is. An entry that fades in, or whose screen shows nothing, gets its
+        picture and its push later. Returns the ids."""
+        image = self._image()
+        blank, png, ids = blank_frame(image), self._shot_png(image), []
+        for event in events:
+            shown = self._evolution_shot() if event.type == 'evolve' else None
+            later = shown is None and (blank or event.type in FADES_IN)
+            shot = shown or (None if event.type in FADES_IN else png)
+            eid = self._journal(event, snapshot, shot, self._event_state(event), push=not later)
+            if later:
+                self._picture_later(eid, event, snapshot.map if event.type in FADES_IN else None)
+            ids.append(eid)
+        return ids
+
+    def _hold_evolution(self, text):
+        """Keep the screen that names the new Pokémon. The party changes only after it, when the screen is gone."""
+        if 'evolved' in text and not blank_frame(self._image()):
+            self._evolution = self.frame, self._shot_png(self._image())
+
+    def _evolution_shot(self):
+        (since, png), self._evolution = self._evolution, NO_EVOLUTION
+        return png if 0 <= self.frame - since <= EVOLUTION_FRAMES else None
+
+    def _picture_shows(self, event):
+        """Whether the screen shows what ``event`` is about, once its fade is over."""
+        return True
+
     def _picture_later(self, eid, event, place=None):
+        until = self._retake_until if self._retakes else 0
         self._retakes = (*self._retakes, (eid, event, place, self.frame))
-        self._retake_until, self._palette = self.frame + RETAKE_FRAMES, None
+        wait = HALL_FRAMES if event.type == 'champion' else RETAKE_FRAMES
+        self._retake_until, self._palette = max(until, self.frame + wait), None
 
     def _picture_ready(self, place, since):
         """Whether the screen shows ``place`` after its fade. The cartridge is only read."""
@@ -462,7 +502,7 @@ class EmulatorBase(trace.QueueHost):
 
     def _retaken(self, blank, eid, event, place, since):
         """Whether the entry waits no more. One whose place is left before its fade ended stays without a picture."""
-        ready = not blank and (place is None or self._picture_ready(place, since))
+        ready = not blank and (place is None or self._picture_ready(place, since)) and self._picture_shows(event)
         if not ready and self.frame < self._retake_until and (place is None or place == self._loaded_map()):
             return False
         png = self._shot_png() if ready or place is None else None
@@ -510,7 +550,7 @@ class EmulatorBase(trace.QueueHost):
 
     def _shiny_watched(self, snapshot):
         """Whether this battle's type can end with the shiny leaving on its own."""
-        return getattr(snapshot, 'battle_type', None) == 0
+        return getattr(snapshot, 'battle_type', None) in (0, BATTLE_TYPE_SAFARI)
 
     def _report_missed_shiny(self, snapshot):
         """Say once per battle why a wild shiny was not caught. The battle id is the frame it was first seen.

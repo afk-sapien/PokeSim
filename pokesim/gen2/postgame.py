@@ -300,7 +300,9 @@ def quality(policy, snapshot, current_time):
     found = {species: rows[species] for species in {mon.species for mon in held(snapshot)} & rows.keys()
              if best_tail(policy, snapshot, species) > PERFECT
              and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
-             and keeps_another(policy, snapshot, species, dvs=(15,) * 5)}
+             and keeps_another(policy, snapshot, species, dvs=(15,) * 5)
+             and not any(policy.leaves_wild(snapshot, species, level)
+                         for level in {row['level'] for row in rows[species] if 'level' in row})}
     pick = nearest(policy, snapshot, BETTER, found)
     if pick is not None:
         species, row = pick

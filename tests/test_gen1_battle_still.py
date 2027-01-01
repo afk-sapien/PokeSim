@@ -54,6 +54,17 @@ def test_a_refused_move_reads_as_a_prompt_and_a_button_closes_it(lines):
     assert policy._dispatch(s, Screen(listing), 'moves', listing)[0].button == 'b'
 
 
+def test_a_safari_ball_thrown_is_a_turn():
+    # The bag holds no Safari Balls, and nothing else in the battle changes when one misses.
+    from pokecore.gen1 import W_NUM_SAFARI_BALLS
+    from pokesim.policies.still import turn_key
+    s, memory = snap(in_battle=1, battle_type=2, party=(mon(),)), fake_mem({})
+    memory[W_NUM_SAFARI_BALLS] = 30
+    before = turn_key(s, memory)
+    memory[W_NUM_SAFARI_BALLS] = 29
+    assert turn_key(s, memory) != before
+
+
 def stuck(button='a', in_battle=1, party=(mon(), mon())):
     """A Red battle whose plan answers every step with ``button`` (None for a wait), and the runs and switches it
     takes, each answered with a press."""

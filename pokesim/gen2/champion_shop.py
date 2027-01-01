@@ -190,7 +190,7 @@ def signature(mon):
     return [mon.species, mon.trainer_id, list(mon.dvs), mon.nick]
 
 
-def _power(data, mon, moves, level=None):
+def moves_power(data, mon,moves, level=None):
     from pokecore.gen2.battle_power import battle_power
     return battle_power({'species': mon.species, 'level': level or mon.level, 'dvs': mon.dvs,
                          'stat_exp': (65535,) * 5 if level else mon.stat_exp, 'moves': list(moves),
@@ -206,8 +206,8 @@ def upgrade(data, mon, item):
     # Save the one copy when this partner will learn the same move by level.
     if any(level > mon.level and learned == move for level, learned in data.species[mon.species]['learnset']):
         return None
-    current = _power(data, mon, mon.moves)
-    before = _power(data, mon, mon.moves, 100)
+    current = moves_power(data, mon,mon.moves)
+    before = moves_power(data, mon,mon.moves, 100)
     if current is None or before is None:
         return None
     best = None
@@ -217,8 +217,8 @@ def upgrade(data, mon, item):
         changed = [move if index == slot else known for index, known in
                    enumerate(list(mon.moves) + [0] * (4 - len(mon.moves)))]
         changed = [known for known in changed if known]
-        after = _power(data, mon, changed, 100)
-        now = _power(data, mon, changed)
+        after = moves_power(data, mon,changed, 100)
+        now = moves_power(data, mon,changed)
         if after is None or now is None or now <= current:
             continue
         if best is None or after > best[0]:

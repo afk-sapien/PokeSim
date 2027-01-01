@@ -365,10 +365,13 @@ def test_the_trade_a_copy_is_held_for_goes_before_the_visit_that_makes_room(sinc
     assert (p.goal.key == 'party_release') is going
 
 
-@pytest.mark.parametrize('stock, counts, going', [(0, 14, True), (300, 14, False), (300, 17, True)])
-def test_a_refill_leaves_the_trade_stock_alone_until_the_boxes_run_short(monkeypatch, stock, counts, going):
+@pytest.mark.parametrize('stock, wanted, counts, going', [
+    (0, 0, 14, True), (300, 0, 14, False), (300, 0, 17, True), (0, 300, 14, False), (0, 300, 17, True)])
+def test_a_refill_leaves_the_trade_stock_and_kept_copies_alone_until_the_boxes_run_short(monkeypatch, stock, wanted, counts, going):
     monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', stock)
     p, s = StrategicPolicy(7), stuffed(textbox=True, box_counts=(20,) * 11 + (counts,))
+    # Linked adventures want that many Rattata.
+    p.collection.set_demand({19: wanted})
     p.observed_map, p.release_spare = s.map, release_target(s)
     memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
     p.step(PolicyContext(s, 0, memory))

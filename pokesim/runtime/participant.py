@@ -414,13 +414,13 @@ class Participant:
         rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
         gives = given(rated) if isinstance(rated, (list, tuple)) else None
         inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives)
-        from .preparation import sealed, with_queued_kept
+        from .preparation import room_for, with_queued_kept
         from ..pc_list import guarded
         from .policy import stack_pointer
         sp = stack_pointer(getattr(self.emu, 'pb', None))
         candidates = []
-        blocked = SEALED if sealed(snapshot, with_queued_kept(self.store.trade_preferences(), snapshot, policy),
-                                   policy, sp) else ''
+        fits = room_for(self.emu, with_queued_kept(self.store.trade_preferences(), snapshot, policy), sp)
+        blocked = '' if fits(None) else SEALED
         pause = _pause(status)
         available = not pause and not blocked
         records = {(row.get('box'), row.get('position'), row.get('species')): row
@@ -438,7 +438,7 @@ class Participant:
             side = mon.as_side()
             slot = (side['box'] - 1, side['position'] - 1)
             record = records.get((side['box'], side['position'], side['species'])) or {}
-            if slot in unlisted or slot == releasing or queued(policy, record):
+            if slot in unlisted or slot == releasing or queued(policy, record) or not fits(mon.trade_key):
                 continue
             candidates.append({**side, **capsule_fields(record),
                                'last_copy': inv.held[mon.species] == 1,

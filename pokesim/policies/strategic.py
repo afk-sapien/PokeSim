@@ -12,8 +12,9 @@ from ..ground_items import goal_ball
 from ..runtime.policy import Action, Policy
 from ..runtime.requests import releases
 from ..planning.ledger import box_wanted
+from ..planning.throws import after_refusal
 from pokecore.textmatch import ScreenText
-from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
+from .battle import (BALLS, LEGENDARIES, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      enemy_dvs, field_cure, healing_item, hurts, needs_healing, ranked_moves, read_battler, replacement_slot,
                      story_ghost, useful_capture)
 from .navigation import CYCLING_HILL, DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
@@ -345,6 +346,7 @@ class StrategicPolicy(Teller, Policy):
         self.turns = 0
         self.last_switch_turn = -5
         self.catch_attempts = 0
+        self.battle_since, self.throw_blocks = 0, set()
         # Failed stance runs in this battle, and whether one is under way.
         self.flee_tries, self.fleeing = 0, False
         # Every run chosen so far, and whether the reserve refused this battle's catch.
@@ -364,7 +366,7 @@ class StrategicPolicy(Teller, Policy):
         # The spare the run lets go next as (box, position). Trading never offers it.
         self.release_spare = None
         # Its (species, PC value text, rated row) for the journal, and whether the PC is full with nothing that may go.
-        self.release_note, self.pc_deadlock, self.release_stocked = None, False, False
+        self.release_note, self.pc_deadlock, self.release_waits = None, False, False
         # The story step that waits on bag room while the team trains in its place, for the journal.
         self.story_waits = None
         # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
@@ -677,7 +679,7 @@ class StrategicPolicy(Teller, Policy):
         # the next map. Dismiss its text without recording temporary coordinates.
         if s.frame >= self.settle_until and kind == 'dialogue':
             self.mode = 'dialogue'
-            self.reason = 'Dismiss the message so the map transition can finish'
+            self.reason = 'Close the message'
             return tap('b', 6, 24)
         self.mode = "waiting for map transition"
         return wait()
@@ -770,8 +772,8 @@ class StrategicPolicy(Teller, Policy):
         self.pc_deadlock = False
         release = (self._release_target(s) if box_wanted(storage_headroom(s), self.release_spare is not None)
                    or self.release_pending(s) else None)
-        if release and not box_wanted(storage_headroom(s), False) and self.release_stocked:
-            # The rest of a refill would only take what the next trades need.
+        if release and not box_wanted(storage_headroom(s), False) and self.release_waits:
+            # The rest of a refill would only take what trades need or what would be caught again.
             release = None
         if release is None:
             self.release_spare = None
@@ -779,7 +781,7 @@ class StrategicPolicy(Teller, Policy):
             return
         if release and not self._room_parked('party_release'):
             self.goal = choice.offer(Goal('party_release', 'Make room in storage',
-                                          'Let a spare duplicate go so there is room for new catches',
+                                          'Let a spare Pokémon go, so there is room for new catches',
                                           CENTERS, 'up', True), choice.errand_candidate('party_release', 'party'),
                                      site='release', commit=partial(self._commit_release, release))
         elif self._box_change_due(s) and not self._room_parked('party_box'):
@@ -848,7 +850,7 @@ class StrategicPolicy(Teller, Policy):
         if self.intent and self.intent_since is not None and frame - self.intent_since > 900:
             self.intent = None
             self.recoveries += 1
-            self.reason = "The action did not complete, return to a known menu"
+            self.reason = "That did not work, so close the menu and try again"
             if kind == "overworld":
                 return wait()
             return self._back_out(kind, 'action timed out')
@@ -857,7 +859,7 @@ class StrategicPolicy(Teller, Policy):
             self.recoveries += 1
             self.intent = None
             self.unchanged_since = frame
-            self.reason = "No progress detected, retry from a known state"
+            self.reason = "Nothing has moved for a while, so try again"
             if kind not in ("overworld", "dialogue", "naming"):
                 return self._back_out(kind, 'screen unchanged')
         return None
@@ -888,6 +890,8 @@ class StrategicPolicy(Teller, Policy):
     def _forget_battle(self):
         self.used_status.clear()
         self.catch_attempts = 0
+        # When the battle began, and the refused throws in it.
+        self.battle_since, self.throw_blocks = self.clock, set()
         self.flee_tries, self.fleeing = 0, False
         self.reserve_refused = False
         self.caught_rated = None
@@ -912,7 +916,7 @@ class StrategicPolicy(Teller, Policy):
 
     def _on_learn_move(self, s, scr, kind, mem):
         slot = self._forgotten_slot(s, mem)
-        self.reason = "Keep useful coverage and protect HM moves"
+        self.reason = "Choose which move to forget"
         return self._learn(s, slot) or (tap("b") if slot is None else self._select(scr, slot))
 
     @staticmethod
@@ -943,9 +947,9 @@ class StrategicPolicy(Teller, Policy):
                                                            mem[W_SAFARI_STEPS] * 256 + mem[W_SAFARI_STEPS + 1])):
             self.reason = "Use Safari Balls in the Safari Zone"
             return tap("left") if scr.top_x != 1 else self._select(scr, 0)
-        self.reason = ('Leave the encounter because the party and active box are full' if not s.can_catch
-                       else 'Leave the encounter because the last free slot is kept for a better copy' if own_rule
-                       else 'Leave an unnecessary duplicate already covered by the collection')
+        self.reason = ('Leave it, since the party and the open box are full' if not s.can_catch
+                       else 'Leave it, since the last free place is kept for a better copy' if own_rule
+                       else 'Leave it, since the PC would not keep it')
         return tap('right') if scr.top_x != 13 else self._select(scr, 1)
 
     def _on_battle(self, s, scr, kind, mem):
@@ -987,7 +991,9 @@ class StrategicPolicy(Teller, Policy):
                          kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
                          keeps=self._keeps(s, enemy.species, mem), reserve=self._reserve(s, enemy.species, mem),
                          pick=mem[W_PLAYER_SELECTED_MOVE],
-                         prized=bool(self.collection.met) or self.collection.woke(enemy.species, s.map))
+                         prized=bool(self.collection.met) or self.collection.woke(enemy.species, s.map),
+                         sought=bool(project) and project.get('species') == enemy.species
+                         and kinds.rules(project['method']).own_balls)
         self.intent = decide(catch_attempts=self.catch_attempts)
         # The ball limit alone gave the catch up when the same battle with no ball thrown would still try.
         probe = decide(catch_attempts=0) if self.catch_attempts and not self.intent.catch else None
@@ -1065,7 +1071,7 @@ class StrategicPolicy(Teller, Policy):
 
     def _on_reading(self, s, scr, kind, mem):
         """Nothing the run wants is in these pages. A random A press while recovering opens one."""
-        self.reason = 'Close the reading menu'
+        self.reason = 'Close the notice'
         return tap('b')
 
     def _on_list(self, s, scr, kind, mem):
@@ -1089,10 +1095,9 @@ class StrategicPolicy(Teller, Policy):
             # The A that closes a short text can open it again.
             return tap('b', 6, 24)
         wanted = self.goal.key.startswith('collect_') and self.goal.key not in NOTHING_TO_ACCEPT
+        # A text says nothing a person does not see, so the reason of the step that opened it stays.
         if wanted or self.collection.completed_champion and s.map in LEAGUE:
-            self.reason = 'Advance the collection interaction'
             return tap('a', 6, 24)
-        self.reason = "Advance dialogue and wait for the next decision"
         accepting = scr.shop or any(row.strip("? ") == "HEAL" for row in scr.rows)
         return tap("a" if accepting or self.shop.selling or self.intent or s.in_battle or s.playtime_seconds == 0 or "EVOLV" in text or "WHAT?" in text else "b", 6, 24)
 
@@ -1422,7 +1427,7 @@ class StrategicPolicy(Teller, Policy):
             if s.map in LEAGUE:
                 return tap('a',6,24)
             else:
-                self.reason = 'Explore while preparing the next collection expedition'
+                self.reason = 'Look around until the next trip is ready'
                 return self._recovery_step(s)
         return None
 
@@ -1536,7 +1541,7 @@ class StrategicPolicy(Teller, Policy):
             return None
         push = partial(self._push_boulder, s, mem, purpose='Use Strength to move the boulder',
                        mode="moving a boulder onto the switch",
-                       reason="Find legal pushes and keep room to walk around the boulder")
+                       reason="Push the boulder where there is still room to walk around it")
         # Any loose boulder can go on any open switch.
         _, direction = self.boulders.switch_push(s, self.nav)
         if direction:
@@ -1628,7 +1633,7 @@ class StrategicPolicy(Teller, Policy):
             return self._ball_in_the_way(s, mem, goal) or self._no_route(s, goal)
         if direction is None:
             self.mode = "exploring obstacle"
-            self.reason = "The route is blocked or unknown, explore and learn a reachable path"
+            self.reason = "The way is blocked, so look for another one"
             direction = self.nav.explore(pos, s.frame, self.rng, goal.targets)
             # The run flees every battle while it holds the heal goal, so without a route it could neither
             # heal nor black out, and a blackout is itself the way back to a Center.
@@ -1706,7 +1711,7 @@ class StrategicPolicy(Teller, Policy):
                     or (ts, live_tile, here) in PAIR_COLLISIONS):
                 self.nav.blocked[(pos, direction)] = s.frame + 600
                 self.nav.path.clear()
-                self.reason = "Find a shoreline at the same elevation as the water"
+                self.reason = "Look for a shore the water can be entered from"
                 return wait()
             if mem[W_FACING] != FACING[direction]:
                 return tap(direction, 4, 12)
@@ -1816,7 +1821,7 @@ class StrategicPolicy(Teller, Policy):
                                   if key[0] == 'release' and until > self.clock) | guarded(snapshot, self.sp)
         self.pc.partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         target = self.release_choice(snapshot, self.pc.avoid, self._preferences())
-        self.release_note, self.pc_deadlock, self.release_stocked = release_note()
+        self.release_note, self.pc_deadlock, self.release_waits = release_note()
         return target
 
     def release_choice(self, snapshot, avoid, preferences):
@@ -2147,7 +2152,7 @@ class StrategicPolicy(Teller, Policy):
         """Replace ``slot``, or keep the moves when None."""
         forget = 'keep' if slot is None else slot
         return self._start_shortcut(s, LearnMove(forget), ('learn', forget),
-                                    "Keep useful coverage and protect HM moves")
+                                    "Choose which move to forget")
 
     def _use_item(self, snapshot, item, target=0, purpose=None, move=None, slot=None, on_done=None):
         """Use ``item`` on party slot ``target``. ``move`` is the move slot for an Ether or PP Up, and ``slot``
@@ -2175,12 +2180,24 @@ class StrategicPolicy(Teller, Policy):
         return self._start_shortcut(snapshot, machine, ('item', item, target if party_target else None),
                                     purpose or self.goal.reason, on_done)
 
-    def _throw(self, snapshot, ball, purpose):
-        """The ball counts against the battle's throw limit only once it leaves the bag."""
+    def _throw(self, s, enemy, first, purpose):
+        """Throw ``first`` at a wanted wild foe, else another ball the game takes, else wait. Never an attack. The ball
+        counts against the battle's throw limit only once it leaves the bag."""
         def thrown(result, machine):
             if result.completed:
                 self.catch_attempts += 1
-        return self._use_item(snapshot, ball, 0, purpose, on_done=thrown)
+        bag, blocks = [item for item, _ in s.items], []
+        for ball in (first, *(ball for ball in reversed(BALLS) if ball in bag and ball != first)):
+            actions = self._use_item(s, ball, 0, purpose, on_done=thrown)
+            until = self.shortcut.failures.get(('item', ball, None), -1)
+            if actions or until <= self.clock:
+                self.intent = replace(self.intent, kind='item', index=bag.index(ball), reason=purpose)
+                return actions or wait()
+            blocks.append(until)
+        once = (s.enemy_shiny or SPECIES.get(enemy.species, {}).get('dex') in LEGENDARIES
+                or bool(self.collection.met) or self.collection.woke(enemy.species, s.map))
+        frames = after_refusal(blocks, self.clock, self.battle_since, self.throw_blocks, once)
+        return frames is None and self._run(s) or [Action(None, 0, frames or min(600, min(blocks) - self.clock))]
 
     def _reorder(self, s, target, purpose):
         def done(result, machine):
@@ -2253,9 +2270,11 @@ class StrategicPolicy(Teller, Policy):
         intent = self.intent
         if intent.kind == 'item' and intent.index < len(s.items):
             item = s.items[intent.index][0]
-            if item not in BALLS or s.can_catch:
-                actions = (self._throw(s, item, intent.reason) if item in BALLS
-                           else self._use_item(s, item, intent.target, intent.reason))
+            if item_kind(item).kind == 'ball':
+                if s.can_catch:
+                    return self._throw(s, enemy, item, intent.reason)
+            else:
+                actions = self._use_item(s, item, intent.target, intent.reason)
                 if actions:
                     return actions
         elif intent.kind == 'switch':
@@ -2305,13 +2324,9 @@ class StrategicPolicy(Teller, Policy):
                 elif intent.kind == 'fight':
                     self.intent = replace(intent, index=slot, reason=reason)
                 return actions
-        balls = [i for ball in reversed(BALLS) for i, (item, qty) in enumerate(s.items) if item == ball and qty]
-        if caught and s.can_catch and balls:
-            reason = 'Throw the best ball, since the move the catch rule priced cannot start'
-            actions = self._throw(s, s.items[balls[0]][0], reason)
-            if actions:
-                self.intent = replace(intent, kind='item', index=balls[0], reason=reason)
-                return actions
+        best = next((ball for ball in reversed(BALLS) if dict(s.items).get(ball)), None)
+        if caught and s.can_catch and best is not None:
+            return self._throw(s, enemy, best, 'Throw the best ball')
         self.intent = None
         return self._run(s) or wait()
 
@@ -2332,7 +2347,7 @@ class StrategicPolicy(Teller, Policy):
                 self.heal.center = None
                 self.nav.path.clear()
                 self.mode = 'escaping to heal'
-                self.reason = 'Use an Escape Rope after the route to healing stalled'
+                self.reason = 'Use an Escape Rope to get to a Pokémon Center'
                 return action
         blocked = self.nav.blocked.copy()
         self.nav.restore()
@@ -2435,7 +2450,7 @@ class StrategicPolicy(Teller, Policy):
 
     def _recovery_step(self, snapshot):
         self.mode = "finding another approach"
-        self.reason = "Try nearby paths and interactions, then return to the objective"
+        self.reason = "Try another way around"
         pos = (snapshot.map, snapshot.x, snapshot.y)
         # A press can talk a person out of the way. A sign or a starter, gift or disguised ball never moves.
         if self.rng.random() < 0.2 and not self._facing_no_way(snapshot):

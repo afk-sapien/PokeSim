@@ -113,7 +113,24 @@ def test_trade_requests_ask_for_another_copy_when_the_held_one_is_kept(monkeypat
     assert not npc_trades.requests(policy, spare, b'')
 
 
-@pytest.mark.xfail(strict=True, reason='Astra 5: a guarded-only copy blocks the NPC trade request hunt and catch; next batch')
+@pytest.mark.parametrize('only', [{'level': 80, 'dvs': dvs(5, 6, 7, 8)}, {'level': 12, 'dvs': dvs(15, 15, 15, 14)}],
+                         ids=['trained', 'very rare'])
+def test_a_trained_or_very_rare_copy_is_never_handed_over_and_another_one_is_hunted(monkeypatch, only):
+    monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: 0)
+    policy, prized, plain = kyle_policy(), mon(69, **only), mon(69, level=20, dvs=dvs(9, 6, 7, 8))
+    policy.data.encounters = [{'species': 69}]
+    snapshot = SimpleNamespace(party=(mon(155), prized), stored=(), owned=frozenset(range(1, 252)) - {95}, event=no_hms)
+    mem, goal = SimpleNamespace(memory=b''), lambda key, *rest: key
+    assert npc_trades.journey(policy, snapshot, mem, goal) is None
+    assert npc_trades.requests(policy, snapshot, b'') == {69} and 69 in policy.partners
+    # The one the hunt brings goes, whatever its level.
+    snapshot.party += (plain,)
+    assert npc_trades.requests(policy, snapshot, b'') == frozenset() and not policy.partners
+    assert npc_trades.journey(policy, snapshot, mem, goal) == 'collection_npc_trade'
+    policy.goal = SimpleNamespace(key='collection_npc_trade')
+    assert npc_trades.arrive(policy, snapshot) == 'a' and policy.menu.slot == 2
+
+
 def test_a_request_for_another_copy_opens_the_hunt_and_the_catch_when_the_only_copy_is_kept(real_data, monkeypatch):
     # The only held copy is a shiny, which the trade refuses.
     from battle_fakes import fight

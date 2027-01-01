@@ -58,6 +58,15 @@ def next_contest_day(day):
     return WEEKDAYS[next((day + step) % 7 for step in range(1, 8) if (day + step) % 7 in CONTEST_DAYS)]
 
 
+def box_room(policy, snapshot):
+    """None with room for the contest catch, the walk to a PC when only the open box is full, False with no place to spare."""
+    if last_place(policy, snapshot):
+        return False
+    if snapshot.can_catch:
+        return None
+    return replace(policy.storage_goal(snapshot), key='collection_box', label='Make room for the Bug-Catching Contest')
+
+
 def journey(policy, snapshot, Goal, *, force=False):
     mem, data = Memory(policy.memory, policy.data), policy.data
     state = policy.collection.get('contest')
@@ -68,17 +77,13 @@ def journey(policy, snapshot, Goal, *, force=False):
                 or mem.byte('wDailyFlags1') & 2 or policy.collection.get('tower')
                 or not force and standing_down(policy, CONTEST_KEY)):
             return None
-        if last_place(policy, snapshot):
-            return None
-        if not snapshot.can_catch:
-            goal = policy.storage_goal(snapshot)
-            return replace(goal, key='collection_box', label='Make room for the Bug-Catching Contest')
-        if prize:
+        goal = box_room(policy, snapshot)
+        if goal is None and prize:
             # A first prize the Items pocket cannot take waits with the gate officer, and the next contest
             # clears it.
             goal = make_room(policy, snapshot, data.items['SUN_STONE'], CONTEST_KEY)
-            if goal is not None:
-                return goal or None
+        if goal is not None:
+            return goal or None
         state = policy.collection['contest'] = {'entered': False, 'started': policy.decisions}
     name = data.maps[snapshot.map]['constant']
     if running:
@@ -123,7 +128,12 @@ def journey(policy, snapshot, Goal, *, force=False):
         # Midnight passed on the walk, or today's contest is over.
         policy.collection.pop('contest', None)
         return None
-    return Goal('contest_enter', 'Enter the Bug-Catching Contest', 'ROUTE_35_NATIONAL_PARK_GATE', 2, 2, 'up')
+    # A catch on the walk can fill the open box, and the officer turns a full team with a full box away.
+    goal = box_room(policy, snapshot)
+    if goal is False:
+        policy.collection.pop('contest', None)
+        return None
+    return goal or Goal('contest_enter', 'Enter the Bug-Catching Contest', 'ROUTE_35_NATIONAL_PARK_GATE', 2, 2, 'up')
 
 
 def control(policy, snapshot, mem):

@@ -17,7 +17,7 @@ from ..runtime.participant import Participant as BaseParticipant, BUSY, _save, _
 from ..runtime.requests import queue_of
 from ..trade import LEAGUE_PAUSE, SEALED, friends
 from ..trade.partners import received
-from ..trade.preferences import AUTO, FRIEND, answers, apply, base, name as setting_name, protected, tagged
+from ..trade.preferences import AUTO, FRIEND, answers, apply, base, kin, leaves_room, name as setting_name, protected, tagged
 from .cable_verification import available_trade_item, checkpoint_clock, continue_save, evolved_species, individual_key, party, verify_exchange
 from .preparation import begin, reserves
 from pokecore.gen2.ram import Memory, read_snapshot
@@ -66,11 +66,21 @@ def sealed(snapshot, policy=None):
     Gen II has no PC swap, so preparation must deposit a party member first. It may release one safe spare to
     make room (Policy.trade_spare).
     """
+    return not room_for(snapshot, policy)(None)
+
+
+def room_for(snapshot, policy=None):
+    """The question whether the boxed Pokémon of a trade key can reach the party (preferences.leaves_room)."""
     counts = getattr(snapshot, 'box_counts', ())
     if not (len(getattr(snapshot, 'party', ())) >= 6 and bool(counts) and all(count >= 20 for count in counts)):
-        return False
-    spare = getattr(policy, 'trade_spare', None)
-    return spare is None or spare(snapshot) is None
+        return lambda key: True
+    from .ledger import member
+    from .release import _keys
+    ask = getattr(policy, 'trade_spare', None)
+    spare = ask(snapshot) if ask else None
+    first = spare and (_keys(spare)[0] or '?')
+    return leaves_room(first, lambda: ask(snapshot, refused=[member(mon) for mon in snapshot.stored if kin(_keys(mon)[0]) == kin(first)]),
+                       lambda key: ask(snapshot, (key,)))
 
 
 def capsule_room(snapshot, data, rated):
@@ -152,8 +162,9 @@ def _stock(emu, rows):
 
 def offers(emu, payload):
     snapshot = emu.snapshot
-    if _paused(emu, snapshot) or sealed(snapshot, emu.policy) or crowded(snapshot):
+    if _paused(emu, snapshot) or crowded(snapshot):
         return []
+    fits = room_for(snapshot, emu.policy)
     party = payload.get('party') or []
     stored = (payload.get('storage') or {}).get('pokemon') or []
     held = Counter(mon['species'] for mon in party + stored if not mon.get('egg'))
@@ -182,7 +193,7 @@ def offers(emu, payload):
             continue
         result.append({**mon, 'time_capsule_compatible': room and _enters_capsule(emu, snapshot, actual), 'last_copy': held[mon['species']] == 1,
                        'trained': trained, 'present': presents.get(slot, 0), 'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
-    return result
+    return [row for row in result if fits(row['trade_key'])]
 
 
 def listings(emu, payload):
@@ -255,10 +266,10 @@ class Participant(BaseParticipant):
                   'Resume autonomous play in this adventure before trading' if self.emu.paused or self.emu.manual_mode else
                   paused)
         rows = manual_rows(payload, 2, last_party_blocked=True, policy=self.emu.policy)
-        if sealed(snapshot, self.emu.policy):
-            for row in rows:
-                if row['location'] == 'box' and not row['blocked']:
-                    row['blocked'] = SEALED
+        fits = room_for(snapshot, self.emu.policy)
+        for row in rows:
+            if row['location'] == 'box' and not row['blocked'] and not fits(row['trade_key']):
+                row['blocked'] = SEALED
         if snapshot is not None:
             members = list(snapshot.party) + list(snapshot.stored)
             located = [('party', index + 1, None) for index in range(len(snapshot.party))]

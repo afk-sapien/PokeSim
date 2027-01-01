@@ -10,6 +10,7 @@ ones by number, from 1. A Mew claim opens at the League win after a finished wal
 until the gift is delivered.
 """
 from . import config
+from .events import Event
 from .state import claims as ledger
 from .store import kept
 
@@ -131,6 +132,17 @@ def kept_events(store):
 
 def mark(db, key, state, frame, dex=None, reasons=''):
     ledger.put(db, EVENT, key, state, frame=frame, species=dex, reasons=reasons)
+
+
+def skipped(db, key, state, events, name, dex, keeps, now):
+    """Whether a due return or gift is declined because the PC would release it. A run of skips makes one event."""
+    if keeps is None or keeps(dex):
+        return False
+    if state != ledger.DECLINED:
+        mark(db, key, ledger.DECLINED, now, dex, SKIPPED)
+        events.append(Event('event_skip', f'Skipped the {name}',
+                            'The PC would release it as a spare, so it waits for the next walking milestone.', priority=1))
+    return True
 
 
 def consume_event(db, key):

@@ -2,11 +2,12 @@
 
 A release loses the held item for good, so the last copy of an item a plan wants must never leave with one.
 """
-from functools import cache
+from functools import cache, partial
 from hashlib import blake2b
 
 from pokecore.identity import family
 
+from .. import pcvalue
 from ..runtime.requests import releases
 from ..trade.preferences import identity, signature
 from .facts import facts
@@ -26,27 +27,21 @@ def headroom(snapshot):
 
 def room(policy, snapshot):
     """Free slots a catch may fill, across the party and every box (pcvalue.reserve_allows), less those of the
-    Pokémon at the Day Care, which come home, and of a breeding project's egg until that is held."""
+    Pokémon at the Day Care, which come home, and of a breeding project's egg until that is held. None when the
+    snapshot does not show the boxes."""
+    if not getattr(snapshot, 'box_counts', ()):
+        return None
     project = getattr(policy, 'collection', {}).get('breeding')
     coming = sum(map(bool, getattr(snapshot, 'daycare', None) or ())) + bool(project and not project.get('hatched'))
     return headroom(snapshot) + max(6 - len(getattr(snapshot, 'party', ())), 0) - coming
 
 
 def last_place(policy, snapshot):
-    """Whether the last free place is all that is left. No gift, prize, contest catch or egg may take it, since with
-    none no Pokémon can leave the PC and nothing but the party plays on. When something may go, a release makes room
-    for them first."""
-    from ..pcvalue import UPGRADE_RESERVE
-    return bool(getattr(snapshot, 'box_counts', ())) and room(policy, snapshot) <= UPGRADE_RESERVE
+    return pcvalue.last_place(room(policy, snapshot))
 
 
 def full(policy, snapshot, takes_last=False):
-    """Whether only the last place is left and nothing may go to win it back at once, so no hunt runs. A missing entry
-    and a shiny a person asked for (``takes_last``) may still take that place."""
-    from ..pcvalue import may_go
-    if not last_place(policy, snapshot) or takes_last and room(policy, snapshot) > 0:
-        return False
-    return not any(map(may_go, rating(policy, snapshot)))
+    return pcvalue.full(room(policy, snapshot), partial(rating, policy, snapshot), takes_last)
 
 
 def rating(policy, snapshot):
@@ -55,8 +50,7 @@ def rating(policy, snapshot):
 
 
 def shiny_full(policy, snapshot):
-    """``full`` for the bot's own shiny hunt, which may take the last place when a copy can go after it."""
-    return full(policy, snapshot) and full(policy, snapshot, rating(policy, snapshot).goes_when_full)
+    return pcvalue.shiny_full(room(policy, snapshot), partial(rating, policy, snapshot))
 
 
 def free_box(snapshot):
@@ -345,12 +339,11 @@ def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
 def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0, rated=None):
     """The pcvalue.worth of one more copy, with ``boxed`` party Pokémon counted as boxed already. ``rated`` is
     this snapshot's rating, when the caller holds it."""
-    from .. import pcvalue
     owned = getattr(snapshot, 'owned', None)
     boxes = hasattr(snapshot, 'box_counts')
     return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift, rated), missing=owned is not None and dex not in owned,
                          headroom=headroom(snapshot) - boxed if boxes else None,
-                         active_box=getattr(snapshot, 'active_box', None), room=room(policy, snapshot) if boxes else None,
+                         active_box=getattr(snapshot, 'active_box', None), room=room(policy, snapshot),
                          story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
 
 
@@ -403,7 +396,7 @@ def _hunt_pc(policy, snapshot):
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     boxed = (len(peer_store_slots(policy, snapshot, trainee=False))
              if boxes and len(getattr(snapshot, 'party', ())) > 1 else 0)
-    return boxed, (rated, headroom(snapshot) - boxed if boxes else None, room(policy, snapshot) if boxes else None,
+    return boxed, (rated, headroom(snapshot) - boxed if boxes else None, room(policy, snapshot),
                    getattr(snapshot, 'active_box', None), getattr(snapshot, 'owned', None),
                    bool(getattr(snapshot, 'hall_of_fame_count', 0)))
 
@@ -413,7 +406,6 @@ def hatch_worth(policy, snapshot):
 
     Every training step asks it for each boxed egg and rating_key is slow to build, so make one test per scan
     and not one per egg."""
-    from .. import pcvalue
     owned = getattr(snapshot, 'owned', None)
     if owned is None:
         return lambda dex, dvs=None: True
@@ -432,15 +424,12 @@ def keeps_hatch(policy, snapshot, dex, dvs=None):
 
 
 def reserve_allows(policy, snapshot, dex, dvs=None):
-    """Whether a catch with its own rule, such as a missing entry or a shiny, may take a slot from the reserve. A present
-    may where its hunt may. ``dvs`` may be a function, called only once the reserve is reached."""
-    from .. import pcvalue
+    """pcvalue.takes_reserve. A present may where its hunt may. ``dvs`` may be a function, called only once the reserve
+    is reached."""
     from .presents import closed, hunted
-    if not last_place(policy, snapshot) or dex == hunted(policy) and not closed(policy, snapshot, dex):
-        return True
-    dvs = dvs() if callable(dvs) else dvs
-    return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(policy, snapshot),
-                                  missing=dex not in snapshot.owned, own_rule=True)
+    return dex == hunted(policy) and not closed(policy, snapshot, dex) or pcvalue.takes_reserve(
+        room(policy, snapshot), lambda: _with_new(policy, snapshot, dex, dvs=dvs() if callable(dvs) else dvs),
+        dex not in snapshot.owned)
 
 
 def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):

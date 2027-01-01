@@ -41,6 +41,8 @@ class Work:
     # How likely a turn finds a better copy, next to the other species of the kind, and whether one is rarer than RARE.
     odds: float = 1.0
     rare: bool = False
+    # A legendary, which takes every other catch turn, so it never waits behind each missing entry.
+    legend: bool = False
 
     @property
     def name(self):
@@ -87,10 +89,12 @@ class Rotation:
         self.wanted = list(data.get('wanted', ()))
         # The turns for a better copy since the last one for a rare one.
         self.likely = data.get('likely', 0)
+        # Whether the last catch turn was a legendary's.
+        self.legend = data.get('legend', False)
 
     def to_dict(self):
         return {'turns': self.turns, 'last': dict(self.last), 'round': self.round, 'before': self.before,
-                'kind': self.kind, 'spent': self.spent, 'likely': self.likely,
+                'kind': self.kind, 'spent': self.spent, 'likely': self.likely, 'legend': self.legend,
                 'stopped': self.stopped, 'wanted': list(self.wanted)}
 
     def _had(self, name):
@@ -111,23 +115,23 @@ class Rotation:
     def _goes_on(self, kind):
         return kind == self.kind and kind not in WHOLE and not self.over
 
-    def wait(self, kind, subject, first=False, rank=0, odds=1.0, rare=False):
+    def wait(self, kind, subject, first=False, rank=0, odds=1.0, rare=False, legend=False):
         """Orders the species of one kind, the next one lowest. One a person moved up goes before any ``rank``. The
         turns a species waited count by its ``odds``, so a likelier one comes more often."""
         name = f'{kind}:{subject}'
         had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
         last = self._had(kind) if kind == BETTER else self.turns
-        return (self._wish(name), rank, had == last > 0, not first, rare == (self.likely < RARE_AFTER),
-                odds * (had - self.turns - 1))
+        return (self._wish(name), rank, had == last > 0, legend == self.legend, not first,
+                rare == (self.likely < RARE_AFTER), odds * (had - self.turns - 1))
 
     def place(self, name):
         """Orders the places, the one that waited longest lowest."""
         return self._had(f'place:{name}')
 
     def _within(self, work):
-        return (self.wait(work.kind, work.subject, work.first, work.rank, work.odds, work.rare), self.place(work.place),
-                work.cost, str(work.subject), str(work.place))
+        return (self.wait(work.kind, work.subject, work.first, work.rank, work.odds, work.rare, work.legend),
+                self.place(work.place), work.cost, str(work.subject), str(work.place))
 
     def order(self, works):
         """The coming turns, with one for each species of a kind. The first is the next turn."""
@@ -158,6 +162,8 @@ class Rotation:
             self.kind, self.spent, self.stopped = work.kind, 0, False
             if work.kind == BETTER:
                 self.likely = 0 if work.rare else self.likely + 1
+        if work.kind == CATCH:
+            self.legend = work.legend
         self.wanted = [name for name in self.wanted if name != work.name]
         self.last.update({name: self.turns for name in (work.kind, work.name, f'place:{work.place}')})
 

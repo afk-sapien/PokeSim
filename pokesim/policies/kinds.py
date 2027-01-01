@@ -159,6 +159,8 @@ class Kind(Rules):
 
 class Hunt(Kind):
     wild = True
+    # 'arrived' says that the hunt stands where it can meet something (Collection._idle).
+    run = BASE_RUN | {'arrived'}
     own_balls = True
     battle_caught = True
     params = (SPECIES, MAP)
@@ -613,7 +615,7 @@ class Evolve(Partner):
                         ((s.map, s.x, s.y),))
         # A trainee already past the evolution's level evolves at its next level up.
         return Goal('collect_train', 'Train ' + c.name(p['parent']) + ' toward ' + c.name(p['species']),
-                    f'Work toward level {evo["requirement"]}, then resume other activities',
+                    f'It evolves at level {evo["requirement"]}',
                     c.evolution_training_targets(version, mon.level), kind=TRAIN,
                     choice=Choice(mon, index, max(mon.level + 1, evo['requirement'])))
 
@@ -635,7 +637,7 @@ class Train(Partner):
     def work(self, view, p, index):
         mon = view.s.party[index]
         return Goal('collect_train', f'Train {mon.nick or c.name(mon.species)} to level {p["target_level"]}',
-                    f'Level {mon.level} of {p["target_level"]}. Stay with this partner while training is productive',
+                    f'Level {mon.level} of {p["target_level"]}',
                     c.training_targets(view.collection.version, mon.level), kind=TRAIN,
                     choice=Choice(mon, index, p['target_level']))
 

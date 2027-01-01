@@ -167,6 +167,13 @@ def test_gold_and_silver_have_one_map_and_one_fish_that_swarm(version):
     assert state.read_swarms(memory, version) == (10 * 256 + 2, 'remoraid')
 
 
+@pytest.mark.parametrize('version', ['gold', 'crystal'])
+def test_the_park_balls_left_are_read(version):
+    memory = BankedMemory(version)
+    memory.put('wParkBallsRemaining', [17])
+    assert state.park_balls(state.memory_reader(memory, version)) == 17
+
+
 def test_a_swarm_in_crystal_ends_with_its_flag():
     memory = BankedMemory('crystal')
     memory.put('wDunsparceMapGroup', [3, 78])
@@ -203,6 +210,13 @@ def test_named_dvs(version):
     memory.put('wMonType', [0])
     memory.put('wCurPartyMon', [6])
     assert state.named_dvs(mem) is None
+
+
+@pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
+def test_the_move_a_learn_prompt_offers(version):
+    memory = BankedMemory(version)
+    memory.put('wPutativeTMHMMove', [172])
+    assert state.new_move(state.memory_reader(memory, version)) == 172
 
 
 @pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])

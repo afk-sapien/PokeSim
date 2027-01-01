@@ -48,6 +48,19 @@ def end(watch, foe_hp=30, party=None, boxed=3, items=BAG):
     return watch.observe(snap(party=party or (mon(),), items=items, box_counts=(boxed,)), memory(30))
 
 
+def test_a_target_left_for_its_long_odds_says_so():
+    watch, state = CatchWatch(), snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,))
+    watch.decided(state, Decision('run', catch=True, defer=True), 'fish hunt')
+    assert ': ran over long odds, fish hunt, 0 balls thrown' in end(watch)
+    # Gold, Silver and Crystal say it apart from the decision, and the next battle starts afresh.
+    battle(watch, 'item')
+    watch.long_odds()
+    watch.pressed('run')
+    assert ': ran over long odds, ' in end(watch)
+    battle(watch, 'item', 'run')
+    assert ': ran, ' in end(watch)
+
+
 def test_a_target_that_faints_flees_or_is_run_from_logs_one_line(caplog):
     watch = CatchWatch()
     battle(watch, 'fight')
