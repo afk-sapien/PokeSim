@@ -159,14 +159,15 @@ def offered(party_copies, stored, level=48):
 
 
 def test_only_the_leading_copy_of_one_pokemon_trains():
-    """The order is by experience, then the party before the boxes, then the slot or the box and its slot."""
+    """The order is by experience, then the party before the boxes, then the box and its slot."""
     assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 112000)]) == {(1, 'SLOWB')}
     assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 110000)]) == {(None, 'SLOWA')}
-    assert offered([('SLOWA', 110000), ('SLOWB', 110000)], []) == {(None, 'SLOWA')}
-    assert offered([], [(2, 0, 'SLOWA', 110000), (1, 0, 'SLOWB', 110000)]) == {(1, 'SLOWB')}
-    assert offered([], [(1, 1, 'SLOWA', 110000), (1, 0, 'SLOWB', 110000)]) == {(1, 'SLOWB')}
+    # Two alike in the party share one key and one value, so either name will do.
+    assert offered([('SLOWA', 110000), ('SLOWB', 110000)], []) in ({(None, 'SLOWA')}, {(None, 'SLOWB')})
+    assert offered([], [(1, 0, 'SLOWB', 110000), (2, 0, 'SLOWA', 110000)]) == {(1, 'SLOWB')}
+    assert offered([], [(1, 0, 'SLOWB', 110000), (1, 1, 'SLOWA', 110000)]) == {(1, 'SLOWB')}
 
 
-def test_a_twin_of_a_level_100_copy_trains_once_the_other_is_done():
+def test_a_twin_of_a_copy_trains_no_more_once_the_other_is_at_level_100():
     assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 970299)], level=99) == {(1, 'SLOWB')}
-    assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 1000000)], level=100) == {(None, 'SLOWA')}
+    assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 1000000)], level=100) == set()

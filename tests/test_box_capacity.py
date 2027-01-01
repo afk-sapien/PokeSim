@@ -265,18 +265,18 @@ def test_one_copy_of_every_species_always_survives_a_release():
     assert (11, 19) not in [entry[:2] for entry in spare], 'the only Aerodactyl must never be offered'
     # 239 copies of one species, minus one keeper.
     assert len(spare) == 238
-    box, position = release_target(s)
-    assert (box, position) == (11, 0), 'among equal copies the open box goes first'
-    assert release_target(stuffed(active_box=4)) == (4, 0), 'copies close in value go from the open box first'
+    assert release_target(s) == release_target(stuffed(active_box=4)) == (0, 0), 'equal copies go in the order of the boxes'
+    nearly = stuffed(box_counts=(20,) * 11 + (11,))
+    assert release_target(nearly) == (0, 0)
 
 
 @pytest.mark.parametrize('doubles', [2, 4, 5, 8, 11])
 @pytest.mark.parametrize('free', range(1, 10))
 def test_the_visit_lets_go_what_the_catch_rule_expects_of_it(doubles, free):
-    """A visit picks one copy at a time until its refill ends (StrategicPolicy._make_room)."""
+    """A visit picks one copy at a time until enough places are free (StrategicPolicy._make_room)."""
     from pokesim.pcvalue import visit
     from pokesim.planning.ledger import box_wanted
-    from pokesim.policies.team import release_note, release_rated
+    from pokesim.policies.team import release_rated
     species = (165, 36, 123, 112, 108, 45, 5, 57, 77, 84, 185)[:doubles]
     rows = [(0, sid, level, '') for sid in species for level in (30, 3)]
 
@@ -285,10 +285,10 @@ def test_the_visit_lets_go_what_the_catch_rule_expects_of_it(doubles, free):
                        box_counts=(20,) * 11 + (20 - room,))
     room = free
     expected, gone = len(visit(release_rated(view()), free, 0)), 0
-    while box_wanted(room, gone > 0) and (slot := release_target(view())) and not (release_note()[2] and not box_wanted(room, False)):
+    while box_wanted(room) and (slot := release_target(view())):
         del rows[slot[1]]
         gone, room = gone + 1, room + 1
-    assert gone == (expected if box_wanted(free, False) else 0)
+    assert gone == expected == min(doubles, box_wanted(free))
 
 
 def test_a_party_member_counts_as_the_surviving_copy():
@@ -386,34 +386,16 @@ def test_the_trade_a_copy_is_held_for_goes_before_the_visit_that_makes_room(sinc
     assert (p.goal.key == 'party_release') is going
 
 
-@pytest.mark.parametrize('stock, wanted, counts, going', [
-    (0, 0, 14, True), (300, 0, 14, False), (300, 0, 17, True), (0, 300, 14, False), (0, 300, 17, True)])
-def test_a_refill_leaves_the_trade_stock_and_kept_copies_alone_until_the_boxes_run_short(monkeypatch, stock, wanted, counts, going):
-    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', stock)
-    p, s = StrategicPolicy(7), stuffed(textbox=True, box_counts=(20,) * 11 + (counts,))
+@pytest.mark.parametrize('wanted', [0, 300])
+@pytest.mark.parametrize('free, going', [(0, True), (9, True), (10, False)])
+def test_a_release_visit_goes_on_until_ten_places_are_free(wanted, free, going):
+    p, s = StrategicPolicy(7), stuffed(textbox=True, box_counts=(20,) * 11 + (20 - free,))
     # Linked adventures want that many Rattata.
     p.collection.set_demand({19: wanted})
     p.observed_map, p.release_spare = s.map, release_target(s)
     memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
     p.step(PolicyContext(s, 0, memory))
     assert (p.goal.key == 'party_release') is going
-
-
-def test_a_release_visit_frees_slots_to_the_refill_mark_in_one_go():
-    # Releasing one spare per visit would send every later catch back to the PC.
-    from pokesim.planning.ledger import BOX_REFILL, BOX_RESERVE, box_wanted
-    assert box_wanted(BOX_RESERVE, False) == 0 and box_wanted(BOX_RESERVE - 1, False) == 1
-    assert box_wanted(BOX_RESERVE, True) == BOX_REFILL - BOX_RESERVE and box_wanted(BOX_REFILL, True) == 0
-    p = StrategicPolicy(7)
-    s = stuffed(textbox=True, box_counts=(20,) * 11 + (14,))
-    assert storage_headroom(s) == 6
-    p.observed_map = s.map
-    memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
-    p.step(PolicyContext(s, 0, memory))
-    assert p.goal.key != 'party_release'
-    p.release_spare = release_target(s)
-    p.step(PolicyContext(s, 0, memory))
-    assert p.goal.key == 'party_release'
 
 
 def test_a_release_the_heal_overrides_leaves_no_spare_and_keeps_the_swap():
@@ -462,8 +444,7 @@ def test_release_menu_is_only_opened_for_the_release_goal():
     here = stuffed(stored_pokemon=tuple((11, 165, 3 + i, '') for i in range(19)) + ((11, 171, 40, ''),),
                    box_counts=(0,) * 11 + (20,), textbox=True)
     assert p._release_target(here)[0] == here.active_box
-    # The four in front are the trade stock.
-    assert p.pc.target(here, p.goal.key, None, {}, p.collection) == 4
+    assert p.pc.target(here, p.goal.key, None, {}, p.collection) == 0
     p.goal = Goal('party_box', 'Switch boxes', 'Make room')
     assert p.pc.target(here, p.goal.key, None, {}, p.collection) is None
 

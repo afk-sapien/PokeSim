@@ -20,8 +20,8 @@ def test_a_lv_3_copy_with_rare_dvs_outranks_an_untrained_lv_99_copy():
     high = stored(1, level=99, dvs=(0,) * 5)
     assert release_target(snapshot([low, high])) == (0, 1)
     assert release_target(snapshot([low, high]), reserved={(0, 1)}) is None
-    # The only level 100 one stays all the same (pcvalue.LEVEL_100).
-    assert release_target(snapshot([low, replace(high, level=100)])) is None
+    # One at level 100 stays before it all the same (pcvalue.order).
+    assert release_target(snapshot([low, replace(high, level=100)])) == (0, 0)
 
 
 def test_training_chooses_best_dvs_within_species_even_at_lower_level():

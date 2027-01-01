@@ -3,7 +3,6 @@ from dataclasses import asdict, replace
 import pytest
 
 from pokesim.policies.strategic import StrategicPolicy
-from pokesim.rewards import mark
 from pokesim.runtime import preparation
 from pokesim.trade.preferences import identity
 from test_duplicates import snapshot, stored
