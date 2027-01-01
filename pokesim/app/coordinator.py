@@ -636,10 +636,16 @@ class Coordinator:
     def reserved(self, aid):
         return any(aid in row['plan']['participants'] for row in self.registry.transactions(unresolved=True))
 
-    def heeds_lock(self, aid):
-        """Whether a lock set now still stops the exchange that holds the adventure (Participant.better_stays)."""
-        return all(row['decision'] is None and row['phase'] != 'staging' and not row['plan'].get('manual')
-                   for row in self.registry.transactions(unresolved=True) if aid in row['plan']['participants'])
+    def lock(self, aid, key, save):
+        """Run ``save``, which sets the lock of ``key`` in an adventure an exchange holds. The exchange's last step runs
+        under the same guard, so it heeds every lock saved here (Participant.better_stays), or the lock is refused."""
+        with self.guard:
+            for row in self.registry.transactions(unresolved=True):
+                plan = row['plan']
+                if aid in plan['participants'] and (row['decision'] or plan.get('manual')):
+                    raise Conflict('This Pokémon is being traded right now' if key in (plan['left_key'], plan['right_key'])
+                                   else 'A trade holds this adventure. Try again when it is over.')
+            return save()
 
     def _failed_adventure(self, row):
         """The adventure a failed preparation belongs to, or None when the record cannot tell."""

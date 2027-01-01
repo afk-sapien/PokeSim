@@ -24,6 +24,9 @@ KEPT = FIELD_MOVES - {148}
 # Game frames on one spot, with the same party and boxes, after which a preparation gives up. An ordinary
 # PC pause takes up to about 2,000.
 STILL_FRAMES = 3600
+# Looks for a Pokémon Center before a preparation gives up. About 1 look in 500 on an open route finds no way, and the
+# next one does.
+CENTER_LOOKS = 20
 
 
 def only(party, index):
@@ -106,6 +109,20 @@ def begin(emu, key, tid, *, time_capsule=False, manual=False, protect=(), wished
     return state
 
 
+def nearest_center(nav, data, snapshot):
+    """The map and the PC square of the nearest Pokémon Center the player can reach, or None."""
+    choices = []
+    for mid, entry in data.maps.items():
+        if entry['constant'].endswith('POKECENTER_1F'):
+            computers = [(i % entry['width'], i // entry['width'] + 1)
+                         for i, tile in enumerate(entry['collision']) if tile == 0x93]
+            route = computers and nav.regions.route(snapshot, mid, computers, cut=bool(snapshot.badges & 2),
+                                                    surf=can_surf(snapshot))
+            if computers and route is not None:
+                choices.append((len(route), mid, computers[0]))
+    return min(choices)[1:] if choices else None
+
+
 def stranded(party, slot):
     """Whether depositing ``slot`` leaves no party Pokémon able to battle, which Gen II refuses."""
     return not any(mon.hp and not mon.egg for i, mon in enumerate(party) if i != slot)
@@ -126,7 +143,7 @@ class Preparation:
     def __init__(self, emu, state):
         self.emu, self.state = emu, state
         self.menu = None
-        self.center = None
+        self.center, self.searched = None, 0
         self.claimed = False
         self.released, self.value = None, ''
         # The spares the plan kept while their release was open (ledger.member). A release moves every later row
@@ -369,19 +386,12 @@ class Preparation:
             target, point = data.map_ids['POKECENTER_2F'], (3, 4)
         else:
             if self.center is None:
-                choices = []
-                for mid, entry in data.maps.items():
-                    if entry['constant'].endswith('POKECENTER_1F'):
-                        computers = [(i % entry['width'], i // entry['width'] + 1)
-                                     for i, tile in enumerate(entry['collision']) if tile == 0x93]
-                        if not computers:
-                            continue
-                        route = policy.nav.regions.route(snapshot, mid, computers, cut=bool(snapshot.badges & 2), surf=surf)
-                        if route is not None:
-                            choices.append((len(route), mid, computers[0]))
-                if not choices:
-                    raise ValueError('No reachable Pokémon Center for this offer')
-                self.center = min(choices)[1:]
+                self.center = nearest_center(policy.nav, data, snapshot)
+                if self.center is None:
+                    self.searched += 1
+                    if self.searched >= CENTER_LOOKS:
+                        raise ValueError('No reachable Pokémon Center for this offer')
+                    return Action(None, 0, 24)
             target, point = self.center
         path = policy.nav.toward(snapshot, target, [point], emu.pb.memory, surf=surf)
         policy.mode = 'Prepare the Cable Club exchange'

@@ -1412,6 +1412,35 @@ def test_trade_preparation_heals_poison_before_freezing_the_source(real_data, mo
     assert controller.state.get('phase') != 'ready'
 
 
+@pytest.mark.parametrize('blind, found', [(1, True), (10 ** 6, False)])
+def test_preparation_looks_again_for_a_center_before_it_gives_up(real_data, monkeypatch, blind, found):
+    from pokesim.gen2 import preparation
+    monkeypatch.setattr(preparation, 'update_world', lambda *args: None)
+    monkeypatch.setattr(preparation, 'current_screen', lambda *args: 'overworld')
+    monkeypatch.setattr(preparation, 'Memory', lambda *args: SimpleNamespace(byte=lambda name: 0))
+    offer = SimpleNamespace(species=27, box=3, position=1, hp=20, egg=False, status=0, moves=(10,), held_item=0)
+    monkeypatch.setattr(preparation, 'selected', lambda *args: ('box', 1, offer))
+    answers = iter([None] * blind)
+    monkeypatch.setattr(preparation, 'nearest_center', lambda *args: next(answers, (7, (9, 1))))
+    policy = SimpleNamespace(
+        in_league=lambda snapshot: False, mode=None, heal=SimpleNamespace(offer=lambda policy, snapshot: (None, None)),
+        walk=lambda snapshot, memory, path: SimpleNamespace(button='down'),
+        nav=SimpleNamespace(observe=lambda snapshot: None, toward=lambda *args, **kwargs: ['walk'],
+                            collision=lambda *args: [], regions=SimpleNamespace(observe=lambda *args: None)))
+    emu = SimpleNamespace(policy=policy, data=real_data, frame=0, pb=SimpleNamespace(memory={}))
+    controller = preparation.Preparation(emu, {'started_frame': 0, 'trade_key': 'k', 'manual': True})
+    party = (SimpleNamespace(species=3, hp=90, egg=False, status=0, moves=(22,), held_item=0),)
+    snapshot = SimpleNamespace(in_battle=False, map=real_data.map_ids['ROUTE_26'], x=5, y=4, text='', tiles=[''] * 18, badges=0,
+                               party=party, stored=(offer,), active_box=0, box_counts=(19,) + (20,) * 13)
+    assert controller.advance(snapshot).button is None
+    if found:
+        assert controller.advance(snapshot).button == 'down' and controller.center == (7, (9, 1))
+    else:
+        with pytest.raises(ValueError, match='No reachable'):
+            for _ in range(preparation.CENTER_LOOKS):
+                controller.advance(snapshot)
+
+
 def test_time_capsule_preparation_heals_before_depositing_the_last_pokemon_that_can_battle(real_data, monkeypatch):
     # The lead has fainted and the other member cannot enter the Time Capsule. The game refuses to deposit
     # the last healthy one.

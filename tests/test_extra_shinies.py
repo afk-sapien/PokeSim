@@ -1,6 +1,7 @@
 """An extra shiny goes to a linked adventure that gains it while a better one of its species stays
 (worth.extra_shinies), and never otherwise."""
 import random
+import threading
 import time
 import uuid
 from contextlib import closing
@@ -11,6 +12,7 @@ import pytest
 from pokesim import pcvalue
 from pokesim.app import coordinator as coordinator_module
 from pokesim.app import trade_settings
+from pokesim.app.errors import Conflict
 from pokesim.gen2 import trading
 from pokesim.pcvalue import incoming, rate
 from pokesim.runtime.participant import PREFIX, Participant, wanted_shinies
@@ -219,35 +221,72 @@ def test_the_last_check_lets_a_plain_one_pass_until_it_is_locked():
         participant(lambda: rate([pcvalue.replace(sent, locked=True)], pc.inputs)).better_stays({}, None, 0)
 
 
-def test_a_lock_is_heeded_until_an_automatic_trade_is_staged(setup):  # noqa: F811
+@pytest.mark.parametrize('first', ['lock', 'last step'])
+def test_a_lock_and_the_last_step_of_a_trade_never_both_win(setup, first):  # noqa: F811
     c, aid = setup.coordinator, setup.data['left_id']
-    assert c.heeds_lock(aid)
-    row = c.propose(setup.data)
-    assert c.reserved(aid)
-    for phase, heeded in (('preparing', True), ('trading', True), ('staging', False), ('committed', False)):
-        setup.registry.update_transaction(row['id'], phase=phase, **({'decision': 'COMMIT'} if phase == 'committed' else {}))
-        assert c.heeds_lock(aid) is heeded
+    row, locked, answers = c.propose(setup.data), [], []
+    peer, cable = setup.peers[aid], c._run_cable
+    ask = peer.request
+
+    def lock():
+        try:
+            answers.append(c.lock(aid, '0', lambda: locked.append('0') or 'saved'))
+        except Conflict as error:
+            answers.append(str(error))
+    press = threading.Thread(target=lock)
+
+    def run_cable(*args):
+        if first == 'lock':
+            press.start()
+            press.join(5)
+        return cable(*args)
+
+    def request(method, path, data=None, timeout=None):
+        if path.endswith('/stage'):
+            if locked:
+                raise ValueError('This Pokémon was locked')
+            press.start()
+            # The lock has to wait here until the exchange is final.
+            press.join(0.3)
+            assert press.is_alive() and not answers
+        return ask(method, path, data, timeout)
+    c._run_cable, peer.request = run_cable, request
+    result = c.execute(row['id'])
+    press.join(5)
+    if first == 'lock':
+        assert (result['decision'], locked, answers) == ('ABORT', ['0'], ['saved'])
+    else:
+        assert (result['decision'], locked) == ('COMMIT', [])
+        assert answers == ['This Pokémon is being traded right now']
 
 
 def test_a_lock_never_stops_a_trade_a_person_set_up(setup, monkeypatch):  # noqa: F811
     c, aid = setup.coordinator, setup.data['left_id']
-    row = {'decision': None, 'phase': 'preparing', 'plan': {'participants': [aid], 'manual': True}}
+    row = {'decision': None, 'plan': {'participants': [aid], 'left_key': 'a', 'right_key': 'b', 'manual': True}}
     monkeypatch.setattr(c.registry, 'transactions', lambda unresolved: [row])
-    assert not c.heeds_lock(aid)
+    for key, said in (('a', 'being traded right now'), ('other', 'when it is over')):
+        with pytest.raises(Conflict, match=said):
+            c.lock(aid, key, lambda: pytest.fail('saved'))
     row['plan'].pop('manual')
-    assert c.heeds_lock(aid)
+    assert c.lock(aid, 'a', lambda: 'saved') == 'saved'
 
 
-def test_a_lock_reaches_the_game_during_a_trade_that_heeds_it(library, people, monkeypatch):  # noqa: F811
-    coordinator, heeds = library.manager.coordinator, [True]
+def test_the_page_gets_the_answer_of_a_lock_during_a_trade(library, people, monkeypatch):  # noqa: F811
+    coordinator, asked = library.manager.coordinator, []
     monkeypatch.setattr(coordinator, 'reserved', lambda aid: True)
-    monkeypatch.setattr(coordinator, 'heeds_lock', lambda aid: heeds[0])
+    monkeypatch.setattr(coordinator, 'lock', lambda aid, key, save: asked.append((aid, key)) or save())
     alice = library.login('alice')
     lock = lambda: alice.post(f'/games/{people.red}/api/trading/preferences', json={'key': 'k', 'state': 'keep'})  # noqa: E731
-    assert lock().status_code == 200 and len(library.forwarded) == 1
+    answer = lock()
+    assert (answer.status_code, answer.json(), asked) == (200, {'ok': True}, [(people.red, 'k')])
     assert alice.post(f'/games/{people.red}/api/control', json={'action': 'pause'}).status_code == 409
-    heeds[0] = False
-    assert lock().status_code == 409 and len(library.forwarded) == 1
+
+    def refuse(*args):
+        raise Conflict('This Pokémon is being traded right now')
+    monkeypatch.setattr(coordinator, 'lock', refuse)
+    answer = lock()
+    assert (answer.status_code, answer.json()['detail']) == (409, 'This Pokémon is being traded right now')
+    assert not library.forwarded
 
 
 def test_a_bad_wish_is_refused():

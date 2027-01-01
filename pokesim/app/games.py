@@ -311,17 +311,36 @@ class Games:
             if response is not None:
                 return response
         child = stopped_view or self.manager.supervisor.child(aid)
-        if request.method == 'POST' and path in QUEUE_EDITS:
-            # The queue does not touch the game, so an edit goes through while a trade holds the adventure.
-            if refused := await run_in_threadpool(self.in_trade, aid, body):
-                raise HTTPException(409, refused)
-        elif request.method == 'POST' and await run_in_threadpool(self.trade_refuses, aid, path):
-            raise HTTPException(409, 'A trade holds this adventure')
+        if request.method == 'POST':
+            response = await run_in_threadpool(self.during_trade, aid, path, body, role, child)
+            if response is not None:
+                return response
         return await self.worker_answer(aid, path, request, viewer, body, role, child)
 
-    def trade_refuses(self, aid, path):
-        coordinator = self.manager.coordinator
-        return coordinator.reserved(aid) and not (path == 'api/trading/preferences' and coordinator.heeds_lock(aid))
+    def during_trade(self, aid, path, body, role, child):
+        """What a write gets while a trade may hold the adventure, or None when it goes to the worker as always."""
+        if path in QUEUE_EDITS:
+            # The queue does not touch the game, so an edit goes through while a trade holds the adventure.
+            if refused := self.in_trade(aid, body):
+                raise HTTPException(409, refused)
+        elif self.manager.coordinator.reserved(aid):
+            if path == 'api/trading/preferences':
+                return JSONResponse(self.lock_in_trade(aid, body, role, child))
+            raise HTTPException(409, 'A trade holds this adventure')
+        return None
+
+    def lock_in_trade(self, aid, body, role, child):
+        """Save a lock while an exchange holds the adventure, or refuse it."""
+        try:
+            edit = json.loads(body or b'{}')
+            key = edit.get('key')
+        except (ValueError, AttributeError) as error:
+            raise HTTPException(422, 'That lock could not be read') from error
+        try:
+            return self.manager.coordinator.lock(aid, key, lambda: child.request(
+                'POST', '/api/trading/preferences', edit, headers={ROLE_HEADER: role} if role in {'player', 'manager'} else {}))
+        except httpx.HTTPError as error:
+            raise HTTPException(503, 'The adventure is reconnecting') from error
 
     def in_trade(self, aid, body):
         """Why a request for a Pokémon cannot join the queue, since only the Library knows its trades, or ''."""
