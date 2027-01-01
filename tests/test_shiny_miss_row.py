@@ -299,7 +299,7 @@ def test_gen2_a_shiny_the_reserve_refuses_names_the_reserve(real_data, monkeypat
     from pokesim.gen2 import release
     from pokesim.gen2.policy import Policy
     data = real_data
-    monkeypatch.setattr(release, 'reserve_allows', lambda *args: False)
+    monkeypatch.setattr(release, 'full', lambda *args: True)
     policy = Policy(data)
     policy.battle_task = lambda task, snapshot, mem: SimpleNamespace(button=task.key())
     policy.remedy = lambda *args, **kwargs: False

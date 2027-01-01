@@ -71,28 +71,13 @@ def test_cable_demand_for_a_hitmon_breeds_tyrogue_and_waits_for_box_space(real_d
     policy = planner(real_data, {237: 1})
     journey(policy, snapshot((hitmonlee, ditto)), Goal)
     assert policy.collection['breeding']['target'] == 236
-    policy = planner(real_data, {237: 1})
-    assert journey(policy, snapshot((hitmonlee, ditto), boxes=(20,) * 13 + (18,)), Goal) is None
+    # Nothing may go here, so the last free place is left alone.
+    for free, breeds in ((1, False), (2, True)):
+        policy, state = planner(real_data, {237: 1}), snapshot((hitmonlee, ditto), boxes=(20,) * 13 + (20 - free,))
+        state.party = full_game().party
+        assert (journey(policy, state, Goal) is not None) is breeds
     policy = planner(real_data, {})
     assert pairings(policy, snapshot((hitmonlee, ditto))) == []
-
-
-def test_an_egg_of_a_species_held_needs_three_free_places(real_data):
-    from pokesim.gen2.breeding import EGG_PLACES, pairings
-    pair = mon(16, 'Female', dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))
-    boxes = lambda free: (20,) * 13 + (20 - free,)  # noqa: E731
-    policy = planner(real_data, {})
-    assert pairings(policy, snapshot(pair, boxes=boxes(EGG_PLACES - 1)), spare=True) == []
-    assert pairings(policy, snapshot(pair, boxes=boxes(EGG_PLACES)), spare=True)
-    # Two that wait at the Day Care need their places back.
-    away = snapshot(pair, boxes=boxes(EGG_PLACES + 1))
-    away.daycare = mon(19), mon(21)
-    assert pairings(policy, away, spare=True) == []
-    # The egg of a missing entry may take the reserve, but never the last place. The party has five places here.
-    missing = snapshot(pair, boxes=boxes(0), owned=set(range(1, 252)) - {16})
-    assert pairings(policy, missing)
-    missing.party = full_game().party[:5]
-    assert pairings(policy, missing) == []
 
 
 def full_game(**changes):
@@ -105,75 +90,28 @@ def full_game(**changes):
 
 
 def test_the_free_places_leave_out_the_parents_and_the_egg_on_their_way(real_data):
-    from pokesim.gen2.release import last_place, room
+    from pokesim.gen2.release import full, room
     policy = planner(real_data, {})
     state = snapshot([], boxes=(20,) * 13 + (16,))
     state.party, state.daycare = full_game().party, (mon(16), mon(132))
     assert room(policy, state) == 2
     policy.collection['breeding'] = {'target': 16}
-    assert room(policy, state) == 1 and last_place(policy, state)
+    assert room(policy, state) == 1 and full(policy, state)
     # The egg is held now and fills a place of its own.
     policy.collection['breeding']['hatched'] = True
-    assert room(policy, state) == 2 and not last_place(policy, state)
-
-
-def lodging(data, locked=()):
-    """A fresh policy, as after a restart, whose PC may let nothing go."""
-    from pokesim import pcvalue
-    policy = planner(data, {})
-    policy.no_room = lambda state: not state.can_catch
-    policy.person = lambda state, key, label, *place: Goal(key, label, place[0], 1, 1)
-    policy.pc_rated = lambda state: [SimpleNamespace(status='floor', reason='Keep', entry=pcvalue.Entry(
-        None, (mon.species, 0), mon.name, mon.level, dvs=mon.dvs, locked=mon.species in locked)) for mon in state.party]
-    return policy
-
-
-def left_there(policy, state):
-    """The (Day Care place, party slot) of the lodger, or None."""
-    from pokesim.gen2.breeding import arrive, lodge
-    policy.goal = lodge(policy, state, Goal)
-    if policy.goal is None:
-        return None
-    assert policy.goal.key.startswith('collection_breed_leave_') and arrive(policy, state) == 'a'
-    return policy.menu.parent, policy.menu.slot
-
-
-def test_a_full_game_leaves_a_level_100_at_the_day_care(real_data):
-    # Slot 0 leads, slot 5 is below level 100.
-    assert left_there(lodging(real_data), full_game()) == (1, 1)
-    assert left_there(lodging(real_data, locked=(19, 20)), full_game()) == (1, 3)
-    assert left_there(lodging(real_data, locked=(19, 20, 21, 22)), full_game()) is None
-    # The only one that knows Surf stays to walk, and a shiny stays.
-    state = full_game()
-    state.party[0].moves, state.party[1].moves, state.party[2].dvs = (33, 0, 0, 0), (57, 0, 0, 0), (0, 2, 10, 10, 10)
-    assert left_there(lodging(real_data), state) == (1, 3)
-    # The one that would breed with the lodger there stays, and so does everyone while both places are taken.
-    assert left_there(lodging(real_data), vary(daycare=(None, mon(19, 'Female', level=100, dvs=(7,) * 5)))) == (0, 3)
-    assert left_there(lodging(real_data), vary(daycare=(mon(50), mon(51)))) is None
-    # The last level 100 stays to fight.
-    state = full_game()
-    for member in (state.party[0], *state.party[2:]):
-        member.level = 60
-    assert left_there(lodging(real_data), state) is None
-    # While something may go or a place is free, nobody leaves.
-    assert left_there(lodging(real_data), vary(can_catch=True)) is None
-
-
-def vary(**changes):
-    state = full_game()
-    vars(state).update(changes)
-    return state
+    assert room(policy, state) == 2 and not full(policy, state)
 
 
 def test_the_lodger_comes_home_once_its_place_leaves_the_last_one_free(real_data):
-    from pokesim.gen2.breeding import arrive, lodge
+    from pokesim.gen2.breeding import arrive, fetch_lodger
     inside = mon(19, level=100, experience=1000000, box=None)
 
     def home(boxed, party=5, money=5000):
-        policy = lodging(real_data)
-        state = vary(can_catch=True, daycare=(None, inside), box_counts=(20,) * 13 + (20 - boxed,), active_box=13, money=money)
-        state.party = state.party[:party]
-        policy.goal = lodge(policy, state, Goal)
+        policy, state = planner(real_data, {}), full_game()
+        policy.person = lambda state, key, label, *place: Goal(key, label, place[0], 1, 1)
+        vars(state).update(can_catch=True, daycare=(None, inside), box_counts=(20,) * 13 + (20 - boxed,), active_box=13,
+                           money=money, party=state.party[:party])
+        policy.goal = fetch_lodger(policy, state, Goal)
         return policy, state
     # One free party slot is the last place.
     assert home(0)[0].goal is None
@@ -228,57 +166,18 @@ def test_the_species_bred_last_waits_for_the_others(real_data):
     assert set(bred[:2]) == {133, 236} and bred[2:] == bred[:2]
 
 
-def short_of_room(*more, free=5):
-    """A game with few free places that could breed Eevee and Tyrogue and holds ``more``."""
-    return snapshot((mon(106, dvs=(10, 9, 8, 7, 6)), mon(196, dvs=(1, 2, 3, 4, 5)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7)), *more),
-                    boxes=(20,) * 13 + (20 - free,))
-
-
-def test_short_of_room_only_one_egg_waits_and_it_hatches(real_data):
-    from pokesim.gen2.breeding import hatching, pairings
-    policy = planner(real_data, {})
-    for free, breeds in ((5, False), (6, True)):
-        assert pairings(policy, short_of_room(free=free), spare=True)
-        assert bool(pairings(policy, short_of_room(*spare_eggs(1), free=free), spare=True)) is breeds
-    # The PC would not keep what is in it, and it hatches all the same.
-    state = short_of_room(mon(215, box=1, dvs=(15,) * 5), *spare_eggs(1))
-    policy, state = hatcher(real_data, [lead()], state.stored, boxes=state.box_counts, owned=set(range(1, 252)))
-    assert hatching(policy, state, Goal) is not None
-
-
-def test_short_of_room_the_last_egg_is_never_laid_again(real_data):
-    from pokecore.identity import family
-    from pokesim.gen2.breeding import next_pair
-    from pokesim.planning.jobs import BREED
-    from pokesim.planning.rotation import Work
-    for free, again in ((5, False), (6, True)):
-        policy, view = planner(real_data, {}), short_of_room(free=free)
-        view.stored = view.stored[1:]
-        assert next_pair(policy, view)[0] == 133
-        policy.turns.rotation.begin(Work(BREED, family(133)))
-        assert bool(next_pair(policy, view)) is again
-
-
-def test_short_of_room_an_egg_of_a_species_not_held_goes_first(real_data):
-    from pokesim.gen2.breeding import next_pair
-    for free, target in ((5, 133), (6, 236)):
-        # A linked game asks for a Hitmontop, and a Tyrogue is held.
-        policy = planner(real_data, {237: 1})
-        assert next_pair(policy, short_of_room(mon(236, dvs=(1, 1, 1, 1, 1)), free=free))[0] == target
-
-
 def test_a_pair_bred_short_of_room_brings_both_parents_home(real_data):
-    """Three free places hold the egg and leave two, whatever the party has to put away for the way there and back."""
-    from pokesim.gen2.breeding import EGG_PLACES, pairings
-    from pokesim.gen2.release import last_place, room
-    state, policy = short_of_room(free=EGG_PLACES), planner(real_data, {})
+    """Two free places hold the egg and leave one, whatever the party has to put away for the way there and back."""
+    from pokesim.gen2.breeding import pairings
+    from pokesim.gen2.release import full, room
+    first, second = mon(106, dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))
+    state, policy = snapshot((first, second), boxes=(20,) * 13 + (18,)), planner(real_data, {})
     state.party = full_game().party
-    assert pairings(policy, state, spare=True) and room(policy, state) == EGG_PLACES
-    first, _, second = state.stored
-    state.stored, state.daycare, state.box_counts = (state.stored[1],), (first, second), (20,) * 13 + (20 - EGG_PLACES - 2,)
+    assert pairings(policy, state, spare=True) and room(policy, state) == 2
+    state.stored, state.daycare, state.box_counts = (), (first, second), (20,) * 13 + (16,)
     policy.collection['breeding'] = {'target': 236, 'parents': [], 'species': [106, 132], 'duplicate': True}
     # A catch may not take the places of the parents and the egg.
-    assert room(policy, state) == EGG_PLACES - 1 and not last_place(policy, state)
+    assert room(policy, state) == 1 and full(policy, state)
 
 
 def test_the_last_parent_of_a_single_source_family_stays_home(real_data):
@@ -469,7 +368,7 @@ def test_hatching_waits_for_a_free_box_slot(real_data):
     assert hatching(policy, state, Goal).key == 'collection_hatch_pc'
 
 
-SHORT = (20,) * 13 + (18,)    # Two free slots, below the reserve of five.
+SHORT = (20,) * 13 + (18,)    # Two free slots of the ten kept free.
 
 
 def spare_eggs(count, start=0):
@@ -560,12 +459,13 @@ def test_with_every_box_and_the_party_full_no_egg_is_fetched(real_data):
 def test_eggs_hatch_at_the_last_place_without_taking_it(real_data):
     """A carried egg holds a party place and gives its box place back, so it counts once and so does what hatches."""
     from pokesim.gen2.breeding import pairings
-    from pokesim.gen2.release import last_place, room
+    from pokesim.gen2.release import full, room
     eevee, ditto = mon(196, dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))
-    party = [lead(), *(mon(143, box=None, level=50 + i, dvs=(i,) * 5) for i in range(5))]
+    # One of each, so nothing may go once one is put away for an egg.
+    party = [lead(), *(mon(species, box=None, level=50 + species) for species in (19, 21, 23, 27, 29))]
     policy, state = hatcher(real_data, party, [eevee, ditto, *spare_eggs(2)], boxes=(20,) * 13 + (19,))
     policy.demand = {196: 1}
-    assert last_place(policy, state) and not pairings(policy, state)
+    assert room(policy, state) == 1 and full(policy, state) and not pairings(policy, state)
     fetch_all(policy, state, Goal)
     carried = [row for row in state.party if row.egg]
     assert len(carried) == 2 and room(policy, state) == 1
@@ -766,7 +666,7 @@ def test_eggs_of_a_registered_species_never_hold_up_training(real_data, monkeypa
     policy, state = hatcher(real_data, party[:5], [mon(215, box=1), *sneasel], owned=owned)
     assert hatching(policy, state, Goal) is None
     # First no Sneasel is held, then the egg has rarer DVs than the held one.
-    for stored in (sneasel, [mon(215, box=1), egg(215, box=0, dvs=(9,) * 5)]):
+    for stored in (sneasel, [mon(215, box=1, dvs=(5,) * 5), egg(215, box=0, dvs=(9,) * 5)]):
         policy, other = hatcher(real_data, party[:5], stored, owned=owned)
         assert hatching(policy, other, Goal).key == 'collection_hatch_pc'
     policy, state = hatcher(real_data, party[:5], [mon(215, box=1), *sneasel], owned=owned)

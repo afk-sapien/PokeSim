@@ -15,9 +15,10 @@ SEARCH = {'kind': 'shiny', 'species': 16, 'row': {'map': 5, 'method': 'grass', '
 
 @pytest.fixture
 def finished(data, monkeypatch):
-    """A run with the story, the Pokédex, the Tower and the training done, and its patrols."""
+    """A run with the story, the Pokédex, the Tower and the training done and one of each species held, and its patrols."""
     journey_of_postgame = postgame.journey
     patrols = stub_activities(monkeypatch)
+    monkeypatch.setattr(collection, 'none_held', lambda *args: frozenset())
     monkeypatch.setattr(postgame, 'journey', journey_of_postgame)
     monkeypatch.setattr(postgame, 'trainee', lambda *args: None)
     monkeypatch.setattr(postgame, 'quality', lambda *args: None)

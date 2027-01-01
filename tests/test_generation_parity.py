@@ -380,9 +380,9 @@ def test_gen2_planner_releases_reach_the_journal_as_gen1_releases_do():
     assert refused.observe(None, held, data, Event) == [] and refused.member is None
 
 
-def test_a_full_box_frees_a_slot_from_an_own_spare_in_both_generations(monkeypatch):
-    """In Gen II each Snorlax holds Leftovers a plan wants, and the stronger copy keeps one. A stranger's copy is
-    worth more, so it goes after the own spare."""
+def test_a_full_box_frees_a_slot_from_the_most_common_spare_in_both_generations(monkeypatch):
+    """In Gen II each Snorlax holds Leftovers a plan wants, and the stronger copy keeps one. Who caught a copy
+    changes nothing."""
     from test_gen2_storage_ledger import BOX_CAPACITY, Owned, mon
     from test_release_origins import ONE_NEEDED, STRANGER, snapshot as gen1_snapshot, stored
 
@@ -390,8 +390,8 @@ def test_a_full_box_frees_a_slot_from_an_own_spare_in_both_generations(monkeypat
     from pokesim.policies.team import release_target
     best, weak = stored(0, 143, level=60, dvs=(14,) * 5), stored(1, 143, dvs=(3,) * 5)
     stranger = stored(2, 143, dvs=(1,) * 5, trainer_id=STRANGER)
-    assert release_target(gen1_snapshot([best, weak, stranger], **ONE_NEEDED)) == (0, 1)
-    assert release_target(gen1_snapshot([best, stranger], **ONE_NEEDED)) == (0, 2)
+    assert release_target(gen1_snapshot([best, weak, stranger], **ONE_NEEDED)) == (0, 2)
+    assert release_target(gen1_snapshot([best, weak], **ONE_NEEDED)) == (0, 1)
 
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     leftovers = 146

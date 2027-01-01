@@ -66,9 +66,9 @@ def test_a_missing_entry_goes_before_a_present():
 
 
 def pc(goes):
-    """A PC in which one may go or none."""
-    low, high = (Entry((0, place), (16, 0), 'Pidgey', 5, dvs=(place,) * 5) for place in (1, 2))
-    return rate([low, high] if goes else [])
+    """A PC in which one may go or none. A trade takes neither, as the level 100 one waits for its shiny."""
+    shiny, top = Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(10,) * 5), Entry((0, 2), (16, 0), 'Pidgey', 100, dvs=(2,) * 5)
+    return rate([shiny, top] if goes else [])
 
 
 def test_at_the_last_place_a_present_is_caught_only_when_one_may_go():

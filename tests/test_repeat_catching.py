@@ -138,21 +138,21 @@ def test_a_copy_for_a_peer_is_hunted_only_while_its_battles_would_keep_the_worst
     c.set_demand({69: 2})
     monkeypatch.setattr(c, 'sources', lambda: {sid(69): [{'method': 'grass', 'map': MAPS['ROUTE_1'], 'level': 3}]})
     monkeypatch.setattr(c, 'available', lambda s, source: True)
-    # One Bellsprout, and eleven spare Pidgeys with the best DVs.
+    # One Bellsprout, and five spare Pidgeys with the best DVs.
     copies = [stored(0, species=sid(69), level=10), *(stored(1 + i, species=sid(16), level=30, dvs=(15,) * 5)
-                                                       for i in range(12))]
+                                                       for i in range(6))]
 
     def view(boxes):
         return state(map=MAPS['ROUTE_1'], owned=frozenset(range(1, 152)), money=50000, box_counts=boxes,
                      hall_of_fame_count=1, stored_details=tuple(copies),
                      stored_pokemon=tuple((p.box, p.species, p.level, p.nick) for p in copies))
 
-    # With one free slot, the visit a catch brings releases ten of the Pidgeys, each rarer than every wild
-    # Bellsprout, so the battle runs from the worst one and from a perfect one too.
+    # With one free slot, the visit a catch brings wants ten places. It lets the five Pidgeys go and then the worse
+    # Bellsprout, so the battle runs from the worst one and keeps a perfect one.
     full = view((20,) * 11 + (19,))
     assert not improves(full, sid(69), (0,) * 5, policy.catch_rating(full))
-    assert not improves(full, sid(69), (15,) * 5, policy.catch_rating(full))
-    assert hunted(c, full) == []
+    assert improves(full, sid(69), (15,) * 5, policy.catch_rating(full))
+    assert True not in hunted(c, full)
     roomy = view((10,) * 12)
     assert improves(roomy, sid(69), (0,) * 5, policy.catch_rating(roomy))
     assert hunted(c, roomy) == [True]
@@ -192,16 +192,14 @@ def test_a_battle_keeps_every_copy_its_gen1_hunt_opened_for(monkeypatch):
 
 
 def reserve_views():
-    """(policy, view with box room, view with one free slot). A linked adventure asks for two Bellsprout, one is held,
-    and eleven spare Pidgeys may go for any copy. The last free slot takes only an upgrade, so there the battle
-    runs from every copy that is not rarer than the held one."""
+    """(policy, view with box room, view with one free slot). A linked adventure asks for two Bellsprout and one is held.
+    Nothing in the PC may go, so the battle at the last free slot runs from every copy."""
     from pokesim.policies.strategic import StrategicPolicy
     from test_duplicates import stored
     policy = StrategicPolicy(1)
     policy.collection.completed_champion = True
     policy.collection.set_demand({69: 2})
-    copies = [stored(0, species=sid(69), level=10), *(stored(1 + i, species=sid(16), level=30, dvs=(0,) * 5)
-                                                       for i in range(11))]
+    copies = [stored(0, species=sid(69), level=10), stored(1, species=sid(16), level=30, dvs=(0,) * 5)]
     party = tuple(mon(hp=100, max_hp=100, level=40) for _ in range(6))
 
     def view(boxes):
@@ -260,7 +258,7 @@ def test_a_peer_hunt_whose_battle_refuses_its_target_ends_and_does_not_reopen(mo
     c.observe(roomy)
     fight = replace(last_slot, frame=120, in_battle=1)
     assert c.repeat_target(sid(69), MAPS['ROUTE_1'], fight, (0, 2, 2, 2, 2), policy.catch_rating(fight)) is None
-    assert c.refusal == pcvalue.UPGRADE_ONLY
+    assert c.refusal == pcvalue.FULL_LOCKED
     c.observe(fight)
     assert c.project is not None, 'the battle is not left'
     c.observe(replace(last_slot, frame=240))
@@ -327,7 +325,7 @@ def test_demand_keeps_needed_copies_without_blocking_all_duplicate_cleanup():
     policy = StrategicPolicy(1)
     copies = [stored(i, species=sid(69), level=10 + i) for i in range(3)]
     copies += [stored(3, species=sid(16), level=30), stored(4, species=sid(16), level=40)]
-    # Nine free slots, so a refill to BOX_REFILL frees one.
+    # Nine free slots, so a visit frees one.
     s = replace(snapshot(copies), box_counts=(20,) * 11 + (11,))
     policy.collection.set_demand({69: 3})
     assert policy._release_target(s) == (0, 3), 'the needed copies wait behind every spare'

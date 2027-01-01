@@ -188,16 +188,16 @@ def test_gen2_a_missing_entry_takes_the_last_place_but_not_the_one_of_the_day_ca
         bug_contest=False)
     mem = SimpleNamespace(byte=lambda name: 0, read=lambda name, size: b'\xff' * size)
     throw = ('Throw', real_data.items['POKE_BALL'])
-    assert room(policy, snapshot) == pcvalue.UPGRADE_RESERVE
+    assert room(policy, snapshot) == 1
     assert fight(policy, snapshot, mem).button == throw and not policy.boxes_full
+    # So may a shiny of a species in the Pokédex.
+    snapshot.owned, snapshot.enemy_shiny, snapshot.roamers, snapshot.event = {16, 157}, True, (), lambda flag: True
+    shiny = SimpleNamespace(byte=mem.byte, read=lambda name, size: b'\x2a\xaa' if name == 'wEnemyMonDVs' else b'\xff' * size)
+    assert fight(policy, snapshot, shiny).button == throw
+    snapshot.owned, snapshot.enemy_shiny = {16}, False
     snapshot.daycare = (party[0], None)
     assert fight(policy, snapshot, mem).button != throw and policy.boxes_full
     assert pcvalue.boxes_full(policy.boxes_full, room(policy, snapshot))
-    # A shiny met by chance is always kept, so it alone may take the place.
-    snapshot.enemy_shiny, snapshot.roamers, snapshot.event = True, (), lambda flag: True
-    shiny = SimpleNamespace(byte=mem.byte, read=lambda name, size: b'\x2a\xaa' if name == 'wEnemyMonDVs' else b'\xff' * size)
-    assert fight(policy, snapshot, shiny).button == throw
-    snapshot.enemy_shiny = False
     spare = pcvalue.Entry((0, 1), (16, 0), 'Pidgey', 5, dvs=(1,) * 5)
     policy.pc_rated = lambda snapshot, extra=(): pcvalue.rate([floor, spare, *extra])
     assert fight(policy, snapshot, mem).button == throw and not policy.boxes_full
