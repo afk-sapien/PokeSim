@@ -194,8 +194,9 @@ class BattlePart:
     def _judge_copy(self, snapshot, species, legendary):
         """Whether the PC would keep one more copy of an owned species, and whether this battle catches it."""
         from ..quests import LEGEND_TRIPS
+        from ..breeding import takes_egg_place
         from ..release import keeps_another
-        kept = keeps_another(self, snapshot, species, dvs=self.reads.enemy.dvs)
+        kept = not takes_egg_place(self, snapshot, species) and keeps_another(self, snapshot, species, dvs=self.reads.enemy.dvs)
         # On a trip to a static legendary a better copy could fill the storage and send the run back to a PC.
         upgrade = kept and (legendary or getattr(self.goal, 'key', None) not in LEGEND_TRIPS)
         if not upgrade and species in self.returned and species in {243, 244, 245, 249, 250, 251}:

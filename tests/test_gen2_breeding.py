@@ -267,6 +267,22 @@ def test_short_of_room_an_egg_of_a_species_not_held_goes_first(real_data):
         assert next_pair(policy, short_of_room(mon(236, dvs=(1, 1, 1, 1, 1)), free=free))[0] == target
 
 
+def test_a_chance_catch_leaves_an_egg_its_places(real_data, monkeypatch):
+    from pokesim.gen2 import postgame
+    from pokesim.gen2.breeding import EGG_PLACES, takes_egg_place
+    policy, hunt = planner(real_data, {}), {}
+    monkeypatch.setattr(postgame, 'hunt_project', lambda policy: hunt)
+    assert takes_egg_place(policy, short_of_room(free=EGG_PLACES), 16)
+    assert not takes_egg_place(policy, short_of_room(free=EGG_PLACES + 1), 16)
+    # A copy of a species held must be rarer, and the PC rating judges that.
+    assert not takes_egg_place(policy, short_of_room(mon(16), free=EGG_PLACES), 16)
+    hunt['species'] = 16
+    assert not takes_egg_place(policy, short_of_room(free=EGG_PLACES), 16)
+    assert takes_egg_place(policy, short_of_room(free=EGG_PLACES), 19)
+    policy.demand = {19: 1}
+    assert not takes_egg_place(policy, short_of_room(free=EGG_PLACES), 19)
+
+
 def test_a_pair_bred_short_of_room_brings_both_parents_home(real_data):
     """Three free places hold the egg and leave two, whatever the party has to put away for the way there and back."""
     from pokesim.gen2.breeding import EGG_PLACES, pairings

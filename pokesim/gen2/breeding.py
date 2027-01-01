@@ -162,6 +162,17 @@ def roomless(policy, snapshot):
     return frozenset() if places(snapshot) >= EGG_PLACES else frozenset(snapshot.owned)
 
 
+def takes_egg_place(policy, snapshot, species):
+    """Whether ``species``, registered but held nowhere and met by chance, would leave fewer than EGG_PLACES. An egg can
+    bring one too. A hunt's own target and a linked game's wish are not met by chance."""
+    from .postgame import hunt_project
+    if places(snapshot) > EGG_PLACES or policy.demand.get(species) or 'red' not in policy.completed:
+        return False
+    hunt = hunt_project(policy) or {}
+    daycare = (mon for mon in getattr(snapshot, 'daycare', None) or () if mon)
+    return species != hunt.get('species') and all(mon.species != species for mon in (*snapshot.party, *snapshot.stored, *daycare))
+
+
 def pairings(policy, snapshot, spare=False):
     """Every Day Care pair worth breeding, as (target, first boxed, second boxed, identities, species). With ``spare``
     the best pair for each species that needs none, whose egg may still hatch into a better copy or a shiny.
