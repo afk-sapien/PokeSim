@@ -348,6 +348,7 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         lost = self.last_battle.observe(snapshot)
         from .. import red
         red.observe(self, snapshot, lost)
+        red.note_win(self, snapshot, Memory(memory, self.data))
         if getattr(snapshot, 'all_fainted', False):
             self.note_boss_loss(snapshot, lost)
         if not snapshot.in_battle:

@@ -34,6 +34,16 @@ def observe(policy, snapshot, lost):
         stand_down(policy, LOST, LOST_REST)
 
 
+def note_win(policy, snapshot, mem):
+    """Close the story's fight with Red on the step his battle ends. His event flag is only set after the credits. The
+    cartridge's own result is asked, since a lost battle also ends before the party shows as fainted. Its top two bits
+    tell of a catch."""
+    fought = policy.last_battle.battle
+    if (policy.battle_began is not None and not snapshot.in_battle and fought is not None
+            and fought.trainer_class == CLASSES['red'] and not mem.byte('wBattleResult') & 0x3F):
+        policy.completed.setdefault('red', snapshot.frame)
+
+
 def affordable(policy, snapshot):
     """Whether the purse buys the whole League kit, and what a loss would leave of the rest or Mom's savings still pay
     what wanted work needs."""
