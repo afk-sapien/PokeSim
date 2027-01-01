@@ -56,11 +56,11 @@ def test_withdrawal_excludes_automatic_and_last_copy_offers():
     assert not routine.offers(normal(data, {key: {'state': 'withdrawn'}}), True)
 
 
-def test_manual_duplicate_expands_offers():
+def test_a_manual_choice_is_offered_and_the_other_copy_stays():
     data = payload()
-    key = preferences.identity(data['storage']['pokemon'][1])
-    offers = routine.offers(normal(data, {key: {'state': 'offered'}}), False)
-    assert len(offers) == 2 and key in {copy.trade_key for copy in offers}
+    other, key = map(preferences.identity, data['storage']['pokemon'])
+    assert [copy.trade_key for copy in routine.offers(normal(data), False)] == [other]
+    assert [copy.trade_key for copy in routine.offers(normal(data, {key: {'state': 'offered'}}), False)] == [key]
 
 
 def test_manual_offer_does_not_bypass_project_or_last_copy_protection():

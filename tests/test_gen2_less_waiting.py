@@ -56,6 +56,8 @@ def stub_activities(monkeypatch, **goals):
                          (gamecorner, 'journey'), (training, 'journey'), (postgame, 'journey'), (explore, 'journey')]:
         goal = goals.get(f'{module.__name__.rsplit(".", 1)[1]}.{name}')
         monkeypatch.setattr(module, name, lambda *args, goal=goal, **kwargs: goal)
+    # The PC counts as holding one of each species.
+    monkeypatch.setattr(collection, 'none_held', lambda *args: frozenset())
     if 'postgame.journey' in goals:
         def search(policy, snapshot, mem, Goal, current_time, kind, start=True):
             """A better-DV hunt, whose record names the turn (gen2/jobs.py)."""
@@ -111,7 +113,7 @@ def test_an_ended_league_run_is_closed_before_anything_may_ask_for_room(data, mo
     stub_activities(monkeypatch)
     asked = {}
     for module, name in [(requests, 'offer'), (quests, 'gifts'), (quests, 'legends'), (celebi, 'journey'),
-                         (contest, 'journey'), (breeding, 'journey'), (breeding, 'lodge')]:
+                         (contest, 'journey'), (breeding, 'journey'), (breeding, 'fetch_lodger')]:
         def ask(first, *args, name=f'{module.__name__}.{name}', **kwargs):
             asked.setdefault(name, collection.league_run_under_way(getattr(first, 'policy', first)))
         monkeypatch.setattr(module, name, ask)
@@ -180,7 +182,7 @@ def test_the_eggs_go_before_the_lodger_at_the_day_care(data, monkeypatch):
     hatch = Goal('collection_hatch_pc', 'Bring eggs from storage to hatch', 'GOLDENROD_POKECENTER_1F', 3, 3)
     home = Goal('collection_breed_pc', 'Make room for the Pokémon at the Day Care', 'GOLDENROD_POKECENTER_1F', 3, 3)
     train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
-    monkeypatch.setattr(breeding, 'lodge', lambda *args: home)
+    monkeypatch.setattr(breeding, 'fetch_lodger', lambda *args: home)
     stub_activities(monkeypatch, **{'breeding.hatching': hatch, 'training.journey': train})
     assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_hatch_pc'
     stub_activities(monkeypatch, **{'training.journey': train})

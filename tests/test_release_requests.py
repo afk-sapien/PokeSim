@@ -8,7 +8,7 @@ from pokesim import config
 from pokesim.gen2 import ledger
 from pokesim.gen2.release import BOX_CAPACITY, pending
 from pokesim.pcvalue import DEADLOCK, LAST_COPY
-from pokesim.planning.ledger import BOX_REFILL
+from pokesim.planning.ledger import ROOM
 from pokesim.policies.team import held_requests, request_slots, requested_slots
 from pokesim.store import Store
 from pokesim.trade import preferences
@@ -206,7 +206,7 @@ class Requests(Policy):
 def test_a_gen2_request_starts_a_visit_and_is_dropped_once_gone():
     weak = mon(1)
     roomy = snapshot([BEST, weak], PARTY)
-    roomy.box_counts = (BOX_CAPACITY - BOX_REFILL,) + (BOX_CAPACITY,) * 13
+    roomy.box_counts = (BOX_CAPACITY - ROOM,) + (BOX_CAPACITY,) * 13
     policy = Requests({key(weak): 'release'})
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     assert pending(policy, roomy)

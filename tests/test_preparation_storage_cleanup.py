@@ -28,8 +28,6 @@ def own_policy(emu):
 
 
 def begin_cleanup(emu, snap, candidate, monkeypatch):
-    # As if a wild Bulbasaur could be caught again (pcvalue.scarce).
-    monkeypatch.setattr('pokesim.policies.team.hard_to_get', lambda version: {})
     own_policy(emu)
     recorders = record_all(monkeypatch)
     preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
@@ -65,7 +63,7 @@ def test_release_in_progress_rechecks_exact_safe_individual(participant, monkeyp
     assert 'no unprotected spare duplicate' in emu.store.get(preparation.KEY)['error']
 
 
-CHARMANDER, EKANS, SANDSHREW, RATTATA, PIDGEY = 0xB0, 0x6C, 0x60, 0xA5, 0x24
+RATTATA, PIDGEY = 0xA5, 0x24
 RARE, COMMON = (15, 15, 15, 15, 14), (9, 8, 9, 8, 7)
 
 
@@ -87,7 +85,6 @@ PROTECTED = {
 
 @pytest.mark.parametrize('level,protect', PROTECTED.values(), ids=PROTECTED)
 def test_making_room_keeps_what_the_games_own_policy_keeps(participant, monkeypatch, level, protect):
-    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 0)
     # A reward adds no points, so this shows whether the rating knows it for one.
     monkeypatch.setitem(WEIGHTS, 'reward', 500)
     emu, snap, candidate = participant
@@ -106,20 +103,6 @@ def test_making_room_keeps_what_the_games_own_policy_keeps(participant, monkeypa
     assert goes('transaction-1') == 2
     protect(policy, second)
     assert goes('transaction-2') > 2
-
-
-@pytest.mark.parametrize('version,position', [('red', 3), ('blue', 1)])
-def test_making_room_knows_what_this_version_catches_again(participant, monkeypatch, version, position):
-    """Red has Ekans in the grass and Blue has Sandshrew, so that one's double goes before the one kept for trades."""
-    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 1)
-    emu, snap, candidate = participant
-    policy, recorders = own_policy(emu), record_all(monkeypatch)
-    policy.collection.version = version
-    full = full_of(snap, candidate, *(stored(place, trainer_id=101 + place, species=species, dvs=dvs) for place, species, dvs in (
-        (1, SANDSHREW, COMMON), (2, SANDSHREW, RARE), (3, EKANS, COMMON), (4, EKANS, RARE))))
-    preparation.begin(emu, identity(asdict(candidate)), 'transaction-1')
-    assert storage_step(emu.preparation, full, storage_menu(2)) == 'a'
-    assert recorders(emu.preparation.storage_cleanup.shortcut).last.position == position
 
 
 @pytest.mark.parametrize('ends', ['cancelled', 'finished'])
@@ -174,10 +157,9 @@ def test_only_offered_spare_and_unique_pokemon_are_never_released(participant):
     assert 'no unprotected spare duplicate' in emu.store.get(preparation.KEY)['error']
 
 
-def test_a_full_game_offers_only_what_leaves_it_a_spare_to_let_go(participant, monkeypatch):
+def test_a_full_game_offers_only_what_leaves_it_a_spare_to_let_go(participant):
     from types import SimpleNamespace
     from pokesim.runtime.participant import Participant
-    monkeypatch.setattr('pokesim.policies.team.hard_to_get', lambda version: {})
     emu, snap, candidate = participant
     own_policy(emu)
     full = full_storage(snap, candidate)

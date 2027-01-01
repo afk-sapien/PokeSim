@@ -23,9 +23,9 @@ def answer(rows):
 
 
 def kin(rows):
-    """The rows of the incoming copy's group, which the verdict reads (pcvalue.held_copies)."""
-    group = rows[-1].entry.group
-    return [(row.entry.slot, row.score, row.status, row.reason, row.rarity) for row in rows if row.entry.group == group]
+    """The rows of the incoming copy's species, which the verdict reads (pcvalue.rarest)."""
+    dex = rows[-1].entry.dex
+    return [(row.entry.slot, row.score, row.status, row.reason, row.rarity) for row in rows if row.entry.dex == dex]
 
 
 def offer(dex, dvs):
@@ -42,10 +42,7 @@ def held_equal(inventory, pc_rated, offers):
     for dex, dvs in offers:
         rows = pc_rated(extra=(pcvalue.incoming(dex, '?', 10, dvs=dvs),))
         assert kin(receiver.rated(offer(dex, dvs))) == kin(rows), (dex, dvs)
-        new = rows[-1]
-        held = [row for row in rows[:-1] if row.entry.group == new.entry.group and row.entry.level >= 10
-                and None not in (row.rarity, new.rarity) and row.rarity <= new.rarity]
-        assert receiver.gain(offer(dex, dvs)).covered is bool(held), (dex, dvs)
+        assert receiver.gain(offer(dex, dvs)).covered is (rows[-1].status == 'spare'), (dex, dvs)
 
 
 def gen1_game(emu):
@@ -69,18 +66,18 @@ GEN1_OFFERS = [(16, (0, 1, 1, 1, 1)), (16, (0, 14, 14, 14, 14)), (20, (0, 2, 2, 
                (4, (0, 6, 6, 6, 6)), (4, (0, 12, 12, 12, 12))]
 
 
-def test_a_gen1_game_offers_its_covered_level_100_until_it_lets_it_go(participant):  # noqa: F811
+def test_a_gen1_game_offers_its_second_level_100_until_it_lets_it_go(participant):  # noqa: F811
     from pokesim.policies.strategic import StrategicPolicy
     emu = participant[0]
     s = replace(snapshot([stored(0, level=100, dvs=(14, 15, 15, 15, 14)), stored(1, level=100, dvs=(9, 9, 9, 9, 9))]), map=89)
     emu.policy, emu.snapshot = StrategicPolicy(7), s
-    offered = lambda: [(row['position'], row['covered']) for row in runtime_inventory(emu, s)['offers']]  # noqa: E731
-    assert offered() == [(2, True)]
+    offered = lambda: [row['position'] for row in runtime_inventory(emu, s)['offers']]  # noqa: E731
+    assert offered() == [2]
     emu.policy.release_spare = 0, 1
     assert offered() == []
 
 
-def test_a_gen1_game_offers_only_the_shiny_a_better_unlocked_one_covers(participant):  # noqa: F811
+def test_a_gen1_game_offers_only_the_shiny_behind_a_better_one_and_no_locked_one(participant):  # noqa: F811
     from dataclasses import asdict
     from pokesim.policies.strategic import StrategicPolicy
     from pokesim.trade.preferences import identity
@@ -89,14 +86,14 @@ def test_a_gen1_game_offers_only_the_shiny_a_better_unlocked_one_covers(particip
     s = replace(snapshot([better, extra]), map=89)
     emu.policy, emu.snapshot = StrategicPolicy(7), s
     emu.policy.trade_preferences = emu.store.trade_preferences
-    offered = lambda: [(row['position'], row['covered'], row['extra_shiny'])  # noqa: E731
-                       for row in runtime_inventory(emu, s)['offers']]
-    assert offered() == [(2, True, True)]
-    for copy in (better, extra):
+    offered = lambda: [(row['position'], row['extra_shiny']) for row in runtime_inventory(emu, s)['offers']]  # noqa: E731
+    assert offered() == [(2, True)]
+    # A lock on the better one keeps it, so the other may still go.
+    for copy, left in ((better, [(2, True)]), (extra, [])):
         emu.store.set_trade_preference(identity(asdict(copy)), {'state': 'locked'})
-        assert offered() == []
+        assert offered() == left
         emu.store.set_trade_preference(identity(asdict(copy)), {'state': 'auto'})
-    assert offered() == [(2, True, True)]
+    assert offered() == [(2, True)]
 
 
 def test_a_gen1_offer_gains_what_the_receivers_pc_keeps_it_for(participant):  # noqa: F811

@@ -203,15 +203,14 @@ def test_a_target_the_pc_refuses_logs_the_class_of_the_refusal_its_species_and_r
     wild = snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,), enemy_species=sid(16))
     pidgey = SPECIES[sid(16)]['name']
     with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
-        line = watch.decided(wild, Decision('fight'), 'fish hunt', pcvalue.PUSHES_OUT, roll=0.01234)
+        line = watch.decided(wild, Decision('fight'), 'fish hunt', pcvalue.NOT_RARER, roll=0.01234)
         watch.observe(wild, memory(30))
-        assert watch.decided(wild, Decision('run'), 'fish hunt', pcvalue.PUSHES_OUT, roll=0.01234) is None
+        assert watch.decided(wild, Decision('run'), 'fish hunt', pcvalue.NOT_RARER, roll=0.01234) is None
         assert end(watch) is None
     # The roll is the met copy's DV rarity (pcvalue.Worth.rarity), to three figures.
-    assert line == f'A wild hunt target was refused: rarer copy, fish hunt, {pidgey}, roll 0.0123'
+    assert line == f'A wild hunt target was refused: not rarer, fish hunt, {pidgey}, roll 0.0123'
     assert [record.getMessage() for record in caplog.records] == [line]
-    for reason, name in ((pcvalue.SPARE, 'spare'), (pcvalue.UPGRADE_ONLY, 'reserve'),
-                         ('Not rare enough', 'other'), (pcvalue.STORY_FIRST, 'other')):
+    for reason, name in ((pcvalue.SPARE, 'spare'), (pcvalue.FULL_LOCKED, 'other'), (pcvalue.STORY_FIRST, 'other')):
         assert watch.decided(wild, Decision('fight'), 'fish DV hunt', reason, roll=0.5) == (
             f'A wild hunt target was refused: {name}, fish DV hunt, {pidgey}, roll 0.5')
         end(watch)
@@ -248,14 +247,14 @@ def test_refusals_of_foes_no_hunt_is_for_are_one_line_each_once_the_hunt_ends(ca
 
     with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
         assert {meet(16, pcvalue.SPARE, 0.5), meet(16, pcvalue.SPARE, 0.01234), meet(16, pcvalue.SPARE, 0.25),
-                meet(16, pcvalue.PUSHES_OUT, 0.03), meet(21, pcvalue.SPARE)} == {None}
+                meet(16, pcvalue.NOT_RARER, 0.03), meet(21, pcvalue.SPARE)} == {None}
         step(10 * TALLY_CHECK)
         assert not caplog.records
         running[0] = None
         step(11 * TALLY_CHECK)
     assert [record.getMessage() for record in caplog.records] == [
         f'Wild foes were refused over a hunt: spare, fish DV hunt for Rattata, {pidgey}, count 3, rolls 0.0123 to 0.5',
-        f'Wild foes were refused over a hunt: rarer copy, fish DV hunt for Rattata, {pidgey}, count 1, '
+        f'Wild foes were refused over a hunt: not rarer, fish DV hunt for Rattata, {pidgey}, count 1, '
         'rolls 0.03 to 0.03',
         f'Wild foes were refused over a hunt: spare, fish DV hunt for Rattata, {spearow}, count 1, rolls unknown']
     caplog.clear()

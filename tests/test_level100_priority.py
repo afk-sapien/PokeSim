@@ -116,12 +116,13 @@ def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
     assert collection.tiles(route) == ()
 
 
-def test_one_copy_of_a_species_trains_at_a_time_and_a_copy_at_100_never_stops_it():
-    equal = individual(100, 1), individual(95, 2), individual(60, 3)
-    for best in equal[1:]:
-        party = [replace(mon, dvs=PERFECT) if mon is best else mon for mon in equal]
-        rows = candidates(postgame(party=tuple(party)))
-        assert [p['initial_level'] for _, p in rows if p['method'] == 'train'] == [best.level]
+def test_one_copy_of_a_species_trains_and_none_beside_one_at_100():
+    equal = individual(95, 2), individual(60, 3)
+    for best in equal:
+        party = tuple(replace(mon, dvs=PERFECT) if mon is best else mon for mon in equal)
+        for top, levels in (((), [best.level]), ((individual(100, 1),), [])):
+            rows = candidates(postgame(party=(*top, *party)))
+            assert [p['initial_level'] for _, p in rows if p['method'] == 'train'] == levels
 
 
 def test_training_identity_survives_evolution_and_does_not_match_another_copy():
@@ -222,10 +223,9 @@ def test_a_climb_is_priced_by_the_experience_it_needs():
     assert turns(dragonair, pidgeotto) == ['pidgeotto', 'dragonair']
 
 
-def test_training_aims_at_level_100_from_any_level_and_a_better_copy_at_100_does_not_stop_it():
-    champion = replace(individual(100, 2), dvs=(15,) * 5)
+def test_training_aims_at_level_100_from_any_level():
     for level in (5, 37, 60, 99):
-        rows = candidates(postgame(party=(individual(level, 1), champion)))
+        rows = candidates(postgame(party=(individual(level, 1),)))
         projects = [p for _, p in rows if p['method'] == 'train']
         assert [(p['initial_level'], p['target_level']) for p in projects] == [(level, 100)]
 

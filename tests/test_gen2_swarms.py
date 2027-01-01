@@ -34,7 +34,6 @@ def day(real_data, monkeypatch):
     day.policy = SimpleNamespace(data=data, collection={}, plan_events=[], monitor_tables={}, clock=0, demand={})
     day.view = SimpleNamespace(party=(), stored=(), owned=frozenset(), items=(), in_battle=0, map=0)
     monkeypatch.setattr(swarms, 'read_swarms', lambda memory, game: day.now)
-    monkeypatch.setattr('pokesim.gen2.turns.full', lambda *args: False)
 
     def follow(*now):
         day.now = now
@@ -233,7 +232,6 @@ def test_both_choices_of_a_hunt_leave_out_a_swarm_that_rests(day, monkeypatch):
     policy.nav = SimpleNamespace(walk=lambda snapshot, mid: [], regions=SimpleNamespace(route=lambda *args, **options: []))
     policy.turns, policy.demand, policy.decisions = Turns(), {}, 0
     monkeypatch.setattr(collection, 'encounter_points', lambda *args, **options: [(1, 1, None)])
-    monkeypatch.setattr(postgame, 'unfinished_leads', lambda *args: {})
     rows = [{'map': day.data.water, 'species': QWILFISH, 'method': 'super rod', 'time': 'any', 'chance': 100}]
     assert postgame.nearest(policy, view, SHINY, {QWILFISH: rows}) is None
     for name, value in (('hunt_wanted', lambda *args: {QWILFISH}.__contains__), ('lift_refusals', lambda *args: None),

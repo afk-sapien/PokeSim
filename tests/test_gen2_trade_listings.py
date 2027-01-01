@@ -43,39 +43,28 @@ def test_every_party_and_boxed_pokemon_has_a_trade_state(emu):
     assert [row['trade_key'] for row in trading.offers(emu, payload())] == ['k1', 'k8']
 
 
-@pytest.mark.parametrize('wins, raised, goes', [(0, None, True), (1, None, False), (None, None, False), (0, 'k6', False)])
-def test_a_trained_double_is_offered_unless_it_won_the_league_or_is_raised_next(emu, monkeypatch, wins, raised, goes):
-    from pokesim.gen2 import league
+@pytest.mark.parametrize('spare', [True, False])
+def test_a_trained_one_is_offered_only_as_a_spare(emu, monkeypatch, spare):
     from pokesim.trade import worth
     rows = payload()
-    monkeypatch.setattr(worth, 'given', lambda rated: frozenset({(1, 1)}))
-    monkeypatch.setattr(worth, 'trained_doubles', lambda rated: frozenset({(1, 6)}))
-    monkeypatch.setattr(trading, 'answers', lambda mon, key: mon['trade_key'] == key)
-    monkeypatch.setattr(league, 'apply', lambda seen, store, data: {
-        'storage': {'pokemon': [{**mon, 'elite_four_wins': wins} for mon in seen['storage']['pokemon']]}})
+    monkeypatch.setattr(worth, 'given', lambda rated: frozenset({(1, 1), (1, 6)} if spare else {(1, 1)}))
     emu.policy.pc_rated = lambda snapshot: []
-    emu.store = SimpleNamespace(jobs=SimpleNamespace(now=SimpleNamespace(job=None), ranked=[SimpleNamespace(key=raised)]))
     rows['storage']['pokemon'].append(boxed(6, 9))
-    offered = {row['trade_key']: row['trained'] for row in trading.offers(emu, rows)}
-    assert offered.get('k6') is (True if goes else None)
-    assert not offered['k1']
+    offered = {row['trade_key'] for row in trading.offers(emu, rows)}
+    assert 'k1' in offered and ('k6' in offered) is spare
 
 
 def test_a_shiny_is_offered_only_as_an_extra_one_nobody_locked(emu, monkeypatch):
-    from pokesim.gen2 import league
     from pokesim.trade import worth
     rows = payload()
     rows['storage']['pokemon'] += [boxed(3, 9, shiny=True, trade_preference='locked'), boxed(3, 10, shiny=True)]
     monkeypatch.setattr(trading, 'room_for', lambda *args: lambda key: True)
     emu.snapshot.stored += tuple(SimpleNamespace(box=0, position=place, held_item=0) for place in (8, 9))
-    for name in ('given', 'trained_doubles', 'covered_offers'):
-        monkeypatch.setattr(worth, name, lambda rated: frozenset())
-    monkeypatch.setattr(worth, 'extra_shinies', lambda rated: frozenset({(1, 3), (1, 9)}))
-    monkeypatch.setattr(league, 'apply', lambda seen, store, data: {
-        'storage': {'pokemon': [{**mon, 'elite_four_wins': 0} for mon in seen['storage']['pokemon']]}})
-    emu.policy.pc_rated, emu.store = lambda snapshot: [], SimpleNamespace()
-    offered = {row['trade_key']: (row['covered'], row['extra_shiny']) for row in trading.offers(emu, rows)}
-    assert offered['k3'] == (True, True) and not {'k9', 'k10'} & offered.keys()
+    for name in ('given', 'extra_shinies'):
+        monkeypatch.setattr(worth, name, lambda rated: frozenset({(1, 3), (1, 9)}))
+    emu.policy.pc_rated = lambda snapshot: []
+    offered = {row['trade_key']: row['extra_shiny'] for row in trading.offers(emu, rows)}
+    assert offered['k3'] is True and not {'k9', 'k10'} & offered.keys()
 
 
 def test_an_arrival_is_offered_only_as_a_present(emu, monkeypatch):
@@ -84,7 +73,6 @@ def test_an_arrival_is_offered_only_as_a_present(emu, monkeypatch):
     rows, found = payload(), {}
     rows['storage']['pokemon'] += [boxed(9, 6, trade_preference='friend'), boxed(9, 7, trade_preference='locked')]
     monkeypatch.setattr(worth, 'given', lambda rated: frozenset())
-    monkeypatch.setattr(worth, 'trained_doubles', lambda rated: frozenset())
     monkeypatch.setattr(presents, 'offered', lambda policy, rated: found)
     emu.policy.pc_rated = lambda snapshot: []
     assert not {'k6', 'k7'} & {row['trade_key'] for row in trading.offers(emu, rows)}

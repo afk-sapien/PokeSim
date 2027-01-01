@@ -56,10 +56,11 @@ def test_league_backlog_continues_after_mew_or_when_event_is_disabled(tmp_path):
 ])
 def test_retroactive_mew_waits_for_safe_play_and_storage(tmp_path, monkeypatch, changes):
     from pokesim import ram
+    from pokesim.policies.strategic import StrategicPolicy
     store = Store(tmp_path)
     state = snap(hall_of_fame_count=10, **changes)
     monkeypatch.setattr(ram, 'read_snapshot', lambda *_: state)
-    emu = SimpleNamespace(store=store, paused=False, manual_mode=False,
+    emu = SimpleNamespace(store=store, paused=False, manual_mode=False, policy=StrategicPolicy(7),
                           pb=SimpleNamespace(memory=None), frame=100, adventure_seed=7)
     try:
         assert deliver(emu, mew_event=True, league_rewards=True) is None

@@ -36,13 +36,13 @@ def test_invalid_dvs_do_not_claim_rarity():
         assert assessment(partner(dvs=dvs))['dv_top_percent'] is None
 
 
-def test_the_trained_veteran_and_the_rare_newcomer_both_stay():
+def test_the_level_100_veteran_stays_before_a_rare_newcomer():
     newcomer = stored(0, level=5, dvs=RARE)
     veteran = stored(1, level=100, dvs=POOR, stat_exp=(65535,) * 5)
-    assert release_target(snapshot([newcomer, veteran])) is None
+    assert release_target(snapshot([newcomer, veteran])) == (0, 0)
     # A plain copy goes first, however high its level.
     plain = stored(2, level=90, dvs=(0, 2, 2, 2, 2))
-    assert release_target(snapshot([newcomer, veteran, plain])) == (0, 2)
+    assert [row.entry.slot for row in queue(release_rated(snapshot([newcomer, veteran, plain])))] == [(0, 2), (0, 0)]
 
 
 def test_a_rare_find_goes_only_after_a_plain_spare():

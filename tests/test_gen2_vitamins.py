@@ -64,13 +64,6 @@ def test_no_other_pokemon_gets_any(world, change):
     assert vitamins.offer(policy, snapshot) is None
 
 
-def test_a_trained_copy_that_would_lose_its_place_to_it_keeps_it_from_getting_any(world):
-    trained = mon(40, (7,) * 5, (30000,) * 5, box=0)
-    assert vitamins.offer(*world([mon()], [trained])) is None
-    # One with a higher level keeps its place.
-    assert vitamins.offer(*world([mon()], [mon(100, (7,) * 5, (30000,) * 5, box=0)])) is not None
-
-
 def test_a_training_for_an_evolution_gives_none(world):
     policy, snapshot = world([mon()])
     policy.collection['training'] = turn(snapshot.party[0])

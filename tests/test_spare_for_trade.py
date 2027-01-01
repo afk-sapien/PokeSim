@@ -101,15 +101,15 @@ def test_a_returned_gen2_trade_takes_a_spare_or_hunts_one(data, monkeypatch, cas
     assert policy._missing_carrier(snapshot, CHANSEY) == hunted
 
 
-def test_a_gen2_catch_for_a_returned_trade_is_given_when_it_is_the_spare_and_else_the_hunt_rests(data, monkeypatch):
-    for caught, place in ((PLAIN, 1), (TOP, None)):
+def test_a_gen2_catch_for_a_returned_trade_or_the_copy_it_beats_is_given(data, monkeypatch):
+    for caught, place in ((PLAIN, 1), (TOP, 0)):
         policy, snapshot = gen2(data, monkeypatch, [BEST])
         assert CHANSEY in npc_trades.requests(policy, snapshot, b'')
         snapshot.stored = tuple(chansey(i, **row) for i, row in enumerate([BEST, caught]))
         assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
         assert given(policy, snapshot) == place
         policy.clock += 10 ** 7
-        assert (CHANSEY in npc_trades.requests(policy, snapshot, b'')) == (place is None)
+        assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
 
 
 def test_a_gen2_trade_for_a_first_entry_takes_the_last_copy_and_hunts_one_without(data, monkeypatch):
@@ -172,8 +172,8 @@ def test_a_returned_gen1_trade_takes_a_spare_or_hunts_one(case):
         assert c.trade_candidate(out, project)['party_index'] == len(OTHERS)
 
 
-def test_a_gen1_catch_for_a_returned_trade_is_given_when_it_is_the_spare_and_else_the_hunt_rests():
-    for caught, place in ((PLAIN, 1), (TOP, None)):
+def test_a_gen1_catch_for_a_returned_trade_or_the_copy_it_beats_is_given():
+    for caught, place in ((PLAIN, 1), (TOP, 0)):
         snapshot = gen1([BEST], free=2)
         c, options, projects, _ = draw(snapshot)
         c.project = next(project for project in partner_catches(options, projects) if project.get('partner'))
@@ -186,15 +186,14 @@ def test_a_gen1_catch_for_a_returned_trade_is_given_when_it_is_the_spare_and_els
         assert c.held_partners() == {'trade_1': None}
         snapshot = gen1([BEST, caught])
         c.observe(snapshot)
-        assert bool(c.held_partners()) == (place is not None)
+        assert c.held_partners()
         [source] = [row for row in c.sources()[sid(GIVEN)] if row['method'] == 'trade']
         offer = Draw(snapshot, Mock(), None, partial(StorageController.rated, snapshot, None, {}, c))
         mon = c._trade_give(offer, sid(GIVEN), source)
-        assert (mon and mon['position']) == place
+        assert mon['position'] == place
         for later in (0, 10 ** 7):
             c.clock += later
-            wanted = c.partners_wanted(offer, c.sources(), lambda *_: True)
-            assert (sid(ASKED) in wanted) == bool(later and place is None)
+            assert sid(ASKED) not in c.partners_wanted(offer, c.sources(), lambda *_: True)
 
 
 def test_a_release_leaves_the_copy_a_gen1_trade_caught_until_the_hold_ends():
