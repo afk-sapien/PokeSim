@@ -212,20 +212,18 @@ def rarity(data):
 
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
-          requested=None, names=None, favor=None, extra=(), rarity=None, team=frozenset(), evolutions=None, last=None,
+          requested=None, names=None, extra=(), rarity=None, team=frozenset(), evolutions=None, last=None,
           wanted=frozenset()):
-    """Every Pokémon scored with pcvalue.rate, in party then box order, then the ``extra`` rows.
+    """Every Pokémon rated with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
     pcvalue.Inputs and pcvalue.rate.
     """
-    from collections import Counter
     from ..pcvalue import Inputs, rate
     from ..rarity import generic
     rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested) + list(extra)
     owned = getattr(snapshot, 'owned', None)
-    return rate(rows, Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}),
-                             favor=favor, rarity=rarity or generic, team=frozenset(team), evolutions=evolutions or {},
+    return rate(rows, Inputs(demand=dict(demand or {}), rarity=rarity or generic, team=frozenset(team), evolutions=evolutions or {},
                              owned=None if owned is None else frozenset(owned), wanted=wanted), last)
 
 
@@ -246,13 +244,12 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
     owners = policy.release_owners() if hasattr(policy, 'release_owners') else None
     marks = frozenset(policy.league_marks() if hasattr(policy, 'league_marks') else ()) | marks
     requested = releases(policy)
-    favor = policy.pc_favor() if hasattr(policy, 'pc_favor') else None
     names = {sid: row.get('name', '?') for sid, row in getattr(policy.data, 'species', {}).items()}
     if preferences is None:
         preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
     return rated(snapshot, policy.demand, stock, preferences,
                  plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
-                 favor=favor, extra=extra, rarity=rarity(policy.data),
+                 extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
                  last=last, wanted=getattr(policy, 'wanted_shinies', frozenset()))
 

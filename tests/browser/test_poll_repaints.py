@@ -118,7 +118,7 @@ def test_a_poll_leaves_an_open_popup_and_its_typed_text_alone(page, game):
     polls = [True]
 
     def only_copy(mons):
-        mons[0]['pc_value'] = {'score': 40, 'text': 'Score 40', 'status': 'floor', 'reason': 'Only copy', 'next': None}
+        mons[0]['pc_value'] = {'text': 'Its DVs are common', 'place': 'Stays: only copy', 'reason': 'Only copy', 'next': None}
         mons[1]['nick'] = 'OTHER'
         if len(polls) > 1:
             mons[0]['nick'] = 'CHANGED'

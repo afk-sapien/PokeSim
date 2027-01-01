@@ -7,8 +7,8 @@ from test_flows import expect
 def test_the_boxes_draw_before_the_pc_values_arrive(page, game):
     url, _store, emu, _eid = game
     # FERN, the second boxed partner, is next in line for release.
-    emu.pc_values = lambda: ({(0, 1): {'score': 40, 'text': 'Score 40', 'status': 'spare', 'reason': '',
-                                       'next': 1, 'requested': None}}, False)
+    emu.pc_values = lambda: ({(0, 1): {'text': 'Its DVs are common', 'place': 'Goes when room is needed', 'reason': '',
+                                       'next': 1}}, False)
     held, released = [], []
 
     # Hold the full answer and let the quick one through.

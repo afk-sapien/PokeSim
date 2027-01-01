@@ -34,10 +34,6 @@ class ReleaseRequest(BaseModel):
     cancel: bool = False
 
 
-class PcFavor(BaseModel):
-    favor: Literal['shiny', 'dvs'] | None = None
-
-
 def slim_offers(result):
     if isinstance(result, dict) and isinstance(result.get('offers'), list):
         result = {**result, 'offers': [pick(mon, OFFER_FIELDS) for mon in result['offers']]}
@@ -50,8 +46,8 @@ def live_status(*args, **kwargs):
 
 
 def pc_values(game, payload, live=True):
-    """Add each boxed Pokémon's PC value, the owner's pending requests and the Favor setting. The values wait
-    on the game, so ?values=0 leaves them out, and the PC draws without them while the adventure is busy."""
+    """Add where each boxed Pokémon stands and the owner's pending requests. That waits on the game, so ?values=0 leaves
+    it out, and the PC draws without it while the adventure is busy."""
     emu, store = game.emu, game.store
     storage = payload.get('storage')
     try:
@@ -73,8 +69,7 @@ def pc_values(game, payload, live=True):
             return {**mon, **({'pc_value': value} if value else {}),
                     **({'release_requested': True} if index in asked else {})}
         storage = {**storage, 'pokemon': [mark(index, mon) for index, mon in enumerate(boxed)]}
-    return {**payload, 'storage': storage, 'pc_favor': store.pc_favor(),
-            'pc_deadlock': full or None}
+    return {**payload, 'storage': storage, 'pc_deadlock': full or None}
 
 
 def pokedex_status(game, plan=True, records=True):
@@ -218,7 +213,7 @@ def cancel_release(game, choice):
 
 
 def install_pc(app, game):
-    emu, store = game.emu, game.store
+    emu = game.emu
 
     @app.post('/api/pc/release')
     def pc_release(choice: ReleaseRequest):
@@ -235,14 +230,6 @@ def install_pc(app, game):
         except (ValueError, RuntimeError, TimeoutError) as error:
             raise HTTPException(409, str(error)) from error
         return {'ok': True, 'request': value}
-
-    @app.post('/api/pc/favor')
-    def pc_favor(choice: PcFavor):
-        """Favor shiny or Favor DVs doubles that part of every PC score."""
-        if view_only():
-            raise HTTPException(403, 'This instance is view-only')
-        store.set('pc_favor', choice.favor)
-        return {'ok': True, 'favor': choice.favor}
 
     @app.post('/api/trading/preferences')
     def trading_preference(choice: TradePreference):

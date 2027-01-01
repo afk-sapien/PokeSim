@@ -9,7 +9,6 @@ before it takes a Pokémon. It reads the same rows as a release, with the new co
 
 Each generation's adapter turns its snapshot into ``Entry`` rows, so this module knows nothing about a cartridge.
 """
-import math
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
@@ -19,24 +18,11 @@ from pokecore.dvs import is_perfect, is_shiny
 
 from .rarity import RatingUnavailable, generic
 
-# A score is the sum of the parts a Pokémon earns.
-WEIGHTS = {
-    'shiny': 900,       # shiny DVs, above the rarest plain DVs
-    'rarity': 50,       # each halving of the share of copies that score as well (rarity.py), 800 at the rarest
-    'demand': 50,       # each linked adventure that wishes for the species in trade
-    'demand_cap': 100,  # the most trade demand can add
-    'legendary': 200,   # a legendary or one-time event Pokémon: it only returns on a long timer, and trades best
-    'gift': 80,         # an ordinary gift or fossil: the cartridge gives it once
-    'traded': 60,       # traded in from a trainer who is not linked, so it cannot be traded back
-    'reward': 0,        # a League reward: the ledger can always deliver another
-    'caught': 0,        # caught by the player, or traded from a linked adventure
-    'favor': 2,         # Favor shiny or Favor DVs multiplies that part
-}
 LEGENDARY_DEX = frozenset({144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251})
 
 
 def held_origin(dex, *, reward=False, gift=False, stranger=False):
-    """The origin a copy of ``dex`` carries in the PC (WEIGHTS). ``stranger`` is a trainer not linked.
+    """The origin a copy of ``dex`` carries in the PC. ``stranger`` is a trainer not linked.
 
     Held copies and copies not held yet must both ask this, or a new copy ranks apart from where the PC
     puts it. A cable arrival's trainer joins the partners (trade/partners.py), so a copy not held yet is
@@ -68,6 +54,19 @@ BEST, FAMILY = 'Best copy', 'Family'
 # Kept for a linked adventure that lacks the species. It is the copy a trade gives.
 SUPPLY = 'For trade'
 LETTER, BESIDE = 'Another letter', 'Beside its shiny'
+GOES = 'Goes when room is needed'
+# Where a Pokémon stands, by its reason (Rated.place).
+PLACES = {
+    'Keep': 'Stays: never traded or released',
+    'Egg': 'Stays: an egg',
+    'Plan role': 'Stays: a plan uses it',
+    'Needed': 'Stays: more of its species are needed',
+    UNRATED: 'Stays: its value is not known',
+    FAMILY: 'Goes late: kept for a missing Pokédex entry',
+    SUPPLY: 'Goes late: kept for a linked adventure',
+    LETTER: 'Goes late: one more Unown letter',
+    BESIDE: 'Goes last: its shiny still trains',
+}
 STORY_FIRST = 'Story first'
 SPARE, NOT_RARER = 'Spare', 'Not rare enough'
 # The most wild battles a trainee's next level may take at a map's top encounter level. A small gain in
@@ -131,13 +130,11 @@ def incoming(dex, name, level, *, dvs=(), stat_exp=(), gift=False, record=None):
 
 @dataclass(frozen=True)
 class Inputs:
-    """What the adventure wants. ``demand`` maps a dex number to the copies linked adventures need and
-    ``wishes`` to how many want it in trade. ``rarity(dex, dvs)`` gives a rarity or None. ``team`` holds the
+    """What the adventure wants. ``demand`` maps a dex number to the copies linked adventures need.
+    ``rarity(dex, dvs)`` gives a rarity or None. ``team`` holds the
     (dex, DVs) of the party as the PC visit began, so a member deposited at this visit is no spare. ``evolutions``
     maps a dex number to those it evolves into, and ``owned`` is the Pokédex, or None to leave family demand out."""
     demand: dict = field(default_factory=dict)
-    wishes: Counter = field(default_factory=Counter)
-    favor: str | None = None   # 'shiny' or 'dvs'
     rarity: object = generic
     team: frozenset = frozenset()
     evolutions: dict = field(default_factory=dict)
@@ -148,8 +145,6 @@ class Inputs:
 @dataclass
 class Rated:
     entry: Entry
-    score: int
-    parts: list
     # floor (never released automatically), kept (needed copy, after every spare) or spare
     status: str = 'spare'
     reason: str = ''
@@ -157,10 +152,19 @@ class Rated:
     wanted: bool = False    # An extra shiny (extra_shiny) a linked adventure would take.
 
     def describe(self):
-        """Such as "Score 1238: Rarity 1 in 512 +450, Shiny +900"."""
-        parts = ', '.join(f'{label} +{points}' for label, points in self.parts if points)
-        head = f'{self.reason}. ' if self.reason else 'A better one stays. ' if self.status == 'spare' else ''
-        return f'{head}Score {self.score}' + (f': {parts}' if parts else '')
+        """How rare it is, such as "1 in 512 has DVs at least this rare"."""
+        if self.rarity is None:
+            return 'Its DVs are not known'
+        one_in = round(1 / self.rarity)
+        return 'Its DVs are common' if one_in < 2 else f'1 in {one_in:,} has DVs at least this rare'
+
+    def place(self):
+        """One line on where it stands, for the PC page."""
+        if self.status == 'spare':
+            return GOES
+        if self.reason == BEST:
+            return 'Stays: ' + ('best shiny' if shiny(self.entry) else 'level 100' if self.entry.level >= 100 else 'best of its species')
+        return PLACES.get(self.reason) or ('Stays: ' + self.reason.lower() if self.status == 'floor' else 'Goes late: a plan uses it')
 
 
 def rarity_of(entry, inputs=Inputs()):
@@ -168,30 +172,6 @@ def rarity_of(entry, inputs=Inputs()):
     if len(entry.dvs) != 5 or entry.egg:
         return None
     return inputs.rarity(entry.dex, entry.dvs)
-
-
-def rarity_points(tail):
-    return round(WEIGHTS['rarity'] * math.log2(1 / tail)) if tail else 0
-
-
-def parts(entry, inputs=Inputs()):
-    """[(label, points)]."""
-    weight = WEIGHTS
-    shiny_x = weight['favor'] if inputs.favor == 'shiny' else 1
-    dvs_x = weight['favor'] if inputs.favor == 'dvs' else 1
-    rows = []
-    if shiny(entry):
-        rows.append(('Shiny', weight['shiny'] * shiny_x))
-    tail = rarity_of(entry, inputs)
-    if tail:
-        rows.append((f'Rarity 1 in {round(1 / tail)}', rarity_points(tail) * dvs_x))
-    wished = min(weight['demand'] * inputs.wishes.get(entry.dex, 0), weight['demand_cap'])
-    if wished:
-        rows.append(('Wanted in trade', wished))
-    origin = weight.get(entry.origin, 0)
-    if origin:
-        rows.append(({'gift': 'Gift', 'legendary': 'Legendary', 'traded': 'Traded in'}.get(entry.origin, entry.origin.title()), origin))
-    return rows
 
 
 def leaving(entry):
@@ -291,7 +271,7 @@ class Rating(list):
     def standing(self, entries, inputs, needed):
         """{dex number: rows} for the species this rating still holds for. The rows hand out Entry.record, which holds
         more than the value reads, so a changed record counts too."""
-        if self.unrated or (inputs.rarity, inputs.favor) != (self.inputs.rarity, self.inputs.favor):
+        if self.unrated or inputs.rarity != self.inputs.rarity:
             return {}
         before, now = defaultdict(list), defaultdict(list)
         for row in self:
@@ -300,11 +280,10 @@ class Rating(list):
         for entry in entries:
             if not entry.egg:
                 now[entry.dex].append(entry)
-        wants = lambda inputs, dex: (inputs.demand.get(dex), inputs.wishes.get(dex))  # noqa: E731
         moved = {dex for dex, _ in (inputs.team ^ self.inputs.team) | (inputs.wanted ^ self.inputs.wanted)}
         return {dex: before[dex] for dex, copies in now.items()
                 if len(copies) == len(before[dex]) and dex not in moved and needed(dex) == self.needed(dex)
-                and wants(inputs, dex) == wants(self.inputs, dex)
+                and inputs.demand.get(dex) == self.inputs.demand.get(dex)
                 and all(same_record(entry.record, row.entry.record) and entry == row.entry
                         for entry, row in zip(copies, before[dex]))}
 
@@ -332,7 +311,7 @@ def rate(entries, inputs=Inputs(), last=None):
     except RatingUnavailable:
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
                                 else 'Only copy' if held[entry.dex] == 1 else UNRATED)
-        return Rating([Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries], inputs, needed, held, unrated=True)
+        return Rating([Rated(entry, 'floor', reason(entry)) for entry in entries], inputs, needed, held, unrated=True)
 
 
 def copies_needed(held, inputs=Inputs()):
@@ -408,11 +387,8 @@ def stays(entry, inputs):
 
 
 def _ranked(copies, inputs):
-    """The scored rows of ``copies`` of one species, the best first."""
-    rated = [Rated(entry, 0, parts(entry, inputs), rarity=rarity_of(entry, inputs)) for entry in copies]
-    for row in rated:
-        row.score = sum(points for _, points in row.parts)
-    return sorted(rated, key=order, reverse=True)
+    """The rows of ``copies`` of one species, the best first."""
+    return sorted((Rated(entry, rarity=rarity_of(entry, inputs)) for entry in copies), key=order, reverse=True)
 
 
 def _rate(entries, inputs, needed):
@@ -420,7 +396,7 @@ def _rate(entries, inputs, needed):
     for entry in entries:
         if not entry.egg:
             species[entry.dex].append(entry)
-    rows = {entry: Rated(entry, 0, [], 'floor', 'Egg') for entry in entries if entry.egg}
+    rows = {entry: Rated(entry, 'floor', 'Egg') for entry in entries if entry.egg}
     for dex, copies in species.items():
         need, own = needed(dex), needed(dex) - inputs.demand.get(dex, 0)
         rated = _ranked(copies, inputs)
@@ -464,9 +440,7 @@ class Worth:
     reason: str
     rarity: float | None = None
     best: float | None = None
-    score: int = 0
     replaces: tuple = ()
-    reasons: tuple = ()
 
 
 # The reasons that write an improve row (progress_events). A new entry writes its own dex row.
@@ -513,17 +487,15 @@ def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, sto
     that is not rarer, is then not caught (STORY_FIRST), since each extra catch battle costs the walk HP and
     PP."""
     row = rows[-1]
-    reasons = tuple(label for label, points in row.parts if points) + ((row.reason,) if row.reason else ())
-    extra = dict(score=row.score, reasons=reasons)
     if full(room, lambda: rows[:-1], missing or shiny(row.entry)):
-        return Worth(False, FULL_LOCKED, row.rarity, **extra)
+        return Worth(False, FULL_LOCKED, row.rarity)
     needed = 0 if headroom is None else visit_takes(rows, headroom, active_box)
     found = verdict(rows, missing=missing, needed=needed)
     if story and found.keep and (found.reason in (FAMILY, SUPPLY) or found.reason == 'Needed' and not rarer(rows)):
         found = Worth(False, STORY_FIRST, found.rarity, found.best)
     replaces = tuple(other.entry for other in releases(rows, needed, active_box)
                      if other is not row and not other.entry.requested) if found.keep and needed else ()
-    return replace(found, replaces=replaces, **extra)
+    return replace(found, replaces=replaces)
 
 
 def improvement(found):
@@ -662,11 +634,11 @@ def may_go(row):
 
 def queue(rated, takes=may_go):
     """Pokémon that may go, or those that ``takes`` picks, in release order."""
-    return sorted(filter(takes, rated), key=lambda row: (turn(row), row.score, row.entry.level, row.entry.slot or ()))
+    return sorted(filter(takes, rated), key=lambda row: (turn(row), row.entry.level, row.entry.slot or ()))
 
 
 def farewell(rated, row):
-    """What the release event says of ``row``: its value, its level and the best level that stays, of a shiny or
+    """What the release event says of ``row``: its rarity, its level and the best level that stays, of a shiny or
     perfect one's own kind."""
     entry, kind = row.entry, prize(row.entry)
     stay = max((other.entry.level for other in rated if other is not row and other.entry.dex == entry.dex
@@ -716,9 +688,8 @@ SHOWN = 5
 def annotate(rated, active_box=None):
     """The PC tab's view by (box, position). ``next`` is the place among the next SHOWN releases."""
     upcoming = {row.entry.slot: index + 1 for index, row in enumerate(releases(rated, SHOWN, active_box))}
-    return {row.entry.slot: {'score': row.score, 'text': row.describe(), 'status': row.status,
-                             'reason': row.reason, 'next': upcoming.get(row.entry.slot),
-                             'requested': row.entry.requested or None}
+    return {row.entry.slot: {'text': row.describe(), 'place': row.place(), 'reason': row.reason,
+                             'next': upcoming.get(row.entry.slot)}
             for row in rated if row.entry.slot is not None}
 
 

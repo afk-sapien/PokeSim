@@ -73,18 +73,16 @@ _EVOLUTIONS = {}
 
 
 def release_rated(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts=frozenset(),
-                  rewards=frozenset(), requested=None, demand=None, favor=None, extra=(), team=frozenset(),
+                  rewards=frozenset(), requested=None, demand=None, extra=(), team=frozenset(),
                   last=None, wanted=frozenset()):
-    """Every Pokémon scored with pcvalue.rate. ``demand`` maps a Pokédex number to the linked adventures
-    missing it, which keeps that many copies. ``favor`` is the Favor shiny or Favor DVs setting, ``extra``
-    adds rows such as an incoming trade, ``team`` and ``wanted`` are as in pcvalue.Inputs, ``last`` as in
+    """Every Pokémon rated with pcvalue.rate. ``demand`` maps a Pokédex number to the linked adventures
+    missing it, which keeps that many copies. ``extra`` adds rows such as an incoming trade, ``team`` and ``wanted`` are as in pcvalue.Inputs, ``last`` as in
     pcvalue.rate and the rest are as in ``entries``."""
-    from collections import Counter
     from ..investment import dex_rarity
     from ..pcvalue import Inputs, rate
     owned = getattr(s, 'owned', None)
     return rate([*entries(s, preferences, roles, stock, partners, gifts, rewards, requested), *extra],
-                Inputs(demand=dict(demand or {}), wishes=Counter(demand or {}), favor=favor, rarity=dex_rarity,
+                Inputs(demand=dict(demand or {}), rarity=dex_rarity,
                        team=frozenset(team), evolutions=evolutions(), owned=None if owned is None else frozenset(owned),
                        wanted=wanted), last)
 
@@ -106,7 +104,7 @@ _RELEASE = [None, None, None]
 
 
 def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozenset(), preferences=None,
-                   demand=None, rewards=frozenset(), requested=None, roles=(), favor=None, team=frozenset(),
+                   demand=None, rewards=frozenset(), requested=None, roles=(), team=frozenset(),
                    last=None, wanted=frozenset()):
     """The next Pokémon to release as (box, position), or None. Only a stored spare may go. The party, a plan's
     trainee or partner and a ``team`` member deposited at this visit never do.
@@ -122,7 +120,7 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
            getattr(s, 'player_id', None),
            getattr(s, 'active_box', None), tuple(getattr(s, 'box_counts', ()) or ()),
            tuple(sorted((key, (value or {}).get('state')) for key, value in (preferences or {}).items())),
-           freeze(demand), frozenset(rewards), freeze(requested), frozenset(roles), favor, frozenset(team),
+           freeze(demand), frozenset(rewards), freeze(requested), frozenset(roles), frozenset(team),
            frozenset(getattr(s, 'owned', ()) or ()), wanted)
     try:
         hash(key)
@@ -130,7 +128,7 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
         key = object()
     if _RELEASE[0] != key:
         _RELEASE[:] = [key, *_release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards,
-                                             requested, roles, favor, team, last, wanted)]
+                                             requested, roles, team, last, wanted)]
     return _RELEASE[1]
 
 
@@ -251,10 +249,10 @@ def held_requests(s, requested):
     return set(named_requests(s, requested).values())
 
 
-def _release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards, requested, roles, favor, team=frozenset(),
+def _release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards, requested, roles, team=frozenset(),
                     last=None, wanted=frozenset()):
     from ..pcvalue import deadlocked, farewell, lowest, visit
-    every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor, team=team,
+    every = release_rated(s, preferences, roles, stock, partners, gifts, rewards, requested, demand, team=team,
                           last=last, wanted=wanted)
     rated = [row for row in every if row.entry.slot not in reserved]
     # A trade asks with room to spare too, when only its party is full.

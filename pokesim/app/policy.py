@@ -40,7 +40,6 @@ GAME_POSTS = {
     'api/lease': 'adventure.play',  # the manager serves it and checks each lease action itself
     'api/trading/preferences': 'adventure.manage',
     'api/pc/release': 'adventure.manage',  # an only-copy release by name too
-    'api/pc/favor': 'adventure.manage',
     'api/queue': 'adventure.manage',
     'api/queue/jobs': 'adventure.manage',
     'api/export-save': 'adventure.own',

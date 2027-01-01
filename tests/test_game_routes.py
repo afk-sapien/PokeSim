@@ -36,7 +36,6 @@ GET /api/pokedex viewer
 GET /api/pokedex/status viewer
 GET /api/trading viewer
 POST /api/pc/release manager
-POST /api/pc/favor manager
 POST /api/trading/preferences manager
 GET /sprites/shiny/{dex}.png viewer
 GET /sprites/{dex}.png viewer

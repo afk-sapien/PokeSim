@@ -34,23 +34,13 @@ order, the most common DVs first in each step:
 
 The release event names the level of the one that left and of the one that stays.
 
-| Part | Adds |
-| --- | --- |
-| Shiny | 300 |
-| Perfect DVs | 250 |
-| Legendary or one-time event Pokémon | 200 |
-| Rare DVs for its species | 120 |
-| Level and stat experience | up to 100 each |
-| Ordinary gift or fossil | 80 |
-| DVs | up to 60 |
-| Traded in from an unlinked trainer | 60 |
-| Linked adventures missing the species | up to 100 |
+The popup says how rare a Pokémon's DVs are and where it stands, such as "Stays: level 100",
+"Stays: best shiny" or "Goes when room is needed". The next five to go carry their number in line.
 
 Keep-locked Pokémon, the party, eggs and the copies a running plan uses are never
 released automatically. **Release at next PC visit** in the popup puts a
 Pokémon at the front of the queue. An only copy asks you to type its name first.
-**Cancel release** drops the request. The **Release order** select doubles the
-shiny part with Favor shiny, or the DV parts with Favor DVs.
+**Cancel release** drops the request.
 
 Nothing waits for room as long as something in the PC can go. Only when one place is left and every
 stored Pokémon is protected do gifts, eggs, rewards and hunts wait. A missing Pokédex entry or a shiny

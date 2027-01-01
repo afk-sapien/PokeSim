@@ -1827,9 +1827,9 @@ class StrategicPolicy(Teller, Policy):
         """Every Pokémon scored as the next release scores it. Extra League reward ``marks`` rate a gift before
         it is delivered, and ``extra`` rows an incoming Pokémon."""
         partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
-        rewards, requested, favor = self.release_inputs()
+        rewards, requested = self.release_inputs()
         self.last_rated = self.pc.rated(snapshot, self.collection.project, self._preferences(), self.collection, partners,
-                                        frozenset(rewards) | marks, requested, favor, extra, self.pc.team, self.last_rated)
+                                        frozenset(rewards) | marks, requested, extra, self.pc.team, self.last_rated)
         return self.last_rated
 
     def presents(self, rated):
@@ -1903,10 +1903,8 @@ class StrategicPolicy(Teller, Policy):
         return bool(requested_slots(snapshot, requests, self._preferences(), self.pc.avoid))
 
     def release_inputs(self):
-        """(League reward marks, the owner's release requests, the Favor setting), from the emulator's hooks."""
-        return (self.league_marks() if hasattr(self, 'league_marks') else frozenset(),
-                releases(self),
-                self.pc_favor() if hasattr(self, 'pc_favor') else None)
+        """(League reward marks, the owner's release requests), from the emulator's hooks."""
+        return self.league_marks() if hasattr(self, 'league_marks') else frozenset(), releases(self)
 
     def _tm_options(self, s, standing):
         """``(supplies, owned, purchase)``, scored again only when something they read changes."""

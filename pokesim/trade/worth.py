@@ -4,7 +4,6 @@ value rows (pcvalue.py), so a trade follows the rules a release follows.
 Level is no gain, since any copy can be trained. A copy kept only to pass on gains nothing, so the same
 species is not traded on down a chain of adventures.
 """
-from collections import Counter
 from dataclasses import dataclass, field, fields
 
 from .. import pcvalue
@@ -126,8 +125,7 @@ def shipped(rated, forms):
         table = {dex: found for dex in sorted(numbers) if (found := forms(dex))}
     except RatingUnavailable:
         table = None
-    return {'rows': rows, 'demand': given.demand, 'wishes': dict(given.wishes),
-            'favor': given.favor, 'team': sorted([dex, list(dvs)] for dex, dvs in given.team),
+    return {'rows': rows, 'demand': given.demand, 'team': sorted([dex, list(dvs)] for dex, dvs in given.team),
             'evolutions': given.evolutions, 'owned': None if given.owned is None else sorted(given.owned),
             'forms': table}
 
@@ -167,7 +165,7 @@ class Receiver:
             return
         forms = pc.get('forms')
         self.rows = [_entry(row) for row in pc.get('rows') or ()]
-        self.inputs = Inputs(demand=_numbered(pc.get('demand')), wishes=Counter(_numbered(pc.get('wishes'))), favor=pc.get('favor'),
+        self.inputs = Inputs(demand=_numbered(pc.get('demand')),
                              rarity=_unrated if forms is None else Families.known(_numbered(forms)).rarity,
                              team=frozenset((dex, tuple(dvs)) for dex, dvs in pc.get('team') or ()),
                              evolutions={dex: tuple(after) for dex, after in _numbered(pc.get('evolutions')).items()},

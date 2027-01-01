@@ -115,7 +115,6 @@ DOMAINS = (
     Domain('trade_settings_v1', 'pokesim.trade.preferences', SURVIVES),
 
     Domain('release_requests', 'pokesim.store', SURVIVES, policy_reads=True),
-    Domain('pc_favor', 'pokesim.store', SURVIVES, policy_reads=True),
     Domain('request-queue-v1', 'pokesim.runtime.requests', SURVIVES, policy_reads=True),
     Domain('pc_deadlock_logged', 'pokesim.pcvalue', SURVIVES),
     Domain('story_bag_wait', 'pokesim.emulator', SURVIVES, GEN1),

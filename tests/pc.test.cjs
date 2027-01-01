@@ -510,7 +510,7 @@ test('boxes lay out in rows that divide 20 and the party in rows that divide 6',
 test('a first visit draws the boxes before the PC values and adds them when they come', async () => {
   let release
   const full = new Promise(resolve => { release = resolve })
-  const view = pc([mon(1, 1, 20, {trade_key: 'a', pc_value: {score: 40, text: 'Score 40', status: 'spare', next: 1}})], '?box=1', [], '', '', {full})
+  const view = pc([mon(1, 1, 20, {trade_key: 'a', pc_value: {text: 'Its DVs are common', place: 'Goes when room is needed', next: 1}})], '?box=1', [], '', '', {full})
   await view.ready()
   assert.match(view.element('#pc-grid').innerHTML, /data-mon="0"/)
   assert.doesNotMatch(view.element('#pc-grid').innerHTML, /Next 1/)
@@ -526,7 +526,7 @@ test('a first visit draws the boxes before the PC values and adds them when they
 test('a quick answer that comes after the full one is not drawn over it', async () => {
   let release
   const quick = new Promise(resolve => { release = resolve })
-  const view = pc([mon(1, 1, 20, {trade_key: 'a', pc_value: {score: 40, text: 'Score 40', status: 'spare', next: 1}})], '?box=1', [], '', '', {quick})
+  const view = pc([mon(1, 1, 20, {trade_key: 'a', pc_value: {text: 'Its DVs are common', place: 'Goes when room is needed', next: 1}})], '?box=1', [], '', '', {quick})
   await view.ready()
   assert.match(view.element('#pc-grid').innerHTML, /Next 1/)
   release()
@@ -534,13 +534,13 @@ test('a quick answer that comes after the full one is not drawn over it', async 
   assert.match(view.element('#pc-grid').innerHTML, /Next 1/)
 })
 
-test('the next releases are tagged and the popup shows the PC value with a Release button', async () => {
-  const value = (extra) => ({score: 40, text: 'Score 40: Lv 20 +20', status: 'spare', reason: '', next: null, requested: null, ...extra})
+test('the next releases are tagged and the popup says where a Pokémon stands with a Release button', async () => {
+  const value = (extra) => ({text: '1 in 40 has DVs at least this rare', place: 'Goes when room is needed', reason: '', next: null, ...extra})
   const view = pc([
     mon(1, 1, 20, {trade_key: 'a', pc_value: value({next: 1})}),
-    mon(1, 2, 20, {trade_key: 'b', release_requested: true, pc_value: value({requested: 'release'})}),
-    mon(1, 3, 20, {trade_key: 'c', name: 'Rattata', pc_value: value({status: 'floor', reason: 'Only copy'})}),
-    mon(1, 4, 20, {trade_key: 'd', pc_value: value({status: 'floor', reason: 'Keep'})}),
+    mon(1, 2, 20, {trade_key: 'b', release_requested: true, pc_value: value()}),
+    mon(1, 3, 20, {trade_key: 'c', name: 'Rattata', pc_value: value({place: 'Stays: only copy', reason: 'Only copy'})}),
+    mon(1, 4, 20, {trade_key: 'd', pc_value: value({place: 'Stays: never traded or released', reason: 'Keep'})}),
   ], '?box=1')
   await view.ready()
   const grid = view.element('#pc-grid').innerHTML
@@ -549,12 +549,13 @@ test('the next releases are tagged and the popup shows the PC value with a Relea
   const open = index => { view.element('#pc-grid').onclick({target: {closest: () => ({dataset: {mon: String(index)}})}})
     return view.element('#pc-detail-body').innerHTML }
   const next = open(0)
-  assert.match(next, /Score 40: Lv 20 \+20/)
+  assert.match(next, /1 in 40 has DVs at least this rare/)
   assert.match(next, /Number 1 in line/)
   assert.match(next, /class="key pc-release-button" data-release-key="a"/)
   assert.doesNotMatch(next, /pc-release-name/)
   assert.match(open(1), /pc-release-cancel" data-release-key="b"/)
   const last = open(2)
+  assert.match(last, /Stays: only copy\./)
   assert.match(last, /Your only Rattata\. Type its name/)
   assert.match(last, /id="pc-release-name"/)
   const kept = open(3)
@@ -563,7 +564,7 @@ test('the next releases are tagged and the popup shows the PC value with a Relea
 })
 
 test('Release posts the slot and the typed name, and a refusal shows its reason', async () => {
-  const pokemon = [mon(2, 5, 20, {trade_key: 'k', name: 'Rattata', pc_value: {score: 40, text: 'Only copy. Score 40', status: 'floor', reason: 'Only copy', next: null, requested: null}})]
+  const pokemon = [mon(2, 5, 20, {trade_key: 'k', name: 'Rattata', pc_value: {text: 'Its DVs are common', place: 'Stays: only copy', reason: 'Only copy', next: null}})]
   const button = {dataset: {releaseKey: 'k'}, disabled: false, classList: {contains: () => false}}
   const click = view => view.element('#pc-detail-body').onclick({target: {closest: selector => selector.includes('pc-release') ? button : null}})
   const view = pc(pokemon, '?box=2')
@@ -581,22 +582,6 @@ test('Release posts the slot and the typed name, and a refusal shows its reason'
   button.disabled = false
   await click(refused)
   assert.match(refused.element('#pc-detail-body').innerHTML, /lock-note" role="status">This is your only Rattata/)
-})
-
-test('the release order select saves the favor', async () => {
-  const view = pc([mon(1, 1, 20)], '?box=1')
-  await view.ready()
-  await view.element('#pc-favor').onchange({target: {value: 'shiny'}})
-  const posts = view.calls.filter(call => call.options?.method === 'POST')
-  assert.match(posts[0].path, /\/api\/pc\/favor$/)
-  assert.deepEqual(JSON.parse(posts[0].options.body), {favor: 'shiny'})
-  assert.equal(view.element('#pc-favor-control').hidden, false)
-})
-
-test('a view link never sees the release order select', async () => {
-  const view = pc([mon(1, 1, 20)], '?box=1', [], '/view/abc')
-  await view.ready()
-  assert.equal(view.element('#pc-favor-control').hidden, true)
 })
 
 test('a party change on a poll leaves the open box drawn and a change in that box redraws it', async () => {

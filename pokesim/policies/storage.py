@@ -44,11 +44,11 @@ class StorageController:
 
     @staticmethod
     def release_target(snapshot, project, preferences, collection=None, avoid=(), partners=frozenset(),
-                       rewards=frozenset(), requested=None, favor=None, team=frozenset(), last=None):
+                       rewards=frozenset(), requested=None, team=frozenset(), last=None):
         """The Pokémon to let go as (box, position), lowest value first. ``avoid`` holds slots whose release just
         failed, ``last`` is as in pcvalue.rate and the other inputs are as in team.entries."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
-        return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles, favor,
+        return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles,
                               team, last, getattr(collection, 'wanted_shinies', frozenset()))
 
     @staticmethod
@@ -73,11 +73,11 @@ class StorageController:
 
     @staticmethod
     def rated(snapshot, project, preferences, collection=None, partners=frozenset(), rewards=frozenset(),
-              requested=None, favor=None, extra=(), team=frozenset(), last=None):
-        """Every Pokémon scored as release_target scores it, for the PC tab. ``extra`` adds rows, ``last`` is as in
+              requested=None, extra=(), team=frozenset(), last=None):
+        """Every Pokémon rated as release_target rates it, for the PC tab. ``extra`` adds rows, ``last`` is as in
         pcvalue.rate."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
-        return release_rated(snapshot, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor,
+        return release_rated(snapshot, preferences, roles, stock, partners, gifts, rewards, requested, demand,
                              extra, team, last, getattr(collection, 'wanted_shinies', frozenset()))
 
     @staticmethod
