@@ -162,6 +162,24 @@ class Preparation:
             drop_menu(self.emu.policy)
         self.emu.preparation = None
 
+    def make_way(self, snapshot, traded):
+        """A menu that gives the next party member the Time Capsule refuses a place in the PC. With every box full and a
+        party slot free, a boxed Pokémon it accepts comes along, ``traded`` first, and leaves its place to that member."""
+        from .release import free_box
+        from .timecapsule import compatible
+        if len(snapshot.party) == 6 or free_box(snapshot) is not None:
+            return self.make_room(snapshot)
+        # A twin of the traded one or of a team member would be taken for it later.
+        named = {team_key(traded), *self.state.get('original_party', ())}
+        guests = [mon for mon in snapshot.stored if mon is traded
+                  or compatible(mon, self.emu.data) and team_key(mon) not in named]
+        guest = min(guests, key=lambda mon: (mon is not traded, mon.box != snapshot.active_box), default=None)
+        if guest is None:
+            return self.make_room(snapshot)
+        if guest.box != snapshot.active_box:
+            return ChangeBox(guest.box)
+        return Storage('WITHDRAW', guest.position, len(snapshot.party))
+
     def make_room(self, snapshot):
         """A menu that opens a box with a free slot, or releases one safe spare when every box is full."""
         from .ledger import release_task
@@ -408,7 +426,7 @@ class Preparation:
                 # The game would refuse the deposit, and the PC would open and close forever.
                 return self.revive(snapshot, mem)
             if snapshot.box_counts[snapshot.active_box] >= 20:
-                self.menu = self.make_room(snapshot)
+                self.menu = self.make_way(snapshot, mon)
             else:
                 self.menu = Storage('DEPOSIT', incompatible, len(snapshot.party))
         elif len(snapshot.party) == 6:
