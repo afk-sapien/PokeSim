@@ -649,7 +649,7 @@ class Coordinator:
         with self.guard:
             for row in self.registry.transactions(unresolved=True):
                 plan = row['plan']
-                if aid in plan['participants'] and (row['decision'] or plan.get('manual')):
+                if aid in plan['participants'] and (row['decision'] or row['phase'] == 'staging' or plan.get('manual')):
                     raise Conflict('This Pokémon is being traded right now' if key in (plan['left_key'], plan['right_key'])
                                    else 'A trade holds this adventure. Try again when it is over.')
             return save()
@@ -990,9 +990,13 @@ class Coordinator:
                     aid, {**inventory, 'offers': [offer]}, picked, trade_settings.get(self.registry, aid)['extra_shinies'])[1]['offers']:
                 raise Waiting('The extra shiny Pokémon stays home')
 
-    def _still_automatic(self, plan):
+    def _refuse_cancelled(self, tid):
+        if self.closed.is_set() or self.registry.transaction(tid)['decision'] == 'ABORT':
+            raise Refused('Exchange was cancelled before commitment')
+
+    def _still_automatic(self, plan, leaving):
         """Ask at the last step of an automatic exchange what propose asked: both adventures still trade by themselves, and
-        nobody picked a Pokémon it needs. Only the adventure an extra shiny leaves is read again."""
+        nobody picked a Pokémon it needs. ``leaving`` holds the inventory of each adventure an extra shiny leaves."""
         if plan.get('manual'):
             return
         settings = trade_settings.many(self.registry, plan['participants'])
@@ -1000,8 +1004,7 @@ class Coordinator:
             raise Waiting('Auto trading was turned off')
         shinies = plan.get('extra_shinies', {})
         sides = plan['left_id'], plan['right_id']
-        self._still_free(plan, [self.inventory(aid) if aid in shinies else {} for aid in sides],
-                         [shinies.get(aid, {}) for aid in sides])
+        self._still_free(plan, [leaving.get(aid, {}) for aid in sides], [shinies.get(aid, {}) for aid in sides])
 
     def _still_chosen(self, owners, across, manual):
         for aid, owner in owners.items():
@@ -1220,11 +1223,8 @@ class Coordinator:
                 manifest = self._run_cable(row, session_plan)
                 self._verify_manifest(row, session_plan, manifest)
                 manifest['display'] = self._trade_display(row, prepared, manifest)
-                # No offer, hand-picked trade, switch or lock changes between the last questions and the decision.
-                with self._offers_guard(), self.guard, self.manual_guard:
-                    if self.closed.is_set() or self.registry.transaction(tid)['decision'] == 'ABORT':
-                        raise Refused('Exchange was cancelled before commitment')
-                    self._still_automatic(row['plan'])
+                with self.guard:
+                    self._refuse_cancelled(tid)
                     self.registry.update_transaction(tid, phase='staging')
                     for aid in row['plan']['participants']:
                         peer = next(other for other in row['plan']['participants'] if other != aid)
@@ -1236,6 +1236,12 @@ class Coordinator:
                                 or receipt.get('plan_digest') != row['plan']['plan_digest']
                                 or receipt.get('staged', {}).get('checkpoint_sha256') != result['checkpoint_sha256']):
                             raise Conflict('Participant did not durably stage the negotiated result')
+                    leaving = {aid: self.inventory(aid) for aid in row['plan'].get('extra_shinies', {})}
+                # No offer, hand-picked trade or switch changes between these questions and the decision, and a lock is
+                # refused from staging on. Always take the three in this order, and ask no worker while holding them.
+                with self._offers_guard(), self.guard, self.manual_guard:
+                    self._refuse_cancelled(tid)
+                    self._still_automatic(row['plan'], leaving)
                     row = self.registry.update_transaction(tid, decision='COMMIT', phase='committed', result=manifest, error=None)
                 return self._recover(row)
             except Exception as error:

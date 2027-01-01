@@ -7,6 +7,7 @@ import uuid
 from contextlib import closing
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from pokesim import pcvalue
@@ -327,7 +328,36 @@ def test_the_last_step_asks_again_what_the_choice_asked(setup, monkeypatch, chan
     result = c.execute(row['id'])
     assert result['decision'] == ('ABORT' if said else 'COMMIT')
     assert said is None or said in result['error']
-    assert ('stage' in peer.calls) is (said is None)
+    assert ('apply' in peer.calls) is (said is None)
+
+
+@pytest.mark.parametrize('silent', [None, 'stage', 'inventory'])
+def test_no_worker_is_asked_while_offers_and_the_queue_wait(setup, silent):  # noqa: F811
+    """A worker that never answers holds the exchange for its timeout, never the offers or the queue."""
+    c, aid = setup.coordinator, setup.data['left_id']
+    setup.manager.offers = SimpleNamespace(guard=threading.Lock())
+    setup.peers[aid].offer = {'extra_shiny': True, 'dex': 16}
+    row, asked = c.propose(setup.data), []
+    for peer in setup.peers.values():
+        def request(method, path, data=None, timeout=None, ask=peer.request):
+            asked.append((path.rsplit('/', 1)[-1], setup.manager.offers.guard.locked() or c.manual_guard.locked()))
+            if asked[-1][0] == silent:
+                raise httpx.ReadTimeout('timed out')
+            return ask(method, path, data, timeout)
+        peer.request = request
+    result = c.execute(row['id'])
+    assert result['decision'] == ('ABORT' if silent else 'COMMIT')
+    assert silent is None or 'did not answer' in result['error']
+    assert {'stage'} <= {name for name, _ in asked} and not any(held for _, held in asked)
+    assert all(guard.acquire(blocking=False) for guard in (setup.manager.offers.guard, c.guard, c.manual_guard))
+
+
+def test_a_lock_is_refused_from_staging_on(setup, monkeypatch):  # noqa: F811
+    c, aid = setup.coordinator, setup.data['left_id']
+    row = {'decision': None, 'phase': 'staging', 'plan': {'participants': [aid], 'left_key': 'a', 'right_key': 'b'}}
+    monkeypatch.setattr(c.registry, 'transactions', lambda unresolved: [row])
+    with pytest.raises(Conflict, match='being traded right now'):
+        c.lock(aid, 'a', lambda: pytest.fail('saved'))
 
 
 def test_a_switch_turned_off_stops_no_trade_a_person_set_up(setup):  # noqa: F811
@@ -358,7 +388,8 @@ def test_the_receiver_asks_again_whether_it_gains_the_shiny(monkeypatch, held, r
 
 def test_a_lock_never_stops_a_trade_a_person_set_up(setup, monkeypatch):  # noqa: F811
     c, aid = setup.coordinator, setup.data['left_id']
-    row = {'decision': None, 'plan': {'participants': [aid], 'left_key': 'a', 'right_key': 'b', 'manual': True}}
+    row = {'decision': None, 'phase': 'preparing',
+           'plan': {'participants': [aid], 'left_key': 'a', 'right_key': 'b', 'manual': True}}
     monkeypatch.setattr(c.registry, 'transactions', lambda unresolved: [row])
     for key, said in (('a', 'being traded right now'), ('other', 'when it is over')):
         with pytest.raises(Conflict, match=said):
