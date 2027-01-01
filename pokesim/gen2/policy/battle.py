@@ -183,7 +183,7 @@ class BattlePart:
         floor = catch and not (partner or shiny or request == HELD or spare_throw(self, snapshot, species))
         allowed = catch and not floor and self._room_for(snapshot, species, upgrade, legendary, shiny)
         if wild:
-            self.boxes_full = species not in snapshot.owned and not snapshot.can_catch
+            self.boxes_full = species not in snapshot.owned and (not snapshot.can_catch or catch and not floor and not allowed)
             self.watch_catch(snapshot, species, allowed and not snapshot.bug_contest, asked and not kept, floor)
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
         self.shiny_missed = (self.shiny_miss_reason(snapshot, catch)
@@ -474,11 +474,9 @@ class BattlePart:
 
     def shiny_miss_reason(self, snapshot, refused=False):
         """Why a wild shiny cannot be caught, in the words of the Generation I notice. ``refused`` says the
-        upgrade reserve refused the catch."""
-        if not snapshot.can_catch:
+        full PC refused the catch."""
+        if refused or not snapshot.can_catch:
             return 'no storage space'
-        if refused:
-            return 'the last free slot is kept for a better copy'
         if dict(snapshot.pockets['balls']).get(self.data.items['MASTER_BALL']):
             return 'only the Master Ball, kept for a legendary'
         return 'no balls'

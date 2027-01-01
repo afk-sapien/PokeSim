@@ -595,7 +595,7 @@ def verdict(rows, *, missing=False, needed=0):
     best = rarest(rows)
     if again or row.status == 'spare' or row.reason in (BESIDE, LETTER):
         return Worth(False, SPARE, row.rarity, best)
-    if row.reason in (BEST, 'Only copy'):
+    if row.reason == BEST:
         # A held copy without DV data, as in a compact snapshot, is not counted.
         if row.rarity is None:
             return Worth(False, 'DVs not known', None, best)
