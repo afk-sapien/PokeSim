@@ -58,12 +58,14 @@ class Turns:
 
     def work(self, policy, snapshot, kind, rung, goal):
         """What a turn of ``rung`` with ``goal`` is, read while the rung's own writes stand."""
+        from .collection import fetched
         from .postgame import kept_chance
         job = jobs.of(policy, snapshot, rung, goal)
+        first = rung == 'legends' or rung == 'hunt' and not (job and fetched(policy, snapshot, job.species))
         # The quests of the legendaries share their steps, so they are one subject.
         subject = rung if rung == 'legends' or job is None or job.species is None else family(job.species)
         activity = kind == BETTER and (policy.collection.get('postgame') or {}).get('activity') or {}
-        work = Work(kind, subject, (getattr(goal, 'trip', None) or goal).map_name, first=rung in ('hunt', 'legends'),
+        work = Work(kind, subject, (getattr(goal, 'trip', None) or goal).map_name, first=first,
                     legend=rung == 'legends', rare='tail' in activity and kept_chance(activity['tail']) < RARE)
         return replace(work, item=job and replace(job, turn=work.name))
 

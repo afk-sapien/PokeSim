@@ -79,11 +79,11 @@ def left(policy, kind, rows):
 def rest(policy, snapshot, kind):
     """The hunt of ``kind`` used up its turn or its budget. When it was at a swarm and brought nothing it starts there no
     more today, since better odds would bring it back within hours."""
-    from .collection import wanted
+    from .collection import sought
     record = _hunt(policy, kind)
     if not record or not swarming(policy, {**record.get('row', record), 'species': record['species']}):
         return
-    if wanted(policy, snapshot, record['species']) if kind == CATCH else not kinds.activity(record).found(policy, snapshot, record):
+    if sought(policy, snapshot, record['species']) if kind == CATCH else not kinds.activity(record).found(policy, snapshot, record):
         rests = policy.collection.get('swarm_rests') or []
         policy.collection['swarm_rests'] = [row for row in rests if row != [kind, record['species']]] + [[kind, record['species']]]
 

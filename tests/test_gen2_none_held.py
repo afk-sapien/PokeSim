@@ -1,0 +1,105 @@
+"""A finished Gold, Silver or Crystal hunts a species of its Pokédex again once it holds no copy, as after the only one
+evolved in training (collection.none_held)."""
+from types import SimpleNamespace
+
+import pytest
+
+from pokesim.gen2 import collection, jobs
+from pokesim.gen2.policy import Goal
+from test_gen2_less_waiting import expedition, lead, mon, snapshot
+
+PIDGEY, PIDGEOTTO, RATTATA, SENTRET, FURRET = 16, 17, 19, 161, 162
+WORST = (0,) * 5
+
+
+@pytest.fixture
+def world(data, monkeypatch):
+    """(policy, snapshot of) a finished run whose wild has only Pidgey, Rattata and Sentret, one map further each."""
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    monkeypatch.setattr(collection, 'usable', lambda *args: True)
+    monkeypatch.setattr(collection, 'encounter_points', lambda *args, **options: [(5, 5, 0)])
+    monkeypatch.setattr(collection, 'target_expected', lambda *args: 100)
+    monkeypatch.setattr(collection, 'encounter_species', lambda policy: frozenset({PIDGEY, RATTATA, SENTRET}))
+    monkeypatch.setattr('pokesim.gen2.swarms.left', lambda policy, kind, rows: [
+        {'species': species, 'map': place, 'method': 'grass', 'time': 'any', 'chance': 30, 'level': 5}
+        for place, species in enumerate((PIDGEY, RATTATA, SENTRET), 1)])
+    monkeypatch.setattr(collection, 'hunt', lambda policy, snapshot, Goal: policy.collection['target']['species'])
+    policy = expedition(data)
+    del policy.pc_rated
+    policy.completed, policy.collection['prerequisites'] = {'champion': 1, 'red': 1}, []
+    policy.trade_preferences, policy.leaves_wild = (lambda: {}), (lambda *args: False)
+    policy.nav = SimpleNamespace(walk=lambda snapshot, place: [0] * place,
+                                 regions=SimpleNamespace(route=lambda *args, **options: []))
+    return policy, lambda *stored, **fields: SimpleNamespace(**{**vars(snapshot([lead()], stored)), 'in_battle': 0, **fields})
+
+
+def hunted(policy, state):
+    policy.collection['target'] = None
+    return collection.pokedex_hunt(policy, state, Goal, 'day')
+
+
+def test_a_species_with_no_copy_left_is_hunted_again_and_one_held_is_not(world):
+    policy, state = world
+    assert hunted(policy, state(mon(PIDGEY), mon(RATTATA), mon(SENTRET))) is None
+    assert hunted(policy, state(mon(PIDGEY), mon(SENTRET))) == RATTATA
+
+
+def test_one_at_the_day_care_or_in_an_egg_counts_as_held(world):
+    policy, state = world
+    assert hunted(policy, state(mon(PIDGEY), mon(SENTRET), daycare=(mon(RATTATA), None))) is None
+    assert hunted(policy, state(mon(PIDGEY), mon(SENTRET), mon(RATTATA, egg=True))) is None
+
+
+def test_it_waits_for_red_and_for_a_place_beside_the_last_one(world):
+    policy, state = world
+    short = (20,) * 13 + (15,)
+    here = mon(PIDGEY), mon(SENTRET)
+    # Five places in the party and five in the box, and then one in all.
+    assert hunted(policy, state(*here, box_counts=short)) == RATTATA
+    full = tuple(mon(157, box=None, level=100, position=place) for place in range(6))
+    assert hunted(policy, state(*here, party=full, box_counts=(20,) * 13 + (19,))) is None
+    policy.completed = {'champion': 1}
+    assert hunted(policy, state(*here)) is None
+
+
+def test_a_missing_entry_and_a_wish_go_first_and_then_one_without_a_later_stage(world):
+    policy, state = world
+    # Pidgey is the nearest, and its next stage is held.
+    here = state(mon(PIDGEOTTO))
+    assert hunted(policy, here) == RATTATA
+    missing = state(mon(PIDGEOTTO), owned=set(range(1, 252)) - {SENTRET})
+    assert hunted(policy, missing) == SENTRET
+    policy.demand = {SENTRET: 1}
+    assert hunted(policy, here) == SENTRET
+
+
+def test_the_species_take_turns(world):
+    policy, state = world
+    here, found = state(mon(PIDGEOTTO), mon(FURRET)), []
+    for _ in range(4):
+        species = hunted(policy, here)
+        found.append(species)
+        goal = SimpleNamespace(species=species, trip=None, map_name='ROUTE_1')
+        policy.turns.rotation.begin(policy.turns.work(policy, here, 'catch', 'hunt', goal))
+        policy.turns.rotation.stopped = True
+    assert found == [RATTATA, PIDGEY, SENTRET, RATTATA]
+
+
+def test_its_turn_is_a_catch_that_stands_behind_the_missing_entries(world):
+    policy, state = world
+    goal = SimpleNamespace(species=RATTATA, trip=None, map_name='ROUTE_1')
+    here = state(mon(PIDGEY))
+    work = policy.turns.work(policy, here, 'catch', 'hunt', goal)
+    assert work.item.title == 'Get another Rattata' and not work.first
+    assert policy.turns.work(policy, state(owned={PIDGEY}), 'catch', 'hunt', goal).first
+    assert jobs.hunt(policy, state(mon(RATTATA)), RATTATA).kind == 'better'
+
+
+def test_the_battle_takes_the_first_one_it_meets_however_common(world):
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2.release import keeps_another
+    policy, state = world
+    policy.partners = ()
+    here, held = state(mon(PIDGEY)), state(mon(RATTATA))
+    assert Policy._asked_for(policy, here, RATTATA) and keeps_another(policy, here, RATTATA, dvs=WORST)
+    assert not Policy._asked_for(policy, held, RATTATA)
