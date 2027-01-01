@@ -636,6 +636,11 @@ class Coordinator:
     def reserved(self, aid):
         return any(aid in row['plan']['participants'] for row in self.registry.transactions(unresolved=True))
 
+    def heeds_lock(self, aid):
+        """Whether a lock set now still stops the exchange that holds the adventure (Participant.better_stays)."""
+        return all(row['decision'] is None and row['phase'] != 'staging' and not row['plan'].get('manual')
+                   for row in self.registry.transactions(unresolved=True) if aid in row['plan']['participants'])
+
     def _failed_adventure(self, row):
         """The adventure a failed preparation belongs to, or None when the record cannot tell."""
         error = row.get('error') or ''

@@ -240,8 +240,10 @@ applies to none of them, so set it again on the one you meant. Trades
 in progress and League rotation counts saved with an old key still find their
 Pokémon by the same rule: exactly one match, or the trade stops.
 
-Writes are blocked while an exchange holds the game. A completed exchange leaves
-the setting of the Pokémon that left in the sender's store.
+A lock set during an automatic exchange calls it off until its last step. From
+then on, and in a trade a person set up, the setting cannot be changed before the
+exchange ends. A completed exchange leaves the setting of the Pokémon that left in
+the sender's store.
 A deliberate new-adventure restart clears all locks.
 
 When disconnected, the PC disables the lock key, shows a reconnecting message,

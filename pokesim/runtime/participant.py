@@ -553,8 +553,8 @@ class Participant:
         return self.store.state_path(hold['source'])
 
     def better_stays(self, record, snapshot, slot):
-        """Refuse to send the shiny in party ``slot`` by itself once it is locked or no better one is sure to stay. Asked
-        when it is ready and again before the exchange is final, since a person can lock either one in between."""
+        """Refuse to send party ``slot`` by itself once it is locked, or is a shiny and no better one is sure to stay.
+        Asked when it is ready and again before the exchange is final, since a person can lock either one in between."""
         from ..pcvalue import better_shiny_stays, claimed, shiny
         policy = getattr(self.emu, 'policy', None)
         if record.get('manual') or not hasattr(policy, 'pc_rated'):
@@ -562,6 +562,8 @@ class Participant:
         # The party's rows come first, in its order.
         rated = policy.pc_rated(snapshot)
         row = rated[slot]
+        if row.entry.locked:
+            raise ValueError('This Pokémon was locked')
         if shiny(row.entry) and (claimed(row.entry) or not better_shiny_stays(rated, row)):
             raise ValueError('No better shiny Pokémon of this species is sure to stay')
 

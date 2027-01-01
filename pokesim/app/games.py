@@ -315,9 +315,13 @@ class Games:
             # The queue does not touch the game, so an edit goes through while a trade holds the adventure.
             if refused := await run_in_threadpool(self.in_trade, aid, body):
                 raise HTTPException(409, refused)
-        elif request.method == 'POST' and await run_in_threadpool(self.manager.coordinator.reserved, aid):
+        elif request.method == 'POST' and await run_in_threadpool(self.trade_refuses, aid, path):
             raise HTTPException(409, 'A trade holds this adventure')
         return await self.worker_answer(aid, path, request, viewer, body, role, child)
+
+    def trade_refuses(self, aid, path):
+        coordinator = self.manager.coordinator
+        return coordinator.reserved(aid) and not (path == 'api/trading/preferences' and coordinator.heeds_lock(aid))
 
     def in_trade(self, aid, body):
         """Why a request for a Pokémon cannot join the queue, since only the Library knows its trades, or ''."""

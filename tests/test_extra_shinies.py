@@ -16,6 +16,7 @@ from pokesim.pcvalue import incoming, rate
 from pokesim.runtime.participant import PREFIX, Participant, wanted_shinies
 from pokesim.store import Store
 from pokesim.trade.worth import POINTS, Receiver, extra_shinies
+from test_accounts import library, people  # noqa: F401  (fixtures)
 from test_covered_release import Pc
 from test_managed_coordinator import setup  # noqa: F401  (fixture)
 from test_trade_diversity import completed, plain, selection, settled
@@ -179,7 +180,7 @@ def test_the_last_check_calls_the_trade_off_when_its_cover_is_gone(changed):
     sent = pcvalue.replace(sent, slot=None, locked=changed == 'extra locked')
     worker = participant(lambda: rate([sent, *([] if changed == 'better left' else [better])], pc.inputs))
     if changed:
-        with pytest.raises(ValueError, match='No better shiny'):
+        with pytest.raises(ValueError, match='was locked' if changed == 'extra locked' else 'No better shiny'):
             worker.better_stays({}, None, 0)
     else:
         worker.better_stays({}, None, 0)
@@ -210,10 +211,43 @@ def test_nothing_is_staged_once_the_last_check_refuses(tmp_path, monkeypatch, ow
         assert store.get(PREFIX + tid)['phase'] == 'prepared'
 
 
-def test_the_last_check_lets_a_plain_one_pass():
+def test_the_last_check_lets_a_plain_one_pass_until_it_is_locked():
     pc = Pc()
     sent = pcvalue.replace(pc.add(20, 50, 2), slot=None)
     participant(lambda: rate([sent], pc.inputs)).better_stays({}, None, 0)
+    with pytest.raises(ValueError, match='was locked'):
+        participant(lambda: rate([pcvalue.replace(sent, locked=True)], pc.inputs)).better_stays({}, None, 0)
+
+
+def test_a_lock_is_heeded_until_an_automatic_trade_is_staged(setup):  # noqa: F811
+    c, aid = setup.coordinator, setup.data['left_id']
+    assert c.heeds_lock(aid)
+    row = c.propose(setup.data)
+    assert c.reserved(aid)
+    for phase, heeded in (('preparing', True), ('trading', True), ('staging', False), ('committed', False)):
+        setup.registry.update_transaction(row['id'], phase=phase, **({'decision': 'COMMIT'} if phase == 'committed' else {}))
+        assert c.heeds_lock(aid) is heeded
+
+
+def test_a_lock_never_stops_a_trade_a_person_set_up(setup, monkeypatch):  # noqa: F811
+    c, aid = setup.coordinator, setup.data['left_id']
+    row = {'decision': None, 'phase': 'preparing', 'plan': {'participants': [aid], 'manual': True}}
+    monkeypatch.setattr(c.registry, 'transactions', lambda unresolved: [row])
+    assert not c.heeds_lock(aid)
+    row['plan'].pop('manual')
+    assert c.heeds_lock(aid)
+
+
+def test_a_lock_reaches_the_game_during_a_trade_that_heeds_it(library, people, monkeypatch):  # noqa: F811
+    coordinator, heeds = library.manager.coordinator, [True]
+    monkeypatch.setattr(coordinator, 'reserved', lambda aid: True)
+    monkeypatch.setattr(coordinator, 'heeds_lock', lambda aid: heeds[0])
+    alice = library.login('alice')
+    lock = lambda: alice.post(f'/games/{people.red}/api/trading/preferences', json={'key': 'k', 'state': 'keep'})  # noqa: E731
+    assert lock().status_code == 200 and len(library.forwarded) == 1
+    assert alice.post(f'/games/{people.red}/api/control', json={'action': 'pause'}).status_code == 409
+    heeds[0] = False
+    assert lock().status_code == 409 and len(library.forwarded) == 1
 
 
 def test_a_bad_wish_is_refused():
