@@ -110,6 +110,30 @@ def test_the_copy_the_catch_leaves_over_is_held_for_two_game_days_and_told_in_th
     assert c.present['copy'] is None and c.trade_gives(after) == set()
 
 
+@pytest.mark.parametrize('change', [{}, {'peers': 0}, {'waited': DAY - 1}])
+def test_a_copy_the_pc_would_let_go_is_held_instead_of_a_hunt(change):
+    from pokesim.pcvalue import may_go
+    from pokesim.policies.storage import StorageController
+    c, snapshot, nav = linked(**change)
+    c.pc_rated = lambda s, extra=(): StorageController.rated(s, None, {}, c, extra=extra)
+    best, low = (StoredMon(0, slot, sid(16), level, '', (33, 0, 0, 0), 0, dvs, (0,) * 5, 1)
+                 for slot, (level, dvs) in enumerate([(40, (9, 9, 9, 9, 9)), (3, (4, 2, 3, 4, 5))]))
+    snapshot = replace(snapshot, party=(COMMON,), stored_details=(best, low),
+                       stored_pokemon=tuple((0, mon.species, mon.level, '') for mon in (best, low)))
+    going = [row.entry.record for row in c.pc_rated(snapshot) if may_go(row)]
+    assert [identity(record) for record in going] == [identity(asdict(low))]
+    presents.watch(c, snapshot)
+    if change:
+        assert c.present['copy'] is None
+        return
+    assert c.present['copy'] == identity(asdict(low)) and c.trade_gives(snapshot) == {c.present['copy']}
+    assert not any(map(may_go, c.pc_rated(snapshot))) and hunts(c, snapshot, nav) == []
+    c.clock += HELD
+    presents.watch(c, snapshot)
+    presents.watch(c, snapshot)
+    assert c.present['copy'] is None and any(map(may_go, c.pc_rated(snapshot)))
+
+
 def test_an_arrival_ends_the_wait_and_an_older_save_starts_it():
     c, snapshot, _ = linked(copy='held')
     c.trade_preferences = lambda: {**ARRIVED, 'another': {'state': FRIEND, 'place': 2}}

@@ -15,10 +15,20 @@ LIMIT, COMMON = 20 * 3600, 10000
 
 
 def watch(collection, snapshot):
-    """Read the newest arrival, and let a held copy go that is in the way (presents.holding). The story comes first."""
-    if collection.completed_champion:
-        saved = presents.watched(collection.present, collection.trade_preferences(), collection.clock)
-        collection.present = presents.holding(saved, collection.clock, snapshot, lambda: collection.pc_rated(snapshot))
+    """Read the newest arrival, let a held copy go that is in the way (presents.holding), and hold a copy the PC would
+    let go (presents.kept_back). The story comes first."""
+    from . import collection as c
+    if not collection.completed_champion:
+        return
+    saved = presents.watched(collection.present, collection.trade_preferences(), collection.clock)
+    room, rated = c.catch_room(snapshot), partial(collection.pc_rated, snapshot)
+    if saved['copy']:
+        saved = presents.holding(saved, collection.clock, snapshot, rated, room)
+    elif (collection.peers and presents.due(saved, collection.clock) and KEY not in collection.trade_holds
+            and not (collection.project or {}).get('present')):
+        saved = presents.kept_back(rated(), saved, collection.clock, room, identity,
+                                   demand={dex for dex, count in collection.demand().items() if count})
+    collection.present = saved
 
 
 def offered(collection, rated):

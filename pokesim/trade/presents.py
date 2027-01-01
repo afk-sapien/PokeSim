@@ -1,6 +1,7 @@
 """What a game that made no trade for a game day gives a linked adventure when its PC lets nothing go.
 
-Its oldest plain arrival travels on first. Without one it catches a common Pokémon and holds the copy it leaves over.
+Its oldest plain arrival travels on first. Without one it holds the next plain copy its PC would let go, and without that
+it catches a common Pokémon and holds the copy it leaves over.
 The coordinator never sends a Pokémon to an adventure it was in before (Registry.completed_trade_visits), so none
 goes back and forth.
 """
@@ -54,13 +55,28 @@ def offered(rated, saved, clock, holds, takes=anything):
     return {(row.entry.slot[0] + 1, row.entry.slot[1] + 1): place for place, row in enumerate([*rows, *held[:1]], 1)}
 
 
-def holding(saved, clock, snapshot, rate):
+def holding(saved, clock, snapshot, rate, room=None):
     """``saved`` with its held copy let go after HELD, or once the party and every box are full and the rated PC ``rate``
-    gives lets nothing else go. A trade needs a free place too, so the copy would only be in the way."""
-    if saved['copy'] and (clock - (saved['tried'] or 0) >= HELD
-                          or pcvalue.no_place(snapshot) and not any(map(pcvalue.may_go, rate()))):
-        return {**saved, 'copy': None}
+    gives lets nothing else go. A trade needs a free place too, so the copy would only be in the way. One the PC would
+    have let go (kept_back) gives way at the last place of ``room`` already, as a better catch needs that."""
+    full = pcvalue.no_place(snapshot) or saved.get('spare') and pcvalue.last_place(room)
+    if saved['copy'] and (clock - (saved['tried'] or 0) >= HELD or full and not any(map(pcvalue.may_go, rate()))):
+        return {**saved, 'copy': None, **({'spare': False, 'left': saved['copy']} if saved.get('spare') else {})}
     return saved
+
+
+def kept_back(rated, saved, clock, room, name, takes=anything, demand=()):
+    """``saved`` holding the next plain copy the PC would let go, one of a species ``demand`` asks for first. None is held
+    beside an arrival that can travel, at the last place, or a second time. ``name`` is what the game names a record."""
+    if saved['copy'] or not due(saved, clock) or not due(saved, clock, 2) and any(travels(row) and takes(row) for row in rated):
+        return saved
+    going = pcvalue.lowest(rated, len(rated))
+    rows = [row for row in going if takes(row) and not (pcvalue.prize(row.entry) or pcvalue.claimed(row.entry) or pcvalue.locked(row))
+            and row.entry.origin != 'legendary' and name(row.entry.record) != saved.get('left')]
+    if not rows or pcvalue.last_place(room) and len(going) < 2:
+        return saved
+    best = min(rows, key=lambda row: row.entry.dex not in demand)
+    return {**saved, 'copy': name(best.entry.record), 'tried': clock, 'spare': True}
 
 
 def left_over(rated, dex, active_box=None):

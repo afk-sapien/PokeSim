@@ -12,7 +12,7 @@ from pokecore.timecapsule import compatible
 
 from ..trade import presents
 from .facts import facts
-from .release import PRESENT as KEY, full, holds, partner, shiny_full
+from .release import PRESENT as KEY, full, holds, partner, room, shiny_full
 
 # The stat experience from which automatic trades keep a Pokémon.
 TRAINED = 20000
@@ -53,6 +53,10 @@ def hunt(policy, snapshot):
     return frozenset({species} if species else ())
 
 
+def _name(mon):
+    return [[mon.trainer_id, list(mon.dvs)], mon.species]
+
+
 def _search(policy, snapshot, saved):
     """The record ``saved`` of a running hunt, which ends with its catch, its time or a battle that left the foe."""
     from .collection import deferred, held_counts
@@ -60,7 +64,7 @@ def _search(policy, snapshot, saved):
     if held_counts(policy, snapshot)[species] > saved['before']:
         spare = presents.left_over(policy.pc_rated(snapshot), species, snapshot.active_box)
         policy.present_caught = species if spare else None
-        return {**saved, 'species': None, 'copy': spare and [[spare.trainer_id, list(spare.dvs)], spare.species]}
+        return {**saved, 'species': None, 'copy': spare and _name(spare)}
     turn = (policy.collection.get('target') or {}).get('species') == species
     own, began = saved.get('own', 0), saved.get('began')
     if began is not None:
@@ -74,8 +78,11 @@ def _wait(policy, snapshot, saved):
     """The record ``saved`` while no hunt runs. A hunt starts when a catch leaves the PC its place for a swap."""
     from .collection import held_counts
     if saved['copy']:
-        return presents.holding(saved, policy.clock, snapshot, lambda: policy.pc_rated(snapshot))
-    if (not presents.due(saved, policy.clock) or not snapshot.can_catch or shiny_full(policy, snapshot)
+        return presents.holding(saved, policy.clock, snapshot, lambda: policy.pc_rated(snapshot), room(policy, snapshot))
+    if presents.due(saved, policy.clock):
+        saved = presents.kept_back(policy.pc_rated(snapshot), saved, policy.clock, room(policy, snapshot), _name, takes,
+                                   {species for species, count in policy.demand.items() if count})
+    if (saved['copy'] or not presents.due(saved, policy.clock) or not snapshot.can_catch or shiny_full(policy, snapshot)
             or not presents.wanted(policy.pc_rated(snapshot), saved, policy.clock, takes)):
         return saved
     species = common(policy, snapshot)

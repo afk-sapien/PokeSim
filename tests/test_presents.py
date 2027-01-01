@@ -9,7 +9,7 @@ from pokesim.gen2.collection import defer, own_wanted
 from pokesim.gen2.jobs import of
 from pokesim.gen2.release import PRESENT, holds, plan_partners
 from pokesim.pcvalue import FROM_FRIEND, TRAINED_STAT_EXP, Entry, Inputs, rate
-from pokesim.trade.presents import DAY, HELD, due, holding, left_over, offered, travels, wanted, watched
+from pokesim.trade.presents import DAY, HELD, due, holding, kept_back, left_over, offered, travels, wanted, watched
 from test_spare_for_trade import BEST, CHANSEY, PLAIN, SHINY, chansey, gen2 as game
 
 NEVER = lambda record: False  # noqa: E731
@@ -110,6 +110,67 @@ def test_the_held_copy_is_offered_and_the_better_one_stays():
     rated = rate([KEPT, replace(SPARE, role=True)])
     assert offered(rated, {**WAITED, 'copy': 'x'}, DAY, lambda record: record == 'spare') == {(1, 5): 1}
     assert left_over(rate([KEPT, SPARE]), 16) == 'spare' and left_over(rate([KEPT]), 16) is None
+
+
+def named(rows, saved=WAITED, clock=DAY, room=5, **options):
+    return kept_back(rate(rows), saved, clock, room, str, **options)
+
+
+def test_the_next_copy_the_pc_would_let_go_is_held_after_a_day_without_a_trade():
+    assert named([KEPT, SPARE]) == {**WAITED, 'copy': 'spare', 'tried': DAY, 'spare': True}
+    assert named([KEPT, SPARE], clock=DAY - 1) is WAITED and named([KEPT]) is WAITED
+    # An arrival that can travel goes first, for a day.
+    assert named([KEPT, SPARE, OLDER, OTHER]) is WAITED
+    assert named([KEPT, SPARE, OLDER, OTHER], clock=2 * DAY)['copy'] == 'spare'
+    held = {**WAITED, 'copy': 'caught'}
+    assert named([KEPT, SPARE], held) is held
+
+
+@pytest.mark.parametrize('fields', [
+    {'locked': True}, {'requested': True}, {'role': True}, {'dvs': SHINY['dvs']}, {'dvs': (15,) * 5}, {'slot': None},
+    {'egg': True}, {'origin': 'legendary'}, {'stat_exp': (TRAINED_STAT_EXP, 0, 0, 0, 0)}])
+def test_a_copy_no_present_may_be_is_not_held_back(fields):
+    # A perfect one covers the other, which may be held then.
+    assert named([KEPT, replace(SPARE, **fields)])['copy'] != 'spare'
+
+
+def test_a_species_a_linked_game_asks_for_is_held_back_first():
+    pair = [KEPT, SPARE, OTHER, replace(OTHER, slot=(0, 5), level=21, dvs=(5,) * 5, record='rattata')]
+    first = named(pair)['copy']
+    assert {first, named(pair, demand={16})['copy'], named(pair, demand={19})['copy']} == {'spare', 'rattata'}
+    assert named(pair, demand={16})['copy'] == 'spare' and named(pair, demand={19})['copy'] == 'rattata'
+
+
+def test_a_copy_held_back_gives_way_at_the_last_place_and_is_held_only_once():
+    snapshot, alone = SimpleNamespace(box_counts=(20, 19), party=(None,) * 6), rate([KEPT, replace(SPARE, role=True)])
+    held = {**WAITED, 'tried': DAY, 'copy': 'spare', 'spare': True}
+    assert holding(held, DAY + 1, snapshot, lambda: alone, 2) is held
+    gone = {**held, 'copy': None, 'spare': False, 'left': 'spare'}
+    assert holding(held, DAY + 1, snapshot, lambda: alone, 1) == gone == holding(held, DAY + HELD, snapshot, lambda: alone, 9)
+    assert named([KEPT, SPARE], gone, 2 * DAY) is gone
+    # While another copy may go the place comes back without it. A caught present keeps its own rule.
+    assert holding(held, DAY + 1, snapshot, lambda: rate([KEPT, replace(SPARE, role=True), replace(SPARE, slot=(0, 6))]), 1) is held
+    caught = {**held, 'spare': False}
+    assert holding(caught, DAY + 1, snapshot, lambda: alone, 1) is caught
+    assert named([KEPT, SPARE], room=1) is WAITED
+
+
+def test_a_gen2_game_holds_a_copy_it_would_release_and_hunts_none(data, monkeypatch):  # noqa: F811
+    from pokesim.gen2 import npc_trades
+    policy, snapshot = hunting(data, monkeypatch, [BEST, PLAIN], free=3)
+    assert policy.release_target(snapshot) is not None
+    assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
+    held = plan_partners(policy.collection)
+    assert [holds(held, mon) for mon in snapshot.stored] == [False, True]
+    assert gen2.offered(policy, policy.pc_rated(snapshot)) == {(1, 2): 1} and policy.release_target(snapshot) is None
+    # A catch takes the last place but one, so the copy may go again at once and stays an ordinary spare.
+    snapshot.box_counts = (19,) + (20,) * 13
+    snapshot.party *= 3
+    npc_trades.requests(policy, snapshot, b'')
+    assert not policy.collection[PRESENT]['copy'] and policy.release_target(snapshot) is not None
+    snapshot.box_counts = (17,) + (20,) * 13
+    npc_trades.requests(policy, snapshot, b'')
+    assert not policy.collection[PRESENT]['copy']
 
 
 def hunting(data, monkeypatch, copies, species=CHANSEY, free=2):  # noqa: F811
