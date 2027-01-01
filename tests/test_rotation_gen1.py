@@ -330,8 +330,10 @@ def found_beside_a_trained_one(species, level, **changes):
                         experience=level ** 3, **changes)
 
 
-def coming(kind, party, free=240, waited=128):
-    """The species of the next turns of ``kind`` with ``free`` box slots. ``waited`` is the one with no turn so far."""
+def coming(kind, party, free=240, waited=128, boxed=()):
+    """The species of the next turns of ``kind`` with ``free`` box slots. ``waited`` is the one with no turn so far, and
+    ``boxed`` are species with a copy at level 100 in a box."""
+    from test_duplicates import stored
     c, snapshot, nav = done(party=party)
     c.milestones = {'level_100': [number for number in range(1, 152) if number != 128]}
     # A copy rarer than one in 1,000 is due, as the best one here asks for.
@@ -339,7 +341,10 @@ def coming(kind, party, free=240, waited=128):
     c.rotation.last = {f'{kind}:{species}': 1 for species in SPECIES if species != sid(waited)}
     full = (240 - free) // 20
     counts = (20,) * full + ((240 - free) % 20,) * (full < 12) + (0,) * (11 - full)
-    projects = offered(c, replace(snapshot, box_counts=counts), nav)[1]
+    boxes = tuple(stored(place, species=sid(species), level=100) for place, species in enumerate(boxed))
+    view = replace(snapshot, box_counts=counts, stored_details=boxes,
+                   stored_pokemon=tuple((copy.box, copy.species, copy.level, copy.nick) for copy in boxes))
+    projects = offered(c, view, nav)[1]
     return [project.get('parent') or project['species'] for project in projects if turn_kind(project) == kind]
 
 
@@ -353,9 +358,12 @@ def test_a_species_is_hunted_after_all_others_until_its_new_best_copy_is_trained
 
 
 def test_a_short_pc_trains_the_new_best_copies_first_the_nearest_to_100_before_the_rest():
+    party = (COMMON, found_beside_a_trained_one(16, 60)[1], found_beside_a_trained_one(19, 80)[1], TAUROS)
+    assert coming(jobs.TRAIN, party, free=4, boxed=(16, 19)) == [sid(19), sid(16), sid(128)]
+    assert coming(jobs.TRAIN, party, free=5, boxed=(16, 19))[0] == sid(128)
+    # The older copies in the party stay there, so this training frees no place.
     party = (COMMON, *found_beside_a_trained_one(16, 60), *found_beside_a_trained_one(19, 80), TAUROS)
-    assert coming(jobs.TRAIN, party, free=4) == [sid(19), sid(16), sid(128)]
-    assert coming(jobs.TRAIN, party, free=5)[0] == sid(128)
+    assert coming(jobs.TRAIN, party, free=4)[0] == sid(128)
 
 
 def test_the_new_best_copy_trains_and_not_a_stronger_one_below_level_100(monkeypatch):

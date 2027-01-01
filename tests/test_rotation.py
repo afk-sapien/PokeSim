@@ -93,9 +93,9 @@ def test_the_places_of_one_better_copy_still_take_turns():
     assert {work.place for work in play(Rotation(), works, 2)} == {'cave', 'forest'}
 
 
-def finishing(works, leads, short=False):
+def finishing(works, leads, frees=()):
     """``works`` with the species of ``leads``, {subject: level}, whose best copy trains beside one at level 100."""
-    return [replace(work, rank=finish_rank(work.kind, leads.get(work.subject), short)) for work in works]
+    return [replace(work, rank=finish_rank(work.kind, leads.get(work.subject), work.subject in frees)) for work in works]
 
 
 def test_a_species_whose_best_copy_trains_is_hunted_only_when_no_other_can_be():
@@ -118,14 +118,23 @@ def test_a_hunt_a_person_moved_up_does_not_wait_for_the_training():
     assert f'{BETTER}:1' not in [work.name for work in play(rotation, works, 8)]
 
 
-def test_a_short_pc_trains_the_best_copy_nearest_to_100_and_takes_no_turn_from_another_kind():
-    works = BETTERS + HUNTS + [Work(TRAIN, 7, first=True), Work(TRAIN, 1), Work(TRAIN, 2)]
-    done = play(Rotation(), finishing(works, {1: 40, 2: 90}, short=True), 12)
-    assert [work.subject for work in done if work.kind == TRAIN] == [2] * 4
-    assert Counter(work.kind for work in done) == {TRAIN: 4, SHINY: 4, BETTER: 4}
+def test_a_short_pc_gives_two_training_turns_of_three_to_the_copy_nearest_to_100_that_frees_a_place():
+    works = BETTERS + HUNTS + [Work(TRAIN, 7, first=True), Work(TRAIN, 1), Work(TRAIN, 2), Work(TRAIN, 3)]
+    rotation, done = Rotation(), []
+    # The nearest to 100, a shiny, frees no place.
+    for _ in range(18):
+        rotation = Rotation(json.loads(json.dumps(rotation.to_dict())))
+        done += play(rotation, finishing(works, {1: 40, 2: 90, 3: 95}, frees=(1, 2)), 1)
+    assert [work.subject for work in done if work.kind == TRAIN] == [2, 2, 7, 2, 2, 7]
+    assert Counter(work.kind for work in done) == {TRAIN: 6, SHINY: 6, BETTER: 6}
     assert all(now.kind != then.kind for now, then in zip(done, done[1:]))
     plain = [work.subject for work in play(Rotation(), works, 12) if work.kind == TRAIN]
     assert plain == [work.subject for work in play(Rotation(), finishing(works, {1: 40, 2: 90}), 12) if work.kind == TRAIN]
+
+
+def test_a_copy_that_frees_no_place_still_trains_while_the_pc_is_short():
+    works = finishing([Work(TRAIN, 1), Work(TRAIN, 2), Work(TRAIN, 3)], {1: 40, 2: 90, 3: 95}, frees=(1, 2))
+    assert [work.subject for work in play(Rotation(), works, 9)] == [2, 2, 1, 2, 2, 3, 2, 2, 1]
 
 
 def test_the_cheaper_place_wins_between_places_that_waited_equally():

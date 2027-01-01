@@ -290,8 +290,7 @@ def test_a_species_is_not_hunted_again_until_its_new_best_copy_is_trained(data, 
 def test_a_short_pc_trains_the_new_best_copies_first_the_nearest_to_100_before_the_rest(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)
-    stored = [*found_beside_a_trained_one(16, 60, 0), *found_beside_a_trained_one(21, 80, 2, SHINY_DVS, shiny=True),
-              mon(19, position=4, level=95)]
+    stored = [*found_beside_a_trained_one(16, 60, 0), *found_beside_a_trained_one(21, 80, 2), mon(19, position=4, level=95)]
     view = snapshot([lead()], stored)
     assert postgame.trainee(policy, view)['species'] == 19
     view.box_counts = (20,) * 13 + (16,)
@@ -302,6 +301,20 @@ def test_a_short_pc_trains_the_new_best_copies_first_the_nearest_to_100_before_t
     assert postgame.trainee(policy, snapshot([lead()], stored[2:4] + [strong]))['identity'] == postgame.ident(stored[3])
     stored[3].level = 100
     assert postgame.trainee(policy, view)['identity'] == postgame.ident(stored[1])
+
+
+def test_a_short_pc_trains_a_shiny_that_frees_no_place_only_every_third_turn(data):
+    from pokesim.gen2 import postgame
+    policy = expedition(data)
+    stored = [*found_beside_a_trained_one(16, 60, 0), *found_beside_a_trained_one(21, 80, 2, SHINY_DVS, shiny=True)]
+    view = snapshot([lead()], stored)
+    view.box_counts = (20,) * 13 + (16,)
+    trained = []
+    for _ in range(6):
+        trained.append(postgame.trainee(policy, view)['species'])
+        policy.turns.rotation.begin(Work(postgame.TRAIN, family(trained[-1])))
+        policy.turns.rotation.stopped = True
+    assert trained == [16, 16, 21] * 2
 
 
 def test_an_older_shiny_session_ends_and_a_finished_count_stays(data):

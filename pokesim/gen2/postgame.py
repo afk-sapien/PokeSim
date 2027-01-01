@@ -361,11 +361,12 @@ def resting(policy, mon):
 def trainee(policy, snapshot):
     """Train the best copy of a species toward level 100, for as long as its turn lasts. A species with no copy at
     level 100 goes first, then the one that waited longest for a turn. While the PC is short of room the ones of
-    unfinished_leads go before them (rotation.finish_rank)."""
-    from .release import headroom
+    unfinished_leads that free a place go before them in two turns of three (rotation.finish_rank)."""
+    from .release import headroom, rating
     data, wait = policy.data, policy.turns.rotation.wait
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
-    leads, short = unfinished_leads(policy, snapshot), bool(box_wanted(headroom(snapshot), False))
+    leads = unfinished_leads(policy, snapshot)
+    frees = rating(policy, snapshot).finishers if leads and box_wanted(headroom(snapshot), False) else ()
 
     def pick(copies):
         return pick_trainee(copies, lambda mon: potential(data, mon), sealed, lambda mon: resting(policy, mon))
@@ -381,7 +382,7 @@ def trainee(policy, snapshot):
         level = best.level if best is lead else None
         cost = experience_at(100, data.species[species]['growth']) - best.experience
         first = all(mon.level < 100 for mon in copies)
-        turn = wait(TRAIN, family(species), first, finish_rank(TRAIN, level, short))
+        turn = wait(TRAIN, family(species), first, finish_rank(TRAIN, level, species in frees))
         choices.append((turn, best.box is not None, cost, species, ident(best)))
     if not choices:
         return None

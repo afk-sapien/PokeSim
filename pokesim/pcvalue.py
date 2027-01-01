@@ -300,6 +300,18 @@ class Rating(list):
         return any(map(may_go, last_resort(self, True)))
 
     @cached_property
+    def finishers(self):
+        """The species (dex number) of each of ``unfinished`` that lets another copy go once it is at level 100. A shiny
+        covers no plain copy, for one, so its levels free no place."""
+        found = set()
+        for lead in unfinished(self):
+            rows = [self[place].entry for place in self.places[lead.entry.group]]
+            grown = [replace(entry, level=100) if entry is lead.entry else entry for entry in rows]
+            if any(map(may_go, _rate(grown, self.inputs, self.needed))):
+                found.add(lead.entry.dex)
+        return frozenset(found)
+
+    @cached_property
     def places(self):
         """{group: row indexes}."""
         places = defaultdict(list)
