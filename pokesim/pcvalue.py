@@ -1030,10 +1030,11 @@ def shiny_verdict(rows, needed, active_box=None):
     return Worth(not again, SPARE if again else 'Shiny', new.rarity)
 
 
-def worth_any(new):
-    """Whether a new copy may cost a rarer spare: a ready trade's give, handed over at once, and the only copy of its
-    species."""
-    return bool(new.entry.role) or new.reason == 'Only copy'
+def may_cost(rows, row):
+    """Whether the new copy, last in ``rows``, may send ``row`` away though that one is rarer. A ready trade's give may,
+    since it is handed over at once, and the only copy of its species may for an ordinary one: nothing SCARCE, no prize."""
+    new = rows[-1]
+    return bool(new.entry.role) or new.reason == 'Only copy' and turns(rows)(row)[0] < SCARCE
 
 
 def pushes_out(rows, needed, active_box=None):
@@ -1041,14 +1042,14 @@ def pushes_out(rows, needed, active_box=None):
     new, chosen = rows[-1], lowest(rows, needed, active_box)
     if any(row is new for row in chosen):
         return True
-    return bool(chosen) and not worth_any(new) and not may_go_for(chosen[-1], new.rarity)
+    return bool(chosen) and not may_go_for(chosen[-1], new.rarity) and not may_cost(rows, chosen[-1])
 
 
 def release_bar(rows, needed, active_box=None):
     """The rarity a new copy, last in ``rows``, must not be above for its visit to release no rarer copy, or
     None when nothing bars it (pushes_out)."""
     added = added_release(rows, needed, active_box)
-    if added is None or added is rows[-1] or worth_any(rows[-1]) or may_go_for(added, math.inf):
+    if added is None or added is rows[-1] or may_go_for(added, math.inf) or may_cost(rows, added):
         return None
     return added.rarity
 

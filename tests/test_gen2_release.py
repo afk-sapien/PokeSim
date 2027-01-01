@@ -446,14 +446,34 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
     assert keeps_another(family, two, 147, dvs=better) and keeps_another(family, two, 147, dvs=worse)
 
 
+def test_a_full_gold_keeps_its_second_shiny_from_a_common_species_it_lacks(monkeypatch):
+    from pokesim.gen2.release import keeps_another
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    names = {16: 'Pidgey', 19: 'Rattata', 21: 'Spearow'}
+    # Without a wild row a species is hard to replace.
+    policy = SimpleNamespace(data=SimpleNamespace(species={dex: {'name': name} for dex, name in names.items()}, game='gold',
+                                                  encounters=[{'species': dex} for dex in names]),
+                             demand={}, collection={}, trade_preferences=lambda: {})
+    shinies = [mon(19, dvs=(10,) * 5, level=100), mon(19, position=1, dvs=(10,) * 5)]
+    plain = [mon(21, position=2, dvs=even(13)), mon(21, position=3, dvs=even(6))]
+
+    def view(*stored):
+        held = snapshot(stored, [mon(21, box=None, dvs=even(14), level=100)] * 6, boxes=(20,) * 13 + (15,))
+        return SimpleNamespace(**vars(held), owned=frozenset(names), hall_of_fame_count=1)
+    assert not keeps_another(policy, view(*shinies), 16, dvs=even(2))
+    assert keeps_another(policy, view(*shinies, *plain), 16, dvs=even(2))
+
+
 SPREAD = [even(3), even(6), even(9), even(11), even(13)]
+
+
 def last_slot(level):
     party = [mon(19, box=None, position=i, moves=(33,)) for i in range(6)]
     return False, lambda: snapshot([mon(19, level=level)], party, boxes=(20,) * 13 + (19,))
 
 
-# Case: (whether a needed Pidgey is hunted, its PC). None is held, so one may cost a rarer spare (pcvalue.worth_any), but
-# never the last slot.
+# Case: (whether a needed Pidgey is hunted, its PC). Of the rare spares the visit takes only what the reserve lacks, so a
+# rare Pidgey costs no rarer one. The last slot is never open.
 PREREQUISITE_CASES = {
     'rare spares': (True, lambda: snapshot([mon(19, position=i, dvs=SPREAD[4 - i // 3]) for i in range(12)])),
     'last slot': last_slot(20), 'last slot later': last_slot(21),

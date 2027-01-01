@@ -807,6 +807,28 @@ def test_the_only_copy_of_a_species_may_cost_a_rarer_spare():
     assert not judge(new, alone, inputs, headroom=1, room=1).keep
 
 
+@pytest.mark.parametrize('second, hard', [
+    (dict(dvs=SHINY), {}), (dict(dvs=(5,) * 5), {155: 2}), (dict(dvs=(5,) * 5, origin='gift'), {}),
+    (dict(dvs=(5,) * 5, origin='reward'), {})], ids=['shiny', 'starter', 'gift', 'reward'])
+def test_a_common_species_held_nowhere_never_costs_a_shiny_or_a_copy_hard_to_replace(second, hard):
+    """A full PC is where the plain ones are used up, so the next to go is one of these."""
+    tails = {(4,) * 5: 0.3, (15,) * 5: 1e-4, (5,) * 5: 0.05}
+    inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 1e-3), hard=hard)
+    first = dict(second, dvs=SHINY if second['dvs'] == SHINY else (15,) * 5)
+    held = [mon(155, (0, 0), level=100, **first), mon(155, (0, 1), **second)]
+    new = mon(19, (9, 0), 5, dvs=(4,) * 5)
+    rows = rate([*held, new], inputs)
+    assert [row.entry for row in pcvalue.releases(rows, 1)] == [held[1]] and rows[-1].reason == 'Only copy'
+    for room in (2, 3, 4, 5):
+        found = judge(new, held, inputs, headroom=room, room=room)
+        assert not found.keep and found.reason == pcvalue.PUSHES_OUT
+    assert pcvalue.release_bar(rows, 1) == rows[1].rarity
+    # With a plain spare to go instead it is caught.
+    plain = [mon(16, (0, 2), dvs=(15,) * 5), mon(16, (0, 3), dvs=(5,) * 5)]
+    found = judge(new, [*held, *plain], inputs, headroom=5, room=5)
+    assert found.keep and found.replaces == (plain[1],)
+
+
 # Every boxed Pokémon is the only copy of its species, so nothing may go.
 ONLY_COPIES = [mon(16, (0, 0), dvs=HELD), *(mon(dex, (0, dex)) for dex in range(20, 38))]
 
