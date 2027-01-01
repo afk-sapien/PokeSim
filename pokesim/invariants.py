@@ -124,6 +124,12 @@ class Held:
 
     def reset(self):
         self.primed, self.ref, self.key, self.since, self.timed = False, None, None, 0, False
+        self.mark = None
+
+    def moved(self, mark, frame):
+        """Count the stretch from ``frame`` when ``mark`` changed, which shows that the thing in hand goes on."""
+        if mark != self.mark:
+            self.mark, self.since = mark, frame
 
     def look(self, ref, key, frame, timed=True):
         """(whether a new one started, the stretch held up to now as (key, frames) or None). The first look
@@ -613,7 +619,7 @@ class Invariants:
     def reset(self):
         """After a reload, whose counts and stand-downs can go back. The windows and the quiet stretch stay,
         since a reload is no progress."""
-        self.party = self.last = self.backouts = self.seen = self.battle = self.coins = None
+        self.party = self.last = self.backouts = self.seen = self.battle = None
         self.task.reset()
         self.phase.reset()
         self.idle.reset()
@@ -658,9 +664,8 @@ class Invariants:
         outside = not getattr(snapshot, 'in_battle', 0)
         counted = outside and not hunt_cast(policy, menu)
         self.look_held(self.task, 'task', menu, label(key), frame, outside, found, counted=counted)
-        coins, self.coins = self.coins, getattr(snapshot, 'coins', None)
-        if coins != self.coins:
-            self.task.since = frame   # A slot machine that pays or takes coins moves on. The task's own step limit ends it.
+        # A slot machine that pays or takes coins moves on. The task's own step limit ends it.
+        self.task.moved(getattr(snapshot, 'coins', None), frame)
         phase = (trade or {}).get('phase')
         self.look_held(self.phase, 'trade', phase, phase, frame, phase in TIMED_PHASES, found)
         if phase is None:
