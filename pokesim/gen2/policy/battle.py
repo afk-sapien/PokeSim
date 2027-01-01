@@ -277,8 +277,15 @@ class BattlePart:
 
     def _best_scores(self, fighters, opponent):
         """Each fighter's best move against ``opponent``, 0 for one that cannot fight."""
-        return [max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
-                if mon.hp and not mon.egg else 0 for mon in fighters]
+        return [self.best_hit(mon, opponent) if mon.hp and not mon.egg else 0 for mon in fighters]
+
+    def best_hit(self, mon, opponent):
+        """The best move score of ``mon`` that leaves it standing, 0 with none. In the Battle Tower any move counts."""
+        return max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp)
+                    if pp and (self.collection.get('tower') or not self.ends_user(move))), default=0)
+
+    def ends_user(self, move):
+        return self.data.moves.get(move, {}).get('effect') == KNOCKS_OUT_USER
 
     def _send_next(self, snapshot, mem, turn):
         """Answer the party list a faint opens."""
@@ -712,11 +719,18 @@ class BattlePart:
         hit = max((self.move_score(move, attacker, target) for move in foe.moves), default=0)
         return hit < max(heal(move, effect) for move, effect in heals)
 
+    def ready_moves(self, mon, opponent, disabled):
+        """(score, slot) of each move with PP. Outside the Battle Tower one that knocks out its user is left out while
+        another does damage, since a fainted member gains no experience."""
+        options = [(self.move_score(move, mon, opponent), index)
+                   for index, move in enumerate(mon.moves) if move and mon.pp[index] and move != disabled]
+        standing = [(score, index) for score, index in options if score > 0 and not self.ends_user(mon.moves[index])]
+        return options if self.collection.get('tower') else standing or options
+
     def move_choice(self, snapshot, mon, opponent, weaken):
         """The move slot to use this turn, or None when no move has PP."""
         disabled = self.reads.player.disabled_move
-        options = [(self.move_score(move, mon, opponent), index)
-                   for index, move in enumerate(mon.moves) if move and mon.pp[index] and move != disabled]
+        options = self.ready_moves(mon, opponent, disabled)
         if self.collection.get('tower'):
             reflected = {self.data.moves.get(move, {}).get('effect') for move in self.reads.enemy.moves}
             options = [(score * (0.1 if score < snapshot.enemy_hp
@@ -993,14 +1007,13 @@ class BattlePart:
         trap = 'EFFECT_MEAN_LOOK' in effects or (effects & EFFECTS.self_ko and snapshot.in_battle == 1)
         if foe is not None and (trap or snapshot.in_battle == 1):
             opponent = self.battle_target(snapshot)
-            dealt = max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
+            dealt = self.best_hit(mon, opponent)
             attacker, target = foe_attacker(snapshot, foe), party_target(mon)
             received = max((self.move_score(move, attacker, target) for move in foe.moves), default=0)
             if received and (not dealt or math.ceil(snapshot.enemy_hp / dealt) >= math.ceil(mon.hp / received)):
                 # _fight_switch would send a partner that cannot damage this foe straight back for a trainee that can.
                 damaging = {i: room for i, room in others.items()
-                            if any(pp and self.move_score(move, snapshot.party[i], opponent)
-                                   for move, pp in zip(snapshot.party[i].moves, snapshot.party[i].pp))}
+                            if self.best_hit(snapshot.party[i], opponent)}
                 if trap:
                     return max(damaging, key=damaging.get, default=None) if damaging or dealt else fighter
                 if damaging:
