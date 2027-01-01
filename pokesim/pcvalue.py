@@ -1278,16 +1278,26 @@ def plain_name(name):
     return ''.join(char for char in text if char.isalnum()).casefold()
 
 
+# The PC is full this many frames before the journal says so. A swap with the party fills the last place for a moment.
+FULL_WAIT = 36000
+
+
 def full_notice(store, blocked, free):
-    """Whether to journal DEADLOCK now. ``free`` is the free box slots. Only a free slot clears the mark kept
-    in the store, since a policy restored from a save starts with ``blocked`` clear."""
-    logged = bool(store.read('pc_deadlock_logged'))
-    if blocked and not logged:
-        store.set('pc_deadlock_logged', True)
-        return True
-    if logged and free > 0:
-        store.set('pc_deadlock_logged', False)
-    return False
+    """Whether to journal DEADLOCK now. ``free`` is the free box slots. The mark kept in the store is the frame the PC
+    was first full at, and True once that was said. Only a free slot clears it, since a policy restored from a save
+    starts with ``blocked`` clear."""
+    mark = store.read('pc_deadlock_logged')
+    if free > 0:
+        if mark:
+            store.set('pc_deadlock_logged', False)
+        return False
+    if not blocked or mark is True:
+        return False
+    now = store.clock()
+    said = bool(mark) and now - mark >= FULL_WAIT
+    if said or not mark:
+        store.set('pc_deadlock_logged', said or max(now, 1))
+    return said
 
 
 def deadlocked(rated, free):
