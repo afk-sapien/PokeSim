@@ -1034,7 +1034,7 @@ class Rungs:
             policy.turns.begin(pick.source, work, self.coming)
         elif work is not None:
             policy.turns.job = work.item[0]
-        policy.turns.visit = pick.source if work is None else None
+        policy.turns.visit = pick.source if work is None and pick.source != 'request' else None
         count_setup(policy, pick)
         policy.ladder_rung, policy.ladder_pick = pick.source, pick.candidate.key
         policy.ladder_record = policy.collection['phase'] = pick.source
@@ -1049,7 +1049,8 @@ class Rungs:
 
 def box_switch(policy, snapshot):
     """The box the postgame collection switches to before the active box runs out, or None."""
-    if 'red' not in getattr(policy, 'completed', {}) or policy.in_league(snapshot):
+    from .turns import visiting
+    if 'red' not in getattr(policy, 'completed', {}) or policy.in_league(snapshot) or visiting(policy, snapshot):
         return None
     from .release import switch_box
     return switch_box(snapshot)
@@ -1258,33 +1259,31 @@ def before_turns(rungs, mem, Goal, current_time, eggs):
     """Offer what goes before a turn. With a request on offer only the visits do."""
     turns, asked, clock = rungs.policy.turns, rungs.request is not None, rungs.policy.clock
 
-    def ask():
-        if not asked:
-            passing(rungs, mem, Goal, current_time)
+    def ask(only=None):
+        if only is None or not turns.fresh(clock):
+            turns.looked = clock
+            if not asked:
+                passing(rungs, mem, Goal, current_time)
+        rungs.only = only
         if rungs.survey or not (rungs.policy.requests.last_level if asked else rungs.active()):
             short_work(rungs, mem, Goal, eggs)
-    if rungs.survey or asked:
+        rungs.only = None
+    if rungs.survey or asked or not rungs.active() and not visit_goes_on(rungs, ask) and turns.looks(clock):
         ask()
-        turns.looked = clock
-    elif not rungs.active() and not visit_goes_on(rungs, ask) and turns.looks(clock):
-        ask()
-        turns.looked = clock
 
 
 def visit_goes_on(rungs, ask):
-    """Ask the visit under way alone when the others were asked within the last minute. Whether no other is to be asked."""
+    """Ask the visit under way alone until it is over, since a walk broken off loses its steps. Only a request and a missing
+    species that is there now go before it. Whether no other is to be asked."""
     turns = rungs.policy.turns
-    if not turns.visit:
-        return False
-    if turns.fresh(rungs.policy.clock):
-        rungs.only = turns.visit
-        ask()
-        rungs.only = None
+    # A sight is for fun, so other work is looked for once a minute.
+    if turns.visit and (turns.visit != 'sight' or turns.fresh(rungs.policy.clock)):
+        ask(turns.visit)
         # After a sight the turn goes on first, so no two come in a row.
         if rungs.active() or turns.visit == 'sight':
             return True
-    # The visit is over, or the minute is.
-    turns.looked = None
+    if turns.visit:
+        turns.looked = turns.visit = None
     return False
 
 

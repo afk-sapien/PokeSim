@@ -21,6 +21,12 @@ RUNGS = {CATCH: ('hunt', 'legends'), SHINY: ('postgame',), TRAIN: ('postgame',),
 LOOK = 3600
 
 
+def visiting(policy, snapshot):
+    """Whether a short visit is under way that ends before a trip to the PC, which would lose its steps. With no place left
+    for a catch the trip goes first."""
+    return snapshot.can_catch and getattr(getattr(policy, 'turns', None), 'visit', None) is not None
+
+
 class Turns:
     def __init__(self, data=None):
         data = data or {}

@@ -211,7 +211,7 @@ def test_a_turn_asks_for_short_work_once_a_minute(run, monkeypatch):
     assert len(asked) == 4
 
 
-def test_a_visit_under_way_is_asked_alone_until_it_is_over_or_a_minute_passed(run, monkeypatch):
+def test_a_visit_under_way_is_finished_before_any_other_short_work(run, monkeypatch):
     asked, real = [], collection.Rungs.offer
 
     def offer(rungs, name, *args, **kwargs):
@@ -219,17 +219,46 @@ def test_a_visit_under_way_is_asked_alone_until_it_is_over_or_a_minute_passed(ru
         real(rungs, name, *args, **kwargs)
         asked.extend([name] * (len(rungs.asked) > before))
     monkeypatch.setattr(collection.Rungs, 'offer', offer)
-    run.open, run.due = dict(ALL), {'gifts', 'npc_trades'}
-    first = run.decide()
-    other, = run.due - {first}
+    run.open, run.due = dict(ALL), {'stones'}
+    assert run.decide() == 'stones'
+    # A gift goes before stones when both are new, and yet the walk to the stone goes on.
+    run.due = {'stones', 'gifts'}
     asked.clear()
-    assert run.decide(600) == first and asked == [first]
-    assert run.decide(3600) == first and other in asked
-    # Once it is over the next one goes at once.
-    run.due = {other}
-    assert run.decide(600) == other
+    assert run.decide(600) == 'stones' and 'npc_trades' not in asked
+    assert [run.decide(3600) for _ in range(5)] == ['stones'] * 5
+    # Once it is over the next one goes at once, and then the turn.
+    run.due = {'gifts'}
+    assert run.decide(600) == 'gifts'
     run.due = set()
     assert run.decide(600) == CATCH
+
+
+def test_a_request_and_a_missing_species_there_only_now_go_before_a_visit_under_way(run, monkeypatch):
+    run.open, run.due = dict(ALL), {'stones'}
+    assert run.decide() == 'stones'
+    monkeypatch.setattr(collection, 'fleeting', lambda *args: {16})
+    # It is looked for once a minute.
+    assert run.decide(600) == 'stones' and run.decide(3600) == 'hunt'
+    monkeypatch.setattr(collection, 'fleeting', lambda *args: None)
+    run.policy.turns.end(run.policy)
+    assert run.decide() == 'stones'
+    run.policy.requests = queue(hunt('a'))
+    assert run.decide(600) == 'request' and not run.policy.turns.visit
+
+
+def test_a_trip_to_the_pc_waits_for_the_visit_under_way_while_a_catch_has_a_place(run, monkeypatch):
+    from pokesim.gen2 import release
+    from pokesim.gen2.policy.storage import goes_first
+    policy, state = run.policy, run.state
+    policy.in_league, policy.goal, state.can_catch = lambda snapshot: False, None, True
+    monkeypatch.setattr(release, 'switch_box', lambda snapshot: 3)
+    run.open = dict(ALL)
+    assert collection.box_switch(policy, state) == 3 and not goes_first(policy, state)
+    policy.turns.visit = 'stones'
+    assert collection.box_switch(policy, state) is None and goes_first(policy, state)
+    # With no place left a shiny could not be caught, so the trip goes first.
+    state.can_catch = False
+    assert collection.box_switch(policy, state) == 3 and not goes_first(policy, state)
 
 
 def test_a_legendary_in_its_room_goes_before_a_league_run_for_coins(data, monkeypatch):
