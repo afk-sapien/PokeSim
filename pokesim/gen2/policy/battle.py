@@ -719,16 +719,19 @@ class BattlePart:
         hit = max((self.move_score(move, attacker, target) for move in foe.moves), default=0)
         return hit < max(heal(move, effect) for move, effect in heals)
 
+    def ready_moves(self, mon, opponent, disabled):
+        """(score, slot) of each move with PP. Outside the Battle Tower one that knocks out its user is left out while
+        another does damage, since a fainted member gains no experience."""
+        options = [(self.move_score(move, mon, opponent), index)
+                   for index, move in enumerate(mon.moves) if move and mon.pp[index] and move != disabled]
+        standing = [(score, index) for score, index in options if score > 0 and not self.ends_user(mon.moves[index])]
+        return options if self.collection.get('tower') else standing or options
+
     def move_choice(self, snapshot, mon, opponent, weaken):
         """The move slot to use this turn, or None when no move has PP."""
         disabled = self.reads.player.disabled_move
-        options = [(self.move_score(move, mon, opponent), index)
-                   for index, move in enumerate(mon.moves) if move and mon.pp[index] and move != disabled]
-        if not self.collection.get('tower'):
-            # A fainted member gains no experience, so such a move waits until no other does damage.
-            standing = [option for option in options if option[0] > 0 and not self.ends_user(mon.moves[option[1]])]
-            options = standing or options
-        else:
+        options = self.ready_moves(mon, opponent, disabled)
+        if self.collection.get('tower'):
             reflected = {self.data.moves.get(move, {}).get('effect') for move in self.reads.enemy.moves}
             options = [(score * (0.1 if score < snapshot.enemy_hp
                         and ('EFFECT_COUNTER' if self.data.moves[mon.moves[index]]['type'] < 20

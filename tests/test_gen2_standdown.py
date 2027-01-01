@@ -104,7 +104,7 @@ def test_a_reload_during_team_assembly_stands_the_team_down():
 
 
 def test_training_stands_down_after_three_trips_without_experience_and_gains_reset_the_count():
-    trainee = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4, 5), experience=1000)
+    trainee = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4, 5), experience=1000, level=10)
     policy = Policy('collection_train')
     policy.collection['training'] = {'identity': training.identity(trainee)}
     view = SimpleNamespace(party=(trainee,), in_battle=0)
@@ -112,7 +112,7 @@ def test_training_stands_down_after_three_trips_without_experience_and_gains_res
     for _ in range(budget - 1):
         policy.decisions += 1
         training.observe(policy, view)
-    gained = SimpleNamespace(party=(SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4, 5), experience=1100),),
+    gained = SimpleNamespace(party=(SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4, 5), experience=1100, level=10),),
                              in_battle=0)
     training.observe(policy, gained)
     assert policy.collection['training'] and not policy.monitor_tables['progress_frames']
