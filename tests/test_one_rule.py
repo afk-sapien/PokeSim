@@ -114,6 +114,13 @@ def test_what_a_person_asked_to_release_goes_first_and_with_room_to_spare():
     assert leaves(only) == []
 
 
+@pytest.mark.parametrize('dvs', [SHINY, GOOD])
+@pytest.mark.parametrize('way', [{'requested': 'release'}, {'stock': True, 'trade': True}])
+def test_one_about_to_leave_is_not_the_one_that_stays(way, dvs):
+    out, plain, second = mon(level=100, dvs=dvs, **way), mon(dvs=(5, 9, 9, 9, 9)), mon()
+    assert plain not in leaves(out, plain, second) and second in leaves(out, plain, second)
+
+
 def test_a_linked_game_gets_its_copy_before_it_leaves():
     wished = Inputs(demand={16: 1})
     best, second, third = mon(dvs=GOOD), mon(dvs=(5, 9, 9, 9, 9)), mon()

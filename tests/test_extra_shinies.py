@@ -20,9 +20,30 @@ from pokesim.runtime.participant import PREFIX, Participant, wanted_shinies
 from pokesim.store import Store
 from pokesim.trade.worth import POINTS, Receiver, extra_shinies
 from test_accounts import library, people  # noqa: F401  (fixtures)
-from test_covered_release import Pc
 from test_managed_coordinator import setup  # noqa: F401  (fixture)
 from test_trade_diversity import completed, plain, selection, settled
+
+
+class Pc:
+    """Shinies of species 16 and others, each written as level, "one in N" and DVs."""
+    def __init__(self):
+        self.shares, self.rows = {}, []
+        self.inputs = pcvalue.Inputs(rarity=lambda dex, dvs: self.shares.get(tuple(dvs)))
+
+    def add(self, level, one_in, dvs, dex=16, **fields):
+        self.shares[dvs] = 1 / one_in
+        place = len(self.rows)
+        self.rows.append(pcvalue.Entry((place // 20, place % 20), (dex, 0), f'#{dex}', level, dvs=dvs, **fields))
+        return self.rows[-1]
+
+    def going(self, **inputs):
+        """What a full PC lets go, one at a time with a new rating after each."""
+        left, gone = list(self.rows), []
+        while (line := pcvalue.lowest(rate(left, pcvalue.replace(self.inputs, **inputs)), 1)):
+            gone.append(line[0].entry)
+            left.remove(line[0].entry)
+        return gone
+
 
 # A better attack is rarer among shinies of species 16.
 SHINIES = {attack: ((attack & 1) * 8, attack, 10, 10, 10) for attack in (2, 3, 6, 7, 10, 11, 14, 15)}
@@ -32,52 +53,54 @@ BEST, GOOD, LOW = SHINIES[15], SHINIES[11], SHINIES[2]
 def two(**better):
     """A PC with a better shiny of a species and an extra one, and its rating."""
     pc = Pc()
-    pc.add(100, 50, 8, dvs=BEST, **better)
-    pc.add(20, 50, 2, dvs=GOOD)
+    pc.add(100, 8, BEST, **better)
+    pc.add(20, 2, GOOD)
     return rate(pc.rows, pc.inputs)
 
 
-def test_only_a_shiny_a_better_one_covers_is_extra():
+def test_only_a_shiny_behind_a_better_one_is_extra():
     assert extra_shinies(two()) == {(1, 2)}
     pc = Pc()
-    pc.add(20, 50, 2, dvs=GOOD)
+    pc.add(20, 2, GOOD)
     assert extra_shinies(rate(pc.rows, pc.inputs)) == set()
-    # Neither covers the other: one has the level, the other is rarer.
-    pc.add(5, 50, 8, dvs=BEST)
-    assert extra_shinies(rate(pc.rows, pc.inputs)) == set()
+    # The rarer one is better, unless only the other is at level 100.
+    pc.add(5, 8, BEST)
+    assert extra_shinies(rate(pc.rows, pc.inputs)) == {(1, 1)}
+    pc.add(100, 2, LOW)
+    assert extra_shinies(rate(pc.rows, pc.inputs)) == {(1, 1), (1, 2)}
 
 
-@pytest.mark.parametrize('claim', ['locked', 'requested', 'friend', 'stock', 'role'])
-def test_a_better_shiny_that_may_leave_covers_none(claim):
-    assert extra_shinies(two(**{claim: True})) == set()
+@pytest.mark.parametrize('claim', [{'requested': True}, {'stock': True, 'trade': True}])
+def test_a_better_shiny_that_is_about_to_leave_covers_none(claim):
+    assert extra_shinies(two(**claim)) == set()
 
 
-@pytest.mark.parametrize('claim', ['locked', 'requested', 'friend', 'stock', 'role'])
+@pytest.mark.parametrize('claim', ['locked', 'requested', 'stock', 'role'])
 def test_a_claimed_extra_shiny_stays(claim):
     pc = Pc()
-    pc.add(100, 50, 8, dvs=BEST)
-    pc.add(20, 50, 2, dvs=GOOD, **{claim: True})
+    pc.add(100, 8, BEST)
+    pc.add(20, 2, GOOD, **{claim: True})
     assert extra_shinies(rate(pc.rows, pc.inputs)) == set()
 
 
-def test_a_wanted_extra_shiny_goes_last_but_still_counts_as_room():
+def test_a_wanted_extra_shiny_goes_after_the_others_but_still_counts_as_room():
     pc = Pc()
-    pc.add(100, 50, 8, dvs=BEST)
-    extra = pc.add(20, 50, 2, dvs=GOOD)
-    pc.add(100, 60, 500, dex=19)
-    better = pc.add(100, 50, 8, dex=21, dvs=BEST)
-    other = pc.add(20, 50, 2, dex=21, dvs=GOOD)
-    stock = pc.add(60, 40, 300, dex=19)
+    pc.add(100, 8, BEST)
+    extra = pc.add(20, 2, GOOD)
+    pc.add(100, 500, (1, 2, 3, 4, 5), dex=19)
+    better = pc.add(100, 8, BEST, dex=21)
+    other = pc.add(20, 2, GOOD, dex=21)
+    second = pc.add(60, 300, (1, 2, 3, 4, 6), dex=19)
     wanted = frozenset({(extra.dex, extra.dvs)})
-    assert pc.going(wanted=wanted)[-1] == extra and better not in pc.going(wanted=wanted)
-    assert set(pc.going()) == set(pc.going(wanted=wanted)) == {extra, other, stock}
+    assert pc.going(wanted=wanted) == [second, other, extra] and better not in pc.going(wanted=wanted)
+    assert set(pc.going()) == {extra, other, second}
     assert all(pcvalue.may_go(row) for row in rate(pc.rows, pcvalue.replace(pc.inputs, wanted=wanted)) if row.entry in (extra, other))
 
 
 def test_an_earlier_rating_hears_of_a_new_wish():
     pc = Pc()
-    pc.add(100, 50, 8, dvs=BEST)
-    extra = pc.add(20, 50, 2, dvs=GOOD)
+    pc.add(100, 8, BEST)
+    extra = pc.add(20, 2, GOOD)
     first = rate(pc.rows, pc.inputs)
     inputs = pcvalue.replace(pc.inputs, wanted=frozenset({(extra.dex, extra.dvs)}))
     assert [row.wanted for row in rate(pc.rows, inputs, first)] == [False, True]
@@ -191,11 +214,11 @@ def participant(rated):
     return worker
 
 
-@pytest.mark.parametrize('changed', ['', 'better left', 'better locked', 'extra locked', 'better lower'])
+@pytest.mark.parametrize('changed', ['', 'better left', 'better leaves', 'extra locked', 'better lower'])
 def test_the_last_check_calls_the_trade_off_when_its_cover_is_gone(changed):
     pc = Pc()
-    pc.add(20, 50, 2, dvs=GOOD)
-    pc.add(5 if changed == 'better lower' else 100, 50, 8, dvs=BEST, locked=changed == 'better locked')
+    pc.add(100 if changed == 'better lower' else 20, 2, GOOD)
+    pc.add(5 if changed == 'better lower' else 100, 8, BEST, requested=changed == 'better leaves')
     sent, better = pc.rows
     sent = pcvalue.replace(sent, slot=None, locked=changed == 'extra locked')
     worker = participant(lambda: rate([sent, *([] if changed == 'better left' else [better])], pc.inputs))
@@ -259,7 +282,7 @@ def test_nothing_is_staged_once_the_receiver_refuses(tmp_path, monkeypatch, owne
 
 def test_the_last_check_lets_a_plain_one_pass_until_it_is_locked():
     pc = Pc()
-    sent = pcvalue.replace(pc.add(20, 50, 2), slot=None)
+    sent = pcvalue.replace(pc.add(20, 2, (1, 2, 3, 4, 5)), slot=None)
     participant(lambda: rate([sent], pc.inputs)).better_stays({}, None, 0)
     with pytest.raises(ValueError, match='was locked'):
         participant(lambda: rate([pcvalue.replace(sent, locked=True)], pc.inputs)).better_stays({}, None, 0)
@@ -430,12 +453,13 @@ def test_shinies_settle_and_no_game_loses_its_best(seed):
     rng, pc = random.Random(seed), Pc()
     for _ in range(18):
         attack = rng.choice(list(SHINIES))
-        pc.add(rng.choice((5, 20, 60, 100)), 50, {15: 8, 11: 6, 7: 4, 3: 3}.get(attack, 2), dex=rng.choice((16, 19)), dvs=SHINIES[attack])
+        pc.add(rng.choice((5, 20, 60, 100)), {15: 8, 11: 6, 7: 4, 3: 3}.get(attack, 2), SHINIES[attack], dex=rng.choice((16, 19)))
     games = [pc.rows[side::3] for side in range(3)]
     homes = {id(entry): {side} for side, rows in enumerate(games) for entry in rows}
 
     def best(rows):
-        return {dex: min(pc.shares[entry.dvs] for entry in rows if entry.dex == dex) for dex in {entry.dex for entry in rows}}
+        return {dex: max((entry.level == 100, -pc.shares[entry.dvs]) for entry in rows if entry.dex == dex)
+                for dex in {entry.dex for entry in rows}}
 
     def moves():
         for side, rows in enumerate(games):

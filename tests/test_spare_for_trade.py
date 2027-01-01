@@ -31,25 +31,23 @@ CASES = {
     'the last copy': ([BEST], 1, None, True),
     'two copies, one may go': ([BEST, PLAIN], 1, 1, False),
     'two copies, the first may go': ([PLAIN, BEST], 1, 0, False),
-    'two copies, both stay': ([BEST, TOP], 1, None, True),
-    'two copies, the spare is trade stock and the boxes have room': ([BEST, PLAIN], 15, None, False),
+    'two copies, the one at level 100 stays': ([BEST, TOP], 1, 0, False),
+    'two copies and boxes with room': ([BEST, PLAIN], 15, 1, False),
     'the last shiny and a plain one': ([SHINY, PLAIN], 1, 1, False),
-    'nothing may go, and the better plain copy stays': ([BEST, WORKED], 1, 1, False),
-    'nothing may go, and only one copy is plain': ([SHINY, WORKED], 1, None, True),
+    'the last shiny and a plain one at level 100': ([SHINY, TOP], 1, None, True),
+    'a trained one beside a rarer one': ([BEST, WORKED], 1, 1, False),
 }
 
 
-@pytest.mark.parametrize('fields, others, given', [
-    ({}, 0, True), ({'level': 100}, 0, False), ({'locked': True}, 0, False), ({'role': True}, 0, False),
-    ({'dvs': SHINY['dvs']}, 0, False), ({'dvs': (15,) * 5}, 0, False), ({'slot': None}, 0, False), ({}, 1, False)])
-def test_with_nothing_to_release_a_trade_takes_the_lower_of_two_plain_copies(fields, others, given):
+@pytest.mark.parametrize('fields, given', [
+    ({}, True), ({'level': 100}, False), ({'locked': True}, False), ({'role': True}, False),
+    ({'dvs': SHINY['dvs']}, False), ({'dvs': (15,) * 5}, False), ({'slot': None}, False)])
+def test_a_trade_takes_the_lower_of_two_plain_copies(fields, given):
     lower = Entry((0, 0), (16, 0), 'Pidgey', 50, dvs=WORKED['dvs'], stat_exp=WORKED['stat_exp'], record='lower')
     best = Entry((0, 1), (16, 0), 'Pidgey', 20, dvs=(12,) * 5, record='best')
-    # A spare of another species may still go, so the trade waits for the release.
-    spare = [Entry((0, 2 + place), (19, 0), 'Rattata', 5 + 40 * place, dvs=(place,) * 5) for place in range(2 * others)]
-    found = spares(rate([replace(lower, **fields), best, *spare]), 16, 1)
+    found = spares(rate([replace(lower, **fields), best]), 16)
     assert found == ['lower'] if given else 'lower' not in found
-    assert spares(rate([lower]), 16, 1) == []
+    assert spares(rate([lower]), 16) == []
 
 
 @pytest.fixture(params=CASES.values(), ids=CASES)

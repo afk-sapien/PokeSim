@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.pcvalue import rate
+from pokesim.pcvalue import Entry, rate
 from pokesim.planning import jobs
 from pokesim.policies import collection, presents
 from pokesim.policies.collection import Collection, turn_kind, visits
@@ -65,23 +65,27 @@ def test_a_missing_entry_goes_before_a_present():
     assert hunts(c, replace(snapshot, owned=snapshot.owned - {19}), nav) == []
 
 
-def test_at_the_last_place_a_present_is_caught_only_when_its_place_comes_back(monkeypatch):
+def pc(goes):
+    """A PC in which one may go or none."""
+    low, high = (Entry((0, place), (16, 0), 'Pidgey', 5, dvs=(place,) * 5) for place in (1, 2))
+    return rate([low, high] if goes else [])
+
+
+def test_at_the_last_place_a_present_is_caught_only_when_one_may_go():
     c, snapshot, nav = linked()
-    c.pc_rated = lambda *args, **kwargs: rate([])
     snapshot = replace(snapshot, party=(*snapshot.party, *[COMMON] * 4), box_counts=(19,) + (20,) * 11)
     for goes in (True, False):
-        monkeypatch.setattr('pokesim.pcvalue.Rating.goes_when_full', goes)
+        c.pc_rated = lambda *args, goes=goes, **kwargs: pc(goes)
         assert bool(hunts(c, snapshot, nav)) is goes
 
 
 @pytest.mark.parametrize('goes', [True, False])
-def test_the_battle_asks_again_whether_the_last_place_of_a_present_comes_back(monkeypatch, goes):
+def test_the_battle_asks_again_whether_one_may_go(goes):
     c, snapshot, nav = linked()
     found, = hunts(c, snapshot, nav)
     c._start(snapshot, nav, found, None, None)
-    # The PC fills to its last place while the hunt runs, with nothing in it that may go.
-    c.pc_rated = lambda *args, **kwargs: rate([])
-    monkeypatch.setattr('pokesim.pcvalue.Rating.goes_when_full', goes)
+    # The PC fills to its last place while the hunt runs.
+    c.pc_rated = lambda *args, **kwargs: pc(goes)
     met = replace(snapshot, party=(COMMON,) * 6, box_counts=(19,) + (20,) * 11, in_battle=1)
     assert (c.repeat_target(found['species'], found['map'], met, (1,) * 5) == found['species']) is goes
     roomy = replace(met, box_counts=(18,) + (20,) * 11)

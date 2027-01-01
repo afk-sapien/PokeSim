@@ -194,18 +194,24 @@ def parts(entry, inputs=Inputs()):
     return rows
 
 
+def leaving(entry):
+    """Whether a person or a trade is about to take it, so it is no copy that stays."""
+    return bool(entry.requested or entry.trade)
+
+
 def order(row):
-    """What makes one copy of a species better than another: level 100, then rarer DVs, then its levels. One a person or
-    a trade is about to take is behind any that stays."""
+    """What makes one copy of a species better than another: level 100, then rarer DVs, then its levels. One that is
+    ``leaving`` is behind any that stays."""
     entry = row.entry
-    return (not (entry.requested or entry.trade), entry.level >= 100, -(row.rarity or 1), sum(entry.dvs), entry.experience,
+    return (not leaving(entry), entry.level >= 100, -(row.rarity or 1), sum(entry.dvs), entry.experience,
             entry.level)
 
 
 def keeper(rows):
     """The one of ``rows``, one species, that stays whatever comes in: its best shiny, or its best one without any. It is
     the one that trains toward level 100."""
-    return max((row for row in rows if not row.entry.egg), default=None, key=lambda row: (shiny(row.entry), *order(row)))
+    return max((row for row in rows if not row.entry.egg), default=None,
+               key=lambda row: (not leaving(row.entry), shiny(row.entry), *order(row)))
 
 
 class Rating(list):
@@ -375,9 +381,9 @@ def extra_shiny(row):
 
 
 def better_shiny_stays(rated, row):
-    """Whether another shiny of ``rated`` that nobody may take away is better than the shiny ``row``. A trade asks it
-    once the one it sends is in the party, where no copy counts as spare."""
-    return any(other.entry.dex == row.entry.dex and shiny(other.entry) and not claimed(other.entry)
+    """Whether another shiny of ``rated`` that stays is better than the shiny ``row``. A trade asks it once the one it
+    sends is in the party, where no copy counts as spare."""
+    return any(other.entry.dex == row.entry.dex and shiny(other.entry) and not leaving(other.entry)
                and order(other) >= order(row) for other in rated if other is not row)
 
 

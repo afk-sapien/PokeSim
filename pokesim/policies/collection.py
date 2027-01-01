@@ -2336,18 +2336,17 @@ class Collection:
     def _trade_give(self, draw, sid, source, room=True):
         """The copy the in-game trade ``source`` takes now, or None. For a species already owned it is the first a
         release would let go (pcvalue.spares), and the trade waits without one. With ``room`` False a copy that waits
-        for the boxes to fill or for a place to come out counts too."""
+        for a place to come out counts too."""
         s, give = draw.s, source['give']
         if dex(sid) not in s.owned:
             return self.trade_candidate(s, source, room)
         if draw.counts[give] < 2:
             return None
         from ..trade.preferences import identity
-        from .team import storage_headroom
         if held := self.held_partners().get(self.returned_event(sid, source)):
             return self.trade_candidate(s, dict(source, give_key=held), room)
         found = (self.trade_candidate(s, dict(source, give_key=identity(mon)), room)
-                 for mon in spares(draw.rated(), dex(give), storage_headroom(s) if room else 0, s.active_box))
+                 for mon in spares(draw.rated(), dex(give)))
         return next(filter(None, found), None)
 
     def _source_project(self, draw, sid, source):

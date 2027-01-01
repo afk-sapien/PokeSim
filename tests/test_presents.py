@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2 import presents as gen2, release
+from pokesim.gen2 import presents as gen2
 from pokesim.gen2.collection import defer, own_wanted
 from pokesim.gen2.jobs import of
 from pokesim.gen2.release import PRESENT, holds, plan_partners
-from pokesim.pcvalue import FROM_FRIEND, TRAINED_STAT_EXP, Entry, Inputs, rate
-from pokesim.trade.presents import DAY, HELD, due, holding, left_over, offered, travels, wanted, watched
+from pokesim.pcvalue import Entry, Inputs, rate
+from pokesim.trade.presents import DAY, HELD, due, holding, offered, travels, wanted, watched
 from test_spare_for_trade import BEST, CHANSEY, PLAIN, SHINY, chansey, gen2 as game
 
 NEVER = lambda record: False  # noqa: E731
@@ -46,14 +46,6 @@ def test_no_arrival_travels_while_the_game_has_anything_else_to_give():
     assert offered(rate([KEPT, ARRIVAL, SPARE]), WAITED, DAY, NEVER) == {}
 
 
-def test_a_trained_spare_that_no_gen2_trade_takes_holds_no_present_back():
-    policy = SimpleNamespace(clock=DAY, collection={PRESENT: WAITED})
-    for stat_exp, places in ((19999, {}), (20000, {(1, 2): 1})):
-        rated = rate([KEPT, ARRIVAL, replace(SPARE, stat_exp=(stat_exp, 0, 0, 0, 0))])
-        assert gen2.offered(policy, rated) == places
-        assert not wanted(rated, WAITED, 2 * DAY) and wanted(rated, WAITED, 2 * DAY, gen2.takes) is bool(places)
-
-
 @pytest.mark.parametrize('fields', [
     {'locked': True}, {'requested': True}, {'role': True}, {'dvs': SHINY['dvs']}, {'dvs': (15,) * 5}, {'slot': None},
     {'egg': True}, {'origin': 'legendary'}, {'dvs': (13,) * 5}, {'level': 100}])
@@ -62,39 +54,23 @@ def test_an_arrival_worth_keeping_or_asked_for_stays(fields):
     assert not any(map(travels, rated)) and offered(rated, WAITED, DAY, NEVER) == {}
 
 
-@pytest.mark.parametrize('inputs, fields, goes', [
-    (Inputs(), {}, True), (Inputs(demand={16: 1}), {}, True),
+@pytest.mark.parametrize('inputs, goes', [
+    (Inputs(), True), (Inputs(demand={16: 1}), False),
     # The best copy covers one missing stage, so a second missing one needs the arrival.
-    (Inputs(evolutions=LINE, owned=frozenset({16, 17})), {}, True), (Inputs(evolutions=LINE, owned=frozenset({16})), {}, False),
-    (Inputs(), {'stat_exp': (TRAINED_STAT_EXP, 0, 0, 0, 0)}, False)])
-def test_an_arrival_the_game_would_keep_for_itself_stays_and_delays_no_catch(inputs, fields, goes):
-    best = replace(KEPT, stat_exp=(TRAINED_STAT_EXP * 2, 0, 0, 0, 0))
-    rated = rate([best, replace(ARRIVAL, **fields)], inputs)
-    assert rated[1].reason == FROM_FRIEND and rated[1].status == 'floor'
-    assert offered(rated, WAITED, DAY, NEVER) == ({(1, 2): 1} if goes else {})
-    assert wanted(rated, WAITED, DAY) is not goes
+    (Inputs(evolutions=LINE, owned=frozenset({16, 17})), True), (Inputs(evolutions=LINE, owned=frozenset({16})), False)])
+def test_an_arrival_the_game_needs_stays_and_delays_no_catch(inputs, goes):
+    rated = rate([KEPT, ARRIVAL], inputs)
+    assert travels(rated[1]) is goes and bool(offered(rated, WAITED, DAY, NEVER)) is goes
 
 
-def test_an_arrival_no_gen2_trade_takes_delays_no_catch():
-    policy = SimpleNamespace(clock=DAY, collection={PRESENT: WAITED})
-    rated = rate([KEPT, replace(ARRIVAL, stat_exp=(20000, 0, 0, 0, 0))])
-    assert gen2.offered(policy, rated) == {} and wanted(rated, WAITED, DAY, gen2.takes)
-    assert offered(rated, WAITED, DAY, NEVER) == {(1, 2): 1}
-
-
-@pytest.mark.parametrize('boxes, party, others, stays', [
-    ((20, 20), 6, [], False), ((20, 19), 6, [], True), ((20, 20), 5, [], True), ((20, 20), 6, [OTHER, replace(OTHER, slot=(0, 5))], True)])
-def test_a_held_present_goes_when_the_pc_has_no_place_and_nothing_else_may_go(boxes, party, others, stays):
-    snapshot = SimpleNamespace(box_counts=boxes, party=(None,) * party)
+def test_a_held_present_goes_after_two_days():
     held = {**WAITED, 'tried': DAY, 'copy': 'spare'}
-    rated = rate([KEPT, replace(SPARE, role=True), *others])
-    assert holding(held, DAY + 1, snapshot, lambda: rated) == (held if stays else {**held, 'copy': None})
-    assert holding(held, DAY + HELD, SimpleNamespace(box_counts=(0,), party=()), lambda: rated)['copy'] is None
+    assert holding(held, DAY + HELD - 1) == held and holding(held, DAY + HELD)['copy'] is None
 
 
 def test_the_only_copy_never_travels():
     row, = rate([ARRIVAL])
-    assert row.reason != FROM_FRIEND and not travels(row)
+    assert not travels(row)
 
 
 def test_a_catch_is_wanted_once_a_day_and_only_when_no_arrival_can_go():
@@ -109,7 +85,6 @@ def test_a_catch_is_wanted_once_a_day_and_only_when_no_arrival_can_go():
 def test_the_held_copy_is_offered_and_the_better_one_stays():
     rated = rate([KEPT, replace(SPARE, role=True)])
     assert offered(rated, {**WAITED, 'copy': 'x'}, DAY, lambda record: record == 'spare') == {(1, 5): 1}
-    assert left_over(rate([KEPT, SPARE]), 16) == 'spare' and left_over(rate([KEPT]), 16) is None
 
 
 def hunting(data, monkeypatch, copies, species=CHANSEY, free=2):  # noqa: F811
@@ -207,17 +182,6 @@ def test_a_hunt_whose_foe_was_left_in_battle_ends_at_once(data, monkeypatch):  #
     defer(policy, snapshot, CHANSEY)
     assert CHANSEY not in npc_trades.requests(policy, snapshot, b'')
     assert policy.collection[PRESENT]['missed'] == CHANSEY and policy.collection[PRESENT]['species'] is None
-
-
-@pytest.mark.parametrize('shut', [False, True])
-def test_the_battle_gives_a_present_the_last_place_its_hunt_may_take(data, monkeypatch, shut):  # noqa: F811
-    policy, snapshot = hunting(data, monkeypatch, [BEST, BEST], free=1)
-    monkeypatch.setattr(release, 'shiny_full', lambda policy, snapshot: shut)
-    monkeypatch.setattr(gen2, 'shiny_full', lambda policy, snapshot: shut)
-    snapshot.party, plain = snapshot.party * 3, dict(dvs=(1, 1, 1, 1, 1))
-    assert release.room(policy, snapshot) == 1 and not release.reserve_allows(policy, snapshot, CHANSEY, **plain)
-    policy.collection[PRESENT]['species'] = CHANSEY
-    assert release.reserve_allows(policy, snapshot, CHANSEY, **plain) is not shut
 
 
 def test_only_the_time_of_its_own_turns_counts_for_a_hunt(data, monkeypatch):  # noqa: F811
