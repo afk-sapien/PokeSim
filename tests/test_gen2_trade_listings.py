@@ -98,9 +98,13 @@ def test_an_arrival_is_offered_only_as_a_present(emu, monkeypatch):
     (0, 1, 0, True), (1, 1, 0, True), (2, 1, 0, False), (2, 2, 0, True), (2, 1, 1, True), (6, 4, 0, False), (6, 5, 0, True)])
 def test_the_time_capsule_needs_a_place_for_every_member_it_refuses(monkeypatch, strangers, free, spares, fits):
     monkeypatch.setattr(trading, 'compatible', lambda member, data: member)
-    monkeypatch.setattr(trading, 'may_go', lambda row: row)
+    monkeypatch.setattr(trading, 'may_go', lambda row: row.entry.slot != (0, 9))
     snapshot = SimpleNamespace(party=(False,) * strangers + (True,) * (6 - strangers), box_counts=(20,) * 13 + (20 - free,))
-    assert trading.capsule_room(snapshot, None, [True] * spares + [False]) is fits
+    rated = [SimpleNamespace(entry=SimpleNamespace(slot=slot)) for slot in [*((0, place) for place in range(spares)), (0, 9)]]
+    room = trading.capsule_room(snapshot, None, rated)
+    assert room((0, 9)) is fits
+    # The one that is traded makes no place.
+    assert room((0, 0)) is (fits and not spares)
 
 
 @pytest.mark.parametrize('pause', ['snapshot', 'league', 'contest'])

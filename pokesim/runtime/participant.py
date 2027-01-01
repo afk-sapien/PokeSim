@@ -567,6 +567,14 @@ class Participant:
         if shiny(row.entry) and (claimed(row.entry) or not better_shiny_stays(rated, row)):
             raise ValueError('No better shiny Pokémon of this species is sure to stay')
 
+    def still_gains(self, record, mon):
+        """Refuse a shiny ``mon`` by itself once this adventure holds one as rare, since it can catch one while the exchange
+        is prepared. It is the question the coordinator asked when it chose the exchange (worth.Receiver)."""
+        from ..shiny import is_shiny
+        from ..trade.worth import Receiver
+        if not record.get('manual') and is_shiny(mon) and not Receiver(self.inventory()).gain(mon).points:
+            raise ValueError('This adventure holds a shiny Pokémon of this species that is as rare')
+
     def held_snapshot(self):
         from ..ram import read_snapshot
         return read_snapshot(self.emu.pb.memory, self.emu.frame)
@@ -650,7 +658,7 @@ class Participant:
         raw = _artifact(result['state_path'], result['checkpoint_sha256'])
         save = _artifact(result['cartridge_save_path'], result['cartridge_sha256'])
         self.verify_result(record, result, raw, save, data['incoming'])
-        self.incoming_record(record, data)
+        self.still_gains(record, self.incoming_record(record, data))
         directory = self.root / record['id']
         target, cartridge = directory / 'staged.state', directory / 'staged.sav'
         CheckpointStore.atomic_write(target, raw)
@@ -684,6 +692,9 @@ class Participant:
         record['incoming_key'] = friends.name(incoming_mon)
         from ..trade.partners import received
         record['incoming_trainers'] = [received(data['incoming']['struct'])]
+        from pokecore.identity import GEN1_DEX
+        return {**incoming_mon, 'level': record['incoming_display']['level'], 'dex': GEN1_DEX[incoming_mon['species']],
+                'arrived_dex': GEN1_DEX[record['incoming_display']['species']]}
 
     def verify_result(self, record, result, state, save, incoming):
         from types import SimpleNamespace

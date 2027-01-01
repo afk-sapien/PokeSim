@@ -102,6 +102,23 @@ def test_only_a_game_without_one_as_rare_gains_it(held, gains):
     assert bool(receiver.gain(shiny('extra')).points) is gains
 
 
+@pytest.mark.parametrize('care', [lambda mon: mon, lambda mon: {'parents': [None, mon]}])
+def test_a_shiny_in_the_day_care_counts_as_held(care):
+    for dvs, gains in ((GOOD, False), (BEST, False), (LOW, True), ((8, 9, 9, 9, 9), True)):
+        receiver = Receiver({**settled(), 'daycare': care({**copy(dvs), 'species': 16})})
+        assert bool(receiver.gain(shiny('extra')).points) is gains
+    egg = {**settled(), 'daycare': care({**copy(BEST), 'species': 16, 'egg': True})}
+    assert Receiver(egg).gain(shiny('extra')).points
+
+
+def test_an_extra_shiny_is_no_return_to_wait_for(setup):  # noqa: F811
+    left, right = setup.data['left_id'], setup.data['right_id']
+    for give, supply in ((shiny('extra'), []), (plain('spare', 16), [19])):
+        setup.coordinator._refresh_collection_demand([
+            (left, {**settled(give), 'owned': [16]}), (right, {**settled(plain('yours', 19)), 'owned': [16, 19]})])
+        assert setup.peers[left].collection_payload['supply'] == supply
+
+
 @pytest.fixture
 def games(setup, monkeypatch):  # noqa: F811
     left, right = setup.data['left_id'], setup.data['right_id']
@@ -213,6 +230,32 @@ def test_nothing_is_staged_once_the_last_check_refuses(tmp_path, monkeypatch, ow
         assert store.get(PREFIX + tid)['phase'] == 'prepared'
 
 
+@pytest.mark.parametrize('owner', [Participant, trading.Participant])
+def test_nothing_is_staged_once_the_receiver_refuses(tmp_path, monkeypatch, owner):
+    with closing(Store(tmp_path / 'data' / 'adventures' / 'here')) as store:
+        tid, sha, asked = uuid.uuid4().hex, '0' * 64, []
+        store.set(PREFIX + tid, {'id': tid, 'phase': 'prepared', 'plan_digest': 'plan', 'selected_key': 'extra',
+                                 'source': {'checkpoint_sha256': sha, 'party_slot': 3}})
+        store.set('trade_hold', {'id': tid})
+        worker = object.__new__(owner)
+        worker.store, worker.bootstrap = store, SimpleNamespace(adventure_id='here')
+        for name, answer in {'held_snapshot': None, 'better_stays': None, 'verify_result': None, 'incoming_record': 'arriving'}.items():
+            monkeypatch.setattr(worker, name, lambda *args, answer=answer: answer)
+        monkeypatch.setattr('pokesim.runtime.participant._artifact', lambda path, digest: b'')
+
+        def refuse(record, mon):
+            asked.append((record['id'], mon))
+            raise ValueError('as rare')
+        monkeypatch.setattr(worker, 'still_gains', refuse)
+        outputs = store.dir.parent.parent / 'interactions' / tid / 'attempts' / 'one' / 'outputs'
+        with pytest.raises(ValueError, match='as rare'):
+            worker.stage({'id': tid, 'plan_digest': 'plan', 'attempt_id': 'one', 'incoming': {}, 'result': {
+                'adventure_id': 'here', 'selected_key': 'extra', 'source': {'checkpoint_sha256': sha}, 'checkpoint_sha256': sha,
+                'cartridge_sha256': sha, 'state_path': str(outputs / 'a.state'), 'cartridge_save_path': str(outputs / 'a.sav')}})
+        assert asked == [(tid, 'arriving')]
+        assert store.get(PREFIX + tid)['phase'] == 'prepared'
+
+
 def test_the_last_check_lets_a_plain_one_pass_until_it_is_locked():
     pc = Pc()
     sent = pcvalue.replace(pc.add(20, 50, 2), slot=None)
@@ -258,6 +301,59 @@ def test_a_lock_and_the_last_step_of_a_trade_never_both_win(setup, first):  # no
     else:
         assert (result['decision'], locked) == ('COMMIT', [])
         assert answers == ['This Pokémon is being traded right now']
+
+
+@pytest.mark.parametrize('change, said', [
+    (None, None), ('better picked', 'stays home'), ('extra picked', 'somebody chose'), ('other picked', None),
+    ('shinies off', 'stays home'), ('all off', 'Auto trading was turned off'), ('receiver off', 'Auto trading was turned off')])
+def test_the_last_step_asks_again_what_the_choice_asked(setup, monkeypatch, change, said):  # noqa: F811
+    c, (left, right) = setup.coordinator, (setup.data['left_id'], setup.data['right_id'])
+    peer, cable, picked = setup.peers[left], c._run_cable, set()
+    peer.offer = {'extra_shiny': True, 'dex': 16}
+    real = c.inventory
+    monkeypatch.setattr(c, 'hand_picked_keys', lambda: picked)
+    monkeypatch.setattr(c, 'inventory', lambda aid: holding(real(aid), copy(BEST, trade_key='better'), copy(
+        LOW, dex=19, trade_key='other')) if aid == left else real(aid))
+    row = c.propose(setup.data)
+
+    def run_cable(*args):
+        if change and 'picked' in change:
+            picked.add((left, {'better': 'better', 'extra': '0', 'other': 'other'}[change.split()[0]]))
+        elif change:
+            trade_settings.update(c.registry, right if change == 'receiver off' else left,
+                                  **{'extra_shinies' if change == 'shinies off' else 'enabled': False})
+        return cable(*args)
+    c._run_cable = run_cable
+    result = c.execute(row['id'])
+    assert result['decision'] == ('ABORT' if said else 'COMMIT')
+    assert said is None or said in result['error']
+    assert ('stage' in peer.calls) is (said is None)
+
+
+def test_a_switch_turned_off_stops_no_trade_a_person_set_up(setup):  # noqa: F811
+    c, cable = setup.coordinator, setup.coordinator._run_cable
+    keys = {'left_key': '0', 'right_key': '1'}
+    row = c.propose({**setup.data, **keys, 'manual': True})
+
+    def run_cable(*args):
+        trade_settings.update(c.registry, setup.data['left_id'], enabled=False)
+        return cable(*args)
+    c._run_cable = run_cable
+    assert c.execute(row['id'])['decision'] == 'COMMIT'
+
+
+@pytest.mark.parametrize('held, refused', [((), False), ((LOW,), False), ((GOOD,), True), ((BEST,), True)])
+def test_the_receiver_asks_again_whether_it_gains_the_shiny(monkeypatch, held, refused):
+    worker = object.__new__(Participant)
+    monkeypatch.setattr(worker, 'inventory', lambda: holding(settled(), *(copy(dvs) for dvs in held)), raising=False)
+    arriving = {'dex': 16, 'arrived_dex': 16, 'level': 20, 'dvs': GOOD, 'stat_exp': (0,) * 5}
+    if refused:
+        with pytest.raises(ValueError, match='as rare'):
+            worker.still_gains({}, arriving)
+    else:
+        worker.still_gains({}, arriving)
+    worker.still_gains({'manual': True}, arriving)
+    worker.still_gains({}, {**arriving, 'dvs': (8, 9, 9, 9, 9)})
 
 
 def test_a_lock_never_stops_a_trade_a_person_set_up(setup, monkeypatch):  # noqa: F811

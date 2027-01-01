@@ -74,8 +74,10 @@ Automatic trading also follows fixed rules that no setting changes:
 
 1. A shiny Pokémon goes only while another shiny of its species stays that has at least its
    level, is at least as rare and is not locked. It goes only to a game that has no shiny of the
-   species or only more common ones. This is checked again just before the trade is final.
-   **Trade extra shinies** in the status box switches it off for this adventure.
+   species or only more common ones, counting the Day Care, or to one that gains a new Pokédex
+   entry from it. This is checked again just before the trade is final.
+   **Trade extra shinies** in the status box keeps this adventure's shinies home. It can still
+   receive one. Switching it or Auto trading off also stops a trade that is still under way.
 2. The last copy of a species stays home, unless the trade evolves it or registers
    a new Pokédex entry for the other adventure.
 3. Active party members and Pokémon in a project stay home.

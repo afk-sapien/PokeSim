@@ -301,8 +301,9 @@ def test_a_shiny_received_in_a_pokesim_trade_is_acquired_once_on_the_receiving_s
     store = Store(tmp_path)
     record = committed(store)
     record['cartridge_generation'] = 2
-    receiving(real_data).incoming_record(record, {'incoming': hexed({'struct': bytes(kadabra), 'nickname': trainer,
-                                                                     'trainer': trainer})})
+    mon = receiving(real_data).incoming_record(record, {'incoming': hexed({'struct': bytes(kadabra), 'nickname': trainer,
+                                                                           'trainer': trainer})})
+    assert (mon['dex'], mon['arrived_dex'], shiny.is_shiny(mon)) == (64, 65, True)
     _promote(store, record)
     _promote(store, record)  # recovery retries the same commit
     assert (shiny.status(store, 2)['acquired'], shiny.status(store, 2)['acquired_species']) == (1, [65])

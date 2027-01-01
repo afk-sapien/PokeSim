@@ -155,6 +155,12 @@ def _numbered(table):
     return {int(key): value for key, value in (table or {}).items()}
 
 
+def boarded(inventory):
+    """Rows for the Pokémon in the Day Care: one in Red, Blue and Yellow, the two ``parents`` in Gold, Silver and Crystal."""
+    care = inventory.get('daycare') or {}
+    return entries((), [mon for mon in care.get('parents', [care]) if mon and not mon.get('egg')])
+
+
 def _unrated(dex, dvs):
     raise RatingUnavailable('The receiving PC cannot rate')
 
@@ -207,7 +213,7 @@ class Receiver:
             return Gain(NEW_ENTRY * len(new), 'New entry', new)
         rows = self.rated(mon)
         found = pcvalue.verdict(rows)
-        if pcvalue.shiny(rows[-1].entry) and not takes_shiny(rows):
+        if pcvalue.shiny(rows[-1].entry) and not takes_shiny([*pcvalue.rate(boarded(self.inventory), self.inputs), *rows]):
             return Gain(0, 'A shiny as rare is held', covered=True)
         return Gain(POINTS.get(found.reason, 0) if found.keep else 0, found.reason,
                     covered=pcvalue.covered_on_arrival(rows))

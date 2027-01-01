@@ -84,12 +84,13 @@ def room_for(snapshot, policy=None):
 
 
 def capsule_room(snapshot, data, rated):
-    """Whether the PC can hold every party member the Time Capsule refuses. Preparation deposits them all but the last,
-    and may release what the PC lets go."""
+    """The question whether the PC can hold every party member the Time Capsule refuses while the Pokémon of a (box,
+    position) is traded. Preparation deposits them all but the last, and may release what the PC lets go but that one."""
     party = getattr(snapshot, 'party', ())
     refused = sum(not compatible(member, data) for member in party)
     free = sum(20 - count for count in getattr(snapshot, 'box_counts', ()))
-    return min(refused, len(party) - 1) <= free + sum(map(may_go, rated))
+    short, spares = min(refused, len(party) - 1) - free, [row.entry.slot for row in rated if may_go(row)]
+    return lambda slot: short <= len(spares) - (slot in spares)
 
 
 def _enters_capsule(emu, snapshot, mon):
@@ -196,7 +197,7 @@ def offers(emu, payload):
         if kept_item(emu.data, snapshot, actual, trade=True) is not None:
             # The item would leave with the trade, and a plan needs it.
             continue
-        result.append({**mon, 'time_capsule_compatible': room and _enters_capsule(emu, snapshot, actual),
+        result.append({**mon, 'time_capsule_compatible': room((actual.box, actual.position)) and _enters_capsule(emu, snapshot, actual),
                        'last_copy': held[mon['species']] == 1, 'trained': slot in doubles, 'covered': slot in covered,
                        'extra_shiny': slot in covered and bool(mon.get('shiny')), 'present': presents.get(slot, 0),
                        'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
@@ -376,6 +377,7 @@ class Participant(BaseParticipant):
         view = mon_view(mon, egg_view=True)
         record['incoming_key'] = friends.name(view)
         record['incoming_league_record'] = validate(league, self.emu.data, view)
+        return {**view, 'dex': mon.species, 'arrived_dex': evolved_species(incoming['struct'])}
 
     def verify_result(self, record, result, state, save, incoming):
         data = self.emu.data

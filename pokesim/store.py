@@ -393,10 +393,20 @@ class Store:
                 self.db.execute("INSERT OR REPLACE INTO kv(k,v) VALUES ('release_requests',?)", (json.dumps(changed),))
             return changed
 
+    def _refuse_during_exchange(self):
+        """Ask inside the transaction that writes, so an exchange cannot begin between the two."""
+        hold = self.db.execute("SELECT v FROM kv WHERE k='trade_hold'").fetchone()
+        if hold and json.loads(hold[0]):
+            raise ValueError('An exchange is in progress. Try again when it finishes.')
+
     def set_release_request(self, key, value):
         """An empty ``value`` drops the request."""
-        return self._change_release_requests(
-            lambda requests: {**requests, key: value} if value else {k: v for k, v in requests.items() if k != key})
+        def change(requests):
+            if not value:
+                return {k: v for k, v in requests.items() if k != key}
+            self._refuse_during_exchange()
+            return {**requests, key: value}
+        return self._change_release_requests(change)
 
     def prune_release_requests(self, held):
         return self._change_release_requests(
@@ -452,9 +462,7 @@ class Store:
         from pokecore.identity import legacy
         from .trade.preferences import LEGACY, PREFIX, sync_legacy
         with self.transaction():
-            hold = self.db.execute("SELECT v FROM kv WHERE k='trade_hold'").fetchone()
-            if hold and json.loads(hold[0]):
-                raise ValueError('An exchange is in progress. Try again when it finishes.')
+            self._refuse_during_exchange()
             for key, value in changes.items():
                 if value is None:
                     self.db.execute('DELETE FROM kv WHERE k=?', (PREFIX + key,))
