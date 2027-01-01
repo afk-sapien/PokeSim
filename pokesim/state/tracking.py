@@ -11,6 +11,11 @@ PROGRESS_FIELDS = ('badges', 'owned', 'seen', 'league', 'level100', 'perfect')
 _FIELDS = ', '.join(PROGRESS_FIELDS)
 # Past this many rows, the progress history comes back thinned to about this many.
 SHOWN_PROGRESS = 600
+# Only a reload plays an action again. The busiest live game wrote 7,914 receipts in 12 game hours, further back than
+# any automatic reload goes, and 87,565 in a game week.
+ACTIVITY_RECEIPTS = 100_000
+# One round runs on the game thread at an autosave, and holds it for about 50 ms.
+RECEIPT_ROUND = 1_000
 # A committed custom gift's receipt is keyed by its journal entry.
 GIFT = "c.fingerprint LIKE 'gift-event:%'"
 GIFT_ENTRY = 'CAST(SUBSTR(c.fingerprint, 12) AS INTEGER)'
@@ -152,6 +157,15 @@ def activity_totals(db):
 def add_activity_receipt(db, kind, fingerprint):
     """Returns whether the receipt is new, so an action played again counts once."""
     return bool(db.execute('INSERT OR IGNORE INTO activity_receipts VALUES (?,?)', (kind, fingerprint)).rowcount)
+
+
+def trim_activity_receipts(db):
+    """Drop the oldest round of receipts once there is a full one past the newest ACTIVITY_RECEIPTS. Rows go oldest
+    first alone, so the row ids have no gaps, and rebuilding the file keeps their order."""
+    oldest, newest = db.execute('SELECT (SELECT MIN(rowid) FROM activity_receipts), '
+                                '(SELECT MAX(rowid) FROM activity_receipts)').fetchone()
+    if oldest is not None and newest - oldest + 1 >= ACTIVITY_RECEIPTS + RECEIPT_ROUND:
+        db.execute('DELETE FROM activity_receipts WHERE rowid < ?', (oldest + RECEIPT_ROUND,))
 
 
 def count_activity(db, kind, subject, amount=1):

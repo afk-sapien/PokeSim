@@ -338,7 +338,8 @@ class Participant(BaseParticipant):
                               'party_slot': prepared['party_slot'], 'selected_key': selected},
                       outgoing={key: value.hex() for key, value in row.items()})
         from .league import export
-        record['outgoing_league_record'] = export(self.store, self.emu.data, mon_view(snapshot.party[prepared['party_slot']], egg_view=True))
+        sent = mon_view(snapshot.party[prepared['party_slot']], egg_view=True)
+        record['outgoing_league_record'] = export(self.store, self.emu.data, sent, snapshot)
         return _save(self.store, record)
 
     def incoming_record(self, record, data):

@@ -15,6 +15,8 @@ from .strategy_data import SPECIES
 
 KEY = 'league-partners-v2'
 LEGACY_KEY = 'league-partners-v1'
+# The newest win numbers kept.
+VICTORIES = 100
 
 
 def _read(db, key):
@@ -104,14 +106,32 @@ def resolve(value, mons, *, allow_rename=True):
     return result
 
 
+def telling(partners, known=()):
+    """``partners`` without the rows ``resolve`` can make again: no win, no doubt, no other row with their signature and
+    no legacy key in ``known``."""
+    same = Counter(entry['signature'] for entry in partners.values())
+    return {key: entry for key, entry in partners.items()
+            if entry['counts'] or entry['ambiguous'] or entry.get('incomplete') or same[entry['signature']] > 1
+            or entry['signature'].split(':')[0] in known}
+
+
+def counted(value, token):
+    """Whether the win was recorded. Once older ones may be gone, any number below the lowest kept was."""
+    if token in value['victories']:
+        return True
+    trimmed = value.get('history_recovered') and len(value['victories']) >= VICTORIES
+    numbers = [int(old[7:]) for old in value['victories'] if old.startswith('league:')] if trimmed else ()
+    return token.startswith('league:') and int(token[7:]) < min(numbers, default=0)
+
+
 def record(db, snapshot, title, event_id, *, allow_rename=True):
     """Must run in the event transaction. Replayed victory ordinals count once."""
     if not snapshot.valid or snapshot.map != HALL_OF_FAME_MAP:
         return False
     match = re.fullmatch(r'Champion! League victory #(\d+)', title)
     token = 'league:' + match[1] if match else f'event:{event_id}'
-    value = read(db)
-    if token in value['victories']:
+    value, legacy = read(db), _read(db, LEGACY_KEY) or {}
+    if counted(value, token):
         return False
     party = [asdict(mon) for mon in snapshot.party]
     keys = resolve(value, party + snapshot.storage_entries(), allow_rename=allow_rename)
@@ -119,22 +139,30 @@ def record(db, snapshot, title, event_id, *, allow_rename=True):
         for key in set(keys) - {None}:
             entry = value['partners'][key]
             entry['first_event'] = min(event_id, entry.get('first_event', event_id))
+    shared = prefixes(value)
     for key in set(keys[:len(party)]) - {None}:
         entry = value['partners'][key]
         if allow_rename:
-            entry['counts'], entry['incomplete'] = totals(value, entry, _read(db, LEGACY_KEY) or {})
+            entry['counts'], entry['incomplete'] = totals(value, entry, legacy, shared)
         if not entry['ambiguous']:
             origin = value['origin']
             entry['counts'][origin] = entry['counts'].get(origin, 0) + 1
     value['victories'].append(token)
+    if value.get('history_recovered'):
+        value['victories'] = value['victories'][-VICTORIES:]
+        value['partners'] = telling(value['partners'], legacy.get('partners', ()))
     save(db, value)
-    legacy = _read(db, LEGACY_KEY) or {}
     return token not in legacy.get('victories', ())
 
 
-def export(store, key, mon=None):
+def export(store, key, mon=None, snapshot=None):
+    """``snapshot`` is the game a trade leaves from. Every Pokémon it holds gets its row back before another arrives,
+    or one without a win would pass for the newcomer renamed and take its wins (telling)."""
     with store.transaction() as db:
         value = read(db)
+        if snapshot is not None:
+            daycare = [asdict(snapshot.daycare)] if snapshot.daycare else []
+            resolve(value, [*map(asdict, snapshot.party), *snapshot.storage_entries(), *daycare])
         if mon is not None:
             resolved = resolve(value, [mon])[0]
         else:

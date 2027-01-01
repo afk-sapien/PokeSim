@@ -76,9 +76,8 @@ def recover(store, rom, *, factory=None):
         for row in named:
             if not recover_named(value, row, legacy):
                 failed.append(row['id'])
-        missing = sorted(set(legacy.get('victories', ())) - set(value['victories']))
-        value.update(history_recovered=True, history_complete=not failed and not missing,
-                     missing_events=failed, missing_victories=missing)
+        missing = set(legacy.get('victories', ())) - set(value['victories'])
+        value.update(history_recovered=True, history_complete=not failed and not missing)
         league.save(db, value)
     log.info('Recovered individual League history: %s events, %s missing', len(rows), len(failed))
 

@@ -5,6 +5,7 @@ import json
 import re
 import uuid
 
+from ..league_partners import telling
 from ..state import kv
 from ..trade.preferences import signature as identity
 from .tracking import ancestors, data_cache
@@ -71,7 +72,9 @@ def record(store, data, snapshot):
             row = value['partners'][key]
             if not row['ambiguous']:
                 row['counts'][value['origin']] = row['counts'].get(value['origin'], 0) + 1
+        # All of them stay, since a save takes the count back and any number can come again.
         value['victories'].append(token)
+        value['partners'] = telling(value['partners'])
         save(db, value)
 
 
@@ -90,9 +93,13 @@ def apply(payload, store, data):
     return {**payload, 'party': party, 'storage': {**storage, 'pokemon': boxed} if storage else None}
 
 
-def export(store, data, mon):
+def export(store, data, mon, snapshot=None):
+    """``snapshot`` as in league_partners.export."""
     with store.transaction() as db:
         value = read(db)
+        if snapshot is not None:
+            held = (*snapshot.party, *snapshot.stored, *filter(None, snapshot.daycare))
+            resolve(data, value, [mon_view(one, egg_view=True) for one in held if not one.egg])
         key = resolve(data, value, [mon])[0]
         save(db, value)
         return {**value['partners'][key], 'key': identity(mon), 'individual': key,

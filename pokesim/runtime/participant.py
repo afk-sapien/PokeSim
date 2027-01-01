@@ -578,7 +578,7 @@ class Participant:
                       outgoing={key: value.hex() for key, value in row.items()})
         from ..league_partners import export
         # League records keep the trainer and DV signature that older releases exchange.
-        record['outgoing_league_record'] = export(self.store, legacy(selected), asdict(snapshot.party[slot]))
+        record['outgoing_league_record'] = export(self.store, legacy(selected), asdict(snapshot.party[slot]), snapshot)
         return _save(self.store, record)
 
     def stage(self, data):

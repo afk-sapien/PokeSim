@@ -303,7 +303,7 @@ def test_the_prune_indexes_change_no_entry_a_pass_clears(tmp_path):
 def test_the_autosave_trims_repeat_milestone_screenshots(monkeypatch):
     calls = []
     monkeypatch.setattr(config, 'EVENT_MILESTONE_SHOT_KEEP', 7)
-    store = SimpleNamespace(prune_milestone_shots=lambda keep: calls.append(keep))
+    store = SimpleNamespace(prune_milestone_shots=lambda keep: calls.append(keep), read=lambda key: None)
     for name in ('write_checkpoint', 'prune_autosaves', 'prune_events', 'prune_attachments', 'prune_milestone_saves',
                  'prune_reward_results'):
         setattr(store, name, lambda *a, **k: None)
@@ -312,6 +312,23 @@ def test_the_autosave_trims_repeat_milestone_screenshots(monkeypatch):
     monkeypatch.setattr(emulator.capture, 'prune_trace', lambda *a: None)
     emulator.EmulatorBase._write_autosave(playing)
     assert calls == [7]
+
+
+@pytest.mark.parametrize('barrier', [key for key, _ in emulator.BARRIERS])
+def test_the_autosave_trims_activity_receipts_once_no_page_offers_a_rewind(store, monkeypatch, barrier):
+    from pokesim.state import tracking
+    monkeypatch.setattr(tracking, 'ACTIVITY_RECEIPTS', 2)
+    monkeypatch.setattr(tracking, 'RECEIPT_ROUND', 3)
+    with store.transaction() as db:
+        for number in range(5):
+            tracking.add_activity_receipt(db, 'wild', bytes([number]))
+    playing = SimpleNamespace(store=store, _state_bytes=lambda: b'state', _manifest=dict, snapshot=None)
+    left = []
+    for value in (None, 'an-exchange'):
+        store.set(barrier, value)
+        emulator.EmulatorBase._write_autosave(playing)
+        left.append(store.db.execute('SELECT COUNT(*) FROM activity_receipts').fetchone()[0])
+    assert left == [5, 2]
 
 
 def test_a_journal_save_is_compressed_and_written_once_with_its_manifest(store, monkeypatch):

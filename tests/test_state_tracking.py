@@ -83,6 +83,45 @@ def test_shiny_receipts_come_newest_first_in_the_order_they_arrived(store, gener
     assert species == [(10, 1, 0), (11, 0, 1), (12, 1, 0)]
 
 
+def played(store, numbers):
+    """How many of the wild battles ``numbers`` count, each a receipt of its own."""
+    with store.transaction() as db:
+        new = [n for n in numbers if tracking.add_activity_receipt(db, 'wild', b'%d' % n)]
+        tracking.count_activity(db, 'wild', 16, len(new))
+    return len(new)
+
+
+def receipts(store):
+    with store.reading() as db:
+        return [int(row[0]) for row in db.execute('SELECT fingerprint FROM activity_receipts ORDER BY rowid')]
+
+
+def test_the_oldest_activity_receipts_go_a_full_round_at_a_time_and_no_count_changes(store, monkeypatch):
+    monkeypatch.setattr(tracking, 'ACTIVITY_RECEIPTS', 10)
+    monkeypatch.setattr(tracking, 'RECEIPT_ROUND', 5)
+    with store.transaction() as db:
+        tracking.trim_activity_receipts(db)
+    assert played(store, range(14)) == 14
+    left = []
+    for _ in range(2):
+        with store.transaction() as db:
+            tracking.trim_activity_receipts(db)
+        left.append(receipts(store))
+        played(store, range(14, 22))
+    # Four too many are not a full round yet, and one pass takes one round of the twelve.
+    assert left == [list(range(14)), list(range(5, 22))]
+    with store.reading() as db:
+        assert tracking.activity_counts(db) == {('wild', 16): 22}
+    # A replay of what is kept counts nothing, and an older action seen again goes to the end of the line.
+    assert played(store, range(5, 22)) == 0 and played(store, [0]) == 1
+    # Rebuilding the file may number the rows again, in the same order.
+    store.db.execute('VACUUM')
+    for _ in range(3):
+        with store.transaction() as db:
+            tracking.trim_activity_receipts(db)
+    assert receipts(store) == [*range(10, 22), 0]
+
+
 def test_a_record_is_dated_only_from_a_progress_column(store):
     with store.reading() as db, pytest.raises(ValueError):
         tracking.first_progress(db, 'ts; DROP TABLE progress', 1)
