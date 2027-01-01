@@ -418,20 +418,22 @@ def _rate(entries, inputs, needed):
     for dex, copies in species.items():
         need, own = needed(dex), needed(dex) - inputs.demand.get(dex, 0)
         rated = _ranked(copies, inputs)
-        star = next((row for row in rated if shiny(row.entry)), None)
-        plain = next((row for row in rated if not shiny(row.entry)), None)
+        # The one that stays comes first, and the plain one beside a shiny counts as the next.
+        best = keeper(rated)
+        rated = [best, *(row for row in rated if row is not best)]
+        beside = next((row for row in rated if not shiny(row.entry)), None) if shiny(best.entry) and best.entry.level < 100 else None
         stock = [row.entry for row in rated if row.entry.stock and not row.entry.role][:ROLE_COPIES]
         letters = set()
         for index, row in enumerate(rated):
             entry = row.entry
-            if row is star or row is plain and star is None:
+            if row is best:
                 row.status, row.reason = 'floor', 'Only copy' if len(rated) == 1 else BEST
             elif entry.role or entry in stock and not entry.trade:
                 # A trade's stock holds no floor, but the one copy the trade will hand over does.
                 row.status, row.reason = 'floor', 'Plan role'
             elif index < need or entry in stock:
                 row.status, row.reason = 'kept', '' if entry in stock else FAMILY if index < own else SUPPLY
-            elif row is plain and star.entry.level < 100:
+            elif row is beside:
                 row.status, row.reason = 'kept', BESIDE
             elif dex == UNOWN and entry.group not in letters:
                 row.status, row.reason = 'kept', LETTER
