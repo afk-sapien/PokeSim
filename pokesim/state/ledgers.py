@@ -57,6 +57,12 @@ def free_bytes(db):
     return free * size
 
 
+def used_bytes(db):
+    """The bytes a rebuild of the file has to write again."""
+    pages, size = (db.execute(f'PRAGMA {name}').fetchone()[0] for name in ('page_count', 'page_size'))
+    return pages * size - free_bytes(db)
+
+
 def vacuum(db):
     """Returns whether the file gave its free pages back. Must run outside any transaction.
 

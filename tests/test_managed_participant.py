@@ -332,6 +332,25 @@ def test_startup_gives_back_a_large_amount_of_free_database_space(tmp_path, jour
         store.close()
 
 
+def test_startup_leaves_a_file_alone_whose_rebuild_could_outlast_the_start(tmp_path, monkeypatch):
+    """Red had 573 MB in use. Its rebuild took longer than the 45 seconds a worker has, and it was started twice."""
+    from pokesim.runtime import participant
+    store = Store(tmp_path)
+    try:
+        for index in range(80):
+            store.set(f'bulk:{index}', 'x' * 100_000)
+        store.db.execute("DELETE FROM kv WHERE k LIKE 'bulk:1%'")
+        store.db.commit()
+        path = store.dir / 'pokesim.sqlite'
+        grown = path.stat().st_size
+        monkeypatch.setattr(participant, 'REBUILD_BYTES', 2 ** 20)
+        assert participant._reclaim(store, threshold=2 ** 20) == 0 and path.stat().st_size == grown
+        monkeypatch.setattr(participant, 'REBUILD_BYTES', 2 ** 30)
+        assert participant._reclaim(store, threshold=2 ** 20) > 2 ** 20 and path.stat().st_size < grown
+    finally:
+        store.close()
+
+
 @pytest.mark.skipif(not Path('/proc/self/fd').is_dir(), reason='needs /proc to see the open files')
 def test_the_rebuilt_copy_waits_beside_the_database_and_not_in_the_temporary_folder(tmp_path):
     """Red's file of 1.7 GB could not shrink in a container whose /tmp holds 268 MB."""
