@@ -1,4 +1,6 @@
 """The statements of the trade and reward ledgers that go past a single kv value."""
+from pathlib import Path
+
 INTERACTIONS = 'managed_interaction:'
 # An exchange in one of these phases never promotes its snapshot again.
 FINISHED = ('released', 'aborted')
@@ -60,7 +62,15 @@ def vacuum(db):
 
     In WAL the rebuilt pages go to the -wal first, and only the checkpoint shrinks the file. Another
     connection's read puts that off to a later checkpoint, and the answer is False.
+
+    The rebuilt copy waits beside the database, since a container's own temporary folder can be smaller than it.
     """
-    db.execute('VACUUM')
+    path = next(path for _, name, path in db.execute('PRAGMA database_list') if name == 'main')
+    folder = str(Path(path).parent).replace("'", "''")
+    db.execute(f"PRAGMA temp_store_directory='{folder}'")
+    try:
+        db.execute('VACUUM')
+    finally:
+        db.execute("PRAGMA temp_store_directory=''")
     busy, _, _ = db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
     return not busy
