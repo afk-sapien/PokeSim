@@ -315,6 +315,33 @@ def test_a_trainee_that_falls_twice_hands_the_lead_back_for_its_project(data):
     assert training_spent(policy, snapshot) is False
 
 
+@pytest.mark.parametrize('share', [False, True])
+def test_a_trainee_that_faints_three_times_without_a_level_rests(data, share):
+    from pokesim.gen2.postgame import resting
+    from pokesim.gen2.training import observe
+    policy, top = walk(data)
+    party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
+    snapshot = train(policy, party, 0)
+    if not share:
+        # The Exp. Share is out of reach, so the trainee leads to join every battle.
+        party[0].held_item = 0
+    for fall in range(4):
+        assert policy.collection['training'] and not resting(policy, party[0])
+        heal_trip(policy, snapshot, party[0], 0)
+        if fall == 1:
+            # A level wipes out the two faints before it.
+            policy.goal = walk(data)[0].goal
+            observe(policy, snapshot)
+            party[0].level += 1
+            observe(policy, snapshot)
+        elif policy.collection['training']:
+            policy.goal = walk(data)[0].goal
+            wins(policy, snapshot, 0, 2)
+    assert policy.collection['training'] and not resting(policy, party[0])
+    heal_trip(policy, snapshot, party[0], 0)
+    assert policy.collection['training'] is None and resting(policy, party[0])
+
+
 def test_two_heal_trips_with_one_win_between_hand_the_lead_back(data):
     from pokesim.gen2.training import training_lead
     policy, top = walk(data)

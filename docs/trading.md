@@ -97,6 +97,10 @@ A Gold, Silver or Crystal game with no other spare may give a trained one below 
 which is level 100, or 1 in 100 or rarer, is also offered to a game that would keep it as better
 than what it holds. Making room does not wait for such a trade.
 
+For a trade with Red, Blue or Yellow, team members the older games do not know wait in the
+PC and come back afterwards. One free place is enough: boxed Pokémon the older games know
+change places with them for the trip.
+
 Trades you pick by hand ignore locks and these rules. Only the limits in
 [Make a trade](#make-a-trade) apply to them.
 

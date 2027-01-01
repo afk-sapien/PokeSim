@@ -84,13 +84,20 @@ def room_for(snapshot, policy=None):
 
 
 def capsule_room(snapshot, data, rated):
-    """The question whether the PC can hold every party member the Time Capsule refuses while the Pokémon of a (box,
-    position) is traded. Preparation deposits them all but the last, and may release what the PC lets go but that one."""
+    """The question whether the PC can take every party member the Time Capsule refuses while the Pokémon of a (box,
+    position) is traded. Preparation deposits them all but the last. It may release what the PC lets go but that one, and
+    in a full PC it swaps them for boxed ones the Time Capsule accepts, which takes a free party slot or one place to
+    start with (Preparation.make_way)."""
     party = getattr(snapshot, 'party', ())
-    refused = sum(not compatible(member, data) for member in party)
-    free = sum(20 - count for count in getattr(snapshot, 'box_counts', ()))
-    short, spares = min(refused, len(party) - 1) - free, [row.entry.slot for row in rated if may_go(row)]
-    return lambda slot: short <= len(spares) - (slot in spares)
+    refused = min(sum(not compatible(member, data) for member in party), len(party) - 1)
+    free, spares = sum(20 - count for count in getattr(snapshot, 'box_counts', ())), [row.entry.slot for row in rated if may_go(row)]
+    known = sum(compatible(mon, data) for mon in snapshot.stored) if refused > free else 0
+
+    def room(slot):
+        places = free + len(spares) - (slot in spares)
+        return refused <= places or (places > 0 or len(party) < 6) and refused <= places + known
+
+    return room
 
 
 def _enters_capsule(emu, snapshot, mon):
