@@ -132,6 +132,10 @@ class Rotation:
         return (self._wish(name), rank, had == last > 0, legend == self.legend, not first,
                 rare == (self.likely < RARE_AFTER), odds * (had - self.turns - 1))
 
+    def latest(self, kind, subject):
+        """Whether ``subject`` had the last turn of ``kind``."""
+        return self._had(f'{kind}:{subject}') == self._had(kind) > 0
+
     def place(self, name):
         """Orders the places, the one that waited longest lowest."""
         return self._had(f'place:{name}')
