@@ -359,12 +359,22 @@ def resting(policy, mon):
     return standing_down(policy, train_key(ident(mon))) or not unasked(policy, [mon])
 
 
+def sole_stage(data, inside, species):
+    """Whether training evolves the only copy of ``species`` away while every stage it reaches is held already, by the
+    Counter ``inside``."""
+    grown = [evo['species'] for evo in data.species[species].get('evolutions', ()) if evo['method'] in {'level', 'happiness', 'stat'}]
+    return inside[species] == 1 and bool(grown) and all(inside[stage] for stage in grown)
+
+
 def trainee(policy, snapshot):
     """Train the best copy of a species toward level 100, for as long as its turn lasts. A species with no copy at
-    level 100 goes first, then the one that waited longest for a turn. While the PC is short of room the ones of
-    unfinished_leads that free a place go before them in two turns of three (rotation.finish_rank)."""
+    level 100 goes first, but a sole_stage only in one turn of rotation.STAGE_TRAINING. Then the one that waited
+    longest for a turn. While the PC is short of room the ones of unfinished_leads that free a place go before them in
+    two turns of three (rotation.finish_rank)."""
+    from .collection import present
     from .release import headroom, rating
     data, wait = policy.data, policy.turns.rotation.wait
+    keeps, inside = policy.turns.rotation.keeps_stages, present(snapshot)
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
     leads = unfinished_leads(policy, snapshot)
     frees = rating(policy, snapshot).finishers if leads and box_wanted(headroom(snapshot), False) else ()
@@ -382,7 +392,7 @@ def trainee(policy, snapshot):
             continue
         level = best.level if best is lead else None
         cost = experience_at(100, data.species[species]['growth']) - best.experience
-        first = all(mon.level < 100 for mon in copies)
+        first = all(mon.level < 100 for mon in copies) and not (keeps and sole_stage(data, inside, species))
         turn = wait(TRAIN, family(species), first, finish_rank(TRAIN, level, species in frees))
         choices.append((turn, best.box is not None, cost, species, ident(best)))
     if not choices:

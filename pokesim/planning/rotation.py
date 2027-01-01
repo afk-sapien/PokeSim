@@ -25,6 +25,9 @@ RARE, RARE_AFTER = 1 / 1000, 4
 # This many training turns go by finish_rank, and the next one to the species that waited longest. A PC can be short of
 # room for weeks, and a shiny that frees no place would never train.
 RANKED_TRAINING = 2
+# One training turn of this many may go first to the only copy of a stage, which evolves away (Rotation.keeps_stages).
+# A multiple of RANKED_TRAINING + 1, so it falls on a turn without a rank.
+STAGE_TRAINING = 12
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,7 @@ class Rotation:
         self.wanted = list(data.get('wanted', ()))
         # The turns for a better copy since the last one for a rare one.
         self.likely = data.get('likely', 0)
-        # The training turns since the last one that took no rank.
+        # The training turns since the last one that kept no stage back.
         self.ranked = data.get('ranked', 0)
         # Whether the last catch turn was a legendary's.
         self.legend = data.get('legend', False)
@@ -120,6 +123,11 @@ class Rotation:
     def _goes_on(self, kind):
         return kind == self.kind and kind not in WHOLE and not self.over
 
+    @property
+    def keeps_stages(self):
+        """Whether the next training turn leaves the only copy of a stage behind the others."""
+        return self.ranked != STAGE_TRAINING - 1
+
     def wait(self, kind, subject, first=False, rank=0, odds=1.0, rare=False, legend=False):
         """Orders the species of one kind, the next one lowest. One a person moved up goes before any ``rank``. The
         turns a species waited count by its ``odds``, so a likelier one comes more often."""
@@ -127,7 +135,7 @@ class Rotation:
         had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
         last = self._had(kind) if kind == BETTER else self.turns
-        if kind == TRAIN and self.ranked >= RANKED_TRAINING:
+        if kind == TRAIN and self.ranked % (RANKED_TRAINING + 1) == RANKED_TRAINING:
             rank = 0
         return (self._wish(name), rank, had == last > 0, legend == self.legend, not first,
                 rare == (self.likely < RARE_AFTER), odds * (had - self.turns - 1))
@@ -174,7 +182,7 @@ class Rotation:
             if work.kind == BETTER:
                 self.likely = 0 if work.rare else self.likely + 1
             if work.kind == TRAIN:
-                self.ranked = (self.ranked + 1) % (RANKED_TRAINING + 1)
+                self.ranked = (self.ranked + 1) % STAGE_TRAINING
         if work.kind == CATCH:
             self.legend = work.legend
         self.wanted = [name for name in self.wanted if name != work.name]

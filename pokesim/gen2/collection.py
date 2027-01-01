@@ -401,6 +401,12 @@ def own_wanted(policy, snapshot, species):
             or species in policy.collection.get('prerequisites', ()) and not held_counts(policy, snapshot)[species])
 
 
+def present(snapshot):
+    """Counter of each species in the party, the boxes and the Day Care, as an egg too."""
+    daycare = (mon for mon in getattr(snapshot, 'daycare', None) or () if mon)
+    return Counter(mon.species for mon in (*snapshot.party, *snapshot.stored, *daycare))
+
+
 def none_held(policy, snapshot):
     """{species: whether a later stage of it is held} of the wild ones in the Pokédex a finished game holds no copy of,
     not at the Day Care or as an egg either. Training evolves the only copy, and then any new one will do. Empty at the
@@ -408,15 +414,15 @@ def none_held(policy, snapshot):
     from .release import evolutions, last_place
     if 'red' not in getattr(policy, 'completed', ()) or last_place(policy, snapshot):
         return {}
-    daycare = tuple(mon for mon in getattr(snapshot, 'daycare', None) or () if mon)
 
     def find():
-        here, leads = {mon.species for mon in (*snapshot.party, *snapshot.stored, *daycare)}, evolutions(policy.data)
+        here, leads = present(snapshot).keys(), evolutions(policy.data)
 
         def later(species):
             return any(stage in here or later(stage) for stage in leads.get(species, ()))
         return {species: later(species) for species in encounter_species(policy) & set(snapshot.owned) - here}
-    return facts(policy).answer('none held', (snapshot.party, snapshot.stored, daycare, snapshot.owned), find)
+    return facts(policy).answer('none held', (snapshot.party, snapshot.stored, tuple(getattr(snapshot, 'daycare', None) or ()),
+                                              snapshot.owned), find)
 
 
 def note_filled(policy, snapshot):

@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from pokecore.identity import family
+import pytest
 
 from pokesim.gen2.turns import Turns
 from pokesim.planning.jobs import SHINY
@@ -315,6 +316,37 @@ def test_a_short_pc_trains_a_shiny_that_frees_no_place_only_every_third_turn(dat
         policy.turns.rotation.begin(Work(postgame.TRAIN, family(trained[-1])))
         policy.turns.rotation.stopped = True
     assert trained == [16, 16, 21] * 2
+
+
+def trained_in_turn(policy, view, turns):
+    from pokesim.gen2 import postgame
+    trained = []
+    for _ in range(turns):
+        trained.append(postgame.trainee(policy, view)['species'])
+        policy.turns.rotation.begin(Work(postgame.TRAIN, family(trained[-1])))
+        policy.turns.rotation.stopped = True
+    return trained
+
+
+@pytest.mark.parametrize('short', [False, True])
+def test_the_only_copy_of_a_stage_trains_after_the_others_and_still_gets_its_turn(data, short):
+    """It evolves away and leaves the game without one, while a Pidgeotto at level 100 is there already."""
+    from pokesim.planning.rotation import STAGE_TRAINING
+    kept = [mon(17, level=100), mon(16, position=1, level=5), mon(19, position=2), mon(41, position=5),
+            *found_beside_a_trained_one(21, 80, 3)]
+    view = snapshot([lead()], kept)
+    if short:
+        view.box_counts = (20,) * 13 + (16,)
+    trained = trained_in_turn(expedition(data), view, 2 * STAGE_TRAINING)
+    assert 16 not in trained[:STAGE_TRAINING - 1] and trained[STAGE_TRAINING - 1] == 16
+    assert {19, 41} & set(trained[:3])
+
+
+@pytest.mark.parametrize('change', [
+    lambda kept: kept[1:], lambda kept: [*kept, mon(16, position=3, level=4)]], ids=['next stage missing', 'second copy'])
+def test_a_copy_whose_evolution_leaves_no_hole_trains_first(data, change):
+    kept = [mon(17, level=100), mon(16, position=1, level=5), mon(20, position=2, level=100), mon(20, position=4, level=70)]
+    assert trained_in_turn(expedition(data), snapshot([lead()], change(kept)), 1) == [16]
 
 
 def test_an_older_shiny_session_ends_and_a_finished_count_stays(data):
