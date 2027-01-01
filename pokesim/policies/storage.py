@@ -44,12 +44,12 @@ class StorageController:
 
     @staticmethod
     def release_target(snapshot, project, preferences, collection=None, avoid=(), partners=frozenset(),
-                       rewards=frozenset(), requested=None, favor=None, team=frozenset()):
+                       rewards=frozenset(), requested=None, favor=None, team=frozenset(), last=None):
         """The Pokémon to let go as (box, position), lowest value first. ``avoid`` holds slots whose release just
-        failed. The other inputs are as in team.entries."""
+        failed, ``last`` is as in pcvalue.rate and the other inputs are as in team.entries."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles, favor,
-                              team, hunt_focus(project), getattr(collection, 'version', None))
+                              team, hunt_focus(project), getattr(collection, 'version', None), last)
 
     @staticmethod
     def plan_inputs(project, collection=None, snapshot=None):
