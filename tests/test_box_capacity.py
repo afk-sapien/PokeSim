@@ -284,7 +284,7 @@ def test_the_visit_lets_go_what_the_catch_rule_expects_of_it(doubles, free):
         return stuffed(stored_pokemon=tuple(rows), boxed_pokemon=tuple(row[1:3] for row in rows), active_box=0,
                        box_counts=(20,) * 11 + (20 - room,))
     room = free
-    expected, gone = len(visit(release_rated(view()), free, 0)), 0
+    expected, gone = len(visit(release_rated(view()), free)), 0
     while box_wanted(room) and (slot := release_target(view())):
         del rows[slot[1]]
         gone, room = gone + 1, room + 1

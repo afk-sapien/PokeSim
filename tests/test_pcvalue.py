@@ -94,7 +94,7 @@ def test_stock_above_the_cap_stays_a_spare():
 def test_requests_lead_the_visit_order():
     rows = [mon(16, (0, 0), level=90), *(mon(16, (1, index)) for index in range(4)),
             mon(19, (2, 0), level=90), Entry(**{**vars(mon(19, (2, 1), level=80)), 'requested': 'release'})]
-    chosen = pcvalue.releases(rate(rows), 3, active_box=1)
+    chosen = pcvalue.releases(rate(rows), 3)
     assert chosen[0].entry.slot == (2, 1)
 
 
@@ -552,7 +552,7 @@ def test_a_visit_never_takes_the_copy_just_caught():
         rated = rate([*rows, candidate])
         if pcvalue.verdict(rated, needed=needed).keep:
             caught += 1
-            assert not any(row is rated[-1] for row in pcvalue.releases(rated, needed, rng.choice((0, 1, None))))
+            assert not any(row is rated[-1] for row in pcvalue.releases(rated, needed))
     assert caught > 20
 
 
@@ -560,18 +560,33 @@ def test_a_visit_never_takes_the_copy_just_caught():
     ((88, (14, 1, 7, 5, 2), 0.7048), (19, (5, 5, 5, 5, 5), 0.7895)),
     ((69, (5, 0, 7, 4, 11), 0.6410), (1, (6, 6, 6, 6, 6), 0.7146)),
 ])
-def test_the_most_common_spare_goes_first_across_species_and_boxes(rare, common):
+def test_the_most_common_spare_goes_first_across_species(rare, common):
     tails = {dvs: tail for _, dvs, tail in (rare, common)}
     inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 0.05))
     rows = [mon(rare[0], (0, 0), level=50, dvs=(15,) * 5), mon(rare[0], (0, 1), dvs=rare[1]),
-            mon(common[0], (1, 0), level=50, dvs=(15,) * 5), mon(common[0], (1, 1), dvs=common[1])]
-    rated = rate(rows, inputs)
-    for active in (0, 1, None):
-        assert [row.entry.dvs for row in pcvalue.releases(rated, 1, active)] == [common[1]]
-    # A visit takes those in the open box first, and only copies exactly as common choose by place.
-    assert [row.entry.slot for row in pcvalue.releases(rated, 2, 0)] == [(0, 1), (1, 1)]
+            mon(common[0], (0, 2), level=50, dvs=(15,) * 5), mon(common[0], (0, 3), dvs=common[1])]
+    assert [row.entry.dvs for row in pcvalue.releases(rate(rows, inputs), 1)] == [common[1]]
+    # Only copies exactly as common choose by place.
     tails[rare[1]] = common[2]
-    assert [row.entry.slot for row in pcvalue.releases(rate(rows, inputs), 1, 1)] == [(0, 1)]
+    assert [row.entry.slot for row in pcvalue.releases(rate(rows, inputs), 1)] == [(0, 1)]
+
+
+def test_ordinary_seconds_leave_box_by_box_and_the_visit_ends_in_the_roomiest():
+    best = [mon(16, (0, index), level=100) for index in range(1)] + [mon(19, (1, index), level=60 + index) for index in range(1)]
+    others = [mon(dex, (1, 1 + place), dvs=HELD) for place, dex in enumerate((21, 23, 25, 27))]
+    here, away = [mon(16, (0, 1 + index)) for index in range(4)], [mon(16, (1, 5 + index), dvs=(0, 2, 2, 2, 2)) for index in range(3)]
+    rows, left, gone = [*best, *others, *here, *away], 6, []
+    # Four may leave the first box, where one stays, and three the other, where five stay.
+    while left:
+        entry = pcvalue.releases(rate(rows, TABLE), left)[0].entry
+        gone.append(entry.slot[0])
+        rows = [row for row in rows if row is not entry]
+        left -= 1
+    assert gone == [1, 1, 0, 0, 0, 0]
+    # The later steps keep their order whatever the box.
+    shinies = [mon(16, (0, 9), dvs=SHINY), mon(16, (1, 9), dvs=SHINY)]
+    chosen = pcvalue.releases(rate([*best, *here, *shinies], TABLE), 9)
+    assert [pcvalue.step(row) for row in chosen] == sorted(pcvalue.step(row) for row in chosen)
 
 
 def test_a_better_catch_names_the_copy_its_visit_lets_go():

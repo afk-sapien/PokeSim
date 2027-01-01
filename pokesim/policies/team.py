@@ -256,7 +256,7 @@ def _release_target(s, stock, reserved, partners, gifts, preferences, demand, re
                           last=last, wanted=wanted)
     rated = [row for row in every if row.entry.slot not in reserved]
     # A trade asks with room to spare too, when only its party is full.
-    row = next(iter(visit(rated, storage_headroom(s), getattr(s, 'active_box', None)) or lowest(rated, 1)), None)
+    row = next(iter(visit(rated, storage_headroom(s)) or lowest(rated, 1)), None)
     return (row.entry.slot if row else None,
             ((row.entry.record['species'], farewell(every, row)) if row else None, deadlocked(every, storage_headroom(s))), every)
 

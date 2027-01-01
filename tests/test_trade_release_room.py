@@ -64,8 +64,8 @@ def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
     snapshot = gold_like()
     weakest, middle, best = sorted(snapshot.stored[4:], key=lambda m: sum(m.dvs))
     # With six in the party and every box full the Leftovers can never come off, so the spares go with them.
-    # A visit takes both spares, box by box, so it starts in box 4. A trade gives up the weakest.
-    assert policy.release_target(snapshot) is middle
+    # A visit takes both spares, box by box. A trade gives up the weakest.
+    assert policy.release_target(snapshot) is weakest
     assert policy.trade_spare(snapshot) is weakest
     key = lambda m: identity({'trainer_id': m.trainer_id, 'dvs': m.dvs, 'dex': m.species})  # noqa: E731
     # A Pokémon set to Never trade and one hand-picked for a trade (even by an older trainer-and-DV key) stay.

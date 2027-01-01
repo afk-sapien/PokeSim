@@ -188,7 +188,7 @@ class EmulatorBase(trace.QueueHost):
                 return {}, ''
             rated = self.policy.pc_rated(snapshot)
             full = deadlocked(rated, self._headroom(snapshot))
-            return annotate(rated, snapshot.active_box), DEADLOCK if full else ''
+            return annotate(rated), DEADLOCK if full else ''
         return self.call(view, timeout=5)
 
     def _request_slots(self, snapshot, key):

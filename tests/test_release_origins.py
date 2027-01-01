@@ -64,12 +64,13 @@ def test_gift_and_fossil_species_count_with_their_evolutions():
         assert BY_DEX[dex] not in gifts, dex
 
 
-def test_the_open_box_goes_first():
+def test_the_box_with_the_most_room_goes_last_whichever_is_open():
     best = stored(0, dvs=(14,) * 5)
     weak = stored(1, dvs=(1,) * 5)
     here = stored(0, dvs=(5,) * 5, box=3)
-    assert release_target(snapshot([best, weak, here], active=3)) == (3, 0)
-    assert release_target(snapshot([best, weak, here], active=0)) == (0, 1)
+    for active in (0, 3):
+        assert release_target(snapshot([best, weak, here], active=active)) == (0, 1)
+        assert release_target(snapshot([best, here], active=active)) == (3, 0)
 
 
 def test_the_shiny_stays_and_rare_dv_copies_go_after_a_plain_spare():

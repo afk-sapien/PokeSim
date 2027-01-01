@@ -160,8 +160,7 @@ def catch_worth(s, species, dvs, rated=None, watch=None, partner=False):
     boxes = hasattr(s, 'box_counts')
     found = pcvalue.worth(_with_new(s, species, dvs, rated, partner), missing=dex(species) not in s.owned,
                           headroom=storage_headroom(s) if boxes else None,
-                          active_box=getattr(s, 'active_box', None), room=catch_room(s),
-                          story=not champion(s))
+                          room=catch_room(s), story=not champion(s))
     if watch is not None:
         watch.expect(dex(species), dvs, found)
     return found

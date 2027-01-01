@@ -284,7 +284,7 @@ def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0, r
     boxes = hasattr(snapshot, 'box_counts')
     return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift, rated), missing=owned is not None and dex not in owned,
                          headroom=headroom(snapshot) - boxed if boxes else None,
-                         active_box=getattr(snapshot, 'active_box', None), room=room(policy, snapshot),
+                         room=room(policy, snapshot),
                          story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
 
 

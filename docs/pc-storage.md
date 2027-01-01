@@ -24,7 +24,8 @@ Otherwise the one with the rarer DVs is. That one also trains toward level 100, 
 it first. Unown counts as one species. The others go in this
 order, the most common DVs first in each step:
 
-1. Ordinary second copies.
+1. Ordinary second copies, box by box, so the free places come together and not every catch needs
+   a box change.
 2. Second shinies, last of them the ones a linked adventure would take.
 3. Second legendaries.
 4. Copies kept for a linked adventure or a missing Pokédex entry.

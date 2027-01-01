@@ -66,7 +66,7 @@ def worth(policy, view, position):
     from pokesim.pcvalue import queue, visit
     rated = release_rated(policy, view)
     places = lambda found: [row.entry.slot[1] for row in found]  # noqa: E731
-    first = places(visit(rated, ledger.headroom(view), view.active_box))
+    first = places(visit(rated, ledger.headroom(view)))
     return first.index(position) if position in first else len(first) + places(queue(rated)).index(position)
 
 
@@ -405,13 +405,16 @@ def test_a_full_party_lets_a_held_spare_go_before_a_copy_kept_for_trade():
     assert (unit.action, unit.detail) == ('unequip', stone)
 
 
-def test_a_spare_in_another_box_costs_a_box_change():
+def test_a_visit_ends_in_the_box_with_the_most_room():
     best = mon(0, box=1, dvs=(15, 15, 15, 15, 15))
     here, away = mon(1, box=0), mon(2, box=1, dvs=(3, 3, 3, 3, 3))
-    view = snapshot([best, here, away], PARTY)
-    assert rows(Policy(), view) == {(1, 'release'): ledger.PLAIN + worth(Policy(), view, 1),
-                                    (2, 'release'): ledger.PLAIN + worth(Policy(), view, 2) + ledger.BOX_CHANGE}
-    assert ledger.storage_unit(Policy(), snapshot([best, here, away], PARTY)).detail == here
+    for active in (0, 1):
+        view = snapshot([best, here, away], PARTY, active_box=active)
+        # Both go, and nothing stays in the first box.
+        view.box_counts = (BOX_CAPACITY,) * 13 + (BOX_CAPACITY - ROOM + 2,)
+        assert ledger.storage_unit(Policy(), view).detail == away
+        view.stored.remove(away)
+        assert ledger.storage_unit(Policy(), view).detail == here
 
 
 class Owned(Policy):

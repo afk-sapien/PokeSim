@@ -255,12 +255,6 @@ def cure_wanted(policy, snapshot):
 
 # Added to a boxed spare's PC score (pcvalue.py).
 PLAIN, HELD = 1, 10
-# A box change saves the game and takes about as long as a release.
-BOX_CHANGE = 10
-
-
-def moved(snapshot, mon):
-    return 0 if mon.box == snapshot.active_box else BOX_CHANGE
 
 
 def member(mon):
@@ -281,7 +275,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     # Read for the journal's notice (pcvalue.full_notice).
     policy.pc_deadlock = deadlocked(rated, headroom(snapshot))
-    visit = {row.entry.slot: index for index, row in enumerate(visited(rated, headroom(snapshot), snapshot.active_box))}
+    visit = {row.entry.slot: index for index, row in enumerate(visited(rated, headroom(snapshot)))}
     wanted = wanted_items(data)
     bag = dict(snapshot.pockets.get('items', ()))
     party_full = len(snapshot.party) >= PARTY_SIZE
@@ -294,7 +288,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
         key = ('mon', mon.box, mon.position)
         rows = groups[step(row)]
         worth = 0 if row.entry.requested else visit.get(row.entry.slot, len(visit) + rank)
-        base = PLAIN + worth + moved(snapshot, mon)
+        base = PLAIN + worth
         if not mon.held_item:
             rows.append(Unit(key, BOX, base, 'release', detail=mon, order=(0, rank)))
             continue
@@ -311,7 +305,7 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
         need = needs(data, snapshot, mon.held_item)
         rows.append(Unit(key, BOX, HELD + base, 'unequip', needs=Need(pocket_slots=need.pocket_slots, party_slots=1),
                          detail=mon, order=(1, rank)))
-    # A box change or a held item's price must not put a later turn first, so each moves past the dearest one before it.
+    # A held item's price must not put a later turn first, so each moves past the dearest one before it.
     found, dearest = [], 0
     for _, units in sorted((place, units) for place, units in groups.items() if units):
         rise = max(dearest + 1 - min(unit.value for unit in units), 0)

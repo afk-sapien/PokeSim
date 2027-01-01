@@ -494,7 +494,7 @@ def worth_levels(rated, entry, stages, role, experience):
     return True
 
 
-def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, story=False):
+def worth(rows, *, missing=False, headroom=None, room=None, story=False):
     """The one worth call for a new copy, the last of ``rows``. Its DVs may not be rolled yet, as for a
     return or a gift before it arrives.
 
@@ -507,11 +507,11 @@ def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, sto
     row = rows[-1]
     if full(room, lambda: rows[:-1], missing or shiny(row.entry)):
         return Worth(False, FULL_LOCKED, row.rarity)
-    needed = 0 if headroom is None else visit_takes(rows, headroom, active_box)
+    needed = 0 if headroom is None else visit_takes(rows, headroom)
     found = verdict(rows, missing=missing, needed=needed)
     if story and found.keep and (found.reason in (FAMILY, SUPPLY) or found.reason == 'Needed' and not rarer(rows)):
         found = Worth(False, STORY_FIRST, found.rarity, found.best)
-    replaces = tuple(other.entry for other in releases(rows, needed, active_box)
+    replaces = tuple(other.entry for other in releases(rows, needed)
                      if other is not row and not other.entry.requested) if found.keep and needed else ()
     return replace(found, replaces=replaces)
 
@@ -539,16 +539,16 @@ def full_alert(box_counts, waiting=()):
     return text + (f" Waiting for room: {', '.join(waiting)}." if waiting else '')
 
 
-def visit(rated, headroom, active_box=None):
+def visit(rated, headroom):
     """What a PC visit with ``headroom`` free box slots lets go, in its order. Every request goes."""
     from .planning.ledger import box_wanted
-    return releases(rated, max(box_wanted(headroom), len(requested(rated))), active_box)
+    return releases(rated, max(box_wanted(headroom), len(requested(rated))))
 
 
-def visit_takes(rows, headroom, active_box=None):
+def visit_takes(rows, headroom):
     """How many of ``rows``, the new copy last, the visit after a catch lets go, or 0 when it brings none."""
     from .planning.ledger import visit_due
-    return len(visit(rows, headroom - 1, active_box)) if visit_due(headroom - 1) else 0
+    return len(visit(rows, headroom - 1)) if visit_due(headroom - 1) else 0
 
 
 class VisitTeam:
@@ -672,14 +672,25 @@ def requested(rated):
 
 
 def lowest(rated, needed):
-    """The ``needed`` lowest in value of the rows that may go, lowest first."""
-    return queue(rated)[:needed] if needed > 0 else []
+    """The first ``needed`` rows a visit takes, in the order of ``queue`` but for the ordinary second copies. Those go box
+    by box, first where the fewest stay, so the free places come together and not each catch needs a box change."""
+    rows = queue(rated) if needed > 0 else []
+    seconds = {row.entry.slot for row in rows if step(row) == SECOND}
+    staying = Counter(row.entry.slot[0] for row in rated if row.entry.slot and row.entry.slot not in seconds)
+
+    def box(row):
+        slot = row.entry.slot
+        # A new copy lies in no box yet.
+        return (staying[slot[0]], slot[0]) if slot in seconds and slot != INCOMING else ()
+    return sorted(rows, key=lambda row: (step(row), box(row)))[:needed]
 
 
-def releases(rated, needed, active_box=None):
-    """``lowest``, ordered by box for one PC visit. A visit can end early, so what may go first does, whatever box it
-    is in."""
-    return sorted(lowest(rated, needed), key=lambda row: (step(row), row.entry.slot[0] != active_box, row.entry.slot))
+def releases(rated, needed):
+    """``lowest`` as one PC visit goes through the boxes. A visit can end early, so what may go first does, whatever box it
+    is in. The box with the most room comes last in each step, since the open box takes the next catches."""
+    rows = lowest(rated, needed)
+    last = {row.entry.slot[0]: -place for place, row in reversed([*enumerate(rows)])}
+    return sorted(rows, key=lambda row: (step(row), last[row.entry.slot[0]], row.entry.slot))
 
 
 def spares(rated, dex):
@@ -703,9 +714,9 @@ def trade_hold(rated, dex):
 SHOWN = 5
 
 
-def annotate(rated, active_box=None):
+def annotate(rated):
     """The PC tab's view by (box, position). ``next`` is the place among the next SHOWN releases."""
-    upcoming = {row.entry.slot: index + 1 for index, row in enumerate(releases(rated, SHOWN, active_box))}
+    upcoming = {row.entry.slot: index + 1 for index, row in enumerate(releases(rated, SHOWN))}
     return {row.entry.slot: {'text': row.describe(), 'place': row.place(), 'reason': row.reason,
                              'next': upcoming.get(row.entry.slot)}
             for row in rated if row.entry.slot is not None}
