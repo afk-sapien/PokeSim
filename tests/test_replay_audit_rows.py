@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.randomized import ENV
-from pokesim.replay.rung import RedWins, _goal_events, describe, randomize, row
+from pokesim.replay.rung import NpcTrades, RedWins, _goal_events, describe, randomize, row
 from pokesim.replay.audit import ALL_TARGETS, load, report
 
 
@@ -365,6 +365,20 @@ def _audit(monkeypatch, out, steps, completed=None, held=None, seeds=None):
                                  fair_wild_dvs=False, lead_in=0, reseed_goals=seeds is not None,
                                  frames=100 * len(steps), out=out))
     return json.loads(out.read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_finished_in_game_trade_counts_once_as_progress(monkeypatch, generation):
+    from pokesim import step_events
+    from pokesim.gen2 import npc_trades
+    marks = [0b001]
+    monkeypatch.setattr(step_events, 'trade_flags', lambda memory: (0, marks[0]))
+    monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: marks[0])
+    trades = NpcTrades(SimpleNamespace(generation=generation, pb=SimpleNamespace(memory=None), adapter=SimpleNamespace(data=None)))
+    # A return clears a mark, which is no trade.
+    for now, kinds in ((0b001, []), (0b101, ['npc_trade']), (0b101, []), (0b100, []), (0b101, ['npc_trade'])):
+        marks[0] = now
+        assert [event.kind for event in trades.found()] == kinds
 
 
 def _red(fights):

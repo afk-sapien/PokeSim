@@ -1,5 +1,6 @@
 from dataclasses import replace
 import random
+from types import SimpleNamespace
 
 import pytest
 
@@ -372,6 +373,15 @@ def test_a_release_visit_under_way_finishes_before_the_league_run():
     p.collection.project = {'method': 'rematch', 'hof_count': 1, 'key': 'league'}
     p.step(PolicyContext(s, 0, bytearray(65536)))
     assert p.goal.key == 'party_release'
+
+
+@pytest.mark.parametrize('method, free, releasing, first', [
+    ('fossil', 4, False, True), ('fossil', 0, False, False), ('fossil', 4, True, False), ('grass', 4, False, False)])
+def test_a_visit_under_way_ends_before_a_trip_to_the_pc_while_a_catch_has_a_place(method, free, releasing, first):
+    p, s = StrategicPolicy(7), stuffed(box_counts=(20,) * 11 + (20 - free,), boxed_pokemon=((165, 14),) * (20 - free))
+    p.collection.project = {'method': method, 'key': method, 'map': s.map}
+    p.release_spare = (0, 1) if releasing else None
+    assert p._goes_first(s, SimpleNamespace(key='collect_plan')) is first
 
 
 @pytest.mark.parametrize('since, free, going', [(0, 4, False), (0, 0, True), (-TRADE_HOLD, 4, True)])
