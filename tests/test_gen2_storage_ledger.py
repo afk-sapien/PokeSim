@@ -6,7 +6,7 @@ import pytest
 from pokesim.gen2 import ledger
 from pokesim.gen2.menus import ChangeBox, Release, Storage, Take, block_key
 from pokesim.gen2.release import BOX_CAPACITY
-from pokesim.planning.ledger import ROOM
+from pokesim.planning.ledger import LOW, ROOM
 from pokesim.runtime.ledger import pokemon_key
 
 BERRY, EVERSTONE = 83, 112
@@ -433,7 +433,7 @@ def test_release_owners_reads_the_player_and_the_linked_adventures():
     assert partners.owners(47325, frozenset({13132})) == {47325, 13132}
 
 
-def visit(party_size, room, **collection):
+def visit(party_size, room, releasing=False, **collection):
     from pokesim.gen2.policy import Goal, Policy as Gen2Policy
     view = SimpleNamespace(party=[mon(None, box=None)] * party_size, stored=[], map=1, bug_contest=False,
                            box_counts=(BOX_CAPACITY - room,) + (BOX_CAPACITY,) * 13, can_catch=room > 0)
@@ -442,13 +442,17 @@ def visit(party_size, room, **collection):
                            no_route_waiting=lambda goal: False, goal=None,
                            storage_goal=lambda view: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1))
     memory = SimpleNamespace(byte=lambda name: 0)
-    return Gen2Policy.release_goal(fake, view, memory)
+    return Gen2Policy.release_goal(fake, view, memory, releasing)
+
+
+def test_a_release_visit_starts_under_five_places_and_goes_on_to_ten():
+    assert visit(6, LOW) is None and visit(6, LOW - 1).key == 'collection_release'
+    assert visit(6, ROOM - 1, releasing=True).key == 'collection_release' and visit(6, ROOM, releasing=True) is None
 
 
 def test_a_free_party_slot_counts_as_room_before_a_release_visit_starts():
-    assert visit(6, ROOM - 1).key == 'collection_release'
     # A PC errand that deposits one partner before withdrawing another leaves the party a slot short.
-    assert visit(5, ROOM - 1) is None
+    assert visit(5, LOW - 1) is None
 
 
 def test_the_trade_a_copy_is_held_for_goes_before_a_release_visit():

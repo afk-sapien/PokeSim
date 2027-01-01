@@ -1,6 +1,6 @@
 """One value for every Pokémon in the PC, and one rule for making room, in all six games.
 
-A game keeps ``planning.ledger.ROOM`` places free. With fewer, the least valuable leave until they are free again (step).
+With fewer than ``planning.ledger.LOW`` places free, the least valuable leave until ``ROOM`` are free again (step).
 One Pokémon of each species stays (order), and so do Keep-locked ones, eggs, the party and the copies a plan relies on.
 So whatever comes in over thousands of hours, all that stays fits the PC.
 
@@ -527,8 +527,8 @@ def visit(rated, headroom, active_box=None):
 
 def visit_takes(rows, headroom, active_box=None):
     """How many of ``rows``, the new copy last, the visit after a catch lets go, or 0 when it brings none."""
-    from .planning.ledger import box_wanted
-    return len(visit(rows, headroom - 1, active_box)) if box_wanted(headroom - 1) else 0
+    from .planning.ledger import visit_due
+    return len(visit(rows, headroom - 1, active_box)) if visit_due(headroom - 1) else 0
 
 
 class VisitTeam:

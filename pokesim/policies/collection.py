@@ -302,9 +302,9 @@ def visit_room(s):
 
 def plain_room(s):
     """Whether the boxes take a second copy of a species without a release."""
-    from ..planning.ledger import box_wanted
+    from ..planning.ledger import visit_due
     from .team import storage_headroom
-    return not box_wanted(storage_headroom(s) - 1)
+    return not visit_due(storage_headroom(s) - 1)
 
 
 def plain_caught(project, s):

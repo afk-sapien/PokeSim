@@ -368,7 +368,7 @@ def test_hatching_waits_for_a_free_box_slot(real_data):
     assert hatching(policy, state, Goal).key == 'collection_hatch_pc'
 
 
-SHORT = (20,) * 13 + (18,)    # Two free slots of the ten kept free.
+SHORT = (20,) * 13 + (18,)    # Two free slots, where a release visit starts under five.
 
 
 def test_an_egg_hatches_short_of_room_though_the_pc_would_not_keep_it(real_data):
@@ -430,6 +430,9 @@ def test_a_short_pc_hatches_every_waiting_egg_and_fills_the_party_in_one_visit(r
         assert hatching(policy, state, Goal) is None
     for row in state.party[1:]:
         row.egg = False
+    assert hatching(policy, state, Goal) is None
+    # What hatched and was caught took the places again.
+    state.box_counts = SHORT
     assert hatching(policy, state, Goal).key == 'collection_hatch_pc'
     fetch_all(policy, state, Goal)
     assert sum(row.egg for row in state.party) == 2 and not any(row.egg for row in state.stored)

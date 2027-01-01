@@ -13,7 +13,7 @@ from .release import BREED_CLAIM, claim, free_box, full, hatch_worth, keeps_hatc
 from .field_keep import fetched, field_keep
 from .requests import queued, reads, unasked
 from ..planning.jobs import BREED
-from ..planning.ledger import FIELD_MOVES, box_wanted
+from ..planning.ledger import FIELD_MOVES, visit_due
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
 
@@ -306,7 +306,7 @@ def hatches_all(policy, snapshot):
         return True
     counts = getattr(snapshot, 'box_counts', None)
     eggs = sum(getattr(mon, 'egg', False) for mon in snapshot.party)
-    return counts is not None and bool(box_wanted(free_slots(snapshot) - eggs))
+    return counts is not None and visit_due(free_slots(snapshot) - eggs)
 
 
 def _hatches(policy, snapshot, mons):

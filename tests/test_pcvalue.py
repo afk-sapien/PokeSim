@@ -6,7 +6,7 @@ import pytest
 
 from pokesim import pcvalue
 from pokesim.pcvalue import Entry, Inputs, LAST_COPY, ROLE_COPIES, queue, rate
-from pokesim.planning.ledger import ROOM
+from pokesim.planning.ledger import LOW, ROOM
 
 PLAIN = (8, 8, 8, 8, 8)
 SHINY = (10, 10, 10, 10, 10)
@@ -576,8 +576,8 @@ def test_the_most_common_spare_goes_first_across_species_and_boxes(rare, common)
 
 def test_a_better_catch_names_the_copy_its_visit_lets_go():
     better, alone = mon(19, (9, 0), 5, dvs=(0, 12, 12, 12, 12)), mon(19, (0, 0), dvs=(0, 2, 2, 2, 2))
-    assert judge(better, [alone], headroom=ROOM).replaces == (alone,)
-    assert judge(better, [alone], headroom=ROOM + 1).replaces == ()
+    assert judge(better, [alone], headroom=LOW).replaces == (alone,)
+    assert judge(better, [alone], headroom=LOW + 1).replaces == ()
 
 
 def test_a_trades_give_is_kept_whatever_rarer_copy_its_visit_releases():
@@ -606,15 +606,15 @@ def spare_pc(count, tail=0.5, first=0.5, **fields):
 def test_a_catch_visit_takes_what_the_visit_itself_takes():
     plain, new, inputs = spare_pc(ROOM)
     rows = rate([*plain, new], inputs)
-    assert pcvalue.visit_takes(rows, ROOM + 1) == 0
-    for headroom in range(1, ROOM + 1):
+    assert pcvalue.visit_takes(rows, LOW + 1) == 0
+    for headroom in range(1, LOW + 1):
         taken = pcvalue.visit_takes(rows, headroom)
         assert taken == len(pcvalue.visit(rows, headroom - 1)) == ROOM + 1 - headroom
     # Every request goes.
     asked, new, inputs = spare_pc(ROOM + 2, requested='release')
     rows = rate([*asked, new], inputs)
-    assert pcvalue.visit_takes(rows, ROOM + 1) == 0
-    assert pcvalue.visit_takes(rows, ROOM) == ROOM + 2
+    assert pcvalue.visit_takes(rows, LOW + 1) == 0
+    assert pcvalue.visit_takes(rows, LOW) == ROOM + 2
 
 
 def test_the_only_copy_of_a_species_may_cost_a_rarer_spare():

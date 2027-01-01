@@ -387,12 +387,13 @@ def test_the_trade_a_copy_is_held_for_goes_before_the_visit_that_makes_room(sinc
 
 
 @pytest.mark.parametrize('wanted', [0, 300])
-@pytest.mark.parametrize('free, going', [(0, True), (9, True), (10, False)])
-def test_a_release_visit_goes_on_until_ten_places_are_free(wanted, free, going):
+@pytest.mark.parametrize('free, under_way, going', [(0, True, True), (9, True, True), (10, True, False),
+                                                    (4, False, True), (5, False, False)])
+def test_a_release_visit_starts_under_five_places_and_goes_on_until_ten_are_free(wanted, free, under_way, going):
     p, s = StrategicPolicy(7), stuffed(textbox=True, box_counts=(20,) * 11 + (20 - free,))
     # Linked adventures want that many Rattata.
     p.collection.set_demand({19: wanted})
-    p.observed_map, p.release_spare = s.map, release_target(s)
+    p.observed_map, p.release_spare = s.map, release_target(s) if under_way else None
     memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
     p.step(PolicyContext(s, 0, memory))
     assert (p.goal.key == 'party_release') is going

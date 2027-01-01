@@ -11,7 +11,7 @@ from pokecore.shortcuts import (BuyItem, ChangeBox, ChooseMove, DayCare, Deposit
 from ..ground_items import goal_ball
 from ..runtime.policy import Action, Policy
 from ..runtime.requests import releases
-from ..planning.ledger import box_wanted
+from ..planning.ledger import box_wanted, visit_due
 from ..planning.throws import after_refusal
 from pokecore.textmatch import ScreenText
 from .battle import (BALLS, LEGENDARIES, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
@@ -769,7 +769,8 @@ class StrategicPolicy(Teller, Policy):
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
         owned_box = self.pc.withdraw_box(s, self.goal.key, self.collection.project, self.collection) is not None
         self.pc_deadlock = False
-        release = self._release_target(s) if box_wanted(storage_headroom(s)) or self.release_pending(s) else None
+        wanted = visit_due if self.release_spare is None else box_wanted
+        release = self._release_target(s) if wanted(storage_headroom(s)) or self.release_pending(s) else None
         if release is None:
             self.release_spare = None
         if owned_box or self._goes_first(s, choice.goal):

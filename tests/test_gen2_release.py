@@ -617,11 +617,11 @@ def test_a_copy_for_trade_counts_the_room_left_once_the_hunt_boxes_the_trainee(m
         return SimpleNamespace(**vars(held), owned=frozenset(names), hall_of_fame_count=1)
 
     # A picked hunt drops the training and boxes the trainee a peer asks for, which takes back its slot.
-    training = view([lead, mon(14, box=None, **kakuna)], [], free=10)
+    training = view([lead, mon(14, box=None, **kakuna)], [], free=6)
     assert peer_store_slots(policy, training) == [] and peer_store_slots(policy, training, trainee=False) == [1]
     assert not hunt_keeps(policy, training)(79)
-    assert not hunt_keeps(policy, view([lead], [mon(14, position=4, **kakuna)], free=9))(79)
-    assert hunt_keeps(policy, view([lead, mon(14, box=None, **kakuna)], [], free=11))(79)
+    assert not hunt_keeps(policy, view([lead], [mon(14, position=4, **kakuna)], free=5))(79)
+    assert hunt_keeps(policy, view([lead, mon(14, box=None, **kakuna)], [], free=7))(79)
     # A trainee no peer asks for stays in the party, so it takes no box slot.
     policy.demand = {16: 1, 79: 1}
     assert hunt_keeps(policy, training)(79)

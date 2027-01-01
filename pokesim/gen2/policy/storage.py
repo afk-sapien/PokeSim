@@ -108,12 +108,13 @@ class StoragePart:
 
     def release_goal(self, snapshot, mem, releasing=False):
         """The PC visit that releases spares while box slots are wanted. ``releasing`` says one is under way."""
-        from ...planning.ledger import box_wanted
+        from ...planning.ledger import box_wanted, visit_due
         from ..release import headroom, pending
         unequipping = bool(self.collection.get('unequip')) or pending(self, snapshot)
         # A catch goes to a free party slot first, so a new visit counts those as room.
-        room = headroom(snapshot) + (0 if releasing else max(6 - len(snapshot.party), 0))
-        if (not (box_wanted(room) or unequipping) or self.in_league(snapshot) or self.in_transmitter_room(snapshot)
+        room = headroom(snapshot)
+        wanted = box_wanted(room) if releasing else visit_due(room + max(6 - len(snapshot.party), 0))
+        if (not (wanted or unequipping) or self.in_league(snapshot) or self.in_transmitter_room(snapshot)
                 or snapshot.map == self.data.map_ids['POKECENTER_2F'] or self.collection.get('time_capsule_restore')
                 or self.collection.get('tower') or snapshot.bug_contest):
             return None

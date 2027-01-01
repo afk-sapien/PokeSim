@@ -78,9 +78,9 @@ def test_the_visit_is_offered_only_for_something_worth_catching(monkeypatch):
 
 
 @pytest.mark.parametrize('boxes, offered, switch', [
-    ((9,), True, False), ((10,), False, False), ((18,) * 6, True, False), ((18, 18, 19), False, False), ((18, 11), True, True),
+    ((14,), True, False), ((15,), False, False), ((18,) * 6, True, False), ((18, 18, 19), False, False), ((18, 11), True, True),
     ((15, 10), True, False), ((19,) * 11, True, False)])
-def test_a_visit_needs_eleven_free_places_and_opens_the_box_with_the_most_before_it_pays(monkeypatch, boxes, offered, switch):
+def test_a_visit_needs_six_free_places_and_opens_the_box_with_the_most_before_it_pays(monkeypatch, boxes, offered, switch):
     counts = (*boxes, *(20,) * (12 - len(boxes)))
     room = dict(party=(mon(level=80),) * 6, active_box=0, box_counts=counts, boxed_pokemon=((16, 5),) * counts[0])
     full = twice({one for name in ('EAST', 'NORTH', 'WEST', 'CENTER') for one in living(MAPS[f'SAFARI_ZONE_{name}'])})
