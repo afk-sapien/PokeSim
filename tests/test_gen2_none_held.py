@@ -1,11 +1,14 @@
 """A finished Gold, Silver or Crystal hunts a species of its Pokédex again once it holds no copy, as after the only one
 evolved in training (collection.none_held)."""
+import json
 from types import SimpleNamespace
 
 import pytest
 
 from pokesim.gen2 import collection, jobs
-from pokesim.gen2.policy import Goal
+from pokesim.gen2.policy import Goal, Policy
+from pokesim.planning.jobs import BREED
+from pokesim.planning.rotation import Work
 from test_gen2_less_waiting import expedition, lead, mon, snapshot
 
 PIDGEY, PIDGEOTTO, RATTATA, SENTRET, FURRET = 16, 17, 19, 161, 162
@@ -160,6 +163,64 @@ def test_a_species_that_came_back_is_not_hunted_for_a_better_copy_or_a_shiny_for
     policy.clock = 48 * 216000
     collection.note_filled(policy, here)
     assert second() == ({PIDGEY, RATTATA}, {PIDGEY, RATTATA}) and not policy.collection['filled']
+
+
+@pytest.fixture
+def after_a_wild_one(world, monkeypatch):
+    """(policy, snapshot with FREE places) just after a wild Rattata filled a hole, with Sentret still missing and a pair
+    that could breed."""
+    policy, state = world
+    monkeypatch.setattr('pokesim.gen2.breeding.next_pair', lambda *args: (SENTRET,))
+    full = tuple(mon(157, box=None, level=100, position=place) for place in range(6))
+
+    def view(*stored, free=3, **fields):
+        return state(mon(PIDGEY), *stored, party=full, box_counts=(20,) * 13 + (20 - free,), **fields)
+    policy.partners = ()
+    collection.note_filled(policy, view())
+    collection.note_filled(policy, view(mon(RATTATA)))
+    policy.collection = json.loads(json.dumps(policy.collection))
+    return policy, lambda free=3, **fields: view(mon(RATTATA), free=free, **fields)
+
+
+def fills(policy, here):
+    """Whether a Sentret is hunted and whether one met by chance is caught."""
+    return hunted(policy, here) == SENTRET, Policy._asked_for(policy, here, SENTRET)
+
+
+def test_after_a_wild_one_the_next_hole_belongs_to_an_egg(after_a_wild_one):
+    policy, view = after_a_wild_one
+    assert fills(policy, view(free=3)) == fills(policy, view(free=2)) == (False, False)
+    # With a fourth place the egg keeps its three.
+    assert fills(policy, view(free=4)) == (True, True)
+    policy.turns.rotation.begin(Work(BREED, SENTRET))
+    assert fills(policy, view(free=2)) == (True, True)
+
+
+def test_an_egg_has_a_day_for_its_places_and_only_while_a_pair_can_breed(after_a_wild_one, monkeypatch):
+    policy, view = after_a_wild_one
+    start = policy.clock
+    policy.clock = start + 24 * 216000 - 1
+    assert fills(policy, view()) == (False, False)
+    policy.clock = start + 24 * 216000
+    assert fills(policy, view(free=2)) == (True, True)
+    policy.clock = start
+    monkeypatch.setattr('pokesim.gen2.breeding.next_pair', lambda *args: None)
+    assert fills(policy, view()) == (True, True)
+
+
+def test_a_missing_entry_and_a_wish_do_not_wait_for_an_egg(after_a_wild_one):
+    policy, view = after_a_wild_one
+    assert hunted(policy, view(owned=set(range(1, 252)) - {SENTRET})) == SENTRET
+    policy.demand = {SENTRET: 1}
+    assert fills(policy, view()) == (True, True)
+
+
+def test_one_that_an_egg_brought_leaves_the_next_hole_to_the_wild(world):
+    policy, state = world
+    here = mon(PIDGEY), mon(SENTRET)
+    for egg in ((), (mon(RATTATA, egg=True),), (mon(RATTATA),)):
+        collection.note_filled(policy, state(*here, *egg))
+    assert str(RATTATA) in policy.collection['filled'] and 'wild_fill' not in policy.collection
 
 
 def test_the_battle_takes_the_first_one_it_meets_however_common(world):

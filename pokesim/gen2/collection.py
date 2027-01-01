@@ -11,7 +11,7 @@ from ..planning import values
 from ..planning import arbiter, decide, throws
 from ..planning.arbiter import Candidate, Tier
 from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_TILE, GEN2_PACE
-from ..planning.jobs import CATCH, MARATHON, distinct
+from ..planning.jobs import BREED, CATCH, MARATHON, distinct
 from ..planning.ledger import FIELD_MOVES
 from ..planning.rotation import TURN
 from ..planning.sights import DAY
@@ -426,14 +426,35 @@ def none_held(policy, snapshot):
 
 
 def note_filled(policy, snapshot):
-    """Between two turns, keep the clock at which a species of none_held came back (filled_lately)."""
+    """Between two turns, keep the clock at which a species of none_held came back (filled_lately), and the turn and the
+    clock of the last one that no egg brought (eggs_turn)."""
     if 'red' not in getattr(policy, 'completed', ()):
         return
     state, here = policy.collection, held_counts(policy, snapshot).keys()
     empty = set(state.get('empty', ()))
     filled = {species: since for species, since in state.get('filled', {}).items() if filled_lately(policy, int(species))}
     state['filled'] = filled | {str(species): policy.clock for species in empty & here}
+    if empty & here - set(state.get('laid', ())):
+        state['wild_fill'] = [policy.turns.rotation.turns, policy.clock]
     state['empty'] = sorted(empty - here | none_held(policy, snapshot).keys())
+    state['laid'] = sorted({mon.species for mon in (*snapshot.party, *snapshot.stored) if mon.egg})
+
+
+def eggs_turn(policy, snapshot):
+    """Whether the next hole belongs to an egg, so a wild one leaves it breeding.EGG_PLACES. The wild ones take each
+    place that opens, and with no egg there is no young one to trade. It ends once breeding had a turn, and after a day,
+    since those places may never come together."""
+    from .breeding import BREED_KEY, EGG_PLACES, next_pair, places
+    turn, since = policy.collection.get('wild_fill') or (0, None)
+    if (since is None or policy.clock - since >= DAY or policy.turns.rotation.came_after(BREED, turn)
+            or places(snapshot) > EGG_PLACES or standing_down(policy, BREED_KEY)):
+        return False
+    return places(snapshot) < EGG_PLACES or next_pair(policy, snapshot) is not None
+
+
+def fetchable(policy, snapshot):
+    """The species of none_held a wild one may fill now."""
+    return {} if eggs_turn(policy, snapshot) else none_held(policy, snapshot)
 
 
 def filled_lately(policy, species):
@@ -445,12 +466,12 @@ def filled_lately(policy, species):
 
 def fetched(policy, snapshot, species):
     """0, or for a ``species`` hunted only because none is held, which waits for every wish, 1, or 2 when a later stage is."""
-    later = none_held(policy, snapshot).get(species)
+    later = fetchable(policy, snapshot).get(species)
     return 0 if later is None or wanted(policy, snapshot, species) else 1 + later
 
 
 def sought(policy, snapshot, species):
-    return wanted(policy, snapshot, species) or species in none_held(policy, snapshot)
+    return wanted(policy, snapshot, species) or species in fetchable(policy, snapshot)
 
 
 def own_rule(policy, snapshot, species):
@@ -521,7 +542,7 @@ def hunt_wanted(policy, snapshot, only=None):
     linked adventures ask for is hunted only while the battle would keep even the worst one (release.hunt_keeps), or with
     full boxes each catch releases another kept copy, whose own hunt opens next."""
     from .release import hunt_keeps
-    keeps, empty = hunt_keeps(policy, snapshot), none_held(policy, snapshot)
+    keeps, empty = hunt_keeps(policy, snapshot), fetchable(policy, snapshot)
 
     @cache
     def short():

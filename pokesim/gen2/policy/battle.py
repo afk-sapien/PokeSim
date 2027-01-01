@@ -228,10 +228,10 @@ class BattlePart:
 
     def _asked_for(self, snapshot, species):
         """Whether something wants one more copy of an owned ``species``."""
-        from ..collection import none_held
+        from ..collection import fetchable
         from ..postgame import quality_species
         return bool(self.demand.get(species) or species == quality_species(self) or species in self.returned
-                    or species in none_held(self, snapshot)
+                    or species in fetchable(self, snapshot)
                     or species in self.collection.get('prerequisites', ())
                     and not any(mon.species == species and not mon.egg for mon in snapshot.party + snapshot.stored))
 

@@ -144,6 +144,10 @@ class Rotation:
         """Whether ``subject`` had the last turn of ``kind``."""
         return self._had(f'{kind}:{subject}') == self._had(kind) > 0
 
+    def came_after(self, kind, turn):
+        """Whether ``kind`` had a turn after the one numbered ``turn``."""
+        return self._had(kind) > turn
+
     def place(self, name):
         """Orders the places, the one that waited longest lowest."""
         return self._had(f'place:{name}')
