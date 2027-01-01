@@ -77,14 +77,17 @@ def test_cable_demand_for_a_hitmon_breeds_tyrogue_and_waits_for_box_space(real_d
     assert pairings(policy, snapshot((hitmonlee, ditto))) == []
 
 
-def test_an_egg_of_a_species_held_never_takes_the_working_places(real_data):
-    from pokesim.gen2.breeding import pairings
-    from pokesim.planning.ledger import BOX_RESERVE
+def test_an_egg_of_a_species_held_needs_three_free_places(real_data):
+    from pokesim.gen2.breeding import EGG_PLACES, pairings
     pair = mon(16, 'Female', dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7))
     boxes = lambda free: (20,) * 13 + (20 - free,)  # noqa: E731
     policy = planner(real_data, {})
-    assert pairings(policy, snapshot(pair, boxes=boxes(BOX_RESERVE)), spare=True) == []
-    assert pairings(policy, snapshot(pair, boxes=boxes(BOX_RESERVE + 1)), spare=True)
+    assert pairings(policy, snapshot(pair, boxes=boxes(EGG_PLACES - 1)), spare=True) == []
+    assert pairings(policy, snapshot(pair, boxes=boxes(EGG_PLACES)), spare=True)
+    # Two that wait at the Day Care need their places back.
+    away = snapshot(pair, boxes=boxes(EGG_PLACES + 1))
+    away.daycare = mon(19), mon(21)
+    assert pairings(policy, away, spare=True) == []
     # The egg of a missing entry may take the reserve, but never the last place. The party has five places here.
     missing = snapshot(pair, boxes=boxes(0), owned=set(range(1, 252)) - {16})
     assert pairings(policy, missing)
@@ -223,6 +226,59 @@ def test_the_species_bred_last_waits_for_the_others(real_data):
         policy.turns.rotation.begin(Work(BREED, family(bred[-1])))
         policy.turns.rotation.charge(TURN)
     assert set(bred[:2]) == {133, 236} and bred[2:] == bred[:2]
+
+
+def short_of_room(*more, free=5):
+    """A game with few free places that could breed Eevee and Tyrogue and holds ``more``."""
+    return snapshot((mon(106, dvs=(10, 9, 8, 7, 6)), mon(196, dvs=(1, 2, 3, 4, 5)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7)), *more),
+                    boxes=(20,) * 13 + (20 - free,))
+
+
+def test_short_of_room_only_one_egg_waits_and_it_hatches(real_data):
+    from pokesim.gen2.breeding import hatching, pairings
+    policy = planner(real_data, {})
+    for free, breeds in ((5, False), (6, True)):
+        assert pairings(policy, short_of_room(free=free), spare=True)
+        assert bool(pairings(policy, short_of_room(*spare_eggs(1), free=free), spare=True)) is breeds
+    # The PC would not keep what is in it, and it hatches all the same.
+    state = short_of_room(mon(215, box=1, dvs=(15,) * 5), *spare_eggs(1))
+    policy, state = hatcher(real_data, [lead()], state.stored, boxes=state.box_counts, owned=set(range(1, 252)))
+    assert hatching(policy, state, Goal) is not None
+
+
+def test_short_of_room_the_last_egg_is_never_laid_again(real_data):
+    from pokecore.identity import family
+    from pokesim.gen2.breeding import next_pair
+    from pokesim.planning.jobs import BREED
+    from pokesim.planning.rotation import Work
+    for free, again in ((5, False), (6, True)):
+        policy, view = planner(real_data, {}), short_of_room(free=free)
+        view.stored = view.stored[1:]
+        assert next_pair(policy, view)[0] == 133
+        policy.turns.rotation.begin(Work(BREED, family(133)))
+        assert bool(next_pair(policy, view)) is again
+
+
+def test_short_of_room_an_egg_of_a_species_not_held_goes_first(real_data):
+    from pokesim.gen2.breeding import next_pair
+    for free, target in ((5, 133), (6, 236)):
+        # A linked game asks for a Hitmontop, and a Tyrogue is held.
+        policy = planner(real_data, {237: 1})
+        assert next_pair(policy, short_of_room(mon(236, dvs=(1, 1, 1, 1, 1)), free=free))[0] == target
+
+
+def test_a_pair_bred_short_of_room_brings_both_parents_home(real_data):
+    """Three free places hold the egg and leave two, whatever the party has to put away for the way there and back."""
+    from pokesim.gen2.breeding import EGG_PLACES, pairings
+    from pokesim.gen2.release import last_place, room
+    state, policy = short_of_room(free=EGG_PLACES), planner(real_data, {})
+    state.party = full_game().party
+    assert pairings(policy, state, spare=True) and room(policy, state) == EGG_PLACES
+    first, _, second = state.stored
+    state.stored, state.daycare, state.box_counts = (state.stored[1],), (first, second), (20,) * 13 + (20 - EGG_PLACES - 2,)
+    policy.collection['breeding'] = {'target': 236, 'parents': [], 'species': [106, 132], 'duplicate': True}
+    # A catch may not take the places of the parents and the egg.
+    assert room(policy, state) == EGG_PLACES - 1 and not last_place(policy, state)
 
 
 def test_the_last_parent_of_a_single_source_family_stays_home(real_data):
