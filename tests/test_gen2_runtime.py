@@ -1204,6 +1204,25 @@ def test_a_paralyzed_lead_still_sleeps_a_beast_its_mean_look_holds(real_data):
     assert reading(policy, mem).capture_move(snapshot) == 1
 
 
+@pytest.mark.parametrize('foe, chosen', [(95, 0), (246, 0), (208, 2)])
+def test_a_move_that_knocks_out_its_user_comes_last(real_data, foe, chosen):
+    """A Weezing that trained in Silver Cave blew itself up at full health wherever Sludge did little."""
+    from pokesim.gen2.policy import Policy
+    policy = started(Policy(real_data))
+    ids = {entry['constant']: move for move, entry in real_data.moves.items()}
+    # Sludge, Destiny Bond, Explosion and Selfdestruct against Onix, Larvitar and Steelix, which Sludge cannot hurt.
+    mon = SimpleNamespace(species=110, level=76, status=0, hp=255, egg=False, pp=(20, 5, 5, 5),
+                          moves=tuple(ids[name] for name in ('SLUDGE', 'DESTINY_BOND', 'EXPLOSION', 'SELFDESTRUCT')),
+                          stats=(255, 180, 230, 130, 170, 150), dvs=(8, 8, 8, 8, 8), friendship=70)
+    snapshot = SimpleNamespace(in_battle=1, enemy_species=foe, enemy_level=42, enemy_hp=90, enemy_max_hp=90)
+    mem = SimpleNamespace(byte=lambda name: 0)
+    assert reading(policy, mem).move_choice(snapshot, mon, snapshot, None) == chosen
+    assert bool(policy.best_hit(mon, snapshot)) is (chosen == 0)
+    # In the Battle Tower a knockout for a knockout can be worth it.
+    policy.collection['tower'] = {'original': []}
+    assert policy.best_hit(mon, snapshot)
+
+
 def test_a_disabled_normal_move_does_not_save_the_low_pp_moves(real_data):
     from pokesim.gen2.policy import Policy
     policy = started(Policy(real_data))

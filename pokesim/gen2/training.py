@@ -344,18 +344,31 @@ def stored_holder(policy, snapshot):
 
 # Faints, or heal trips in a row with fewer wins between them, after which a leading trainee gives the lead back.
 LEAD_FALLS = 2
+# Faints without a level between them after which another Pokémon trains.
+TRAINEE_FALLS = 3
+
+
+def falls_key(project):
+    return 'falls:' + train_key(project['identity'])
 
 
 def heal_trip(policy, snapshot):
-    """Count a heal trip that a leading trainee's own wear called for. After LEAD_FALLS it gives the lead back to a
-    partner until the stand-down's wait runs out. The monitor's tables keep the counts through a reload."""
-    slot = trainee_index(policy, snapshot)
-    if slot is None or slot == trainee_slot(policy, snapshot) or not share_lead(policy, snapshot, slot):
+    """Count a heal trip that the trainee's own wear called for. After LEAD_FALLS a leading one gives the lead back to a
+    partner, and after TRAINEE_FALLS it rests, each until the stand-down's wait runs out. The monitor's tables keep the
+    counts through a reload."""
+    slot, project = trainee_index(policy, snapshot), policy.collection.get('training')
+    if slot is None:
         return
     mon = snapshot.party[slot]
+    if not mon.hp and exhausted(policy, falls_key(project), TRAINEE_FALLS):
+        stand_down(policy, train_key(project['identity']))
+        policy.collection['training'] = None
+        return
+    if slot == trainee_slot(policy, snapshot) or not share_lead(policy, snapshot, slot):
+        return
     if 0 not in members_room(policy.data, [mon]).values():
         return
-    key = lead_key(policy.collection['training'])
+    key = lead_key(project)
     fell = not mon.hp and exhausted(policy, 'fell:' + key, LEAD_FALLS)
     forget(policy, 'win:' + key)
     short = exhausted(policy, 'trip:' + key, LEAD_FALLS)
@@ -938,6 +951,9 @@ def observe(policy, snapshot):
         return
     events = ('experience',) if mon.experience > project.get('experience', mon.experience) else ()
     project['experience'] = mon.experience
+    if mon.level > project.get('reached', mon.level):
+        forget(policy, falls_key(project))
+    project['reached'] = mon.level
     if idle_win(policy, snapshot, project, mon, events):
         return
     if events:
