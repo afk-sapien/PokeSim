@@ -220,6 +220,14 @@ def test_the_move_a_learn_prompt_offers(version):
 
 
 @pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
+@pytest.mark.parametrize('result, won', [(0, True), (1, False), (2, False), (0x80, True), (0x81, False)])
+def test_who_won_the_battle(version, result, won):
+    memory = BankedMemory(version)
+    memory.put('wBattleResult', [result])
+    assert state.battle_won(state.memory_reader(memory, version)) is won
+
+
+@pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
 def test_walking(version):
     memory = BankedMemory(version)
     memory.put('wPartyCount', [2])

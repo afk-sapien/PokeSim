@@ -403,6 +403,12 @@ def contest_score(memory, version, prefix='wContestMon'):
     return contest_points(memory_reader(memory, version), prefix)
 
 
+def battle_won(mem):
+    """Whether the player won the battle that just ended, through a :class:`pokecore.gen2.ram.Memory`. A loss reads 1
+    and a draw 2. The top two bits tell of a catch."""
+    return not mem.byte('wBattleResult') & 0x3F
+
+
 def park_balls(mem):
     """The Park Balls left in the Bug-Catching Contest, through a :class:`pokecore.gen2.ram.Memory`."""
     return mem.byte('wParkBallsRemaining')
