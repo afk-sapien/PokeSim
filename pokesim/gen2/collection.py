@@ -408,11 +408,16 @@ def present(snapshot):
 
 
 def none_held(policy, snapshot):
+    """The species of ``lost`` to fetch again. Empty at the PC's last place, which is for a swap."""
+    from .release import last_place
+    return {} if last_place(policy, snapshot) else lost(policy, snapshot)
+
+
+def lost(policy, snapshot):
     """{species: whether a later stage of it is held} of the wild ones in the Pokédex a finished game holds no copy of,
-    not at the Day Care or as an egg either. Training evolves the only copy, and then any new one will do. Empty at the
-    PC's last place, which is for a swap."""
-    from .release import evolutions, last_place
-    if 'red' not in getattr(policy, 'completed', ()) or last_place(policy, snapshot):
+    not at the Day Care or as an egg either. Training evolves the only copy, and then any new one will do."""
+    from .release import evolutions
+    if 'red' not in getattr(policy, 'completed', ()):
         return {}
 
     def find():
@@ -426,28 +431,32 @@ def none_held(policy, snapshot):
 
 
 def note_filled(policy, snapshot):
-    """Between two turns, keep the clock at which a species of none_held came back (filled_lately), and the turn and the
-    clock of the last one that no egg brought (eggs_turn)."""
+    """Between two turns, keep the clock at which a species of ``lost`` came back (filled_lately), and the turn and the
+    clock from which an egg waits (egg_waits): the first look, and then the next one back that no egg brought."""
     if 'red' not in getattr(policy, 'completed', ()):
         return
     state, here = policy.collection, held_counts(policy, snapshot).keys()
     empty = set(state.get('empty', ()))
     filled = {species: since for species, since in state.get('filled', {}).items() if filled_lately(policy, int(species))}
     state['filled'] = filled | {str(species): policy.clock for species in empty & here}
-    if empty & here - set(state.get('laid', ())):
-        state['wild_fill'] = [policy.turns.rotation.turns, policy.clock]
-    state['empty'] = sorted(empty - here | none_held(policy, snapshot).keys())
+    if 'egg_waits' not in state or empty & here - set(state.get('laid', ())) and not egg_waits(policy):
+        state['egg_waits'] = [policy.turns.rotation.turns, policy.clock]
+    state['empty'] = sorted(empty - here | lost(policy, snapshot).keys())
     state['laid'] = sorted({mon.species for mon in (*snapshot.party, *snapshot.stored) if mon.egg})
+
+
+def egg_waits(policy):
+    """Whether breeding had no turn since the last one back that no egg brought, for a day at most."""
+    turn, since = policy.collection.get('egg_waits') or (0, None)
+    return since is not None and policy.clock - since < DAY and not policy.turns.rotation.came_after(BREED, turn)
 
 
 def eggs_turn(policy, snapshot):
     """Whether the next hole belongs to an egg, so a wild one leaves it breeding.EGG_PLACES. The wild ones take each
-    place that opens, and with no egg there is no young one to trade. It ends once breeding had a turn, and after a day,
-    since those places may never come together."""
+    place that opens, and with no egg there is no young one to trade. Those places may never come together, so an egg
+    waits a day at most."""
     from .breeding import BREED_KEY, EGG_PLACES, next_pair, places
-    turn, since = policy.collection.get('wild_fill') or (0, None)
-    if (since is None or policy.clock - since >= DAY or policy.turns.rotation.came_after(BREED, turn)
-            or places(snapshot) > EGG_PLACES or standing_down(policy, BREED_KEY)):
+    if not egg_waits(policy) or places(snapshot) > EGG_PLACES or standing_down(policy, BREED_KEY):
         return False
     return places(snapshot) < EGG_PLACES or next_pair(policy, snapshot) is not None
 

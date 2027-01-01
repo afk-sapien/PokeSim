@@ -179,7 +179,7 @@ def after_a_wild_one(world, monkeypatch):
     collection.note_filled(policy, view())
     collection.note_filled(policy, view(mon(RATTATA)))
     policy.collection = json.loads(json.dumps(policy.collection))
-    return policy, lambda free=3, **fields: view(mon(RATTATA), free=free, **fields)
+    return policy, lambda *more, free=3, **fields: view(mon(RATTATA), *more, free=free, **fields)
 
 
 def fills(policy, here):
@@ -215,12 +215,37 @@ def test_a_missing_entry_and_a_wish_do_not_wait_for_an_egg(after_a_wild_one):
     assert fills(policy, view()) == (True, True)
 
 
-def test_one_that_an_egg_brought_leaves_the_next_hole_to_the_wild(world):
+def test_an_egg_has_the_first_hole_and_one_it_brought_leaves_the_next_to_the_wild(world):
     policy, state = world
     here = mon(PIDGEY), mon(SENTRET)
-    for egg in ((), (mon(RATTATA, egg=True),), (mon(RATTATA),)):
+    collection.note_filled(policy, state(*here))
+    assert collection.egg_waits(policy)
+    policy.turns.rotation.begin(Work(BREED, RATTATA))
+    for egg in ((mon(RATTATA, egg=True),), (mon(RATTATA),)):
         collection.note_filled(policy, state(*here, *egg))
-    assert str(RATTATA) in policy.collection['filled'] and 'wild_fill' not in policy.collection
+    assert str(RATTATA) in policy.collection['filled'] and not collection.egg_waits(policy)
+
+
+def test_one_back_while_an_egg_waits_does_not_start_its_day_again(after_a_wild_one):
+    policy, view = after_a_wild_one
+    start = policy.clock
+    policy.clock = start + 23 * 216000
+    collection.note_filled(policy, view())
+    collection.note_filled(policy, view(mon(SENTRET)))
+    policy.clock = start + 24 * 216000
+    assert not collection.egg_waits(policy)
+
+
+def test_one_back_after_the_last_place_is_noticed(world):
+    policy, state = world
+    full = tuple(mon(157, box=None, level=100, position=place) for place in range(6))
+    last = state(mon(PIDGEY), mon(SENTRET), party=full, box_counts=(20,) * 13 + (19,))
+    policy.turns.rotation.begin(Work(BREED, PIDGEY))
+    collection.note_filled(policy, last)
+    policy.clock += 24 * 216000
+    assert collection.none_held(policy, last) == {} and not collection.egg_waits(policy)
+    collection.note_filled(policy, state(mon(PIDGEY), mon(SENTRET), mon(RATTATA), party=full, box_counts=(20,) * 13 + (19,)))
+    assert str(RATTATA) in policy.collection['filled'] and collection.egg_waits(policy)
 
 
 def test_the_battle_takes_the_first_one_it_meets_however_common(world):
