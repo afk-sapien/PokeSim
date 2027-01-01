@@ -408,14 +408,14 @@ def test_a_walk_to_the_pc_for_a_release_asks_only_once_its_reason_is_gone(walk):
 
 
 @pytest.mark.parametrize('change', ['party', 'pockets', 'request queue', 'trade request'])
-def test_a_walk_to_the_pc_for_a_release_asks_at_once_when_the_plan_reads_a_change(walk, change):
+def test_a_change_the_plan_reads_asks_nothing_during_a_walk_for_a_release_which_goes_first(walk, change):
     walk.policy.release_goal = lambda snapshot, mem, releasing=False: RELEASE
     walk.step()
     walk.step()
     assert walk.asks == 0
     CHANGES[change](walk)
     walk.step()
-    assert walk.asks == 1
+    assert walk.asks == 0 and walk.policy.goal is RELEASE
 
 
 def test_an_errand_wins_over_a_kept_goal_as_over_a_new_one(walk):

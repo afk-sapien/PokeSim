@@ -16,9 +16,7 @@ with that Pokémon chosen. See [Locks](trading.md#locks).
 ## Release order
 
 Every adventure keeps 10 places in its PC free. With fewer, the next PC visit releases
-Pokémon until 10 are free again. A Pokémon's popup shows its PC value, the parts that make
-it up and where it stands: a spare, a copy kept for something, or never released. The next
-five to go carry a mark on their cards.
+Pokémon until 10 are free again.
 
 One Pokémon of each species always stays: its best shiny, or without a shiny the best plain
 one. A level 100 one is better than any below, and otherwise the one with the rarer DVs is.

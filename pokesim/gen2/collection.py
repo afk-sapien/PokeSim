@@ -849,6 +849,8 @@ class Rungs:
         self.works, self.coming, self.starts = {}, (), False
         # The candidate key of the request on offer (requests.offer), which only upkeep and visits go before.
         self.request = None
+        # The one rung to ask, or None for every one.
+        self.only = None
         # A survey asks every rung, for the goal catalogue, and changes nothing.
         self.survey = getattr(policy, 'ladder_survey', False)
         self.asked, self.labels = set(), {}
@@ -939,7 +941,7 @@ class Rungs:
         Failure that keeps it from starting, or None. A rung whose tier cannot beat the best offer so far is not asked.
         ``turn`` maps the goal of a long turn to its turns.Work, or to None when it is another turn than asked for.
         ``key`` names a candidate its goal does not."""
-        if self.stopped or self.request is not None and tier != Tier.UPKEEP:
+        if self.stopped or self.only not in (None, name) or self.request is not None and tier != Tier.UPKEEP:
             return
         best = self.best()
         if best is not None and arbiter.ahead(best, tier) and not self.survey:
@@ -1032,6 +1034,7 @@ class Rungs:
             policy.turns.begin(pick.source, work, self.coming)
         elif work is not None:
             policy.turns.job = work.item[0]
+        policy.turns.visit = pick.source if work is None else None
         count_setup(policy, pick)
         policy.ladder_rung, policy.ladder_pick = pick.source, pick.candidate.key
         policy.ladder_record = policy.collection['phase'] = pick.source
@@ -1252,16 +1255,28 @@ def passing(rungs, mem, Goal, current_time):
 
 
 def before_turns(rungs, mem, Goal, current_time, eggs):
-    """Offer what goes before a turn. With a request on offer only the visits do."""
-    from .sights import alone, go_on
-    turns, asked = rungs.policy.turns, rungs.request is not None
-    if go_on(rungs, mem, Goal) or not (rungs.survey or asked or not rungs.active() and turns.looks(rungs.policy.clock)):
-        return
-    if not asked:
-        passing(rungs, mem, Goal, current_time)
-    if rungs.survey or not (rungs.policy.requests.last_level if asked else rungs.active()):
-        short_work(rungs, mem, Goal, eggs)
-    turns.looked = None if rungs.active() and not alone(rungs) else rungs.policy.clock
+    """Offer what goes before a turn. With a request on offer only the visits do. A visit under way is asked alone when the
+    others were asked within the last minute."""
+    turns, asked, clock = rungs.policy.turns, rungs.request is not None, rungs.policy.clock
+
+    def ask():
+        if not asked:
+            passing(rungs, mem, Goal, current_time)
+        if rungs.survey or not (rungs.policy.requests.last_level if asked else rungs.active()):
+            short_work(rungs, mem, Goal, eggs)
+    if turns.visit and not (rungs.survey or asked or rungs.active()):
+        if turns.fresh(clock):
+            rungs.only = turns.visit
+            ask()
+            rungs.only = None
+            if rungs.active():
+                return
+        # The visit is over, or the minute is. After a sight the turn goes on first, so no two come in a row.
+        if turns.visit != 'sight':
+            turns.looked = None
+    if rungs.survey or asked or not rungs.active() and turns.looks(clock):
+        ask()
+        turns.looked = clock
 
 
 def fun(rungs, Goal):

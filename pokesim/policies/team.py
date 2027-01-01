@@ -99,8 +99,8 @@ def spare_copies(s, stock=()):
     return [(*row.entry.slot, row.entry.level) for row in queue(release_rated(s, stock=stock), gives)]
 
 
-# The last release_target inputs, its answer, and what release_note tells about it.
-_RELEASE = [None, None, None]
+# The last release_target inputs, its answer, what release_note tells about it, and its rating for the next one to reuse.
+_RELEASE = [None, None, None, None]
 
 
 def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozenset(), preferences=None,
@@ -128,7 +128,7 @@ def release_target(s, stock=(), reserved=(), partners=frozenset(), gifts=frozens
         key = object()
     if _RELEASE[0] != key:
         _RELEASE[:] = [key, *_release_target(s, stock, reserved, partners, gifts, preferences, demand, rewards,
-                                             requested, roles, team, last, wanted)]
+                                             requested, roles, team, _RELEASE[3] or last, wanted)]
     return _RELEASE[1]
 
 
@@ -258,7 +258,7 @@ def _release_target(s, stock, reserved, partners, gifts, preferences, demand, re
     # A trade asks with room to spare too, when only its party is full.
     row = next(iter(visit(rated, storage_headroom(s), getattr(s, 'active_box', None)) or lowest(rated, 1)), None)
     return (row.entry.slot if row else None,
-            ((row.entry.record['species'], farewell(every, row)) if row else None, deadlocked(every, storage_headroom(s))))
+            ((row.entry.record['species'], farewell(every, row)) if row else None, deadlocked(every, storage_headroom(s))), every)
 
 
 def dark_cave_ahead(s):

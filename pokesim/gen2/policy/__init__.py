@@ -470,7 +470,10 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         goes_on = not may_lose(self.menu, snapshot) and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem, release))
         kept = self.goal if starting else self.under if goes_on else None
         offered = self.goal_offer if starting else self.pick_offer
-        if kept is None:
+        if release:
+            # It goes before whatever the plan says, so the plan is not asked.
+            self.goal = journey_goal = None
+        elif kept is None:
             self.goal = journey_goal = self.journey(snapshot, mem)
             self.kept_walk.answered(self, snapshot, mem, journey_goal)
         elif offered is not None and offered.goal is kept:

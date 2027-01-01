@@ -211,6 +211,27 @@ def test_a_turn_asks_for_short_work_once_a_minute(run, monkeypatch):
     assert len(asked) == 4
 
 
+def test_a_visit_under_way_is_asked_alone_until_it_is_over_or_a_minute_passed(run, monkeypatch):
+    asked, real = [], collection.Rungs.offer
+
+    def offer(rungs, name, *args, **kwargs):
+        before = len(rungs.asked)
+        real(rungs, name, *args, **kwargs)
+        asked.extend([name] * (len(rungs.asked) > before))
+    monkeypatch.setattr(collection.Rungs, 'offer', offer)
+    run.open, run.due = dict(ALL), {'gifts', 'stones'}
+    first = run.decide()
+    other, = run.due - {first}
+    asked.clear()
+    assert run.decide(600) == first and asked == [first]
+    assert run.decide(3600) == first and other in asked
+    # Once it is over the next one goes at once.
+    run.due = {other}
+    assert run.decide(600) == other
+    run.due = set()
+    assert run.decide(600) == CATCH
+
+
 def test_a_legendary_in_its_room_goes_before_a_league_run_for_coins(data, monkeypatch):
     from pokesim.gen2 import gamecorner
     policy = expedition(data)
