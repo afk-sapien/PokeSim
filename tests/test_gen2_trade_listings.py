@@ -77,12 +77,17 @@ def test_an_arrival_is_offered_only_as_a_present(emu, monkeypatch):
     assert offered.get('k6') == 2 and 'k7' not in offered
 
 
-@pytest.mark.parametrize('strangers, free, spares, fits', [
-    (0, 1, 0, True), (1, 1, 0, True), (2, 1, 0, False), (2, 2, 0, True), (2, 1, 1, True), (6, 4, 0, False), (6, 5, 0, True)])
-def test_the_time_capsule_needs_a_place_for_every_member_it_refuses(monkeypatch, strangers, free, spares, fits):
+@pytest.mark.parametrize('strangers, others, free, spares, known, fits', [
+    (0, 6, 0, 0, 0, True), (1, 5, 1, 0, 0, True), (2, 4, 1, 0, 0, False), (2, 4, 2, 0, 0, True), (2, 4, 1, 1, 0, True),
+    # Each boxed Pokémon the Time Capsule accepts can change places with a member it refuses, once one place is free.
+    (2, 4, 1, 0, 1, True), (6, 0, 1, 0, 3, False), (6, 0, 1, 0, 4, True), (6, 0, 0, 1, 4, True), (2, 4, 0, 0, 9, False),
+    # A free party slot does as well.
+    (2, 3, 0, 0, 1, False), (2, 3, 0, 0, 2, True)])
+def test_the_time_capsule_needs_a_way_for_every_member_it_refuses(monkeypatch, strangers, others, free, spares, known, fits):
     monkeypatch.setattr(trading, 'compatible', lambda member, data: member)
     monkeypatch.setattr(trading, 'may_go', lambda row: row)
-    snapshot = SimpleNamespace(party=(False,) * strangers + (True,) * (6 - strangers), box_counts=(20,) * 13 + (20 - free,))
+    snapshot = SimpleNamespace(party=(False,) * strangers + (True,) * others, box_counts=(20,) * 13 + (20 - free,),
+                               stored=(True,) * known + (False,) * 9)
     assert trading.capsule_room(snapshot, None, [True] * spares + [False]) is fits
 
 

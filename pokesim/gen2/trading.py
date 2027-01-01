@@ -84,12 +84,14 @@ def room_for(snapshot, policy=None):
 
 
 def capsule_room(snapshot, data, rated):
-    """Whether the PC can hold every party member the Time Capsule refuses. Preparation deposits them all but the last,
-    and may release what the PC lets go."""
+    """Whether the PC can take every party member the Time Capsule refuses. Preparation deposits them all but the last. It
+    may release what the PC lets go, and in a full PC it swaps them for boxed ones the Time Capsule accepts, which takes
+    a free party slot or one place to start with (Preparation.make_way)."""
     party = getattr(snapshot, 'party', ())
-    refused = sum(not compatible(member, data) for member in party)
-    free = sum(20 - count for count in getattr(snapshot, 'box_counts', ()))
-    return min(refused, len(party) - 1) <= free + sum(map(may_go, rated))
+    refused = min(sum(not compatible(member, data) for member in party), len(party) - 1)
+    places = sum(20 - count for count in getattr(snapshot, 'box_counts', ())) + sum(map(may_go, rated))
+    return refused <= places or (places > 0 or len(party) < 6) and (
+        refused <= places + sum(compatible(mon, data) for mon in snapshot.stored))
 
 
 def _enters_capsule(emu, snapshot, mon):
