@@ -26,6 +26,8 @@ from .requests import queued
 PREFIX = ledgers.INTERACTIONS
 KEEP_FINISHED = 20
 RECLAIM_BYTES = 32 * 2 ** 20
+# The rebuild runs inside the 45 seconds a worker has to start, and 573 MB on a busy disk took longer.
+REBUILD_BYTES = 256 * 2 ** 20
 BUSY = 'Busy finishing a trade — available again in a few minutes'
 # The coordinator sends its collection requests about every 10 seconds, and its longest wait, through one
 # trade, is 31 minutes. An hour with no note means it is gone.
@@ -256,10 +258,11 @@ def _prune_finished(store, keep=KEEP_FINISHED):
 
 
 def _reclaim(store, threshold=RECLAIM_BYTES):
-    """SQLite reuses free pages but never returns them, so past the threshold the file is rebuilt."""
+    """SQLite reuses free pages but never returns them, so past the threshold the file is rebuilt. One with more than
+    REBUILD_BYTES in use keeps them for its next rows."""
     with store.reading() as db:
         free = ledgers.free_bytes(db)
-        if free < threshold:
+        if free < threshold or ledgers.used_bytes(db) > REBUILD_BYTES:
             return 0
         try:
             given_back = ledgers.vacuum(db)
