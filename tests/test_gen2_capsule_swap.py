@@ -67,12 +67,15 @@ class Game:
             assert len(self.party) < 6
             self.party.append(self.boxes[self.active].pop(menu.slot))
 
+    def trade_spare(self, *args):
+        return None
+
     def prepare(self, steps=60):
         """Play the preparation for ``steps`` menus and say whether the party went upstairs."""
         policy = SimpleNamespace(
             in_league=lambda snapshot: False, mode=None, menu=None,
             walk=lambda snapshot, memory, path: SimpleNamespace(button='upstairs'),
-            trade_spare=lambda *args: None,
+            trade_spare=self.trade_spare,
             nav=SimpleNamespace(observe=lambda snapshot: None, collision=lambda *args: [],
                                 toward=lambda snapshot, target, points, memory, surf=False:
                                 [] if target == self.center else ['walk'],
@@ -122,6 +125,36 @@ def test_one_free_place_is_enough_for_any_team(data, monkeypatch, refused, size,
     game.restore()
     assert sorted(map(teams.key, game.party)) == sorted(game.team)
     assert sum(map(len, game.boxes)) == 40 - free
+
+
+@pytest.mark.parametrize('spare', [None, 'traded', 'other'])
+@pytest.mark.parametrize('refused, size, free, guests, fits', [
+    (2, 6, 1, 0, True), (3, 6, 1, 0, False), (3, 6, 1, 1, True), (2, 6, 0, 0, False), (1, 5, 0, 0, True), (2, 5, 0, 0, False)])
+def test_the_room_question_says_what_the_preparation_can_do(data, monkeypatch, refused, size, free, guests, fits, spare):
+    """The traded one counts as a guest, and never as a spare."""
+    from pokesim.gen2 import ledger, release, trading
+    game = Game(data, monkeypatch, refused=refused, size=size, free=free)
+    for member in [member for box in game.boxes for member in box if member is not game.traded][guests:]:
+        member.species = REFUSED
+    other = game.boxes[0][-1]
+    gone = {None: None, 'traded': game.traded, 'other': other}[spare]
+    monkeypatch.setattr(trading, 'compatible', timecapsule.compatible)
+    monkeypatch.setattr(trading, 'may_go', lambda row: True)
+    snapshot = game.snapshot()
+    rated = [SimpleNamespace(entry=SimpleNamespace(slot=(gone.box, gone.position)))] if gone else []
+    room = trading.capsule_room(snapshot, data, rated)((game.traded.box, game.traded.position))
+    assert room is (fits or spare == 'other' and free + 1 + guests + 1 >= refused)
+    # The spare the PC lets go, unless it is the traded one.
+    spares = [other] if spare == 'other' else []
+    monkeypatch.setattr(release, 'may_release', lambda *args: True)
+    monkeypatch.setattr(ledger, 'release_task', lambda snapshot, mon: mon)
+    monkeypatch.setattr(game, 'play', lambda menu, play=game.play: game.boxes[menu.box].remove(menu) if menu is other else play(menu))
+    monkeypatch.setattr(game, 'trade_spare', lambda *args: spares.pop() if spares else None)
+    if room:
+        assert game.prepare()
+    else:
+        with pytest.raises(ValueError, match='Every PC box is full'):
+            game.prepare()
 
 
 @pytest.mark.parametrize('steps', range(1, 14))
