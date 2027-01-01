@@ -33,7 +33,8 @@ def test_a_game_that_plays_normally_shows_only_its_last_achievement(show):
     for state in ('exploring', 'making_progress'):
         field = show({**NORMAL, 'state': state})
         expect(field.locator('#progress-heading')).to_have_text('Last achievement')
-        expect(field.locator('#progress-state')).to_have_text('KETTLECREW grew to level 88, 3m ago')
+        expect(field.locator('#progress-state')).to_have_text('KETTLECREW grew to level 88')
+        expect(field.locator('#achievement-age')).to_have_text('3m ago')
         expect(field.locator('.lamp')).to_be_hidden()
         expect(field.locator('#last-achievement')).to_be_hidden()
 
@@ -46,7 +47,9 @@ def test_a_game_that_does_not_says_why(show, state, paused, words, lamp):
     expect(field.locator('#progress-heading')).to_have_text('Now')
     expect(field.locator('#progress-state')).to_have_text(words)
     expect(field.locator('.lamp')).to_have_attribute('data-on', lamp)
-    expect(field.locator('#last-achievement')).to_have_text('Last achievement: KETTLECREW grew to level 88, 3m ago')
+    expect(field.locator('#last-achievement')).to_have_text('Last achievement: KETTLECREW grew to level 88')
+    expect(field.locator('#achievement-age')).to_have_text('3m ago')
+    expect(show({**NORMAL, 'state': state, 'last_achievement': None}, paused).locator('#achievement-age')).to_be_hidden()
 
 
 @pytest.mark.parametrize('width', [1280, 390])

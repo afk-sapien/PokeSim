@@ -1829,7 +1829,7 @@ class StrategicPolicy(Teller, Policy):
         here, so a trade that makes room asks it too (runtime.preparation)."""
         partners = frozenset(self.trade_partners()) if hasattr(self, 'trade_partners') else frozenset()
         return self.pc.release_target(snapshot, self.collection.project, preferences, self.collection, avoid,
-                                      partners, *self.release_inputs(), team=self.pc.team)
+                                      partners, *self.release_inputs(), team=self.pc.team, last=self.last_rated)
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
         """Every Pokémon scored as the next release scores it. Extra League reward ``marks`` rate a gift before

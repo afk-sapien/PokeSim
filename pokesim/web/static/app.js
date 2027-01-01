@@ -701,7 +701,7 @@ setInterval(() => { if (!document.hidden) refreshEvents() }, 15000)
 // ``held`` says why the game is not playing normally. Without it the field shows only the last achievement.
 function renderNow(held, progress) {
   const achievement = progress?.last_achievement
-  const last = achievement ? `${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}` : ''
+  const last = achievement?.title || ''
   set('.plan-state', 'hidden', !held && !last)
   set('#progress-heading', 'textContent', held ? 'Now' : 'Last achievement')
   set('#progress-lamp', 'hidden', !held)
@@ -709,6 +709,8 @@ function renderNow(held, progress) {
   set('#progress-state', 'textContent', held || last)
   set('#last-achievement', 'hidden', !held || !last)
   set('#last-achievement', 'textContent', last && `Last achievement: ${last}`)
+  set('#achievement-age', 'hidden', !last)
+  set('#achievement-age', 'textContent', last && PokeSim.ago(achievement.age_seconds || 0))
 }
 
 function renderIntent(strategy) {
