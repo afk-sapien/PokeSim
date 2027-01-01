@@ -341,7 +341,7 @@ class EmulatorBase(trace.QueueHost):
         self.store.prune_milestone_shots(config.EVENT_MILESTONE_SHOT_KEEP)
         self.store.prune_reward_results()
         # Until the first trade or reward the page offers a rewind to any milestone, back to the first.
-        if any(self.store.get(key) for key, _ in BARRIERS):
+        if any(self.store.read(key) for key, _ in BARRIERS):
             with self.store.transaction() as db:
                 tracking.trim_activity_receipts(db)
         return path

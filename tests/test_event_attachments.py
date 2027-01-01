@@ -303,7 +303,7 @@ def test_the_prune_indexes_change_no_entry_a_pass_clears(tmp_path):
 def test_the_autosave_trims_repeat_milestone_screenshots(monkeypatch):
     calls = []
     monkeypatch.setattr(config, 'EVENT_MILESTONE_SHOT_KEEP', 7)
-    store = SimpleNamespace(prune_milestone_shots=lambda keep: calls.append(keep), get=lambda key: None)
+    store = SimpleNamespace(prune_milestone_shots=lambda keep: calls.append(keep), read=lambda key: None)
     for name in ('write_checkpoint', 'prune_autosaves', 'prune_events', 'prune_attachments', 'prune_milestone_saves',
                  'prune_reward_results'):
         setattr(store, name, lambda *a, **k: None)
