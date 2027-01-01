@@ -270,6 +270,27 @@ def test_one_copy_of_every_species_always_survives_a_release():
     assert release_target(stuffed(active_box=4)) == (4, 0), 'copies close in value go from the open box first'
 
 
+@pytest.mark.parametrize('doubles', [2, 4, 5, 8, 11])
+@pytest.mark.parametrize('free', range(1, 10))
+def test_the_visit_lets_go_what_the_catch_rule_expects_of_it(doubles, free):
+    """A visit picks one copy at a time until its refill ends (StrategicPolicy._make_room)."""
+    from pokesim.pcvalue import visit
+    from pokesim.planning.ledger import box_wanted
+    from pokesim.policies.team import release_note, release_rated
+    species = (165, 36, 123, 112, 108, 45, 5, 57, 77, 84, 185)[:doubles]
+    rows = [(0, sid, level, '') for sid in species for level in (30, 3)]
+
+    def view():
+        return stuffed(stored_pokemon=tuple(rows), boxed_pokemon=tuple(row[1:3] for row in rows), active_box=0,
+                       box_counts=(20,) * 11 + (20 - room,))
+    room = free
+    expected, gone = len(visit(release_rated(view()), free, 0)), 0
+    while box_wanted(room, gone > 0) and (slot := release_target(view())) and not (release_note()[2] and not box_wanted(room, False)):
+        del rows[slot[1]]
+        gone, room = gone + 1, room + 1
+    assert gone == (expected if box_wanted(free, False) else 0)
+
+
 def test_a_party_member_counts_as_the_surviving_copy():
     s = snap(party=(mon(species=165, level=50),), stored_pokemon=((0, 165, 9, ''),),
              box_counts=(1,) + (0,) * 11, boxed_pokemon=((165, 9),))
