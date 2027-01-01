@@ -2,6 +2,8 @@
 (worth.extra_shinies), and never otherwise."""
 import random
 import time
+import uuid
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
@@ -9,8 +11,10 @@ import pytest
 from pokesim import pcvalue
 from pokesim.app import coordinator as coordinator_module
 from pokesim.app import trade_settings
+from pokesim.gen2 import trading
 from pokesim.pcvalue import incoming, rate
-from pokesim.runtime.participant import Participant, wanted_shinies
+from pokesim.runtime.participant import PREFIX, Participant, wanted_shinies
+from pokesim.store import Store
 from pokesim.trade.worth import POINTS, Receiver, extra_shinies
 from test_covered_release import Pc
 from test_managed_coordinator import setup  # noqa: F401  (fixture)
@@ -181,6 +185,29 @@ def test_the_last_check_calls_the_trade_off_when_its_cover_is_gone(changed):
         worker.better_stays({}, None, 0)
     # A person's own trade is never checked.
     worker.better_stays({'manual': True}, None, 0)
+
+
+@pytest.mark.parametrize('owner', [Participant, trading.Participant])
+def test_nothing_is_staged_once_the_last_check_refuses(tmp_path, monkeypatch, owner):
+    with closing(Store(tmp_path)) as store:
+        tid, sha = uuid.uuid4().hex, '0' * 64
+        store.set(PREFIX + tid, {'id': tid, 'phase': 'prepared', 'plan_digest': 'plan', 'selected_key': 'extra',
+                                 'source': {'checkpoint_sha256': sha, 'party_slot': 3}})
+        store.set('trade_hold', {'id': tid})
+        worker = object.__new__(owner)
+        worker.store, worker.bootstrap = store, SimpleNamespace(adventure_id='here')
+        asked = []
+
+        def refuse(record, snapshot, slot):
+            asked.append((record['id'], snapshot, slot))
+            raise ValueError('No better shiny')
+        monkeypatch.setattr(worker, 'held_snapshot', lambda: 'now')
+        monkeypatch.setattr(worker, 'better_stays', refuse)
+        with pytest.raises(ValueError, match='No better shiny'):
+            worker.stage({'id': tid, 'plan_digest': 'plan', 'attempt_id': 'one', 'incoming': {}, 'result': {
+                'adventure_id': 'here', 'selected_key': 'extra', 'source': {'checkpoint_sha256': sha}}})
+        assert asked == [(tid, 'now', 3)]
+        assert store.get(PREFIX + tid)['phase'] == 'prepared'
 
 
 def test_the_last_check_lets_a_plain_one_pass():
