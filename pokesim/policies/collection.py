@@ -300,6 +300,13 @@ def visit_room(s):
     return room is None or room > 1
 
 
+def plain_room(s):
+    """Whether the boxes take a second copy of a species without a release."""
+    from ..planning.ledger import box_wanted
+    from .team import storage_headroom
+    return not box_wanted(storage_headroom(s) - 1)
+
+
 def plain_caught(project, s):
     """Whether the visit ``project`` has caught the one it threw at without a use for it (takes_plain)."""
     species, before = project.get('plain') or (None, 0)
@@ -1163,10 +1170,8 @@ class Collection:
         return snorlax_project(project) and (species, map_id) == (project.get('species'), project['map'])
 
     def lacks_spare(self, s, species):
-        """Whether a second copy of ``species`` is wanted to trade, and the boxes take it without a release."""
-        from ..planning.ledger import box_wanted
-        from .team import storage_headroom
-        return dex(species) in s.owned and held_count(s, species) < 2 and not box_wanted(storage_headroom(s) - 1)
+        """Whether a second copy of ``species`` is wanted to trade, and there is room for it."""
+        return dex(species) in s.owned and held_count(s, species) < 2 and plain_room(s)
 
     def takes_plain(self, s, species, steps):
         """Whether a visit to the Safari Zone catches ``species`` though the PC would let it go again: one Pokémon a
@@ -2285,12 +2290,12 @@ class Collection:
     def _draw_source(self, draw, project, refusal, areas):
         """Offers one hunt, or notes in ``areas`` that a visit to the Safari Zone may bring its species."""
         safari = project['method'] == 'safari'
-        # A better copy alone starts no visit. One that comes by is caught.
+        # A better copy alone starts no visit while there is room for a plain one. One that comes by is caught.
         if safari and (project['needed_capture'] and refusal is None or self.lacks_spare(draw.s, project['species'])):
             areas[project['map']] = areas.get(project['map'], False) or project['needed_capture']
         if refusal is not None:
             draw.skip(project, refusal)
-        elif not safari or project['needed_capture'] or project.get('partner') or not visit_room(draw.s):
+        elif not safari or project['needed_capture'] or project.get('partner') or not plain_room(draw.s):
             self._add(draw, project)
 
     def _visit_source(self, sid, source):
@@ -2825,9 +2830,9 @@ class Collection:
 
     def trade_candidate(self, s, project, room=True):
         """Choose a safe NPC exchange partner. With ``room`` False a boxed copy counts even when nothing would
-        bring it out now."""
+        bring it out now. A copy the project names was chosen before, so it needs no protection (npc_trades.py)."""
         from ..trade.preferences import identity
-        preferences = self.trade_preferences()
+        preferences, named = self.trade_preferences(), project.get('give_key')
         party = [dict(asdict(mon), party_index=i) for i, mon in enumerate(s.party)]
         rows = party + s.storage_entries()
         identities = Counter(identity(mon) for mon in rows)
@@ -2835,9 +2840,9 @@ class Collection:
         for mon in rows:
             key = identity(mon)
             if (mon['species'] != project['give'] or is_perfect(mon) or is_shiny(mon)
-                    or self.asked_for(mon) or automatic_trade_protected(mon, rows)):
+                    or self.asked_for(mon) or not named and automatic_trade_protected(mon, rows)):
                 continue
-            if project.get('give_key') and not same(key, project['give_key']):
+            if named and not same(key, named):
                 continue
             if preferences.get(key, {}).get('state') in ('locked', 'offered', 'friend'):
                 continue

@@ -459,13 +459,15 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
 
     def _pick_goal(self, snapshot, mem, talking, starting):
         """Set the goal of the step and return the journey goal behind any errand."""
-        releasing = self.goal is not None and self.goal.key == 'collection_release'
+        # An errand on the way, as over a door, takes the goal's place for its steps.
+        releasing = any(goal is not None and goal.key == 'collection_release' for goal in (self.goal, self.under))
         # From here on a goal is set only through the ballot. A site writes its state only when its goal is picked (rule A).
         from ..pipeline import Ballot
         self.ballot = ballot = Ballot()
         # A release or an in-game trade cannot be undone, so the plan is asked at every press that could end in one.
         held = self.menu if gives_up(self.menu) else None
-        goes_on = not may_lose(self.menu, snapshot) and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem))
+        release = self.release_goal(snapshot, mem, True) if releasing else None
+        goes_on = not may_lose(self.menu, snapshot) and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem, release))
         kept = self.goal if starting else self.under if goes_on else None
         offered = self.goal_offer if starting else self.pick_offer
         if kept is None:
@@ -475,7 +477,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
             self.goal = journey_goal = ballot.resume(offered)
         else:
             self.goal = journey_goal = ballot.offer(kept, 'current', self.story_candidate(kept, 'current'))
-        release = self.release_goal(snapshot, mem, releasing)
+        if not releasing:
+            release = self.release_goal(snapshot, mem)
         if release:
             self.goal = journey_goal = ballot.errand(release, 'release')
         if held is not None:

@@ -840,8 +840,8 @@ def test_a_gen1_park_without_a_reload_is_a_climb(monkeypatch):
 
 
 def test_a_better_copy_caught_in_gold_ends_the_quiet_stretch(monkeypatch):
-    from test_gen2_quiet_collection import COMMON, PIKACHU, RARE, TEAM, emulator, gen2_look, mon, rarity
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, caught: rarity(caught))
+    from test_gen2_quiet_collection import COMMON, PIKACHU, RARE, TEAM, emulator, gen2_look, mon, rated
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     emu, _ = emulator({})
     emu.invariants = Invariants(2)
     held = [mon(PIKACHU, COMMON)]

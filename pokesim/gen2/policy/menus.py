@@ -102,14 +102,14 @@ class MenuPart:
 
     @staticmethod
     def unlisted_box(task, snapshot):
-        from ...pc_list import gen2_unlisted_boxes
+        from ...pc_list import gen2_unlisted
         if isinstance(task, Release):
             box = task.box
         elif isinstance(task, Storage) and task.operation != 'DEPOSIT':
             box = getattr(snapshot, 'active_box', None)
         else:
             return False
-        return box in gen2_unlisted_boxes(getattr(snapshot, 'stored', ()))
+        return gen2_unlisted(getattr(snapshot, 'stored', ()), box)
 
     def refused(self, reason):
         """Count a refusal. Many in a row mean the plan keeps asking for something impossible."""

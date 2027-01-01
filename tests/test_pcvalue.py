@@ -106,11 +106,14 @@ def test_a_requested_copy_goes_before_trained_ones_and_a_shiny_last():
     assert [row.entry.dvs for row in chosen] == [PLAIN, PLAIN, PLAIN, PLAIN, SHINY]
 
 
-def test_linked_demand_counts_as_wishes():
-    rows = [mon(16, (0, 0), level=90), mon(16, (0, 1))]
-    plain = rate(rows)[1].score
-    wished = rate(rows, Inputs(wishes={16: 3}))[1]
-    assert wished.score == plain + pcvalue.WEIGHTS['demand_cap'] and 'Wanted in trade' in wished.describe()
+def test_the_pc_page_says_where_each_stands():
+    rows = [mon(16, (0, 0), level=100), mon(16, (0, 1)), mon(19, (0, 2), level=90, dvs=SHINY), mon(19, (0, 3), level=100), mon(7, (0, 4)),
+            mon(21, (0, 5), level=90), replace(mon(21, (0, 6)), locked=True), mon(150, (0, 7)), mon(150, (0, 8), level=90)]
+    shown = pcvalue.annotate(rate(rows, Inputs(demand={7: 1})))
+    assert [shown[0, spot]['place'] for spot in range(9)] == [
+        'Stays: level 100', 'Goes when room is needed', 'Stays: best shiny', 'Goes last: its shiny still trains', 'Stays: only copy',
+        'Stays: best of its species', 'Stays: never traded or released', 'Goes when room is needed', 'Stays: best of its species']
+    assert all('DVs' in row['text'] and set(row) == {'text', 'place', 'reason', 'next'} for row in shown.values())
 
 
 def test_the_last_copy_confirm_ignores_spelling_marks():
@@ -118,13 +121,6 @@ def test_the_last_copy_confirm_ignores_spelling_marks():
                         ('Mr.Mime', 'Mr. Mime')):
         row = rate([Entry((0, 0), (122, 0), name, 20)])[0]
         assert pcvalue.request_value(row, typed) == LAST_COPY
-
-
-def test_the_breakdown_names_each_part():
-    row = rate([mon(6, None), mon(6, (0, 0), level=100, dvs=SHINY)])[1]
-    assert row.describe().startswith('Best copy. Score ')
-    assert 'Shiny +900' in row.describe() and 'Rarity 1 in 2 +61' in row.describe()
-    assert 'Lv' not in row.describe()
 
 
 def internal(dex):
@@ -297,7 +293,7 @@ def test_a_missing_entry_and_a_shiny_are_always_kept():
     held = [mon(16, (0, 0), dvs=(15,) * 5)]
     assert judge(mon(16, (0, 1), dvs=(0, 2, 2, 2, 2)), held, missing=True).keep
     shiny = judge(mon(16, (0, 1), dvs=(0, 2, 10, 10, 10)), held)
-    assert shiny.keep and pcvalue.improvement(shiny) == 'Shiny' and 'Shiny' in shiny.reasons
+    assert shiny.keep and pcvalue.improvement(shiny) == 'Shiny'
     assert not judge(mon(16, (0, 1), dvs=(0, 2, 2, 2, 2)), held).keep
 
 
@@ -374,8 +370,8 @@ def random_pc(seed):
                              requested=rng.choice(['', '', '', 'release', LAST_COPY]), trade=rng.random() < 0.1))
     boxed = [entry for entry in entries if entry.slot and len(entry.dvs) == 5]
     return entries, Inputs(
-        demand={7: 1, pcvalue.UNOWN: 1, 133: 2, 147: 1}, wishes=Counter({7: 1, 133: 2}),
-        favor=rng.choice([None, 'shiny', 'dvs']), team=frozenset((entry.dex, entry.dvs) for entry in boxed[:2]),
+        demand={7: 1, pcvalue.UNOWN: 1, 133: 2, 147: 1},
+        team=frozenset((entry.dex, entry.dvs) for entry in boxed[:2]),
         rarity=lambda dex, dvs: (dex * 31 + sum(value * 7 ** place for place, value in enumerate(dvs))) % 997 / 1000 + 0.001,
         evolutions=FAMILIES, owned=frozenset(rng.sample(SPECIES, rng.randint(0, 4))))
 
@@ -417,7 +413,7 @@ def test_a_changed_pc_is_rated_as_a_new_one(seed):
     # Each input on its own, then the PC and every input at once.
     asks += [(entries, replace(inputs, **{each.name: getattr(wanted, each.name)})) for each in fields(Inputs)]
     asks += [(entries, replace(inputs, demand={8: 2})),
-             (entries, replace(inputs, wishes=Counter({16: 1}))), (entries, replace(inputs, evolutions={})),
+             (entries, replace(inputs, evolutions={})),
              (entries, replace(inputs, owned=None)), (other, wanted)]
     for rows, asked in asks:
         again, new = rate(rows, asked, last), rate(rows, asked)
