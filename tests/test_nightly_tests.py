@@ -507,6 +507,36 @@ def test_the_soak_waits_for_a_suite_that_still_runs_and_then_breaks(tmp_path):
     assert code == 1
 
 
+@pytest.mark.parametrize('state, age, said', [
+    ('activating', 0, 'nightly day: stopped for a gate, it starts again after that'),
+    # A note no stop follows, as from a notice that never went out.
+    ('activating', 3600, f'{GREEN} | SOAK stalled red'),
+    ('inactive', 0, f'{GREEN} | SOAK stalled red')])
+def test_a_soak_stopped_for_real_work_is_no_red_night(tmp_path, state, age, said):
+    clone, env = scripts(tmp_path)
+    (tmp_path / 'bin' / 'systemctl').write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >>"$FAKE_SYSTEMCTL"\ncase "$*" in *show*soak*) echo {state} ;; *show*) echo inactive ;; esac\n',
+        encoding='utf-8')
+    (tmp_path / 'bin' / 'systemctl').chmod(0o755)
+    results, told = tmp_path / 'results', tmp_path / 'told.txt'
+    results.mkdir()
+    (results / 'day.txt').write_text(f'{GREEN} | SOAK stalled red\n', encoding='utf-8')
+    env.update(FAKE_SYSTEMCTL=str(tmp_path / 'systemctl.txt'), POKESIM_NIGHTLY_NOTIFY_COMMAND=f'cat >"{told}"')
+
+    def call(*step):
+        subprocess.run(['bash', str(clone / 'tools' / 'nightly_tests.sh'), *step], env=env, check=True, capture_output=True, timeout=60)
+        return told.read_text(encoding='utf-8').strip() if told.exists() else None
+    call('stop', 'a gate')
+    stops = [line for line in (tmp_path / 'systemctl.txt').read_text(encoding='utf-8').splitlines() if ' stop ' in line]
+    assert stops == (['--user stop pokesim-soak.service'] if state == 'activating' else [])
+    if stops:
+        note = results / '.stopped-for'
+        os.utime(note, (time.time() - age,) * 2)
+    assert call('notify') == said
+    # The next failure is told as one.
+    assert call('notify') == f'{GREEN} | SOAK stalled red'
+
+
 def test_install_writes_the_soak_units_and_enables_nothing(tmp_path):
     clone, env = scripts(tmp_path)
     (tmp_path / 'bin' / 'systemctl').write_text(
