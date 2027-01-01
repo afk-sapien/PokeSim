@@ -394,6 +394,11 @@ def contest_score(memory, version, prefix='wContestMon'):
     return contest_points(memory_reader(memory, version), prefix)
 
 
+def park_balls(mem):
+    """The Park Balls left in the Bug-Catching Contest, through a :class:`pokecore.gen2.ram.Memory`."""
+    return mem.byte('wParkBallsRemaining')
+
+
 def contest_points(mem, prefix):
     """``contest_score`` through a :class:`pokecore.gen2.ram.Memory`."""
     if not mem.byte(prefix + 'Species'):

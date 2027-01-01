@@ -20,7 +20,7 @@ from ..experimental.gen2 import identify
 from ..play_clock import PlayClock
 from ..runtime import battle_clock, capture, trace
 from ..runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT,  # noqa: F401
-                                FADES_IN, LEAGUE_CHECKPOINT, MANUAL_QUEUE, EmulatorBase)
+                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, EmulatorBase)
 from ..runtime.game_loop import GEN2_WAIT, Decider, GameLoop
 from ..runtime.policy import BUTTONS
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
@@ -469,9 +469,9 @@ class Emulator(EmulatorBase):
                 self.frame_cond.wait(timeout)
         return self.frame_image
 
-    def _shot_png(self):
+    def _shot_png(self, image=None):
         output = io.BytesIO()
-        image = self.pb.screen.image
+        image = image or self.pb.screen.image
         image.save(output, format='PNG')
         # Gold and Silver flash a single colour between screens.
         if not solid(image):
@@ -589,12 +589,15 @@ class Emulator(EmulatorBase):
         invariants.reported(self, snapshot, lambda event: self._event(event, snapshot))
 
     def _event(self, event, snapshot):
-        fades = event.type in FADES_IN
-        shot = None if fades else self._shot_png()
+        self._journal_pictured([event], snapshot)
+
+    def _event_state(self, event):
         # Timeline-only entries such as faints and first sightings keep a picture but no save.
-        eid = self._journal(event, snapshot, shot, self._state_bytes() if event.notable else None, push=not fades)
-        if fades:
-            self._picture_later(eid, event, snapshot.map)
+        return self._state_bytes() if event.notable else None
+
+    def _picture_shows(self, event):
+        # The win counts on a white screen, and the first Pokémon slides in before its text.
+        return event.type != 'champion' or 'Hall of Famer' in self._read().text
 
     def _image(self):
         return self.pb.screen.image
@@ -644,6 +647,7 @@ class Emulator(EmulatorBase):
     def _observe(self):
         snapshot = self._read(observe=True)
         self.snapshot = snapshot
+        self._hold_evolution(snapshot.text)
         self.invalid_frame = (self.invalid_frame if self.invalid_frame is not None else self.frame) if not snapshot.valid else None
         if not snapshot.valid or not snapshot.started:
             self.stuck_frame = self.frame

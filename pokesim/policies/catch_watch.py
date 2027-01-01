@@ -77,6 +77,16 @@ def hunt_name(project, name):
     return label if species is None else f'{label} for {name(species)}'
 
 
+def ending(battle):
+    if battle['limit']:
+        return 'limit'
+    if battle['hp'] == 0:
+        return 'fainted'
+    if battle['last'] != 'run':
+        return 'fled'
+    return 'ran over long odds' if battle.get('odds') else 'ran'
+
+
 class CatchWatch:
     def __init__(self, balls=balls, foe_hp=gen1_foe_hp, name=gen1_name, hunt=lambda: None):
         """``balls`` is a ball_counter, ``foe_hp`` takes a snapshot and memory, ``name`` a snapshot's species id,
@@ -111,7 +121,14 @@ class CatchWatch:
             if decision.kind is not None:
                 self.battle['last'] = decision.kind
             self.battle['limit'] |= limit
+        if getattr(decision, 'defer', False):
+            self.long_odds()
         return self.target_refused(snapshot, hunt, refusal, roll, species)
+
+    def long_odds(self):
+        """The target is left, since nobody can weaken it and one throw is too unlikely (THROW_BAR)."""
+        if self.battle is not None:
+            self.battle['odds'] = True
 
     def pressed(self, kind):
         """The input a Gold, Silver or Crystal battle step started: 'run', or the shortcut's name."""
@@ -193,9 +210,7 @@ class CatchWatch:
         left = self.balls(snapshot)
         if battle['wiped'] or held(snapshot) > battle['held'] or not battle['balls']:
             return None
-        end = ('limit' if battle['limit'] else 'fainted' if battle['hp'] == 0
-               else 'ran' if battle['last'] == 'run' else 'fled')
-        line = (f'A wild catch target left the battle uncaught: {end}, {battle["hunt"]}, '
+        line = (f'A wild catch target left the battle uncaught: {ending(battle)}, {battle["hunt"]}, '
                 f'{battle["balls"] - sum(left.values())} balls thrown, balls left '
                 + ', '.join(f'{name} {count}' for name, count in left.items()))
         log.info(line)

@@ -187,7 +187,7 @@ class Detour(Errand):
         if trainee is not None and grass and policy.clock >= self.development_cooldown:
             mon = s.party[trainee]
             goal = Goal('train_partner', 'Give a promising partner some experience',
-                        f'Train {mon.nick or mon.name} in nearby manageable encounters', grass,
+                        f'Train {mon.nick or mon.name} against wild Pokémon nearby', grass,
                         kind=TRAIN, choice=Choice(mon, trainee, mon.level + 1))
             self.development = {'partner': (mon.species, mon.nick, mon.dvs), 'level': mon.level,
                                 'experience': mon.experience, 'since': s.frame}

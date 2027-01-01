@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from ...planning.ledger import LEARN_KEPT
 from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
-from ...planning.throws import SLEEP_OR_FREEZE
+from ...planning.throws import SLEEP_OR_FREEZE, after_refusal
 from ...runtime.policy import Action
 from pokecore.dvs import hp_dv
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
@@ -311,6 +311,7 @@ class BattlePart:
             # Nobody can weaken it, so the species waits for a new move, member or ball.
             from ..collection import defer
             defer(self, snapshot, turn.species)
+            self.catch_watch.long_odds()
             turn.catch, switch = False, None
             action = self.battle_task(Flee(), snapshot, mem)
             if action:
@@ -384,9 +385,7 @@ class BattlePart:
     def _attack(self, snapshot, mem, turn, active):
         answer = self.wanted(snapshot, turn.catch, turn.weaken)
         if answer is not None and answer.ball is not None:
-            # A refused Throw must never fall through to an attack on the wanted foe.
-            return (self.battle_task(Throw(answer.ball), snapshot, mem)
-                    or self.throw_refused(snapshot, mem, answer.ball, turn.species, turn.held, turn.can_escape))
+            return self._throw(snapshot, mem, turn)
         move = None if answer is None else answer.move
         if answer is None and snapshot.party:
             mon = transformed(self.reads.player, snapshot.party[min(active, len(snapshot.party) - 1)])
@@ -602,35 +601,32 @@ class BattlePart:
             return None
         if weaken is not None:
             return Wanted(weaken, None)
-        labels = [label.casefold() for label in self.ball_labels(snapshot)]
+        balls = self._held_balls(snapshot)
+        return Wanted(None, balls[0]) if balls else None
+
+    def _held_balls(self, snapshot):
+        """The balls of the bag this foe may get, in the order they are thrown."""
         balls = {self.data.item_names.get(item, '').casefold(): item for item, count in snapshot.pockets['balls'] if count}
-        ball = next((balls[label] for label in labels if label in balls), None)
-        return None if ball is None else Wanted(None, ball)
+        return [balls[label.casefold()] for label in self.ball_labels(snapshot) if label.casefold() in balls]
 
-    def throw_refused(self, snapshot, mem, ball, species, held, escape):
-        """What a wanted wild foe gets while the Throw shortcut is blocked. Never an attack.
-
-        The foe does nothing while the menu is open, so the block is waited out there. A second refusal runs from an
-        ordinary foe, but never from one ``held`` to the end or a one-time foe. The battle timeout bounds that wait.
-        """
-        from ...runtime.supervision import REFUSED_SHORTCUT
+    def _throw(self, snapshot, mem, turn):
+        """Throw the first ball the game takes at a wanted wild foe, or wait. Never an attack."""
         from ..ledger import ONE_CHANCE
-        until = self.blocked.get(block_key(Throw(ball), getattr(snapshot, 'active_box', None)), -1)
-        if until <= self.clock:
-            # Not blocked: the catching tutorial takes no input, or the shortcut gave no button this step.
-            return Action(None, 0, 24)
-        once = held or species in ONE_CHANCE or self.reads.battle.from_script
-        # A block set before this battle began is no refusal of this foe.
-        if until not in self.throw_blocks and until - REFUSED_SHORTCUT.frames >= (self.battle_began or 0):
-            self.throw_blocks.add(until)
-            if once:
-                log.info('A refused Throw at a %s foe, species %d: waiting out the block, refusal %d in this battle',
-                         'wanted' if held else 'one-time', species, len(self.throw_blocks))
-        if len(self.throw_blocks) >= 2 and not once and escape and self.flee_tries < FLEE_TRIES:
-            action = self.run_away(snapshot, mem)
-            if action:
-                return action
-        return Action(None, 0, min(600, until - self.clock))
+        first, *others = self._held_balls(snapshot)
+        blocks = []
+        for ball in (first, *(ball for ball in others if ball != self.data.items['MASTER_BALL'])):
+            action = self.battle_task(Throw(ball), snapshot, mem)
+            if action or self.allowed(Throw(ball), snapshot):
+                # The catching tutorial takes no input, and a shortcut can give no button for a step.
+                return action or Action(None, 0, 24)
+            blocks.append(self.blocked[block_key(Throw(ball), getattr(snapshot, 'active_box', None))])
+        once, known = turn.held or turn.species in ONE_CHANCE or self.reads.battle.from_script, len(self.throw_blocks)
+        wait = after_refusal(blocks, self.clock, self.battle_began or 0, self.throw_blocks, once)
+        if once and len(self.throw_blocks) > known:
+            log.info('A refused Throw at a %s foe, species %d: waiting out the block, refusal %d in this battle',
+                     'wanted' if turn.held else 'one-time', turn.species, len(self.throw_blocks))
+        run = self.run_away(snapshot, mem) if wait is None and turn.can_escape and self.flee_tries < FLEE_TRIES else None
+        return run or Action(None, 0, wait or min(600, min(blocks) - self.clock))
 
     def battle_task(self, task, snapshot, mem):
         """Start a Core battle shortcut now, or return None when the game refused it recently."""
@@ -818,7 +814,31 @@ class BattlePart:
             if move is not None and self.data.moves.get(mon.moves[move], {}).get('effect') != 'EFFECT_PARALYZE':
                 return slot
         untouched = chance <= gen2_throw(rate, multiplier, snapshot.enemy_max_hp, snapshot.enemy_max_hp, 0)
-        return LEAVE if escape and untouched else None
+        leaves = escape and untouched and not self.search_holds(snapshot, species)
+        return LEAVE if leaves else None
+
+    def search_holds(self, snapshot, species):
+        """Whether the wild ``species`` is the one the running search is for and all its balls are worth a try."""
+        from ..postgame import hunt_project
+        return ((hunt_project(self) or {}).get('species') == species
+                and self.search_stays(snapshot, species, snapshot.enemy_max_hp))
+
+    def search_stays(self, snapshot, species, hp):
+        """planning.throws.search_stays for a wild ``species`` of ``hp`` HP. The last balls stay in the bag."""
+        from ...planning.throws import GEN2_BALLS, LAST_BALLS, gen2_throw, search_stays
+        from ..ledger import hunt_balls
+        rate, watch = self.data.species[species]['catch_rate'], self.catch_watch
+        thrown = watch.battle['balls'] - sum(watch.balls(snapshot).values()) if watch.battle else 0
+
+        def together():
+            missed, left = 1, hunt_balls(self, snapshot) - LAST_BALLS[2]
+            held = {self.data.item_names.get(item, '').casefold(): count for item, count in snapshot.pockets['balls']}
+            for label in REGULAR_BALLS:
+                count = min(max(left, 0), held.get(label.casefold(), 0))
+                missed *= (1 - gen2_throw(rate, GEN2_BALLS.get(label, 1), hp, hp, 0)) ** count
+                left -= count
+            return 1 - missed
+        return search_stays(species not in snapshot.owned, thrown, together)
 
     def capture_move(self, snapshot, slot=None):
         master = self.data.items['MASTER_BALL']
@@ -882,19 +902,18 @@ class BattlePart:
         return max(options)[1] if options else None
 
     def leaves_wild(self, snapshot, species, level):
-        """Whether long_odds would answer LEAVE to a wild ``species`` met at ``level``, judged before the trip with
+        """Whether long_odds would answer LEAVE to a searched ``species`` met at ``level``, judged before the trip with
         the balls held now and the party healed."""
         from ...planning.throws import GEN2_BALLS, THROW_BAR, gen2_throw, wild_foe, wild_moves
         from ..ledger import ONE_CHANCE
         known = self.data.species.get(species)
-        if known is None or species in ONE_CHANCE:
-            return False
         held = {self.data.item_names.get(item, '').casefold() for item, count in snapshot.pockets['balls'] if count}
         ball = next((label for label in REGULAR_BALLS if label.casefold() in held), None)
-        if ball is None:
+        if known is None or species in ONE_CHANCE or ball is None:
             return False
         hp, high, low = wild_foe(known['stats'], level)
-        if gen2_throw(known['catch_rate'], GEN2_BALLS.get(ball, 1), hp, hp, 0) >= THROW_BAR:
+        if (gen2_throw(known['catch_rate'], GEN2_BALLS.get(ball, 1), hp, hp, 0) >= THROW_BAR
+                or self.search_stays(snapshot, species, hp)):
             return False
         foe = SimpleNamespace(species=species, hp=hp, max_hp=hp, status=0, stats=[hp, *high[1:]])
         attacker = SimpleNamespace(species=species, level=level, stats=[hp, *low[1:]])

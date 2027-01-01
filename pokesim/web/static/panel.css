@@ -852,7 +852,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   margin-top: var(--s5);
   border-left: 3px solid var(--signal);
 }
-.plan:has(.plan-next[hidden]) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.plan:has(> [hidden]) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.plan:has(.plan-state[hidden] + [hidden]) { grid-template-columns: minmax(0, 1fr); }
 .plan > div { display: grid; align-content: start; gap: var(--s2); padding: var(--s4); min-width: 0; }
 .plan .plan-state, .plan .plan-next { border-left: var(--hair) solid var(--rule-faint); }
 .plan .headline {
@@ -1166,7 +1167,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   .plan { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .plan .plan-now { grid-column: 1 / -1; border-bottom: var(--hair) solid var(--rule-faint); }
   .plan .plan-state { border-left: 0; }
-  .plan:has(.plan-next[hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .plan .plan-state[hidden] + .plan-next { border-left: 0; }
+  .plan:has(> [hidden]), .plan:has(.plan-state[hidden] + [hidden]) { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 640px) {

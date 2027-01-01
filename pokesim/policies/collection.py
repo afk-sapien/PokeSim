@@ -402,7 +402,8 @@ def turn(project, option=None):
     # What Collection._hunt_refusal kept of the hunt's price.
     odds = {'odds': project.get('hunt_F', 1.0), 'rare': project.get('hunt_chance', 1) < rotation.RARE} if kind == jobs.BETTER else {}
     return rotation.Work(kind, project.get('parent') if kind == jobs.TRAIN else project.get('species'), project.get('map'),
-                         first.get(kind, False), option.expected_frames if option else 0.0, (option, project), **odds)
+                         first.get(kind, False), option.expected_frames if option else 0.0, (option, project),
+                         legend=legendary_project(project), **odds)
 
 
 PERFECT_WILD = (15, 15, 15, 15, 15)
@@ -850,7 +851,8 @@ class Draw:
     def hopeless(self, sid, source):
         key = (sid, source['level'], source['map'] == MAPS['POWER_PLANT'])
         if key not in self.leaves:
-            self.leaves[key] = leaves_wild(self.s.party, self.s.items, sid, source['level'], source['map'])
+            self.leaves[key] = leaves_wild(self.s.party, self.s.items, sid, source['level'], source['map'],
+                                           missing=dex(sid) not in self.s.owned)
         return self.leaves[key]
 
 
@@ -996,7 +998,8 @@ class Collection:
             method = source['method']
             if (method in REPEATABLE and dex(sid) in s.owned and sid not in have
                     and queue.SHINY not in requests.unfair(fair, method)
-                    and self._source_refusal(draw, sid, source, reach(sid, source)) is None):
+                    # The battle leaves no shiny, so long odds are no reason against this hunt.
+                    and self._source_refusal(draw, sid, source, reach(sid, source)) in (None, DEFERRED)):
                 yield dict(source, species=sid, repeat=True, initial_count=held_count(s, sid), catch_goal=1,
                            shiny=True, aim='shiny', limit=HUNT_LIMIT)
 
@@ -1484,7 +1487,7 @@ class Collection:
         """The goal while no project runs. The key never changes, since seeds and goal time follow it."""
         if not self.walk:
             return Goal('collect_plan', 'Plan the next adventure project',
-                        'Choose a collecting, evolution, training, or exploration objective')
+                        'Choose between catching, evolving, training and exploring')
         steps = self.walk['steps']
         return Goal('collect_plan', f'Walk until the next {self.walk["name"]}, {steps:,} step{"s" * (steps > 1)} to go',
                     'Nothing else can be done now, and walking brings the next return', steps=steps)
@@ -2211,7 +2214,7 @@ class Collection:
                 or distance_to(((MAPS['ROUTE_23'], 8, 138),)) is not None):
             return None
         return Goal('collect_passage', 'Return to Kanto for more hunting grounds',
-                    'Open the Victory Road passage before selecting another expedition',
+                    'Open the way through Victory Road',
                     ((MAPS['ROUTE_23'], 8, 138),))
 
     def offers(self, s, nav, rng, skipped=None):

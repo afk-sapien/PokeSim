@@ -89,8 +89,10 @@ def test_game_corner_funding_starts_the_league_run_in_the_same_decision(real_dat
     snapshot = SimpleNamespace(map=real_data.map_ids['NEW_BARK_TOWN'], can_catch=True, box_counts=(5,) * 14,
         hall_of_fame_count=11, money=32980, coins=0, items=((real_data.items['COIN_CASE'], 1),),
         pockets={'balls': [(real_data.items['POKE_BALL'], 14)]}, daycare=(None, None), party=(), stored=(),
-        owned=set(range(1, 252)) - {prize}, event=lambda name: name != 'EVENT_WILLS_ROOM_ENTRANCE_CLOSED')
+        owned=set(range(1, 252)) - {prize}, badges=65535, event=lambda name: name != 'EVENT_WILLS_ROOM_ENTRANCE_CLOSED')
     policy.collection['funding'] = 11
+    # The prize also lives in the wild, where this empty party has no chance.
+    policy.leaves_wild = lambda *args: True
     assert journey(policy, snapshot, None, Goal).key == 'funds_will'
     assert policy.collection['funding'] == 12
     [offered] = policy.collection_offers
@@ -1646,6 +1648,17 @@ def test_contest_respects_days_and_completed_daily_entry(real_data):
         map=real_data.map_ids['GOLDENROD_CITY'], x=20, y=20)
     assert journey(policy, snapshot, Goal) is None
     memory[tuple(real_data.symbols['wCurDay'])] = 2
+    assert journey(policy, snapshot, Goal).key == 'contest_enter'
+    # A catch on the walk filled the open box, so the officer would turn the player away again and again.
+    snapshot.can_catch = False
+    policy.storage_goal = lambda snapshot: Goal('storage', 'Boxes', 'GOLDENROD_POKECENTER_1F', 9, 2, 'up')
+    assert journey(policy, snapshot, Goal).key == 'collection_box'
+    snapshot.can_catch = True
+    assert journey(policy, snapshot, Goal).key == 'contest_enter'
+    # Only the last place is left.
+    snapshot.party, snapshot.box_counts = (None,) * 6, (20,) * 13 + (19,)
+    assert journey(policy, snapshot, Goal) is None and 'contest' not in policy.collection
+    del snapshot.box_counts
     assert journey(policy, snapshot, Goal).key == 'contest_enter'
     policy.collection.pop('contest')
     memory[tuple(real_data.symbols['wDailyFlags1'])] = 2

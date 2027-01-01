@@ -81,7 +81,7 @@ Until the Champion is beaten the story comes first and alone. Between the Champi
 
 The bot's work comes in kinds: catch, shiny hunt, train, better copy, evolve, breed (Gen II), marathon, exploring and the Safari Zone (Gen I). Each kind that can run has one turn in a round, and each round has another order, drawn from the number of the round so that a replay plays the same. None repeats while another can run (`planning/rotation.py`, one rule for both generations).
 
-- Inside a kind a missing Pokédex entry, a missing level 100 credit or another game's wish goes first. Then the species and the places take turns too. The species of the last turn waits even when it is still missing.
+- Inside a kind a missing Pokédex entry, a missing level 100 credit or another game's wish goes first. Then the species and the places take turns too. The species of the last turn waits even when it is still missing. A legendary takes every other catch turn, so it does not wait behind each missing entry.
 - Among the hunts for a better copy the likelier find comes more often: the turns a species waited count by the chance that its hunt finds one. A copy rarer than one in 1,000 is hunted every fifth such turn.
 - A turn lasts 36 game minutes, one of a hunt 27, and never ends inside a battle. A finished adventure often has just two kinds of hunts and training left, and so the hunts stay under 60% of its time. The time a visit takes does not count. A hunt keeps its count and goes on at its next turn. After a catch or a level 100 the turn goes on with another species for the time it has left.
 - A marathon runs to its end, once each `INTERVAL` (`policies/marathon.py`), and nothing cuts into it.

@@ -193,6 +193,24 @@ def test_a_shiny_that_leaves_on_its_own_writes_one_row_after_the_battle(ends, re
     assert f'Battle id {met.frame}.' in event.body
 
 
+@pytest.mark.parametrize('kept_back', (False, True))
+def test_a_shiny_of_the_safari_zone_that_got_away_writes_the_row_too(kept_back):
+    from pokecore.gen1 import BATTLE_TYPE_SAFARI, W_NUM_SAFARI_BALLS
+    met = shiny(battle_type=BATTLE_TYPE_SAFARI)
+    emu = gen1_emulator()
+    emu.pb.memory[W_NUM_SAFARI_BALLS] = 27
+    emu._report_missed_shiny(begin(met))
+    # RUN in the Safari menu is no shortcut, so the policy's count of runs never shows it.
+    emu.policy.reserve_refused = kept_back
+    emu._report_missed_shiny(met)
+    over = replace(met, frame=met.frame + 600, in_battle=0, enemy_shiny=False)
+    emu._report_missed_shiny(over)
+    emu._report_missed_shiny(moved(over))
+    event, = rows(emu)
+    assert event.title.endswith('the last free slot is kept for a better copy' if kept_back else LEFT)
+    assert 'Bag when met: 27 balls and 0 Master Balls.' in event.body
+
+
 @pytest.mark.parametrize('hp', [[0, 30], [0, 30, 0]], ids=['left', 'knocked out'])
 def test_a_first_look_before_the_foes_hp_is_loaded_is_no_knockout(hp):
     met, emu = shiny(), gen1_emulator()

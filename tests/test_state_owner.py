@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'pokesim'
 # A tool is named by its path from the repository root, and a package module by its path inside pokesim/.
 APP_DATABASES = {'app/registry.py': 'app.sqlite', 'app/backup.py': 'app.sqlite', 'app/auth.py': 'auth.sqlite',
-                 'replay/progress.py': 'app.sqlite', 'tools/live_soak.py': 'app.sqlite'}
+                 'replay/progress.py': 'app.sqlite', 'tools/live_soak.py': 'app.sqlite',
+                 'tools/brake_counts.py': 'app.sqlite'}
 RAW = {'db', 'lock'}
 
 

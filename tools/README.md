@@ -70,6 +70,7 @@ and `summarize-soak`.
 | `maintain.py` | Offline maintenance for stopped, backed-up PokeSim data |
 | `observe_adventures.py` | Record one read-only observation of a running adventure library |
 | `overnight_watch.sh` | Nightly watch of the real-cartridge tests, the private saves and the hosted app |
+| `brake_counts.py` | Count how often each emergency brake fired in the live games, for the nightly watch's log |
 | `install_watch.sh` | Install the overnight and alert watches as systemd user units |
 | `alert_watch.py`, `alert_watch.sh` | Turn each new main-page alert of a hosted app into a task |
 | `nightly_failures.py` | Turn the overnight watch's failed tests into alerts, so a new failure is handed over once |

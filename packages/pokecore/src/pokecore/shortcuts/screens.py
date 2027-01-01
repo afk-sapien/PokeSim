@@ -38,6 +38,11 @@ _LISTS = {'bag': (0xD31D, 0xD31C), 'pc_items': (0xD53A, 0xD539), 'pc_party': (0x
 _BATTLE_MENU = {(9, 14): 'FIGHT', (15, 14): 'PKMN', (9, 16): 'ITEM', (15, 16): 'RUN'}
 
 
+def safari_menu(rows):
+    """True for the BALL, BAIT, ROCK and RUN menu of a Safari Zone battle, which has no FIGHT."""
+    return 'BAIT' in rows[14] and 'RUN' in rows[16]
+
+
 def normalize(text):
     return re.sub('[^A-Z0-9]', '', str(text).upper().replace('É', 'E'))
 

@@ -2,7 +2,7 @@
 stage of the escalation is taken."""
 from __future__ import annotations
 
-from pokecore.gen1 import W_BATTLE_MON, W_ENEMY_MON
+from pokecore.gen1 import W_BATTLE_MON, W_ENEMY_MON, W_NUM_SAFARI_BALLS
 from pokecore.shortcuts import SwitchPokemon
 
 from ..runtime.policy import Action
@@ -13,7 +13,7 @@ def turn_key(snapshot, mem):
     """What a turn changes: each side's species, HP, status and PP, the player's party slot, and the bag, so an
     item used is a turn even when the foe's move changes nothing."""
     sides = tuple(bytes(mem[base:base + 29]) for base in (W_BATTLE_MON, W_ENEMY_MON))
-    return (mem[W_PLAYER_MON_NUMBER], snapshot.items,
+    return (mem[W_PLAYER_MON_NUMBER], snapshot.items, mem[W_NUM_SAFARI_BALLS],
             *((side[0], side[1:3], side[4], side[25:29]) for side in sides))
 
 

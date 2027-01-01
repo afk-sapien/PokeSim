@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image
 from pokecore.emulator import Emulator as CoreEmulator
-from pokecore.gen1 import W_WALK_COUNTER
+from pokecore.gen1 import BATTLE_TYPE_SAFARI, W_NUM_SAFARI_BALLS, W_WALK_COUNTER
 
 from .yellow import YELLOW_SHA1, open_emulator
 
@@ -35,13 +35,12 @@ from .runtime.game_loop import Decider, GameLoop, gen1_options, write_gen1_optio
 from .runtime.policy import BUTTONS
 from .runtime import battle_clock, capture, same_battle, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
-                               FADES_IN, LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase,
-                               blank_frame)
+                               LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, NEVER_ENDED, PARK, Supervisor
 from .runtime.unstick import Unstick
-from .screen import W_OPTIONS
+from .screen import W_OPTIONS, rows
 from .stalls import (BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, achieved,  # noqa: F401
                      held, last_achievement, run_ended, worker_watch)
 from .strategy_data import ITEMS, MAPS
@@ -507,13 +506,19 @@ class Emulator(EmulatorBase):
 
     def _foe_leaves(self, snapshot):
         foe = self._foe()
-        return foe is not None and can_leave(foe)
+        return foe is not None and (snapshot.battle_type == BATTLE_TYPE_SAFARI or can_leave(foe))
 
     def _catches(self):
         tracker = getattr(self, 'catch_tracker', None)
         return tracker.caught if tracker is not None and tracker.supported else None
 
+    def _watch_evolution(self, snapshot):
+        if snapshot.textbox:
+            self._hold_evolution('\n'.join(rows(self.pb.memory)))
+
     def _balls(self, snapshot):
+        if snapshot.battle_type == BATTLE_TYPE_SAFARI:
+            return self.pb.memory[W_NUM_SAFARI_BALLS], 0
         return (sum(qty for item, qty in snapshot.items if item in BALLS),
                 sum(qty for item, qty in snapshot.items if item == ITEMS['MASTER_BALL']))
 
@@ -554,6 +559,7 @@ class Emulator(EmulatorBase):
         if end_damaged_nicknames(self.pb.memory, snap.party, self.prev_snapshot and self.prev_snapshot.party):
             snap = read_snapshot(self.pb.memory, self.frame)
         start_wild_battle(self.pb.memory, snap, self.prev_snapshot)
+        self._watch_evolution(snap)
         if snap.started:
             self.play_clock.seed(snap.playtime_seconds)
             self._enforce_options()
@@ -634,16 +640,8 @@ class Emulator(EmulatorBase):
         if any(ev.type == 'champion' for ev in events):
             rewards.earn(self.store, self.mem.championships,
                          enabled=getattr(config, 'LEAGUE_REWARDS', False))
-        image = self._image()
-        blank = blank_frame(image)
-        png = self._shot_png(image)
-        for ev in events:
-            fades = ev.type in FADES_IN
-            eid = self._journal(ev, snap, None if fades else png, push=not (blank or fades))
+        for ev, eid in zip(events, self._journal_pictured(events, snap), strict=True):
             log.info("event #%d %s p%d: %s", eid, ev.type, ev.priority, ev.title)
-            if blank or fades:
-                # Badges, warps and catches often land during a fade, so take the picture and push it later.
-                self._picture_later(eid, ev, snap.map if fades else None)
 
     def _event(self, event, snapshot):
         self._handle_events([event], snapshot)
