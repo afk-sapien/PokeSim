@@ -267,6 +267,13 @@ def test_short_of_room_an_egg_of_a_species_not_held_goes_first(real_data):
         assert next_pair(policy, short_of_room(mon(236, dvs=(1, 1, 1, 1, 1)), free=free))[0] == target
 
 
+def test_a_species_whose_only_copy_is_at_the_day_care_is_held(real_data):
+    from pokesim.gen2.breeding import next_pair
+    policy, state = planner(real_data, {237: 1}), short_of_room(mon(236, dvs=(1, 1, 1, 1, 1)), free=5)
+    state.daycare = (mon(133), None)
+    assert next_pair(policy, state)[0] != 133
+
+
 def test_a_pair_bred_short_of_room_brings_both_parents_home(real_data):
     """Three free places hold the egg and leave two, whatever the party has to put away for the way there and back."""
     from pokesim.gen2.breeding import EGG_PLACES, pairings

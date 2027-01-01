@@ -243,7 +243,8 @@ def test_the_watch_marks_a_battle_turn_passing():
     assert watch.marks(snapshot) == turn
     snapshot.items = ((1, 4),)                                      # a ball thrown
     assert watch.marks(snapshot) == turn
-    snapshot.in_battle = 0
+    snapshot.in_battle = 0                                          # a battle that ended was not stuck
+    assert watch.marks(snapshot) == turn
     assert watch.marks(snapshot) == []
     snapshot.in_battle, snapshot.enemy_hp = 1, 30                   # the next battle's first look
     assert watch.marks(snapshot) == []
@@ -251,6 +252,20 @@ def test_the_watch_marks_a_battle_turn_passing():
     snapshot.enemy_hp = 10
     assert watch.marks(snapshot) == []                              # a reload's first look
     assert matches('turn', 'turn', None)
+
+
+def test_a_stuck_battle_marks_no_turn_however_long_it_lasts():
+    run = crystal_run()
+    run.data.events = {}
+    mon = SimpleNamespace(species=25, hp=40, pp=(0, 0, 2, 20), status=0)
+    snapshot = SimpleNamespace(valid=True, started=True, owned=set(), event=lambda flag: False, in_battle=1,
+                               enemy_species=81, enemy_hp=38, items=((1, 5),), party=(mon,))
+    watch = Gen2Watch(run)
+    assert [watch.marks(snapshot) for _ in range(200)] == [[]] * 200
+    snapshot.valid = False                                          # a screen that cannot be read is no end
+    assert watch.marks(snapshot) == []
+    snapshot.valid = True
+    assert watch.marks(snapshot) == []
 
 
 def test_gen2_scenarios_refuse_an_edit_they_do_not_have():

@@ -20,6 +20,7 @@ def finished(data, monkeypatch):
     patrols = stub_activities(monkeypatch)
     monkeypatch.setattr(postgame, 'journey', journey_of_postgame)
     monkeypatch.setattr(postgame, 'trainee', lambda *args: None)
+    monkeypatch.setattr(collection, 'none_held', lambda *args: {})
     monkeypatch.setattr(postgame, 'quality', lambda *args: None)
     monkeypatch.setattr(postgame, 'shiny', lambda *args: dict(SEARCH))
     monkeypatch.setattr(kinds.Shiny, 'step', lambda *args: Goal('postgame_shiny', 'Hunt a shiny', 'ROUTE_29', 1, 1))

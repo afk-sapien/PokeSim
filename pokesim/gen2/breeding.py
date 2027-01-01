@@ -224,8 +224,9 @@ def next_pair(policy, snapshot):
     """The pair to breed next, of the species that waited longest for a turn, or None. A pair no plan needs comes only
     when there is no other, and only when the PC would keep its best egg. ``short`` of room a species not held comes
     before both."""
+    from .collection import present
     rotation, tight = policy.turns.rotation, short(snapshot)
-    held = {mon.species for mon in snapshot.party + snapshot.stored if not mon.egg} if tight else ()
+    held = present(snapshot) if tight else ()
 
     def order(row):
         return row[0] in held, rotation.wait(BREED, family(row[0])), row

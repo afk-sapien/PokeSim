@@ -711,13 +711,15 @@ class Gen2Watch(PlannerMarks):
         return found
 
     def turn_marks(self, snapshot):
-        """A turn passes when the foe's HP, the party's HP, PP or status, or the bag changes in a battle."""
-        if snapshot is None or not snapshot.valid or not snapshot.started or not getattr(snapshot, 'in_battle', 0):
+        """A turn passes when the foe's HP, the party's HP, PP or status, or the bag changes in a battle, or it ends."""
+        before = self.turn
+        if snapshot is None or not snapshot.valid or not snapshot.started:
             self.turn = None
             return []
-        turn = (snapshot.enemy_species, snapshot.enemy_hp, snapshot.items,
-                tuple((mon.species, mon.hp, tuple(mon.pp), mon.status) for mon in snapshot.party))
-        before, self.turn = self.turn, turn
+        turn = getattr(snapshot, 'in_battle', 0) and (
+            snapshot.enemy_species, snapshot.enemy_hp, snapshot.items,
+            tuple((mon.species, mon.hp, tuple(mon.pp), mon.status) for mon in snapshot.party)) or None
+        self.turn = turn
         return [] if before is None or before == turn else [('turn', None, 'A battle turn passed')]
 
     def flash_marks(self, snapshot):

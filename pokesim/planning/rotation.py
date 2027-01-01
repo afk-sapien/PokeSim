@@ -22,6 +22,12 @@ TURN, HUNT_TURN = 36 * 3600, 27 * 3600
 HUNTS = frozenset((CATCH, SHINY, BETTER))
 # A better copy rarer than this is hunted only after so many turns for likelier ones.
 RARE, RARE_AFTER = 1 / 1000, 4
+# This many training turns go by finish_rank, and the next one to the species that waited longest. A PC can be short of
+# room for weeks, and a shiny that frees no place would never train.
+RANKED_TRAINING = 2
+# One training turn of this many may go first to the only copy of a stage, which evolves away (Rotation.keeps_stages).
+# A multiple of RANKED_TRAINING + 1, so it falls on a turn without a rank.
+STAGE_TRAINING = 12
 
 
 @dataclass(frozen=True)
@@ -49,16 +55,16 @@ class Work:
         return f'{self.kind}:{self.subject}'
 
 
-def finish_rank(kind, level, short):
+def finish_rank(kind, level, frees):
     """Where a species whose best copy trains toward level 100 beside one that is there (pcvalue.unfinished) comes in
     a turn of ``kind``. ``level`` is that copy's, or None for any other species. A hunt takes the others first, since
-    one more find would lead at a low level again. Training takes the copy nearest to 100 first while the PC is
-    ``short`` of room, since the older one can go only after that."""
+    one more find would lead at a low level again. ``frees`` is for a PC short of room, and says whether the older copy
+    can go after the training (Rating.finishers). Of those the one nearest to 100 trains first."""
     if level is None:
         return 0
     if kind in (SHINY, BETTER):
         return 1
-    return -level if kind == TRAIN and short else 0
+    return -level if kind == TRAIN and frees else 0
 
 
 def for_last_place(works, full):
@@ -89,12 +95,14 @@ class Rotation:
         self.wanted = list(data.get('wanted', ()))
         # The turns for a better copy since the last one for a rare one.
         self.likely = data.get('likely', 0)
+        # The training turns since the last one that kept no stage back.
+        self.ranked = data.get('ranked', 0)
         # Whether the last catch turn was a legendary's.
         self.legend = data.get('legend', False)
 
     def to_dict(self):
         return {'turns': self.turns, 'last': dict(self.last), 'round': self.round, 'before': self.before,
-                'kind': self.kind, 'spent': self.spent, 'likely': self.likely, 'legend': self.legend,
+                'kind': self.kind, 'spent': self.spent, 'likely': self.likely, 'ranked': self.ranked, 'legend': self.legend,
                 'stopped': self.stopped, 'wanted': list(self.wanted)}
 
     def _had(self, name):
@@ -115,6 +123,11 @@ class Rotation:
     def _goes_on(self, kind):
         return kind == self.kind and kind not in WHOLE and not self.over
 
+    @property
+    def keeps_stages(self):
+        """Whether the next training turn leaves the only copy of a stage behind the others."""
+        return self.ranked != STAGE_TRAINING - 1
+
     def wait(self, kind, subject, first=False, rank=0, odds=1.0, rare=False, legend=False):
         """Orders the species of one kind, the next one lowest. One a person moved up goes before any ``rank``. The
         turns a species waited count by its ``odds``, so a likelier one comes more often."""
@@ -122,12 +135,18 @@ class Rotation:
         had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
         last = self._had(kind) if kind == BETTER else self.turns
+        if kind == TRAIN and self.ranked % (RANKED_TRAINING + 1) == RANKED_TRAINING:
+            rank = 0
         return (self._wish(name), rank, had == last > 0, legend == self.legend, not first,
                 rare == (self.likely < RARE_AFTER), odds * (had - self.turns - 1))
 
     def latest(self, kind, subject):
         """Whether ``subject`` had the last turn of ``kind``."""
         return self._had(f'{kind}:{subject}') == self._had(kind) > 0
+
+    def came_after(self, kind, turn):
+        """Whether ``kind`` had a turn after the one numbered ``turn``."""
+        return self._had(kind) > turn
 
     def place(self, name):
         """Orders the places, the one that waited longest lowest."""
@@ -166,6 +185,8 @@ class Rotation:
             self.kind, self.spent, self.stopped = work.kind, 0, False
             if work.kind == BETTER:
                 self.likely = 0 if work.rare else self.likely + 1
+            if work.kind == TRAIN:
+                self.ranked = (self.ranked + 1) % STAGE_TRAINING
         if work.kind == CATCH:
             self.legend = work.legend
         self.wanted = [name for name in self.wanted if name != work.name]

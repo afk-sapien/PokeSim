@@ -5,6 +5,8 @@
 #   bash tools/nightly_tests.sh run       update the nightly clone and run the suite in it
 #   bash tools/nightly_tests.sh notify    hand today's verdict line to POKESIM_NIGHTLY_NOTIFY_COMMAND
 #   bash tools/nightly_tests.sh soak      update the nightly clone and play the nightly soak in it
+#   bash tools/nightly_tests.sh stop WHY  stop a nightly or soak that runs, for work that goes first, and print
+#                                         what to start again after it. Its notice says WHY, not a failure.
 # The soak (docs/design/nightly-soak.md) adds " | SOAK <what it found>" to the first line of <date>.txt, or
 # nothing when clean, and writes <date>-soak.json and the <date>-soak folder with its log and autosaves.
 # Each run writes <date>.txt and <date>.log to the results folder. The newest 30 of each kind stay.
@@ -53,6 +55,8 @@ txt=$RESULTS/$DAY.txt
 log=$RESULTS/$DAY.log
 soakdir=$RESULTS/$DAY-soak
 soaklog=$soakdir/soak.log
+# What the stop mode stopped a service for, until its notice went out.
+stopped=$RESULTS/.stopped-for
 # How long the soak waits for a suite that still runs.
 SOAK_WAIT=${POKESIM_NIGHTLY_SOAK_WAIT:-3600}
 # How long the suite waits for a deploy, which goes first.
@@ -245,8 +249,25 @@ EOF
     [ -n "${POKESIM_NIGHTLY_NOTIFY_COMMAND:-}" ] \
       || echo "nightly: no POKESIM_NIGHTLY_NOTIFY_COMMAND in $ENV_FILE, so a failed night shows only in the journal" >&2
     ;;
+  stop)
+    [ -n "${2:-}" ] || { echo "nightly: say what it is stopped for" >&2; exit 2; }
+    mkdir -p "$RESULTS"
+    for unit in pokesim-nightly.service pokesim-soak.service; do
+      case $(systemctl --user show -p ActiveState --value "$unit") in
+        active|activating)
+          printf '%s\n' "$2" >"$stopped"
+          systemctl --user stop "$unit"
+          echo "nightly: stopped $unit. Start it again with systemctl --user start --no-block $unit"
+          ;;
+      esac
+    done
+    ;;
   notify)
-    if [ -f "$txt" ]; then
+    # A note older than a stop takes is left over, and hides no failure.
+    if [ -n "$(find "$stopped" -mmin -10 2>/dev/null)" ]; then
+      line="nightly $DAY: stopped for $(head -1 "$stopped"), it starts again after that"
+      rm -f "$stopped"
+    elif [ -f "$txt" ]; then
       line=$(head -1 "$txt")
     else
       line="nightly $DAY: NEW FAILURES (the run broke before it wrote a verdict, see journalctl --user -u pokesim-nightly -u pokesim-soak)"
@@ -422,7 +443,7 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     [ "$rc" -eq 0 ]
     ;;
   *)
-    echo "usage: bash tools/nightly_tests.sh install | run | notify | soak" >&2
+    echo "usage: bash tools/nightly_tests.sh install | run | notify | soak | stop WHY" >&2
     exit 2
     ;;
 esac

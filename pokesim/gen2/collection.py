@@ -11,9 +11,10 @@ from ..planning import values
 from ..planning import arbiter, decide, throws
 from ..planning.arbiter import Candidate, Tier
 from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_TILE, GEN2_PACE
-from ..planning.jobs import CATCH, MARATHON, distinct
+from ..planning.jobs import BREED, CATCH, MARATHON, distinct
 from ..planning.ledger import FIELD_MOVES
 from ..planning.rotation import TURN
+from ..planning.sights import DAY
 from ..planning.stance import HUNT
 from ..progress_events import READ_FRAMES
 from .menus import ChangeBox, FieldMove, Storage, Teach, Use
@@ -400,6 +401,88 @@ def own_wanted(policy, snapshot, species):
             or species in policy.collection.get('prerequisites', ()) and not held_counts(policy, snapshot)[species])
 
 
+def present(snapshot):
+    """Counter of each species in the party, the boxes and the Day Care, as an egg too."""
+    daycare = (mon for mon in getattr(snapshot, 'daycare', None) or () if mon)
+    return Counter(mon.species for mon in (*snapshot.party, *snapshot.stored, *daycare))
+
+
+def none_held(policy, snapshot):
+    """The species of ``lost`` to fetch again. Empty at the PC's last place, which is for a swap."""
+    from .release import last_place
+    return {} if last_place(policy, snapshot) else lost(policy, snapshot)
+
+
+def lost(policy, snapshot):
+    """{species: whether a later stage of it is held} of the wild ones in the Pokédex a finished game holds no copy of,
+    not at the Day Care or as an egg either. Training evolves the only copy, and then any new one will do."""
+    from .release import evolutions
+    if 'red' not in getattr(policy, 'completed', ()):
+        return {}
+
+    def find():
+        here, leads = present(snapshot).keys(), evolutions(policy.data)
+
+        def later(species):
+            return any(stage in here or later(stage) for stage in leads.get(species, ()))
+        return {species: later(species) for species in encounter_species(policy) & set(snapshot.owned) - here}
+    return facts(policy).answer('none held', (snapshot.party, snapshot.stored, tuple(getattr(snapshot, 'daycare', None) or ()),
+                                              snapshot.owned), find)
+
+
+def note_filled(policy, snapshot):
+    """Between two turns, keep the clock at which a species of ``lost`` came back (filled_lately), and the turn and the
+    clock from which an egg waits (egg_waits): the first look, and then the next one back that no egg brought."""
+    if 'red' not in getattr(policy, 'completed', ()):
+        return
+    state, here = policy.collection, held_counts(policy, snapshot).keys()
+    empty = set(state.get('empty', ()))
+    filled = {species: since for species, since in state.get('filled', {}).items() if filled_lately(policy, int(species))}
+    state['filled'] = filled | {str(species): policy.clock for species in empty & here}
+    if 'egg_waits' not in state or empty & here - set(state.get('laid', ())) and not egg_waits(policy):
+        state['egg_waits'] = [policy.turns.rotation.turns, policy.clock]
+    state['empty'] = sorted(empty - here | lost(policy, snapshot).keys())
+    state['laid'] = sorted({mon.species for mon in (*snapshot.party, *snapshot.stored) if mon.egg})
+
+
+def egg_waits(policy):
+    """Whether breeding had no turn since the last one back that no egg brought, for a day at most."""
+    turn, since = policy.collection.get('egg_waits') or (0, None)
+    return since is not None and policy.clock - since < DAY and not policy.turns.rotation.came_after(BREED, turn)
+
+
+def eggs_turn(policy, snapshot):
+    """Whether the next hole belongs to an egg, so a wild one leaves it breeding.EGG_PLACES. The wild ones take each
+    place that opens, and with no egg there is no young one to trade. Those places may never come together, so an egg
+    waits a day at most."""
+    from .breeding import BREED_KEY, EGG_PLACES, next_pair, places
+    if not egg_waits(policy) or places(snapshot) > EGG_PLACES or standing_down(policy, BREED_KEY):
+        return False
+    return places(snapshot) < EGG_PLACES or next_pair(policy, snapshot) is not None
+
+
+def fetchable(policy, snapshot):
+    """The species of none_held a wild one may fill now."""
+    return {} if eggs_turn(policy, snapshot) else none_held(policy, snapshot)
+
+
+def filled_lately(policy, species):
+    """Whether the first copy of ``species`` came back in the last two game days. A first plain one is the easiest to
+    beat, so a hunt for a better copy or a shiny would go straight for the same species again."""
+    since = policy.collection.get('filled', {}).get(str(species))
+    return since is not None and policy.clock - since < 2 * DAY
+
+
+def fetched(policy, snapshot, species):
+    """0, or for a ``species`` hunted only because none is held, which waits for every wish, 1, or 2 when a later stage is."""
+    later = fetchable(policy, snapshot).get(species)
+    return 0 if later is None or wanted(policy, snapshot, species) else 1 + later
+
+
+def sought(policy, snapshot, species):
+    return wanted(policy, snapshot, species) or species in fetchable(policy, snapshot)
+
+
 def own_rule(policy, snapshot, species):
     """Whether a copy of ``species`` is wanted for a reason its DVs cannot change."""
     return (species not in snapshot.owned or species in getattr(policy, 'partners', ())
@@ -468,7 +551,7 @@ def hunt_wanted(policy, snapshot, only=None):
     linked adventures ask for is hunted only while the battle would keep even the worst one (release.hunt_keeps), or with
     full boxes each catch releases another kept copy, whose own hunt opens next."""
     from .release import hunt_keeps
-    keeps = hunt_keeps(policy, snapshot)
+    keeps, empty = hunt_keeps(policy, snapshot), fetchable(policy, snapshot)
 
     @cache
     def short():
@@ -478,7 +561,7 @@ def hunt_wanted(policy, snapshot, only=None):
     def hunted(species):
         if only is not None and species not in only:
             return False
-        return (own_wanted(policy, snapshot, species) and not hunt_refused(policy, snapshot, species, keeps)
+        return ((species in empty or own_wanted(policy, snapshot, species)) and not hunt_refused(policy, snapshot, species, keeps)
                 or peer_wanted(policy, snapshot, species, short) and keeps(species))
     return hunted
 
@@ -1531,7 +1614,7 @@ def catalogue(policy, snapshot, mem, Goal):
 
 def hunt_repeats(policy, snapshot, species):
     """Whether a hunt for ``species`` only looks for a better copy of one held."""
-    return (species in snapshot.owned and not policy.demand.get(species)
+    return (species in snapshot.owned and not policy.demand.get(species) and species not in none_held(policy, snapshot)
             and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot))
 
 
@@ -1611,7 +1694,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
                    or no_room(target['species']) or standing_down(policy, hunt_key(target['species']))
                    or deferred(policy, snapshot, target['species']) or hopeless(target['species'], target.get('level')))):
         key = hunt_key(target['species'])
-        if not wanted(policy, snapshot, target['species']):
+        if not sought(policy, snapshot, target['species']):
             # Caught, or its item found: the search is done, so what it spent at each site goes too.
             forget_hunt(policy, target['species'])
         elif hunt_refused(policy, snapshot, target['species']) and not standing_down(policy, key):
@@ -1641,9 +1724,11 @@ def pokedex_hunt(policy, snapshot, Goal, current_time, only=None):
                 distances[mid] = len(route) if route is not None else 9999
         carriers, rotation = item_hunts(policy, snapshot), policy.turns.rotation
 
+        @cache
         def order(species):
-            # The species that waited longest for a turn goes first, then one that serves others.
-            return (rotation.wait(CATCH, family(species), True), not bool(
+            # The species that waited longest for a turn goes first, then one without a later stage, then one that serves others.
+            rank = fetched(policy, snapshot, species)
+            return (rotation.wait(CATCH, family(species), not rank), rank, not bool(
                 policy.demand.get(species) or species in state['prerequisites'] or species in carriers))
         ranked = sorted(groups.items(), key=lambda pair: (order(pair[0][2]),
                                                           distances[pair[0][0]] + 50 / max(1, pair[1]['chance'])))

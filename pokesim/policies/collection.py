@@ -2718,7 +2718,8 @@ class Collection:
         from .team import storage_headroom
         short = bool(hasattr(draw.s, 'box_counts') and box_wanted(storage_headroom(draw.s), False))
         training = {work.subject for work in works if work.kind == jobs.TRAIN}
-        return [replace(work, rank=rotation.finish_rank(work.kind, draw.leads.get(work.subject), short))
+        frees = draw.rated().finishers if short and training else ()
+        return [replace(work, rank=rotation.finish_rank(work.kind, draw.leads.get(work.subject), dex(work.subject) in frees))
                 if work.subject in training else work for work in works]
 
     def _visits_ready(self, draw):

@@ -207,8 +207,8 @@ def done(policy, snapshot, activity, current_time):
 
 def hunting(policy, snapshot, kind='quality'):
     """Whether a hunt of ``kind`` may start now."""
-    from .release import full, shiny_full
-    return (not (shiny_full if kind == 'shiny' else full)(policy, snapshot) and snapshot.can_catch
+    from .release import full, second_room, shiny_full
+    return (not (shiny_full if kind == 'shiny' else full)(policy, snapshot, room=second_room) and snapshot.can_catch
             and hunt_balls(policy, snapshot) >= HUNT_BALLS)
 
 
@@ -294,11 +294,11 @@ def unfinished_leads(policy, snapshot):
 
 def quality(policy, snapshot, current_time):
     """A hunt for a better copy of a species held, or None."""
-    from .collection import wanted
+    from .collection import filled_lately, wanted
     from .release import keeps_another
     rows = huntable(policy, snapshot, current_time)
     found = {species: rows[species] for species in {mon.species for mon in held(snapshot)} & rows.keys()
-             if best_tail(policy, snapshot, species) > PERFECT
+             if not filled_lately(policy, species) and best_tail(policy, snapshot, species) > PERFECT
              and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
              and keeps_another(policy, snapshot, species, dvs=(15,) * 5)
              and not any(policy.leaves_wild(snapshot, species, level)
@@ -318,9 +318,10 @@ def quality(policy, snapshot, current_time):
 
 def shiny(policy, snapshot, current_time):
     """A hunt for a shiny of a species held without one, or None."""
+    from .collection import filled_lately
     from .places import blocked
     kept, found = held(snapshot), {}
-    plain = {mon.species for mon in kept} - {mon.species for mon in kept if mon.shiny}
+    plain = {mon.species for mon in kept if not filled_lately(policy, mon.species)} - {mon.species for mon in kept if mon.shiny}
     for species, open_rows in huntable(policy, snapshot, current_time).items():
         rows = [row for row in open_rows if not standing_down(policy, f'shiny:{row["map"]}')]
         if species in plain and rows and 'shiny' not in blocked(policy, species):
@@ -358,14 +359,25 @@ def resting(policy, mon):
     return standing_down(policy, train_key(ident(mon))) or not unasked(policy, [mon])
 
 
+def sole_stage(data, inside, species):
+    """Whether training evolves the only copy of ``species`` away while every stage it reaches is held already, by the
+    Counter ``inside``."""
+    grown = [evo['species'] for evo in data.species[species].get('evolutions', ()) if evo['method'] in {'level', 'happiness', 'stat'}]
+    return inside[species] == 1 and bool(grown) and all(inside[stage] for stage in grown)
+
+
 def trainee(policy, snapshot):
     """Train the best copy of a species toward level 100, for as long as its turn lasts. A species with no copy at
-    level 100 goes first, then the one that waited longest for a turn. While the PC is short of room the ones of
-    unfinished_leads go before them (rotation.finish_rank)."""
-    from .release import headroom
+    level 100 goes first, but a sole_stage only in one turn of rotation.STAGE_TRAINING. Then the one that waited
+    longest for a turn. While the PC is short of room the ones of unfinished_leads that free a place go before them in
+    two turns of three (rotation.finish_rank)."""
+    from .collection import present
+    from .release import headroom, rating
     data, wait = policy.data, policy.turns.rotation.wait
+    keeps, inside = policy.turns.rotation.keeps_stages, present(snapshot)
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
-    leads, short = unfinished_leads(policy, snapshot), bool(box_wanted(headroom(snapshot), False))
+    leads = unfinished_leads(policy, snapshot)
+    frees = rating(policy, snapshot).finishers if leads and box_wanted(headroom(snapshot), False) else ()
 
     def pick(copies):
         return pick_trainee(copies, lambda mon: potential(data, mon), sealed, lambda mon: resting(policy, mon))
@@ -380,8 +392,8 @@ def trainee(policy, snapshot):
             continue
         level = best.level if best is lead else None
         cost = experience_at(100, data.species[species]['growth']) - best.experience
-        first = all(mon.level < 100 for mon in copies)
-        turn = wait(TRAIN, family(species), first, finish_rank(TRAIN, level, short))
+        first = all(mon.level < 100 for mon in copies) and not (keeps and sole_stage(data, inside, species))
+        turn = wait(TRAIN, family(species), first, finish_rank(TRAIN, level, species in frees))
         choices.append((turn, best.box is not None, cost, species, ident(best)))
     if not choices:
         return None

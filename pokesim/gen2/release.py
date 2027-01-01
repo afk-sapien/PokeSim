@@ -40,7 +40,15 @@ def last_place(policy, snapshot):
     return pcvalue.last_place(room(policy, snapshot))
 
 
-def full(policy, snapshot, takes_last=False):
+def second_room(policy, snapshot):
+    """``room`` for a second copy of a species. While the game holds none of another (collection.none_held), the first
+    place beside the last one is for that, so a second copy comes in there only for one that goes."""
+    from .collection import none_held
+    free = room(policy, snapshot)
+    return free and free - bool(none_held(policy, snapshot))
+
+
+def full(policy, snapshot, takes_last=False, room=room):
     return pcvalue.full(room(policy, snapshot), partial(rating, policy, snapshot), takes_last)
 
 
@@ -49,7 +57,7 @@ def rating(policy, snapshot):
     return policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
 
 
-def shiny_full(policy, snapshot):
+def shiny_full(policy, snapshot, room=room):
     return pcvalue.shiny_full(room(policy, snapshot), partial(rating, policy, snapshot))
 
 
@@ -340,11 +348,16 @@ def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
 def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0, rated=None):
     """The pcvalue.worth of one more copy, with ``boxed`` party Pokémon counted as boxed already. ``rated`` is
     this snapshot's rating, when the caller holds it."""
+    from .collection import none_held
     owned = getattr(snapshot, 'owned', None)
     boxes = hasattr(snapshot, 'box_counts')
+    # A missing one, a legendary and another game's wish take any place, as does one that none is held of.
+    first = (owned is None or dex not in owned or dex in pcvalue.LEGENDARY_DEX or getattr(policy, 'demand', {}).get(dex)
+             or dex in none_held(policy, snapshot))
+    free = (room if first else second_room)(policy, snapshot)
     return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift, rated), missing=owned is not None and dex not in owned,
                          headroom=headroom(snapshot) - boxed if boxes else None,
-                         active_box=getattr(snapshot, 'active_box', None), room=room(policy, snapshot),
+                         active_box=getattr(snapshot, 'active_box', None), room=free,
                          story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
 
 
