@@ -6,6 +6,7 @@ import pytest
 
 from pokesim import pcvalue
 from pokesim.pcvalue import Entry, Inputs, LAST_COPY, ROLE_COPIES, queue, rate
+from pokesim.planning.ledger import ROOM
 
 PLAIN = (8, 8, 8, 8, 8)
 SHINY = (10, 10, 10, 10, 10)
@@ -16,11 +17,11 @@ def mon(dex, slot, level=20, dvs=PLAIN, **fields):
 
 
 def test_a_shiny_waits_while_any_plain_spare_is_left():
-    # One shiny is the best copy and the perfect one the rarest, so the second shiny is a spare.
+    # One shiny stays and trains, so the second shiny is a spare. The level 100 beside them goes after every spare.
     rows = [mon(16, (0, 0), dvs=SHINY), mon(16, (0, 1), level=100, dvs=(15,) * 5), mon(16, (0, 2)),
             mon(16, (0, 3), dvs=SHINY), mon(16, (0, 4), dvs=(13, 15, 15, 14, 15)),
             mon(19, (1, 0), level=90), mon(19, (1, 1), level=100), mon(19, (1, 2), dvs=(14, 15, 15, 15, 14))]
-    line = queue(rate(rows))
+    line = [row for row in queue(rate(rows)) if row.status == 'spare']
     shiny = [row for row in line if row.entry.dvs == SHINY]
     assert len(shiny) == 1 and line.index(shiny[0]) == len(line) - 1
 
@@ -40,19 +41,13 @@ def test_the_best_copy_stays_and_the_last_copy_needs_its_name():
 RAISED = (30000,) * 5
 
 
-@pytest.mark.parametrize('changes, stays, goes', [
-    ({}, {}, True),
-    ({'level': 100}, {}, False),
-    ({}, {'level': 40}, False),
-    ({'dvs': (9, 8, 8, 8, 8)}, {}, False),
-    ({'locked': True}, {}, False), ({'role': True}, {}, False), ({'friend': True}, {}, False),
-    ({'requested': 'release'}, {}, False), ({'origin': 'legendary'}, {}, False)])
-def test_a_trained_double_goes_only_while_a_higher_copy_no_worse_stays(changes, stays, goes):
-    from pokesim.trade.worth import trained_doubles
-    copies = [replace(mon(16, (0, 0), dvs=(12,) * 5), level=60, stat_exp=(60000,) * 5),
-              replace(mon(16, (0, 1)), level=50, stat_exp=RAISED)]
-    copies = [replace(copies[0], **{'dvs': (8,) * 5, **stays}), replace(copies[1], **changes)]
-    assert ((1, 2) in trained_doubles(rate(copies))) is goes
+@pytest.mark.parametrize('changes, goes', [
+    ({}, True), ({'level': 100}, False), ({'dvs': (9, 9, 9, 9, 9)}, False), ({'locked': True}, False), ({'role': True}, False)])
+def test_a_trade_gives_a_trained_second_that_nobody_counts_on(changes, goes):
+    from pokesim.trade.worth import given
+    copies = [replace(mon(16, (0, 0)), level=60, experience=60 ** 3, stat_exp=(60000,) * 5),
+              replace(mon(16, (0, 1)), level=50, experience=50 ** 3, stat_exp=RAISED)]
+    assert ((1, 2) in given(rate([copies[0], replace(copies[1], **changes)]))) is goes
 
 
 def test_a_full_pc_deadlocks_only_when_every_slot_is_locked_or_a_kept_best():
@@ -65,8 +60,7 @@ def test_a_full_pc_deadlocks_only_when_every_slot_is_locked_or_a_kept_best():
                             tuple(rng.randrange(16) for _ in range(5)), egg=rng.random() < 0.05,
                             locked=rng.random() < 0.2, role=rng.random() < 0.1, stock=rng.random() < 0.2))
         rated = rate(rows, Inputs(demand={rng.choice((1, 4)): rng.randrange(3)}))
-        stuck = all(row.reason in ('Keep', 'In the party', 'Egg', 'Only copy', 'Best copy', 'Rarest copy',
-                                   'Needed', 'Trained', 'Plan role')
+        stuck = all(row.reason in ('Keep', 'In the party', 'Egg', 'Only copy', 'Best copy', 'Needed', 'Plan role')
                     for row in rated)
         assert pcvalue.deadlocked(rated, 0) == stuck
         assert not pcvalue.deadlocked(rated, 1)
@@ -104,58 +98,12 @@ def test_requests_lead_the_visit_order():
     assert chosen[0].entry.slot == (2, 1)
 
 
-def stock_rows():
-    """Six spares of one species and one of another, beside the copies that stay."""
-    return [mon(16, (0, 0), level=90), *(mon(16, (0, 1 + index), level=20 + index) for index in range(6)),
-            mon(19, (1, 0), level=90), mon(19, (1, 1), level=5)]
-
-
-def test_the_trade_stock_is_four_spares_of_different_species_where_possible_and_goes_last():
-    rated = rate(stock_rows())
-    stock = {row.entry.slot for row in filter(pcvalue.stocked(rated), rated)}
-    # The cartridge puts a catch at the front of its box, so the lowest places are the newest.
-    assert stock == {(1, 1), (0, 1), (0, 2), (0, 3)}
-    assert {row.entry.slot for row in pcvalue.lowest(rated, 3)} == {(0, 4), (0, 5), (0, 6)}
-    assert {row.entry.slot for row in pcvalue.queue(rated)[-4:]} == stock
-
-
-def test_the_trade_stock_holds_the_species_hardest_to_get_again():
-    # Pidgey is wild and Pidgeotto only evolves from it. Snorlax and Eevee are neither, and Rattata is the newest.
-    hard = pcvalue.hard_to_get({16, 19, 21, 23}, {16: (17,), 17: (18,), 133: (134,)})
-    assert [hard.get(dex, 0) for dex in (16, 17, 18, 133, 134, 143)] == [0, 1, 1, 2, 2, 2]
-    rows = [mon(dex, (box, place), level=90 if box else 20) for place, dex in enumerate((19, 21, 23, 16, 17, 143, 133))
-            for box in (0, 1)]
-    rated = rate(rows, Inputs(hard=hard))
-    place = pcvalue.stocked(rated)
-    assert {row.entry.dex for row in rated if place(row) == 1} == {143, 133, 17, 19}
-
-
-@pytest.mark.parametrize('version', ['red', 'blue'])
-def test_a_gen1_snorlax_fossil_or_prize_is_harder_to_get_than_an_evolved_wild_one(version):
-    from pokesim.policies.team import hard_to_get
-    hard = hard_to_get(version)
-    # Snorlax, Omanyte, Porygon, Eevee and its Vaporeon, then Pidgeot, then Pidgey.
-    assert [hard.get(dex, 0) for dex in (143, 138, 137, 133, 134, 18, 16)] == [2, 2, 2, 2, 2, 1, 0]
-
-
-def test_the_trade_stock_goes_only_when_a_catch_needs_the_room():
-    rated = rate(stock_rows())
-    last = next(row for row in rated if row.entry.slot == (1, 1))
-    assert not pcvalue.refill_takes(last, 5, rated) and pcvalue.refill_takes(last, 4, rated)
-    assert len(pcvalue.releases(rated, 7, kept=0)) == 3
-    assert len(pcvalue.releases(rated, 7, kept=5)) == 5
-
-
-def test_a_trained_shiny_or_requested_copy_is_no_trade_stock():
+def test_a_requested_copy_goes_before_trained_ones_and_a_shiny_last():
     rows = [mon(16, (0, 0), level=90), replace(mon(16, (0, 1)), stat_exp=RAISED), replace(mon(16, (0, 2)), stat_exp=RAISED),
             replace(mon(16, (0, 3)), requested='release'), mon(16, (0, 4), dvs=SHINY), mon(16, (0, 5), dvs=SHINY)]
-    rated = rate(rows)
-    place = pcvalue.stocked(rated)
-    assert [row.entry.slot for row in rated if place(row) == 1] == [(0, 0)]
-    # One trained copy covers the other.
-    assert [row.entry.dvs for row in pcvalue.releases(rated, 4)] == [PLAIN, PLAIN, PLAIN, SHINY]
-    # A refill that leaves the stock alone leaves the shiny alone too.
-    assert [row.entry.slot for row in pcvalue.releases(rated, 4, kept=0)] == [(0, 3), (0, 2)]
+    chosen = pcvalue.releases(rate(rows), 9)
+    assert chosen[0].entry.slot == (0, 3)
+    assert [row.entry.dvs for row in chosen] == [PLAIN, PLAIN, PLAIN, PLAIN, SHINY]
 
 
 def test_linked_demand_counts_as_wishes():
@@ -406,15 +354,6 @@ def test_a_family_copy_before_the_champion_is_refused_when_no_held_copy_has_dvs(
     assert found.keep and found.reason == 'Only copy'
 
 
-def test_an_open_hunt_locks_its_best_candidate():
-    held = [mon(16, (0, 0), dvs=HELD), mon(16, (0, 1), dvs=(0, 2, 2, 2, 2))]
-    hunt = Inputs(rarity=TABLE.rarity, focus=frozenset({16}))
-    rows = rate(held, hunt)
-    assert rows[0].reason == pcvalue.HUNT_BEST and pcvalue.locked(rows[0]) and not pcvalue.locked(rows[1])
-    found = judge(mon(16, (0, 2), dvs=RAREST), held, hunt)
-    assert found.keep and found.reason == 'Rarer' and pcvalue.locked(rate([*held, mon(16, (0, 2), dvs=RAREST)], hunt)[-1])
-
-
 FAMILIES = {7: (8,), 8: (9,), 16: (17,), 43: (44,), 44: (45, 182), 133: (134, 135, 196), 147: (148,)}
 SPECIES = (7, 8, 9, 16, 17, 19, 43, 44, 45, 182, 133, 134, 135, 196, pcvalue.UNOWN, 147, 148)
 
@@ -435,7 +374,7 @@ def random_pc(seed):
                              requested=rng.choice(['', '', '', 'release', LAST_COPY]), trade=rng.random() < 0.1))
     boxed = [entry for entry in entries if entry.slot and len(entry.dvs) == 5]
     return entries, Inputs(
-        demand={7: 1, pcvalue.UNOWN: 1, 133: 2, 147: 1}, focus=frozenset({16, 147}), wishes=Counter({7: 1, 133: 2}),
+        demand={7: 1, pcvalue.UNOWN: 1, 133: 2, 147: 1}, wishes=Counter({7: 1, 133: 2}),
         favor=rng.choice([None, 'shiny', 'dvs']), team=frozenset((entry.dex, entry.dvs) for entry in boxed[:2]),
         rarity=lambda dex, dvs: (dex * 31 + sum(value * 7 ** place for place, value in enumerate(dvs))) % 997 / 1000 + 0.001,
         evolutions=FAMILIES, owned=frozenset(rng.sample(SPECIES, rng.randint(0, 4))))
@@ -455,7 +394,7 @@ def test_one_more_copy_is_rated_as_rating_the_whole_pc_again(seed):
     for extra in asks:
         short, full = base.adding(extra), rate([*entries, *extra], inputs)
         assert list(short) == list(full)
-        assert (short.copies, short.held, short.fullest, short.unrated) == (full.copies, full.held, full.fullest, full.unrated)
+        assert (short.held, short.unrated) == (full.held, full.unrated)
         assert short.inputs is full.inputs
         assert [short.needed(each) for each in range(1, 252)] == [full.needed(each) for each in range(1, 252)]
     # The short way shares the base's rows and must write none of them.
@@ -477,13 +416,13 @@ def test_a_changed_pc_is_rated_as_a_new_one(seed):
     asks = [(rows, inputs) for rows in (entries, *changed)]
     # Each input on its own, then the PC and every input at once.
     asks += [(entries, replace(inputs, **{each.name: getattr(wanted, each.name)})) for each in fields(Inputs)]
-    asks += [(entries, replace(inputs, demand={8: 2})), (entries, replace(inputs, focus=frozenset({7, 19}))),
+    asks += [(entries, replace(inputs, demand={8: 2})),
              (entries, replace(inputs, wishes=Counter({16: 1}))), (entries, replace(inputs, evolutions={})),
              (entries, replace(inputs, owned=None)), (other, wanted)]
     for rows, asked in asks:
         again, new = rate(rows, asked, last), rate(rows, asked)
         assert list(again) == list(new) and again.inputs is asked
-        assert (again.copies, again.held, again.unrated) == (new.copies, new.held, new.unrated)
+        assert (again.held, again.unrated) == (new.held, new.unrated)
         assert [again.needed(each) for each in range(1, 252)] == [new.needed(each) for each in range(1, 252)]
         assert all(row.entry is entry for row, entry in zip(again, rows) if entry.slot)
     assert list(last) == before
@@ -546,7 +485,6 @@ def test_the_next_rating_takes_over_an_added_copys_answer_only_while_nothing_it_
     changes = {'nothing': (held, {}, phantom, 0), 'another species': ([*held, mon(60, (0, 3))], {}, phantom, 0),
                'its own copies': ([held[0], held[2]], {}, phantom, 1), 'the wish': (held, {'demand': {16: 2}}, phantom, 1),
                'the party': (held, {'team': frozenset({(16, PLAIN)})}, phantom, 1),
-               'the room': (held, {'no_place': True}, phantom, 1),
                'a trade': (held, {}, replace(phantom, role=True), 1)}
     for what, (rows, inputs, extra, again) in changes.items():
         base = rate(rows, Inputs(rarity=rarity, **inputs), first)
@@ -562,8 +500,8 @@ def test_the_owners_requests_are_found_without_ranking_the_rest(monkeypatch):
     base = rate([mon(16, (0, place), requested='release' if place in (3, 7) else '') for place in range(20)])
     expected = [row for row in queue(base) if row.entry.requested]
     ranked = []
-    rank = pcvalue._rank
-    monkeypatch.setattr(pcvalue, '_rank', lambda row: ranked.append(row) or rank(row))
+    rank = pcvalue.turn
+    monkeypatch.setattr(pcvalue, 'turn', lambda row: ranked.append(row) or rank(row))
     assert pcvalue.requested(base) == expected and len(expected) == 2
     assert len(ranked) == 2
 
@@ -579,16 +517,6 @@ def test_one_more_copy_marks_every_row_when_the_pc_cannot_be_rated():
     for held, dvs in ((unknown, PLAIN), (known, ()), (known, PLAIN)):
         phantom = pcvalue.incoming(16, '#16', 5, dvs=dvs)
         assert list(rate(held, table).adding((phantom,))) == list(rate([*held, phantom], table))
-
-
-def test_the_last_slot_takes_a_copy_twice_as_rare_while_the_pc_still_needs_copies():
-    # The last free slot takes only an upgrade: a shiny, or a copy twice as rare as the rarest held.
-    held = [mon(16, (0, 0), dvs=HELD)]
-    short = Inputs(rarity=lambda dex, dvs: {**TAILS, SHINY: 0.25}.get(tuple(dvs)), demand={16: 1})
-    assert judge(mon(16, (-1, 0), dvs=RAREST), held, short, room=1).keep
-    assert judge(mon(16, (-1, 0), dvs=SHINY), held, short, room=1).keep
-    assert judge(mon(16, (-1, 0), dvs=RARER), held, short, room=1).reason == 'Upgrade slot only'
-    assert judge(mon(16, (-1, 0), dvs=RARER), held, short, room=2).keep
 
 
 def test_a_full_box_of_locked_mons_parks_the_producer():
@@ -616,28 +544,20 @@ def test_a_fresh_rare_copy_stays_and_the_common_one_goes():
     assert [row.entry for row in pcvalue.releases(list(rated.values()), 1)] == [older]
 
 
-def test_the_release_a_catch_adds_is_never_rarer_than_the_catch():
-    # The releases before the needed-th go whatever is caught, so only the one the catch adds is held to it.
+def test_a_visit_never_takes_the_copy_just_caught():
     rng = random.Random(11)
-    caught = pushed = 0
+    caught = 0
     for _ in range(600):
         rows = [mon(rng.choice((16, 19, 25)), (index // 20, index % 20), rng.randrange(2, 101),
                     tuple(rng.randrange(16) for _ in range(5)), origin=rng.choice(('caught', 'gift', 'traded')))
                 for index in range(rng.randrange(1, 25))]
         candidate = mon(rng.choice((16, 19, 25)), (9, 0), 5, tuple(rng.randrange(16) for _ in range(5)))
-        needed, active = rng.randrange(1, 11), rng.choice((0, 1, None))
-        found = pcvalue.verdict(rate([*rows, candidate]), needed=needed, active_box=active)
-        if not found.keep or found.reason != 'Rarer':
-            continue
-        caught += 1
+        needed = rng.randrange(1, 11)
         rated = rate([*rows, candidate])
-        chosen = pcvalue.releases(rated, needed, active)
-        assert rated[-1] not in chosen
-        added = pcvalue.added_release(rated, needed, active)
-        if added is not None:
-            pushed += 1
-            assert added in chosen and added.rarity >= found.rarity
-    assert caught > 20 and pushed > 20
+        if pcvalue.verdict(rated, needed=needed).keep:
+            caught += 1
+            assert not any(row is rated[-1] for row in pcvalue.releases(rated, needed, rng.choice((0, 1, None))))
+    assert caught > 20
 
 
 @pytest.mark.parametrize('rare, common', [
@@ -652,38 +572,16 @@ def test_the_most_common_spare_goes_first_across_species_and_boxes(rare, common)
     rated = rate(rows, inputs)
     for active in (0, 1, None):
         assert [row.entry.dvs for row in pcvalue.releases(rated, 1, active)] == [common[1]]
-    # Only copies exactly as common choose by box.
+    # A visit takes those in the open box first, and only copies exactly as common choose by place.
+    assert [row.entry.slot for row in pcvalue.releases(rated, 2, 0)] == [(0, 1), (1, 1)]
     tails[rare[1]] = common[2]
-    tied = rate(rows, inputs)
-    assert [row.entry.slot for row in pcvalue.releases(tied, 1, 0)] == [(0, 1)]
-    assert [row.entry.slot for row in pcvalue.releases(tied, 1, 1)] == [(1, 1)]
+    assert [row.entry.slot for row in pcvalue.releases(rate(rows, inputs), 1, 1)] == [(0, 1)]
 
 
-def test_a_traded_common_copy_outlasts_a_rarer_own_spare():
-    # A stranger's trade cannot be traded back, so its points keep it over a copy rare enough to score less.
-    tails = {(1, 1, 1, 1, 1): 0.9, (2, 2, 2, 2, 2): 0.5}
-    inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 0.05))
-    traded = mon(19, (0, 1), dvs=(1, 1, 1, 1, 1), origin='traded')
-    own = mon(16, (1, 1), dvs=(2, 2, 2, 2, 2))
-    rated = rate([mon(16, (1, 0), dvs=(15,) * 5), own, mon(19, (0, 0), dvs=(15,) * 5), traded], inputs)
-    assert [row.entry for row in pcvalue.releases(rated, 1, 0)] == [own]
-
-
-def test_a_catch_is_refused_when_its_visit_would_release_it_or_a_rarer_copy():
-    rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
-    better = mon(19, (9, 0), 5, dvs=(0, 12, 12, 12, 12))
-    alone = [mon(19, (0, 0), dvs=common)]
-    visit = lambda held, needed=0: pcvalue.verdict(rate([*held, better]), needed=needed)  # noqa: E731
-    assert visit(alone, 1).keep
-    # A rarer Pidgey is the only spare a visit for two can take beside the old Rattata.
-    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), 30, dvs=rare)]
-    held = [*pidgeys, mon(19, (0, 2), dvs=common)]
-    assert visit(held, 1).keep
-    refused = visit(held, 2)
-    assert not refused.keep and refused.reason == 'Pushes out a rarer copy'
-    assert visit(held).keep and judge(better, held).keep
-    from pokesim.planning.ledger import BOX_RESERVE
-    assert judge(better, alone, headroom=BOX_RESERVE).replaces == (alone[0],)
+def test_a_better_catch_names_the_copy_its_visit_lets_go():
+    better, alone = mon(19, (9, 0), 5, dvs=(0, 12, 12, 12, 12)), mon(19, (0, 0), dvs=(0, 2, 2, 2, 2))
+    assert judge(better, [alone], headroom=ROOM).replaces == (alone,)
+    assert judge(better, [alone], headroom=ROOM + 1).replaces == ()
 
 
 def test_a_trades_give_is_kept_whatever_rarer_copy_its_visit_releases():
@@ -696,68 +594,6 @@ def test_a_trades_give_is_kept_whatever_rarer_copy_its_visit_releases():
     rows = rate([*held, mon(19, (9, 0), 5, dvs=(0, 0, 0, 0, 0), role=True)])
     found = pcvalue.verdict(rows, needed=2)
     assert found.keep and found.reason == 'Plan role'
-    assert pcvalue.release_bar(rows, 2) is None
-
-
-def test_the_release_bar_is_the_rarest_copy_the_catch_visit_would_take():
-    rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
-    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), 30, dvs=rare)]
-    rows = rate([*pidgeys, mon(19, (0, 2), dvs=common), mon(19, (9, 0), 5, dvs=(0, 12, 12, 12, 12))])
-    assert pcvalue.release_bar(rows, 0) is None
-    # A visit for one takes the old Rattata, and one for two the rarer Pidgey too.
-    assert pcvalue.release_bar(rows, 1) == rows[2].rarity
-    assert pcvalue.release_bar(rows, 2) == rows[1].rarity < rows[2].rarity
-
-
-def added_release_pc():
-    """A PC whose visit for two takes a spare Pidgey rarer than the new Rattata first, then the old Rattata,
-    kept for trade and commoner than the new one, as the second: the one release the catch adds."""
-    tails = {(1,) * 5: 0.01, (3,) * 5: 0.5, (5,) * 5: 0.05, (6,) * 5: 0.001}
-    inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 0.9), demand={19: 1})
-    held = [mon(16, (0, 0), dvs=(6,) * 5), mon(16, (0, 1), 30, dvs=(1,) * 5), mon(19, (0, 2), dvs=(3,) * 5)]
-    rows = rate([*held, mon(19, (9, 0), 5, dvs=(5,) * 5)], inputs)
-    assert [row.entry.slot for row in pcvalue.releases(rows, 2)] == [(0, 1), (0, 2)]
-    assert rows[1].rarity < rows[-1].rarity < rows[2].rarity
-    return rows
-
-
-def test_pushes_out_charges_only_the_release_the_catch_adds():
-    rows = added_release_pc()
-    # The spare Pidgey goes first whatever is caught. Only the needed-th release, the old Rattata, is the
-    # catch's own, and it is commoner than the new copy.
-    assert not pcvalue.pushes_out(rows, 2)
-    assert pcvalue.verdict(rows, needed=2).keep
-    # A visit for one takes only the rarer spare, and that is the catch's own release.
-    assert pcvalue.pushes_out(rows, 1)
-
-
-def test_the_release_bar_is_the_release_the_catch_adds():
-    rows = added_release_pc()
-    assert pcvalue.release_bar(rows, 2) == rows[2].rarity
-    assert pcvalue.release_bar(rows, 1) == rows[1].rarity
-
-
-@pytest.mark.parametrize('ask', [pcvalue.pushes_out, pcvalue.release_bar, pcvalue.added_release])
-def test_a_catch_question_goes_through_the_pc_once(monkeypatch, ask):
-    rows, asked = added_release_pc(), []
-    may_go = pcvalue.may_go
-    monkeypatch.setattr(pcvalue, 'may_go', lambda row: asked.append(row.entry.slot) or may_go(row))
-    ask(rows, 2)
-    assert asked == [row.entry.slot for row in rows]
-
-
-@pytest.mark.parametrize('seed', range(6))
-def test_the_added_release_is_the_one_a_visit_for_one_less_leaves(seed):
-    rows = rate(*random_pc(seed))
-    counts = set()
-    for needed in range(-1, len(rows) + 2):
-        for active in (0, 1, None):
-            chosen = pcvalue.releases(rows, needed, active)
-            before = pcvalue.releases(rows, len(chosen) - 1, active)
-            left = [row for row in chosen if not any(row is other for other in before)]
-            assert left == [row for row in [pcvalue.added_release(rows, needed, active)] if row]
-            counts.add(len(left))
-    assert counts == {0, 1}
 
 
 def spare_pc(count, tail=0.5, first=0.5, **fields):
@@ -772,83 +608,29 @@ def spare_pc(count, tail=0.5, first=0.5, **fields):
 
 
 def test_a_catch_visit_takes_what_the_visit_itself_takes():
-    from pokesim.planning.ledger import BOX_REFILL, BOX_RESERVE
-    stock, new, inputs = spare_pc(pcvalue.TRADE_STOCK)
-    rows = rate([*stock, new], inputs)
-    assert pcvalue.visit_takes(rows, BOX_RESERVE + 1) == 0
-    # Of the trade stock only what the reserve lacks goes.
-    for headroom in range(2, BOX_RESERVE + 1):
+    plain, new, inputs = spare_pc(ROOM)
+    rows = rate([*plain, new], inputs)
+    assert pcvalue.visit_takes(rows, ROOM + 1) == 0
+    for headroom in range(1, ROOM + 1):
         taken = pcvalue.visit_takes(rows, headroom)
-        assert taken == len(pcvalue.visit(rows, headroom - 1)) <= BOX_RESERVE + 1 - headroom
+        assert taken == len(pcvalue.visit(rows, headroom - 1)) == ROOM + 1 - headroom
     # Every request goes.
-    asked, new, inputs = spare_pc(BOX_REFILL + 2, requested='release')
+    asked, new, inputs = spare_pc(ROOM + 2, requested='release')
     rows = rate([*asked, new], inputs)
-    assert pcvalue.visit_takes(rows, BOX_RESERVE + 1) == 0
-    assert pcvalue.visit_takes(rows, BOX_RESERVE) == BOX_REFILL + 2
-
-
-def test_a_catch_at_the_reserve_is_not_charged_for_the_trade_stock_that_stays():
-    """The next visit takes one of the stock. The rarer ones after it stay, so they are no reason to run."""
-    from pokesim.planning.ledger import BOX_RESERVE
-    # With the old Rattata they are the whole stock.
-    held, new, inputs = spare_pc(pcvalue.TRADE_STOCK - 1, tail=0.05)
-    found = judge(new, held, inputs, headroom=BOX_RESERVE, room=BOX_RESERVE)
-    assert found.keep and found.replaces == (held[-1],)
+    assert pcvalue.visit_takes(rows, ROOM + 1) == 0
+    assert pcvalue.visit_takes(rows, ROOM) == ROOM + 2
 
 
 def test_the_only_copy_of_a_species_may_cost_a_rarer_spare():
-    held, new, inputs = spare_pc(pcvalue.TRADE_STOCK, tail=0.05, first=0.05)
+    held, new, inputs = spare_pc(4, tail=0.05, first=0.05)
     alone = [entry for entry in held if entry.dex != 19]
-    for room in (2, 3, 4, 5):
+    for room in range(1, 6):
         found = judge(new, alone, inputs, headroom=room, room=room)
         assert found.keep and found.reason == 'Only copy' and found.replaces
-        assert pcvalue.release_bar(rate([*alone, new], inputs), 1) is None
-    # The last place is for a swap.
-    assert not judge(new, alone, inputs, headroom=1, room=1).keep
-
-
-@pytest.mark.parametrize('second, hard', [
-    (dict(dvs=SHINY), {}), (dict(dvs=(5,) * 5), {155: 2}), (dict(dvs=(5,) * 5, origin='gift'), {}),
-    (dict(dvs=(5,) * 5, origin='reward'), {})], ids=['shiny', 'starter', 'gift', 'reward'])
-def test_a_common_species_held_nowhere_never_costs_a_shiny_or_a_copy_hard_to_replace(second, hard):
-    """A full PC is where the plain ones are used up, so the next to go is one of these."""
-    tails = {(4,) * 5: 0.3, (15,) * 5: 1e-4, (5,) * 5: 0.05}
-    inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 1e-3), hard=hard)
-    first = dict(second, dvs=SHINY if second['dvs'] == SHINY else (15,) * 5)
-    held = [mon(155, (0, 0), level=100, **first), mon(155, (0, 1), **second)]
-    new = mon(19, (9, 0), 5, dvs=(4,) * 5)
-    rows = rate([*held, new], inputs)
-    assert [row.entry for row in pcvalue.releases(rows, 1)] == [held[1]] and rows[-1].reason == 'Only copy'
-    for room in (2, 3, 4, 5):
-        found = judge(new, held, inputs, headroom=room, room=room)
-        assert not found.keep and found.reason == pcvalue.PUSHES_OUT
-    assert pcvalue.release_bar(rows, 1) == rows[1].rarity
-    # With a plain spare to go instead it is caught.
-    plain = [mon(16, (0, 2), dvs=(15,) * 5), mon(16, (0, 3), dvs=(5,) * 5)]
-    found = judge(new, [*held, *plain], inputs, headroom=5, room=5)
-    assert found.keep and found.replaces == (plain[1],)
 
 
 # Every boxed Pokémon is the only copy of its species, so nothing may go.
 ONLY_COPIES = [mon(16, (0, 0), dvs=HELD), *(mon(dex, (0, dex)) for dex in range(20, 38))]
-
-
-def test_the_last_slot_takes_an_upgrade_even_when_every_boxed_copy_is_the_only_one():
-    reserve = pcvalue.UPGRADE_RESERVE
-    rows = rate([*ONLY_COPIES, mon(16, (-1, 0), dvs=RAREST)], TABLE)
-    assert pcvalue.deadlocked(rate(ONLY_COPIES, TABLE), 0) and pcvalue.upgrade(rows)
-    assert pcvalue.worth(rows, headroom=reserve, room=reserve).keep
-    assert [row.entry for row in pcvalue.releases(rows, 1)] == [ONLY_COPIES[0]]
-    assert not pcvalue.worth(rate([*ONLY_COPIES, mon(16, (-1, 0), dvs=RARER)], TABLE), room=reserve).keep
-    trained = Entry(**{**vars(ONLY_COPIES[0]), 'level': 30, 'stat_exp': (30000,) * 5})
-    assert not pcvalue.worth(rate([trained, *ONLY_COPIES[1:], mon(16, (-1, 0), dvs=RAREST)], TABLE), room=reserve).keep
-
-
-def test_only_an_upgrade_may_take_the_reserved_slot():
-    needed = Inputs(demand={16: 2}, rarity=TABLE.rarity)
-    rows = rate([*ONLY_COPIES, mon(16, (-1, 0), dvs=(0, 2, 2, 2, 2))], needed)
-    assert pcvalue.worth(rows).keep and pcvalue.worth(rows, room=pcvalue.UPGRADE_RESERVE + 1).keep
-    assert not pcvalue.worth(rows, room=pcvalue.UPGRADE_RESERVE).keep
 
 
 AT_100 = 1059860
@@ -877,16 +659,6 @@ def test_an_equal_copy_is_beaten_by_levels_only_below_level_100(level, experienc
     assert pcvalue.worth_levels(rate([young, twin], TABLE), young, [18], False, AT_100) is worth
 
 
-def test_a_copy_kept_only_for_its_training_is_not_worth_more_levels():
-    # The more trained copy takes the species' one Trained floor. The other goes once the spares are gone.
-    young = mon(16, (0, 0))
-    worked = Entry(**{**vars(young), 'stat_exp': (30000,) * 5})
-    best = Entry(**{**vars(mon(18, (0, 1), level=100, dvs=(15,) * 5)), 'stat_exp': (60000,) * 5})
-    at_last_stage = rate([Entry(**{**vars(worked), 'group': (18, 0)}), best], TABLE)[0]
-    assert (at_last_stage.status, at_last_stage.reason) == ('kept', 'Trained')
-    assert not pcvalue.worth_levels(rate([worked, best], TABLE), worked, [18], False, AT_100)
-
-
 def test_a_pc_that_could_not_be_rated_stops_no_training():
     young = mon(16, (0, 0))
     rows = rate([young, mon(18, (0, 1), dvs=(15,) * 5)], TABLE)
@@ -897,43 +669,35 @@ def test_a_pc_that_could_not_be_rated_stops_no_training():
 SPARE_HELD, ARRIVAL_HELD = mon(16, (0, 40), dvs=(0, 2, 2, 2, 2)), mon(16, (0, 40), dvs=(0, 2, 2, 2, 2), friend=1)
 
 
-@pytest.mark.parametrize('room, extra, last, home, shut, shut_entry, shut_shiny', [
-    (None, [], False, True, False, False, False),
-    (2, [], False, True, False, False, False),
-    (1, [], True, True, True, False, True),
-    (1, [ARRIVAL_HELD], True, True, True, False, False),
-    (1, [SPARE_HELD], True, True, False, False, False),
-    (0, [], True, False, True, True, True),
-    (0, [ARRIVAL_HELD], True, False, True, True, True),
-    (0, [SPARE_HELD], True, False, False, False, False),
+@pytest.mark.parametrize('room, extra, shut, shut_entry', [
+    (None, [], False, False),
+    (2, [], False, False),
+    (1, [], True, False),
+    (1, [ARRIVAL_HELD], False, False),
+    (1, [SPARE_HELD], False, False),
+    (0, [], True, True),
+    (0, [ARRIVAL_HELD], False, False),
+    (0, [SPARE_HELD], False, False),
 ])
-def test_the_rule_for_the_last_free_place_of_all_six_games(room, extra, last, home, shut, shut_entry, shut_shiny):
+def test_the_rule_for_the_last_free_place_of_all_six_games(room, extra, shut, shut_entry):
     rated = lambda: rate([*ONLY_COPIES, *extra], TABLE)  # noqa: E731
-    assert (pcvalue.last_place(room), pcvalue.comes_home(room)) == (last, home)
-    assert (pcvalue.full(room, rated), pcvalue.full(room, rated, True), pcvalue.shiny_full(room, rated)) == (
-        shut, shut_entry, shut_shiny)
+    assert (pcvalue.full(room, rated), pcvalue.full(room, rated, True)) == (shut, shut_entry)
 
 
 def test_the_pc_is_rated_for_a_catch_only_at_the_last_place():
     asked = []
 
-    def added():
+    def rated():
         asked.append(1)
-        return rate([*ONLY_COPIES, mon(99, (-1, 0))], TABLE)
-    assert pcvalue.takes_reserve(None, added, False) and pcvalue.takes_reserve(2, added, False) and not asked
-    assert pcvalue.takes_reserve(1, added, True) and not pcvalue.takes_reserve(1, added, False) and len(asked) == 2
+        return rate(ONLY_COPIES, TABLE)
+    assert not pcvalue.full(None, rated) and not pcvalue.full(2, rated) and not pcvalue.full(1, rated, True) and not asked
+    assert pcvalue.full(1, rated) and len(asked) == 1
 
 
-def test_only_a_missing_entry_takes_the_last_slot_when_no_release_can_follow():
-    reserve = pcvalue.UPGRADE_RESERVE
-    rows = rate([*ONLY_COPIES, mon(99, (-1, 0))], TABLE)
-    assert pcvalue.reserve_allows(rows, reserve, missing=True) and not pcvalue.reserve_allows(rows, 0, missing=True)
-    assert pcvalue.worth(rows, missing=True, headroom=reserve, room=reserve).keep
-    # A catch with its own rule, such as a field move's carrier, waits until something may go.
-    assert not pcvalue.reserve_allows(rows, reserve, own_rule=True)
-    assert pcvalue.reserve_allows(rows, reserve + 1, own_rule=True)
-    # A shiny met by chance is always kept.
-    assert pcvalue.reserve_allows(rate([*ONLY_COPIES, mon(99, (-1, 0), dvs=SHINY)], TABLE), reserve)
-    assert pcvalue.boxes_full(True, reserve) and not pcvalue.boxes_full(True, reserve + 1)
-    spare = rate([*ONLY_COPIES, mon(16, (0, 40), dvs=(0, 2, 2, 2, 2)), mon(99, (-1, 0))], TABLE)
-    assert pcvalue.reserve_allows(spare, reserve, own_rule=True)
+def test_only_a_missing_entry_or_a_shiny_takes_the_last_slot_when_no_release_can_follow():
+    new, shiny = mon(99, (-1, 0)), mon(99, (-1, 0), dvs=SHINY)
+    assert judge(new, ONLY_COPIES, TABLE, missing=True, headroom=1, room=1).keep
+    assert judge(new, ONLY_COPIES, TABLE, missing=True, headroom=0, room=0).reason == pcvalue.FULL_LOCKED
+    assert judge(new, ONLY_COPIES, TABLE, headroom=1, room=1).reason == pcvalue.FULL_LOCKED
+    assert judge(shiny, ONLY_COPIES, TABLE, headroom=1, room=1).keep
+    assert pcvalue.boxes_full(True, 0) and not pcvalue.boxes_full(True, 1)
