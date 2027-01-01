@@ -13,8 +13,9 @@ from red_postgame import SPECIES_ID
 
 PIDGEY, PIDGEOTTO = SPECIES_ID[16], SPECIES_ID[17]
 WING_ATTACK, SLASH = 17, 163
-# The run first heals and fetches the Bicycle.
-FRAMES = q.HOUR
+# Only ends a run whose request never does. The run first heals and fetches the Bicycle, and visits may come between two
+# turns of the training, so the request ends after 55 to 81 game minutes.
+FRAMES = 2 * q.HOUR
 
 
 def raise_pidgey(evolve):

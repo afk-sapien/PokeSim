@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from pokesim.pcvalue import rate
-from pokesim.planning import cost, jobs, rotation
+from pokesim.planning import cost, jobs, queue, rotation
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.monitor import STAND_DOWNS
 from pokesim.planning.rotation import TURN
@@ -249,6 +249,18 @@ def test_a_visit_interrupts_a_requests_hunt_which_is_taken_up_again():
     c._end_project(visit, True)
     c._visits_ready = lambda draw: []
     assert begin(c, snapshot, nav)['request'] == asked.running == 'h' and c.project_key == key
+
+
+@pytest.mark.parametrize('level, cut', [(18, True), (19, False)])
+def test_no_visit_cuts_into_a_requested_training_with_one_level_to_go(level, cut):
+    c, snapshot, nav = done()
+    asked = ask(c, queue.Request('t', queue.TRAIN, {'key': 'a key', 'level': 20, 'evolve': False}, label='Train'))
+    c._start(snapshot, nav, {'method': 'train', 'parent': sid(16), 'target_level': 20, 'initial_level': 17, 'request': 't', 'key': 't'},
+             None, None)
+    asked.run('t')
+    asked.reached('t', level)
+    c.returned_events, c.look_again = dict(FOSSIL), 0
+    assert (c._pick_visit(snapshot, nav) is not None) is cut
 
 
 @pytest.mark.parametrize('running', ['marathon', 'battle', 'legendary'])

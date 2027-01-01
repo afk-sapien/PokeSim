@@ -100,7 +100,7 @@ A person can skip a turn or move it up. A skipped turn counts as had, so another
 
 ### Visits
 
-A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request. They look for a visit or an errand once a minute during a turn. The chase of a returned roaming beast is long work and takes turns with the catches.
+A short visit cuts into any long turn, also into a request's hunt, the one that waited longest first. Then the turn goes on with the time it had left. Visits are a fossil, a gift, an egg at the Day Care, an in-game trade and a returned event. None is judged first: a fossil must be fetched to know whether it is better. A visit waits for the end of a battle or a marathon, and for a training a person asked for that has one level to go. Gold, Silver and Crystal also run their short errands, such as a stone or a Game Corner prize, before a turn, but not before a request. They look for a visit or an errand once a minute during a turn. The chase of a returned roaming beast is long work and takes turns with the catches.
 
 ### Places to see
 
