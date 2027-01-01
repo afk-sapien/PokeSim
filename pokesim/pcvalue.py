@@ -418,10 +418,11 @@ def _rate(entries, inputs, needed):
     for dex, copies in species.items():
         need, own = needed(dex), needed(dex) - inputs.demand.get(dex, 0)
         rated = _ranked(copies, inputs)
-        # The one that stays comes first, and the plain one beside a shiny counts as the next.
+        # The one that stays comes first. A plain level 100 goes last while the shiny that stays still trains.
         best = keeper(rated)
         rated = [best, *(row for row in rated if row is not best)]
-        beside = next((row for row in rated if not shiny(row.entry)), None) if shiny(best.entry) and best.entry.level < 100 else None
+        beside = (next((row for row in rated if not shiny(row.entry) and row.entry.level >= 100), None)
+                  if shiny(best.entry) and best.entry.level < 100 else None)
         stock = [row.entry for row in rated if row.entry.stock and not row.entry.role][:ROLE_COPIES]
         letters = set()
         for index, row in enumerate(rated):

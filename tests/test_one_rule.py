@@ -49,9 +49,9 @@ def test_a_second_level_100_is_as_ordinary_as_any_second():
 
 
 def test_the_order_of_the_groups():
-    """Seconds, then second shinies, second legendaries, Unown letters and last the plain one beside its shiny."""
+    """Seconds, then second shinies, second legendaries, Unown letters and last the plain level 100 beside its shiny."""
     second, first = mon(19), mon(19, dvs=GOOD)
-    shiny, shiny_low, plain = mon(level=50, dvs=SHINY), mon(dvs=(2, 10, 10, 10, 10)), mon()
+    shiny, shiny_low, plain = mon(level=50, dvs=SHINY), mon(dvs=(2, 10, 10, 10, 10)), mon(level=100)
     legend, legend_low = mon(150, level=70), mon(150, level=70, dvs=(0, 0, 0, 0, 2))
     letter, letter_low = mon(UNOWN, dvs=GOOD), mon(UNOWN)
     assert letter.group != letter_low.group
@@ -72,15 +72,39 @@ def test_a_plain_one_beside_a_shiny_that_still_trains_goes_last():
     assert (plain.status, plain.reason) == ('kept', BESIDE) and may_go(plain) and not gives(plain)
 
 
+def test_a_plain_one_below_100_beside_a_shiny_is_an_ordinary_second():
+    low, second, shiny = mon(level=60), mon(19, dvs=(0, 5, 5, 5, 5)), mon(level=40, dvs=SHINY)
+    assert leaves(mon(19, dvs=GOOD), shiny, second, low, mon(dvs=(2, 10, 10, 10, 10)))[:2] == [low, second]
+
+
 @pytest.mark.parametrize('more', [{'locked': True}, {'role': True}])
-def test_a_locked_one_and_one_in_a_plan_stay(more):
-    kept = mon(**more)
-    assert leaves(kept, mon(dvs=GOOD)) == []
+@pytest.mark.parametrize('dex, level, dvs', [(16, 5, PLAIN), (16, 100, PLAIN), (16, 50, SHINY), (150, 70, PLAIN), (UNOWN, 5, PLAIN)])
+def test_a_locked_one_and_one_in_a_plan_stay(more, dex, level, dvs):
+    kept = mon(dex, level, dvs, **more)
+    assert leaves(kept, mon(dex, 100, GOOD), mon(dex, 100, (15, 10, 10, 10, 10))) != [kept]
+    assert kept not in leaves(kept, mon(dex, 100, GOOD), mon(dex, 100, (15, 10, 10, 10, 10)))
+    assert not full(0, lambda: rate([kept, mon(dex), mon(dex)]))
 
 
 def test_an_egg_and_the_party_stay():
     member = Entry(None, (16, 0), '#16', 5, dvs=PLAIN)
-    assert leaves(mon(egg=True), member, mon(dvs=GOOD)) == []
+    egg = mon(egg=True)
+    assert leaves(egg, member, mon(dvs=GOOD)) == []
+    # An egg is no copy that stays, so the only hatched one does.
+    assert leaves(egg, mon()) == []
+
+
+@pytest.mark.parametrize('dvs', [PLAIN, SHINY])
+def test_a_member_put_down_at_this_visit_stays(dvs):
+    member = mon(dvs=dvs)
+    assert leaves(member, mon(level=100, dvs=(15, 10, 10, 10, 10)), inputs=Inputs(team=frozenset({(16, dvs)}))) == []
+
+
+def test_a_missing_stage_keeps_the_copies_it_needs_until_the_end():
+    line = Inputs(evolutions={16: (17,), 17: (18,), 18: ()}, owned=frozenset({16, 19}))
+    best, second, third, spare = mon(dvs=GOOD), mon(dvs=(5, 9, 9, 9, 9)), mon(), mon(19)
+    gone = leaves(best, second, third, spare, mon(19, dvs=GOOD), inputs=line)
+    assert gone[:2] == [third, spare] and best not in gone
 
 
 def test_what_a_person_asked_to_release_goes_first_and_with_room_to_spare():
