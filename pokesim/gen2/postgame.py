@@ -294,11 +294,11 @@ def unfinished_leads(policy, snapshot):
 
 def quality(policy, snapshot, current_time):
     """A hunt for a better copy of a species held, or None."""
-    from .collection import wanted
+    from .collection import filled_lately, wanted
     from .release import keeps_another
     rows = huntable(policy, snapshot, current_time)
     found = {species: rows[species] for species in {mon.species for mon in held(snapshot)} & rows.keys()
-             if best_tail(policy, snapshot, species) > PERFECT
+             if not filled_lately(policy, species) and best_tail(policy, snapshot, species) > PERFECT
              and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
              and keeps_another(policy, snapshot, species, dvs=(15,) * 5)
              and not any(policy.leaves_wild(snapshot, species, level)
@@ -318,9 +318,10 @@ def quality(policy, snapshot, current_time):
 
 def shiny(policy, snapshot, current_time):
     """A hunt for a shiny of a species held without one, or None."""
+    from .collection import filled_lately
     from .places import blocked
     kept, found = held(snapshot), {}
-    plain = {mon.species for mon in kept} - {mon.species for mon in kept if mon.shiny}
+    plain = {mon.species for mon in kept if not filled_lately(policy, mon.species)} - {mon.species for mon in kept if mon.shiny}
     for species, open_rows in huntable(policy, snapshot, current_time).items():
         rows = [row for row in open_rows if not standing_down(policy, f'shiny:{row["map"]}')]
         if species in plain and rows and 'shiny' not in blocked(policy, species):

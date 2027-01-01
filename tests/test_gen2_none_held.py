@@ -129,6 +129,39 @@ def test_a_second_copy_still_takes_the_place_of_one_that_goes(world):
     assert keeps_another(policy, short, PIDGEY, dvs=(15, 15, 15, 15, 14))
 
 
+def test_a_species_that_came_back_is_not_hunted_for_a_better_copy_or_a_shiny_for_two_game_days(world, monkeypatch):
+    import json
+
+    from pokesim.gen2 import postgame
+    from pokesim.gen2.release import keeps_another
+    policy, state = world
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {
+        species: [{'species': species, 'map': 1, 'method': 'grass', 'time': 'any', 'chance': 30, 'level': 5}]
+        for species in (PIDGEY, RATTATA)})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    policy.clock = 0
+
+    def second():
+        """What a hunt for a better copy and one for a shiny may go for."""
+        found = set()
+        monkeypatch.setattr(postgame, 'nearest', lambda policy, snapshot, kind, rows: found.update(rows))
+        postgame.quality(policy, here, 'day')
+        better, found = found, set()
+        postgame.shiny(policy, here, 'day')
+        return better, found
+    here = state(mon(PIDGEY), mon(SENTRET))
+    collection.note_filled(policy, here)
+    here = state(mon(PIDGEY), mon(SENTRET), mon(RATTATA))
+    collection.note_filled(policy, here)
+    policy.collection = json.loads(json.dumps(policy.collection))
+    assert second() == ({PIDGEY}, {PIDGEY})
+    # One met by chance is still caught.
+    assert keeps_another(policy, here, RATTATA, dvs=(15, 15, 15, 15, 14))
+    policy.clock = 48 * 216000
+    collection.note_filled(policy, here)
+    assert second() == ({PIDGEY, RATTATA}, {PIDGEY, RATTATA}) and not policy.collection['filled']
+
+
 def test_the_battle_takes_the_first_one_it_meets_however_common(world):
     from pokesim.gen2.policy import Policy
     from pokesim.gen2.release import keeps_another

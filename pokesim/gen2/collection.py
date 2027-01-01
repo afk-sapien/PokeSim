@@ -14,6 +14,7 @@ from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_TILE, GEN2_PACE
 from ..planning.jobs import CATCH, MARATHON, distinct
 from ..planning.ledger import FIELD_MOVES
 from ..planning.rotation import TURN
+from ..planning.sights import DAY
 from ..planning.stance import HUNT
 from ..progress_events import READ_FRAMES
 from .menus import ChangeBox, FieldMove, Storage, Teach, Use
@@ -416,6 +417,24 @@ def none_held(policy, snapshot):
             return any(stage in here or later(stage) for stage in leads.get(species, ()))
         return {species: later(species) for species in encounter_species(policy) & set(snapshot.owned) - here}
     return facts(policy).answer('none held', (snapshot.party, snapshot.stored, daycare, snapshot.owned), find)
+
+
+def note_filled(policy, snapshot):
+    """Between two turns, keep the clock at which a species of none_held came back (filled_lately)."""
+    if 'red' not in getattr(policy, 'completed', ()):
+        return
+    state, here = policy.collection, held_counts(policy, snapshot).keys()
+    empty = set(state.get('empty', ()))
+    filled = {species: since for species, since in state.get('filled', {}).items() if filled_lately(policy, int(species))}
+    state['filled'] = filled | {str(species): policy.clock for species in empty & here}
+    state['empty'] = sorted(empty - here | none_held(policy, snapshot).keys())
+
+
+def filled_lately(policy, species):
+    """Whether the first copy of ``species`` came back in the last two game days. A first plain one is the easiest to
+    beat, so a hunt for a better copy or a shiny would go straight for the same species again."""
+    since = policy.collection.get('filled', {}).get(str(species))
+    return since is not None and policy.clock - since < 2 * DAY
 
 
 def fetched(policy, snapshot, species):
