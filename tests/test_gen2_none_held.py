@@ -95,6 +95,40 @@ def test_its_turn_is_a_catch_that_stands_behind_the_missing_entries(world):
     assert jobs.hunt(policy, state(mon(RATTATA)), RATTATA).kind == 'better'
 
 
+# Two free places, three, and only the last one, with six in the party.
+TWO, THREE, LAST = ((20,) * 13 + (20 - free,) for free in (2, 3, 1))
+
+
+@pytest.mark.parametrize('counts, open_', [(TWO, False), (THREE, True), (LAST, False)])
+def test_the_first_place_beside_the_last_one_is_for_a_species_none_is_held_of(world, monkeypatch, counts, open_):
+    from pokesim.gen2 import postgame
+    from pokesim.gen2.release import keeps_another
+    policy, state = world
+    monkeypatch.setattr(postgame, 'hunt_balls', lambda *args: 100)
+    party = tuple(mon(157, box=None, level=100, position=place) for place in range(6))
+    short = state(mon(PIDGEY), mon(SENTRET), party=party, box_counts=counts)
+    # The hunts for a second copy, and a better Pidgey that turns up.
+    assert [postgame.hunting(policy, short, kind) for kind in ('quality', 'shiny')] == [open_] * 2
+    assert keeps_another(policy, short, PIDGEY, dvs=(15, 15, 15, 15, 14)) is open_
+    # A Rattata, which none is held of, comes in there, and never on the last place.
+    assert (hunted(policy, short) == RATTATA) is (counts != LAST) is keeps_another(policy, short, RATTATA, dvs=WORST)
+    policy.demand = {PIDGEY: 1}
+    assert keeps_another(policy, short, PIDGEY, dvs=(15, 15, 15, 15, 14)) is (counts != LAST)
+    policy.demand = {}
+    # With one held of each the second copies have the place again.
+    whole = state(mon(PIDGEY), mon(SENTRET), mon(RATTATA), party=party, box_counts=counts)
+    assert postgame.hunting(policy, whole) is (counts != LAST)
+
+
+def test_a_second_copy_still_takes_the_place_of_one_that_goes(world):
+    from pokesim.gen2.release import keeps_another
+    policy, state = world
+    party = tuple(mon(157, box=None, level=100, position=place) for place in range(6))
+    spares = [mon(PIDGEY, position=place, level=5, dvs=(place, 2, 2, 2, 2)) for place in range(8)]
+    short = state(*spares, mon(SENTRET), party=party, box_counts=TWO)
+    assert keeps_another(policy, short, PIDGEY, dvs=(15, 15, 15, 15, 14))
+
+
 def test_the_battle_takes_the_first_one_it_meets_however_common(world):
     from pokesim.gen2.policy import Policy
     from pokesim.gen2.release import keeps_another

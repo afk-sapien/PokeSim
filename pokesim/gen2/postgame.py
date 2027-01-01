@@ -207,8 +207,8 @@ def done(policy, snapshot, activity, current_time):
 
 def hunting(policy, snapshot, kind='quality'):
     """Whether a hunt of ``kind`` may start now."""
-    from .release import full, shiny_full
-    return (not (shiny_full if kind == 'shiny' else full)(policy, snapshot) and snapshot.can_catch
+    from .release import full, second_room, shiny_full
+    return (not (shiny_full if kind == 'shiny' else full)(policy, snapshot, room=second_room) and snapshot.can_catch
             and hunt_balls(policy, snapshot) >= HUNT_BALLS)
 
 
