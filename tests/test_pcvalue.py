@@ -760,13 +760,51 @@ def test_the_added_release_is_the_one_a_visit_for_one_less_leaves(seed):
     assert counts == {0, 1}
 
 
-def test_a_catch_visit_comes_only_once_the_reserve_is_spent():
+def spare_pc(count, tail=0.5, first=0.5, **fields):
+    """Rows of a PC with a best copy and one plain spare of ``count`` species, the first spare of rarity ``first`` and the
+    others of ``tail``, beside one Rattata, and a new Rattata twice as rare as that one."""
+    tails = {(1,) * 5: first, (2,) * 5: tail, (3,) * 5: 0.9, (4,) * 5: 0.3}
+    inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 0.01))
+    held = [entry for index in range(count) for entry in (
+        mon(30 + index, (0, 2 * index), dvs=(15,) * 5),
+        mon(30 + index, (0, 2 * index + 1), dvs=(2 if index else 1,) * 5, **fields))]
+    return [*held, mon(19, (1, 0), dvs=(3,) * 5)], mon(19, (9, 0), 5, dvs=(4,) * 5), inputs
+
+
+def test_a_catch_visit_takes_what_the_visit_itself_takes():
     from pokesim.planning.ledger import BOX_REFILL, BOX_RESERVE
-    assert pcvalue.catch_visit(BOX_RESERVE + 1) == 0
-    assert pcvalue.catch_visit(BOX_RESERVE) == BOX_REFILL - BOX_RESERVE + 1
-    assert pcvalue.catch_visit(1) == BOX_REFILL
-    assert pcvalue.catch_visit(BOX_RESERVE + 1, requests=3) == 0
-    assert pcvalue.catch_visit(1, requests=BOX_REFILL + 2) == BOX_REFILL + 2
+    stock, new, inputs = spare_pc(pcvalue.TRADE_STOCK)
+    rows = rate([*stock, new], inputs)
+    assert pcvalue.visit_takes(rows, BOX_RESERVE + 1) == 0
+    # Of the trade stock only what the reserve lacks goes.
+    for headroom in range(2, BOX_RESERVE + 1):
+        taken = pcvalue.visit_takes(rows, headroom)
+        assert taken == len(pcvalue.visit(rows, headroom - 1)) <= BOX_RESERVE + 1 - headroom
+    # Every request goes.
+    asked, new, inputs = spare_pc(BOX_REFILL + 2, requested='release')
+    rows = rate([*asked, new], inputs)
+    assert pcvalue.visit_takes(rows, BOX_RESERVE + 1) == 0
+    assert pcvalue.visit_takes(rows, BOX_RESERVE) == BOX_REFILL + 2
+
+
+def test_a_catch_at_the_reserve_is_not_charged_for_the_trade_stock_that_stays():
+    """The next visit takes one of the stock. The rarer ones after it stay, so they are no reason to run."""
+    from pokesim.planning.ledger import BOX_RESERVE
+    # With the old Rattata they are the whole stock.
+    held, new, inputs = spare_pc(pcvalue.TRADE_STOCK - 1, tail=0.05)
+    found = judge(new, held, inputs, headroom=BOX_RESERVE, room=BOX_RESERVE)
+    assert found.keep and found.replaces == (held[-1],)
+
+
+def test_the_only_copy_of_a_species_may_cost_a_rarer_spare():
+    held, new, inputs = spare_pc(pcvalue.TRADE_STOCK, tail=0.05, first=0.05)
+    alone = [entry for entry in held if entry.dex != 19]
+    for room in (2, 3, 4, 5):
+        found = judge(new, alone, inputs, headroom=room, room=room)
+        assert found.keep and found.reason == 'Only copy' and found.replaces
+        assert pcvalue.release_bar(rate([*alone, new], inputs), 1) is None
+    # The last place is for a swap.
+    assert not judge(new, alone, inputs, headroom=1, room=1).keep
 
 
 # Every boxed Pokémon is the only copy of its species, so nothing may go.

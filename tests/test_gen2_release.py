@@ -447,13 +447,16 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
 
 
 SPREAD = [even(3), even(6), even(9), even(11), even(13)]
-# Case: (whether a needed Pidgey is hunted, its PC). Of all 65,536 DV rolls the battle keeps under 1% with rare
-# spares, none in the last slot, 90% with plain spares and every one with room.
+def last_slot(level):
+    party = [mon(19, box=None, position=i, moves=(33,)) for i in range(6)]
+    return False, lambda: snapshot([mon(19, level=level)], party, boxes=(20,) * 13 + (19,))
+
+
+# Case: (whether a needed Pidgey is hunted, its PC). None is held, so one may cost a rarer spare (pcvalue.worth_any), but
+# never the last slot.
 PREREQUISITE_CASES = {
-    # The rare ones stand in front, where the trade stock is, so the visit would come to them last.
-    'rare spares': (False, lambda: snapshot([mon(19, position=i, dvs=SPREAD[4 - i // 3]) for i in range(12)])),
-    'last slot': (False, lambda: snapshot([mon(19)], [mon(19, box=None, position=i, moves=(33,)) for i in range(6)],
-                                          boxes=(20,) * 13 + (19,))),
+    'rare spares': (True, lambda: snapshot([mon(19, position=i, dvs=SPREAD[4 - i // 3]) for i in range(12)])),
+    'last slot': last_slot(20), 'last slot later': last_slot(21),
     'plain spares': (True, lambda: snapshot([mon(19, position=i, dvs=even(6)) for i in range(12)])),
     'roomy': (True, lambda: snapshot([mon(19, position=i, dvs=SPREAD[i % 5]) for i in range(12)], boxes=(10,) * 14)),
 }
@@ -474,7 +477,7 @@ def prerequisite_hunt(case):
 
 
 @pytest.mark.parametrize('case', list(PREREQUISITE_CASES))
-def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in_a_hundred(monkeypatch, case):
+def test_a_prerequisite_hunt_is_refused_only_at_the_last_slot(monkeypatch, case):
     # The hunt asks the battle's own rule for the commonest of the rarest 1% of copies.
     from pokesim.gen2 import collection
     from pokesim.gen2.release import keeps_another
@@ -483,7 +486,7 @@ def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in
     monkeypatch.setattr('pokesim.gen2.ledger.no_ball', lambda policy, snapshot, species: False)
     monkeypatch.setattr('pokesim.gen2.ledger.spare_throw', lambda data, snapshot, species: True)
     policy, view, hunted = prerequisite_hunt(case)
-    assert keeps_another(policy, view, 16, dvs=(15,) * 5) is (case != 'last slot')
+    assert keeps_another(policy, view, 16, dvs=(15,) * 5) is hunted
     assert collection.hunt_refused(policy, view, 16) is not hunted
     assert collection.hunt_wanted(policy, view)(16) is hunted
     policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}
@@ -517,12 +520,12 @@ def test_a_refused_hunt_starts_once_for_each_pc_change_that_lets_its_catch_pass(
     monkeypatch.setattr(collection, 'usable', lambda policy, snapshot, row, items: True)
     monkeypatch.setattr(collection, 'deferred', lambda policy, snapshot, species: False)
     monkeypatch.setattr(collection, 'encounter_points', lambda policy, snapshot, mid, method, rare=False: [(5, 5, 0)])
-    policy = prerequisite_hunt('rare spares')[0]
+    policy = prerequisite_hunt('last slot later')[0]
     policy.nav = SimpleNamespace(walk=lambda snapshot, mid: [], regions=SimpleNamespace(route=lambda *args, **kwargs: []))
     views = {case: prerequisite_hunt(case)[1:] for case in PREREQUISITE_CASES}
     policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30, 'started': 0}
-    order = (['rare spares', 'rare spares'] + ['last slot', 'rare spares'] * 3 + ['roomy', 'plain spares'] * 2
-             + ['rare spares', 'roomy'] * 3 + ['last slot', 'last slot', 'plain spares'])
+    order = (['last slot later'] * 2 + ['last slot', 'last slot later'] * 3 + ['roomy', 'plain spares'] * 2
+             + ['last slot later', 'rare spares'] * 3 + ['last slot', 'last slot', 'plain spares'])
     starts, drops = 0, 0
     for decision, case in enumerate(order):
         view, hunted = views[case]
@@ -545,10 +548,10 @@ def test_a_pc_change_that_leaves_a_hunt_refused_keeps_its_stand_down(monkeypatch
     from pokesim.gen2 import collection
     from pokesim.gen2.standdown import hunt_key, monitor, standing_down
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
-    policy = prerequisite_hunt('rare spares')[0]
+    policy = prerequisite_hunt('last slot later')[0]
     target = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30, 'started': 0}
     first = policy.clock
-    for decision, case in enumerate(['rare spares', 'last slot'] * 4):
+    for decision, case in enumerate(['last slot later', 'last slot'] * 4):
         policy.clock = first + 1000 * decision
         policy.collection['target'] = dict(target)
         view = prerequisite_hunt(case)[1]
@@ -557,7 +560,7 @@ def test_a_pc_change_that_leaves_a_hunt_refused_keeps_its_stand_down(monkeypatch
     asked, refused = [], collection.hunt_refused
     monkeypatch.setattr(collection, 'hunt_refused', lambda *args: asked.append(args) or refused(*args))
     for _ in range(3):
-        collection.lift_refusals(policy, prerequisite_hunt('rare spares')[1])
+        collection.lift_refusals(policy, prerequisite_hunt('last slot later')[1])
     assert len(asked) == 1
     collection.lift_refusals(policy, prerequisite_hunt('roomy')[1])
     assert not standing_down(policy, hunt_key(16))
