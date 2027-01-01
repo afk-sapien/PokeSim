@@ -1,5 +1,6 @@
 {
  "frames": 216000,
+ "note": "The database_commits of red, red-first and gold hold about 20 writes that only shrink an old, too long receipt record (state/tracking.py trim_activity_receipts). Lower them when the fixtures are next made from a save that is already down to 100,000 receipts.",
  "games": {
   "red": {
    "memory_decodes": {"count": 14938, "same": 10623},
@@ -13,7 +14,7 @@
    "walk_lists": {"count": 12, "same": 6},
    "save_descriptions": {"count": 21, "same": 0},
    "store_parses": {"count": 409, "same": 269},
-   "database_commits": {"count": 583, "same": 0}
+   "database_commits": {"count": 603, "same": 0}
   },
   "gold": {
    "memory_decodes": {"count": 13574, "same": 6225},
@@ -27,7 +28,7 @@
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 18, "same": 0},
    "store_parses": {"count": 390, "same": 266},
-   "database_commits": {"count": 600, "same": 0}
+   "database_commits": {"count": 622, "same": 0}
   },
   "crystal": {
    "memory_decodes": {"count": 13840, "same": 7243},
@@ -55,7 +56,7 @@
    "walk_lists": {"count": 13, "same": 5},
    "save_descriptions": {"count": 21, "same": 0},
    "store_parses": {"count": 411, "same": 269},
-   "database_commits": {"count": 582, "same": 0}
+   "database_commits": {"count": 619, "same": 0}
   },
   "gold-first": {
    "memory_decodes": {"count": 13578, "same": 6433},
