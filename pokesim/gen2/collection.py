@@ -1242,7 +1242,7 @@ def before_turns(rungs, mem, Goal, current_time, eggs):
         return
     if not asked:
         passing(rungs, mem, Goal, current_time)
-    if rungs.survey or asked or not rungs.active():
+    if rungs.survey or not (rungs.policy.requests.last_level if asked else rungs.active()):
         short_work(rungs, mem, Goal, eggs)
     turns.looked = None if rungs.active() and not alone(rungs) else rungs.policy.clock
 

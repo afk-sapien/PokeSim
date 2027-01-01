@@ -12,7 +12,7 @@ from pokesim.gen2.turns import Turns
 from pokesim.planning.jobs import BETTER, BREED, CATCH, EVOLVE, EXPLORE, MARATHON, SHINY, TRAIN
 from pokesim.planning.rotation import HUNT_TURN, TURN
 from test_gen2_less_waiting import clock, expedition, lead, mon, snapshot, stub_activities
-from test_gen2_requests import hunt, queue
+from test_gen2_requests import hunt, queue, train
 
 ROW = {'map': 5, 'method': 'grass', 'species': None, 'time': 'any', 'chance': 30}
 STEP = 60 * 60
@@ -236,6 +236,18 @@ def test_a_visit_goes_before_a_persons_request_and_an_errand_or_a_turn_does_not(
     assert run.decide() == 'request'
     run.policy.requests = queue()
     assert run.decide() == 'stones'
+
+
+def test_no_visit_cuts_into_a_requested_training_with_one_level_to_go(run, monkeypatch):
+    monkeypatch.setattr(requests, 'BUILDS', {'train': ('training', lambda *args: (run.goal('request'), None))})
+    run.open, asked = dict(ALL), queue(train('a key', level=20, ident='a'))
+    run.policy.requests = asked
+    assert run.decide() == 'request' and asked.running == 'a'
+    run.due = {'gifts'}
+    asked.reached('a', 19)
+    assert run.decide() == 'request'
+    asked.reached('a', 18)
+    assert run.decide() == 'gifts'
 
 
 def test_the_visit_that_waited_longest_goes_first(run):

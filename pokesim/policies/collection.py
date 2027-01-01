@@ -2234,7 +2234,7 @@ class Collection:
         """The pick for a short visit that is ready while a longer turn runs, or None. Its start sets the turn
         aside. A request that runs is dropped and taken up again, which keeps what it counted."""
         if (self.project is None or not leaves_for_visit(self.project) or s.in_battle or self.clock < self.look_again
-                or self.day_care_errand is not None):
+                or self.day_care_errand is not None or self.project.get('request') and self.requests().last_level):
             return None
         self.look_again = self.clock + VISIT_LOOK
         draw = Draw(s, nav, None, cache(partial(self.pc_rated, s)), self.let_go)

@@ -61,6 +61,12 @@ class Requests:
         return next((row for row in self if row.id == self.running), None)
 
     @property
+    def last_level(self):
+        """Whether the training that runs has one level to go, which no visit cuts into."""
+        row = self.active
+        return row is not None and row.kind == record.TRAIN and row.level == row.target['level'] - 1
+
+    @property
     def keys(self):
         return self.queue.keys
 

@@ -35,7 +35,7 @@ class Gen2(Side):
         return before
 
     def mew_received(self, emu):
-        return emu.store.get(MYTHICAL)
+        return emu.store.read(MYTHICAL)
 
     def space(self, emu, before):
         from .release import last_place
