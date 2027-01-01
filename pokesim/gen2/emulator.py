@@ -773,8 +773,8 @@ class Emulator(EmulatorBase):
         from .postgame import tail
         reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
         invariants.achieved(self, reasons)
-        kept = self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
-                                                             getattr(self.policy, 'demand', None) or {}))
+        kept = self.supervisor.achievements.credit(collected(
+            self.previous, snapshot, lambda mon: tail(self.data, mon.species, mon.dvs), getattr(self.policy, 'demand', None) or {}))
         watch = getattr(self, 'goal_watch', None)
         improved = watch is not None and watch.take_kept()
         if kept or improved:

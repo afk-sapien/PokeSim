@@ -756,8 +756,8 @@ class Gen2Watch(PlannerMarks):
         self.reasons = self.supervisor.progressed(snapshot, len(self.maps), self.league)
         earned = bool(self.reasons)
         from .gen2.postgame import tail
-        if self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(data, mon),
-                                                         getattr(policy, 'demand', None) or {})):
+        if self.supervisor.achievements.credit(collected(
+                self.previous, snapshot, lambda mon: tail(data, mon.species, mon.dvs), getattr(policy, 'demand', None) or {})):
             earned = True
         if policy is not None:
             from .gen2 import marathon
