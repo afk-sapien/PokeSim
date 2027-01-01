@@ -17,18 +17,18 @@
    "database_commits": {"count": 603, "same": 0}
   },
   "gold": {
-   "memory_decodes": {"count": 13574, "same": 6225},
-   "snapshot_parts": {"count": 8930, "same": 496},
-   "observations_stored": {"count": 1061, "same": 36},
-   "goal_drafts": {"count": 3845, "same": 3117},
-   "pc_ratings": {"count": 1063, "same": 441},
-   "pc_rating_calls": {"count": 233, "same": 14},
+   "memory_decodes": {"count": 14021, "same": 6679},
+   "snapshot_parts": {"count": 9458, "same": 739},
+   "observations_stored": {"count": 946, "same": 27},
+   "goal_drafts": {"count": 1142, "same": 763},
+   "pc_ratings": {"count": 811, "same": 346},
+   "pc_rating_calls": {"count": 90, "same": 1},
    "partner_ratings": {"count": 0, "same": 0},
    "stand_down_tables": {"count": 1, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
-   "save_descriptions": {"count": 18, "same": 0},
-   "store_parses": {"count": 213, "same": 85},
-   "database_commits": {"count": 622, "same": 0}
+   "save_descriptions": {"count": 22, "same": 0},
+   "store_parses": {"count": 195, "same": 90},
+   "database_commits": {"count": 643, "same": 0}
   },
   "crystal": {
    "memory_decodes": {"count": 13840, "same": 7243},
@@ -59,32 +59,32 @@
    "database_commits": {"count": 619, "same": 0}
   },
   "gold-first": {
-   "memory_decodes": {"count": 13578, "same": 6433},
-   "snapshot_parts": {"count": 8952, "same": 503},
-   "observations_stored": {"count": 1075, "same": 37},
-   "goal_drafts": {"count": 3935, "same": 3198},
-   "pc_ratings": {"count": 971, "same": 449},
-   "pc_rating_calls": {"count": 134, "same": 14},
+   "memory_decodes": {"count": 14021, "same": 6679},
+   "snapshot_parts": {"count": 9458, "same": 739},
+   "observations_stored": {"count": 946, "same": 27},
+   "goal_drafts": {"count": 1142, "same": 763},
+   "pc_ratings": {"count": 811, "same": 346},
+   "pc_rating_calls": {"count": 90, "same": 1},
    "partner_ratings": {"count": 0, "same": 0},
    "stand_down_tables": {"count": 1, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 22, "same": 0},
-   "store_parses": {"count": 222, "same": 94},
-   "database_commits": {"count": 622, "same": 0}
+   "store_parses": {"count": 195, "same": 90},
+   "database_commits": {"count": 643, "same": 0}
   },
   "crystal-first": {
-   "memory_decodes": {"count": 13728, "same": 7362},
-   "snapshot_parts": {"count": 7620, "same": 1035},
-   "observations_stored": {"count": 929, "same": 54},
-   "goal_drafts": {"count": 630, "same": 579},
-   "pc_ratings": {"count": 808, "same": 118},
-   "pc_rating_calls": {"count": 134, "same": 0},
+   "memory_decodes": {"count": 13728, "same": 6414},
+   "snapshot_parts": {"count": 7511, "same": 248},
+   "observations_stored": {"count": 891, "same": 42},
+   "goal_drafts": {"count": 1850, "same": 1678},
+   "pc_ratings": {"count": 834, "same": 124},
+   "pc_rating_calls": {"count": 277, "same": 0},
    "partner_ratings": {"count": 0, "same": 0},
    "stand_down_tables": {"count": 2, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
-   "save_descriptions": {"count": 23, "same": 0},
-   "store_parses": {"count": 134, "same": 91},
-   "database_commits": {"count": 529, "same": 11}
+   "save_descriptions": {"count": 22, "same": 0},
+   "store_parses": {"count": 181, "same": 103},
+   "database_commits": {"count": 550, "same": 11}
   },
   "crystal-linked": {
    "memory_decodes": {"count": 14061, "same": 7180},
