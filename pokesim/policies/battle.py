@@ -751,13 +751,11 @@ def master_allowed(snapshot, legendary, shiny):
 
 def shiny_refusal(snapshot, refused=False):
     """Why a wild shiny cannot be caught, or None when it can or the battle is no wild shiny. ``refused`` says
-    the upgrade reserve refused the catch this battle."""
+    the full PC refused the catch this battle."""
     if snapshot.in_battle != 1 or not snapshot.enemy_shiny:
         return None
-    if not snapshot.can_catch:
+    if refused or not snapshot.can_catch:
         return 'no storage space'
-    if refused:
-        return 'the last free slot is kept for a better copy'
     if snapshot.battle_type != 0:
         return None
     bag = dict(snapshot.items)

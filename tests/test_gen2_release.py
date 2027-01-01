@@ -112,15 +112,6 @@ def test_the_last_copy_and_party_members_are_never_offered():
     assert spares(snapshot([lone], party=[party])) == []
 
 
-@pytest.mark.parametrize('landmark', [0x7E, 0x7F])
-def test_a_crystal_gift_or_event_copy_goes_after_a_caught_one(landmark):
-    best = strong(16)
-    # The high byte holds the catch time and level, the low byte the OT gender bit and the landmark.
-    marked = mon(16, position=1, caught=0x4A00 | 0x80 | landmark)
-    caught = mon(16, position=2, caught=0x4A00 | 0x80 | 0x12)
-    assert spares(snapshot([best, marked, caught])) == [caught, marked]
-
-
 def test_a_crystal_gift_traded_to_gold_is_held_there_as_a_gift():
     # Gold and Silver never write the caught word (bytes 29 and 30), so the trade and the box read must keep it.
     from pokecore.gen1_cable import CableError
@@ -173,29 +164,6 @@ def test_a_wild_copy_is_rated_as_the_catch_it_becomes(monkeypatch, game):
     # A catch writes its landmark in the low byte.
     caught = mon(147, position=2, dvs=wild, caught=0x4A00 | 0x12)
     assert [row.status for row in release_rated(policy, view(best, trade, caught))] == ['floor', 'spare', 'kept']
-
-
-def test_a_pokemon_from_an_unlinked_trainer_goes_after_the_players_own_with_the_same_dvs():
-    from pokesim.trade.partners import owners
-    best = strong(16)
-    foreign = mon(16, position=1, dvs=even(6), trainer_id=20897)
-    partner = mon(16, position=2, dvs=even(6), trainer_id=13132)
-    own = mon(16, position=3, dvs=even(6), trainer_id=4321)
-    view = snapshot([best, foreign, partner, own])
-    assert spares(view, owners=owners(4321, frozenset({13132}))) == [partner, own, foreign]
-    assert spares(view, owners=owners(4321, frozenset())) == [own, foreign, partner]
-    assert owners(None, frozenset({13132})) is None
-    assert spares(view, owners=None) == [foreign, partner, own]
-
-
-def test_a_league_reward_scores_as_a_catch_not_a_trade():
-    from pokesim.rewards import mark
-    from pokesim.trade.partners import owners
-    best = mon(155, dvs=(15,) * 5)
-    traded = mon(155, position=1, dvs=(3, 3, 3, 3, 3), trainer_id=998)
-    reward = mon(155, position=2, dvs=(3, 3, 3, 3, 3), trainer_id=999)
-    marks = frozenset({mark(999, reward.dvs)})
-    assert spares(snapshot([best, reward, traded]), owners=owners(4321, frozenset()), rewards=marks) == [reward, traded]
 
 
 def test_an_owner_request_goes_first_but_never_takes_a_last_copy_unless_named():

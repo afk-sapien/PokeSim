@@ -25,7 +25,7 @@ def answer(rows):
 def kin(rows):
     """The rows of the incoming copy's species, which the verdict reads (pcvalue.rarest)."""
     dex = rows[-1].entry.dex
-    return [(row.entry.slot, row.score, row.status, row.reason, row.rarity) for row in rows if row.entry.dex == dex]
+    return [(row.entry.slot, row.status, row.reason, row.rarity) for row in rows if row.entry.dex == dex]
 
 
 def offer(dex, dvs):

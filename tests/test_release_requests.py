@@ -57,13 +57,9 @@ def test_attach_gives_a_policy_every_release_input(tmp_path):
     store = Store(tmp_path)
     policy = SimpleNamespace()
     store.attach(policy, 2)
-    store.set('pc_favor', 'shiny')
     store.set_release_request('a', 'release')
     assert policy.release_requests() == {'a': 'release'}
-    assert policy.pc_favor() == 'shiny'
     assert policy.league_marks() == frozenset()
-    store.set('pc_favor', 'anything else')
-    assert policy.pc_favor() is None
 
 
 def test_a_gen1_request_waits_for_a_visit_unless_it_is_kept():
@@ -161,8 +157,6 @@ def test_the_gen1_menu_takes_the_planners_choice():
     # The PC menu ranks with the same call, so release_changed never cancels the menu's pick.
     assert policy.pc.box_target(s, 'party_release', None, {}) == 0
     assert policy.pc.target(s, 'party_release', None, {}) == 2
-    policy.pc_favor = lambda: 'dvs'
-    assert policy.pc.target(s, 'party_release', None, {}) == policy._release_target(s)[1]
 
 
 def test_the_gen1_full_notice_needs_a_full_pc():
@@ -272,32 +266,33 @@ def test_a_gen2_release_request_for_a_pokemon_in_the_queue_is_dropped():
     assert not pending(policy, view) and policy.releases == {}
 
 
-def test_the_pc_api_saves_requests_and_favor_and_shows_each_value(game, monkeypatch):
+def test_the_pc_api_saves_requests_and_shows_each_value(game, monkeypatch):
     client, store, emu = game
+    # A stored value and a page from when the release order could be set.
+    store.set('pc_favor', 'shiny')
     mon = client.get('/api/pokedex/status').json()['storage']['pokemon'][0]
     slot = (mon['box'] - 1, mon['position'] - 1)
-    emu.pc_values.return_value = ({slot: {'score': 40, 'text': 'Score 40', 'status': 'spare', 'reason': '',
-                                          'next': 1, 'requested': None}}, DEADLOCK)
+    emu.pc_values.return_value = ({slot: {'text': 'Its DVs are common', 'place': 'Goes when room is needed', 'reason': '',
+                                          'next': 1}}, DEADLOCK)
     emu.request_release.side_effect = lambda box, position, key, confirm: (
         store.set_release_request(key, 'release') and 'release')
     body = {'key': mon['trade_key'], 'box': mon['box'], 'position': mon['position']}
     assert client.post('/api/pc/release', json=body).json() == {'ok': True, 'request': 'release'}
     emu.request_release.assert_called_once_with(*slot, mon['trade_key'], '')
-    assert client.post('/api/pc/favor', json={'favor': 'dvs'}).status_code == 200
+    assert client.post('/api/pc/favor', json={'favor': 'dvs'}).status_code == 404
     page = client.get('/api/pokedex/status?view=pc').json()
     shown = page['storage']['pokemon'][0]
     assert shown['pc_value']['next'] == 1 and shown['release_requested']
-    assert page['pc_favor'] == 'dvs' and page['pc_deadlock'] == DEADLOCK
+    assert 'pc_favor' not in page and page['pc_deadlock'] == DEADLOCK
     # Without the values the PC answers at once, since only they wait on the game.
     asked = emu.pc_values.call_count
     quick = client.get('/api/pokedex/status?view=pc&values=0').json()
     assert emu.pc_values.call_count == asked
     shown = quick['storage']['pokemon'][0]
     assert 'pc_value' not in shown and shown['release_requested']
-    assert quick['pc_favor'] == 'dvs' and quick['pc_deadlock'] is None
+    assert quick['pc_deadlock'] is None
     assert client.post('/api/pc/release', json={**body, 'cancel': True}).status_code == 200
     assert store.release_requests() == {}
-    assert client.post('/api/pc/favor', json={'favor': 'level'}).status_code == 422
 
 
 def test_the_pc_page_marks_and_cancels_only_the_twin_asked_for(game):
@@ -330,8 +325,7 @@ def test_the_pc_api_refuses_a_kept_pokemon_and_watchers(game, monkeypatch):
     assert refused.status_code == 409 and 'set to Keep' in refused.json()['detail']
     monkeypatch.setattr(config, 'VIEWER_ONLY', True)
     assert client.post('/api/pc/release', json=body).status_code == 403
-    assert client.post('/api/pc/favor', json={'favor': 'shiny'}).status_code == 403
-    assert store.release_requests() == {} and store.pc_favor() is None
+    assert store.release_requests() == {}
 
 
 def test_gen2_pc_values_are_rated_once_until_an_input_changes():
@@ -345,13 +339,15 @@ def test_gen2_pc_values_are_rated_once_until_an_input_changes():
     assert policy.pc_rated(view) is first and pending(policy, view) is False
     asked[key(weak)] = 'release'
     assert policy.pc_rated(view) is not first and pending(policy, view)
+    asked.clear()
+    assert policy.pc_rated(view)[-1].status == 'spare'
     policy.demand = {16: 1}
-    assert 'Wanted in trade' in policy.pc_rated(view)[-1].describe()
+    assert policy.pc_rated(view)[-1].status == 'kept'
 
 
 def test_the_gen1_release_keeps_the_note_of_the_pokemon_it_took():
     from pokesim.policies.strategic import StrategicPolicy
-    cheap, other = stored(1, dvs=(1,) * 5), stored(2, dvs=(3,) * 5)
+    cheap, other = stored(1, dvs=(1,) * 5), stored(2, dvs=(9,) * 5)
     s = gen1_snapshot(best_and(cheap, other), box_counts=(20,) * 12)
     policy = StrategicPolicy(7)
     assert policy._release_target(s) == (0, 1)

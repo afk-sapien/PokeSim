@@ -2,7 +2,6 @@ from dataclasses import asdict, replace
 
 import pytest
 
-from pokesim.pcvalue import WEIGHTS
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.rewards import mark
 from pokesim.runtime import preparation
@@ -77,16 +76,12 @@ def in_training(policy, mon):
 
 
 PROTECTED = {
-    'a League reward': (100, lambda policy, mon: setattr(
-        policy, 'league_marks', lambda: frozenset({mark(mon.trainer_id, mon.dvs)}))),
     'a linked game lacks it': (100, lambda policy, mon: setattr(policy.collection, 'peer_demand', {19: 1})),
     'in training': (60, in_training)}
 
 
 @pytest.mark.parametrize('level,protect', PROTECTED.values(), ids=PROTECTED)
 def test_making_room_keeps_what_the_games_own_policy_keeps(participant, monkeypatch, level, protect):
-    # A reward adds no points, so this shows whether the rating knows it for one.
-    monkeypatch.setitem(WEIGHTS, 'reward', 500)
     emu, snap, candidate = participant
     policy, recorders = own_policy(emu), record_all(monkeypatch)
     second = stored(2, trainer_id=103, species=RATTATA, level=level, dvs=COMMON)

@@ -371,6 +371,14 @@ def test_hatching_waits_for_a_free_box_slot(real_data):
 SHORT = (20,) * 13 + (18,)    # Two free slots of the ten kept free.
 
 
+def test_an_egg_hatches_short_of_room_though_the_pc_would_not_keep_it(real_data):
+    from pokesim.gen2.breeding import hatching
+    from pokesim.gen2.policy import Goal
+    policy, state = hatcher(real_data, [lead()], [mon(215, box=1, dvs=(15,) * 5), *spare_eggs(1)], boxes=SHORT,
+                            owned=set(range(1, 252)))
+    assert hatching(policy, state, Goal) is not None
+
+
 def spare_eggs(count, start=0):
     """Eggs the PC would not keep, beside a boxed copy of the species with better DVs."""
     return [egg(215, box=0, position=i, dvs=(i % 8,) * 5) for i in range(start, start + count)]

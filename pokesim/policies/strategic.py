@@ -943,7 +943,7 @@ class StrategicPolicy(Teller, Policy):
             self.reason = "Use Safari Balls in the Safari Zone"
             return tap("left") if scr.top_x != 1 else self._select(scr, 0)
         self.reason = ('Leave it, since the party and the open box are full' if not s.can_catch
-                       else 'Leave it, since the last free place is kept for a better copy' if own_rule
+                       else 'Leave it, since the PC is full and nothing in it may go' if own_rule
                        else 'Leave it, since the PC would not keep it')
         return tap('right') if scr.top_x != 13 else self._select(scr, 1)
 

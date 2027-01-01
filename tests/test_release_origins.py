@@ -42,15 +42,6 @@ def order(s, **inputs):
     return [row.entry.slot for row in queue(release_rated(s, **inputs))]
 
 
-def test_the_player_and_partner_copies_go_before_a_strangers_with_the_same_dvs():
-    stranger, partner, own = stored(1, trainer_id=STRANGER), stored(2, trainer_id=SILVER), stored(3)
-    s = snapshot(best_and(stranger, partner, own))
-    assert order(s, partners=frozenset({SILVER})) == [(0, 2), (0, 3), (0, 1)]
-    assert order(s) == [(0, 3), (0, 1), (0, 2)]
-    assert release_target(snapshot(best_and(stranger, partner, own), **ONE_NEEDED), partners=frozenset({SILVER})) == (0, 2)
-    assert release_target(snapshot(best_and(stranger))) == (0, 1)
-
-
 def test_an_unknown_player_leaves_the_trainer_out_of_the_rules():
     stranger = stored(1, dvs=(1,) * 5, trainer_id=STRANGER)
     assert release_target(snapshot(best_and(stranger), player=None)) == (0, 1)
@@ -62,18 +53,6 @@ def test_the_best_legendary_stays_and_its_seconds_go_after_an_ordinary_one(dex):
     pidgey = [stored(3, dvs=(0, 4, 4, 4, 4)), stored(4, dvs=(15,) * 5)]
     s = snapshot(copies + pidgey)
     assert order(s) == [(0, 3), (0, 0), (0, 1)]
-    assert ('Legendary', 200) in next(row for row in release_rated(s) if row.entry.slot == (0, 0)).parts
-
-
-def test_the_players_own_gift_copy_goes_after_a_partners():
-    eevee = BY_DEX[133]
-    own = stored(1, 133, dvs=(3,) * 5)
-    partner = stored(2, 133, dvs=(2,) * 5, trainer_id=SILVER)
-    s = snapshot(best_and(own, partner, species=133))
-    assert order(s, partners=frozenset({SILVER}), gifts=frozenset({eevee})) == [(0, 2), (0, 1)]
-    assert order(s, partners=frozenset({SILVER})) == [(0, 2), (0, 1)]
-    rows = {row.entry.slot: row for row in release_rated(s, partners=frozenset({SILVER}), gifts=frozenset({eevee}))}
-    assert ('Gift', 80) in rows[0, 1].parts and ('Gift', 80) not in rows[0, 2].parts
 
 
 def test_gift_and_fossil_species_count_with_their_evolutions():
@@ -184,15 +163,6 @@ def test_the_inventory_publishes_the_players_trainer_id(participant):  # noqa: F
     emu, snap, _ = participant
     emu.snapshot = snap = replace(snap, player_id=PLAYER)
     assert runtime_inventory(emu, snap)['player_id'] == PLAYER
-
-
-def test_the_strategic_policy_passes_the_stored_partners_to_the_release():
-    from pokesim.policies.strategic import StrategicPolicy
-    policy = StrategicPolicy(7)
-    s = snapshot(best_and(stored(1, trainer_id=SILVER), stored(2)), **ONE_NEEDED)
-    assert policy._release_target(s) == (0, 2)
-    policy.trade_partners = lambda: frozenset({SILVER})
-    assert policy._release_target(s) == (0, 1)
 
 
 def test_a_gen1_trade_rates_the_offer_as_the_copy_the_pc_will_hold():

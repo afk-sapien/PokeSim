@@ -97,7 +97,7 @@ def test_gen1_a_shiny_the_reserve_refuses_names_the_reserve(monkeypatch):
     emu._report_missed_shiny(begin(met))
     assert emu._report_missed_shiny(met)
     event, = rows(emu)
-    assert event.title == 'Shiny Pikachu could not be caught: the last free slot is kept for a better copy'
+    assert event.title == 'Shiny Pikachu could not be caught: no storage space'
 
 
 def test_the_row_names_the_balls_by_class_when_met_and_the_battle():
@@ -207,7 +207,7 @@ def test_a_shiny_of_the_safari_zone_that_got_away_writes_the_row_too(kept_back):
     emu._report_missed_shiny(over)
     emu._report_missed_shiny(moved(over))
     event, = rows(emu)
-    assert event.title.endswith('the last free slot is kept for a better copy' if kept_back else LEFT)
+    assert event.title.endswith('no storage space' if kept_back else LEFT)
     assert 'Bag when met: 27 balls and 0 Master Balls.' in event.body
 
 
@@ -314,7 +314,7 @@ def test_gen2_a_shiny_the_reserve_refuses_names_the_reserve(real_data, monkeypat
     mem = gen2_memory({'species': 1, 'hp': 60, 'stats': (30, 30, 30, 30, 30), 'moves': (33, 0, 0, 0),
                        'pp': (35, 0, 0, 0)})
     fight(policy, snapshot, mem)
-    assert policy.shiny_missed == 'the last free slot is kept for a better copy'
+    assert policy.shiny_missed == 'no storage space'
 
 
 def gen2_decide(emu, snapshot, moves=(33, 0, 0, 0)):
