@@ -436,7 +436,7 @@ def test_one_box_change_rates_one_species_again(monkeypatch):
     rated.clear()
     item = replace(held[4], record=object())
     assert rate([*held[:4], item, *held[5:]], last=last)[4].entry.record is item.record
-    assert rated == [[item]]
+    assert not rated
 
 
 def test_a_pc_that_could_not_be_rated_is_rated_whole_once_it_can():

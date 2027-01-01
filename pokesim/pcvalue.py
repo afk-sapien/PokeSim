@@ -267,8 +267,7 @@ class Rating(list):
         return found
 
     def standing(self, entries, inputs, needed):
-        """{dex number: rows} for the species this rating still holds for. The rows hand out Entry.record, which holds
-        more than the value reads, so a changed record counts too."""
+        """{dex number: rows} for the species this rating still holds for."""
         if self.unrated or inputs.rarity != self.inputs.rarity:
             return {}
         before, now = defaultdict(list), defaultdict(list)
@@ -279,11 +278,17 @@ class Rating(list):
             if not entry.egg:
                 now[entry.dex].append(entry)
         moved = {dex for dex, _ in (inputs.team ^ self.inputs.team) | (inputs.wanted ^ self.inputs.wanted)}
-        return {dex: before[dex] for dex, copies in now.items()
+        return {dex: [row if entry == row.entry and same_record(entry.record, row.entry.record) else replace(row, entry=entry)
+                      for entry, row in zip(copies, before[dex])]
+                for dex, copies in now.items()
                 if len(copies) == len(before[dex]) and dex not in moved and needed(dex) == self.needed(dex)
                 and inputs.demand.get(dex) == self.inputs.demand.get(dex)
-                and all(same_record(entry.record, row.entry.record) and entry == row.entry
-                        for entry, row in zip(copies, before[dex]))}
+                and all(alike(entry, row.entry) for entry, row in zip(copies, before[dex]))}
+
+
+def alike(entry, other):
+    """Whether both rate the same. A release moves every copy behind it up a slot, which changes no value."""
+    return entry == other or not {entry.slot, other.slot} & {None, INCOMING} and replace(entry, slot=other.slot) == other
 
 
 def same_record(record, other):
@@ -300,16 +305,19 @@ def rate(entries, inputs=Inputs(), last=None):
     held = Counter(entry.dex for entry in entries if not entry.egg)
     needed = copies_needed(held, inputs)
     try:
-        kept, answers = {}, None
-        if last is not None:
-            kept, answers = {dex: iter(rows) for dex, rows in last.standing(entries, inputs, needed).items()}, last.answers
-        fresh = iter(_rate([entry for entry in entries if entry.egg or entry.dex not in kept], inputs, needed))
-        return Rating([next(fresh if entry.egg else kept.get(entry.dex, fresh)) for entry in entries],
-                      inputs, needed, held, answers=answers)
+        last = last or Rating((), inputs, needed, held)
+        kept = {dex: iter(rows) for dex, rows in last.standing(entries, inputs, needed).items()}
+        new = [entry for entry in entries if not entry.egg and entry.dex not in kept]
+        fresh = iter(_rate(new, inputs, needed) if new else ())
+        return Rating([egg_row(entry) if entry.egg else next(kept.get(entry.dex, fresh)) for entry in entries],
+                      inputs, needed, held, answers=last.answers)
     except RatingUnavailable:
-        reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
-                                else 'Only copy' if held[entry.dex] == 1 else UNRATED)
-        return Rating([Rated(entry, 'floor', reason(entry)) for entry in entries], inputs, needed, held, unrated=True)
+        return Rating([unrated_row(entry, held) for entry in entries], inputs, needed, held, unrated=True)
+
+
+def unrated_row(entry, held):
+    return Rated(entry, 'floor', 'Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None
+                 else 'Only copy' if held[entry.dex] == 1 else UNRATED)
 
 
 def copies_needed(held, inputs=Inputs()):
@@ -389,12 +397,16 @@ def _ranked(copies, inputs):
     return sorted((Rated(entry, rarity=rarity_of(entry, inputs)) for entry in copies), key=order, reverse=True)
 
 
+def egg_row(entry):
+    return Rated(entry, 'floor', 'Egg')
+
+
 def _rate(entries, inputs, needed):
     species = defaultdict(list)
     for entry in entries:
         if not entry.egg:
             species[entry.dex].append(entry)
-    rows = {entry: Rated(entry, 'floor', 'Egg') for entry in entries if entry.egg}
+    rows = {entry: egg_row(entry) for entry in entries if entry.egg}
     for dex, copies in species.items():
         need, own = needed(dex), needed(dex) - inputs.demand.get(dex, 0)
         rated = _ranked(copies, inputs)
