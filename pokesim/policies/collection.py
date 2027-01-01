@@ -2840,9 +2840,9 @@ class Collection:
         for mon in rows:
             key = identity(mon)
             if (mon['species'] != project['give'] or is_perfect(mon) or is_shiny(mon)
-                    or self.asked_for(mon) or not named and automatic_trade_protected(mon, rows)):
+                    or self.asked_for(mon)):
                 continue
-            if named and not same(key, named):
+            if not same(key, named) if named else automatic_trade_protected(mon, rows):
                 continue
             if preferences.get(key, {}).get('state') in ('locked', 'offered', 'friend'):
                 continue
@@ -2851,9 +2851,8 @@ class Collection:
             index = mon.get('party_index')
             if mon['level'] >= max((p.level for p in s.party), default=0):
                 continue
-            if any(move in (15, 19, 57, 70)
-                   and not any(move in p.moves for i, p in enumerate(s.party) if i != index)
-                   for move in mon.get('moves', ())):
+            others = {move for i, p in enumerate(s.party) if i != index for move in p.moves}
+            if {15, 19, 57, 70}.intersection(mon.get('moves', ())) - others:
                 continue
             if room and index is None and (not storage_exchange_possible(s)
                                            or len(s.party) >= 6 and self.trade_deposit_target(s, project) is None):

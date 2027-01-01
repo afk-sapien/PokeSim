@@ -141,6 +141,13 @@ def in_care(snapshot):
     return tuple(view(mon) if mon else None for mon in getattr(snapshot, 'daycare', ()))
 
 
+def breeders(policy, snapshot):
+    """Everyone free to go to the Day Care, and who is there now."""
+    everyone = snapshot.party[1:] + snapshot.stored + tuple(mon for mon in snapshot.daycare if mon)
+    return [mon for mon in unasked(policy, everyone)
+            if not mon.egg and (mon.box is not None or not FIELD_MOVES.intersection(mon.moves))]
+
+
 def pairings(policy, snapshot, spare=False):
     """Every Day Care pair worth breeding, as (target, first boxed, second boxed, identities, species). With ``spare``
     the best pair for each species that needs none, whose egg may still hatch into a better copy or a shiny.
@@ -149,7 +156,7 @@ def pairings(policy, snapshot, spare=False):
     for demand asks the PC rating (release.keeps_hatch), which reads every field, so under demand the key
     holds the whole party and PC and not only each view.
     """
-    data, parents = policy.data, snapshot.daycare
+    data = policy.data
     if eggs_wait(snapshot) or full(policy, snapshot):
         return []
     barred = egg_lines(data, snapshot)
@@ -161,11 +168,9 @@ def pairings(policy, snapshot, spare=False):
     cached = getattr(policy, '_breeding_pairings', (None,))
     if cached[0] == key:
         return cached[2 if spare else 1]
-    mons = [mon for mon in unasked(policy, snapshot.party[1:] + snapshot.stored + tuple(mon for mon in parents if mon))
-            if not mon.egg and (mon.box is not None or not FIELD_MOVES.intersection(mon.moves))]
     needs = cache(partial(egg_needed, policy, snapshot))
     choices, spares = [], {}
-    for first, second in combinations(mons, 2):
+    for first, second in combinations(breeders(policy, snapshot), 2):
         for target in offspring(data, first, second) - barred:
             pair = (target, first.box is not None, second.box is not None, identity(first), identity(second),
                     first.species, second.species)

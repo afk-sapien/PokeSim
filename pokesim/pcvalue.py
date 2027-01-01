@@ -6,8 +6,6 @@ So whatever comes in over thousands of hours, all that stays fits the PC.
 
 ``worth`` is the one worth call (docs/design/goal-system.md, section 5). Every producer must ask it
 before it takes a Pokémon. It reads the same rows as a release, with the new copy last.
-
-Each generation's adapter turns its snapshot into ``Entry`` rows, so this module knows nothing about a cartridge.
 """
 import unicodedata
 from collections import Counter, defaultdict
