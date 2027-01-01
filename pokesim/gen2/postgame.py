@@ -5,7 +5,7 @@ from copy import copy
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 
-from ..pcvalue import RARITY_STEP, keeper
+from ..pcvalue import RARITY_STEP, climbed, keeper
 from ..planning.jobs import BETTER, MARATHON, SHINY, TRAIN
 from ..planning.rotation import RARE
 from .standdown import (forget, hunt_key, kind_key, search_expected, stand_down, standing_down, train_key)
@@ -266,8 +266,8 @@ def quality(policy, snapshot, current_time):
     from .collection import wanted
     from .release import keeps_another
     rows = huntable(policy, snapshot, current_time)
-    # A species at level 100 or with a shiny has the one that stays.
-    done = {mon.species for mon in held(snapshot) if mon.level >= 100 or mon.shiny}
+    # A species with a shiny or one on its way to level 100 has the one that stays.
+    done = {mon.species for mon in held(snapshot) if climbed(mon.level) or mon.shiny}
     found = {species: rows[species] for species in ({mon.species for mon in held(snapshot)} - done) & rows.keys()
              if best_tail(policy, snapshot, species) > PERFECT
              and not standing_down(policy, hunt_key(species)) and not wanted(policy, snapshot, species)
@@ -313,8 +313,8 @@ def resting(policy, mon):
 
 
 def trainee(policy, snapshot):
-    """Train the copy of a species that stays (pcvalue.keeper) toward level 100, for as long as its turn lasts. A species
-    with no copy at level 100 goes first, then the one that waited longest for a turn."""
+    """Train the copy of a species that stays (pcvalue.keeper) toward level 100, for as long as its turn lasts. The one
+    nearest to it goes first, and the next turn goes on with it."""
     from .release import release_rated
     data, wait = policy.data, policy.turns.rotation.wait
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
@@ -328,7 +328,7 @@ def trainee(policy, snapshot):
         if best.level >= 100 or best.box is not None and sealed or resting(policy, best):
             continue
         cost = experience_at(100, data.species[species]['growth']) - best.experience
-        turn = wait(TRAIN, family(species), all(row.entry.level < 100 for row in rows))
+        turn = wait(TRAIN, family(species), all(row.entry.level < 100 for row in rows), level=best.level)
         choices.append((turn, best.box is not None, cost, species, ident(best)))
     if not choices:
         return None

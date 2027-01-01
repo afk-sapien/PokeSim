@@ -177,11 +177,19 @@ def leaving(entry):
     return bool(entry.requested or entry.trade)
 
 
+# Past it a copy is on its way to level 100 and no rarer one takes its place, or a long run would never finish any.
+CLIMBS = 50
+
+
+def climbed(level):
+    return level if level > CLIMBS else 0
+
+
 def order(row):
-    """What makes one copy of a species better than another: level 100, then rarer DVs, then its levels. One that is
-    ``leaving`` is behind any that stays."""
+    """What makes one copy of a species better than another: the level past CLIMBS, then rarer DVs, then its experience.
+    One that is ``leaving`` is behind any that stays."""
     entry = row.entry
-    return (not leaving(entry), entry.level >= 100, -(row.rarity or 1), sum(entry.dvs), entry.experience,
+    return (not leaving(entry), climbed(entry.level), -(row.rarity or 1), sum(entry.dvs), entry.experience,
             entry.level)
 
 

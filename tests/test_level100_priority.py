@@ -117,7 +117,7 @@ def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
 
 
 def test_one_copy_of_a_species_trains_and_none_beside_one_at_100():
-    equal = individual(95, 2), individual(60, 3)
+    equal = individual(50, 2), individual(20, 3)
     for best in equal:
         party = tuple(replace(mon, dvs=PERFECT) if mon is best else mon for mon in equal)
         for top, levels in (((), [best.level]), ((individual(100, 1),), [])):

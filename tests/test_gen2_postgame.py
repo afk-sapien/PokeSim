@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from pokecore.identity import family
 
 from pokesim.gen2.turns import Turns
-from pokesim.planning.jobs import SHINY
+from pokesim.planning.jobs import SHINY, TRAIN
 from pokesim.planning.rotation import Work
 
 ORDINARY = (0, 8, 8, 8, 8)
@@ -51,13 +51,18 @@ def test_training_takes_the_best_copy_toward_level_100(data):
                                                'level_goal': 100}
 
 
-def test_a_species_with_no_copy_at_level_100_trains_first_and_a_shiny_beside_one_after_it(data):
+def test_the_one_nearest_to_level_100_trains_turn_after_turn_and_no_plain_second_beside_one_there(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)
     done, shiny = mon(16, position=0, level=100, trainer_id=99), mon(16, position=1, level=90, dvs=SHINY_DVS, shiny=True)
     missing = mon(19, position=2, level=5, experience=100)
-    assert postgame.trainee(policy, snapshot([lead()], [done, shiny, missing]))['species'] == 19
-    assert postgame.trainee(policy, snapshot([lead()], [done, shiny]))['identity'] == postgame.ident(shiny)
+    near = mon(21, position=3, level=95)
+    turns = policy.turns.rotation
+    for _ in range(3):
+        assert postgame.trainee(policy, snapshot([lead()], [done, shiny, missing, near]))['species'] == 21
+        turns.begin(Work(TRAIN, family(21)))
+    assert postgame.trainee(policy, snapshot([lead()], [done, shiny, missing]))['identity'] == postgame.ident(shiny)
+    assert postgame.trainee(policy, snapshot([lead()], [done, missing]))['species'] == 19
     # A plain second never trains beside the one at level 100.
     assert postgame.trainee(policy, snapshot([lead()], [done, mon(16, position=1, level=90)])) is None
     assert postgame.trainee(policy, snapshot([lead()], [done])) is None

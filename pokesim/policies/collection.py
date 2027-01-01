@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import RARITY_STEP, SUPPLY, TRADE_HOLD, full, keeper, shiny, spares, trade_hold
+from ..pcvalue import RARITY_STEP, SUPPLY, TRADE_HOLD, climbed, full, keeper, shiny, spares, trade_hold
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -366,7 +366,7 @@ def turn(project, option=None):
     odds = {'odds': project.get('hunt_F', 1.0), 'rare': project.get('hunt_chance', 1) < rotation.RARE} if kind == jobs.BETTER else {}
     return rotation.Work(kind, project.get('parent') if kind == jobs.TRAIN else project.get('species'), project.get('map'),
                          first.get(kind, False), option.expected_frames if option else 0.0, (option, project),
-                         legend=legendary_project(project), **odds)
+                         legend=legendary_project(project), level=project.get('initial_level', 0) if kind == jobs.TRAIN else 0, **odds)
 
 
 PERFECT_WILD = (15, 15, 15, 15, 15)
@@ -784,8 +784,8 @@ class Draw:
         self.candidates, self.travel, self.labels = [], {}, {}
         # Whether the PC would keep a perfect and the worst wild copy, by species.
         self.hunted, self.kept = {}, {}
-        # A species at level 100 or with a shiny has the one that stays.
-        self.done = {mon['species'] for mon in self.individuals if mon['level'] >= 100 or is_shiny(mon)}
+        # A species with a shiny or one on its way to level 100 has the one that stays.
+        self.done = {mon['species'] for mon in self.individuals if climbed(mon['level']) or is_shiny(mon)}
         self.leaves = {}
         # The sources that lack only money or the balls it buys.
         self.unfunded = []

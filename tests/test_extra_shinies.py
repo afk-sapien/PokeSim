@@ -15,7 +15,7 @@ from pokesim.app import coordinator as coordinator_module
 from pokesim.app import trade_settings
 from pokesim.app.errors import Conflict
 from pokesim.gen2 import trading
-from pokesim.pcvalue import incoming, rate
+from pokesim.pcvalue import climbed, incoming, rate
 from pokesim.runtime.participant import PREFIX, Participant, wanted_shinies
 from pokesim.store import Store
 from pokesim.trade.worth import POINTS, Receiver, extra_shinies
@@ -458,7 +458,7 @@ def test_shinies_settle_and_no_game_loses_its_best(seed):
     homes = {id(entry): {side} for side, rows in enumerate(games) for entry in rows}
 
     def best(rows):
-        return {dex: max((entry.level == 100, -pc.shares[entry.dvs]) for entry in rows if entry.dex == dex)
+        return {dex: max((climbed(entry.level), -pc.shares[entry.dvs]) for entry in rows if entry.dex == dex)
                 for dex in {entry.dex for entry in rows}}
 
     def moves():

@@ -41,6 +41,8 @@ class Work:
     rare: bool = False
     # A legendary, which takes every other catch turn, so it never waits behind each missing entry.
     legend: bool = False
+    # The level of the one a training turn takes. The nearest to 100 goes first, so each gets there before the next begins.
+    level: int = 0
 
     @property
     def name(self):
@@ -94,14 +96,14 @@ class Rotation:
     def _goes_on(self, kind):
         return kind == self.kind and kind not in WHOLE and not self.over
 
-    def wait(self, kind, subject, first=False, odds=1.0, rare=False, legend=False):
-        """Orders the species of one kind, the next one lowest. One a person moved up goes first. The
-        turns a species waited count by its ``odds``, so a likelier one comes more often."""
+    def wait(self, kind, subject, first=False, odds=1.0, rare=False, legend=False, level=0):
+        """Orders the species of one kind, the next one lowest. One a person moved up goes first, then the highest
+        ``level``. The turns a species waited count by its ``odds``, so a likelier one comes more often."""
         name = f'{kind}:{subject}'
         had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
         last = self._had(kind) if kind == BETTER else self.turns
-        return (self._wish(name), had == last > 0, legend == self.legend, not first,
+        return (self._wish(name), -level, had == last > 0, legend == self.legend, not first,
                 rare == (self.likely < RARE_AFTER), odds * (had - self.turns - 1))
 
     def place(self, name):
@@ -109,7 +111,7 @@ class Rotation:
         return self._had(f'place:{name}')
 
     def _within(self, work):
-        return (self.wait(work.kind, work.subject, work.first, work.odds, work.rare, work.legend),
+        return (self.wait(work.kind, work.subject, work.first, work.odds, work.rare, work.legend, work.level),
                 self.place(work.place), work.cost, str(work.subject), str(work.place))
 
     def order(self, works):

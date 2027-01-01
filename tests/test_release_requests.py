@@ -365,7 +365,7 @@ def test_a_release_event_tells_the_level_that_left_and_the_one_that_stays(tmp_pa
     from pokesim.gen2.release import release_rated
     from pokesim.policies.strategic import StrategicPolicy
     from pokesim.ram import SPECIES_NAMES
-    cheap, other = stored(1, dvs=(1,) * 5, level=12), stored(2, dvs=(3,) * 5, level=99)
+    cheap, other = stored(1, dvs=(1,) * 5, level=12), stored(2, dvs=(3,) * 5, level=50)
     s = gen1_snapshot(best_and(cheap, other), box_counts=(20,) * 12)
     policy = StrategicPolicy(7)
     policy._release_target(s)
@@ -375,7 +375,7 @@ def test_a_release_event_tells_the_level_that_left_and_the_one_that_stays(tmp_pa
     held = max(row.entry.level for row in rows if row.status == 'floor' and row.entry.group == group)
     gone = Event('release', release_title(SPECIES_NAMES[policy.released_note[0]]), 'Let go.')
     Emulator._release_journal(SimpleNamespace(policy=policy, store=Store(tmp_path)), [gone], s)
-    # The level 99 spare may go next, so it does not count.
+    # The level 50 spare may go next, so it does not count.
     assert gone.body.endswith(f'. It was Lv 12 and one at Lv {held} stays.')
 
     spare = mon(1, level=33)

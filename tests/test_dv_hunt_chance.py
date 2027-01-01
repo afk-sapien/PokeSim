@@ -12,10 +12,10 @@ from test_strategy import mon
 
 
 def test_a_dv_hunt_no_wild_copy_could_pass_is_never_offered():
-    common = mon(species=sid(113), level=90, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
-    perfect = mon(species=sid(16), level=90, trainer_id=2, dvs=PERFECT, hp=100, max_hp=100)
-    # One at level 100 or a shiny stays whatever comes in.
-    trained = mon(species=sid(19), level=100, trainer_id=3, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
+    common = mon(species=sid(113), level=50, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
+    perfect = mon(species=sid(16), level=50, trainer_id=2, dvs=PERFECT, hp=100, max_hp=100)
+    # A shiny or one on its way to level 100 stays whatever comes in.
+    trained = mon(species=sid(19), level=51, trainer_id=3, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
     shiny = mon(species=sid(21), level=90, trainer_id=4, dvs=(15, 10, 10, 10, 10), hp=100, max_hp=100)
     skipped = {}
     assert {project['species'] for project in hunts((common, perfect, trained, shiny), skipped)} == {common.species}
@@ -57,7 +57,7 @@ def test_a_dv_hunt_is_priced_for_one_copy_that_passes():
 
 def test_a_hunt_that_rarely_meets_a_passing_copy_is_still_offered(monkeypatch):
     # A turn ends the hunt, so its small chance keeps no other work waiting.
-    common = mon(species=sid(113), level=90, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
+    common = mon(species=sid(113), level=50, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
     monkeypatch.setattr(collection, 'hunt_chance', lambda tails, species: 0.000001)
     assert hunts((common,))
 

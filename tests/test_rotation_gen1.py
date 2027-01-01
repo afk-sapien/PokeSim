@@ -335,12 +335,13 @@ def test_a_copy_below_level_80_trains_though_a_hunt_for_its_species_is_open():
     assert [project for project in projects if project.get('dv_hunt') and project['species'] == trainee.species]
 
 
-def test_the_new_best_copy_trains_and_not_a_stronger_one_below_level_100():
+def test_the_new_best_copy_trains_until_another_is_on_its_way_to_level_100():
     new = replace(COMMON, species=sid(16), level=20, trainer_id=6, dvs=(15, 15, 15, 15, 14), moves=(33, 0, 0, 0),
                   pp=(35, 0, 0, 0), experience=20 ** 3)
-    other = replace(new, level=90, trainer_id=7, dvs=(1, 15, 3, 5, 7), experience=90 ** 3)
-    assert [project['initial_level'] for project in draw((COMMON, new, other))[1].values()
-            if project['method'] == 'train'] == [20]
+    for level, trained in ((50, 20), (51, 51), (90, 90)):
+        other = replace(new, level=level, trainer_id=7, dvs=(1, 15, 3, 5, 7), experience=level ** 3)
+        assert [project['initial_level'] for project in draw((COMMON, new, other))[1].values()
+                if project['method'] == 'train'] == [trained]
 
 
 @pytest.mark.parametrize('fair', [True, False])

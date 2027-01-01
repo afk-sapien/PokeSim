@@ -45,8 +45,8 @@ RAISED = (30000,) * 5
     ({}, True), ({'level': 100}, False), ({'dvs': (9, 9, 9, 9, 9)}, False), ({'locked': True}, False), ({'role': True}, False)])
 def test_a_trade_gives_a_trained_second_that_nobody_counts_on(changes, goes):
     from pokesim.trade.worth import given
-    copies = [replace(mon(16, (0, 0)), level=60, experience=60 ** 3, stat_exp=(60000,) * 5),
-              replace(mon(16, (0, 1)), level=50, experience=50 ** 3, stat_exp=RAISED)]
+    copies = [replace(mon(16, (0, 0)), level=50, experience=50 ** 3, stat_exp=(60000,) * 5),
+              replace(mon(16, (0, 1)), level=45, experience=45 ** 3, stat_exp=RAISED)]
     assert ((1, 2) in given(rate([copies[0], replace(copies[1], **changes)]))) is goes
 
 

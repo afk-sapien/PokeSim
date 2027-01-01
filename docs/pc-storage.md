@@ -19,8 +19,9 @@ Every adventure keeps 5 to 10 places in its PC free. With fewer than 5, it visit
 releases Pokémon until 10 are free again.
 
 One Pokémon of each species always stays: its best shiny, or without a shiny the best plain
-one. A level 100 one is better than any below, and otherwise the one with the rarer DVs is.
-That one also trains toward level 100. Unown counts as one species. The others go in this
+one. Above level 50 the higher level is better, so what is on its way to level 100 gets there.
+Otherwise the one with the rarer DVs is. That one also trains toward level 100, the nearest to
+it first. Unown counts as one species. The others go in this
 order, the most common DVs first in each step:
 
 1. Ordinary second copies.
