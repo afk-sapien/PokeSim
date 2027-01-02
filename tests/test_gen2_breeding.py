@@ -64,6 +64,29 @@ def test_cable_demand_for_espeon_breeds_another_eevee(real_data):
     assert pairings(policy, snapshot((espeon, ditto, mon(133, dvs=(1, 2, 3, 4, 5))))) == []
 
 
+@pytest.mark.parametrize(('egg_given', 'others', 'key'), [(False, 3, 'collection_breed_pc'), (False, 2, 'collection_breed_leave_0'),
+                                                         (True, 3, 'collection_breed_leave_0')])
+def test_the_man_takes_no_partner_from_a_full_party_before_his_odd_egg(real_data, egg_given, others, key):
+    from pokesim.gen2.breeding import journey
+    policy, pair = planner(real_data, {196: 1}), (mon(196, dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', dvs=(3, 4, 5, 6, 7)))
+    policy.person = lambda state, key, label, *place: Goal(key, label, place[0], 1, 1)
+    journey(policy, snapshot(pair), Goal)
+    for parent in pair:
+        parent.box = None
+    state = snapshot(())
+    state.party = (lead(), *pair, *(mon(19 + index, box=None, dvs=(index, 2, 3, 4, 5)) for index in range(others)))
+    state.event = lambda flag: egg_given and flag == 'EVENT_GOT_ODD_EGG'
+    # Only Crystal has the Odd Egg.
+    assert journey(policy, state, Goal).key == (key if real_data.game == 'crystal' else 'collection_breed_leave_0')
+    if key == 'collection_breed_pc' and real_data.game == 'crystal':
+        # With no place in the PC either the pair is given up, and no pair is bred for a while.
+        from pokesim.gen2.breeding import BREED_KEY
+        from pokesim.gen2.standdown import standing_down
+        state.box_counts = (20,) * 14
+        assert journey(policy, state, Goal) is None and not policy.collection['breeding'] and standing_down(policy, BREED_KEY)
+        assert journey(policy, state, Goal) is None
+
+
 def test_cable_demand_for_a_hitmon_breeds_tyrogue_and_waits_for_box_space(real_data):
     from pokesim.gen2.breeding import journey, pairings
     from pokesim.gen2.policy import Goal
