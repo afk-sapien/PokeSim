@@ -12,6 +12,7 @@ from pokesim.gen2.collection import ERRAND_FRAMES, Rungs
 from pokesim.gen2.policy import Goal, Policy
 from pokesim.gen2.standdown import rung_key, stand_down, train_key
 from pokesim.gen2.training import identity
+from pokesim.gen2.turns import Turns
 from pokesim.planning import decide, values
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.queue import AFTER_CHAMPION, RESTS
@@ -81,7 +82,7 @@ def ladder(monkeypatch):
     owner = SimpleNamespace(
         data=SimpleNamespace(map_ids={'HERE': 1}, maps={1: {'constant': 'HERE'}}), monitor_tables={}, menu=None, completed={},
         nav=SimpleNamespace(walk=lambda snapshot, target: []), collection={'target': None}, decisions=10, clock=10,
-        no_route_waiting=lambda goal: False, in_league=lambda snapshot: False, answers={}, built=[])
+        no_route_waiting=lambda goal: False, in_league=lambda snapshot: False, answers={}, built=[], turns=Turns())
 
     def build(policy, snapshot, mem, Goal, row):
         owner.built.append(row.id)

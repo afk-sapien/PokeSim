@@ -10,11 +10,12 @@ from .state import Goal
 
 
 def goes_first(policy, snapshot):
-    """Whether a League run, or while a catch still has a place the trade a copy is held for, ends before a visit that
-    makes room starts."""
+    """Whether a League run, or while a catch still has a place the trade a copy is held for or a short visit, ends before a
+    visit that makes room starts."""
     from ..collection import league_run_under_way
     from ..release import TRADE_HOLDS
-    return (league_run_under_way(policy) or getattr(policy.goal, 'key', '').startswith('league_')
+    from ..turns import visiting
+    return (league_run_under_way(policy) or visiting(policy, snapshot) or getattr(policy.goal, 'key', '').startswith('league_')
             or any((policy.collection.get(TRADE_HOLDS) or {}).values()) and snapshot.can_catch)
 
 

@@ -193,22 +193,6 @@ def offer(rungs, mem, Goal, rested=True):
                     lambda: _start(policy, snapshot, mem, Goal, rows) if rows else _go_on(policy, snapshot, mem, Goal))
 
 
-def go_on(rungs, mem, Goal):
-    """Offer the visit under way alone when other short work was looked for within the last minute. True when it did."""
-    from .turns import LOOK
-    looked = rungs.policy.turns.looked
-    if (not rungs.policy.collection.get('sight') or rungs.survey or rungs.request is not None or rungs.active()
-            or looked is None or not 0 <= rungs.policy.clock - looked < LOOK):
-        return False
-    offer(rungs, mem, Goal)
-    return True
-
-
-def alone(rungs):
-    """Whether a visit is all that is on offer, so other short work is looked for once a minute as in a turn."""
-    return not rungs.stopped and all(row.source == 'sight' for row in rungs.offers)
-
-
 def _kept(policy):
     return policy.collection.get('sights') or {}
 

@@ -214,6 +214,32 @@ class RedWins:
         return [ProgressEvent('red', current.money - previous.money)]
 
 
+class NpcTrades:
+    """Counts a finished in-game trade as progress. Only its mark in the game shows one for a species that is held already."""
+
+    def __init__(self, run):
+        self.run, self.marks = run, None
+        self.found()
+
+    def found(self):
+        from pokesim.planning.monitor import ProgressEvent
+        try:
+            marks = self._read()
+        except Exception:  # A read can fail mid transition.
+            return []
+        before, self.marks = self.marks, marks
+        new = before is not None and any(now & ~old for now, old in zip(marks, before))
+        return [ProgressEvent('npc_trade')] if new else []
+
+    def _read(self):
+        memory = self.run.pb.memory
+        if self.run.generation == 2:
+            from pokesim.gen2.npc_trades import flags
+            return (flags(memory, self.run.adapter.data),)
+        from pokesim.step_events import trade_flags
+        return trade_flags(memory)
+
+
 def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
     """The progress events of ``current`` for goal ``key``. Most reads below cover a gain that keeps the held
     count, so no other event shows it. ``cards`` is (before, after) of wPokegearFlags or None, ``demand`` the
@@ -406,7 +432,7 @@ def run_one(args, watch=None):
         if not done[2]:
             wasted[done[0]] += done[1]
         trace.close(done[3], how)
-    hunts, wins = HuntTurns(), RedWins()
+    hunts, wins, trades = HuntTurns(), RedWins(), NpcTrades(run)
     seeded = None  # The goal key the last reseed was for. Seeds follow goal keys, not rows.
     # The story milestones held when the policy first read them. Gen I starts on a boot goal and reads them
     # on its first decision after it.
@@ -461,7 +487,7 @@ def run_one(args, watch=None):
                 span = [line, 0, False, trace.open(line, key, before, snapshot, cards), snapshot]
             monitor.start(line)
         found = _goal_events(key, snapshot, current, (cards, cards_now), getattr(run.policy, 'demand', None), span[4])
-        found += wins.found(key, snapshot, current, run.frame)
+        found += wins.found(key, snapshot, current, run.frame) + trades.found()
         if seeds is not None and seeded != key:
             seeds.start(run, key)
         seeded = key

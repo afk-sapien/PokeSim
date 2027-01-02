@@ -1,5 +1,6 @@
 from dataclasses import replace
 import random
+from types import SimpleNamespace
 
 import pytest
 
@@ -183,6 +184,21 @@ def test_full_party_still_makes_deposit_space_before_retrieving_partner():
                   (1, 1), top=(1, 1))
     p.step(PolicyContext(s, 0, memory))
     assert p.goal.key == 'party_box'
+
+
+def test_a_full_party_opens_a_box_with_room_when_the_box_change_is_set_aside(monkeypatch):
+    p, s = collection_with_full_box(party_size=6)
+    # As after a walk to the PC that found no route for a moment.
+    monkeypatch.setattr(p, '_room_parked', lambda key: key == 'party_box')
+    shortcuts = Recorder.on(p)
+    memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
+    p.step(PolicyContext(s, 0, memory))
+    assert p.goal.key == 'party_collection' and p.collection.project['box'] == 0
+    assert (shortcuts.last.kind, shortcuts.last.box) == ('change_box', 1)
+    shortcuts.finish(True)
+    s = replace(s, frame=s.frame + 100, active_box=1, boxed_pokemon=())
+    p.step(PolicyContext(s, 0, memory))
+    assert shortcuts.last.kind == 'deposit_pokemon'
 
 
 def test_full_box_without_requested_partner_still_switches_to_free_space():
@@ -372,6 +388,15 @@ def test_a_release_visit_under_way_finishes_before_the_league_run():
     p.collection.project = {'method': 'rematch', 'hof_count': 1, 'key': 'league'}
     p.step(PolicyContext(s, 0, bytearray(65536)))
     assert p.goal.key == 'party_release'
+
+
+@pytest.mark.parametrize('method, free, releasing, first', [
+    ('fossil', 4, False, True), ('fossil', 0, False, False), ('fossil', 4, True, False), ('grass', 4, False, False)])
+def test_a_visit_under_way_ends_before_a_trip_to_the_pc_while_a_catch_has_a_place(method, free, releasing, first):
+    p, s = StrategicPolicy(7), stuffed(box_counts=(20,) * 11 + (20 - free,), boxed_pokemon=((165, 14),) * (20 - free))
+    p.collection.project = {'method': method, 'key': method, 'map': s.map}
+    p.release_spare = (0, 1) if releasing else None
+    assert p._goes_first(s, SimpleNamespace(key='collect_plan')) is first
 
 
 @pytest.mark.parametrize('since, free, going', [(0, 4, False), (0, 0, True), (-TRADE_HOLD, 4, True)])

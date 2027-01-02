@@ -22,6 +22,12 @@ RUNGS = {CATCH: ('hunt', 'legends'), SHINY: ('postgame',), TRAIN: ('postgame',),
 LOOK = 3600
 
 
+def visiting(policy, snapshot):
+    """Whether a short visit is under way that ends before a trip to the PC, which would lose its steps. With no place left
+    for a catch the trip goes first."""
+    return snapshot.can_catch and getattr(getattr(policy, 'turns', None), 'visit', None) is not None
+
+
 class Turns:
     def __init__(self, data=None):
         data = data or {}
@@ -30,8 +36,8 @@ class Turns:
         self.rung, self.subject, self.clock = data.get('rung'), data.get('subject'), data.get('clock')
         # The clock each visit on offer was first seen at, by rung.
         self.since = dict(data.get('since', {}))
-        # The clock short work was last asked for with nothing on offer, or None. Never saved.
-        self.looked = None
+        # The clock all short work was last asked for, or None to ask again, and the rung of the visit under way. Never saved.
+        self.looked = self.visit = None
         # The turn under way and the ones after it as jobs of the queue, or None before the first. Never saved.
         self.job = self.coming = None
 
@@ -47,7 +53,11 @@ class Turns:
 
     def looks(self, clock):
         """Whether to ask for short work. A turn under way asks once a minute, since a hunt decides after each battle."""
-        return self.rung is None or self.rotation.over or self.looked is None or not 0 <= clock - self.looked < LOOK
+        return self.rung is None or self.rotation.over or not self.fresh(clock)
+
+    def fresh(self, clock):
+        """Whether all short work was asked for within the last minute."""
+        return self.looked is not None and 0 <= clock - self.looked < LOOK
 
     def waited(self, name, clock):
         return self.since.setdefault(name, clock)

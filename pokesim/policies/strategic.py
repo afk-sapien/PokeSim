@@ -41,7 +41,7 @@ from ..planning.errand import Trip
 from .shopping import LEAGUE_TRIP, ShoppingController, no_ball_for_partner
 from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
-from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
+from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves, visits,
                          can_wake, legendary_project, reserve_allows, snorlax_project)
 from . import kinds
 from ..planning import values
@@ -756,10 +756,11 @@ class StrategicPolicy(Teller, Policy):
 
     def _goes_first(self, s, goal):
         """Whether other work ends before a visit that makes room: a League run, and while a catch still has a place a
-        paid entry of the Safari Zone or the trade a copy is held for. A release under way before the run finishes
-        first."""
+        paid entry of the Safari Zone, the trade a copy is held for or a short visit, whose walk would be lost. A
+        release under way before the run or the visit finishes first."""
         project = self.collection.project or {}
-        if s.can_catch and (project.get('entered') or self.collection.held_partners()):
+        walks = bool(project) and visits(project) and self.release_spare is None
+        if s.can_catch and (project.get('entered') or self.collection.held_partners() or walks):
             return True
         league_run = project.get('method') == 'rematch' or goal.key in LEAGUE_TRIP
         return s.map in LEAGUE_ROOMS or league_run and self.release_spare is None
