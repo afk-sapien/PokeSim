@@ -597,6 +597,13 @@ def boxes_full(refused, room):
     return bool(refused) and room is not None and room <= 0
 
 
+def only_swaps(rows):
+    """Whether the new copy, the last of ``rows``, only turns a held one into a spare. For its family or a linked game any
+    copy will do."""
+    new = rows[-1]
+    return new.reason in (FAMILY, SUPPLY) and any(row.entry.dex == new.entry.dex and row.status == 'spare' for row in rows[:-1])
+
+
 def verdict(rows, *, missing=False, needed=0):
     """``worth`` before its question about room, at a visit that releases ``needed`` Pokémon."""
     row = rows[-1]
@@ -611,9 +618,7 @@ def verdict(rows, *, missing=False, needed=0):
     if row.reason == UNRATED:
         return Worth(False, UNRATED)
     best = rarest(rows)
-    # For its family or a linked game any copy will do, so one that only turns a held copy into a spare is not caught.
-    swaps = row.reason in (FAMILY, SUPPLY) and any(other.entry.dex == row.entry.dex and other.status == 'spare' for other in rows[:-1])
-    if again or swaps or row.status == 'spare' or row.reason in (BESIDE, LETTER):
+    if again or only_swaps(rows) or row.status == 'spare' or row.reason in (BESIDE, LETTER):
         return Worth(False, SPARE, row.rarity, best)
     if row.reason == BEST:
         # A held copy without DV data, as in a compact snapshot, is not counted.
