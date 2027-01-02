@@ -589,6 +589,18 @@ def test_ordinary_seconds_leave_box_by_box_and_the_visit_ends_in_the_roomiest():
     assert [pcvalue.step(row) for row in chosen] == sorted(pcvalue.step(row) for row in chosen)
 
 
+def test_a_copy_for_a_linked_game_is_caught_only_while_one_is_short():
+    wants = Inputs(demand={16: 1})
+    best, second = mon(16, (0, 0), 50, dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=(0, 2, 2, 2, 2))
+    rarer = mon(16, (9, 0), 5, dvs=(0, 12, 12, 12, 12))
+    found = judge(rarer, [best], wants)
+    assert found.keep and found.reason == pcvalue.SUPPLY
+    # It would only take the place of the second copy, which then has to leave.
+    assert not judge(rarer, [best, second], wants).keep
+    assert judge(mon(16, (9, 0), 5, dvs=SHINY), [best, second], wants).keep
+    assert judge(mon(16, (9, 0), 5, dvs=(0, 15, 15, 15, 15)), [second, mon(16, (0, 2), dvs=(0, 3, 3, 3, 3))], wants).keep
+
+
 def test_a_better_catch_names_the_copy_its_visit_lets_go():
     better, alone = mon(19, (9, 0), 5, dvs=(0, 12, 12, 12, 12)), mon(19, (0, 0), dvs=(0, 2, 2, 2, 2))
     assert judge(better, [alone], headroom=LOW).replaces == (alone,)

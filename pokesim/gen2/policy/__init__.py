@@ -223,7 +223,8 @@ class Policy(MenuPart, DescribePart, StoryPart, StoragePart, ErrandPart, Navigat
         migrate(self, saved.decisions)
         from ..kinds import adopt
         adopt(self.collection)
-        self.demand = {int(key): value for key, value in saved.demand.items()}
+        # An older save counts the linked adventures that ask, where one copy serves them all.
+        self.demand = {int(key): 1 for key in saved.demand}
         self.decisions = saved.decisions
         self.ladder_record = saved.ladder_record
         self.turns = Turns(saved.turns)

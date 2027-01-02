@@ -1418,9 +1418,10 @@ class Coordinator:
         missing = {aid: set(range(1, inv.get('dex_total', 151) + 1)) - set(inv.get('owned', [])) for aid, inv in inventories}
         payloads = []
         for aid, inventory in inventories:
-            requests = {str(dex): count for dex, count in Counter(
-                dex for peer, inv in inventories if peer != aid and peer not in left_out
-                for dex in missing[peer] if dex <= inventory.get('dex_total', 151)).items()}
+            # One copy for all of them, since a trade hands over one at a time. No PC holds one for each.
+            requests = {str(dex): 1 for dex in sorted(set().union(
+                *(missing[peer] for peer, _ in inventories if peer != aid and peer not in left_out)))
+                if dex <= inventory.get('dex_total', 151)}
             supply = sorted({dex for peer, inv in inventories if peer != aid and peer not in left_out
                              and (paired is None or paired(aid, peer))
                              for offer in inv.get('offers', []) if not offer.get('extra_shiny')

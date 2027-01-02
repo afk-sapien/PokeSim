@@ -32,6 +32,9 @@ order, the most common DVs first in each step:
 5. Other Unown letters.
 6. A plain level 100 whose shiny is still below level 100.
 
+A copy only a linked adventure or an evolution needs is caught while one is short. One that would just
+take the place of a copy held already is left alone.
+
 The release event names the level of the one that left and of the one that stays.
 
 The popup says how rare a Pokémon's DVs are and where it stands, such as "Stays: level 100",

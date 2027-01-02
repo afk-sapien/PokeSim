@@ -611,7 +611,9 @@ def verdict(rows, *, missing=False, needed=0):
     if row.reason == UNRATED:
         return Worth(False, UNRATED)
     best = rarest(rows)
-    if again or row.status == 'spare' or row.reason in (BESIDE, LETTER):
+    # For its family or a linked game any copy will do, so one that only turns a held copy into a spare is not caught.
+    swaps = row.reason in (FAMILY, SUPPLY) and any(other.entry.dex == row.entry.dex and other.status == 'spare' for other in rows[:-1])
+    if again or swaps or row.status == 'spare' or row.reason in (BESIDE, LETTER):
         return Worth(False, SPARE, row.rarity, best)
     if row.reason == BEST:
         # A held copy without DV data, as in a compact snapshot, is not counted.

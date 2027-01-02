@@ -160,7 +160,9 @@ def test_a_wild_copy_is_rated_as_the_catch_it_becomes(monkeypatch, game):
         held = snapshot(stored, boxes=(10,) * 14)
         return SimpleNamespace(**vars(held), owned=frozenset({147}), hall_of_fame_count=1)
 
-    assert keeps_another(policy, view(best, trade), 147, dvs=wild)
+    # Read as a gift it would be the best copy and worth a catch.
+    assert not keeps_another(policy, view(best, trade), 147, dvs=wild)
+    assert keeps_another(policy, view(best), 147, dvs=wild)
     # A catch writes its landmark in the low byte.
     caught = mon(147, position=2, dvs=wild, caught=0x4A00 | 0x12)
     assert [row.status for row in release_rated(policy, view(best, trade, caught))] == ['floor', 'spare', 'kept']

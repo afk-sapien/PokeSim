@@ -107,6 +107,14 @@ def test_collection_requests_work_for_one_or_multiple_adventures(setup):
     assert setup.peers[left].collection_requests == {}
 
 
+def test_one_copy_is_asked_for_however_many_games_lack_the_species(setup, monkeypatch):
+    sent = {}
+    monkeypatch.setattr(setup.coordinator, '_request', lambda aid, operation, payload: sent.update({aid: payload['requests']}))
+    lacking = {'owned': [dex for dex in range(1, 152) if dex not in {69, 70}]}
+    setup.coordinator._refresh_collection_demand([('full', {'owned': list(range(1, 152))}), ('one', lacking), ('two', lacking)])
+    assert sent == {'full': {'69': 1, '70': 1}, 'one': {'69': 1, '70': 1}, 'two': {'69': 1, '70': 1}}
+
+
 def test_a_game_left_out_of_automatic_trades_asks_nothing_of_the_others(setup):
     c = setup.coordinator
     left, right = setup.data['left_id'], setup.data['right_id']
