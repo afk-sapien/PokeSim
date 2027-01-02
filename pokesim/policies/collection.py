@@ -2499,11 +2499,9 @@ class Collection:
         rated = draw.rated()
         return may_use_up(rated, rated[next(i for i, other in enumerate(draw.individuals) if other is mon)])
 
-    def keeps_form(self, s, mon, rated, index):
-        """Whether the party member ``mon``, row ``index`` of ``rated``, must not evolve now: no person asked about it, its
-        next stage brings nothing new, and its species would lose the one that stays."""
-        return (not self.asked_for(mon) and all(dex(evo['species']) in s.owned for evo in EVOS[mon['species']])
-                and not may_use_up(rated, rated[index]))
+    def gains_nothing(self, s, mon):
+        """Whether no person asked about ``mon`` and its next stage is no missing entry."""
+        return not self.asked_for(mon) and all(dex(evo['species']) in s.owned for evo in EVOS[mon['species']])
 
     def _unclaimed(self, mon, key, raised):
         return bool(key) and not (key in raised or self.league_appearances.get(key) or is_perfect(mon) or self.asked_for(mon)

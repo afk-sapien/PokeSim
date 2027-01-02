@@ -57,7 +57,7 @@ from ..planning.stance import FLEE_TRIES, STORY
 from .awareness import ActionWatch
 from .team import (held_requests, next_opponent, potential, readiness, release_note, requested_slots,
                    reserve_to_deposit, storage_headroom, team_keys)
-from ..pcvalue import VisitTeam
+from ..pcvalue import VisitTeam, may_use_up
 from ..screen import Screen, W_PLAYER_MON_NUMBER
 from ..ram import W_TILEMAP
 from pokecore.gen1 import (BIT_SPINNING, BIT_STRENGTH_ACTIVE, JOY_DPAD, W_FACING, W_JOY_IGNORE, W_MOVE_NUM,
@@ -353,6 +353,8 @@ class StrategicPolicy(Teller, Policy):
         self.runs, self.reserve_refused = 0, False
         # What the last catch ratings read, and their answers (catch_rating). Never saved.
         self.caught_rated = None
+        # What kept_forms last read, and the slots whose species needs them as they are. Never saved.
+        self.needed = None
         self.heal = Heal()
         self.shop = ShoppingController()
         self.detour.reset()
@@ -424,11 +426,18 @@ class StrategicPolicy(Teller, Policy):
 
     def kept_forms(self, s):
         """The party slots whose Pokémon must not evolve: a request trains it with Don't evolve, or its species needs it
-        as it is (Collection.keeps_form). Only one about to evolve is asked about the second."""
+        as it is. Rating the PC is slow, so the second is asked only of one about to evolve, and its answer is kept."""
         asked = {i for i, mon in enumerate(s.party) if self.requests and keeps_form(self.requests, asdict(mon))}
-        due = [i for i, mon in enumerate(s.party) if i not in asked and evolves_next(mon)]
-        rated = self.pc_rated(s) if due else ()
-        return frozenset(asked | {i for i in due if self.collection.keeps_form(s, asdict(s.party[i]), rated, i)})
+        due = [i for i, mon in enumerate(s.party)
+               if i not in asked and evolves_next(mon) and self.collection.gains_nothing(s, asdict(mon))]
+        if not due:
+            return frozenset(asked)
+        held = (due, tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in s.party), s.stored_details, s.owned,
+                self.collection.project_key, {key: value.get('state') for key, value in self._preferences().items()})
+        if self.needed is None or self.needed[0] != held:
+            rated = self.pc_rated(s)
+            self.needed = held, {i for i in due if not may_use_up(rated, rated[i])}
+        return frozenset(asked | self.needed[1])
 
     def _stop_evolution(self, s, scr, mem):
         """B while a Pokémon that must not evolve does, or None. wWhichPokemon names the one that evolves. The
@@ -1240,8 +1249,8 @@ class StrategicPolicy(Teller, Policy):
 
     def _spend_vitamins(self, s):
         """The bag holds 20 kinds of item, so one near that cannot take new ones, Poké Balls included."""
-        kept = self.kept_forms(s)
-        candidates = [i for i, p in enumerate(s.party) if p.level < 100 and i not in kept] if len(s.items) >= 18 else []
+        kept = self.kept_forms(s) if len(s.items) >= 18 else range(6)
+        candidates = [i for i, p in enumerate(s.party) if p.level < 100 and i not in kept]
         if not candidates:
             return None
         parent = (self.collection.project or {}).get('parent')

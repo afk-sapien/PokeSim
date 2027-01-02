@@ -233,6 +233,18 @@ def test_a_rare_candy_never_evolves_the_one_its_species_needs():
     assert StrategicPolicy(3).kept_forms(grown(s, 1, level=12)) == frozenset()
 
 
+def test_the_kept_answer_about_an_evolution_follows_the_boxes():
+    """The PC is rated once while nothing changes, and again when the other copy arrives or leaves."""
+    _, alone, _ = world(one(PIDGEY, 17))
+    _, two, _ = world(one(PIDGEY, 17), one(PIDGEY, 5, dvs=(1, 2, 3, 4, 5)))
+    policy, asked = StrategicPolicy(3), []
+    rate = policy.pc_rated
+    policy.pc_rated = lambda s: asked.append(s) or rate(s)
+    for s, kept in ((alone, {1}), (alone, {1}), (two, frozenset()), (two, frozenset()), (alone, {1})):
+        assert policy.kept_forms(replace(s, owned=frozenset(s.owned) | {17})) == kept
+    assert len(asked) == 3
+
+
 def test_a_request_that_lets_it_evolve_presses_no_b():
     pidgey = one(PIDGEY, 18)
     _, s, _ = world(pidgey)
