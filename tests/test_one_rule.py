@@ -5,11 +5,12 @@ from itertools import count
 import pytest
 
 from pokesim import pcvalue
-from pokesim.pcvalue import (BEST, BESIDE, LETTER, UNOWN, Entry, Inputs, full, gives, group, incoming, keeper, may_go,
-                             may_use_up, queue, rate, visit, worth)
+from pokesim.pcvalue import (BEST, BESIDE, LETTER, PERFECT, UNOWN, Entry, Inputs, farewell, full, gives, group, incoming, keeper,
+                             may_go, may_use_up, queue, rate, visit, worth)
 from pokesim.planning.ledger import ROOM, box_wanted
 
 SHINY, PLAIN, GOOD = (10, 10, 10, 10, 10), (0, 0, 0, 0, 1), (15, 15, 15, 15, 14)
+FLAWLESS = (15,) * 5
 PLACES = count()
 
 
@@ -84,7 +85,42 @@ def test_a_linked_game_never_gets_the_level_100_beside_its_shiny():
     assert rated[1].reason == BESIDE and not gives(rated[1])
 
 
+@pytest.mark.parametrize('level', [20, 100])
+@pytest.mark.parametrize('best', [{'level': 100, 'dvs': SHINY}, {'level': 40, 'dvs': SHINY}])
+def test_the_best_perfect_one_stays_and_goes_last_of_all(level, best):
+    kept, second, other = mon(level=level, dvs=FLAWLESS), mon(level=level - 10, dvs=FLAWLESS), mon(19)
+    others = [mon(**best), other, mon(19, dvs=GOOD), mon(level=30), mon(dvs=(2, 10, 10, 10, 10)), mon(150), mon(150, dvs=GOOD)]
+    rated = rate([kept, second, *others])
+    gone = leaves(kept, second, *others)
+    assert (rated[0].reason, rated[0].place()) == (PERFECT, 'Stays: perfect') and not gives(rated[0])
+    assert gone[-1] == kept and others[0] not in gone
+    shinies = [entry for entry in gone if entry.dvs == (2, 10, 10, 10, 10)]
+    assert gone.index(other) < gone.index(shinies[0]) < gone.index(second) < gone.index(others[5])
+    assert farewell(rated, rated[1]).endswith(f'a perfect one at Lv {level} stays')
+
+
+@pytest.mark.parametrize('level, reasons', [(100, [BEST, '', '']), (20, [PERFECT, '', BEST])])
+def test_a_perfect_one_without_a_shiny(level, reasons):
+    """It is the one that stays, or it stays beside the one that trained further."""
+    rated = rate([mon(level=level, dvs=FLAWLESS), mon(level=10, dvs=FLAWLESS), mon(level=60, dvs=GOOD)])
+    assert [row.reason for row in rated] == reasons
+
+
+def test_a_perfect_catch_is_kept_beside_the_shiny():
+    assert keeps(mon(dvs=FLAWLESS), mon(level=100, dvs=SHINY))
+    assert not keeps(mon(dvs=FLAWLESS), mon(level=100, dvs=SHINY), mon(level=100, dvs=FLAWLESS))
+
+
+def test_a_perfect_one_takes_no_place_of_the_copy_a_linked_game_gets():
+    rated = rate([mon(level=100, dvs=SHINY), mon(level=100, dvs=FLAWLESS), mon()], Inputs(demand={16: 1}))
+    assert [row.reason for row in rated] == [BEST, PERFECT, pcvalue.SUPPLY]
+
+
 @pytest.mark.parametrize(('one', 'other', 'free'), [
+    ({'level': 20, 'dvs': FLAWLESS}, {'level': 100, 'dvs': SHINY}, False),
+    ({'level': 20, 'dvs': FLAWLESS}, {'level': 20, 'dvs': GOOD}, False),
+    ({'level': 20, 'dvs': FLAWLESS}, {'level': 30, 'dvs': FLAWLESS}, True),
+    ({'level': 20, 'dvs': FLAWLESS}, {'level': 30, 'dvs': FLAWLESS, 'requested': 'release'}, False),
     ({'level': 20}, {'dex': 19, 'level': 30}, False),
     ({'level': 20}, {'level': 5}, True),
     ({'level': 20}, {'level': 5, 'requested': 'release'}, False),

@@ -21,16 +21,18 @@ releases Pokémon until 10 are free again.
 One Pokémon of each species always stays: its best shiny, or without a shiny the best plain
 one. Above level 50 the higher level is better, so what is on its way to level 100 gets there.
 Otherwise the one with the rarer DVs is. That one also trains toward level 100, the nearest to
-it first. Unown counts as one species. The others go in this
-order, the most common DVs first in each step:
+it first. Unown counts as one species. One Pokémon with perfect DVs stays beside it. The others go in
+this order, the most common DVs first in each step:
 
 1. Ordinary second copies, box by box, so the free places come together and not every catch needs
    a box change.
 2. Second shinies, last of them the ones a linked adventure would take.
-3. Second legendaries.
-4. Copies kept for a linked adventure or a missing Pokédex entry.
-5. Other Unown letters.
-6. A plain level 100 whose shiny is still below level 100.
+3. Second perfect ones.
+4. Second legendaries.
+5. Copies kept for a linked adventure or a missing Pokédex entry.
+6. Other Unown letters.
+7. A plain level 100 whose shiny is still below level 100.
+8. The one with perfect DVs, only when nothing else is left to go.
 
 A copy only a linked adventure or an evolution needs is caught while one is short. One that would just
 take the place of a copy held already is left alone.
