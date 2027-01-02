@@ -90,6 +90,30 @@ def test_every_third_training_turn_goes_to_the_one_that_waited_longest():
     assert subjects == [1, 1, 2, 1, 1, 3, 1, 1, 4, 1, 1, 2]
 
 
+def test_an_evolution_that_brings_nothing_new_counts_as_the_third_training_turn():
+    rotation = Rotation()
+    works = [*(Work(TRAIN, number, level=number) for number in range(5)), *(Work(EVOLVE, number, third=True) for number in range(3)), *HUNTS]
+    done = [work for work in play(rotation, works, 60) if work.kind in (TRAIN, EVOLVE)]
+    nearest = [work.kind == TRAIN and work.level >= 3 for work in done]
+    assert {work.kind for work in done} == {TRAIN, EVOLVE}
+    # Never two others in a row, and two of three go to the nearest.
+    assert not any(one.kind == two.kind == EVOLVE for one, two in zip(done, done[1:]))
+    assert sum(nearest) >= len(done) * 0.6
+
+
+def test_a_new_entry_a_wish_and_a_run_with_nothing_to_train_never_wait_for_the_third_turn():
+    train, spare, new = Work(TRAIN, 1, level=50), Work(EVOLVE, 2, third=True), Work(EVOLVE, 3)
+    after = lambda rotation, *works: [work.kind for work in rotation.order(works)]  # noqa: E731
+    fresh = Rotation()
+    fresh.begin(Work(CATCH, 9))
+    fresh.stopped = True
+    fresh.last[TRAIN] = 1
+    assert after(fresh, train, spare)[0] == TRAIN and after(fresh, train, new)[0] == EVOLVE
+    assert after(fresh, spare, *HUNTS)[0] != TRAIN and EVOLVE in after(fresh, spare, *HUNTS)
+    lead(fresh, spare)
+    assert after(fresh, train, spare)[0] == EVOLVE
+
+
 def test_the_places_of_one_better_copy_still_take_turns():
     works = [Work(BETTER, 1, 'cave', odds=0.3), Work(BETTER, 1, 'forest', odds=0.01)]
     assert {work.place for work in play(Rotation(), works, 2)} == {'cave', 'forest'}

@@ -29,6 +29,16 @@ def evolving(policy, state):
     return [(row[2], row[3]) for row in training.projects(policy, state, 'day', spare=True)]
 
 
+def test_a_spare_whose_form_is_held_at_level_100_comes_last(data):
+    near, far = two(level=17), (mon(19, position=2, level=5, dvs=(8,) * 5), mon(19, position=3, level=40, dvs=(13,) * 5))
+    raised = mon(PIDGEOTTO, position=4, level=100, dvs=(1,) * 5)
+    picks = []
+    for more in ((), (raised,)):
+        policy, state = held(data, *near, *far, *more)
+        picks.append(training.next_project(policy, state, 'day', False, True, False)['species'])
+    assert picks == [PIDGEY, 19]
+
+
 def test_a_spare_evolves_though_its_entry_is_owned(data):
     copy, best = two(level=15)
     policy, state = held(data, copy, best)

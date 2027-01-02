@@ -45,6 +45,8 @@ class Work:
     legend: bool = False
     # The level of the one a training turn takes. The nearest to 100 goes first, so each gets there before the next begins.
     level: int = 0
+    # An evolution that brings no new entry, which takes the place of the training turn after NEAREST.
+    third: bool = False
 
     @property
     def name(self):
@@ -72,7 +74,7 @@ class Rotation:
         self.wanted = list(data.get('wanted', ()))
         # The turns for a better copy since the last one for a rare one.
         self.likely = data.get('likely', 0)
-        # The training turns since the last one for who waited longest.
+        # The training turns since the last one for who waited longest or for an evolution.
         self.nearest = data.get('nearest', 0)
         # Whether the last catch turn was a legendary's.
         self.legend = data.get('legend', False)
@@ -96,6 +98,11 @@ class Rotation:
             had = self._had(kind) > self.before
             return not self._goes_on(kind), wish, kind == self.kind, had, shuffled(self.round + had).index(kind)
         return sorted(found, key=order)
+
+    def _held_back(self, queues):
+        """The evolutions while one that is ``third`` comes too early and no person moved it up."""
+        early = self.nearest < NEAREST and TRAIN in queues and not self._goes_on(EVOLVE)
+        return {EVOLVE} if early and any(work.third and work.name not in self.wanted for work in queues.get(EVOLVE, ())[:1]) else set()
 
     def _goes_on(self, kind):
         return kind == self.kind and kind not in WHOLE and not self.over
@@ -132,7 +139,7 @@ class Rotation:
         # Each turn changes which comes after it, so they are played ahead.
         ahead, coming = Rotation(self.to_dict()), []
         while queues:
-            kind = ahead.kinds(queues)[0]
+            kind = ahead.kinds(queues.keys() - ahead._held_back(queues))[0]
             coming.append(queues[kind].pop(0))
             ahead.begin(coming[-1])
             ahead.stopped = True
@@ -151,6 +158,8 @@ class Rotation:
                 self.likely = 0 if work.rare else self.likely + 1
             if work.kind == TRAIN:
                 self.nearest = (self.nearest + 1) % (NEAREST + 1)
+            elif work.kind == EVOLVE:
+                self.nearest = 0
         if work.kind == CATCH:
             self.legend = work.legend
         self.wanted = [name for name in self.wanted if name != work.name]

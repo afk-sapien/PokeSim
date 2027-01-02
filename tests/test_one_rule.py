@@ -13,6 +13,12 @@ SHINY, PLAIN, GOOD = (10, 10, 10, 10, 10), (0, 0, 0, 0, 1), (15, 15, 15, 15, 14)
 PLACES = count()
 
 
+@pytest.fixture(autouse=True)
+def first_box(monkeypatch):
+    """Releases go box by box, so each test fills the boxes from the first place, whatever ran before it."""
+    monkeypatch.setitem(globals(), 'PLACES', count())
+
+
 def mon(dex=16, level=5, dvs=PLAIN, **more):
     place = next(PLACES)
     return Entry((place // 20, place % 20), group(dex, dvs), f'#{dex}', level, experience=level ** 3, dvs=dvs, **more)

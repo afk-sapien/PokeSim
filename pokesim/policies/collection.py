@@ -365,7 +365,7 @@ def turn(project, option=None):
     odds = {'odds': project.get('hunt_F', 1.0), 'rare': project.get('hunt_chance', 1) < rotation.RARE} if kind == jobs.BETTER else {}
     return rotation.Work(kind, project.get('parent') if kind == jobs.TRAIN else project.get('species'), project.get('map'),
                          first.get(kind, False), option.expected_frames if option else 0.0, (option, project),
-                         legend=legendary_project(project), level=project.get('initial_level', 0) if kind == jobs.TRAIN else 0, **odds)
+                         legend=legendary_project(project), third=bool(project.get('upgrade_evolution')), level=project.get('initial_level', 0) if kind == jobs.TRAIN else 0, **odds)
 
 
 PERFECT_WILD = (15, 15, 15, 15, 15)
@@ -2440,33 +2440,34 @@ class Collection:
             self._add(draw, project)
 
     def _draw_spares(self, draw):
-        """The evolution with nothing to gain but the sight of it, or none while an evolution brings an entry. A form
-        with fewer than two copies goes first, then the copy with the fewest levels to go, but one begun is finished
-        before either."""
+        """The evolution with nothing to gain but the sight of it, or none while an evolution brings an entry. One begun is
+        finished first. Then comes the form that waited longest, and one held at level 100 after all others."""
         if any(project['method'] == 'evolve' and not project['upgrade_evolution'] for project in draw.candidates):
             return
         drawn = len(draw.candidates)
-        for _, common, _, _, mon, evo in sorted(self._spare_evolutions(draw), key=lambda row: row[:4]):
-            self._add_evolution(draw, mon, evo, spare='common' if common else 'rare')
+        for *_, mon, evo in sorted(self._spare_evolutions(draw), key=lambda row: row[:6]):
+            self._add_evolution(draw, mon, evo, spare='common' if held_count(draw.s, evo['species']) >= 2 else 'rare')
             # One that stands down lets the next one go.
             if len(draw.candidates) > drawn:
                 return
 
     def _spare_evolutions(self, draw):
-        """(whether it is a new one, whether two copies of the form are held, levels to go, quality, the copy,
-        evolution) of each it can pay."""
+        """(whether it is a new one, whether its form is held at level 100, how long the form waited, whether two copies of it
+        are held, levels to go, quality, the copy, evolution) of each it can pay."""
         from ..trade.preferences import identity
         from .ledger import funds_needed
         s = draw.s
         # What a stone costs must leave the purse that no League run has to fill.
         rich = s.money - PRICES[ITEMS['FIRE_STONE']] >= funds_needed(s)
+        raised = {mon['species'] for mon in draw.individuals if mon['level'] >= 100}
         for mon in self._spares(draw):
             for evo in filter(partial(self._evolves, draw, mon), EVOS[mon['species']]):
                 stone = evo['method'] == 'item'
                 if dex(evo['species']) in s.owned and (rich or not stone or draw.bag.get(ITEMS[evo['requirement']])):
                     levels = 0 if stone else max(1, evo['requirement'] - mon['level'])
-                    yield (identity(mon) != self.begun_spare, held_count(s, evo['species']) >= 2, levels, quality(mon),
-                           mon, evo)
+                    yield (identity(mon) != self.begun_spare, evo['species'] in raised,
+                           self.rotation.wait(jobs.EVOLVE, evo['species']), held_count(s, evo['species']) >= 2, levels,
+                           quality(mon), mon, evo)
 
     def _spares(self, draw):
         """The boxed copies that may evolve with nothing to gain, and the one begun: the best copy of the species
