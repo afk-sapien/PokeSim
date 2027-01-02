@@ -42,7 +42,7 @@ def spent(snapshot, *left):
 
 def evolving(policy, snapshot, slot, text='What? PIDGEY is evolving!'):
     policy.reads = SimpleNamespace(ui=SimpleNamespace(party_slot=slot))
-    screen = SimpleNamespace(party=snapshot.party, text=text)
+    screen = SimpleNamespace(party=snapshot.party, stored=snapshot.stored, owned=snapshot.owned, text=text)
     return requests.stop_evolution(policy, screen)
 
 

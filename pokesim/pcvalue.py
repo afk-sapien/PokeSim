@@ -380,6 +380,15 @@ def better_shiny_stays(rated, row):
                and order(other) >= order(row) for other in rated if other is not row)
 
 
+def may_use_up(rated, row):
+    """Whether ``row`` may be gone for good, as by an evolution. Its species keeps another one then: one at level 100 if
+    ``row`` is, and a shiny at least as good if it is a shiny. Whatever uses a Pokémon up must ask this."""
+    others = [other.entry for other in rated if other is not row and other.entry.dex == row.entry.dex
+              and not other.entry.egg and not leaving(other.entry)]
+    return (bool(others) and (row.entry.level < 100 or any(entry.level >= 100 for entry in others))
+            and (not shiny(row.entry) or better_shiny_stays(rated, row)))
+
+
 def shiny(entry):
     return len(entry.dvs) == 5 and is_shiny({'dvs': list(entry.dvs)})
 
@@ -432,10 +441,11 @@ def _rate(entries, inputs, needed):
             elif entry.role or entry in stock and not entry.trade:
                 # A trade's stock holds no floor, but the one copy the trade will hand over does.
                 row.status, row.reason = 'floor', 'Plan role'
+            elif row is beside:
+                # Before the supply, or a trade could take the only level 100.
+                row.status, row.reason = 'kept', BESIDE
             elif index < need or entry in stock:
                 row.status, row.reason = 'kept', '' if entry in stock else FAMILY if index < own else SUPPLY
-            elif row is beside:
-                row.status, row.reason = 'kept', BESIDE
             elif dex == UNOWN and entry.group not in letters:
                 row.status, row.reason = 'kept', LETTER
             if len(rated) <= need and row.reason == BEST:

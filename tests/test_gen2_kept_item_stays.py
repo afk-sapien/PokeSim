@@ -116,6 +116,7 @@ def test_an_offer_is_no_time_capsule_match_when_its_kept_item_cannot_come_off(re
     assert capsule(full_pocket(real_data, item)) == [False]
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_the_peer_planner_counts_no_holder_the_offers_skip_as_a_copy_that_could_travel(real_data):
     from pokecore.gen2.breeding import single_source
     from pokesim.gen2.training import requested
@@ -124,8 +125,8 @@ def test_the_peer_planner_counts_no_holder_the_offers_skip_as_a_copy_that_could_
     holder, source = mon(species, egg, box=0, position=0, shiny=False), mon(species, shiny=False)
     policy = SimpleNamespace(data=real_data)
     # The only boxed copy holds the only Lucky Egg, so no copy here travels and a peer needs a new one.
-    assert requested(policy, state(real_data, stored=(holder,)), {species: 1}, species, source=source)
-    assert not requested(policy, state(real_data, stored=(holder,), bag=((egg, 1),)), {species: 1}, species, source=source)
+    assert requested(policy, state(real_data, stored=(holder,)), {species: 1}, species, source)
+    assert not requested(policy, state(real_data, stored=(holder,), bag=((egg, 1),)), {species: 1}, species, source)
 
 
 def preparing(real_data, monkeypatch, party, slot, **saved):

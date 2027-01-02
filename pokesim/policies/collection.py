@@ -8,7 +8,7 @@ from ..duplicates import quality
 from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, potential_power, rarity, rating_problem, upgrades
-from ..pcvalue import RARITY_STEP, SUPPLY, TRADE_HOLD, climbed, full, keeper, shiny, spares, trade_hold
+from ..pcvalue import RARITY_STEP, SUPPLY, TRADE_HOLD, climbed, full, keeper, may_use_up, shiny, spares, trade_hold
 from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
@@ -749,6 +749,12 @@ def level_stages(sid):
     # The family is in internal id order. A later stage has fewer stages ahead.
     later.sort(key=lambda other: -len(training_family(other)))
     return [dex(other) for other in later] or [dex(sid)]
+
+
+def evolves_next(mon):
+    """Whether its next level, or the one it just reached, makes the party member ``mon`` evolve."""
+    return dex(mon.species) not in REFUSES_EVOLUTION and any(
+        evo['method'] == 'level' and evo['requirement'] <= mon.level + 1 for evo in EVOS.get(mon.species, ()))
 
 
 def enters_day_care(mon):
@@ -2484,8 +2490,20 @@ class Collection:
                     or mon['box'] is None and begun(mon) and not demand.get(dex(mon['species'])))
                 and EVOS.get(mon['species'])
                 and mon['level'] < 100 and dex(mon['species']) not in REFUSES_EVOLUTION
-                and held_count(draw.s, mon['species']) > 1
+                and self._spendable(draw, mon)
                 and self._unclaimed(mon, identity(mon), raised)]
+
+    @staticmethod
+    def _spendable(draw, mon):
+        """Whether ``mon``, one of ``draw.individuals``, may be used up."""
+        rated = draw.rated()
+        return may_use_up(rated, rated[next(i for i, other in enumerate(draw.individuals) if other is mon)])
+
+    def keeps_form(self, s, mon, rated, index):
+        """Whether the party member ``mon``, row ``index`` of ``rated``, must not evolve now: no person asked about it, its
+        next stage brings nothing new, and its species would lose the one that stays."""
+        return (not self.asked_for(mon) and all(dex(evo['species']) in s.owned for evo in EVOS[mon['species']])
+                and not may_use_up(rated, rated[index]))
 
     def _unclaimed(self, mon, key, raised):
         return bool(key) and not (key in raised or self.league_appearances.get(key) or is_perfect(mon) or self.asked_for(mon)
@@ -2498,6 +2516,8 @@ class Collection:
             return False
         if dex(evo['species']) not in draw.s.owned:
             return True
+        if not self._spendable(draw, mon):
+            return False
         evolved = dict(mon, species=evo['species'])
         best = max((potential_power(other) or -1 for other in draw.individuals if other['species'] == evo['species']),
                    default=-1)

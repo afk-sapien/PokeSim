@@ -358,8 +358,9 @@ def test_at_the_last_place_nothing_is_hunted_until_one_may_go():
     c.fair_dvs = lambda: True
     best, second = (Entry((0, place), (19, 0), 'Rattata', 5, dvs=(9 - place,) * 5) for place in (0, 1))
     snapshot = replace(snapshot, party=(*snapshot.party, *[COMMON] * 4), box_counts=(19,) + (20,) * 11)
+    party = [Entry(None, (collection.dex(mon.species), 0), 'In the party', mon.level, dvs=mon.dvs) for mon in snapshot.party]
     for held, found in (([best, second], {True, False}), ([best], set())):
-        c.pc_rated = lambda snapshot, extra=(), held=held: rate([*held, *extra])
+        c.pc_rated = lambda snapshot, extra=(), held=held: rate([*party, *held, *extra])
         assert {bool(project.get('shiny')) for project in offered(c, snapshot, nav)[1]
                 if project.get('dv_hunt') or project.get('shiny')} == found
 

@@ -55,6 +55,42 @@ def test_a_copy_for_a_linked_game_stays_unless_the_evolution_brings_an_entry(dat
     assert (PIDGEY, training.identity(copy)) in evolving(policy, state)
 
 
+@pytest.mark.parametrize(('source', 'wish', 'stone'), [(8, 9, None), (GLOOM, 182, 'SUN_STONE')])
+def test_a_linked_game_gets_an_evolution_only_from_a_copy_to_spare(data, source, wish, stone):
+    def evolved(*mons):
+        policy, state = held(data, *mons, items=((data.items[stone], 2),) if stone else ())
+        return [row[3] for row in training.projects(policy, state, 'day', {wish: 1}) if row[4] == wish]
+    low, top = mon(source, position=0, level=20, dvs=(5,) * 5), mon(source, position=1, level=100, dvs=(8,) * 5)
+    assert not evolved(low) and not evolved(top)
+    assert evolved(low, top) == [training.identity(low)]
+    assert evolved(low, mon(source, position=2, level=30, dvs=(9,) * 5))
+
+
+def test_the_level_100_beside_its_shiny_does_not_evolve(data):
+    stone = ((data.items['SUN_STONE'], 2),)
+    top, sparkling = mon(GLOOM, position=0, level=100, dvs=(8,) * 5), mon(GLOOM, position=1, level=30, shiny=True, dvs=(2, 10, 10, 10, 10))
+    assert not evolving(*held(data, top, sparkling, items=stone))
+    second = mon(GLOOM, position=2, level=100, dvs=(1,) * 5)
+    assert (GLOOM, training.identity(second)) in evolving(*held(data, top, sparkling, second, items=stone))
+
+
+@pytest.mark.parametrize(('beside', 'missing', 'stopped'), [(False, False, True), (True, False, False), (False, True, False)])
+def test_b_stops_the_evolution_of_the_one_its_species_needs(data, beside, missing, stopped):
+    from types import SimpleNamespace
+    from pokesim.gen2 import requests
+    trained = mon(PIDGEY, box=None, level=18, dvs=(8,) * 5)
+    policy, state = held(data, mon(PIDGEY if beside else GLOOM, position=1, level=5, dvs=(3,) * 5))
+    state.party = (*state.party, trained)
+    state.text = 'What? PIDGEY is evolving!'
+    state.owned = frozenset(state.owned) - ({PIDGEOTTO} if missing else set())
+    everyone = state.party + state.stored
+    policy.pc_rated = lambda snapshot: pcvalue.rate([pcvalue.Entry(
+        None if row.box is None else (row.box, row.position), (row.species, 0), row.name, row.level, dvs=row.dvs, record=row)
+        for row in everyone])
+    policy.reads = SimpleNamespace(ui=SimpleNamespace(party_slot=len(state.party) - 1))
+    assert bool(requests.stop_evolution(policy, state)) is stopped
+
+
 def test_the_last_copy_and_a_shiny_do_not_evolve(data):
     assert not evolving(*held(data, mon(PIDGEY, level=15)))
     copy, best = two(level=15, shiny=True)

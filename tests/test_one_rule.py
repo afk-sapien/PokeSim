@@ -5,8 +5,8 @@ from itertools import count
 import pytest
 
 from pokesim import pcvalue
-from pokesim.pcvalue import (BEST, BESIDE, LETTER, UNOWN, Entry, Inputs, full, gives, group, incoming, keeper, may_go, queue, rate,
-                             visit, worth)
+from pokesim.pcvalue import (BEST, BESIDE, LETTER, UNOWN, Entry, Inputs, full, gives, group, incoming, keeper, may_go,
+                             may_use_up, queue, rate, visit, worth)
 from pokesim.planning.ledger import ROOM, box_wanted
 
 SHINY, PLAIN, GOOD = (10, 10, 10, 10, 10), (0, 0, 0, 0, 1), (15, 15, 15, 15, 14)
@@ -70,6 +70,27 @@ def test_a_shiny_at_level_100_is_the_level_100_of_its_species():
 def test_a_plain_one_beside_a_shiny_that_still_trains_goes_last():
     plain = rate([mon(level=40, dvs=SHINY), mon(level=100)])[1]
     assert (plain.status, plain.reason) == ('kept', BESIDE) and may_go(plain) and not gives(plain)
+
+
+def test_a_linked_game_never_gets_the_level_100_beside_its_shiny():
+    raised, low = mon(level=100), mon(level=20)
+    rated = rate([mon(level=40, dvs=SHINY), raised, low], Inputs(demand={16: 1}))
+    assert rated[1].reason == BESIDE and not gives(rated[1])
+
+
+@pytest.mark.parametrize(('one', 'other', 'free'), [
+    ({'level': 20}, {'dex': 19, 'level': 30}, False),
+    ({'level': 20}, {'level': 5}, True),
+    ({'level': 20}, {'level': 5, 'requested': 'release'}, False),
+    ({'level': 100}, {'level': 99}, False),
+    ({'level': 100}, {'level': 40, 'dvs': SHINY}, False),
+    ({'level': 100}, {'level': 100, 'dvs': GOOD}, True),
+    ({'level': 30, 'dvs': SHINY}, {'level': 100, 'dvs': GOOD}, False),
+    ({'level': 30, 'dvs': SHINY}, {'level': 60, 'dvs': SHINY}, True),
+    ({'level': 60, 'dvs': SHINY}, {'level': 30, 'dvs': SHINY}, False)])
+def test_what_may_be_used_up(one, other, free):
+    rated = rate([mon(**one), mon(**other)])
+    assert may_use_up(rated, rated[0]) is free
 
 
 def test_a_plain_one_below_100_beside_a_shiny_is_an_ordinary_second():

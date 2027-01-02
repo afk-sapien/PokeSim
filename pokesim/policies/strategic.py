@@ -42,7 +42,7 @@ from .shopping import LEAGUE_TRIP, ShoppingController, no_ball_for_partner
 from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves, visits,
-                         can_wake, legendary_project, reserve_allows, snorlax_project)
+                         can_wake, evolves_next, legendary_project, reserve_allows, snorlax_project)
 from . import kinds
 from ..planning import values
 from ..planning import boss
@@ -423,20 +423,24 @@ class StrategicPolicy(Teller, Policy):
         return bool((self.collection.project or {}).get('met'))
 
     def kept_forms(self, s):
-        """The party slots whose Pokémon a request trains with Don't evolve."""
-        return frozenset(i for i, mon in enumerate(s.party) if self.requests and keeps_form(self.requests, asdict(mon)))
+        """The party slots whose Pokémon must not evolve: a request trains it with Don't evolve, or its species needs it
+        as it is (Collection.keeps_form). Only one about to evolve is asked about the second."""
+        asked = {i for i, mon in enumerate(s.party) if self.requests and keeps_form(self.requests, asdict(mon))}
+        due = [i for i, mon in enumerate(s.party) if i not in asked and evolves_next(mon)]
+        rated = self.pc_rated(s) if due else ()
+        return frozenset(asked | {i for i in due if self.collection.keeps_form(s, asdict(s.party[i]), rated, i)})
 
     def _stop_evolution(self, s, scr, mem):
         """B while a Pokémon that must not evolve does, or None. wWhichPokemon names the one that evolves. The
         game polls B every few frames of the animation."""
-        if not self.requests or 'EVOLVING' not in ScreenText(scr.text.upper()):
+        if 'EVOLVING' not in ScreenText(scr.text.upper()):
             return None
         if mem[W_WHICH_POKEMON] not in self.kept_forms(s):
             return None
         self.shortcut.cancel()
         self.confirming = self.intent = None
         self.mode = 'stopping an evolution'
-        self.reason = 'A request keeps this Pokémon as it is'
+        self.reason = 'This Pokémon stays as it is'
         return tap('b', 12, 4)
 
     def catalogue(self, snapshot, query=None, limit=catalogue.LIMIT):

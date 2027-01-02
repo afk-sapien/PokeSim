@@ -235,6 +235,7 @@ def test_happiness_levels_follow_the_cartridge_tiers():
     assert happiness_levels(70) == 49
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_cable_demand_evolves_a_spare_eevee_and_tyrogue(real_data):
     from pokesim.gen2.training import projects
     policy = SimpleNamespace(data=real_data)
@@ -249,6 +250,7 @@ def test_cable_demand_evolves_a_spare_eevee_and_tyrogue(real_data):
     assert {row[4] for row in projects(policy, state, 'day', {106: 1, 107: 1})} == {106}
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_kept_projects_answer_again_only_when_an_input_changes(real_data, monkeypatch):
     from types import SimpleNamespace
     from pokesim.gen2 import training

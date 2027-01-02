@@ -7,7 +7,7 @@ from .menus import ChangeBox, Give, PutAway, Remedy, Storage, StoreOne, Take, To
 from .navigation import can_cut, can_surf
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
-from ..pcvalue import SUPPLY, worth_levels
+from ..pcvalue import SUPPLY, may_use_up, worth_levels
 from ..planning.jobs import EVOLVE
 from ..planning.stance import TRAIN
 from ..progress_events import Choice
@@ -429,22 +429,39 @@ def happiness_levels(friendship):
     return levels
 
 
-def requested(policy, snapshot, demand, species, *, source=None):
-    """Whether cable demand wants another evolved copy of a family with no wild source.
+def spendable(policy, snapshot, mon):
+    """Whether the held ``mon`` may be used up (pcvalue.may_use_up)."""
+    rated = policy.pc_rated(snapshot)
+    # The rating may come from an equal earlier snapshot, and it has the order of this one.
+    return may_use_up(rated, next(row for row, other in zip(rated, (*snapshot.party, *snapshot.stored)) if other is mon))
 
-    An item evolution of ``source`` also counts for a family with a wild source, when it could travel and no copy
-    here can. A party copy the peer store would box counts as able to travel.
+
+def keeps_form(policy, snapshot, slot):
+    """Whether the party member in ``slot`` must not evolve now: no person asked about it, its evolutions bring nothing
+    new, and its species would lose the one that stays."""
+    from .collection import prerequisites
+    mon = snapshot.party[slot]
+    later = {evo['species'] for evo in policy.data.species[mon.species]['evolutions']}
+    return (bool(later and unasked(policy, [mon])) and later <= {*snapshot.owned} - {*prerequisites(policy, snapshot)}
+            and not spendable(policy, snapshot, mon))
+
+
+def requested(policy, snapshot, demand, species, mon, *, item=True):
+    """Whether cable demand wants ``mon`` to evolve into ``species``, and ``mon`` may be used up.
+
+    That is for a family with no wild source, or with ``item`` any family when ``mon`` could travel and no copy here
+    can. A party copy the peer store would box counts as able to travel.
     """
     from pokecore.gen2.breeding import single_source
     from .collection import peer_store_slots
     data = policy.data
-    copies = [mon for mon in snapshot.party + snapshot.stored if mon.species == species and not mon.egg]
-    if not demand.get(species):
+    if not demand.get(species) or mon is None or not spendable(policy, snapshot, mon):
         return False
+    copies = [other for other in snapshot.party + snapshot.stored if other.species == species and not other.egg]
     if species in single_source(data) and len(copies) <= demand[species]:
         return True
-    return (source is not None and could_travel(source)
-            and not any(spare_copy(data, snapshot, mon) for mon in unasked(policy, copies))
+    return (item and could_travel(mon)
+            and not any(spare_copy(data, snapshot, other) for other in unasked(policy, copies))
             and not any(snapshot.party[slot].species == species
                         for slot in peer_store_slots(policy, snapshot, trainee=False)))
 
@@ -474,20 +491,20 @@ def wrong_time(evo, current_time):
             or evo['requirements'][0] == 'TR_MORNDAY' and current_time == 'night')
 
 
-def spares(policy, snapshot):
-    """{(box, position): its row of the PC's rating} of the Pokémon that may evolve with no entry to gain: another
+def spares(rated, snapshot):
+    """{(box, position): its row of ``rated``, the PC's rating} of the Pokémon that may evolve with no entry to gain: another
     copy stays, and neither a person, a plan nor a linked game counts on this one."""
     copies = Counter(mon.species for mon in snapshot.party + snapshot.stored if not mon.egg)
     free = {(mon.box, mon.position) for mon in snapshot.stored if copies[mon.species] > 1 and not mon.shiny and not mon.egg}
-    return {row.entry.slot: row for row in policy.pc_rated(snapshot) if row.entry.slot in free and row.reason != SUPPLY
+    return {row.entry.slot: row for row in rated if row.entry.slot in free and row.reason != SUPPLY
             and not (row.entry.locked or row.entry.role or row.entry.requested or row.entry.friend)}
 
 
 def outgrows(rated, row, species):
-    """Whether the copy ``row`` that stays is missed once it is a ``species``: it is the level 100 one of its own, or it
-    would be one more spare there."""
-    return row.status == 'floor' and (row.entry.level >= 100
-                                      or not worth_levels(rated, row.entry, [species], False, None))
+    """Whether ``row`` is missed once it is a ``species``: it may not be used up, or it is the best of its own and would
+    be one more spare there."""
+    return (not may_use_up(rated, row)
+            or row.status == 'floor' and not worth_levels(rated, row.entry, [species], False, None))
 
 
 def projects(policy, snapshot, current_time, demand=None, spare=False):
@@ -497,14 +514,15 @@ def projects(policy, snapshot, current_time, demand=None, spare=False):
     demand = demand or {}
     # A stone a person's request needs stays for it.
     inventory = Counter(dict(snapshot.items)) - stones(policy)
-    free = spares(policy, snapshot) if spare else {}
+    rated = policy.pc_rated(snapshot) if spare else ()
+    free = spares(rated, snapshot)
 
     def wanted(mon, evo):
         if spare:
             row = free.get((mon.box, mon.position))
-            return row is not None and not outgrows(policy.pc_rated(snapshot), row, evo['species'])
+            return row is not None and not outgrows(rated, row, evo['species'])
         return (evo['species'] not in snapshot.owned or evo['species'] in needed
-                or requested(policy, snapshot, demand, evo['species'], source=mon if evo['method'] == 'item' else None))
+                or requested(policy, snapshot, demand, evo['species'], mon, item=evo['method'] == 'item'))
     rows = []
     for mon in unasked(policy, snapshot.party + snapshot.stored):
         for evo in () if mon.egg else data.species[mon.species]['evolutions']:
@@ -625,9 +643,8 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True, spare=Fa
     if (project and project.get('request') is None and not (project.get('terminal') or project.get('spare'))
             and project['target'] in snapshot.owned
             and project['target'] not in prerequisites(policy, snapshot)):
-        source = find(snapshot.party + snapshot.stored, project['identity'],
-                      project.get('species')) if project.get('item') else None
-        if not requested(policy, snapshot, demand, project['target'], source=source):
+        source = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
+        if not requested(policy, snapshot, demand, project['target'], source, item=bool(project.get('item'))):
             state['training'] = project = None
     if project and standing_down(policy, train_key(project['identity'])):
         state['training'] = project = None

@@ -216,7 +216,7 @@ def _find_targets(policy, snapshot, demand, mons, needed):
                 continue
             species = evo['species']
             if (species in owned and species not in needed
-                    and not requested(policy, snapshot, demand, species, source=mon)):
+                    and not requested(policy, snapshot, demand, species, mon)):
                 continue
             if evo['method'] == 'trade' and getattr(mon, 'held_item', 0) == data.items[name]:
                 continue

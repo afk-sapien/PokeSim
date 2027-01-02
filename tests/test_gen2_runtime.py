@@ -577,6 +577,7 @@ def test_training_uses_matching_time_for_eevee(real_data):
     assert {row[4] for row in projects(policy, snapshot, 'night')} == {197}
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_leaf_stone_evolves_a_peer_request_when_the_only_copy_is_a_kept_veteran(real_data):
     from pokesim.gen2.training import projects
     stone = real_data.items['LEAF_STONE']
@@ -600,6 +601,7 @@ def test_leaf_stone_evolves_a_peer_request_when_the_only_copy_is_a_kept_veteran(
     assert {row[4] for row in projects(policy, snapshot, 'day', {103: 2})} == {45}
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_a_stone_for_a_peer_goes_only_to_a_copy_that_could_travel_once_evolved(real_data):
     from pokesim.gen2.item_sources import item_needs
     from pokesim.gen2.policy import Goal
@@ -640,6 +642,7 @@ def _clefs(real_data):
     return lead, clefable, clefairy, real_data.items['MOON_STONE']
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_a_stone_for_a_peer_sees_a_party_copy_the_peer_store_would_box(real_data):
     from pokesim.gen2.training import kept_projects, projects
     lead, clefable, clefairy, stone = _clefs(real_data)
@@ -668,6 +671,7 @@ def test_a_stone_for_a_peer_sees_a_party_copy_the_peer_store_would_box(real_data
     assert [(row[4], row[5]) for row in kept_projects(policy, party, 'day')] == [(36, stone)]
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_a_stone_for_a_peer_still_starts_beside_a_lead_the_peer_store_keeps(real_data):
     from pokesim.gen2.training import projects
     _, clefable, clefairy, stone = _clefs(real_data)
@@ -3339,6 +3343,7 @@ def _item_policy(data, demand=None):
                            nav=SimpleNamespace(route=lambda start, end: [], walk=lambda snapshot, end: []))
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_item_needs_count_stones_for_missing_and_requested_evolutions(real_data):
     from pokesim.gen2.item_sources import item_needs
     leaf = real_data.items['LEAF_STONE']
@@ -3353,6 +3358,7 @@ def test_item_needs_count_stones_for_missing_and_requested_evolutions(real_data)
     assert item_needs(_item_policy(real_data), eevee) == {real_data.items['WATER_STONE']: 1, real_data.items['FIRE_STONE']: 1}
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_crystal_phone_trainers_are_registered_waited_for_and_visited_for_a_stone(real_data):
     from pokesim.gen2 import item_sources
     from pokesim.gen2.policy import Goal
@@ -3383,6 +3389,7 @@ def test_crystal_phone_trainers_are_registered_waited_for_and_visited_for_a_ston
     assert item_sources.phones(policy, stocked, registered, Goal) is None
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_phone_waits_and_full_phone_lists_stand_down_instead_of_looping(real_data):
     if real_data.game != 'crystal':
         pytest.skip('Phone trainers give stones only in Crystal')
@@ -3429,6 +3436,7 @@ def test_a_short_turn_at_another_item_step_keeps_the_first_steps_count():
     assert list(policy.collection['limited']) == ['register:LEAF_STONE']
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_a_phone_wait_keeps_its_budget_through_other_work_and_stands_down_for_no_call(real_data):
     if real_data.game != 'crystal':
         pytest.skip('Phone trainers give stones only in Crystal')
@@ -3548,6 +3556,7 @@ def test_mt_moon_square_moon_stone_waits_for_monday_night_and_smashes_the_rock(r
     assert item_sources.pickups(policy, plain, monday_night, Goal) is None
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_contest_runs_for_a_sun_stone_a_peer_needs(real_data):
     from pokesim.gen2.contest import needs_sun_stone
     snapshot = SimpleNamespace(party=(), stored=(_item_mon(44),), items=(), owned=frozenset({44, 45, 182, 191, 192}))
