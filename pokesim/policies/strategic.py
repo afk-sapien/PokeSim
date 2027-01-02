@@ -676,9 +676,11 @@ class StrategicPolicy(Teller, Policy):
                 self.last_kind = 'shortcut'
                 self.last_action = (pos, actions[0].button)
                 return actions
-            if self.intent and self.shortcut.last.completed:
+            if self.shortcut.last.completed:
+                # Each of several releases in a row ends on the screen it began on.
+                self.unchanged_since = s.frame
                 # The turn that follows can run past the pending limit with knockouts, switches and level ups.
-                self.intent_since = None
+                self.intent_since = None if self.intent else self.intent_since
         return self._change_map(s, kind)
 
     def _change_map(self, s, kind):

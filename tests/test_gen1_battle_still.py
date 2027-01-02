@@ -196,3 +196,17 @@ def test_the_screen_back_out_stands_down_in_battle_for_the_backstop():
     for frame in (0, 100, 2000):
         policy.step(PolicyContext(replace(s, frame=frame, in_battle=0), frame, party))
     assert policy.backouts == 1 and policy.backed_out[:2] == ('party', 'screen unchanged')
+
+
+def test_a_finished_menu_shortcut_counts_as_movement_on_a_screen_that_looks_the_same():
+    """Five releases in a row show one PC screen for more than 1800 frames."""
+    policy = StrategicPolicy(1)
+    party = menu({1: ' BULBASAUR', 3: ' BULBASAUR'}, (0, 1), 0, (0, 1))
+    s = snap(party=(mon(), mon()))
+    for frame in (0, 1000, 2000, 3000):
+        policy.shortcut = SimpleNamespace(active=True, step=lambda *_: None, last=SimpleNamespace(completed=True), cancel=Mock(),
+                                          machine=None)
+        policy._before_planning(replace(s, frame=frame), Screen(party), 'party', PolicyContext(s, frame, party))
+        policy.shortcut.active = False
+        assert policy._recover_stuck(replace(s, frame=frame + 900), 'party') is None
+    assert policy.backouts == 0

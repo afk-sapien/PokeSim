@@ -92,6 +92,19 @@ def test_lead_tells_two_pokemon_with_the_same_trainer_and_dvs_apart():
     assert menu.finished(screen([twin(101), twin(112), twin(1)]))
 
 
+def test_lead_tells_twins_of_one_species_apart_and_keeps_its_name():
+    """Gold opened the same swap 65 times in an hour, since the twin in front passed for the one it asked for."""
+    def twin(experience):
+        return SimpleNamespace(trainer_id=7, dvs=(8, 15, 10, 10, 10), species=112, experience=experience)
+
+    menu = Lead(1, (7, (8, 15, 10, 10, 10)))
+    asked = menu.key()
+    assert not menu.finished(screen([twin(900), twin(700)]))
+    assert menu.slot == 1 and menu.key() == asked
+    assert not Lead(**json.loads(json.dumps(asdict(menu)))).finished(screen([twin(900), twin(700)]))
+    assert menu.finished(screen([twin(700), twin(900)]))
+
+
 def test_trade_preparation_drops_a_half_finished_policy_menu(monkeypatch):
     from pokesim.gen2 import preparation
     policy = SimpleNamespace(menu=Give(EXP_SHARE, 5, phase='exit'))
