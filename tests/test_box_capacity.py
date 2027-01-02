@@ -186,6 +186,21 @@ def test_full_party_still_makes_deposit_space_before_retrieving_partner():
     assert p.goal.key == 'party_box'
 
 
+def test_a_full_party_opens_a_box_with_room_when_the_box_change_is_set_aside(monkeypatch):
+    p, s = collection_with_full_box(party_size=6)
+    # As after a walk to the PC that found no route for a moment.
+    monkeypatch.setattr(p, '_room_parked', lambda key: key == 'party_box')
+    shortcuts = Recorder.on(p)
+    memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
+    p.step(PolicyContext(s, 0, memory))
+    assert p.goal.key == 'party_collection' and p.collection.project['box'] == 0
+    assert (shortcuts.last.kind, shortcuts.last.box) == ('change_box', 1)
+    shortcuts.finish(True)
+    s = replace(s, frame=s.frame + 100, active_box=1, boxed_pokemon=())
+    p.step(PolicyContext(s, 0, memory))
+    assert shortcuts.last.kind == 'deposit_pokemon'
+
+
 def test_full_box_without_requested_partner_still_switches_to_free_space():
     p, s = collection_with_full_box()
     s = replace(s, boxed_pokemon=((165, 3),) * 20)

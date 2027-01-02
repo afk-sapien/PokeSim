@@ -162,7 +162,7 @@ class StorageController:
         if goal_key == 'party_release':
             release = self._release(snapshot, project, preferences, collection)
             return release[0] if release else None
-        if goal_key == 'party_box':
+        if goal_key == 'party_box' or crowded(snapshot) and not day_care(goal_key, project):
             return snapshot.next_free_box
         if goal_key in FIELD_MOVE_GOALS:
             return self.field_move_box(snapshot, goal_key)
@@ -201,7 +201,7 @@ class StorageController:
                                     request=('release', release[1]))
             if day_care(goal_key, project):
                 return self.day_care_step(snapshot, screen, project)
-            if goal_key == 'party_box' or (goal_key in ('party_collection', 'party_league') and len(snapshot.party) < 6
+            if goal_key == 'party_box' or crowded(snapshot) or (goal_key in ('party_collection', 'party_league') and len(snapshot.party) < 6
                                            and project and project.get('box') != snapshot.active_box):
                 return self.change_box(screen, self.box_target(snapshot, goal_key, project, preferences, collection),
                                        'Change the active storage box without releasing any Pokémon')
@@ -235,6 +235,11 @@ class StorageController:
 
 def day_care(goal_key, project):
     return goal_key == 'party_collection' and bool(project) and project.get('method') == 'day_care'
+
+
+def crowded(snapshot):
+    """Whether nobody can leave the full party, since the open box is full too while another has room."""
+    return len(snapshot.party) >= 6 and snapshot.box_full and snapshot.next_free_box is not None
 
 
 def day_care_box(snapshot, move):
