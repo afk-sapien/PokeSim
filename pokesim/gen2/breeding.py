@@ -285,20 +285,30 @@ def journey(policy, snapshot, Goal):
     if complete:
         state['breeding'] = None
         return nursery(policy, snapshot, Goal) if walk else None
-    for index, current in enumerate(parents):
-        if current:
-            continue
-        mon = next((mon for mon in snapshot.party + snapshot.stored if member(mon, project, index)), None)
-        if mon is None:
-            state['breeding'] = None
-            return None
-        if mon.box is not None:
-            claim(state, BREED_CLAIM, mon)
-            if len(snapshot.party) == 6:
-                return make_room(policy, snapshot, Goal, 'Bring the breeding partner from storage', project)
-            return pc_goal(policy, snapshot, Goal, 'Bring the breeding partner from storage')
-        return talk_goal(policy, snapshot, index, leaves=True)
-    return nursery(policy, snapshot, Goal)
+    if all(parents):
+        return nursery(policy, snapshot, Goal)
+    return bring_partner(policy, snapshot, Goal, project, 1 if parents[0] else 0)
+
+
+def bring_partner(policy, snapshot, Goal, project, index):
+    """The next step that leaves the project's partner ``index`` at the Day Care. None once it is gone."""
+    mon = next((mon for mon in snapshot.party + snapshot.stored if member(mon, project, index)), None)
+    if mon is None:
+        policy.collection['breeding'] = None
+        return None
+    full = len(snapshot.party) == 6
+    if mon.box is not None:
+        claim(policy.collection, BREED_CLAIM, mon)
+        label = 'Bring the breeding partner from storage'
+        return make_room(policy, snapshot, Goal, label, project) if full else pc_goal(policy, snapshot, Goal, label)
+    if index == 0 and odd_egg_stuck(policy, snapshot):
+        return make_room(policy, snapshot, Goal, 'Make room for the Odd Egg', project)
+    return talk_goal(policy, snapshot, index, leaves=True)
+
+
+def odd_egg_stuck(policy, snapshot):
+    """Whether the Day Care man takes nobody, as his Odd Egg goes first and the party has no place for it."""
+    return policy.data.game == 'crystal' and len(snapshot.party) == 6 and not snapshot.event('EVENT_GOT_ODD_EGG')
 
 
 def egg_key(mon):
@@ -568,8 +578,9 @@ def lodger(policy, snapshot):
     slots = [slot for slot in hatch_spares(policy, snapshot) if lodges(rated[slot]) and not queued(policy, party[slot])]
     if len(strong) < 2:
         return None
+    places = (1,) if snapshot.egg_ready or odd_egg_stuck(policy, snapshot) else (1, 0)
     # Two that could breed would bring an egg.
-    return next((DayCare(index, slot) for index in (1, 0) if parents[index] is None and not (index == 0 and snapshot.egg_ready)
+    return next((DayCare(index, slot) for index in places if parents[index] is None
                  for slot in slots if not (parents[1 - index] and offspring(policy.data, parents[1 - index], party[slot]))), None)
 
 
