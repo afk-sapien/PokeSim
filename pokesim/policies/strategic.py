@@ -235,6 +235,7 @@ class StrategicPolicy(Teller, Policy):
         self.losses = Losses()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: releases(self)
+        self.collection.league_wins = lambda: self.league_wins() if hasattr(self, 'league_wins') else frozenset()
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
         # A string seed, so a run with no seed still replays the same choices.
         choices = random.Random(f'{seed}:adventure-choices')

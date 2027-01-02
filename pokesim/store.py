@@ -380,6 +380,11 @@ class Store:
         from . import rewards
         return self._kept(('league_marks', generation), lambda db: rewards.marks(db, generation))
 
+    def league_wins(self, generation=1):
+        from . import league_partners
+        from .gen2 import league
+        return self._kept(('league_wins', generation), (league_partners if generation == 1 else league).won)
+
     def release_requests(self):
         """Trade identity to 'release', or to pcvalue.LAST_COPY when the owner confirmed a last copy."""
         return dict(self.read('release_requests') or {})
@@ -422,6 +427,7 @@ class Store:
         policy.trade_preferences = lambda: merged(self.trade_preferences())
         policy.trade_partners = self.trade_partners
         policy.league_marks = lambda: self.league_marks(generation)
+        policy.league_wins = lambda: self.league_wins(generation)
         policy.release_requests = self.release_requests
         policy.prune_release_requests = self.prune_release_requests
         # One for the store's life, so a new game's policy goes on with the same queue.

@@ -51,7 +51,7 @@ FULL_LOCKED = 'PC full'
 BEST, FAMILY = 'Best copy', 'Family'
 # Kept for a linked adventure that lacks the species. It is the copy a trade gives.
 SUPPLY = 'For trade'
-LETTER, BESIDE, PERFECT = 'Another letter', 'Beside its shiny', 'Perfect DVs'
+LETTER, BESIDE, PERFECT, WINNER = 'Another letter', 'Beside its shiny', 'Perfect DVs', 'Most League wins'
 GOES = 'Goes when room is needed'
 # Where a Pokémon stands, by its reason (Rated.place).
 PLACES = {
@@ -65,6 +65,7 @@ PLACES = {
     LETTER: 'Goes late: one more Unown letter',
     BESIDE: 'Goes last: its shiny still trains',
     PERFECT: 'Stays: perfect',
+    WINNER: 'Stays: most League wins',
 }
 STORY_FIRST = 'Story first'
 SPARE, NOT_RARER = 'Spare', 'Not rare enough'
@@ -139,6 +140,7 @@ class Inputs:
     evolutions: dict = field(default_factory=dict)
     owned: frozenset | None = None
     wanted: frozenset = frozenset()    # The (dex, DVs) of the extra shinies linked adventures would take.
+    winner: tuple | None = None    # The (dex, DVs) of the one with the most Elite Four wins (league_partners.champion).
 
 
 @dataclass
@@ -149,6 +151,7 @@ class Rated:
     reason: str = ''
     rarity: float | None = None
     wanted: bool = False    # An extra shiny (extra_shiny) a linked adventure would take.
+    winner: bool = False    # It is Inputs.winner.
 
     def describe(self):
         """How rare it is, such as "1 in 512 has DVs at least this rare"."""
@@ -286,7 +289,8 @@ class Rating(list):
         for entry in entries:
             if not entry.egg:
                 now[entry.dex].append(entry)
-        moved = {dex for dex, _ in (inputs.team ^ self.inputs.team) | (inputs.wanted ^ self.inputs.wanted)}
+        winners = {inputs.winner} ^ {self.inputs.winner}
+        moved = {dex for dex, _ in (inputs.team ^ self.inputs.team) | (inputs.wanted ^ self.inputs.wanted) | (winners - {None})}
         return {dex: [row if entry == row.entry and same_record(entry.record, row.entry.record) else replace(row, entry=entry)
                       for entry, row in zip(copies, before[dex])]
                 for dex, copies in now.items()
@@ -383,11 +387,11 @@ def better_shiny_stays(rated, row):
 
 def may_use_up(rated, row):
     """Whether ``row`` may be gone for good, as by an evolution. Its species keeps another one then: one at level 100 if
-    ``row`` is, a shiny at least as good if it is a shiny, and a perfect one if it is perfect. Whatever uses a Pokémon up
-    must ask this."""
+    ``row`` is, a shiny at least as good if it is a shiny, and a perfect one if it is perfect. The one with the most
+    League wins may not. Whatever uses a Pokémon up must ask this."""
     others = [other.entry for other in rated if other is not row and other.entry.dex == row.entry.dex
               and not other.entry.egg and not leaving(other.entry)]
-    return (bool(others) and (row.entry.level < 100 or any(entry.level >= 100 for entry in others))
+    return (bool(others) and not row.winner and (row.entry.level < 100 or any(entry.level >= 100 for entry in others))
             and (not shiny(row.entry) or better_shiny_stays(rated, row))
             and (not perfect(row.entry) or any(map(perfect, others))))
 
@@ -418,17 +422,21 @@ def stays(entry, inputs):
 
 def _ranked(copies, inputs):
     """The rows of ``copies`` of one species, the best first."""
-    return sorted((Rated(entry, rarity=rarity_of(entry, inputs)) for entry in copies), key=order, reverse=True)
+    return sorted((Rated(entry, rarity=rarity_of(entry, inputs), winner=(entry.dex, entry.dvs) == inputs.winner)
+                   for entry in copies), key=order, reverse=True)
 
 
 def _standing_out(rated):
-    """The one of ``rated``, one species, that stays, the perfect one that stays beside it, and the plain level 100 that
-    goes late while the shiny that stays still trains. None for one there is not."""
+    """Of ``rated``, one species: the one that stays, {id: the reason} of those that stay beside it, and the plain level
+    100 that goes late while the shiny that stays still trains, or None."""
     best = keeper(rated)
+    marked = {id(row): WINNER for row in rated if row.winner and not leaving(row.entry)}
     flawless = next((row for row in rated if perfect(row.entry) and not leaving(row.entry)), None)
+    if flawless and not perfect(best.entry):
+        marked[id(flawless)] = PERFECT
+    marked.pop(id(best), None)
     beside = next((row for row in rated if not shiny(row.entry) and row.entry.level >= 100), None)
-    return (best, None if perfect(best.entry) else flawless,
-            beside if shiny(best.entry) and best.entry.level < 100 else None)
+    return best, marked, beside if shiny(best.entry) and best.entry.level < 100 else None
 
 
 def egg_row(entry):
@@ -444,9 +452,10 @@ def _rate(entries, inputs, needed):
     for dex, copies in species.items():
         need, own = needed(dex), needed(dex) - inputs.demand.get(dex, 0)
         rated = _ranked(copies, inputs)
-        best, flawless, beside = _standing_out(rated)
-        # The one that stays comes first, and a perfect one last, since no trade gives it and it covers no linked game's wish.
-        rated = sorted(rated, key=lambda row: (row is not best, row is flawless))
+        best, marked, beside = _standing_out(rated)
+        # The one that stays comes first, and those beside it last, since no trade gives them and they cover no linked
+        # game's wish.
+        rated = sorted(rated, key=lambda row: (row is not best, id(row) in marked))
         stock = [row.entry for row in rated if row.entry.stock and not row.entry.role][:ROLE_COPIES]
         letters = set()
         for index, row in enumerate(rated):
@@ -456,8 +465,8 @@ def _rate(entries, inputs, needed):
             elif entry.role or entry in stock and not entry.trade:
                 # A trade's stock holds no floor, but the one copy the trade will hand over does.
                 row.status, row.reason = 'floor', 'Plan role'
-            elif row is flawless:
-                row.status, row.reason = 'kept', PERFECT
+            elif id(row) in marked:
+                row.status, row.reason = 'kept', marked[id(row)]
             elif row is beside:
                 # Before the supply, or a trade could take the only level 100.
                 row.status, row.reason = 'kept', BESIDE
@@ -488,8 +497,9 @@ class Worth:
     replaces: tuple = ()
 
 
-# The reasons that write an improve row (progress_events). A new entry writes its own dex row.
-IMPROVES = frozenset({'Rarer', 'Shiny', FAMILY, 'Needed', PERFECT})
+# The reasons that write an improve row (progress_events), which also counts as progress for the stall alarm. A new entry
+# writes its own dex row.
+IMPROVES = frozenset({'Rarer', 'Shiny', FAMILY, 'Needed', 'Only copy', PERFECT})
 
 
 def gives(row):
@@ -666,7 +676,7 @@ def step(row):
     if row.entry.requested:
         return ASKED
     if row.status == 'kept':
-        return {LETTER: LETTERS, BESIDE: BESIDES, PERFECT: LAST}.get(row.reason, NEEDED)
+        return {LETTER: LETTERS, BESIDE: BESIDES, PERFECT: LAST, WINNER: LAST}.get(row.reason, NEEDED)
     return LEGEND if row.entry.dex in LEGENDARY_DEX else {'shiny': SHINY, 'perfect': FLAWLESS}.get(prize(row.entry), SECOND)
 
 
@@ -694,7 +704,7 @@ def farewell(rated, row):
     perfect one's own kind."""
     entry, kind = row.entry, prize(row.entry)
     stay = max((other.entry.level for other in rated if other is not row and other.entry.dex == entry.dex
-                and not other.entry.egg and not other.entry.trade and (not may_go(other) or other.reason == PERFECT)
+                and not other.entry.egg and not other.entry.trade and (not may_go(other) or step(other) == LAST)
                 and kind in ('', prize(other.entry))), default=None)
     of = {'': ('one', 'no other'), 'shiny': ('a shiny one', 'no other shiny'), 'perfect': ('a perfect one', 'no other perfect one')}
     left = f'{of[kind][1]} is sure to stay' if stay is None else f'{of[kind][0]} at Lv {stay} stays'

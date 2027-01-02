@@ -182,6 +182,18 @@ def test_a_copy_kept_for_any_improve_reason_restarts_the_stall_clock_once(tmp_pa
     assert restarts == [1.0]
 
 
+def test_a_catch_of_a_registered_species_held_nowhere_is_progress():
+    """A hunt fills such a gap, so the stall alarm must not call the play quiet."""
+    from pokesim import pcvalue, progress_events
+    watch = progress_events.GoalWatch()
+    dvs = (1, 2, 3, 4, 5)
+    for held, noted in (((), True), ((pcvalue.incoming(PIKACHU, '', 5, dvs=(15, 15, 15, 15, 14)),), False)):
+        watch.expected.clear()
+        found = pcvalue.worth(pcvalue.rate([*held, pcvalue.incoming(PIKACHU, '', 5, dvs=dvs)]), headroom=50)
+        watch.expect(PIKACHU, dvs, found)
+        assert bool(watch.expected) is noted
+
+
 def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(monkeypatch):
     """A glitched reading climbs the ladder before any reading set the bests, and the first valid reading only
     sets them. See docs/design/achievement-credit.md, section 10."""

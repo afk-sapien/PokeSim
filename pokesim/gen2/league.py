@@ -5,7 +5,7 @@ import json
 import re
 import uuid
 
-from ..league_partners import telling
+from ..league_partners import telling, wins
 from ..state import kv
 from ..trade.preferences import signature as identity
 from .tracking import ancestors, data_cache
@@ -16,6 +16,10 @@ KEY = 'gen2-league-partners-v1'
 
 def read(db):
     return kv.get(db, KEY) or {'origin': uuid.uuid4().hex, 'victories': [], 'partners': {}}
+
+
+def won(db):
+    return wins(kv.text(db, KEY))
 
 
 def save(db, value):
