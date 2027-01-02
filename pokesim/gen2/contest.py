@@ -5,7 +5,7 @@ from ..shiny import shiny_bytes
 from ..stalls import ended
 from .ledger import make_room
 from .menus import choose
-from .release import last_place
+from .release import full
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import contest_points as score
 from .standdown import stand_down, standing_down
@@ -60,7 +60,7 @@ def next_contest_day(day):
 
 def box_room(policy, snapshot):
     """None with room for the contest catch, the walk to a PC when only the open box is full, False with no place to spare."""
-    if last_place(policy, snapshot):
+    if full(policy, snapshot):
         return False
     if snapshot.can_catch:
         return None

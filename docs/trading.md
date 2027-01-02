@@ -82,20 +82,16 @@ Automatic trading also follows fixed rules that no setting changes:
    a new Pokédex entry for the other adventure.
 3. Active party members and Pokémon in a project stay home.
 4. A Pokémon in a hand-picked trade is left for that trade.
-5. A game keeps the 10 Pokémon it received last. It does not trade them on, and
-   releases one only when its boxes are full and nothing else may go.
+5. A game trades on one of the 10 Pokémon it received last only when it has nothing
+   else to give for a game day.
 6. A Pokémon never goes back to a game it left, unless it brings a new Pokédex entry.
 
 A trade that helps at least one of the two games comes first. One that brings no new
 Pokédex entry waits until the two games have not traded with each other for 30 minutes.
 When no trade helps and they have not traded with each other for an hour, they swap two
 spare Pokémon as friends. After any trade a game plays on for at least 15 minutes before
-either of these, whoever it is with. While its boxes have room for the next catches, a game
-holds up to four plain spares for its next trades, the species hardest to get again first.
-A Gold, Silver or Crystal game with no other spare may give a trained one below level
-100, when a copy with at least its level and DVs at least as rare stays. A copy covered that way
-which is level 100, or 1 in 100 or rarer, is also offered to a game that would keep it as better
-than what it holds. Making room does not wait for such a trade.
+either of these, whoever it is with. A game gives away only what its
+[PC would release](pc-storage.md#release-order), so the best one of each species stays.
 
 For a trade with Red, Blue or Yellow, team members the older games do not know wait in the
 PC and come back afterwards. One free place is enough: boxed Pokémon the older games know

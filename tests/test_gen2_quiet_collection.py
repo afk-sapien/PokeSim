@@ -7,8 +7,12 @@ COMMON, FAIR, RARE = (1, 1, 1, 1, 1), (2, 2, 2, 2, 2), (3, 3, 3, 3, 3)
 RARITY = {COMMON: 0.5, FAIR: 0.4, RARE: 0.05}
 
 
+def rated(data, species, dvs):
+    return RARITY.get(tuple(dvs), 1.0)
+
+
 def rarity(mon):
-    return RARITY.get(tuple(mon.dvs), 1.0)
+    return rated(None, mon.species, mon.dvs)
 
 
 def mon(species, dvs, trainer=1, egg=False, stat_exp=(0,) * 5):
@@ -134,7 +138,7 @@ def emulator(demand):
                                             (mon(PIKACHU, COMMON, trainer=2), {PIKACHU: 1})])
 def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypatch, caught, demand):
     from pokesim.gen2.emulator import Emulator
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     emu, restarts = emulator(demand)
     held = [mon(PIKACHU, COMMON)]
     # The catch goes to the PC, so the party's experience stays as it was.
@@ -154,7 +158,7 @@ def test_a_copy_kept_for_any_improve_reason_restarts_the_stall_clock_once(tmp_pa
     from pokesim.gen2.emulator import Emulator
     from pokesim.pcvalue import FAMILY, Worth
     from pokesim.store import Store
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     emu, restarts = emulator({})
     store = Store(tmp_path / 'store')
     store.clock = lambda: 600
@@ -184,7 +188,7 @@ def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(mo
     from test_supervision import never
 
     from pokesim.gen2.emulator import Emulator
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     emu, restarts = emulator({})
     emu.supervisor.reloads = 0
     emu.supervisor.climb('game state glitched', never)
@@ -199,7 +203,7 @@ def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(mo
 
 def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_adventure(monkeypatch):
     from pokesim.scenarios import Gen2Watch
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
     policy = SimpleNamespace(collection={}, demand={})
     run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF,
@@ -223,7 +227,7 @@ def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_
 def test_the_replay_judge_names_a_level_up_by_the_pokemon_that_grew(monkeypatch):
     # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key).
     from pokesim.scenarios import Gen2Watch
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
     run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF,
                                               'league': 3}, policy=SimpleNamespace(collection={}, demand={}))
@@ -241,7 +245,7 @@ def test_the_replay_judge_names_a_level_up_by_the_pokemon_that_grew(monkeypatch)
 
 def test_the_replay_judge_counts_each_egg_cycle_once(monkeypatch):
     from pokesim.scenarios import Gen2Watch
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
     run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF,
                                               'league': 3}, policy=SimpleNamespace(collection={}, demand={}))
@@ -292,7 +296,7 @@ def judged(looks, demand=None, collection=None):
 
 
 def test_a_hatch_replayed_after_a_load_counts_nothing(monkeypatch):
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     egg, hatched = gen2_look([TEAM, mon(PIKACHU, FAIR, egg=True)]), gen2_look([TEAM, mon(PIKACHU, FAIR)])
     assert live({}, [egg, hatched, None, egg, hatched]) == [1.0]
     assert judged([egg, hatched, None, egg, hatched]) == [False, True, False, False]
@@ -300,7 +304,7 @@ def test_a_hatch_replayed_after_a_load_counts_nothing(monkeypatch):
 
 def test_a_catch_or_an_evolution_replayed_after_a_load_counts_nothing(monkeypatch):
     """Emulation is deterministic, so a load can catch the very same Pokémon again. Another copy still counts."""
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     held = [mon(PIKACHU, COMMON)]
     before = gen2_look([TEAM], held)
     caught = gen2_look([TEAM], [*held, mon(PIKACHU, RARE, trainer=2)])

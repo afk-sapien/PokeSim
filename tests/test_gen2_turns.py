@@ -447,9 +447,14 @@ def test_the_first_turn_ends_what_an_older_save_was_doing(run):
 
 
 def test_training_takes_the_species_in_turns_the_ones_with_no_level_100_copy_first(data):
+    from functools import partial
+
+    from pokesim.gen2.release import release_rated
     from pokesim.planning.rotation import Work
     policy = expedition(data)
-    state = snapshot([lead()], [mon(16, level=100), mon(16, position=1), mon(19, position=2), mon(21, position=3)])
+    policy.pc_rated = partial(release_rated, policy)
+    # The shiny Pidgey trains beside the plain one at level 100.
+    state = snapshot([lead()], [mon(16, level=100, dvs=(8,) * 5), mon(16, position=1), mon(19, position=2), mon(21, position=3)])
     state.stored = state.stored[:4]
     trained = []
     for _ in range(4):

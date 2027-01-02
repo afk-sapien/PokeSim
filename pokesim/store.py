@@ -412,10 +412,6 @@ class Store:
         return self._change_release_requests(
             lambda requests: {key: value for key, value in requests.items() if key in held})
 
-    def pc_favor(self):
-        value = self.read('pc_favor')
-        return value if value in ('shiny', 'dvs') else None
-
     def attach(self, policy, generation=1):
         from .planning.losses import Losses
         from .runtime.supervision import Tables
@@ -428,7 +424,6 @@ class Store:
         policy.league_marks = lambda: self.league_marks(generation)
         policy.release_requests = self.release_requests
         policy.prune_release_requests = self.prune_release_requests
-        policy.pc_favor = self.pc_favor
         # One for the store's life, so a new game's policy goes on with the same queue.
         if getattr(self, 'requests', None) is None:
             from .runtime.requests import Requests

@@ -224,8 +224,7 @@ def refusal(policy, snapshot, slot, seed, generation=1):
         return ''
     # The staged gift already fills one slot.
     free = sum(20 - count for count in snapshot.box_counts) + 1
-    found = worth([*(other for other in rated if other is not row), row], headroom=free,
-                  active_box=getattr(snapshot, 'active_box', None))
+    found = worth([*(other for other in rated if other is not row), row], headroom=free)
     return '' if found.keep else found.reason or 'Not worth a slot'
 
 

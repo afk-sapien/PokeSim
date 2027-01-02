@@ -715,7 +715,7 @@ class Emulator(EmulatorBase):
         free = headroom(snapshot)
         if full_notice(self.store, bool(getattr(self.policy, 'pc_deadlock', False)) and free <= 0, free):
             goal = getattr(self.policy, 'goal', None)
-            self._event(full_event(self, snapshot, [getattr(goal, 'label', None)]), snapshot)
+            self._event(full_event(snapshot, [getattr(goal, 'label', None)]), snapshot)
         for event in journal.party_events(before, snapshot, self.data, Event):
             self._event(event, snapshot)
         now = time.time()
@@ -773,8 +773,8 @@ class Emulator(EmulatorBase):
         from .postgame import tail
         reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
         invariants.achieved(self, reasons)
-        kept = self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
-                                                             getattr(self.policy, 'demand', None) or {}))
+        kept = self.supervisor.achievements.credit(collected(
+            self.previous, snapshot, lambda mon: tail(self.data, mon.species, mon.dvs), getattr(self.policy, 'demand', None) or {}))
         watch = getattr(self, 'goal_watch', None)
         improved = watch is not None and watch.take_kept()
         if kept or improved:

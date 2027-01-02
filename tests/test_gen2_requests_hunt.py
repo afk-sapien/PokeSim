@@ -82,9 +82,8 @@ def test_a_missing_species_and_a_shiny_are_still_caught_and_leave_the_hunt_runni
 
 
 def test_a_rating_match_is_held_to_the_end_like_a_shiny(gold, monkeypatch):
-    # With the ball floor reached and no room rule open, only a held copy is thrown at.
+    # With the ball floor reached, only a held copy is thrown at.
     monkeypatch.setattr(ledger, 'spare_throw', lambda *args: False)
-    monkeypatch.setattr(release, 'reserve_allows', lambda *args: False)
     policy, snapshot, _ = hunting(gold, hunt(success='dvs', rating=2))
     assert caught(policy, meet(policy, snapshot, dvs=TWO_STARS))
     assert not caught(policy, meet(policy, snapshot, dvs=PLAIN))

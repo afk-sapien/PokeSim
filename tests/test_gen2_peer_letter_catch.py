@@ -43,7 +43,8 @@ def meeting(real_data, demand):
     return policy, snapshot, mem
 
 
-@pytest.mark.parametrize('asking', [1, 2])
+# Two are held and one stays, so the other already serves a single asking game.
+@pytest.mark.parametrize('asking', [2, 3])
 def test_a_peer_unown_hunt_that_opens_meets_a_battle_that_throws(real_data, asking):
     from pokesim.gen2.collection import hunt_wanted, peer_wanted
     policy, snapshot, mem = meeting(real_data, {UNOWN: asking})

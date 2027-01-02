@@ -25,9 +25,9 @@ def test_a_shiny_spare_goes_only_after_every_plain_spare():
     better = {**shiny, 'level': 50, 'dvs': (15,)*5, 'position': 2}
     plain = {**shiny, 'level': 30, 'dvs': (9,)*5, 'position': 3}
     twin = {**shiny, 'position': 4}
-    # One shiny is the best copy and the perfect one the rarest, so the second shiny is the spare.
+    # One shiny stays, so the perfect one is a plain spare.
     line = spares([], [shiny, better, plain, twin], {'version': 'gold'})
-    assert len(line) == 2 and line[0] == plain and line[1] in (shiny, twin)
+    assert line[:2] == [plain, better] and line[2:] in ([shiny], [twin])
 
 
 def test_receipts_survive_reopen_without_double_counting(tmp_path):

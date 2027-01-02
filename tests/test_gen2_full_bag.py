@@ -336,6 +336,7 @@ def test_the_tower_leftovers_wait_for_a_free_items_entry(crystal, monkeypatch):
     assert goal.key == 'tower_leftovers'
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_a_phone_trainers_stone_waits_for_a_free_items_entry(crystal, monkeypatch):
     from pokesim.gen2 import item_sources
     from pokesim.gen2.policy import Goal

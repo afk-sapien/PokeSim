@@ -1034,7 +1034,7 @@ def test_a_gen1_visit_takes_every_owner_request_before_a_spare_or_a_catch():
     from pokesim.policies.team import release_rated, release_target
     from pokesim.trade.preferences import identity
     from test_duplicates import snapshot, stored
-    best, plain = stored(0, dvs=(0, 10, 10, 10, 10), trainer_id=7), stored(1, dvs=(0, 4, 4, 4, 4), trainer_id=7)
+    best, plain = stored(0, dvs=(0, 9, 9, 9, 9), trainer_id=7), stored(1, dvs=(0, 4, 4, 4, 4), trainer_id=7)
     rare = stored(2, dvs=(0, 2, 10, 10, 10), trainer_id=7)
     common = replace(stored(0, dvs=(0, 2, 2, 2, 2), trainer_id=7), box=2)
     s = replace(snapshot([best, plain, rare, common]), box_counts=(3, 0, 1) + (0,) * 9, active_box=0)

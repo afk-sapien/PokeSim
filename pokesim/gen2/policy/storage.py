@@ -47,17 +47,16 @@ class StoragePart:
 
     def rating_key(self, snapshot):
         """Everything the PC values read. A new input to the rating must be added here."""
-        from ..release import hunt_focus, plan_partners
+        from ..release import plan_partners
         from ..requests import families
         preferences = self.trade_preferences()
         return (snapshot.party, snapshot.stored, getattr(snapshot, 'active_box', None), tuple(sorted(self.demand.items())), self.visit_team.keys,
-                frozenset(getattr(snapshot, 'owned', ()) or ()), hunt_focus(self.collection),
+                frozenset(getattr(snapshot, 'owned', ()) or ()),
                 tuple(sorted(map(str, plan_partners(self.collection, families(self))))), self.release_owners(),
                 tuple(sorted((key, (value or {}).get('state')) for key, value in preferences.items())),
-                tuple(sorted((self.collection.get('let_go') or {}).items())),
                 frozenset(self.league_marks()) if hasattr(self, 'league_marks') else frozenset(),
                 tuple(sorted(self.release_requests().items())) if hasattr(self, 'release_requests') else (),
-                self.pc_favor() if hasattr(self, 'pc_favor') else None, getattr(self, 'wanted_shinies', frozenset()))
+                getattr(self, 'wanted_shinies', frozenset()))
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
         """Every Pokémon scored as the next release scores it (pcvalue.py), kept until rating_key changes. A
@@ -109,14 +108,14 @@ class StoragePart:
                 and self.storage_target(snapshot) is None)
 
     def release_goal(self, snapshot, mem, releasing=False):
-        """The PC visit that releases spares while box slots are wanted. ``releasing`` says one is under way, which
-        frees slots up to the refill mark."""
-        from ...planning.ledger import box_wanted
-        from ..release import headroom, pending, refill_takes
+        """The PC visit that releases spares while box slots are wanted. ``releasing`` says one is under way."""
+        from ...planning.ledger import box_wanted, visit_due
+        from ..release import headroom, pending
         unequipping = bool(self.collection.get('unequip')) or pending(self, snapshot)
         # A catch goes to a free party slot first, so a new visit counts those as room.
-        room = headroom(snapshot) + (0 if releasing else max(6 - len(snapshot.party), 0))
-        if (not (box_wanted(room, releasing) or unequipping) or self.in_league(snapshot) or self.in_transmitter_room(snapshot)
+        room = headroom(snapshot)
+        wanted = box_wanted(room) if releasing else visit_due(room + max(6 - len(snapshot.party), 0))
+        if (not (wanted or unequipping) or self.in_league(snapshot) or self.in_transmitter_room(snapshot)
                 or snapshot.map == self.data.map_ids['POKECENTER_2F'] or self.collection.get('time_capsule_restore')
                 or self.collection.get('tower') or snapshot.bug_contest):
             return None
@@ -124,8 +123,6 @@ class StoragePart:
             return None
         target = self.storage_target(snapshot)
         if target is None and not unequipping:
-            return None
-        if releasing and not unequipping and not refill_takes(self, snapshot, target.detail.box, target.detail.position):
             return None
         goal = self.storage_goal(snapshot)
         if goal.key != 'storage':

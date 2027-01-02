@@ -7,7 +7,7 @@ from pokecore.gen2.tables import prizes
 from ..planning.sights import lever
 from .menus import MAX_STEPS, SLOT_MAX_STEPS, choose
 from .quests import room_for_gift
-from .release import last_place
+from .release import full
 
 
 def missing(data, snapshot):
@@ -48,7 +48,7 @@ def journey(policy, snapshot, Goal):
             return None
         return policy.person(snapshot, 'collection_coins', 'Buy coins for the prize partner',
                              'GOLDENROD_GAME_CORNER', 'GoldenrodGameCornerCoinVendorScript')
-    if last_place(policy, snapshot):
+    if full(policy, snapshot):
         return None
     room = room_for_gift(policy, snapshot, Goal)
     if room:

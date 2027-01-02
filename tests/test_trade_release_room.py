@@ -45,28 +45,27 @@ def test_a_trade_may_release_a_spare_holding_an_item_but_never_an_egg_or_a_last_
     plain = mon(SNORLAX, box=6, position=0, dvs=(0, 10, 10, 8, 8))
     trained = mon(SNORLAX, box=6, position=1, dvs=(0, 2, 2, 2, 2), stat_exp=(30000,) * 5)
     roomy = full([*snapshot.stored, plain, trained], party=snapshot.party)
-    # The rarest copy covers the rest, the trained one too, and they go commonest first.
+    # The rarest copy stays and the rest go commonest first, the trained one too.
     assert [(m.box, m.position) for m in spares(roomy)] == [(6, 1), (11, 1), (4, 3), (6, 0)]
 
 
-def test_a_shiny_and_the_rarest_copy_stay_while_a_plain_one_goes():
-    best = mon(SNORLAX, box=1, position=0, dvs=(13, 13, 13, 13, 13))
+def test_a_shiny_stays_while_every_plain_one_goes():
+    plain = mon(SNORLAX, box=1, position=0, dvs=(13, 13, 13, 13, 13))
     shiny = mon(SNORLAX, box=1, position=1, dvs=(1, 10, 10, 10, 10), held_item=146)
     perfect = mon(SNORLAX, box=1, position=2, dvs=(15, 15, 15, 15, 15), held_item=146)
     egg = mon(SNORLAX, box=1, position=3, egg=True, level=5)
-    # The shiny scores highest, so it is the best copy, and the perfect one is the rarest copy.
-    assert spares(full([best, shiny, perfect, egg])) == [best]
-    assert spares(full([shiny, perfect, egg])) == []
+    assert spares(full([plain, shiny, perfect, egg])) == [plain, perfect]
+    assert spares(full([shiny, egg])) == []
 
 
-def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data, monkeypatch):
+def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data, seed=1, starter='chikorita')
     snapshot = gold_like()
     weakest, middle, best = sorted(snapshot.stored[4:], key=lambda m: sum(m.dvs))
     # With six in the party and every box full the Leftovers can never come off, so the spares go with them.
-    # A refill takes both spares in one visit, box by box, so it starts in box 4. A trade gives up the weakest.
-    assert policy.release_target(snapshot) is middle
+    # A visit takes both spares, box by box. A trade gives up the weakest.
+    assert policy.release_target(snapshot) is weakest
     assert policy.trade_spare(snapshot) is weakest
     key = lambda m: identity({'trainer_id': m.trainer_id, 'dvs': m.dvs, 'dex': m.species})  # noqa: E731
     # A Pokémon set to Never trade and one hand-picked for a trade (even by an older trainer-and-DV key) stay.
@@ -75,11 +74,7 @@ def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data, mon
     # With the weaker spares protected, the boxed upgrade stays even though the party has a copy.
     assert policy.trade_spare(snapshot, protect=[key(middle).split('-')[0]]) is None
     assert policy.trade_spare(snapshot, protect=[key(middle), key(best)]) is None
-    # No wild one brings a Snorlax back, and a wished one may leave, so none is sure to stay and no third copy goes.
-    assert policy.trade_spare(snapshot, wished=[SNORLAX]) is None
-    monkeypatch.setattr('pokesim.gen2.release.hard', lambda data: {})
-    policy = Policy(real_data, seed=1, starter='chikorita')
-    policy.trade_preferences = lambda: {key(weakest): {'state': 'locked'}}
+    # The best one and the one in the party stay for the wish, so the third may go.
     assert policy.trade_spare(snapshot, wished=[SNORLAX]) is middle
 
 

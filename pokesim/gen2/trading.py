@@ -108,38 +108,26 @@ def _enters_capsule(emu, snapshot, mon):
     return compatible(mon, emu.data) and (kept is None or fits(emu.data, snapshot, kept))
 
 
-def _given(emu, payload, snapshot):
-    """(the boxed slots the PC gives away or None without a rating, the trained ones among them that a friend may
-    get, the covered ones that go only where they are better, extra shinies too, the place of each present)."""
-    from ..trade.worth import covered_offers, extra_shinies, given, trained_doubles
+def _given(emu, snapshot):
+    """(the boxed slots the PC gives away or None without a rating, the extra shinies among them, the place of each
+    present)."""
+    from ..trade.worth import extra_shinies, given
     from .presents import offered
     if not hasattr(emu.policy, 'pc_rated'):
-        return None, frozenset(), frozenset(), {}
+        return None, frozenset(), {}
     rated = emu.policy.pc_rated(snapshot)
-    trained, presents = trained_doubles(rated), offered(emu.policy, rated)
-    covered = covered_offers(rated) | extra_shinies(rated)
-    free = _free(emu, payload, trained | covered)
-    return given(rated) | free | presents.keys(), trained & free, covered & free, presents
+    presents = offered(emu.policy, rated)
+    return given(rated) | presents.keys(), extra_shinies(rated), presents
 
 
-def _free(emu, payload, slots):
-    """The boxed ``slots`` less those that won a League run and those the bot raises next."""
-    from .league import apply as league_wins
-    if not slots:
-        return slots
-    listed = getattr(emu.store, 'jobs', None)
-    raised = [job.key for job in (listed.now.job, *listed.ranked) if job is not None and job.key] if listed else []
-    return frozenset((mon['box'], mon['position'])
-                     for mon in league_wins(payload, emu.store, emu.data)['storage']['pokemon']
-                     if (mon['box'], mon['position']) in slots and mon.get('elite_four_wins') == 0
-                     and not any(answers(mon, key) for key in raised))
+# The stat experience from which automatic trades keep a Pokémon that is no spare.
+TRAINED = 20000
 
 
-def _kept(mon, stock, asked=None, trained=False, present=False, covered=False):
+def _kept(mon, stock, asked=None, spare=False, present=False, extra=False):
     """Why one boxed Pokémon stays out of automatic offers, or '' when it is eligible. ``asked`` is the request
-    queue (runtime/requests.py), ``trained`` and ``covered`` say that another game may get it though it is trained, a
-    covered one though it is shiny too, and ``present`` that it travels on though it is a new arrival
-    (trade/presents.py)."""
+    queue (runtime/requests.py). Another game may get a ``spare`` though it is trained, an ``extra`` though it is shiny
+    and a ``present`` though it is a new arrival (trade/presents.py)."""
     preference = mon.get('trade_preference', 'auto')
     if present and preference == FRIEND:
         preference = AUTO
@@ -148,7 +136,7 @@ def _kept(mon, stock, asked=None, trained=False, present=False, covered=False):
     if not mon.get('trade_key') or mon.get('trade_ambiguous'):
         from ..trade.preferences import blocked
         return blocked(mon)
-    reason = protected(preference, mon.get('dvs', ()), mon.get('shiny'), extra=covered)
+    reason = protected(preference, mon.get('dvs', ()), mon.get('shiny'), extra=extra)
     if reason:
         return reason
     if asked and asked.protects(mon):
@@ -157,8 +145,7 @@ def _kept(mon, stock, asked=None, trained=False, present=False, covered=False):
         return ''
     if mon['species'] in stock:
         return 'Kept as a Day Care parent; a bred spare is sent instead'
-    from .presents import TRAINED
-    if sum(mon.get('stat_exp', ())) >= TRAINED and not (trained or covered):
+    if sum(mon.get('stat_exp', ())) >= TRAINED and not spare:
         return 'Trained partner kept by automatic selection'
     return ''
 
@@ -185,14 +172,14 @@ def offers(emu, payload):
     stock = _stock(emu, party + stored)
     # The last copy of a species is listed too. The coordinator sends it only for a new Pokédex entry.
     from .ledger import kept_item
-    gives, doubles, covered, presents = _given(emu, payload, snapshot)
+    gives, extra, presents = _given(emu, snapshot)
     room = capsule_room(snapshot, emu.data, emu.policy.pc_rated(snapshot) if hasattr(emu.policy, 'pc_rated') else ())
     result = []
     # A trade of a key shared with a party copy picks the party copy first, and party members stay home.
     party_keys = {mon.get('trade_key') for mon in party} - {None}
     for mon in stored:
         slot = mon['box'], mon['position']
-        if (_kept(mon, stock, queue_of(emu.policy), slot in doubles, slot in presents, slot in covered)
+        if (_kept(mon, stock, queue_of(emu.policy), slot in (gives or ()), slot in presents, slot in extra)
                 or mon.get('trade_key') in party_keys):
             continue
         if _wanted_here(mon, slot, gives, held):
@@ -205,8 +192,7 @@ def offers(emu, payload):
             # The item would leave with the trade, and a plan needs it.
             continue
         result.append({**mon, 'time_capsule_compatible': room((actual.box, actual.position)) and _enters_capsule(emu, snapshot, actual),
-                       'last_copy': held[mon['species']] == 1, 'trained': slot in doubles, 'covered': slot in covered,
-                       'extra_shiny': slot in covered and bool(mon.get('shiny')), 'present': presents.get(slot, 0),
+                       'last_copy': held[mon['species']] == 1, 'extra_shiny': slot in extra, 'present': presents.get(slot, 0),
                        'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
     return [row for row in result if fits(row['trade_key'])]
 

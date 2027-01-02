@@ -41,10 +41,10 @@ def activity(policy, row):
 
 
 def hunt(policy, snapshot, species):
-    from .collection import hunt_repeats
+    from .collection import held_again, hunt_repeats
     if hunt_repeats(policy, snapshot, species):
         return record.better(name(policy, species), species)
-    purpose = (record.TRADE if policy.demand.get(species) else
+    purpose = (None if held_again(policy, snapshot, species) else record.TRADE if policy.demand.get(species) else
                record.PARTNER if species in policy.collection.get('prerequisites', ()) else record.ITEM)
     return record.catch(name(policy, species), species, species in snapshot.owned, purpose)
 

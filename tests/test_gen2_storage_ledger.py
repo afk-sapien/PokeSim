@@ -6,6 +6,7 @@ import pytest
 from pokesim.gen2 import ledger
 from pokesim.gen2.menus import ChangeBox, Release, Storage, Take, block_key
 from pokesim.gen2.release import BOX_CAPACITY
+from pokesim.planning.ledger import LOW, ROOM
 from pokesim.runtime.ledger import pokemon_key
 
 BERRY, EVERSTONE = 83, 112
@@ -52,37 +53,28 @@ def rows(policy, view):
     return {(unit.detail.position, unit.action): unit.value for unit in ledger.box_units(policy, view)}
 
 
-def score(policy, view, position):
-    from pokesim.gen2.release import release_rated
-    return next(row.score for row in release_rated(policy, view) if row.entry.slot and row.entry.slot[1] == position)
-
-
 def roomy(view):
-    """``view`` with room left in the open box, so no refill is due."""
-    from pokesim.planning.ledger import BOX_REFILL
-    view.box_counts = (BOX_CAPACITY - BOX_REFILL,) + (BOX_CAPACITY,) * 13
+    """``view`` with room left in the open box, so no release is due."""
+    view.box_counts = (BOX_CAPACITY - ROOM,) + (BOX_CAPACITY,) * 13
     return view
 
 
 def worth(policy, view, position):
-    """The worth box_units gives before the item and box change: the place in the PC visit when a refill takes it,
-    otherwise after the visit by score."""
+    """The worth box_units gives before the item and box change: the place in the PC visit when it takes that one,
+    otherwise after the visit in release order."""
     from pokesim.gen2.release import release_rated
-    from pokesim.pcvalue import releases, requested
-    from pokesim.planning.ledger import box_wanted
+    from pokesim.pcvalue import queue, visit
     rated = release_rated(policy, view)
-    needed = max(box_wanted(ledger.headroom(view), True), len(requested(rated)), 1)
-    visit = [row.entry.slot[1] for row in releases(rated, needed, view.active_box,
-                                                   kept=box_wanted(ledger.headroom(view), False))]
-    return visit.index(position) if position in visit else len(visit) + score(policy, view, position)
+    places = lambda found: [row.entry.slot[1] for row in found]  # noqa: E731
+    first = places(visit(rated, ledger.headroom(view)))
+    return first.index(position) if position in first else len(first) + places(queue(rated)).index(position)
 
 
-def test_spares_are_worth_their_score_and_the_item_they_would_lose():
-    plain = mon(1)
-    trained = mon(2, stat_exp=(20000, 0, 0, 0, 0))
+def test_spares_are_worth_their_place_and_the_item_they_would_lose():
+    plain, second = mon(1), mon(2)
     berry = mon(3, held_item=BERRY)
     stone = mon(4, held_item=EVERSTONE)
-    view = snapshot([BEST, plain, trained, berry, stone], PARTY)
+    view = snapshot([BEST, plain, second, berry, stone], PARTY)
     value = {position: ledger.PLAIN + worth(Policy(), view, position) for position in range(1, 5)}
     assert value[2] > value[1]
     assert rows(Policy(), view) == {
@@ -111,17 +103,17 @@ def test_a_spare_standing_down_skips_the_unequip_route():
 def test_the_cheapest_spare_goes_and_unequip_waits_for_a_party_slot():
     policy = Policy()
     berry = mon(3, held_item=BERRY)
-    trained = mon(2, stat_exp=(100000, 0, 0, 0, 0))
-    # Roomy, because a refill would take all of them anyway.
-    unit = ledger.storage_unit(policy, roomy(snapshot([BEST, trained, berry], PARTY)))
+    # A linked adventure misses the species, so the second best is kept for it and goes after every spare.
+    policy.demand, kept = {16: 1}, mon(2, dvs=(9, 9, 9, 9, 9))
+    unit = ledger.storage_unit(policy, roomy(snapshot([BEST, kept, berry], PARTY)))
     assert (unit.action, unit.detail) == ('unequip', berry)
     # With six in the party nobody can be withdrawn, so the holder goes with its berry.
-    unit = ledger.storage_unit(policy, roomy(snapshot([BEST, trained, berry], PARTY + [mon(None, box=None, species=2)])))
+    unit = ledger.storage_unit(policy, roomy(snapshot([BEST, kept, berry], PARTY + [mon(None, box=None, species=2)])))
     assert (unit.action, unit.detail) == ('release', berry)
     plain = mon(1)
-    assert ledger.storage_unit(policy, snapshot([BEST, plain, trained, berry], PARTY)).detail == plain
+    assert ledger.storage_unit(policy, snapshot([BEST, plain, kept, berry], PARTY)).detail == plain
     # A direct caller only takes spares it can release from the box.
-    assert ledger.storage_unit(policy, snapshot([BEST, trained, berry], PARTY), direct=True).action == 'release'
+    assert ledger.storage_unit(policy, snapshot([BEST, kept, berry], PARTY), direct=True).action == 'release'
 
 
 def test_only_spares_the_pc_allows_are_offered():
@@ -201,50 +193,25 @@ def test_unequip_walks_the_spare_through_the_party_and_back():
     assert 'unequip' not in policy.collection and policy.menu is None
 
 
-def test_a_release_visit_ends_at_the_refill_mark():
-    from pokesim.planning.ledger import BOX_REFILL
+def test_a_release_visit_ends_with_ten_places_free():
     policy = Policy()
     berry = mon(3, held_item=BERRY)
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     full = snapshot([BEST, berry], PARTY)
     assert ledger.release_step(policy, full) == 'a'
     assert policy.collection['unequip'] == ledger.member(berry)
-    # With the refill mark reached, the spare under way still finishes but no new one starts.
-    roomy = snapshot([BEST, berry], PARTY)
-    roomy.box_counts = (BOX_CAPACITY - BOX_REFILL,) + (BOX_CAPACITY,) * 13
+    # With ten places free, the spare under way still finishes but no new one starts.
+    free = roomy(snapshot([BEST, berry], PARTY))
     policy.menu = None
-    assert ledger.release_step(policy, roomy) == 'a' and policy.menu is not None
+    assert ledger.release_step(policy, free) == 'a' and policy.menu is not None
     policy.collection.clear()
     policy.menu = None
-    assert ledger.release_step(policy, roomy) == 'wait'
+    assert ledger.release_step(policy, free) == 'wait'
     assert policy.menu is None and 'unequip' not in policy.collection
-
-
-def test_a_refill_past_the_reserve_lets_no_kept_copy_go(monkeypatch):
-    from pokesim.planning.ledger import BOX_RESERVE
-    policy = Policy()
-    policy.data.encounters = [{'species': 16}]
-    policy.storage_target = lambda view: ledger.storage_unit(policy, view)
-    # A linked adventure misses Pidgey, so the second copy is kept for trade, and no spare is left.
-    policy.demand = {16: 1}
-    kept = mon(1)
-    view = snapshot([BEST, kept], PARTY)
-    view.box_counts = (BOX_CAPACITY - BOX_RESERVE,) + (BOX_CAPACITY,) * 13
-    assert ledger.release_step(policy, view) == 'wait' and policy.menu is None
-    view.box_counts = (BOX_CAPACITY - BOX_RESERVE + 1,) + (BOX_CAPACITY,) * 13
-    assert ledger.release_step(policy, view) == 'a' and policy.menu == Release(0, 1, ledger.member(kept))
-    # The only spare is the stock of the next trade, and stays too.
-    policy.demand, policy.menu = {}, None
-    view.box_counts = (BOX_CAPACITY - BOX_RESERVE,) + (BOX_CAPACITY,) * 13
-    assert ledger.release_step(policy, view) == 'wait' and policy.menu is None
-    # One past that stock still goes up to the refill mark.
-    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 0)
-    assert ledger.release_step(policy, view) == 'a' and policy.menu == Release(0, 1, ledger.member(kept))
 
 
 def test_a_visit_takes_a_spare_in_another_box_before_a_copy_kept_in_the_open_one():
     from pokesim.gen2.release import release_rated
-    from pokesim.planning.ledger import BOX_RESERVE
     policy = Policy()
     policy.storage_target = lambda view: ledger.storage_unit(policy, view)
     # A linked adventure misses Pidgey, so the copy after the best is kept for trade and the other is spare.
@@ -253,19 +220,8 @@ def test_a_visit_takes_a_spare_in_another_box_before_a_copy_kept_in_the_open_one
     assert {row.entry.slot: row.status for row in release_rated(policy, snapshot([BEST, kept, spare], PARTY))
             if row.entry.slot and row.entry.slot != (0, 0)} == {(0, 1): 'kept', (1, 0): 'spare'}
     view = snapshot([BEST, kept, spare], PARTY)
-    view.box_counts = (BOX_CAPACITY - BOX_RESERVE + 1,) + (BOX_CAPACITY,) * 13
+    view.box_counts = (BOX_CAPACITY - ROOM + 1,) + (BOX_CAPACITY,) * 13
     assert ledger.release_step(policy, view) == 'a' and policy.menu == ChangeBox(1)
-
-
-def test_the_box_changes_for_a_spare_and_never_lists_a_friends_pokemon():
-    from pokesim.trade import friends
-    from pokesim.trade.preferences import identity
-    policy, friend, spare = Policy(), mon(1, dvs=(0, 2, 2, 2, 2), trainer_id=13132), mon(0, box=1)
-    policy.data.encounters = [{'species': 16}]
-    key = identity({'trainer_id': 13132, 'dvs': friend.dvs, 'dex': 16})
-    policy.trade_preferences = lambda: friends.marked({}, (key,))
-    units = ledger.box_units(policy, snapshot([BEST, friend, spare], PARTY))
-    assert min(units, key=lambda unit: unit.value).detail is spare and not any(unit.detail is friend for unit in units)
 
 
 def test_taking_an_item_closes_the_pc_text_left_by_the_withdrawal():
@@ -399,14 +355,14 @@ PEARL = 110
 
 
 def test_a_shiny_spare_goes_after_a_plain_spare_holding_a_dear_item():
-    # The plain spare's Pearl costs more than the shiny's score, and a full party cannot take it off.
+    # The plain spare's Pearl costs more than the shiny's place, and a full party cannot take it off.
     from pokesim.gen2.release import release_rated
     policy = Policy()
     policy.data.encounters = [{'species': 16}]
     policy.data.item_attributes[PEARL] = {'price': 1400, 'pocket': 'ITEM'}
     shiny, other = mon(1, dvs=(0, 14, 10, 10, 10)), mon(4, dvs=(0, 6, 10, 10, 10))
     pearl = mon(2, held_item=PEARL)
-    stored = [BEST, shiny, pearl, mon(3, dvs=(8, 15, 10, 10, 10)), other]
+    stored = [shiny, pearl, mon(3, dvs=(8, 15, 10, 10, 10)), other]
     for view in (roomy(snapshot(stored, FULL)), snapshot(stored, FULL)):
         status = {row.entry.slot: row.status for row in release_rated(policy, view)}
         assert status[0, 1] == status[0, 4] == 'spare'
@@ -430,16 +386,15 @@ def test_a_full_party_lets_a_held_spare_go_before_a_copy_kept_for_trade():
     # A linked adventure misses Pidgey, so the second Pidgey is kept for trade. Both Rattata hold an Everstone,
     # and a full party cannot withdraw the spare one to take its stone off.
     from pokesim.gen2.release import release_rated
-    from pokesim.planning.ledger import BOX_REFILL
     policy = Policy()
     policy.data.encounters = [{'species': 16}, {'species': 19}]
     policy.demand = {16: 1}
     kept = mon(1)
     stone = mon(3, species=19, held_item=EVERSTONE)
     other = mon(4, species=19, dvs=(15, 15, 15, 15, 15), held_item=EVERSTONE)
-    # One slot short of the refill mark, so the visit takes only the spare.
+    # One place short, so the visit takes only the spare.
     view = snapshot([BEST, kept, stone, other], FULL)
-    view.box_counts = (BOX_CAPACITY - BOX_REFILL + 1,) + (BOX_CAPACITY,) * 13
+    view.box_counts = (BOX_CAPACITY - ROOM + 1,) + (BOX_CAPACITY,) * 13
     status = {row.entry.slot: (row.status, row.reason) for row in release_rated(policy, view)}
     assert status[0, 1] == ('kept', 'For trade') and status[0, 3][0] == 'spare'
     for direct in (False, True):
@@ -450,13 +405,16 @@ def test_a_full_party_lets_a_held_spare_go_before_a_copy_kept_for_trade():
     assert (unit.action, unit.detail) == ('unequip', stone)
 
 
-def test_a_spare_in_another_box_costs_a_box_change():
+def test_a_visit_ends_in_the_box_with_the_most_room():
     best = mon(0, box=1, dvs=(15, 15, 15, 15, 15))
     here, away = mon(1, box=0), mon(2, box=1, dvs=(3, 3, 3, 3, 3))
-    view = snapshot([best, here, away], PARTY)
-    assert rows(Policy(), view) == {(1, 'release'): ledger.PLAIN + worth(Policy(), view, 1),
-                                    (2, 'release'): ledger.PLAIN + worth(Policy(), view, 2) + ledger.BOX_CHANGE}
-    assert ledger.storage_unit(Policy(), snapshot([best, here, away], PARTY)).detail == here
+    for active in (0, 1):
+        view = snapshot([best, here, away], PARTY, active_box=active)
+        # Both go, and nothing stays in the first box.
+        view.box_counts = (BOX_CAPACITY,) * 13 + (BOX_CAPACITY - ROOM + 2,)
+        assert ledger.storage_unit(Policy(), view).detail == away
+        view.stored.remove(away)
+        assert ledger.storage_unit(Policy(), view).detail == here
 
 
 class Owned(Policy):
@@ -469,16 +427,6 @@ class Owned(Policy):
         return owners(4321, self.partners)
 
 
-def test_a_copy_from_an_unknown_trainer_is_worth_more_than_one_from_a_linked_adventure():
-    from pokesim.pcvalue import WEIGHTS
-    traded = mon(1, trainer_id=13132)
-    # A plainer spare is the one this visit takes, so the traded copy is worth its score.
-    view = roomy(snapshot([BEST, traded, mon(2, dvs=(0, 2, 2, 2, 2))], PARTY))
-    linked = rows(Owned(frozenset({13132})), view)[(1, 'release')]
-    assert linked == ledger.PLAIN + worth(Owned(frozenset({13132})), view, 1)
-    assert rows(Owned(frozenset()), view)[(1, 'release')] == linked + WEIGHTS['traded']
-
-
 def test_release_owners_reads_the_player_and_the_linked_adventures():
     from pokesim.gen2.policy import Policy as Gen2Policy
     fake = SimpleNamespace(memory=None, data=None, trade_partners=lambda: frozenset({13132}))
@@ -488,7 +436,7 @@ def test_release_owners_reads_the_player_and_the_linked_adventures():
     assert partners.owners(47325, frozenset({13132})) == {47325, 13132}
 
 
-def visit(party_size, room, **collection):
+def visit(party_size, room, releasing=False, **collection):
     from pokesim.gen2.policy import Goal, Policy as Gen2Policy
     view = SimpleNamespace(party=[mon(None, box=None)] * party_size, stored=[], map=1, bug_contest=False,
                            box_counts=(BOX_CAPACITY - room,) + (BOX_CAPACITY,) * 13, can_catch=room > 0)
@@ -497,14 +445,17 @@ def visit(party_size, room, **collection):
                            no_route_waiting=lambda goal: False, goal=None,
                            storage_goal=lambda view: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1))
     memory = SimpleNamespace(byte=lambda name: 0)
-    return Gen2Policy.release_goal(fake, view, memory)
+    return Gen2Policy.release_goal(fake, view, memory, releasing)
+
+
+def test_a_release_visit_starts_under_five_places_and_goes_on_to_ten():
+    assert visit(6, LOW) is None and visit(6, LOW - 1).key == 'collection_release'
+    assert visit(6, ROOM - 1, releasing=True).key == 'collection_release' and visit(6, ROOM, releasing=True) is None
 
 
 def test_a_free_party_slot_counts_as_room_before_a_release_visit_starts():
-    from pokesim.planning.ledger import BOX_RESERVE
-    assert visit(6, BOX_RESERVE - 1).key == 'collection_release'
     # A PC errand that deposits one partner before withdrawing another leaves the party a slot short.
-    assert visit(5, BOX_RESERVE - 1) is None
+    assert visit(5, LOW - 1) is None
 
 
 def test_the_trade_a_copy_is_held_for_goes_before_a_release_visit():

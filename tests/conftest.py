@@ -24,6 +24,12 @@ def data(real_data):
     return real_data
 
 
+@pytest.fixture
+def copies_to_spare(monkeypatch):
+    """Every held Pokémon may be used up, for a test about what else decides an evolution a linked game asks for."""
+    monkeypatch.setattr('pokesim.gen2.training.spendable', lambda policy, snapshot, mon: True)
+
+
 @pytest.fixture(autouse=True)
 def roomy_disk(monkeypatch):
     """This machine's free space must not decide whether the watchdog raises a disk alert."""

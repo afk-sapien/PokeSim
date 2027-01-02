@@ -57,8 +57,9 @@ class KeptWalk:
         if self.walk is None or self.walk[1] != here:
             self.walk = policy.decisions, here
 
-    def goes_on(self, policy, snapshot, mem):
-        """Whether this step walks on under the goal of the step before (``policy.under``)."""
+    def goes_on(self, policy, snapshot, mem, release):
+        """Whether this step walks on under the goal of the step before (``policy.under``). ``release`` is what is left of
+        the release visit under way."""
         goal = policy.under
         if goal is None or not self.settled or self.walk is None:
             return False
@@ -70,4 +71,4 @@ class KeptWalk:
                 or self.seen != read(policy, snapshot, mem, self.goal)):
             return False
         # The plan does not give this goal, so it ends when nothing is left to release.
-        return goal.key != 'collection_release' or policy.release_goal(snapshot, mem, True) is not None
+        return goal.key != 'collection_release' or release is not None

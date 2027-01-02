@@ -15,10 +15,10 @@ LIMIT, COMMON = 20 * 3600, 10000
 
 
 def watch(collection, snapshot):
-    """Read the newest arrival, and let a held copy go that is in the way (presents.holding). The story comes first."""
+    """Read the newest arrival, and let a copy held too long go (presents.holding). The story comes first."""
     if collection.completed_champion:
         saved = presents.watched(collection.present, collection.trade_preferences(), collection.clock)
-        collection.present = presents.holding(saved, collection.clock, snapshot, lambda: collection.pc_rated(snapshot))
+        collection.present = presents.holding(saved, collection.clock)
 
 
 def offered(collection, rated):
@@ -30,13 +30,13 @@ def offered(collection, rated):
 def project(collection, draw):
     """The catch of a common Pokémon to give away, at the nearest place, or None. A missing entry goes first."""
     from . import collection as c
-    if not collection.peers or c.shiny_full(c.catch_room(draw.s), draw.rated):
+    if not collection.peers or c.full(c.catch_room(draw.s), draw.rated):
         return None
     watch(collection, draw.s)
     if (KEY in collection.trade_holds or not presents.wanted(draw.rated(), collection.present, collection.clock)
             or any(c.turn_kind(row) == jobs.CATCH and row.get('needed_capture') for row in draw.candidates)):
         return None
-    reach, asked, found = collection._reach(draw, c.shiny_full), wished(collection), []
+    reach, asked, found = collection._reach(draw), wished(collection), []
     for species, source in collection._open_sources(draw.s, collection.sources()):
         run = {**source, 'species': species, 'repeat': True, 'initial_count': c.held_count(draw.s, species), 'catch_goal': 1,
                'partner': True, 'present': True, 'limit': LIMIT}
@@ -55,7 +55,7 @@ def sought(collection, run, species, snapshot):
     """Whether a wild ``species`` is what the hunt ``run`` came for. Any copy will do, as one of the two is given away."""
     from . import collection as c
     return bool(run.get('present')) and species == run['species'] and (
-        snapshot is None or not c.shiny_full(c.catch_room(snapshot), partial(collection.pc_rated, snapshot)))
+        snapshot is None or not c.full(c.catch_room(snapshot), partial(collection.pc_rated, snapshot)))
 
 
 def wished(collection):
@@ -68,7 +68,7 @@ def wished(collection):
 def settle(collection, snapshot, hold):
     """Hold the copy the catch leaves over, or none when the PC keeps them all."""
     from . import collection as c
-    spare = presents.left_over(collection.pc_rated(snapshot), c.dex(hold['give']), getattr(snapshot, 'active_box', None))
+    spare = c.trade_hold(collection.pc_rated(snapshot), c.dex(hold['give']))
     collection.trade_holds = {key: row for key, row in collection.trade_holds.items() if key != KEY}
     if spare and collection.present:
         collection.present = {**collection.present, 'copy': identity(spare)}

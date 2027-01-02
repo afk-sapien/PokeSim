@@ -214,6 +214,37 @@ def test_b_stops_the_evolution_of_exactly_the_pokemon_that_must_not_evolve():
     assert presses(policy, battle, mem) == 'a'
 
 
+@pytest.mark.parametrize(('others', 'missing', 'button'), [
+    ((), False, 'b'), (({},), False, 'a'), ((), True, 'a'), (({'level': 99},), False, 'a')])
+def test_b_stops_the_evolution_of_the_one_its_species_needs(others, missing, button):
+    """It evolves with another one at home, or for a missing entry."""
+    trained = one(PIDGEY, 18)
+    _, s, _ = world(trained, *(one(PIDGEY, **{'level': 5, 'dvs': (1, 2, 3, 4, 5), **other}) for other in others))
+    s = replace(s, owned=frozenset(s.owned) - {17} if missing else frozenset(s.owned) | {17}, in_battle=1, textbox=True)
+    mem = evolving()
+    mem[W_WHICH_POKEMON] = 1
+    assert presses(StrategicPolicy(3), s, mem) == button
+
+
+def test_a_rare_candy_never_evolves_the_one_its_species_needs():
+    _, s, _ = world(one(PIDGEY, 17))
+    s = replace(s, owned=frozenset(s.owned) | {17})
+    assert StrategicPolicy(3).kept_forms(s) == {1}
+    assert StrategicPolicy(3).kept_forms(grown(s, 1, level=12)) == frozenset()
+
+
+def test_the_kept_answer_about_an_evolution_follows_the_boxes():
+    """The PC is rated once while nothing changes, and again when the other copy arrives or leaves."""
+    _, alone, _ = world(one(PIDGEY, 17))
+    _, two, _ = world(one(PIDGEY, 17), one(PIDGEY, 5, dvs=(1, 2, 3, 4, 5)))
+    policy, asked = StrategicPolicy(3), []
+    rate = policy.pc_rated
+    policy.pc_rated = lambda s: asked.append(s) or rate(s)
+    for s, kept in ((alone, {1}), (alone, {1}), (two, frozenset()), (two, frozenset()), (alone, {1})):
+        assert policy.kept_forms(replace(s, owned=frozenset(s.owned) | {17})) == kept
+    assert len(asked) == 3
+
+
 def test_a_request_that_lets_it_evolve_presses_no_b():
     pidgey = one(PIDGEY, 18)
     _, s, _ = world(pidgey)

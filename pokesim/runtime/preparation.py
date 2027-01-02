@@ -486,7 +486,6 @@ class Preparation:
             # It only works the menus. The game's own policy knows what may go.
             self.storage_cleanup = StrategicPolicy()
             self.storage_cleanup.release_choice = self._release_choice
-            self.storage_cleanup.collection.let_go = self.emu.policy.collection.let_go
         self.storage_cleanup.sp = ctx.sp
         if self.storage_cleanup._release_target(snap) is None:
             raise ValueError('Every PC box is full and no unprotected spare duplicate can make room for this trade')
@@ -506,7 +505,6 @@ class Preparation:
         actions = list(self.storage_cleanup._dispatch(snap, screen, kind, ctx.mem))
         # The journal quotes the adventure's own policy, and only that one is saved.
         self.emu.policy.released_note = self.storage_cleanup.released_note
-        self.emu.policy.collection.let_go = self.storage_cleanup.collection.let_go
         return actions
 
     def _release_choice(self, snapshot, avoid, _):

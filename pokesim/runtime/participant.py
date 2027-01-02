@@ -424,15 +424,11 @@ class Participant:
         collection = getattr(policy, 'collection', None)
         demanded = collection.demand() if hasattr(collection, 'demand') else {}
         demanded = demanded if isinstance(demanded, dict) else {}
-        from ..trade.worth import covered_offers, extra_shinies, given, shipped
+        from ..trade.worth import extra_shinies, given, shipped
         from ..investment import dex_forms
         rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
-        gives, covered, shinies = None, frozenset(), frozenset()
-        if isinstance(rated, (list, tuple)):
-            shinies = extra_shinies(rated)
-            covered = covered_offers(rated) | shinies
-            gives = given(rated) | covered
-        inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives, covered=covered)
+        gives, shinies = (given(rated), extra_shinies(rated)) if isinstance(rated, (list, tuple)) else (None, frozenset())
+        inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives, shinies=shinies)
         from .preparation import room_for, with_queued_kept
         from ..pc_list import guarded
         from .policy import stack_pointer
@@ -462,7 +458,6 @@ class Participant:
             candidates.append({**side, **capsule_fields(record),
                                'last_copy': inv.held[mon.species] == 1,
                                'present': presents.get((side['box'], side['position']), 0),
-                               'covered': (side['box'], side['position']) in covered,
                                'extra_shiny': (side['box'], side['position']) in shinies,
                                'trade_preference': mon.trade_preference,
                                'arrived_dex': SPECIES[EVOLVES.get(mon.species, mon.species)]['dex']})

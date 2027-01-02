@@ -9,7 +9,7 @@ rarity (pcvalue.Worth.rarity). The running hunt's own target, a shiny and a want
 counted by species and reason, and each count is one line once the hunt ends."""
 import logging
 
-from ..pcvalue import PUSHES_OUT, SPARE, UPGRADE_ONLY
+from ..pcvalue import NOT_RARER, SPARE
 from ..stalls import held
 from ..strategy_data import ITEMS, SPECIES
 from .battle import W_ENEMY_MON, read_battler
@@ -17,7 +17,7 @@ from .battle import W_ENEMY_MON, read_battler
 log = logging.getLogger(__name__)
 
 # The class of each refusal reason (pcvalue.worth) in the refused line. Any other reason is 'other'.
-REFUSALS = {PUSHES_OUT: 'rarer copy', SPARE: 'spare', UPGRADE_ONLY: 'reserve'}
+REFUSALS = {NOT_RARER: 'not rarer', SPARE: 'spare'}
 
 # Frames between reads of whether the hunt that counted refusals still runs.
 TALLY_CHECK = 600

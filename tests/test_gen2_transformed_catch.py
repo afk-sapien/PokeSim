@@ -81,7 +81,7 @@ class Cartridge:
         return self.bytes.get((bank, where), 0)
 
 
-def test_the_catch_reserve_and_request_rules_read_the_dvs_the_cartridge_backs_up(real_data, monkeypatch):
+def test_the_catch_and_request_rules_read_the_dvs_the_cartridge_backs_up(real_data, monkeypatch):
     from pokesim import pcvalue
     from pokesim.gen2 import postgame, release, requests
     from pokesim.gen2.policy.battle import foe_attacker
@@ -96,14 +96,12 @@ def test_the_catch_reserve_and_request_rules_read_the_dvs_the_cartridge_backs_up
     assert (policy.reads.enemy.dvs, policy.reads.enemy.shown_dvs) == (own, copied)
     # Its Hidden Power hits by the copied ones.
     assert foe_attacker(meeting(real_data, owned=(), balls=[]), policy.reads.enemy).dvs == (15,) * 5
-    kept, reserved = [], []
+    kept = []
     monkeypatch.setattr(release, 'keeps_another', lambda policy, snapshot, dex, level=5, dvs=None: kept.append(dvs) and False)
     monkeypatch.setattr(release, 'catch_worth', lambda policy, snapshot, dex, dvs=None: kept.append(dvs) or pcvalue.Worth(
         False, pcvalue.SPARE, 0.5))
-    monkeypatch.setattr(release, 'reserve_allows', lambda policy, snapshot, dex, dvs=None: reserved.append(dvs()) or False)
     balls = [(real_data.items['ULTRA_BALL'], 20)]
-    for owned in ({RAIKOU, DITTO}, {RAIKOU}):
-        policy.battle(meeting(real_data, owned=owned, balls=balls), transformed_memory())
-    assert set(kept) == {own} and set(reserved) == {own}
+    policy.battle(meeting(real_data, owned={RAIKOU, DITTO}, balls=balls), transformed_memory())
+    assert set(kept) == {own}
     monkeypatch.setattr(requests, 'hunting', lambda policy: SimpleNamespace(target={'species': DITTO, 'success': 'dvs', 'rating': 4}))
     assert requests.match(policy, meeting(real_data, owned={DITTO}, balls=balls)) is None

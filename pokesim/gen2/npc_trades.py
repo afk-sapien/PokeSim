@@ -66,12 +66,10 @@ def candidate(data, snapshot, trade, keys=frozenset(), among=None):
     return min(choices, key=lambda row: row[:7], default=(None,))[-1]
 
 
-def allowed(policy, snapshot, trade, hunting=False):
+def allowed(policy, snapshot, trade):
     """The copies a returned trade for a species already owned may take, the first to take first: those a release would
-    let go (pcvalue.spares), or the one held for it or claimed at the PC. None when any copy will do. With ``hunting`` a
-    spare the boxes have room to keep counts too, since another catch would only join it."""
+    let go (pcvalue.spares), or the one held for it or claimed at the PC. None when any copy will do."""
     from .collection import held_counts
-    from .release import headroom
     if trade.give not in snapshot.owned or trade.give not in getattr(policy, 'returned', ()):
         return None
     if held_counts(policy, snapshot)[trade.request] < 2:
@@ -80,10 +78,8 @@ def allowed(policy, snapshot, trade, hunting=False):
     copy = partner(*hold[:2]) if hold else partner(policy.collection.get(CLAIM), policy.collection.get(CLAIM + SPECIES))
     taken = tuple(mon for mon in snapshot.party + snapshot.stored
                   if copy and mon.species == trade.request and holds({copy}, mon))
-    room = 0 if hunting else headroom(snapshot), snapshot.active_box
     rated = None if taken else policy.pc_rated(snapshot)
-    return taken or facts(policy).answer(('trade spares', trade.index, hunting), (rated, room),
-                                         lambda: tuple(spares(rated, trade.request, *room)))
+    return taken or facts(policy).answer(('trade spares', trade.index), rated, lambda: tuple(spares(rated, trade.request)))
 
 
 def hunt_partners(policy, snapshot, value):
@@ -95,7 +91,7 @@ def hunt_partners(policy, snapshot, value):
     before, policy.partners = getattr(policy, 'partners', {}), {}
     saved, holds = getattr(policy, 'collection', {}).get(TRADE_HOLDS) or {}, {}
     for trade in trades(policy.data.game):
-        among = None if value >> trade.index & 1 else allowed(policy, snapshot, trade, hunting=True)
+        among = None if value >> trade.index & 1 else allowed(policy, snapshot, trade)
         if among is None or trade.request not in encounter_species(policy):
             continue
         index, key, held = str(trade.index), hunt_key(trade.request), held_counts(policy, snapshot)[trade.request]
@@ -113,7 +109,7 @@ def hunt_partners(policy, snapshot, value):
 def opened(policy, snapshot, trade):
     """The hold on the spare a catch for ``trade`` left, or None after setting its hunt aside."""
     from .standdown import hunt_key, stand_down
-    spare = trade_hold(policy.pc_rated(snapshot), trade.request, snapshot.active_box)
+    spare = trade_hold(policy.pc_rated(snapshot), trade.request)
     if spare is None:
         stand_down(policy, hunt_key(trade.request))
         return None

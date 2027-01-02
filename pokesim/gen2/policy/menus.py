@@ -23,13 +23,12 @@ class MenuPart:
                 if self.menu is not menu:
                     return None
         # A release or trade gives a Pokémon up for good, so it is checked before every press, the confirming one too.
-        from ..release import may_release, note_let_go
+        from ..release import may_release
         if (isinstance(menu, Release) and menu.giving_up(snapshot)
                 and not may_release(self, snapshot, menu.box, menu.position)):
             self.block(menu, getattr(snapshot, 'active_box', None))
             menu.back_out()
             self.refused('A release chose a Pokémon the PC values keep')
-        note_let_go(self, snapshot, menu)
         from ..npc_trades import Trade, kept_back
         if isinstance(menu, Trade) and kept_back(self, snapshot, menu):
             menu.back_out()
@@ -103,14 +102,14 @@ class MenuPart:
 
     @staticmethod
     def unlisted_box(task, snapshot):
-        from ...pc_list import gen2_unlisted_boxes
+        from ...pc_list import gen2_unlisted
         if isinstance(task, Release):
             box = task.box
         elif isinstance(task, Storage) and task.operation != 'DEPOSIT':
             box = getattr(snapshot, 'active_box', None)
         else:
             return False
-        return box in gen2_unlisted_boxes(getattr(snapshot, 'stored', ()))
+        return gen2_unlisted(getattr(snapshot, 'stored', ()), box)
 
     def refused(self, reason):
         """Count a refusal. Many in a row mean the plan keeps asking for something impossible."""

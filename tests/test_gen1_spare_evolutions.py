@@ -19,11 +19,6 @@ PIDGEY, PIDGEOTTO, VULPIX, CLEFAIRY = (sid(number) for number in (16, 17, 37, 35
 FIRE, MOON = ITEMS['FIRE_STONE'], ITEMS['MOON_STONE']
 
 
-@pytest.fixture(autouse=True)
-def no_stock(monkeypatch):
-    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 0)
-
-
 def boxed(species, position, level=15, dvs=(5, 5, 5, 5, 5)):
     return StoredMon(0, position, species, level, '', (33, 0, 0, 0), level ** 3, dvs, (0,) * 5, 7, pp=(35, 0, 0, 0))
 
@@ -66,15 +61,6 @@ def test_a_copy_past_the_first_evolves_though_every_entry_is_owned():
     assert spares(boxed(PIDGEY, 0)) == []
 
 
-def test_at_the_last_place_the_release_goes_before_any_spare_evolves(monkeypatch):
-    monkeypatch.setattr(gen1, 'last_place', lambda room: True)
-    # The old copy may go, which is why the catch rule let the better one in.
-    assert spares(*two()) == []
-    # With nothing to release, a spare evolution may be what lets a copy go.
-    monkeypatch.setattr(gen1, 'may_go', lambda row: False)
-    assert spares(*two())
-
-
 @pytest.mark.parametrize('change', [{'locked': True}, {'role': True}, {'friend': True}, {'requested': 'release'}])
 def test_a_pokemon_somebody_counts_on_does_not_evolve(change):
     assert spares(*two(), change=change) == []
@@ -101,12 +87,6 @@ def test_a_level_100_copy_stays_as_it_is():
 
 def test_a_species_a_linked_game_lacks_does_not_evolve():
     assert spares(*two(), collection={'peer_demand': {16: 1}}) == []
-
-
-def test_the_last_plain_spares_stay_for_trades(monkeypatch):
-    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 1)
-    assert spares(*two()) == []
-    assert len(spares(*two(), boxed(PIDGEY, 2, dvs=(4,) * 5))) == 1
 
 
 def test_a_form_with_fewer_than_two_copies_goes_first():
@@ -146,13 +126,11 @@ def raised_past_the_other():
     return boxed(PIDGEY, 0, level=17, dvs=(9,) * 5), boxed(PIDGEY, 1, level=5, dvs=(3,) * 5)
 
 
-def test_the_spare_begun_goes_on_from_a_box_though_its_levels_made_it_the_best_copy(monkeypatch):
+def test_the_spare_begun_goes_on_from_a_box_though_its_levels_made_it_the_best_copy():
     begun, other = raised_past_the_other()
     assert [project['trainee_key'] for project in spares(begun, other)] != [key_of(begun)]
     project, = spares(begun, other, collection={'begun_spare': key_of(begun)})
     assert project['trainee_key'] == key_of(begun)
-    monkeypatch.setattr('pokesim.pcvalue.TRADE_STOCK', 4)
-    assert [project['trainee_key'] for project in spares(begun, other, collection={'begun_spare': key_of(begun)})] == [key_of(begun)]
 
 
 @pytest.mark.parametrize('change', [{'locked': True}, {'role': True}, {'friend': True}, {'requested': 'release'}])

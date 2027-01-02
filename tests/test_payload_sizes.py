@@ -46,7 +46,7 @@ def status():
 
 def client(tmp_path, monkeypatch, state=status, **kwargs):
     store = SimpleNamespace(shots=tmp_path, get=lambda _: None, trade_preferences=lambda: {},
-                            release_requests=lambda: {}, pc_favor=lambda: None)
+                            release_requests=lambda: {})
     emu = SimpleNamespace(status=state)
     return TestClient(create_app(emu, store, **kwargs))
 

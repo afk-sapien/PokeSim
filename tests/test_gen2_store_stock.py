@@ -103,6 +103,7 @@ def test_trade_items_wait_for_a_linked_peer(real_data, on):
     assert rock not in store_stock.needs(policy, snapshot)
 
 
+@pytest.mark.usefixtures('copies_to_spare')
 def test_the_funding_and_store_rungs_share_one_scan_of_the_partners(real_data, on, monkeypatch):
     from pokesim.gen2 import training
     asked = []

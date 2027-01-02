@@ -63,7 +63,7 @@ def test_a_returned_target_the_pc_refuses_is_counted_until_the_hunt_changes(data
     from pokesim.gen2 import postgame, release
     from pokesim.policies.catch_watch import TALLY_CHECK
     monkeypatch.setattr(release, 'keeps_another', lambda *args, **kwargs: False)
-    monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.PUSHES_OUT, 0.5))
+    monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.NOT_RARER, 0.5))
     policy = policy_for(data)
     policy.capture_move = lambda *args, **kwargs: None
     policy.returned = {SENTRET}
@@ -81,7 +81,7 @@ def test_a_returned_target_the_pc_refuses_is_counted_until_the_hunt_changes(data
         snapshot.in_battle, snapshot.frame = 0, TALLY_CHECK
         policy.catch_watch.observe(snapshot, mem)
     assert [record.getMessage() for record in caplog.records] == [
-        f'Wild foes were refused over a hunt: rarer copy, no hunt, {data.species[SENTRET]["name"]}, count 1, '
+        f'Wild foes were refused over a hunt: not rarer, no hunt, {data.species[SENTRET]["name"]}, count 1, '
         'rolls 0.5 to 0.5']
 
 

@@ -469,13 +469,16 @@ def trade_key(snapshot, mon):
 
 
 def stop_evolution(policy, snapshot):
-    """The B that stops the evolution of a Pokémon whose training asks for none, or None. Another member may evolve
-    after the same battle, so the game's own party slot says who it is."""
-    keys = [row.target['key'] for row in queue(policy) if row.kind == TRAIN and not row.target['evolve']]
-    if not keys or 'evolving' not in snapshot.text:
+    """The B that stops the evolution of a Pokémon whose training asks for none, or that its species needs as it is
+    (training.keeps_form), or None. Another member may evolve after the same battle, so the game's own party slot says
+    who it is."""
+    from .training import keeps_form
+    if 'evolving' not in snapshot.text:
         return None
+    keys = [row.target['key'] for row in queue(policy) if row.kind == TRAIN and not row.target['evolve']]
     slot = policy.reads.ui.party_slot
-    if slot < len(snapshot.party) and any(holders([snapshot.party[slot]], key) for key in keys):
+    if slot < len(snapshot.party) and (any(holders([snapshot.party[slot]], key) for key in keys)
+                                       or keeps_form(policy, snapshot, slot)):
         policy.mode = 'Stop an evolution'
         return Action('b', 8, 8)
     return None

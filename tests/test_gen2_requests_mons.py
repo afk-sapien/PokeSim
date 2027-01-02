@@ -42,7 +42,7 @@ def spent(snapshot, *left):
 
 def evolving(policy, snapshot, slot, text='What? PIDGEY is evolving!'):
     policy.reads = SimpleNamespace(ui=SimpleNamespace(party_slot=slot))
-    screen = SimpleNamespace(party=snapshot.party, text=text)
+    screen = SimpleNamespace(party=snapshot.party, stored=snapshot.stored, owned=snapshot.owned, text=text)
     return requests.stop_evolution(policy, screen)
 
 
@@ -201,7 +201,8 @@ def test_no_training_of_the_bot_picks_a_queued_pokemon(data, monkeypatch):
                 activity and activity['identity']]
     assert picks() == [identity(asked), asked.trainer_id, identity(asked)]
     policy.requests = queue(train(key_of(snapshot, asked)))
-    assert picks() == [identity(other), other.trainer_id, identity(other)]
+    # Only the best one of a species trains in a turn, and that is the queued one.
+    assert picks() == [identity(other), other.trainer_id, None]
 
 
 def twins(data, first, second):

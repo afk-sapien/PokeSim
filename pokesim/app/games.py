@@ -48,8 +48,7 @@ WORKER_HEADERS = {'content-type', 'cache-control', 'location', 'content-disposit
 def public_game_path(method, path):
     """Checked before the HTTP client's URL normalization can change the path."""
     if method == 'POST':
-        return path in {'api/control', 'api/lease', 'api/trading/preferences', 'api/pc/release', 'api/pc/favor',
-                        *QUEUE_EDITS, 'api/export-save'}
+        return path in {'api/control', 'api/lease', 'api/trading/preferences', 'api/pc/release', *QUEUE_EDITS, 'api/export-save'}
     if method not in {'GET', 'HEAD'}:
         return False
     if path in GAME_READ_PATHS:

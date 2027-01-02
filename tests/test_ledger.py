@@ -253,9 +253,9 @@ def test_net_rows_the_snapshot_cannot_see_end_a_stretch_once_and_older_rows_are_
 
 
 def test_a_better_copy_kept_in_gold_ends_the_ledgers_stretch(store, monkeypatch):
-    from test_gen2_quiet_collection import COMMON, PIKACHU, RARE, TEAM, emulator, gen2_look, rarity
+    from test_gen2_quiet_collection import COMMON, PIKACHU, RARE, TEAM, emulator, gen2_look, rated
     from test_gen2_quiet_collection import mon as gen2_mon
-    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, caught: rarity(caught))
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', rated)
     emu, _ = emulator({})
     store.clock = lambda: emu.play_clock.frames
     emu.supervisor = Supervisor(store)

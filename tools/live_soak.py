@@ -609,14 +609,14 @@ class Copies:
 
     A copy is known by its DVs, which evolution keeps, so its species is the latest one seen. A PC visit is a
     run of polls with a release in the journal. ``first_wave`` counts the first visit's releases, since a
-    change to the scores re-ranks every PC then.
+    change to the release order re-ranks every PC then.
 
     A poll can read the party and the PC while a copy moves between them, so a copy missing at one poll and
     back at a later one never left. Its rows are withdrawn and it is no new arrival.
     """
 
     def __init__(self, rarity):
-        self.rarity, self.held, self.dex, self.tails, self.scores = rarity, None, {}, {}, {}
+        self.rarity, self.held, self.dex, self.tails, self.spares = rarity, None, {}, {}, {}
         self.arrived, self.visits, self.polls, self.last_visit, self.visiting = {}, {}, 0, 0, None
         self.first_visit, self.pushed_out = [], []
         self.best_copy, self.only_copy, self.locked, self.from_party = [], [], [], []
@@ -639,10 +639,10 @@ class Copies:
             self.tails[key] = self.rarity(self.dex.get(key), list(key))
         return self.tails[key]
 
-    def poll(self, game, dex_of, released, scores=None):
+    def poll(self, game, dex_of, released, spares=None):
         """``released`` is the releases the journal shows since the last poll, or whether it shows one.
-        ``scores`` gives boxed copies' PC scores by DVs (_pc_scores). A released copy keeps its last one."""
-        self.scores.update(scores or {})
+        ``spares`` says by DVs which boxed copies the PC calls spares (_pc_spares)."""
+        self.spares.update(spares or {})
         if released and not self.wave_over:
             self.first_wave = (self.first_wave or 0) + int(released)
         elif self.first_wave is not None:
@@ -718,6 +718,7 @@ class Copies:
 
     def _judge(self, key, current):
         from pokecore.dvs import is_shiny
+        from pokesim.pcvalue import LEGENDARY_DEX
         tail, dex = self.tail(key), self.dex.get(key)
         same = [other for other in current if other in self.arrived and other != key and self.dex.get(other) == dex
                 and self.tail(other) is not None]
@@ -750,22 +751,18 @@ class Copies:
         newer = [other for other in current if other in self.arrived and other != key
                  and self.arrived[other] > self.last_visit and self.tail(other) is not None
                  and not is_shiny({'dvs': list(other)}) and other not in self.party | self.locks
+                 and self.dex.get(other) not in LEGENDARY_DEX and self.spares.get(other, True)
                  and self.tail(other) > rarest[self.dex.get(other)]]
-        if tail is None or not newer:
+        # Second shinies and second legendaries go after every ordinary second.
+        if tail is None or not newer or is_shiny({'dvs': list(key)}) or dex in LEGENDARY_DEX:
             return
-        if key in self.scores and all(other in self.scores for other in newer):
-            # The release order is by PC score, so a trade's, a partner's or trade demand's points may
-            # keep a commoner copy. Only a release that outscores a copy kept fails.
-            kept = min(newer, key=self.scores.get)
-            if self.scores[key] > self.scores[kept]:
-                self.pushed_out.append({**row, 'by': self.tail(kept), 'score': self.scores[key],
-                                        'by_score': self.scores[kept]})
-        elif tail < min(self.tail(other) for other in newer):
+        if tail < min(self.tail(other) for other in newer):
             self.pushed_out.append({**row, 'by': min(self.tail(other) for other in newer)})
 
 
-def _pc_scores(child, game, boxed):
-    """Returns (the boxed copies' DVs, {dvs: PC score}). The scores are read only when the boxes change."""
+def _pc_spares(child, game, boxed):
+    """Returns (the boxed copies' DVs, {dvs: whether the PC calls it a spare}), read only when the boxes change."""
+    from pokesim.pcvalue import GOES
     stored = sorted(tuple(mon['dvs']) for mon in ((game or {}).get('storage') or {}).get('pokemon') or []
                     if isinstance(mon.get('dvs'), (list, tuple)) and len(mon['dvs']) == 5)
     if not stored or stored == boxed:
@@ -774,10 +771,10 @@ def _pc_scores(child, game, boxed):
         payload = child.request('GET', '/api/pokedex/status?view=pc')
     except RuntimeError:
         return boxed, {}
-    scores = {tuple(mon['dvs']): mon['pc_value']['score'] for mon in ((payload or {}).get('storage') or {}).get('pokemon') or []
+    spares = {tuple(mon['dvs']): mon['pc_value']['place'] == GOES for mon in ((payload or {}).get('storage') or {}).get('pokemon') or []
               if isinstance(mon.get('dvs'), (list, tuple)) and len(mon['dvs']) == 5
-              and isinstance(mon.get('pc_value'), dict) and 'score' in mon['pc_value']}
-    return stored, scores
+              and isinstance(mon.get('pc_value'), dict) and 'place' in mon['pc_value']}
+    return stored, spares
 
 
 def _names(manager, adventure):
@@ -886,9 +883,9 @@ def play_one(manager, aid, frames, progress):
                 released = db.execute("SELECT COUNT(*) FROM events WHERE id > ? AND type = 'release'",
                                       (first_event,)).fetchone()[0]
             db.close()
-            boxed, scores = _pc_scores(manager.supervisor.child(aid), game, boxed)
+            boxed, spares = _pc_spares(manager.supervisor.child(aid), game, boxed)
             try:
-                arrivals = copies.poll(game, dex_of, released - releases, scores)
+                arrivals = copies.poll(game, dex_of, released - releases, spares)
             except RatingFailed as error:
                 result['failed'] = f'the judge cannot rate copies as the adventure does, {error}'
                 break

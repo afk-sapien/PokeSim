@@ -80,10 +80,6 @@ function render() {
   $('#pc-grid').classList.toggle('pc-party-grid', !all && selectedBox === 0)
   $('#pc-boxes-view').setAttribute('aria-pressed', String(!all))
   $('#pc-all-view').setAttribute('aria-pressed', String(all))
-  $('#pc-favor').value = latest?.pc_favor || ''
-  // Viewers and players may not change the release order.
-  $('#pc-favor-control').hidden = viewer()
-  $('#pc-favor').disabled = viewer() || !fresh
   $('#pc-deadlock').hidden = !latest?.pc_deadlock
   $('#pc-deadlock').textContent = latest?.pc_deadlock || ''
   // Leaves out the party's HP, so a poll that only moves it leaves an open box alone.
@@ -123,26 +119,18 @@ function releaseMark(mon) {
   const next = mon.pc_value?.next
   if (mon.release_requested) return {tags: '<span class="tag pc-release-tag" title="Goes first at the next PC visit">Release asked</span>', label: 'release asked, goes first at the next PC visit'}
   if (!next) return {}
-  return {tags: `<span class="tag pc-release-tag" title="Number ${next} in line when a catch needs a box slot">Next ${next}</span>`, label: `number ${next} in line for release`}
+  return {tags: `<span class="tag pc-release-tag" title="Number ${next} in line when room is needed">Next ${next}</span>`, label: `number ${next} in line for release`}
 }
 
 // A Release in flight, and the message to show under the button.
 let releasing = {key: '', note: ''}
-
-// By the value's reason, then its status.
-const PLACES = {
-  'From a friend': 'A linked adventure sent it. Goes only when nothing else can.',
-  floor: 'Never released automatically.',
-  kept: 'A copy linked adventures need. Goes only after every spare.',
-}
 
 function releasePanel(mon) {
   const value = mon.pc_value
   if (!value || mon.box === 0) return ''
   const esc = MonGrid.esc
   const place = mon.release_requested ? 'Goes first at the next PC visit.'
-    : value.next ? `Number ${value.next} in line when a catch needs a box slot.`
-      : PLACES[value.reason] || PLACES[value.status] || 'A spare.'
+    : value.next ? `Number ${value.next} in line when room is needed.` : `${value.place}.`
   const busy = releasing.key === mon.trade_key
   const note = releasing.key === `done:${mon.trade_key}` && releasing.note ? `<p class="lock-note" role="status">${esc(releasing.note)}</p>` : ''
   let control = ''
@@ -157,7 +145,7 @@ function releasePanel(mon) {
       control = `${ask}<button type="button" class="key pc-release-button" data-release-key="${esc(mon.trade_key)}"${busy ? ' disabled' : ''}>Release at next PC visit</button>`
     }
   }
-  return `<section class="pc-value" aria-label="PC value"><h3 class="legend">PC value</h3><p class="pc-value-text">${esc(value.text)}</p><p class="micro">${esc(place)}</p><div class="pc-release-row">${control}</div>${note}</section>`
+  return `<section class="pc-value" aria-label="In the PC"><h3 class="legend">In the PC</h3><p class="pc-value-text">${esc(place)}</p><p class="micro">${esc(value.text)}</p><div class="pc-release-row">${control}</div>${note}</section>`
 }
 
 // The copy at the Day Care is never traded or released while it is there.
@@ -190,16 +178,6 @@ async function requestRelease(button, cancel) {
   signature = ''
   render()
   if (shown?.trade_key === key && $('#pc-detail').open) redraw(current(key) || shown)
-  await refresh()
-}
-
-async function setFavor(favor) {
-  try {
-    const response = await PokeSim.fetch('/api/pc/favor', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({favor: favor || null})})
-    if (!response.ok) throw new Error('Could not save the release order.')
-    if (latest) latest.pc_favor = favor || null
-  } catch (_) {}
-  signature = ''
   await refresh()
 }
 
@@ -437,7 +415,6 @@ $('#pc-detail-body').onclick = (event) => {
   const release = event.target.closest?.('.pc-release-button, .pc-release-cancel')
   if (release) return requestRelease(release, release.classList.contains('pc-release-cancel'))
 }
-$('#pc-favor').onchange = (event) => setFavor(event.target.value)
 $('#pc-detail').onclick = (event) => {
   if (event.target !== $('#pc-detail')) return
   const rect = event.target.getBoundingClientRect()

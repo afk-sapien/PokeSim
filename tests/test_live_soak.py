@@ -227,40 +227,40 @@ def test_a_newcomer_of_another_species_counts_against_a_rarer_release():
     assert copies.pushed_out == [{'dex': 16, 'dvs': list(RARE), 'tail': 0.2, 'by': 0.9}]
 
 
-def test_a_release_is_judged_by_pc_score_when_the_commit_sends_one():
-    # A traded common Rattata outlasts a rarer own Pidgey by design, for its trade points.
-    def judged(scores):
+def test_a_release_is_judged_only_against_what_the_pc_calls_a_spare():
+    def judged(spares, dex=16):
         copies = live_soak.Copies(lambda dex, dvs: TAILS[tuple(dvs)])
-        for held, released in (([(16, RARE), (19, PLAIN)], False), ([(16, RARE), (19, PLAIN), (19, COMMON)], False),
+        for held, released in (([(dex, RARE), (19, PLAIN)], False), ([(dex, RARE), (19, PLAIN), (19, COMMON)], False),
                                ([(19, PLAIN), (19, COMMON)], True)):
-            copies.poll({'party': [], 'storage': {'pokemon': [{'dex': dex, 'dvs': list(dvs)} for dex, dvs in held]}},
-                        lambda mon: mon['dex'], released, scores)
+            copies.poll({'party': [], 'storage': {'pokemon': [{'dex': number, 'dvs': list(dvs)} for number, dvs in held]}},
+                        lambda mon: mon['dex'], released, spares)
         return copies.pushed_out
-    assert not judged({RARE: 50, PLAIN: 37, COMMON: 68})
-    assert judged({RARE: 116, PLAIN: 37, COMMON: 8}) == [{'dex': 16, 'dvs': list(RARE), 'tail': 0.2, 'by': 0.9,
-                                                          'score': 116, 'by_score': 8}]
-    # Without scores, as from an older commit, the tails judge.
-    assert judged(None) == [{'dex': 16, 'dvs': list(RARE), 'tail': 0.2, 'by': 0.9}]
+    assert not judged({RARE: True, PLAIN: False, COMMON: False})
+    for spares in ({RARE: True, PLAIN: False, COMMON: True}, None):
+        assert judged(spares) == [{'dex': 16, 'dvs': list(RARE), 'tail': 0.2, 'by': 0.9}]
+    # A second legendary goes after every ordinary second.
+    assert not judged(None, 150)
 
 
-def test_pc_scores_are_read_only_when_the_boxes_change():
+def test_what_the_pc_calls_a_spare_is_read_only_when_the_boxes_change():
     class Child:
         asked = 0
 
         def request(self, method, path):
             assert path == '/api/pokedex/status?view=pc'
             self.asked += 1
-            return {'storage': {'pokemon': [{'dvs': list(RARE), 'pc_value': {'score': 116}}, {'dvs': list(COMMON)}]}}
+            return {'storage': {'pokemon': [{'dvs': list(RARE), 'pc_value': {'place': 'Goes when room is needed'}}, {'dvs': list(COMMON)}]}}
     child, game = Child(), {'storage': {'pokemon': [{'dvs': list(RARE)}, {'dvs': list(COMMON)}]}}
-    boxed, scores = live_soak._pc_scores(child, game, None)
-    assert scores == {RARE: 116} and child.asked == 1
-    assert live_soak._pc_scores(child, game, boxed) == (boxed, {}) and child.asked == 1
+    boxed, spares = live_soak._pc_spares(child, game, None)
+    assert spares == {RARE: True} and child.asked == 1
+    assert live_soak._pc_spares(child, game, boxed) == (boxed, {}) and child.asked == 1
 
 
 def test_a_newcomer_no_release_may_take_does_not_count_against_a_release():
     # A gift Mew, the only copy of a new entry, arrives and a rarer Grimer goes at the next visit.
     grimer, mew, best, plain = (14, 1, 7, 5, 2), (9, 1, 0, 2, 15), (0, 2, 2, 2, 2), (0, 3, 3, 3, 3)
-    tails = {(88, grimer): 0.7048187255859375, (88, best): 0.3, (151, mew): 0.7691802978515625, (151, plain): 0.9}
+    tails = {(88, grimer): 0.7048187255859375, (88, best): 0.3, (151, mew): 0.7691802978515625, (151, plain): 0.9,
+             (19, mew): 0.7691802978515625, (19, plain): 0.9}
 
     def judged(*polls):
         copies = live_soak.Copies(lambda dex, dvs: tails[dex, tuple(dvs)])
@@ -271,11 +271,11 @@ def test_a_newcomer_no_release_may_take_does_not_count_against_a_release():
         return copies.pushed_out
     start = [(88, best), (88, grimer)]
     assert not judged((start, [], False), ([*start, (151, mew)], [], False), ([(88, best), (151, mew)], [], True))
-    # A party member cannot go either, but a second, commoner Mew boxed beside it could.
+    # A party member cannot go either, but a second, commoner Rattata boxed beside its better could.
     assert not judged((start, [], False), (start, [(151, plain), (151, mew)], False),
                       ([(88, best)], [(151, plain), (151, mew)], True))
-    assert judged((start, [], False), ([*start, (151, mew), (151, plain)], [], False),
-                  ([(88, best), (151, mew), (151, plain)], [], True)) == [
+    assert judged((start, [], False), ([*start, (19, mew), (19, plain)], [], False),
+                  ([(88, best), (19, mew), (19, plain)], [], True)) == [
         {'dex': 88, 'dvs': list(grimer), 'tail': 0.7048187255859375, 'by': 0.9}]
 
 

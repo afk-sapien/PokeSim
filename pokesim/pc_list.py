@@ -39,8 +39,8 @@ def gen1_unlisted(names, count, yellow):
     return range(count) if yellow else range(stop, count)
 
 
-def gen2_unlisted_boxes(stored):
-    return frozenset(mon.box for mon in stored if stops(getattr(mon, 'nick_bytes', b'') or b'', GEN2_BREAKS))
+def gen2_unlisted(stored, box):
+    return any(mon.box == box and stops(getattr(mon, 'nick_bytes', b'') or b'', GEN2_BREAKS) for mon in stored)
 
 
 def guarded(snapshot, sp):

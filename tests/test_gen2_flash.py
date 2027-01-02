@@ -88,6 +88,7 @@ def gift_policy(goal=None):
                                               TOWER: {'palette': 'PALETTE_AUTO'}},
                            map_ids={'UNION_CAVE_1F': DARK, 'ROUTE_27': LIT, 'SPROUT_TOWER_3F': TOWER})
     return SimpleNamespace(people=people, monitor_tables={}, clock=0, collection={}, data=data, goal=goal,
+                           pc_rated=lambda snapshot: [],    # Nothing may go.
                            person=lambda snap, key, label, map_name, script:
                            people.append((key, map_name, script)) or Goal(key, label, map_name, 0, 0))
 

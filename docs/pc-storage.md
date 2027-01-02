@@ -15,68 +15,36 @@ with that Pokémon chosen. See [Locks](trading.md#locks).
 
 ## Release order
 
-When the PC fills, the run releases spares to make room. Each stored Pokémon has
-a PC value, and the cheapest go first. Its popup shows the value, the parts that
-make it up and where it stands: a spare, a copy linked adventures need, or never released. The
-next five to go carry a mark on their cards.
+Every adventure keeps 5 to 10 places in its PC free. With fewer than 5, it visits a PC and
+releases Pokémon until 10 are free again.
 
-A single copy that stays covers another when it has at least its level and DVs at least as
-rare. A shiny covers no plain copy, and neither does one a plan uses. Releases go in this
-order:
+One Pokémon of each species always stays: its best shiny, or without a shiny the best plain
+one. Above level 50 the higher level is better, so what is on its way to level 100 gets there.
+Otherwise the one with the rarer DVs is. That one also trains toward level 100, the nearest to
+it first. Unown counts as one species. The others go in this
+order, the most common DVs first in each step:
 
-1. Spares of no use: covered, or below level 50 and more common than 1 in 100.
-2. Covered copies below level 100 that would otherwise stay.
-3. Covered level 100 copies, the most common first.
-4. The other spares, and then the four plain ones kept for the next trades.
-5. Trained seconds and copies held for linked adventures.
-6. Second copies that are hard to replace, below 5 free places: gifts, League rewards,
-   Pokémon from an in-game trade or an unlinked trainer, and species that no wild Pokémon
-   leads to, such as a starter's. One goes only while a level 100 copy as rare stays.
-7. Copies from a friend, then a second shiny or a second perfect Pokémon, and last the
-   second shinies a linked adventure would take.
-8. When nothing else can go, second copies as in step 6 without such a level 100, but only
-   while a better plain one stays: a rarer one, or one as rare with at least its level.
+1. Ordinary second copies, box by box, so the free places come together and not every catch needs
+   a box change.
+2. Second shinies, last of them the ones a linked adventure would take.
+3. Second legendaries.
+4. Copies kept for a linked adventure or a missing Pokédex entry.
+5. Other Unown letters.
+6. A plain level 100 whose shiny is still below level 100.
 
-The best shiny of each species is never released. A second one goes only below 5 free
-places, and only while another shiny of its species stays that has at least its level and
-is at least as rare, even when it is trained or level 100. A shiny that is locked, from a
-friend or in a plan always stays. Perfect Pokémon follow the same rule among themselves. The
-release event names the level of the one that left and of the one that stays.
+A copy only a linked adventure or an evolution needs is caught while one is short. One that would just
+take the place of a copy held already is left alone.
 
-A legendary is never released automatically, Mew and Celebi included. A locked Pokémon is
-never covered, nor is one that a plan, a missing Pokédex entry or a linked adventure needs.
-A level 100 copy goes only when covered. After a covered copy went, the next one caught of
-its species must be at least as rare, and twice as rare as the rarest one held while that
-one is as rare.
+The release event names the level of the one that left and of the one that stays.
 
-| Part | Adds |
-| --- | --- |
-| Shiny | 300 |
-| Perfect DVs | 250 |
-| Legendary or one-time event Pokémon | 200 |
-| Rare DVs for its species | 120 |
-| Level and stat experience | up to 100 each |
-| Ordinary gift or fossil | 80 |
-| DVs | up to 60 |
-| Traded in from an unlinked trainer | 60 |
-| Linked adventures missing the species | up to 100 |
+The popup says how rare a Pokémon's DVs are and where it stands, such as "Stays: level 100",
+"Stays: best shiny" or "Goes when room is needed". The next five to go carry their number in line.
 
-Keep-locked Pokémon, the best or only copy of a species, the party, eggs and the
-copies a running plan uses (the training project's trainee and family, breeding
-parents and stock and team members, two copies per species at most) are never
-released automatically. A species that linked adventures are missing keeps one copy
-for each of them, and a trade's give or an offered copy keeps its plan role. Those
-copies go only after every spare. **Release at next PC visit** in the popup puts a
+Keep-locked Pokémon, the party, eggs and the copies a running plan uses are never
+released automatically. **Release at next PC visit** in the popup puts a
 Pokémon at the front of the queue. An only copy asks you to type its name first.
-**Cancel release** drops the request. The **Release order** select doubles the
-shiny part with Favor shiny, or the DV parts with Favor DVs.
+**Cancel release** drops the request.
 
-A visit takes the cheapest Pokémon box by box. Values within 50 of each other
-count as equal, so a visit stays in one box instead of saving the game at every
-box change. When the boxes are full and every stored Pokémon is protected, the PC page and the journal
-say the PC is full. They say that training makes room instead while the Pokémon in training
-lets another one go once it reaches its level.
-
-The last free place is kept, so the PC can always swap. Gifts, eggs, rewards and most hunts wait for more
-room, and only a shiny met by chance or a catch that a release can follow takes it. If no place is left, a level
-100 party member waits at the Day Care until there is room again.
+Nothing waits for room as long as something in the PC can go. Only when one place is left and every
+stored Pokémon is protected do gifts, eggs, rewards and hunts wait. A missing Pokédex entry or a shiny
+still takes that last place. When no place is left at all, the PC page and the journal say the PC is full.

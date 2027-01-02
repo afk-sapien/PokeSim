@@ -1,8 +1,7 @@
 """The keys (``name``) of the newest Pokémon linked adventures traded to this one, newest last.
 
-One is traded on only as a present (trade/presents.py) and released only as the PC's last resort (pcvalue.last_resort),
-so a game keeps what a friend sent. The list is written in the transaction that makes the exchange final. A Pokémon
-that drops off it follows the PC's ordinary rules.
+One is traded on only as a present (trade/presents.py). In the PC it is as ordinary as any other. The list is written
+in the transaction that makes the exchange final.
 """
 from ..state import kv
 from .preferences import FRIEND, TWIN, alike, identity, setting_covers, tag
