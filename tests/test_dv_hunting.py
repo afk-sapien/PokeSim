@@ -44,7 +44,7 @@ def test_perfect_partners_in_different_families_can_each_train():
 
 def test_high_dv_registered_evolution_tracks_exact_partner_until_it_evolves():
     weak = replace(individual(20, 2, 25), dvs=(1,) * 5)
-    good = replace(individual(5, 1, 25), dvs=(15,) * 5)
+    good = replace(individual(5, 1, 25), dvs=(14,) * 5)
     evolved = replace(individual(100, 3, 26), dvs=(5,) * 5)
     s = postgame(party=(weak, good, evolved))
     projects = [p for _, p in candidates(s) if p['method'] == 'evolve' and p['parent'] == sid(25)]
