@@ -51,7 +51,7 @@ FULL_LOCKED = 'PC full'
 BEST, FAMILY = 'Best copy', 'Family'
 # Kept for a linked adventure that lacks the species. It is the copy a trade gives.
 SUPPLY = 'For trade'
-LETTER, BESIDE = 'Another letter', 'Beside its shiny'
+LETTER, BESIDE, PERFECT = 'Another letter', 'Beside its shiny', 'Perfect DVs'
 GOES = 'Goes when room is needed'
 # Where a Pokémon stands, by its reason (Rated.place).
 PLACES = {
@@ -64,6 +64,7 @@ PLACES = {
     SUPPLY: 'Goes late: kept for a linked adventure',
     LETTER: 'Goes late: one more Unown letter',
     BESIDE: 'Goes last: its shiny still trains',
+    PERFECT: 'Stays: perfect',
 }
 STORY_FIRST = 'Story first'
 SPARE, NOT_RARER = 'Spare', 'Not rare enough'
@@ -382,20 +383,26 @@ def better_shiny_stays(rated, row):
 
 def may_use_up(rated, row):
     """Whether ``row`` may be gone for good, as by an evolution. Its species keeps another one then: one at level 100 if
-    ``row`` is, and a shiny at least as good if it is a shiny. Whatever uses a Pokémon up must ask this."""
+    ``row`` is, a shiny at least as good if it is a shiny, and a perfect one if it is perfect. Whatever uses a Pokémon up
+    must ask this."""
     others = [other.entry for other in rated if other is not row and other.entry.dex == row.entry.dex
               and not other.entry.egg and not leaving(other.entry)]
     return (bool(others) and (row.entry.level < 100 or any(entry.level >= 100 for entry in others))
-            and (not shiny(row.entry) or better_shiny_stays(rated, row)))
+            and (not shiny(row.entry) or better_shiny_stays(rated, row))
+            and (not perfect(row.entry) or any(map(perfect, others))))
 
 
 def shiny(entry):
     return len(entry.dvs) == 5 and is_shiny({'dvs': list(entry.dvs)})
 
 
+def perfect(entry):
+    return is_perfect({'dvs': list(entry.dvs)})
+
+
 def prize(entry):
     """'shiny', 'perfect' or ''."""
-    return 'shiny' if shiny(entry) else 'perfect' if is_perfect({'dvs': list(entry.dvs)}) else ''
+    return 'shiny' if shiny(entry) else 'perfect' if perfect(entry) else ''
 
 
 def stays(entry, inputs):
@@ -414,6 +421,16 @@ def _ranked(copies, inputs):
     return sorted((Rated(entry, rarity=rarity_of(entry, inputs)) for entry in copies), key=order, reverse=True)
 
 
+def _standing_out(rated):
+    """The one of ``rated``, one species, that stays, the perfect one that stays beside it, and the plain level 100 that
+    goes late while the shiny that stays still trains. None for one there is not."""
+    best = keeper(rated)
+    flawless = next((row for row in rated if perfect(row.entry) and not leaving(row.entry)), None)
+    beside = next((row for row in rated if not shiny(row.entry) and row.entry.level >= 100), None)
+    return (best, None if perfect(best.entry) else flawless,
+            beside if shiny(best.entry) and best.entry.level < 100 else None)
+
+
 def egg_row(entry):
     return Rated(entry, 'floor', 'Egg')
 
@@ -427,11 +444,9 @@ def _rate(entries, inputs, needed):
     for dex, copies in species.items():
         need, own = needed(dex), needed(dex) - inputs.demand.get(dex, 0)
         rated = _ranked(copies, inputs)
-        # The one that stays comes first. A plain level 100 goes last while the shiny that stays still trains.
-        best = keeper(rated)
-        rated = [best, *(row for row in rated if row is not best)]
-        beside = (next((row for row in rated if not shiny(row.entry) and row.entry.level >= 100), None)
-                  if shiny(best.entry) and best.entry.level < 100 else None)
+        best, flawless, beside = _standing_out(rated)
+        # The one that stays comes first, and a perfect one last, since no trade gives it and it covers no linked game's wish.
+        rated = sorted(rated, key=lambda row: (row is not best, row is flawless))
         stock = [row.entry for row in rated if row.entry.stock and not row.entry.role][:ROLE_COPIES]
         letters = set()
         for index, row in enumerate(rated):
@@ -441,6 +456,8 @@ def _rate(entries, inputs, needed):
             elif entry.role or entry in stock and not entry.trade:
                 # A trade's stock holds no floor, but the one copy the trade will hand over does.
                 row.status, row.reason = 'floor', 'Plan role'
+            elif row is flawless:
+                row.status, row.reason = 'kept', PERFECT
             elif row is beside:
                 # Before the supply, or a trade could take the only level 100.
                 row.status, row.reason = 'kept', BESIDE
@@ -472,7 +489,7 @@ class Worth:
 
 
 # The reasons that write an improve row (progress_events). A new entry writes its own dex row.
-IMPROVES = frozenset({'Rarer', 'Shiny', FAMILY, 'Needed'})
+IMPROVES = frozenset({'Rarer', 'Shiny', FAMILY, 'Needed', PERFECT})
 
 
 def gives(row):
@@ -641,7 +658,7 @@ def verdict(rows, *, missing=False, needed=0):
 
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
 # Where a release takes a copy (step), an owner's request first.
-ASKED, SECOND, SHINY, LEGEND, NEEDED, LETTERS, BESIDES = range(7)
+ASKED, SECOND, SHINY, FLAWLESS, LEGEND, NEEDED, LETTERS, BESIDES, LAST = range(9)
 
 
 def step(row):
@@ -649,8 +666,8 @@ def step(row):
     if row.entry.requested:
         return ASKED
     if row.status == 'kept':
-        return {LETTER: LETTERS, BESIDE: BESIDES}.get(row.reason, NEEDED)
-    return LEGEND if row.entry.dex in LEGENDARY_DEX else SHINY if shiny(row.entry) else SECOND
+        return {LETTER: LETTERS, BESIDE: BESIDES, PERFECT: LAST}.get(row.reason, NEEDED)
+    return LEGEND if row.entry.dex in LEGENDARY_DEX else {'shiny': SHINY, 'perfect': FLAWLESS}.get(prize(row.entry), SECOND)
 
 
 def turn(row):
@@ -677,7 +694,7 @@ def farewell(rated, row):
     perfect one's own kind."""
     entry, kind = row.entry, prize(row.entry)
     stay = max((other.entry.level for other in rated if other is not row and other.entry.dex == entry.dex
-                and not other.entry.egg and not other.entry.trade and not may_go(other)
+                and not other.entry.egg and not other.entry.trade and (not may_go(other) or other.reason == PERFECT)
                 and kind in ('', prize(other.entry))), default=None)
     of = {'': ('one', 'no other'), 'shiny': ('a shiny one', 'no other shiny'), 'perfect': ('a perfect one', 'no other perfect one')}
     left = f'{of[kind][1]} is sure to stay' if stay is None else f'{of[kind][0]} at Lv {stay} stays'
