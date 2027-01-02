@@ -105,6 +105,20 @@ def test_lead_tells_twins_of_one_species_apart_and_keeps_its_name():
     assert menu.finished(screen([twin(700), twin(900)]))
 
 
+def test_lead_takes_the_slot_it_was_asked_for_between_twins_at_level_100():
+    """They share their experience too, and a task that ends before it starts is never held back."""
+    def twin(pp):
+        return SimpleNamespace(trainer_id=7, dvs=(8, 15, 10, 10, 10), species=112, experience=1_250_000, pp=pp)
+
+    menu = Lead(2, (7, (8, 15, 10, 10, 10)))
+    for _ in range(2):
+        assert not menu.finished(screen([twin((0,)), mon(1, (1, 1, 1, 1, 1)), twin((30,))]))
+        assert menu.slot == 2
+    # Once the party shifts, either of them will do.
+    assert not menu.finished(screen([mon(1, (1, 1, 1, 1, 1)), twin((30,))])) and menu.slot == 1
+    assert menu.finished(screen([twin((30,)), mon(1, (1, 1, 1, 1, 1))]))
+
+
 def test_trade_preparation_drops_a_half_finished_policy_menu(monkeypatch):
     from pokesim.gen2 import preparation
     policy = SimpleNamespace(menu=Give(EXP_SHARE, 5, phase='exit'))

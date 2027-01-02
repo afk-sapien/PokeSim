@@ -527,7 +527,8 @@ class Lead(CoreTask):
                 setattr(self, name, getattr(snapshot.party[self.slot], name, None))
             value = getattr(self, name)
             slots = [i for i in slots if value is None or getattr(snapshot.party[i], name, None) == value]
-        if slots:
+        # Twins at level 100 differ in none of these, so the slot asked for stays as long as one of them is in it.
+        if slots and self.slot not in slots:
             self.slot = slots[0]
         return not slots or self.slot == 0
 
