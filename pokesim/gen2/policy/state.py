@@ -27,8 +27,9 @@ class Goal:
     # Who chooses the party's lead while the goal runs (battle.level_lead): 'roam', 'static', 'tower', 'train',
     # 'keep' (a PC errand that keeps the lead it found) or None for the default rule.
     lead: str | None = None
-    # The line the pages show below the label. Empty when the label says it all.
-    reason: str = ''
+    # The line the pages show below the label. Empty when the label says it all. It may count time, so it is no part of
+    # the answer a kept walk compares.
+    reason: str = field(default='', compare=False)
     # A progress_events.Choice, for the Stats page alone. Play never reads it.
     choice: object = field(default=None, compare=False, repr=False)
 
