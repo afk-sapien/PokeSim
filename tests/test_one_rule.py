@@ -5,8 +5,8 @@ from itertools import count
 import pytest
 
 from pokesim import pcvalue
-from pokesim.pcvalue import (BEST, BESIDE, LETTER, PERFECT, UNOWN, Entry, Inputs, farewell, full, gives, group, incoming, keeper,
-                             may_go, may_use_up, queue, rate, visit, worth)
+from pokesim.pcvalue import (BEST, BESIDE, LETTER, PERFECT, UNOWN, WINNER, Entry, Inputs, farewell, full, gives, group, incoming,
+                             keeper, may_go, may_use_up, queue, rate, visit, worth)
 from pokesim.planning.ledger import ROOM, box_wanted
 
 SHINY, PLAIN, GOOD = (10, 10, 10, 10, 10), (0, 0, 0, 0, 1), (15, 15, 15, 15, 14)
@@ -114,6 +114,28 @@ def test_a_perfect_catch_is_kept_beside_the_shiny():
 def test_a_perfect_one_takes_no_place_of_the_copy_a_linked_game_gets():
     rated = rate([mon(level=100, dvs=SHINY), mon(level=100, dvs=FLAWLESS), mon()], Inputs(demand={16: 1}))
     assert [row.reason for row in rated] == [BEST, PERFECT, pcvalue.SUPPLY]
+
+
+def test_the_one_with_the_most_league_wins_stays_and_goes_last_of_all():
+    first, winner, second = mon(level=100, dvs=SHINY), mon(level=80, dvs=GOOD), mon(level=90)
+    inputs = Inputs(demand={16: 1}, winner=(16, GOOD))
+    rated = rate([first, winner, second], inputs)
+    assert [row.reason for row in rated] == [BEST, WINNER, pcvalue.SUPPLY]
+    assert rated[1].place() == 'Stays: most League wins' and not gives(rated[1]) and not may_use_up(rated, rated[1])
+    assert leaves(first, winner, second, inputs=inputs) == [second, winner]
+
+
+def test_the_one_with_the_most_league_wins_may_be_the_one_that_stays():
+    rated = rate([mon(level=100, dvs=GOOD), mon(level=100)], Inputs(winner=(16, GOOD)))
+    assert [row.reason for row in rated] == [BEST, ''] and not may_use_up(rated, rated[0])
+
+
+def test_a_new_league_record_moves_only_the_species_it_names():
+    mons = [mon(level=100, dvs=SHINY), mon(level=80, dvs=GOOD), mon(19), mon(19, dvs=GOOD)]
+    before = rate(mons, Inputs())
+    after = rate(mons, Inputs(winner=(16, GOOD)), before)
+    assert after[1].reason == WINNER and after[3] is before[3]
+    assert rate(mons, Inputs(), after)[1].reason == ''
 
 
 @pytest.mark.parametrize(('one', 'other', 'free'), [

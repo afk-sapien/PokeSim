@@ -264,6 +264,29 @@ def totals(value, entry, legacy, shared=None):
     return counts, incomplete
 
 
+@lru_cache(maxsize=4)
+def wins(raw, older=None):
+    """(signature, Elite Four wins) of each Pokémon with any, from the JSON text of the records of either generation.
+    Twins share a signature, so their row says nothing."""
+    value, legacy = json.loads(raw or '{"partners": {}}'), json.loads(older or '{}')
+    shared, found = prefixes(value), Counter()
+    for entry in value['partners'].values():
+        if not entry['ambiguous']:
+            found[entry['signature']] = max(found[entry['signature']], sum(totals(value, entry, legacy, shared)[0].values()))
+    return frozenset(found.items())
+
+
+def won(db):
+    return wins(kv.text(db, KEY), kv.text(db, LEGACY_KEY))
+
+
+def champion(won, mons, sign):
+    """The one of ``mons`` with the most ``wins``, of several the furthest trained, or None. ``sign`` gives its signature."""
+    won = dict(won)
+    best = max(mons, key=lambda mon: (won.get(sign(mon), 0), mon.experience), default=None) if any(won.values()) else None
+    return best if best is not None and won.get(sign(best)) else None
+
+
 def apply(payload, store):
     with store.reading() as db:
         value = read(db)

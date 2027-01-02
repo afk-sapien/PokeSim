@@ -213,7 +213,7 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, extra=(), rarity=None, team=frozenset(), evolutions=None, last=None,
-          wanted=frozenset()):
+          wanted=frozenset(), winner=None):
     """Every Pokémon rated with pcvalue.rate, in party then box order, then the ``extra`` rows.
 
     ``demand`` maps a species to how many linked adventures miss it. The other arguments are as in entries,
@@ -224,12 +224,24 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     rows = entries(snapshot, names or {}, preferences, partners, stock, owners, rewards, requested) + list(extra)
     owned = getattr(snapshot, 'owned', None)
     return rate(rows, Inputs(demand=dict(demand or {}), rarity=rarity or generic, team=frozenset(team), evolutions=evolutions or {},
-                             owned=None if owned is None else frozenset(owned), wanted=wanted), last)
+                             owned=None if owned is None else frozenset(owned), wanted=wanted, winner=winner), last)
 
 
 def team_keys(party):
     return frozenset((mon.species, tuple(mon.dvs)) for mon in party
                      if not getattr(mon, 'egg', False) and len(getattr(mon, 'dvs', ())) == 5)
+
+
+def winner(policy, snapshot):
+    """The (dex, DVs) of the one with the most League wins (league_partners.wins), or None."""
+    won = policy.league_wins() if hasattr(policy, 'league_wins') else None
+    if not won:
+        return None
+    from ..league_partners import champion
+    from .league import signature as sign
+    mon = champion(won, [mon for mon in (*snapshot.party, *snapshot.stored) if not mon.egg], lambda mon: sign(
+        policy.data, {'species': mon.species, 'trainer_id': mon.trainer_id, 'dvs': mon.dvs})[0])
+    return mon and (mon.species, tuple(mon.dvs))
 
 
 def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset(), extra=(), last=None):
@@ -251,7 +263,7 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
                  plan_partners(policy.collection, families_asked(policy)), owners, marks, requested, names,
                  extra=extra, rarity=rarity(policy.data),
                  team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
-                 last=last, wanted=getattr(policy, 'wanted_shinies', frozenset()))
+                 last=last, wanted=getattr(policy, 'wanted_shinies', frozenset()), winner=winner(policy, snapshot))
 
 
 def may_release(policy, snapshot, box, position):

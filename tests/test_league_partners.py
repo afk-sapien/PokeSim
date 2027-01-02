@@ -387,6 +387,38 @@ def test_one_pass_over_records_matches_one_resolve_per_group(tmp_path):
     assert together['partners'][keys[5]]['names'] == ['SPARK', 'GAMMA']
 
 
+@pytest.mark.parametrize('generation', [1, 2])
+def test_the_pc_rating_marks_the_one_with_the_most_wins(tmp_path, generation):
+    from types import SimpleNamespace
+
+    from pokesim.gen2 import league as gen2
+    from pokesim.gen2 import release
+    from pokesim.pcvalue import WINNER
+    from pokesim.policies import team
+    from tests.game_data import gen2_game
+    from tests.test_gen2_release import mon as later
+    store, policy = Store(tmp_path), SimpleNamespace(data=gen2_game('gold'))
+    store.attach(policy, generation)
+    strong, weak, best = (1, 2, 3, 4, 5), (1, 2, 3, 4, 6), (15, 15, 15, 15, 14)
+    if generation == 1:
+        boxed = [StoredMon(0, place, 84, 20, 'BOX', (), 0, dvs, (0,) * 5, 789) for place, dvs in enumerate((strong, weak, best))]
+        look = snap(party=(), stored_details=tuple(boxed), stored_pokemon=tuple((0, 84, 20, 'BOX') for _ in boxed))
+        sign = lambda dvs: league.signature({'species': 84, 'trainer_id': 789, 'dvs': dvs})  # noqa: E731
+        rate = lambda: team.release_rated(look, won=policy.league_wins())  # noqa: E731
+    else:
+        boxed = [later(16, position=place, dvs=dvs, egg=False, experience=0) for place, dvs in enumerate((strong, weak, best))]
+        look = SimpleNamespace(party=(), stored=tuple(boxed))
+        sign = lambda dvs: gen2.signature(policy.data, {'species': 16, 'trainer_id': 4321, 'dvs': dvs})[0]  # noqa: E731
+        rate = lambda: release.rated(look, winner=release.winner(policy, look))  # noqa: E731
+    assert WINNER not in [row.reason for row in rate()]
+    for most, twins, marked in ((strong, False, 0), (weak, False, 1), (weak, True, 0)):
+        store.set((league if generation == 1 else gen2).KEY, {'origin': ORIGIN, 'victories': [], 'partners': {
+            key: {'signature': sign(dvs), 'names': [''], 'counts': {ORIGIN: 9 if dvs == most else 4},
+                  'ambiguous': twins and dvs == most} for key, dvs in (('a', strong), ('b', weak))}})
+        assert [place for place, row in enumerate(rate()) if row.reason == WINNER] == [marked]
+    store.close()
+
+
 def test_a_siblings_empty_record_keeps_wins_with_their_owner(tmp_path):
     from dataclasses import asdict
     store = Store(tmp_path)

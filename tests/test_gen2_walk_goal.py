@@ -1,6 +1,6 @@
 """A walk goes on under the goal the plan gave it until something the plan reads changes (kept_walk.py)."""
 import json
-from dataclasses import fields
+from dataclasses import fields, replace
 from types import SimpleNamespace
 
 import pytest
@@ -162,6 +162,17 @@ def test_an_answer_that_changed_is_asked_for_once_more(walk):
     for _ in range(4):
         walk.step()
     assert walk.asks == 2
+
+
+def test_a_reason_with_a_running_clock_is_the_same_answer(walk):
+    def journey(snapshot, mem):
+        walk.asks += 1
+        return replace(PLACE, reason=f'{walk.asks} min')
+    walk.policy.journey = journey
+    walk.snapshot.money = 500
+    for _ in range(4):
+        walk.step()
+    assert walk.asks == 1
 
 
 def test_an_errand_that_starts_or_ends_asks(walk):

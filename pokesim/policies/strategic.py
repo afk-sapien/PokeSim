@@ -235,6 +235,7 @@ class StrategicPolicy(Teller, Policy):
         self.losses = Losses()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: releases(self)
+        self.collection.league_wins = lambda: self.league_wins() if hasattr(self, 'league_wins') else frozenset()
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
         # A string seed, so a run with no seed still replays the same choices.
         choices = random.Random(f'{seed}:adventure-choices')
@@ -433,7 +434,8 @@ class StrategicPolicy(Teller, Policy):
         if not due:
             return frozenset(asked)
         held = (due, tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in s.party), s.stored_details, s.owned,
-                self.collection.project_key, {key: value.get('state') for key, value in self._preferences().items()})
+                self.collection.project_key, {key: value.get('state') for key, value in self._preferences().items()},
+                set(releases(self)))
         if self.needed is None or self.needed[0] != held:
             rated = self.pc_rated(s)
             self.needed = held, {i for i in due if not may_use_up(rated, rated[i])}
@@ -674,9 +676,11 @@ class StrategicPolicy(Teller, Policy):
                 self.last_kind = 'shortcut'
                 self.last_action = (pos, actions[0].button)
                 return actions
-            if self.intent and self.shortcut.last.completed:
+            if self.shortcut.last.completed:
+                # Each of several releases in a row ends on the screen it began on.
+                self.unchanged_since = s.frame
                 # The turn that follows can run past the pending limit with knockouts, switches and level ups.
-                self.intent_since = None
+                self.intent_since = None if self.intent else self.intent_since
         return self._change_map(s, kind)
 
     def _change_map(self, s, kind):

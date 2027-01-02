@@ -513,17 +513,20 @@ class Vitamins(CoreTask):
 class Lead(CoreTask):
     slot: int
     identity: tuple
-    species: int | None = None
+    # Keyword only, since ``key`` names what was asked before either was read.
+    species: int | None = field(default=None, kw_only=True)
+    experience: int | None = field(default=None, kw_only=True)
 
     def finished(self, snapshot):
         # A deposit or trade may have moved the Pokémon from its old slot.
         wanted = (self.identity[0], tuple(self.identity[1]))
         slots = [i for i, mon in enumerate(snapshot.party) if (mon.trainer_id, tuple(mon.dvs)) == wanted]
-        # Two party members can share a trainer and DVs. The species tells them apart.
-        if self.species is None and self.slot in slots:
-            self.species = getattr(snapshot.party[self.slot], 'species', None)
-        if self.species is not None:
-            slots = [i for i in slots if getattr(snapshot.party[i], 'species', None) == self.species]
+        # Party members can share a trainer and DVs. The species and the experience tell them apart.
+        for name in ('species', 'experience'):
+            if getattr(self, name) is None and self.slot in slots:
+                setattr(self, name, getattr(snapshot.party[self.slot], name, None))
+            value = getattr(self, name)
+            slots = [i for i in slots if value is None or getattr(snapshot.party[i], name, None) == value]
         if slots:
             self.slot = slots[0]
         return not slots or self.slot == 0

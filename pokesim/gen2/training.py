@@ -600,7 +600,9 @@ def next_project(policy, snapshot, current_time, terminal, spare, closed):
     if not rows:
         return None
     wait = policy.turns.rotation.wait
-    _, _, species, key, target, item = min(rows, key=lambda row: (wait(EVOLVE, family(row[2]), True), row))
+    # A spare whose next form is held at level 100 brings the least.
+    raised = {mon.species for mon in snapshot.party + snapshot.stored if mon.level >= 100} if extra.get('spare') else ()
+    _, _, species, key, target, item = min(rows, key=lambda row: (row[4] in raised, wait(EVOLVE, family(row[2]), True), row))
     return {'identity': key, 'target': target, 'item': item, 'species': species, **extra}
 
 

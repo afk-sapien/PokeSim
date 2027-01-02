@@ -243,6 +243,11 @@ def test_the_kept_answer_about_an_evolution_follows_the_boxes():
     for s, kept in ((alone, {1}), (alone, {1}), (two, frozenset()), (two, frozenset()), (alone, {1})):
         assert policy.kept_forms(replace(s, owned=frozenset(s.owned) | {17})) == kept
     assert len(asked) == 3
+    # A person orders the other copy released, then takes it back.
+    orders = {identity(asdict(two.party[2])): 'release'}
+    for ordered, kept in (({}, frozenset()), (orders, {1}), ({}, frozenset())):
+        policy.release_requests = lambda ordered=ordered: ordered
+        assert policy.kept_forms(replace(two, owned=frozenset(two.owned) | {17})) == kept
 
 
 def test_a_request_that_lets_it_evolve_presses_no_b():

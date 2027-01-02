@@ -6,6 +6,7 @@ import pytest
 
 from pokesim.planning import jobs
 from pokesim.planning.goals import GoalRun
+from pokesim.planning.rotation import Rotation, Work
 from pokesim.policies import collection as gen1, kinds
 from pokesim.policies.collection import turn, turn_kind
 from pokesim.policies.ledger import funds_needed
@@ -15,7 +16,7 @@ from pokesim.trade.preferences import identity
 from test_collection import sid
 from test_rotation_gen1 import done
 
-PIDGEY, PIDGEOTTO, VULPIX, CLEFAIRY = (sid(number) for number in (16, 17, 37, 35))
+PIDGEY, PIDGEOTTO, VULPIX, CLEFAIRY, CATERPIE, METAPOD = (sid(number) for number in (16, 17, 37, 35, 10, 11))
 FIRE, MOON = ITEMS['FIRE_STONE'], ITEMS['MOON_STONE']
 
 
@@ -89,12 +90,34 @@ def test_a_species_a_linked_game_lacks_does_not_evolve():
     assert spares(*two(), collection={'peer_demand': {16: 1}}) == []
 
 
-def test_a_form_with_fewer_than_two_copies_goes_first():
-    rare, = spares(*two())
-    # Better than what the best copy would become, so that one gains nothing.
-    formed = boxed(PIDGEOTTO, 2, level=100, dvs=(15, 15, 15, 15, 14)), boxed(PIDGEOTTO, 3, level=100, dvs=(14,) * 5)
-    common, = (project for project in spares(*two(), *formed) if project['parent'] == PIDGEY)
-    assert turn(rare).first and not turn(common).first
+def test_only_an_evolution_without_a_new_entry_counts_as_a_third_training_turn():
+    project, = spares(*two())
+    assert turn(project).third and not turn({**project, 'upgrade_evolution': False}).third
+
+
+def after_a_turn(species):
+    """The rotation of a run whose latest turn evolved a Pokémon into ``species``, and then one of another kind."""
+    rotation = Rotation()
+    for work in (Work(jobs.EVOLVE, species), Work(jobs.EXPLORE, 'somewhere')):
+        rotation.begin(work)
+        rotation.stopped = True
+    return rotation
+
+
+def test_the_spares_take_turns_by_the_form_that_waited_longest():
+    near, far = two(level=17), (boxed(VULPIX, 2, level=5), boxed(VULPIX, 3, level=40, dvs=(13,) * 5))
+    turns = {'items': ((FIRE, 1),)}
+    first, = spares(*near, *far, **turns)
+    second, = spares(*near, *far, **turns, collection={'rotation': after_a_turn(first['species'])})
+    assert {first['parent'], second['parent']} == {PIDGEY, VULPIX}
+
+
+def test_a_spare_whose_form_is_held_at_level_100_comes_last():
+    near, far = two(level=17), (boxed(CATERPIE, 2, level=3), boxed(CATERPIE, 3, level=40, dvs=(13,) * 5))
+    raised = boxed(METAPOD, 4, level=100, dvs=(15, 15, 15, 15, 14)), boxed(METAPOD, 5, level=100, dvs=(14,) * 5)
+    waited = {'rotation': after_a_turn(PIDGEOTTO)}
+    assert [project['parent'] for project in spares(*near, *far, collection=waited)] == [CATERPIE]
+    assert [project['parent'] for project in spares(*near, *far, *raised, collection=waited)] == [PIDGEY]
 
 
 def test_a_spare_begun_is_finished_before_another_starts():

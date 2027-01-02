@@ -49,7 +49,13 @@ class StorageController:
         failed, ``last`` is as in pcvalue.rate and the other inputs are as in team.entries."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles,
-                              team, last, getattr(collection, 'wanted_shinies', frozenset()))
+                              team, last, **StorageController.standing(collection))
+
+    @staticmethod
+    def standing(collection):
+        """The extra shinies linked adventures would take, and the League wins of each Pokémon."""
+        return {'wanted': getattr(collection, 'wanted_shinies', frozenset()),
+                'won': collection.league_wins() if hasattr(collection, 'league_wins') else frozenset()}
 
     @staticmethod
     def plan_inputs(project, collection=None, snapshot=None):
@@ -78,7 +84,7 @@ class StorageController:
         pcvalue.rate."""
         stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_rated(snapshot, preferences, roles, stock, partners, gifts, rewards, requested, demand,
-                             extra, team, last, getattr(collection, 'wanted_shinies', frozenset()))
+                             extra, team, last, **StorageController.standing(collection))
 
     @staticmethod
     def field_move_box(snapshot, goal_key):
