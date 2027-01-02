@@ -18,17 +18,17 @@
   },
   "gold": {
    "memory_decodes": {"count": 13634, "same": 6348},
-   "snapshot_parts": {"count": 9050, "same": 371},
-   "observations_stored": {"count": 990, "same": 30},
-   "goal_drafts": {"count": 960, "same": 596},
-   "pc_ratings": {"count": 350, "same": 0},
-   "pc_rating_calls": {"count": 133, "same": 0},
+   "snapshot_parts": {"count": 8944, "same": 310},
+   "observations_stored": {"count": 947, "same": 30},
+   "goal_drafts": {"count": 856, "same": 515},
+   "pc_ratings": {"count": 348, "same": 0},
+   "pc_rating_calls": {"count": 131, "same": 0},
    "partner_ratings": {"count": 0, "same": 0},
    "stand_down_tables": {"count": 1, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 18, "same": 0},
-   "store_parses": {"count": 207, "same": 93},
-   "database_commits": {"count": 612, "same": 0}
+   "store_parses": {"count": 206, "same": 93},
+   "database_commits": {"count": 603, "same": 0}
   },
   "crystal": {
    "memory_decodes": {"count": 13795, "same": 6610},
@@ -60,17 +60,17 @@
   },
   "gold-first": {
    "memory_decodes": {"count": 13623, "same": 6371},
-   "snapshot_parts": {"count": 9024, "same": 371},
-   "observations_stored": {"count": 983, "same": 29},
-   "goal_drafts": {"count": 889, "same": 556},
-   "pc_ratings": {"count": 261, "same": 0},
-   "pc_rating_calls": {"count": 44, "same": 0},
+   "snapshot_parts": {"count": 8945, "same": 323},
+   "observations_stored": {"count": 944, "same": 30},
+   "goal_drafts": {"count": 839, "same": 510},
+   "pc_ratings": {"count": 259, "same": 0},
+   "pc_rating_calls": {"count": 42, "same": 0},
    "partner_ratings": {"count": 0, "same": 0},
    "stand_down_tables": {"count": 1, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 18, "same": 0},
-   "store_parses": {"count": 207, "same": 93},
-   "database_commits": {"count": 609, "same": 0}
+   "store_parses": {"count": 206, "same": 93},
+   "database_commits": {"count": 601, "same": 0}
   },
   "crystal-first": {
    "memory_decodes": {"count": 13728, "same": 7225},
