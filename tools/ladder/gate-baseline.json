@@ -1,5 +1,5 @@
 {
- "commit": "5471cf7c",
+ "commit": "5563270f",
  "attempt": 1,
  "taken": "2027-01-01",
  "frames": 108000,
@@ -188,8 +188,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.96,
-   "restock": 3.41,
+   "waste": 1.54,
+   "restock": 3.53,
    "milestones": 1.0,
    "story": [
     "flash"
@@ -199,12 +199,10 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.69,
+   "waste": 3.4,
    "restock": 0.0,
-   "milestones": 0.33,
-   "story": [
-    "flash"
-   ]
+   "milestones": 0.0,
+   "story": []
   },
   "gold/new_game": {
    "stall": null,
@@ -308,7 +306,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 1.8,
-   "restock": 7.92,
+   "restock": 7.91,
    "milestones": 1.0,
    "story": [
     "flash"
@@ -319,7 +317,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.04,
-   "restock": 3.1,
+   "restock": 8.24,
    "milestones": 0.0,
    "story": []
   },
@@ -427,8 +425,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.47,
-   "restock": 4.41,
+   "waste": 3.69,
+   "restock": 4.08,
    "milestones": 0.0,
    "story": []
   },
@@ -436,7 +434,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.42,
+   "waste": 3.14,
    "restock": 7.41,
    "milestones": 0.0,
    "story": []
@@ -582,7 +580,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.48,
+   "waste": 4.86,
    "restock": 4.99,
    "milestones": 0.0,
    "story": []
@@ -591,8 +589,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.09,
-   "restock": 3.14,
+   "waste": 0.97,
+   "restock": 5.82,
    "milestones": 1.0,
    "story": [
     "flash"
@@ -673,7 +671,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 9.17,
+   "waste": 9.23,
    "restock": 0.0,
    "milestones": 0.0,
    "story": []
