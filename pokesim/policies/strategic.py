@@ -433,7 +433,8 @@ class StrategicPolicy(Teller, Policy):
         if not due:
             return frozenset(asked)
         held = (due, tuple((mon.species, mon.level, mon.dvs, mon.trainer_id) for mon in s.party), s.stored_details, s.owned,
-                self.collection.project_key, {key: value.get('state') for key, value in self._preferences().items()})
+                self.collection.project_key, {key: value.get('state') for key, value in self._preferences().items()},
+                set(releases(self)))
         if self.needed is None or self.needed[0] != held:
             rated = self.pc_rated(s)
             self.needed = held, {i for i in due if not may_use_up(rated, rated[i])}

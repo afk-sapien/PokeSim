@@ -80,6 +80,16 @@ def test_the_likelier_better_copy_comes_more_often_and_a_rare_one_every_fifth_ti
     assert {work.subject for work in play(Rotation(), works[3:5], 4)} == {8, 9}
 
 
+def test_every_third_training_turn_goes_to_the_one_that_waited_longest():
+    works = [Work(TRAIN, species, level=level) for species, level in ((1, 90), (2, 60), (3, 30), (4, 5))]
+    rotation, subjects = Rotation(), []
+    for _ in range(24):
+        # The count is in the save.
+        rotation = Rotation(json.loads(json.dumps(rotation.to_dict())))
+        subjects += [work.subject for work in play(rotation, [*works, *HUNTS], 1) if work.kind == TRAIN]
+    assert subjects == [1, 1, 2, 1, 1, 3, 1, 1, 4, 1, 1, 2]
+
+
 def test_the_places_of_one_better_copy_still_take_turns():
     works = [Work(BETTER, 1, 'cave', odds=0.3), Work(BETTER, 1, 'forest', odds=0.01)]
     assert {work.place for work in play(Rotation(), works, 2)} == {'cave', 'forest'}

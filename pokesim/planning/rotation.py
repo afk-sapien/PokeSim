@@ -22,6 +22,8 @@ TURN, HUNT_TURN = 36 * 3600, 27 * 3600
 HUNTS = frozenset((CATCH, SHINY, BETTER))
 # A better copy rarer than this is hunted only after so many turns for likelier ones.
 RARE, RARE_AFTER = 1 / 1000, 4
+# The training turns for the nearest to level 100 between two for the one that waited longest.
+NEAREST = 2
 
 
 @dataclass(frozen=True)
@@ -70,12 +72,14 @@ class Rotation:
         self.wanted = list(data.get('wanted', ()))
         # The turns for a better copy since the last one for a rare one.
         self.likely = data.get('likely', 0)
+        # The training turns since the last one for who waited longest.
+        self.nearest = data.get('nearest', 0)
         # Whether the last catch turn was a legendary's.
         self.legend = data.get('legend', False)
 
     def to_dict(self):
         return {'turns': self.turns, 'last': dict(self.last), 'round': self.round, 'before': self.before,
-                'kind': self.kind, 'spent': self.spent, 'likely': self.likely, 'legend': self.legend,
+                'kind': self.kind, 'spent': self.spent, 'likely': self.likely, 'nearest': self.nearest, 'legend': self.legend,
                 'stopped': self.stopped, 'wanted': list(self.wanted)}
 
     def _had(self, name):
@@ -98,8 +102,10 @@ class Rotation:
 
     def wait(self, kind, subject, first=False, odds=1.0, rare=False, legend=False, level=0):
         """Orders the species of one kind, the next one lowest. One a person moved up goes first, then the highest
-        ``level``. The turns a species waited count by its ``odds``, so a likelier one comes more often."""
+        ``level``, but for the turn after NEAREST. The turns a species waited count by its ``odds``, so a likelier one
+        comes more often."""
         name = f'{kind}:{subject}'
+        level = level if self.nearest < NEAREST else 0
         had = self._had(name)
         # The species of the last turn waits, also when it is still missing.
         last = self._had(kind) if kind == BETTER else self.turns
@@ -143,6 +149,8 @@ class Rotation:
             self.kind, self.spent, self.stopped = work.kind, 0, False
             if work.kind == BETTER:
                 self.likely = 0 if work.rare else self.likely + 1
+            if work.kind == TRAIN:
+                self.nearest = (self.nearest + 1) % (NEAREST + 1)
         if work.kind == CATCH:
             self.legend = work.legend
         self.wanted = [name for name in self.wanted if name != work.name]
